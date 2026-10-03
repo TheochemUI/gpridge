@@ -53,6 +53,7 @@
 #include "../auxiliary/PairCutoff.h"
 #include "../dimer/Dimer.h"
 #include "../optimization/SpectralTrustRegion.h"
+#include "gpr/bo/ExpectedImprovement.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/ObservationAcquisition.h"
 #include "gpr/ml/ScaleFreeTrustRegion.h"
@@ -4366,15 +4367,7 @@ int selectUnobservedAcquisitionIndex(
 
 double expectedImprovementScore(double mu, double mu_best, double sigma)
 {
-    if (!(sigma > 0.0) || !std::isfinite(sigma) || !std::isfinite(mu) ||
-        !std::isfinite(mu_best)) {
-        return 0.0;
-    }
-    const double z = (mu - mu_best) / sigma;
-    const double Phi = 0.5 * std::erfc(-z / std::sqrt(2.0));
-    const double phi = std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
-    const double ei = (mu - mu_best) * Phi + sigma * phi;
-    return (std::isfinite(ei) && ei > 0.0) ? ei : 0.0;
+    return gpr::bo::expectedImprovementScore(mu, mu_best, sigma);
 }
 
 int selectExpectedImprovementImage(const std::vector<double>& energies,

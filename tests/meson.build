@@ -248,6 +248,14 @@ test_array = [  #
         'test_analytical_potentials',
         files('gpr/potentials/AnalyticalPotentialsTest.cpp'),
     ],
+    [
+        'test_tersoff_potential',
+        files('gpr/potentials/TersoffPotentialTest.cpp'),
+    ],
+    [
+        'test_parameter_search',
+        files('gpr/bo/ParameterSearchTest.cpp'),
+    ],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],

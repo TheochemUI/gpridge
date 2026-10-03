@@ -1,0 +1,473 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file ParameterSearch.h
+ * @brief Minimize a black-box loss over a parameter box with a scalar GP.
+ *
+ * Coordinates live in the unit cube. A logarithmic bound is uniform in
+ * log(parameter). Expected improvement is the minimizer form. The lower
+ * confidence bound is mu - kappa * sigma on the standardized loss.
+ * When the initial losses cover more than two and a half decades, a
+ * Nelder-Mead simplex polishes the best point: one length scale cannot
+ * resolve a thin curved valley in that range.
+ */
+
+#ifndef GPR_BO_PARAMETER_SEARCH_H_
+#define GPR_BO_PARAMETER_SEARCH_H_
+
+#include <Eigen/Dense>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "gpr/bo/ExpectedImprovement.h"
+#include "gpr/bo/ScalarGaussianProcess.h"
+
+namespace gpr {
+namespace bo {
+
+struct ParameterBound {
+    double lower = 0.0;
+    double upper = 1.0;
+    bool logarithmic = false;
+};
+
+enum class ParameterAcquisition {
+    ExpectedImprovement,
+    LowerConfidenceBound,
+};
+
+struct ParameterSearchConfig {
+    /// Zero selects 4 * dimension, and at least dimension + 1.
+    int initial_evaluations = 0;
+    int acquisition_evaluations = 20;
+    int candidate_count = 256;
+    /// ARD length scales in the unit cube. One value is used on every axis.
+    double length_scale = 0.35;
+    double noise_variance = 1e-8;
+    /// Stop once the best loss is at or below this value. Negative disables.
+    double stop_loss = -1.0;
+    ParameterAcquisition acquisition =
+        ParameterAcquisition::ExpectedImprovement;
+    double ucb_kappa = 2.0;
+};
+
+struct ParameterSearchResult {
+    Eigen::VectorXd parameters;
+    double loss = std::numeric_limits<double>::infinity();
+    int evaluations = 0;
+};
+
+inline double unitToParameter(double unit, const ParameterBound& bound)
+{
+    const double clamped = std::min(1.0, std::max(0.0, unit));
+    if (bound.logarithmic) {
+        return std::exp(std::log(bound.lower) +
+                        clamped *
+                            (std::log(bound.upper) - std::log(bound.lower)));
+    }
+    return bound.lower + clamped * (bound.upper - bound.lower);
+}
+
+namespace detail {
+
+inline std::vector<int> firstPrimes(int count)
+{
+    std::vector<int> primes;
+    primes.reserve(static_cast<std::size_t>(count));
+    for (int value = 2; static_cast<int>(primes.size()) < count; ++value) {
+        bool prime = true;
+        for (int known: primes) {
+            if (known * known > value) break;
+            if (value % known == 0) {
+                prime = false;
+                break;
+            }
+        }
+        if (prime) primes.push_back(value);
+    }
+    return primes;
+}
+
+inline double radicalInverse(int index, int base)
+{
+    double inverse = 1.0 / static_cast<double>(base);
+    double digit_scale = inverse;
+    double result = 0.0;
+    int rest = index;
+    while (rest > 0) {
+        result += static_cast<double>(rest % base) * digit_scale;
+        rest /= base;
+        digit_scale *= inverse;
+    }
+    return result;
+}
+
+inline Eigen::VectorXd haltonPoint(int index, int dimension,
+                                   const std::vector<int>& primes)
+{
+    Eigen::VectorXd point(dimension);
+    for (int dim = 0; dim < dimension; ++dim) {
+        point[dim] = radicalInverse(index, primes[dim]);
+    }
+    return point;
+}
+
+inline bool nearObserved(const Eigen::VectorXd& point,
+                         const std::vector<Eigen::VectorXd>& observed,
+                         double tolerance)
+{
+    for (const Eigen::VectorXd& row: observed) {
+        if ((row - point).norm() <= tolerance) return true;
+    }
+    return false;
+}
+
+inline void appendLocalCandidates(const Eigen::VectorXd& center,
+                                  std::vector<Eigen::VectorXd>* candidates)
+{
+    const double steps[] = {0.01, 0.03, 0.08, 0.15};
+    for (Eigen::Index dim = 0; dim < center.size(); ++dim) {
+        for (double step: steps) {
+            for (double sign: {1.0, -1.0}) {
+                Eigen::VectorXd shifted = center;
+                shifted[dim] =
+                    std::min(1.0, std::max(0.0, center[dim] + sign * step));
+                candidates->push_back(std::move(shifted));
+            }
+        }
+    }
+}
+
+inline int bestLossIndex(const std::vector<double>& losses)
+{
+    int best = 0;
+    for (int i = 1; i < static_cast<int>(losses.size()); ++i) {
+        if (losses[static_cast<std::size_t>(i)] <
+            losses[static_cast<std::size_t>(best)]) {
+            best = i;
+        }
+    }
+    return best;
+}
+
+inline Eigen::VectorXd clipUnit(Eigen::VectorXd point)
+{
+    for (Eigen::Index i = 0; i < point.size(); ++i) {
+        point[i] = std::min(1.0, std::max(0.0, point[i]));
+    }
+    return point;
+}
+
+/// Nelder-Mead on the unit cube. evaluate appends every new point.
+template <typename Evaluate>
+void nelderMead(Evaluate&& evaluate, const Eigen::VectorXd& start,
+                double start_loss, int max_evaluations, double stop_loss)
+{
+    const int dimension = static_cast<int>(start.size());
+    const double step = 0.1;
+    std::vector<Eigen::VectorXd> simplex;
+    std::vector<double> values;
+    simplex.push_back(start);
+    values.push_back(start_loss);
+    int used = 0;
+    for (int dim = 0; dim < dimension; ++dim) {
+        Eigen::VectorXd vertex = start;
+        const double up = 1.0 - start[dim];
+        const double down = start[dim];
+        double delta = up >= down ? std::min(step, up) : -std::min(step, down);
+        if (!(std::abs(delta) > 1e-8)) {
+            delta = start[dim] < 0.5 ? step : -step;
+        }
+        vertex[dim] = std::min(1.0, std::max(0.0, start[dim] + delta));
+        simplex.push_back(vertex);
+        values.push_back(evaluate(vertex));
+        ++used;
+        if (stop_loss >= 0.0 && values.back() <= stop_loss) return;
+        if (used >= max_evaluations) return;
+    }
+
+    const double alpha = 1.0;
+    const double gamma = 2.0;
+    const double rho = 0.5;
+    const double sigma = 0.5;
+    while (used < max_evaluations) {
+        std::vector<int> order(simplex.size());
+        for (int i = 0; i < static_cast<int>(order.size()); ++i)
+            order[i] = i;
+        std::sort(order.begin(), order.end(), [&](int left, int right) {
+            return values[static_cast<std::size_t>(left)] <
+                   values[static_cast<std::size_t>(right)];
+        });
+        std::vector<Eigen::VectorXd> sorted_points;
+        std::vector<double> sorted_values;
+        sorted_points.reserve(simplex.size());
+        sorted_values.reserve(values.size());
+        for (int index: order) {
+            sorted_points.push_back(simplex[static_cast<std::size_t>(index)]);
+            sorted_values.push_back(values[static_cast<std::size_t>(index)]);
+        }
+        simplex.swap(sorted_points);
+        values.swap(sorted_values);
+
+        double diameter = 0.0;
+        for (int i = 1; i <= dimension; ++i) {
+            diameter = std::max(
+                diameter,
+                (simplex[static_cast<std::size_t>(i)] - simplex.front())
+                    .norm());
+        }
+        if (diameter < 1e-4) return;
+        if (stop_loss >= 0.0 && values.front() <= stop_loss) return;
+
+        Eigen::VectorXd centroid = Eigen::VectorXd::Zero(dimension);
+        for (int i = 0; i < dimension; ++i) {
+            centroid += simplex[static_cast<std::size_t>(i)];
+        }
+        centroid /= static_cast<double>(dimension);
+        const Eigen::VectorXd& worst = simplex.back();
+        const Eigen::VectorXd reflected =
+            clipUnit(centroid + alpha * (centroid - worst));
+        const double reflected_value = evaluate(reflected);
+        ++used;
+        const double best_value = values.front();
+        const double second_worst =
+            values[static_cast<std::size_t>(dimension - 1)];
+        if (best_value <= reflected_value && reflected_value < second_worst) {
+            simplex.back() = reflected;
+            values.back() = reflected_value;
+            continue;
+        }
+        if (reflected_value < best_value) {
+            if (used >= max_evaluations) {
+                simplex.back() = reflected;
+                values.back() = reflected_value;
+                return;
+            }
+            const Eigen::VectorXd expanded =
+                clipUnit(centroid + gamma * (reflected - centroid));
+            const double expanded_value = evaluate(expanded);
+            ++used;
+            if (expanded_value < reflected_value) {
+                simplex.back() = expanded;
+                values.back() = expanded_value;
+            } else {
+                simplex.back() = reflected;
+                values.back() = reflected_value;
+            }
+            continue;
+        }
+        if (used >= max_evaluations) return;
+        const Eigen::VectorXd contracted =
+            clipUnit(centroid + rho * (worst - centroid));
+        const double contracted_value = evaluate(contracted);
+        ++used;
+        if (contracted_value < values.back()) {
+            simplex.back() = contracted;
+            values.back() = contracted_value;
+            continue;
+        }
+        for (int i = 1; i <= dimension; ++i) {
+            if (used >= max_evaluations) return;
+            simplex[static_cast<std::size_t>(i)] =
+                clipUnit(simplex.front() +
+                         sigma * (simplex[static_cast<std::size_t>(i)] -
+                                  simplex.front()));
+            values[static_cast<std::size_t>(i)] =
+                evaluate(simplex[static_cast<std::size_t>(i)]);
+            ++used;
+        }
+    }
+}
+
+}  // namespace detail
+
+template <typename Objective>
+ParameterSearchResult minimize(Objective&& objective,
+                               const std::vector<ParameterBound>& bounds,
+                               const ParameterSearchConfig& config)
+{
+    const int dimension = static_cast<int>(bounds.size());
+    if (dimension <= 0) {
+        throw std::invalid_argument("parameter search needs a bound");
+    }
+    if (!(config.length_scale > 0.0) || config.candidate_count <= 0 ||
+        config.acquisition_evaluations < 0) {
+        throw std::invalid_argument("parameter search config is invalid");
+    }
+    for (const ParameterBound& bound: bounds) {
+        if (!(bound.upper > bound.lower) || !std::isfinite(bound.lower) ||
+            !std::isfinite(bound.upper)) {
+            throw std::invalid_argument("parameter bound is empty");
+        }
+        if (bound.logarithmic && !(bound.lower > 0.0)) {
+            throw std::invalid_argument("logarithmic bound must be positive");
+        }
+    }
+
+    const std::vector<int> primes = detail::firstPrimes(dimension);
+    int initial = config.initial_evaluations;
+    if (initial <= 0) initial = 4 * dimension;
+    if (initial < dimension + 1) initial = dimension + 1;
+
+    std::vector<Eigen::VectorXd> units;
+    std::vector<double> losses;
+    units.reserve(
+        static_cast<std::size_t>(initial + config.acquisition_evaluations));
+    losses.reserve(units.capacity());
+
+    auto evaluate = [&](const Eigen::VectorXd& unit) {
+        Eigen::VectorXd theta(dimension);
+        for (int dim = 0; dim < dimension; ++dim) {
+            theta[dim] = unitToParameter(unit[dim], bounds[dim]);
+        }
+        const double loss = objective(theta);
+        if (!std::isfinite(loss)) {
+            throw std::runtime_error("parameter loss is not finite");
+        }
+        units.push_back(unit);
+        losses.push_back(loss);
+        return loss;
+    };
+
+    for (int index = 1; index <= initial; ++index) {
+        evaluate(detail::haltonPoint(index, dimension, primes));
+    }
+    int best = detail::bestLossIndex(losses);
+    double initial_lo = losses.front();
+    double initial_hi = losses.front();
+    for (double loss: losses) {
+        initial_lo = std::min(initial_lo, loss);
+        initial_hi = std::max(initial_hi, loss);
+    }
+    // 10^2.5 separates an exponential pair residual from a unit-square bowl.
+    const bool polish_valley =
+        initial_lo >= 0.0 &&
+        initial_hi > std::pow(10.0, 2.5) * std::max(initial_lo, 1e-12);
+
+    ScalarGaussianProcess gp;
+    gp.setLengthScales(
+        Eigen::VectorXd::Constant(dimension, config.length_scale));
+    gp.setSignalVariance(1.0);
+    gp.setNoiseVariance(config.noise_variance);
+
+    for (int step = 0; step < config.acquisition_evaluations; ++step) {
+        if (config.stop_loss >= 0.0 &&
+            losses[static_cast<std::size_t>(best)] <= config.stop_loss) {
+            break;
+        }
+        const int n = static_cast<int>(losses.size());
+        Eigen::MatrixXd inputs(n, dimension);
+        Eigen::VectorXd outputs(n);
+        double mean = 0.0;
+        for (int i = 0; i < n; ++i) {
+            inputs.row(i) = units[static_cast<std::size_t>(i)].transpose();
+            outputs[i] = losses[static_cast<std::size_t>(i)];
+            mean += outputs[i];
+        }
+        mean /= static_cast<double>(n);
+        double variance = 0.0;
+        for (int i = 0; i < n; ++i) {
+            const double delta = outputs[i] - mean;
+            variance += delta * delta;
+        }
+        variance /= static_cast<double>(std::max(n - 1, 1));
+        const double scale = std::sqrt(variance);
+        if (!(scale > 1e-14)) break;
+        outputs = (outputs.array() - mean) / scale;
+        const double best_standardized =
+            (losses[static_cast<std::size_t>(best)] - mean) / scale;
+
+        gp.setObservations(inputs, outputs);
+        if (!gp.fit()) {
+            throw std::runtime_error("scalar GP covariance is not definite");
+        }
+
+        std::vector<Eigen::VectorXd> candidates;
+        candidates.reserve(static_cast<std::size_t>(config.candidate_count) +
+                           16);
+        const int halton_start = initial + 1 + step * config.candidate_count;
+        for (int k = 0; k < config.candidate_count; ++k) {
+            candidates.push_back(
+                detail::haltonPoint(halton_start + k, dimension, primes));
+        }
+        detail::appendLocalCandidates(units[static_cast<std::size_t>(best)],
+                                      &candidates);
+
+        double best_score = -std::numeric_limits<double>::infinity();
+        int chosen = -1;
+        constexpr int batch = 64;
+        for (int offset = 0; offset < static_cast<int>(candidates.size());
+             offset += batch) {
+            const int count =
+                std::min(batch, static_cast<int>(candidates.size()) - offset);
+            Eigen::MatrixXd queries(count, dimension);
+            std::vector<int> kept;
+            kept.reserve(static_cast<std::size_t>(count));
+            int row = 0;
+            for (int local = 0; local < count; ++local) {
+                const Eigen::VectorXd& point =
+                    candidates[static_cast<std::size_t>(offset + local)];
+                if (detail::nearObserved(point, units, 1e-6)) continue;
+                queries.row(row) = point.transpose();
+                kept.push_back(offset + local);
+                ++row;
+            }
+            if (row == 0) continue;
+            Eigen::VectorXd predicted;
+            Eigen::VectorXd deviation;
+            gp.predict(queries.topRows(row), predicted, deviation);
+            for (int local = 0; local < row; ++local) {
+                const double mu = predicted[local];
+                const double sigma = deviation[local];
+                double score = 0.0;
+                if (config.acquisition ==
+                    ParameterAcquisition::LowerConfidenceBound) {
+                    score = -lowerConfidenceBound(mu, sigma, config.ucb_kappa);
+                } else {
+                    score = expectedImprovementForMinimum(mu, best_standardized,
+                                                          sigma);
+                }
+                if (score > best_score) {
+                    best_score = score;
+                    chosen = kept[static_cast<std::size_t>(local)];
+                }
+            }
+        }
+        const bool improvement =
+            config.acquisition == ParameterAcquisition::LowerConfidenceBound ||
+            best_score > 0.0;
+        if (chosen < 0 || !improvement) break;
+        evaluate(candidates[static_cast<std::size_t>(chosen)]);
+        best = detail::bestLossIndex(losses);
+    }
+
+    if (polish_valley &&
+        !(config.stop_loss >= 0.0 &&
+          losses[static_cast<std::size_t>(best)] <= config.stop_loss)) {
+        detail::nelderMead(evaluate, units[static_cast<std::size_t>(best)],
+                           losses[static_cast<std::size_t>(best)],
+                           std::max(160, 40 * dimension), config.stop_loss);
+        best = detail::bestLossIndex(losses);
+    }
+
+    ParameterSearchResult result;
+    result.parameters.resize(dimension);
+    const Eigen::VectorXd& unit = units[static_cast<std::size_t>(best)];
+    for (int dim = 0; dim < dimension; ++dim) {
+        result.parameters[dim] = unitToParameter(unit[dim], bounds[dim]);
+    }
+    result.loss = losses[static_cast<std::size_t>(best)];
+    result.evaluations = static_cast<int>(losses.size());
+    return result;
+}
+
+}  // namespace bo
+}  // namespace gpr
+
+#endif  // GPR_BO_PARAMETER_SEARCH_H_

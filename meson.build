@@ -1358,6 +1358,11 @@ if get_option('do_install')
             'ProblemSetUp.h',
             'ProblemSetUp.inl',
         ],
+        'gpr/bo': [
+            'ExpectedImprovement.h',
+            'ParameterSearch.h',
+            'ScalarGaussianProcess.h',
+        ],
         'gpr/capi': [
             'gpr_optim_c.h',
         ],
@@ -1389,6 +1394,7 @@ if get_option('do_install')
             'CholeskyUpdate.h',
             'CholeskyPanels.h',
             'CompensatedSum.h',
+            'CovarianceEquilibration.h',
             'CusolverBackend.h',
             'DenseLLTInverse.h',
             'DistributedState.h',
@@ -1413,6 +1419,9 @@ if get_option('do_install')
             'Ceres.inl',
             'GaussianProcessRegression.h',
             'GaussianProcessRegression.inl',
+            'ObservationAcquisition.h',
+            'ScaleFreeTrustRegion.h',
+            'TrustRadius.h',
             'MapLBFGS.h',
             'MapLBFGS.inl',
             'MapObjective.h',
@@ -1442,6 +1451,7 @@ if get_option('do_install')
         ],
         'gpr/neb': [
             'DestRgsaddleClient.h',
+            'DestSellaSaddle.h',
             'NEBPath.h',
             'ObservationArchive.h',
             'rgsaddle_c_abi.h',
@@ -1451,6 +1461,7 @@ if get_option('do_install')
             'LikGaussian.inl',
         ],
         'gpr/optimization': [
+            'CoordinateResolution.h',
             'GPMinimizer.h',
             'LBFGS.h',
             'RgminStep.h',
@@ -1461,6 +1472,7 @@ if get_option('do_install')
             'AnalyticalPotentials.h',
             'GprMeanPotential.h',
             'PotentialWrapper.h',
+            'TersoffPotential.h',
         ],
         'gpr/prior': [
             'CovalentBondPrior.h',
@@ -1473,6 +1485,7 @@ if get_option('do_install')
             'PriorSqrtt.h',
             'PriorT.h',
             'PriorUnif.h',
+            'PopulationPrior.h',
             'ZBLPriorMean.h',
         ],
         'managers/io': [
