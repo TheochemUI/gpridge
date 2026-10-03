@@ -80,6 +80,14 @@ public:
     /// same atoms: i indexes `left`, j indexes `right`.
     TileEvaluator(const Geometry& left, const Geometry& right,
                   const Weights& weights);
+    /// Compact derivative groups, indexed by fine pair type. Each group
+    /// parameter moves all of its members' log lengths together. Group IDs
+    /// must cover 0..G-1; an empty map retains the fine-coordinate workspace.
+    TileEvaluator(const Geometry& geometry, const Weights& weights,
+                  const std::vector<Eigen::Index>& derivative_groups);
+    TileEvaluator(const Geometry& left, const Geometry& right,
+                  const Weights& weights,
+                  const std::vector<Eigen::Index>& derivative_groups);
 
     [[nodiscard]] Eigen::Index tileSize() const noexcept
     {
@@ -120,13 +128,20 @@ private:
     const Geometry& right_;     ///< the right (column) configurations
     const Weights& weights_;
     Eigen::Index length_count_ = 0;
+    std::vector<Eigen::Index> derivative_groups_;
     Eigen::Index i_ = -1;
     Eigen::Index j_ = -1;
     double kernel_ = 0.0;
-    Eigen::VectorXd s_t_;    ///< per type: sum_{f in t} w_f d_f^2
+    Eigen::VectorXd s_t_;    ///< per derivative group: sum w_f d_f^2
     Eigen::VectorXd coef_;   ///< per pair: 2 w_f d_f
     Eigen::VectorXd g_, h_;  ///< dof
-    Eigen::MatrixXd gt_, ht_;  ///< n_pt x dof
+    Eigen::MatrixXd gt_, ht_;  ///< derivative groups x dof
+    [[nodiscard]] Eigen::Index groupIndex(Eigen::Index type) const noexcept
+    {
+        return derivative_groups_.empty()
+                   ? type
+                   : derivative_groups_[static_cast<std::size_t>(type)];
+    }
     [[nodiscard]] Eigen::Index lengthIndex(Eigen::Index type) const noexcept
     {
         return weights_.scalar_length ? 0 : type;
