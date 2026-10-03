@@ -91,7 +91,8 @@ def main() -> None:
     w = sp.Matrix(sp.symbols("w0:3", real=True))
     var_diag, var_off = 1 / kappa, 1 / (2 * kappa)
     quadratic_variance = sum(w[a] ** 4 * var_diag for a in range(3)) + 4 * sum(
-        w[a] ** 2 * w[b] ** 2 * var_off for a in range(3) for b in range(a + 1, 3))
+        w[a] ** 2 * w[b] ** 2 * var_off for a in range(3) for b in range(a + 1, 3)
+    )
     unit = {w[2]: sp.sqrt(1 - w[0] ** 2 - w[1] ** 2)}
     assert sp.simplify(quadratic_variance.subs(unit) - 1 / kappa) == 0
 
@@ -110,13 +111,19 @@ def main() -> None:
     tau1, tau2 = sp.symbols("tau1 tau2", positive=True)
     C = a * v * sp.ones(2, 2) + sp.diag(1 / tau1, 1 / tau2)
     r = sp.Matrix([y1 - m, y2 - m])
-    joint = -sp.Rational(1, 2) * sp.log(C.det()) - sp.Rational(1, 2) * (r.T * C.inv() * r)[0, 0]
+    joint = (
+        -sp.Rational(1, 2) * sp.log(C.det())
+        - sp.Rational(1, 2) * (r.T * C.inv() * r)[0, 0]
+    )
     mean = (tau1 * y1 + tau2 * y2) / (tau1 + tau2) - m
     contrast = y1 - y2
     s = 1 / (tau1 + tau2)
-    split = (-sp.Rational(1, 2) * sp.log(a * v + s) - mean**2 / (2 * (a * v + s))
-             - sp.Rational(1, 2) * sp.log(1 / tau1 + 1 / tau2)
-             - contrast**2 / (2 * (1 / tau1 + 1 / tau2)))
+    split = (
+        -sp.Rational(1, 2) * sp.log(a * v + s)
+        - mean**2 / (2 * (a * v + s))
+        - sp.Rational(1, 2) * sp.log(1 / tau1 + 1 / tau2)
+        - contrast**2 / (2 * (1 / tau1 + 1 / tau2))
+    )
     assert sp.simplify(sp.expand_log(joint - split, force=True)) == 0
 
     # 4. Bracket of the marginal maximizer in either prior variance.
@@ -138,13 +145,20 @@ def main() -> None:
     assert sp.simplify(perturbation[0, 1] - e_k * W[0, 0] * W[1, 0]) == 0
 
     # 5. First-order eigenvalue perturbation under independent entries.
-    names = {(i, j): sp.Symbol(f"e{i}{j}", real=True) for i in range(3) for j in range(i, 3)}
+    names = {
+        (i, j): sp.Symbol(f"e{i}{j}", real=True) for i in range(3) for j in range(i, 3)
+    }
     E = sp.Matrix(3, 3, lambda i, j: names[(min(i, j), max(i, j))])
     first_order = (w.T * E * w)[0, 0]
     variances = {key: sp.Symbol(f"V{key[0]}{key[1]}", positive=True) for key in names}
-    variance = sum(sp.diff(first_order, names[key]) ** 2 * variances[key] for key in names)
+    variance = sum(
+        sp.diff(first_order, names[key]) ** 2 * variances[key] for key in names
+    )
     closed = sum(w[i] ** 4 * variances[(i, i)] for i in range(3)) + 4 * sum(
-        w[i] ** 2 * w[j] ** 2 * variances[(i, j)] for i in range(3) for j in range(i + 1, 3))
+        w[i] ** 2 * w[j] ** 2 * variances[(i, j)]
+        for i in range(3)
+        for j in range(i + 1, 3)
+    )
     assert sp.expand(variance - closed) == 0
 
     # 6. Level repulsion: the exact lowest eigenvalue of [[a, x], [x, b]]
@@ -171,13 +185,19 @@ def main() -> None:
     far = (-lam - sp.sqrt(discriminant)) / b
     positive = {lam: sp.Symbol("L", positive=True), b: sp.Symbol("B", positive=True)}
     d_sym = sp.Symbol("D", positive=True)
-    near_abs = sp.Abs(near.subs(positive).subs(sp.sqrt(discriminant.subs(positive)), d_sym))
-    far_abs = sp.Abs(far.subs(positive).subs(sp.sqrt(discriminant.subs(positive)), d_sym))
+    near_abs = sp.Abs(
+        near.subs(positive).subs(sp.sqrt(discriminant.subs(positive)), d_sym)
+    )
+    far_abs = sp.Abs(
+        far.subs(positive).subs(sp.sqrt(discriminant.subs(positive)), d_sym)
+    )
     L, B = positive[lam], positive[b]
     # |near| = |L - D| / B <= (L + D) / B = |far| for every D >= 0.
     assert sp.simplify(far_abs - (L + d_sym) / B) == 0
     assert sp.simplify(near_abs - sp.Abs(L - d_sym) / B) == 0
-    assert sp.simplify(sp.diff(gradient, sv).subs(sv, near) - sp.sqrt(discriminant)) == 0
+    assert (
+        sp.simplify(sp.diff(gradient, sv).subs(sv, near) - sp.sqrt(discriminant)) == 0
+    )
     # Existence: D >= 0 iff lambda^2 >= 2 b f; with b f <= 0 it always holds.
     assert sp.simplify(discriminant.subs(f, 0) - lam**2) == 0
     # The force target of the certificate: the |f| at which the discriminant
@@ -191,11 +211,15 @@ def main() -> None:
     # the stencil judges; the point's index then stands.
     s_c, s_f, s_b = sp.symbols("s_c s_f s_b", positive=True)
     variance = sum(
-        (sp.diff(discriminant, v) * sv) ** 2 for v, sv in ((lam, s_c), (f, s_f), (b, s_b))
+        (sp.diff(discriminant, v) * sv) ** 2
+        for v, sv in ((lam, s_c), (f, s_f), (b, s_b))
     )
-    assert sp.simplify(
-        variance - ((2 * lam * s_c) ** 2 + (2 * b * s_f) ** 2 + (2 * f * s_b) ** 2)
-    ) == 0
+    assert (
+        sp.simplify(
+            variance - ((2 * lam * s_c) ** 2 + (2 * b * s_f) ** 2 + (2 * f * s_b) ** 2)
+        )
+        == 0
+    )
     spread = sp.Symbol("D_s", positive=True)
     target = sp.solve(sp.Eq(discriminant, spread), f)[0]
     assert sp.simplify(target - (lam**2 - spread) / (2 * b)) == 0
@@ -207,21 +231,22 @@ def main() -> None:
     margin = A**2 - Z**2
     radical = sp.sqrt(B**2 * Z**2 + S**2 * margin)
     t = margin / (A * B + radical)
-    assert sp.simplify((A - B * t)**2 - Z**2 - S**2 * t**2) == 0
+    assert sp.simplify((A - B * t) ** 2 - Z**2 - S**2 * t**2) == 0
     # The remaining mean discriminant is nonnegative, selecting the
     # unsquared equation as well as its quadratic elimination.
-    assert sp.simplify(A - B * t - (A * radical + B * Z**2) /
-                       (A * B + radical)) == 0
+    assert sp.simplify(A - B * t - (A * radical + B * Z**2) / (A * B + radical)) == 0
     ratio = Z / A
-    scaled_radical_squared = (B * ratio)**2 + S**2 * (1 - ratio) * (1 + ratio)
+    scaled_radical_squared = (B * ratio) ** 2 + S**2 * (1 - ratio) * (1 + ratio)
     assert sp.simplify(scaled_radical_squared - radical**2 / A**2) == 0
     # A > Z >= 0 makes both radicals nonnegative, so their squared
     # identity supplies sqrt(scaled_radical_squared) = radical / A.
     scaled = (A - Z) * (1 + ratio) / (B + radical / A)
     assert sp.simplify(scaled - t) == 0
-    print("smoothed index certificate: prior invariance, posterior, marginal "
-          "bracket, eigenvalue spread, level repulsion, stationary curvature "
-          "and force target verified")
+    print(
+        "smoothed index certificate: prior invariance, posterior, marginal "
+        "bracket, eigenvalue spread, level repulsion, stationary curvature "
+        "and force target verified"
+    )
 
 
 if __name__ == "__main__":

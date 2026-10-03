@@ -22,7 +22,9 @@ def main():
     assert ci_half_width < sp.Rational(1, 2)
     assert distance.subs(ci_row, ci_half_width) == sp.Rational(3, 4)
     assert abs(frontier - frontier) < radius
-    print("CI-neighbourhood rows retain the blocking distance; a frontier row releases it.")
+    print(
+        "CI-neighbourhood rows retain the blocking distance; a frontier row releases it."
+    )
 
 
 if __name__ == "__main__":

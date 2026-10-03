@@ -27,6 +27,13 @@ assert minimum == -s.Rational(33, 50)
 interior = model.subs({x: -s.Rational(1, 5), y: 0, z: s.Rational(1, 5)})
 assert interior == -s.Rational(1, 5)
 assert minimum < interior
-print(json.dumps({"shifted_stationarity": True, "boundary_norm": True,
-                  "global_gap_identity": True,
-                  "model_improvement": str(minimum - interior)}))
+print(
+    json.dumps(
+        {
+            "shifted_stationarity": True,
+            "boundary_norm": True,
+            "global_gap_identity": True,
+            "model_improvement": str(minimum - interior),
+        }
+    )
+)

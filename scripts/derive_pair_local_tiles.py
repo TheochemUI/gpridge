@@ -101,11 +101,25 @@ def main() -> None:
     for t in range(2):
         theta = sp.symbols(f"theta{t}", real=True)
         derivative = sp.diff(tile.subs(lengths[t], sp.exp(theta)), theta).subs(
-            theta, sp.log(lengths[t]))
+            theta, sp.log(lengths[t])
+        )
         S_t = sum(w[f] * d[f] ** 2 for f in range(2) if types[f] == t)
-        g_t = sp.Matrix([2 * sum(w[f] * d[f] * JX[f, a] for f in range(2) if types[f] == t) for a in range(2)])
-        h_t = sp.Matrix([2 * sum(w[f] * d[f] * JY[f, a] for f in range(2) if types[f] == t) for a in range(2)])
-        SJ_t = sum((w[f] * JX[f, :].T * JY[f, :] for f in range(2) if types[f] == t), sp.zeros(2, 2))
+        g_t = sp.Matrix(
+            [
+                2 * sum(w[f] * d[f] * JX[f, a] for f in range(2) if types[f] == t)
+                for a in range(2)
+            ]
+        )
+        h_t = sp.Matrix(
+            [
+                2 * sum(w[f] * d[f] * JY[f, a] for f in range(2) if types[f] == t)
+                for a in range(2)
+            ]
+        )
+        SJ_t = sum(
+            (w[f] * JX[f, :].T * JY[f, :] for f in range(2) if types[f] == t),
+            sp.zeros(2, 2),
+        )
         closed_t = 2 * S_t * closed
         closed_t[0, 1:] += K * (-2 * h_t.T)
         closed_t[1:, 0] += K * (2 * g_t)

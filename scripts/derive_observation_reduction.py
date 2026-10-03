@@ -17,9 +17,7 @@ def main():
     candidate = lower * lower.T + noise * sp.eye(2)
     precision = candidate.inv()
     direct = sp.trace(cross * precision * cross.T)
-    streamed = sum(
-        (cross.row(i) * precision * cross.row(i).T)[0] for i in range(3)
-    )
+    streamed = sum((cross.row(i) * precision * cross.row(i).T)[0] for i in range(3))
     assert sp.simplify(direct - streamed) == 0
 
     # Derivative-major channels [E0,E1,E2,G0,G1,G2] select the entire
@@ -39,7 +37,8 @@ def main():
     target_trace = sum(posterior[i, i] for i in targets)
     for i in targets:
         assert posterior[i, i] == (
-            background[i, i] + residual_prior[i, i]
+            background[i, i]
+            + residual_prior[i, i]
             - whitened.col(i).dot(whitened.col(i))
             - active.col(i).dot(active.col(i))
         )
