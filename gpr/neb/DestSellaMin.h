@@ -18,7 +18,10 @@ namespace neb {
 class DestSellaMin {
 public:
     DestSellaMin() = default;
-    ~DestSellaMin() { release(); }
+    ~DestSellaMin()
+    {
+        release();
+    }
     DestSellaMin(const DestSellaMin&) = delete;
     DestSellaMin& operator=(const DestSellaMin&) = delete;
 
@@ -60,12 +63,16 @@ public:
         return client_->sellaMinPosition(sess_, out) == 0;
     }
 
-    [[nodiscard]] int64_t nAtoms() const noexcept { return n_atoms_; }
+    [[nodiscard]] int64_t nAtoms() const noexcept
+    {
+        return n_atoms_;
+    }
 
 private:
     void release()
     {
-        if (client_ != nullptr && sess_ != nullptr) client_->sellaMinFree(sess_);
+        if (client_ != nullptr && sess_ != nullptr)
+            client_->sellaMinFree(sess_);
         sess_ = nullptr;
         client_ = nullptr;
     }

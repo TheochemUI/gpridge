@@ -96,14 +96,14 @@ bool DestRgsaddleClient::load(const std::string& path)
         dlsym(lib_, "rgsaddle_sella_saddle_position"));
     ssad_free_ = reinterpret_cast<ssad_free_fn>(
         dlsym(lib_, "rgsaddle_sella_saddle_free"));
-    idx1_create_ = reinterpret_cast<idx1_create_fn>(
-        dlsym(lib_, "rgsaddle_index1_create"));
-    idx1_step_ = reinterpret_cast<idx1_step_fn>(
-        dlsym(lib_, "rgsaddle_index1_step"));
-    idx1_pos_ = reinterpret_cast<idx1_pos_fn>(
-        dlsym(lib_, "rgsaddle_index1_position"));
-    idx1_free_ = reinterpret_cast<idx1_free_fn>(
-        dlsym(lib_, "rgsaddle_index1_free"));
+    idx1_create_ =
+        reinterpret_cast<idx1_create_fn>(dlsym(lib_, "rgsaddle_index1_create"));
+    idx1_step_ =
+        reinterpret_cast<idx1_step_fn>(dlsym(lib_, "rgsaddle_index1_step"));
+    idx1_pos_ =
+        reinterpret_cast<idx1_pos_fn>(dlsym(lib_, "rgsaddle_index1_position"));
+    idx1_free_ =
+        reinterpret_cast<idx1_free_fn>(dlsym(lib_, "rgsaddle_index1_free"));
     mmode_create_ = reinterpret_cast<mmode_create_fn>(
         dlsym(lib_, "rgsaddle_minmode_create"));
     mmode_step_ =
@@ -253,8 +253,7 @@ DestRgsaddleClient::Index1 DestRgsaddleClient::index1Create(
     return idx1_create_(cfg, n_atoms, position, hessian, masses);
 }
 
-int DestRgsaddleClient::index1Step(Index1 sess,
-                                   gpr_rgsaddle_surface_fn surface,
+int DestRgsaddleClient::index1Step(Index1 sess, gpr_rgsaddle_surface_fn surface,
                                    void* user, gpr_rgsaddle_report_t* out)
 {
     if (!hasIndex1() || sess == nullptr) return -1;
