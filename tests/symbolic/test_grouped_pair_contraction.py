@@ -29,10 +29,16 @@ def checker():
     return load_script("check_grouped_pair_contraction")
 
 
-@pytest.mark.parametrize("name", [
-    "verify_spatial_blocks", "verify_length_differentials",
-    "verify_grouping_and_contractions", "verify_tied_chain_rule", "verify_masked_scatter",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "verify_spatial_blocks",
+        "verify_length_differentials",
+        "verify_grouping_and_contractions",
+        "verify_tied_chain_rule",
+        "verify_masked_scatter",
+    ],
+)
 def test_exact_derivations(derivation, name):
     getattr(derivation, name)()
 
@@ -58,7 +64,9 @@ def test_length_derivation_rejects_mutations(derivation, monkeypatch, mutation):
 
 def certificate_text(checker):
     return "\n".join(
-        f"CHECK {name} true" for name, count in checker.EXPECTED.items() for _ in range(count)
+        f"CHECK {name} true"
+        for name, count in checker.EXPECTED.items()
+        for _ in range(count)
     )
 
 
@@ -66,7 +74,9 @@ def test_all_certificates_required(checker):
     assert checker.verify_certificates(certificate_text(checker)) == 72
 
 
-@pytest.mark.parametrize("mutation", ["missing", "duplicate", "false", "unknown", "diagnostic"])
+@pytest.mark.parametrize(
+    "mutation", ["missing", "duplicate", "false", "unknown", "diagnostic"]
+)
 def test_invalid_certificates_fail(checker, mutation):
     lines = certificate_text(checker).splitlines()
     if mutation == "missing":
@@ -91,7 +101,9 @@ def test_child_failure_diagnostics_are_visible(checker, monkeypatch, capsys):
         calls += 1
         if calls == 1:
             return subprocess.CompletedProcess(argv, 0)
-        return subprocess.CompletedProcess(argv, 2, "syntax diagnostic\n", "child stderr\n")
+        return subprocess.CompletedProcess(
+            argv, 2, "syntax diagnostic\n", "child stderr\n"
+        )
 
     monkeypatch.setattr(checker.subprocess, "run", child)
     with pytest.raises(subprocess.CalledProcessError) as exc:
@@ -102,17 +114,25 @@ def test_child_failure_diagnostics_are_visible(checker, monkeypatch, capsys):
     assert "child stderr" in captured.err
 
 
-@pytest.mark.parametrize("script", [
-    "derive_grouped_pair_contraction.py", "derive_tied_length_scales.py",
-    "check_grouped_pair_contraction.py",
-])
-@pytest.mark.parametrize("flag,level", [("-O", None), ("-OO", None), (None, "1"), (None, "2")])
+@pytest.mark.parametrize(
+    "script",
+    [
+        "derive_grouped_pair_contraction.py",
+        "derive_tied_length_scales.py",
+        "check_grouped_pair_contraction.py",
+    ],
+)
+@pytest.mark.parametrize(
+    "flag,level", [("-O", None), ("-OO", None), (None, "1"), (None, "2")]
+)
 def test_optimized_python_refuses(script, flag, level):
     env = os.environ.copy()
     env.pop("PYTHONOPTIMIZE", None)
     if level is not None:
         env["PYTHONOPTIMIZE"] = level
-    argv = [sys.executable] + ([flag] if flag else []) + [str(ROOT / "scripts" / script)]
+    argv = (
+        [sys.executable] + ([flag] if flag else []) + [str(ROOT / "scripts" / script)]
+    )
     result = subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
     assert result.returncode != 0
     assert "verification requires assertions" in result.stderr.lower()
