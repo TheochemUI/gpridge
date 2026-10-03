@@ -1753,8 +1753,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                                 prior, measured_basis, measured_action);
                         const Eigen::MatrixXd block =
                             gpr::optim::completeMeasuredHessian(
-                                scale * prior, measured_basis,
-                                measured_action);
+                                scale * prior, measured_basis, measured_action);
                         if (block.rows() == dimension)
                             escape_hessian_ =
                                 physical * block * physical.transpose();
@@ -1791,13 +1790,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 second.valid ? flat_curvature(physical * second.mode) : 0.0;
             log_man << "Measured dimer spectrum: " << measured_count
                     << " measured columns of " << dimension
-                    << ", measured curvatures " << measured.curvatures(0)
-                    << " " << measured.curvatures(1) << ", model scale "
-                    << model_scale << ", model "
-                    << (lowest_negative ? "second" : "lowest") << " curvature "
-                    << second.curvature << " (flat within " << second_flat
-                    << "), certificate calls " << last_certificate_probe_calls_
-                    << ".\n";
+                    << ", measured curvatures " << measured.curvatures(0) << " "
+                    << measured.curvatures(1) << ", model scale " << model_scale
+                    << ", model " << (lowest_negative ? "second" : "lowest")
+                    << " curvature " << second.curvature << " (flat within "
+                    << second_flat << "), certificate calls "
+                    << last_certificate_probe_calls_ << ".\n";
             if (second.valid &&
                 second.curvature <
                     -std::max(measured.resolution, second_flat) &&
@@ -1841,17 +1839,17 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         {measured.resolution, std::sqrt(stencil_variance),
                          roundoff, flat_curvature(pair.col(k))});
                     for (int pass = 0; pass < 2; ++pass)
-                        residual -= measured_basis *
-                                    (measured_basis.transpose() * residual)
-                                        .eval();
+                        residual -=
+                            measured_basis *
+                            (measured_basis.transpose() * residual).eval();
                     log_man << "Measured dimer spectrum: Ritz pair " << k
                             << " residual " << residual_norm
                             << " against resolution " << tolerance << ".\n";
                     const double outside = residual.norm();
                     if (residual_norm > tolerance && outside > largest &&
-                        outside > std::sqrt(std::numeric_limits<
-                                            double>::epsilon()) *
-                                      residual_norm) {
+                        outside >
+                            std::sqrt(std::numeric_limits<double>::epsilon()) *
+                                residual_norm) {
                         largest = outside;
                         next = residual / outside;
                     }
@@ -1894,15 +1892,16 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         Eigen::VectorXd direction =
                             complement * soft.eigenvectors().col(0);
                         for (int pass = 0; pass < 2; ++pass)
-                            direction -= measured_basis *
-                                         (measured_basis.transpose() * direction)
-                                             .eval();
+                            direction -=
+                                measured_basis *
+                                (measured_basis.transpose() * direction).eval();
                         if (direction.norm() > 0.0) {
-                            log_man << "Measured dimer spectrum: the completion "
-                                       "holds a second eigenvalue "
-                                    << whole.eigenvalues()(1)
-                                    << "; measuring its softest unmeasured "
-                                       "direction.\n";
+                            log_man
+                                << "Measured dimer spectrum: the completion "
+                                   "holds a second eigenvalue "
+                                << whole.eigenvalues()(1)
+                                << "; measuring its softest unmeasured "
+                                   "direction.\n";
                             if (!measure_column(direction.normalized()))
                                 return false;
                             continue;
@@ -2106,10 +2105,9 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     // Hessian and updates it by Bofill from the surrogate gradients.
     // Without that session or that Hessian the older order-one session,
     // which builds its own, is used.
-    const bool measured_hessian = client.hasIndex1() &&
-                                  escape_hessian_.rows() == dof &&
-                                  escape_hessian_.cols() == dof &&
-                                  escape_hessian_.allFinite();
+    const bool measured_hessian =
+        client.hasIndex1() && escape_hessian_.rows() == dof &&
+        escape_hessian_.cols() == dof && escape_hessian_.allFinite();
     gpr::neb::DestSellaSaddle fallback;
     gpr::neb::DestRgsaddleClient::Index1 index1 = nullptr;
     if (measured_hessian) {
@@ -2164,8 +2162,7 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
         gpr::Index_t outside = 0;
         if (isInterAtomicDistanceTooBig(candidate, all_obs.R, outside)) break;
         accepted = position;
-        if (report.status == 1 ||
-            report.max_force <= stop_citeria_dimer.force)
+        if (report.status == 1 || report.max_force <= stop_citeria_dimer.force)
             break;
     }
     if (index1 != nullptr) client.index1Free(index1);
@@ -2212,8 +2209,8 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     calculateApproximatePotential(plus_side);
     calculateApproximatePotential(minus_side);
     gpr::Observation start = midpoint;
-    start.R = plus_side.E(0, 0) <= minus_side.E(0, 0) ? plus_side.R
-                                                       : minus_side.R;
+    start.R =
+        plus_side.E(0, 0) <= minus_side.E(0, 0) ? plus_side.R : minus_side.R;
     escape_hessian_ = 0.5 * (cartesian_hessian + cartesian_hessian.transpose());
     gpr::Observation recovery;
     // The session refits again; the rows above are already retained.
@@ -2230,9 +2227,9 @@ bool AtomicDimer::restartFromHigherOrderPoint(
         if (centre.E.size() == 0 || !std::isfinite(centre.E(0, 0)))
             return false;
         const double step = std::isfinite(transition_param.max_step_length) &&
-                                     transition_param.max_step_length > 0.0
-                                 ? transition_param.max_step_length
-                                 : separation;
+                                    transition_param.max_step_length > 0.0
+                                ? transition_param.max_step_length
+                                : separation;
         const double sign_choice =
             plus_side.E(0, 0) <= minus_side.E(0, 0) ? 1.0 : -1.0;
         bool escaped = false;
@@ -2272,7 +2269,8 @@ bool AtomicDimer::restartFromHigherOrderPoint(
         synchronizeObservedData();
     }
     middle_point_init = recovery;
-    if (getFinalOrientation().size() == dof) orient_init = getFinalOrientation();
+    if (getFinalOrientation().size() == dof)
+        orient_init = getFinalOrientation();
     log_man << "Higher-order restart: complete stencil refused the "
                "converged midpoint; order-one search moved "
             << (recovery.R - midpoint.R).norm() << ".\n";
@@ -5895,52 +5893,48 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
          ++outer_iter) {
-        log_man << "Outer relaxation iteration: " << outer_iter
-                << " (oracle_calls=" << getNumEvaluations() << ")"
-                << " pt_obj=" << gpr::PhaseTimers::objective_seconds
-                << " nobj=" << gpr::PhaseTimers::objective_count
-                << " pt_grad=" << gpr::PhaseTimers::gradient_seconds
-                << " pt_corr=" << gpr::PhaseTimers::correction_seconds
-                << " pt_resid=" << gpr::PhaseTimers::residual_seconds
-                << " pt_subset=" << gpr::PhaseTimers::subset_seconds
-                << " pt_cond=" << gpr::PhaseTimers::condition_seconds
-                << " pt_chol=" << gpr::PhaseTimers::cholesky_seconds
-                << " pt_asm=" << gpr::PhaseTimers::assembly_seconds
-                << " pt_pair=" << gpr::PhaseTimers::pair_objective_seconds
-                << " npair=" << gpr::PhaseTimers::pair_objective_count
-                << " pair_rows=" << gpr::PhaseTimers::pair_max_joint_rows
-                << " pt_pair_cov=" << gpr::PhaseTimers::pair_covariance_seconds
-                << " pt_pair_contract="
-                << gpr::PhaseTimers::pair_contraction_seconds
-                << " pt_chart=" << gpr::PhaseTimers::chart_objective_seconds
-                << " nchart=" << gpr::PhaseTimers::chart_objective_count
-                << " chart_rows=" << gpr::PhaseTimers::chart_max_joint_rows
-                << " pt_support=" << gpr::PhaseTimers::support_seconds
-                << " nsupport=" << gpr::PhaseTimers::support_expansions
-                << " pt_support_refit="
-                << gpr::PhaseTimers::support_refit_seconds
-                << " nsupport_refit=" << gpr::PhaseTimers::support_refit_count
-                << " pt_anchor_asm="
-                << gpr::PhaseTimers::projection_assembly_seconds
-                << " pt_anchor_factor="
-                << gpr::PhaseTimers::projection_factor_seconds
-                << " pt_anchor_cross="
-                << gpr::PhaseTimers::projection_cross_seconds
-                << " pt_anchor_solve="
-                << gpr::PhaseTimers::projection_solve_seconds
-                << " pt_anchor_schur="
-                << gpr::PhaseTimers::projection_schur_seconds
-                << " nprojection=" << gpr::PhaseTimers::projection_count
-                << " anchor_rows="
-                << gpr::PhaseTimers::projection_max_anchor_rows
-                << " rss_peak_mb=" << gpr::PhaseTimers::rss_peak_mb
-                << " rss_peak_phase=" << gpr::PhaseTimers::rss_peak_phase
-                << " pt_pred=" << gpr::PhaseTimers::predict_seconds
-                << " npred=" << gpr::PhaseTimers::predict_count
-                << " gp_mean_total=" << gp_predict_mean_seconds_
-                << " gp_variance_total=" << gp_predict_variance_seconds_
-                << " gp_mode_total=" << gp_mode_seconds_
-                << " pt_oracle=" << gpr::PhaseTimers::oracle_seconds << "\n";
+        log_man
+            << "Outer relaxation iteration: " << outer_iter
+            << " (oracle_calls=" << getNumEvaluations() << ")"
+            << " pt_obj=" << gpr::PhaseTimers::objective_seconds
+            << " nobj=" << gpr::PhaseTimers::objective_count
+            << " pt_grad=" << gpr::PhaseTimers::gradient_seconds
+            << " pt_corr=" << gpr::PhaseTimers::correction_seconds
+            << " pt_resid=" << gpr::PhaseTimers::residual_seconds
+            << " pt_subset=" << gpr::PhaseTimers::subset_seconds
+            << " pt_cond=" << gpr::PhaseTimers::condition_seconds
+            << " pt_chol=" << gpr::PhaseTimers::cholesky_seconds
+            << " pt_asm=" << gpr::PhaseTimers::assembly_seconds
+            << " pt_pair=" << gpr::PhaseTimers::pair_objective_seconds
+            << " npair=" << gpr::PhaseTimers::pair_objective_count
+            << " pair_rows=" << gpr::PhaseTimers::pair_max_joint_rows
+            << " pt_pair_cov=" << gpr::PhaseTimers::pair_covariance_seconds
+            << " pt_pair_contract="
+            << gpr::PhaseTimers::pair_contraction_seconds
+            << " pt_chart=" << gpr::PhaseTimers::chart_objective_seconds
+            << " nchart=" << gpr::PhaseTimers::chart_objective_count
+            << " chart_rows=" << gpr::PhaseTimers::chart_max_joint_rows
+            << " pt_support=" << gpr::PhaseTimers::support_seconds
+            << " nsupport=" << gpr::PhaseTimers::support_expansions
+            << " pt_support_refit=" << gpr::PhaseTimers::support_refit_seconds
+            << " nsupport_refit=" << gpr::PhaseTimers::support_refit_count
+            << " pt_anchor_asm="
+            << gpr::PhaseTimers::projection_assembly_seconds
+            << " pt_anchor_factor="
+            << gpr::PhaseTimers::projection_factor_seconds
+            << " pt_anchor_cross=" << gpr::PhaseTimers::projection_cross_seconds
+            << " pt_anchor_solve=" << gpr::PhaseTimers::projection_solve_seconds
+            << " pt_anchor_schur=" << gpr::PhaseTimers::projection_schur_seconds
+            << " nprojection=" << gpr::PhaseTimers::projection_count
+            << " anchor_rows=" << gpr::PhaseTimers::projection_max_anchor_rows
+            << " rss_peak_mb=" << gpr::PhaseTimers::rss_peak_mb
+            << " rss_peak_phase=" << gpr::PhaseTimers::rss_peak_phase
+            << " pt_pred=" << gpr::PhaseTimers::predict_seconds
+            << " npred=" << gpr::PhaseTimers::predict_count
+            << " gp_mean_total=" << gp_predict_mean_seconds_
+            << " gp_variance_total=" << gp_predict_variance_seconds_
+            << " gp_mode_total=" << gp_mode_seconds_
+            << " pt_oracle=" << gpr::PhaseTimers::oracle_seconds << "\n";
         if (auto* tracker = gpr::track::activeRun()) {
             // The dimer's state at every outer boundary: where the midpoint
             // is, what the oracle said there, which way the lowest mode
