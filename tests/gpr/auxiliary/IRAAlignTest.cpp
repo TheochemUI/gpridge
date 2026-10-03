@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "../../../gpr/auxiliary/IRAAlign.h"
+#include "../../../gpr/auxiliary/LebedevLaikov.h"
 
 #ifdef USE_READCON
 #include "readcon-core.h"
@@ -425,4 +426,47 @@ TEST(IRAAlignTest, MinDistRepairingThatChangesTheReactionKeepsIdentity)
     ASSERT_EQ(res.permutation.size(), 20u);
     for (size_t i = 0; i < res.permutation.size(); ++i)
         EXPECT_EQ(res.permutation[i], static_cast<int>(i));
+}
+
+TEST(LebedevLaikov, GridWeightsSumToOne)
+{
+    for (const int order : {6, 14, 26}) {
+        const std::vector<aux::LebedevNode> nodes = aux::lebedevLaikovGrid(order);
+        EXPECT_EQ(static_cast<int>(nodes.size()), order);
+        EXPECT_NEAR(aux::lebedevWeightSum(order), 1.0, 1.0e-12);
+        double direct = 0.0;
+        for (const aux::LebedevNode& node : nodes) {
+            direct += node.weight;
+            const double radius =
+                std::sqrt(node.x * node.x + node.y * node.y + node.z * node.z);
+            EXPECT_NEAR(radius, 1.0, 1.0e-12);
+        }
+        EXPECT_NEAR(direct, 1.0, 1.0e-12);
+    }
+}
+
+TEST(LebedevLaikov, RotatedIdenticalGeometryUnchangedWhenAlignOff)
+{
+    Eigen::VectorXd reference(9);
+    reference << 0.0, 0.0, 0.0, 1.1, 0.2, 0.0, 0.3, 1.4, 0.5;
+    Eigen::Matrix3d quarter_turn;
+    quarter_turn << 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+    Eigen::VectorXd rotated(9);
+    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> src(
+        reference.data(), 3, 3);
+    Eigen::Map<Eigen::Matrix<double, 3, Eigen::Dynamic>> dst(rotated.data(), 3,
+                                                             3);
+    dst = quarter_turn * src;
+
+    const std::vector<int> types{1, 6, 8};
+    const aux::OracleOrientation out = aux::orientGeometryForOracle(
+        rotated, reference, types, /*align=*/false, 1.8);
+
+    EXPECT_TRUE(out.passthrough);
+    ASSERT_EQ(out.positions.size(), rotated.size());
+    for (Eigen::Index i = 0; i < rotated.size(); ++i) {
+        EXPECT_EQ(out.positions[i], rotated[i]);
+    }
+    EXPECT_TRUE(out.rotation.isIdentity(0.0));
+    EXPECT_EQ(out.translation.norm(), 0.0);
 }

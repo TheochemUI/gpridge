@@ -828,6 +828,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     }
     sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
+    sexpat_cov_func->setPriorParametersLogNormal(prior_parameters);
 
     // Initialize constant covariance function
     const_cov_fun->setConstSigma2(parameters.constSigma2.value);

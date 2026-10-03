@@ -92,7 +92,7 @@ training set is seeded, not how the path is initialized).
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--neb-band-engine <kind>` | string | `dest-lbfgs` when dest rgmin is linked, else `internal-lbfgs` | Inner-band stepper. `dest-lbfgs` is dest rgmin L-BFGS and the production default when `USE_RGMIN`. `dest-fire` is dest rgmin FIRE2 (eOn's band default; the NEB force is non-conservative). `dest-rgsaddle` is dest rgsaddle BandSession (`DestRgsaddleBandEngine`) when `rgsaddle_library` loads; it needs `--rgsaddle-library` and does not need dest rgmin. `internal-lbfgs` is the parity harness. Unknown names exit 1. |
-| `--neb-lbfgs-max-move <A>` | double | 0.1 | Maximum per-step displacement (eOn `nebmmf` parity). |
+| `--neb-lbfgs-max-move <A>` | double | 0.1 | Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted Matter displacement. |
 | `--neb-lbfgs-memory N` | int | 20 | L-BFGS history length. |
 | `--neb-lbfgs-inverse-curvature <c>` | double | 0.01 | Initial inverse-curvature scale. |
 | `--neb-lbfgs-finite-difference <eps>` | double | 1e-6 | Finite-difference step for curvature estimation. |
@@ -181,6 +181,7 @@ surrogate is built, trained, and trusted.
 | `--scalefree-trust <bool>` | bool | false | Enable the scale-free trust region (off keeps behavior image-count invariant). |
 | `--scalefree-tau <tau>` | double | 0.5 | Scale-free trust region tau parameter. |
 | `--ls-prior <bool>` | bool | true | Two-sided chemistry-centered log-Gaussian length-scale prior (Karvonen). |
+| `--gp-lognormal-magn-prior <bool>` | bool | false | Log-normal prior on the positive signal variance `magnSigma2` (`PriorLogNormal`) instead of the half-Student-t or half-Cauchy magnitude prior. |
 | `--principled-nugget <bool>` | bool | true | Marchildon-Zingg diagonal nugget. |
 | `--kappa-max <k>` | double | 0.0 | Condition-number cap for the kernel matrix under `--principled-nugget`. 0 (or <=1) selects `principledKappaMaxDefault` (~1/sqrt(eps)). `--principled-nugget false` turns the nugget and cap off. |
 | `--gp-virtual-obs <bool>` | bool | false | Add virtual observations to the GP training set (`GPNEBConfig::use_virtual_observations`). |
@@ -246,6 +247,8 @@ surrogate is built, trained, and trusted.
 | `--uma-charge N` | int | 0 | UMA total charge. |
 | `--uma-spin N` | int | 1 | UMA spin multiplicity. |
 | `--metatomic-rotations N` | long | 0 | SO(3) rotational averaging count for metatomic predictions. |
+| `--metatomic-lebedev N` | int | 0 | Opt-in Lebedev-Laikov node set for SO(3) averaging: `0` (off), `6`, `14`, or `26`. Default `0` leaves the rotation-count path unchanged. |
+| `--oracle-ira-align <bool>` | bool | false | Rigid IRA alignment of each geometry onto the reactant immediately before the oracle energy evaluation. Default false, so a rotated geometry is evaluated unchanged. |
 | `--metatomic-so3-probe <bool>` | bool | false | Probe SO(3) sensitivity instead of applying the averaging policy. |
 | `--metatomic-deterministic <bool>` | bool | false | Force deterministic torch execution. |
 | `--metatomic-so3-policy <policy>` | enum | `adaptive` | One of `raw`, `adaptive`, `always`. Invalid values exit with an error. |

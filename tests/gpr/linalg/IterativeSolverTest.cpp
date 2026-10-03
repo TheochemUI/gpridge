@@ -206,7 +206,10 @@ TEST(IterativeSolverTest, RecurrenceDriftCannotCertifyConvergence)
     settings.max_iterations = 80;
     const auto result =
         gpr::linalg::preconditioned_cg(apply, identity, rhs, settings);
-    const double measured = (rhs - matrix * result.x).stableNorm();
+    // The solver residual is (b - apply_A(x)). A naked matrix * x is a
+    // different Eigen product under the project AVX flags and does not
+    // match that evaluated return.
+    const double measured = (rhs - apply(result.x)).stableNorm();
     ASSERT_FALSE(result.converged);
     EXPECT_GT(measured, settings.rtol * rhs.stableNorm());
     EXPECT_DOUBLE_EQ(result.final_residual, measured);

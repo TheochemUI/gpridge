@@ -409,6 +409,14 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     double e_plus = images_[i + 1].energy;
     double e_minus = images_[i - 1].energy;
 
+    // A quiet NaN must not reach std::abs: that raises an invalid
+    // floating-point exception when traps are on. The explicit branch
+    // returns a sized zero tangent and does not compare the energies.
+    if (!std::isfinite(e_i) || !std::isfinite(e_plus) ||
+        !std::isfinite(e_minus)) {
+        return Eigen::VectorXd::Zero(images_[i].positions.size());
+    }
+
     // Zero-norm fallback to tau_plus, matching eOn NEBTangent
     // normalizeTangent. The weighted-average branch can cancel to zero
     // at a strict extremum with symmetric |dE| and anti-parallel
@@ -528,10 +536,18 @@ void NEBPath::computeNEBForces()
 
     // eOn's weighted-spring strategy scales the stiffness over the full
     // reaction-energy interval, using the lower endpoint as its reference.
-    const double E_ref = std::min(images_[0].energy, images_[n - 1].energy);
-    double E_max = E_ref;
-    for (int i = 0; i < n; ++i) {
-        E_max = std::max(E_max, images_[i].energy);
+    // Ordered comparisons raise invalid on a quiet NaN, so the reduction
+    // runs only when every image energy is already known finite. That is
+    // also the only case that weights springs; kSpring does not read
+    // these values otherwise.
+    double E_ref = 0.0;
+    double E_max = 0.0;
+    if (use_energy_weighting) {
+        E_ref = std::min(images_[0].energy, images_[n - 1].energy);
+        E_max = E_ref;
+        for (int i = 0; i < n; ++i) {
+            E_max = std::max(E_max, images_[i].energy);
+        }
     }
     const double energy_range = E_max - E_ref;
 
@@ -550,6 +566,15 @@ void NEBPath::computeNEBForces()
     };
 
     for (int i = 1; i < n - 1; ++i) {
+        const Eigen::Index ncoord = images_[i].positions.size();
+        // Non-finite image energy: sized zero NEB gradient, and no abs
+        // of the energy differences inside tangent().
+        if (!std::isfinite(images_[i].energy) ||
+            !std::isfinite(images_[i - 1].energy) ||
+            !std::isfinite(images_[i + 1].energy)) {
+            neb_forces_[i] = Eigen::VectorXd::Zero(ncoord);
+            continue;
+        }
         Eigen::VectorXd tau = tangent(i);
         const Eigen::VectorXd& grad = images_[i].gradient;
 

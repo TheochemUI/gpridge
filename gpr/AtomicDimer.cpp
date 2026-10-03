@@ -12,6 +12,7 @@
 
 #include "AtomicDimer.h"
 
+#include <optional>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
@@ -1583,21 +1584,35 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         // magnitudes over the stencil width, above the actions' scale.
         const auto roundoff_error = [&](const Eigen::VectorXd& g_plus,
                                         const Eigen::VectorXd& g_minus,
-                                        double step) {
-            return (eps * (g_plus.array().abs() + g_minus.array().abs()) /
-                    (2.0 * step))
-                .max(roundoff_scale)
-                .matrix()
-                .eval();
+                                        double step)
+            -> std::optional<Eigen::VectorXd> {
+            if (!(step > 0.0) || !std::isfinite(step) ||
+                g_plus.size() != g_minus.size() || !g_plus.allFinite() ||
+                !g_minus.allFinite())
+                return std::nullopt;
+            Eigen::VectorXd error =
+                (eps * (g_plus.array().abs() + g_minus.array().abs()) /
+                 (2.0 * step))
+                    .max(roundoff_scale)
+                    .matrix();
+            if (!error.allFinite()) return std::nullopt;
+            return error;
         };
         // Entrywise error of a coarse column: the even residual over the
         // separation, the stencil's own cubic scale, above roundoff.
         const auto coarse_error = [&](const Eigen::VectorXd& even_residual,
-                                      const Eigen::VectorXd& roundoff) {
-            return (even_residual.array().abs() / separation)
-                .max(roundoff.array())
-                .matrix()
-                .eval();
+                                      const Eigen::VectorXd& roundoff)
+            -> std::optional<Eigen::VectorXd> {
+            if (!(separation > 0.0) || !std::isfinite(separation) ||
+                even_residual.size() != roundoff.size() ||
+                !even_residual.allFinite() || !roundoff.allFinite())
+                return std::nullopt;
+            Eigen::VectorXd error =
+                (even_residual.array().abs() / separation)
+                    .max(roundoff.array())
+                    .matrix();
+            if (!error.allFinite()) return std::nullopt;
+            return error;
         };
         struct ColumnStencil {
             Eigen::VectorXd cartesian;
@@ -1613,20 +1628,21 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 .transpose();
         for (Eigen::Index j = 0; j < 2; ++j) {
             const Eigen::VectorXd even = j == 0 ? axis_even : even_residual;
-            const Eigen::VectorXd roundoff = roundoff_error(
+            const auto roundoff = roundoff_error(
                 (j == 0 ? axis_plus.G : plus.G).row(0).transpose(),
                 (j == 0 ? axis_minus.G : minus.G).row(0).transpose(),
                 separation);
-            Eigen::VectorXd error = coarse_error(even, roundoff);
-            if (refined_transverse && initial_truncation.cols() == 2)
-                error = initial_truncation.col(j)
-                            .array()
-                            .abs()
-                            .max(roundoff.array())
-                            .matrix();
+            if (!roundoff) return false;
+            auto error = coarse_error(even, *roundoff);
+            if (!error) return false;
+            if (refined_transverse && initial_truncation.cols() == 2) {
+                const Eigen::VectorXd column = initial_truncation.col(j);
+                if (!column.allFinite()) return false;
+                *error = column.array().abs().max(roundoff->array()).matrix();
+            }
             columns.push_back({physical.transpose() * basis.col(j),
                                physical.transpose() * action.col(j),
-                               physical_variance(error), refined_transverse});
+                               physical_variance(*error), refined_transverse});
             stencils.push_back({basis.col(j), action.col(j), even});
         }
         const auto measure_pair = [&](const Eigen::VectorXd& cartesian,
@@ -1649,15 +1665,18 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             const Eigen::VectorXd even =
                 (0.5 * (probes.G.row(0) + probes.G.row(1)) - midpoint.G.row(0))
                     .transpose();
-            const Eigen::VectorXd roundoff =
+            const auto roundoff =
                 roundoff_error(probes.G.row(0).transpose(),
                                probes.G.row(1).transpose(), separation);
+            if (!roundoff) return false;
+            const auto error = coarse_error(even, *roundoff);
+            if (!error) return false;
             log_man << "Measured dimer spectrum: column " << columns.size()
                     << " model curvature " << direction.dot(prior * direction)
                     << " measured "
                     << direction.dot(physical.transpose() * coarse) << ".\n";
             columns.push_back({direction, physical.transpose() * coarse,
-                               physical_variance(coarse_error(even, roundoff)),
+                               physical_variance(*error),
                                false});
             stencils.push_back({cartesian, coarse, even});
             return true;
@@ -5271,6 +5290,7 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
     calculateApproximateVariance(variance_probe_scratch_);
     if (variance_probe_scratch_.E.size() == 0) return false;
     if (variance_probe_scratch_.G.size() == 0) return false;
+    if (!variance_probe_scratch_.E.allFinite()) return false;
 
     const double var_max = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
     const double force_tau =

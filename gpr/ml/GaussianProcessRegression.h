@@ -1394,6 +1394,18 @@ public:
     {
         return use_ls_prior_;
     }
+    /// Opt-in log-normal prior on magnSigma2 (PriorLogNormal). Off keeps
+    /// the half-Student-t or half-Cauchy magnitude prior.
+    void setUseLogNormalMagnPrior(bool use) noexcept
+    {
+        scg_opt_settings.map_use_lognormal_magn_prior = use;
+        if (sexpat_cov_func) sexpat_cov_func->setUseLogNormalMagnPrior(use);
+    }
+    [[nodiscard]] bool useLogNormalMagnPrior() const noexcept
+    {
+        return sexpat_cov_func ? sexpat_cov_func->useLogNormalMagnPrior()
+                               : scg_opt_settings.map_use_lognormal_magn_prior;
+    }
     /// Floor each pair type's length-scale seed (and the MAP prior anchor
     /// rho0) at the covalent-bond descriptor scale 1/r_bond. The measured
     /// seed is the pair type's inverse-distance spread over the rows; a

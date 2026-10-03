@@ -229,6 +229,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                !gradient.allFinite();
     };
     auto gradient_stationary = [](const Eigen::VectorXd& gradient) {
+        if (gradient.size() == 0 || !gradient.allFinite()) return false;
         return gradient.lpNorm<Eigen::Infinity>() <= std::sqrt(DBL_EPSILON);
     };
 
@@ -460,7 +461,9 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         // The observed objective range is independent of its additive zero.
         const double func_tol = settings.common.tolerance_func *
                                 (1.0 + (objective_max - objective_min));
-        if (step.norm() <= step_tol || std::fabs(f_old - f) <= func_tol ||
+        if (step.norm() <= step_tol ||
+            (std::isfinite(f_old) && std::isfinite(f) &&
+             std::fabs(f_old - f) <= func_tol) ||
             gradient_stationary(grad)) {
             this->failedOptim = false;
             cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
