@@ -50,11 +50,11 @@ public:
             mode == nullptr) {
             return false;
         }
+        release();
         if (force_gate < RGSADDLE_FORCE_L2 ||
             force_gate > RGSADDLE_FORCE_MAX_ATOM) {
             return false;
         }
-        release();
         rgsaddle_minmode_config_t cfg{};
         cfg.version.major = RGSADDLE_ABI_MAJOR;
         cfg.version.minor = 0;
