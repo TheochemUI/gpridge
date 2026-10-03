@@ -55,6 +55,11 @@ public:
     [[nodiscard]] Eigen::MatrixXd adjointRows(
         const Eigen::MatrixXd& conditional_weight, Eigen::Index first,
         Eigen::Index count) const;
+    /// Rows of the observation lift T with anchor rows -Caa^-1 Caq and
+    /// query rows I, so dC = T^T dK T for fixed anchor noise. The requested
+    /// geometry range appears in each channel; columns are query channels.
+    [[nodiscard]] Eigen::MatrixXd observationLiftRows(Eigen::Index first,
+                                                     Eigen::Index count) const;
     /// Consume this fitted projection as a rank-local prediction operator.
     /// Distributed factors transfer collectively once on their process group.
     /// The kernel and anchors must define the joint matrix supplied to prepare.
