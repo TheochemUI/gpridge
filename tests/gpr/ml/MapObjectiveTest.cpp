@@ -261,6 +261,41 @@ TEST(MapObjectiveTest, ConfiguredPriorsDifferFromWeaklyInformativeDefaults)
     EXPECT_NE(weight * (-lp_magn - w(0)), 0.0);
 }
 
+TEST(MapObjectiveTest, LogNormalMagnPriorMatchesFormulaAndStaysFinite)
+{
+    Eigen::VectorXd w(1);
+    w << 800.0;  // exp(w) overflows; the log-density must still be finite
+    MapObjectiveConfig cfg;
+    cfg.weight_mode = gpr::MapPriorWeightMode::Full;
+    cfg.barrier_strength = 0.1;
+    cfg.use_magn_ceiling = false;
+    cfg.use_lognormal_magn_prior = true;
+    const double mu = 0.3;
+    const double s2 = 1.7;
+    cfg.magn_prior.setMu(mu);
+    cfg.magn_prior.setS2(s2);
+
+    double energy = 0.0;
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(1);
+    applyMapPenalty(w, cfg, energy, &gradient);
+
+    const double dw = w(0) - mu;
+    const double expect =
+        0.5 * std::log(2.0 * M_PI * s2) + 0.5 * dw * dw / s2;
+    EXPECT_TRUE(std::isfinite(energy));
+    EXPECT_NEAR(energy, expect, 1e-8);
+    EXPECT_NEAR(gradient(0), dw / s2, 1e-8);
+
+    Eigen::VectorXd gradient_only = Eigen::VectorXd::Zero(1);
+    ASSERT_TRUE(applyMapPenaltyGradient(w, cfg, gradient_only));
+    EXPECT_NEAR(gradient_only(0), dw / s2, 1e-8);
+
+    Eigen::VectorXd direction(1);
+    direction << 0.5;
+    EXPECT_NEAR(mapPenaltyDirectionalCurvature(w, direction, cfg),
+                direction(0) * direction(0) / s2, 1e-12);
+}
+
 TEST(MapObjectiveTest, MapConfigFromSettingsCopiesWeightModeAndPriors)
 {
     gpr::ScgOptimizationSettings settings;

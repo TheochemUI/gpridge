@@ -77,6 +77,11 @@ inline void SexpatCF::setPriorParametersSqrtt(const PriorBase& prior)
     prior_parameters_sqrtt.setParameters(prior);
 }
 
+inline void SexpatCF::setPriorParametersLogNormal(const PriorBase& prior)
+{
+    prior_parameters_lognormal.setParameters(prior);
+}
+
 inline PriorBase SexpatCF::getPriorParametersGaussian()
 {
     return prior_parameters_gaussian;
@@ -85,6 +90,21 @@ inline PriorBase SexpatCF::getPriorParametersGaussian()
 inline PriorBase SexpatCF::getPriorParametersSqrtt()
 {
     return prior_parameters_sqrtt;
+}
+
+inline PriorBase SexpatCF::getPriorParametersLogNormal()
+{
+    return prior_parameters_lognormal;
+}
+
+inline void SexpatCF::setUseLogNormalMagnPrior(bool enabled) noexcept
+{
+    use_lognormal_magn_prior_ = enabled;
+}
+
+inline bool SexpatCF::useLogNormalMagnPrior() const noexcept
+{
+    return use_lognormal_magn_prior_;
 }
 
 inline void SexpatCF::setModelProfile(GPModelProfile profile)
