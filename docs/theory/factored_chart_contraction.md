@@ -32,27 +32,27 @@ The log-magnitude contraction is
 \(k[E+a(X-Y+F)-a^2O]\). The log-length contraction is
 \(k[sE+a(s-2)(X-Y+F)-a^2(s-4)O]\).
 These identities retain the full affine metric and every force channel.
-Only affine charts use this path; other charts use the general contraction.
+Affine charts use this path. Other charts contract dense derivative row blocks.
 
 ## Arithmetic and storage
 
 Products and chart projections use binary64 arithmetic. Inner products and
 row sums retain a TwoSum correction. Scaling proceeds from the weight inward,
 including \(k(a(ax))\), so forming \(a^2\) alone cannot erase a representable term.
-Rows are accumulated in geometry order. Each row belongs to one MPI rank,
+Rows accumulate in geometry order. Each row belongs to one Message Passing Interface (MPI) rank,
 including executions with idle ranks or split communicators.
 
 For normal operations with no overflow, let \(u=2^{-53}\) and
 \(\gamma_n=nu/(1-nu)\). A product chain has relative error bounded by
-\(\gamma_n\). A matrix product entry has an absolute error bound proportional
-to its sum of absolute products. This permits cancellation of the exact entry.
-Errors in projected factors must be included when bounding the final contraction.
+\(\gamma_n\). An entry's error bound uses its sum of product magnitudes.
+This permits cancellation of the exact entry.
+Projected factor errors also contribute to the full sum.
 
 For exact TwoSum residuals, rounding the accumulated correction contributes
 at most \(\gamma_n^2\sum_i|v_i|\). Rounded scalar products add their own error.
 The pair budget is \([u+(1+u)\gamma_n^2]\sum_i|x_i y_i|\);
-rounding the final sum adds another rounding step.
-These bounds assume normal intermediates and no overflow. Separate exact
+rounding sum plus correction adds another rounding step.
+These bounds require normal intermediates and no overflow. Separate exact
 binary64 certificates cover the documented subnormal examples.
 The certificates treat the computed kernel value as an input; they do not
 certify the platform exponential, linear solve, or nonlinear optimizer.
@@ -74,7 +74,7 @@ includes subnormals.
 
 From `proofs/lean`, run `lake build GprOptim` and `lake env lean Audit.lean`.
 The Lean identities cover arbitrary finite matrix dimensions, indefinite
-weights, the channel permutation, rank ownership and absolute error summation.
+weights, the channel permutation, rank ownership and error summation without division by the exact value.
 The C++ suites compare dense transport, finite differences, cancellation,
-subnormal terms and distributed execution. Molecular acceptance additionally
+subnormal terms and distributed execution. Molecular acceptance
 requires the Baker and Birkholz results, measured walltime and force-call counts.
