@@ -3,6 +3,11 @@
 # ///
 """Derive precision pooling without a variance floor."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

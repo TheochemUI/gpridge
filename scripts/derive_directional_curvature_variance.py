@@ -1,5 +1,10 @@
 """Verify the joint-covariance contraction for a centered curvature stencil."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import hashlib
 import json
 from pathlib import Path

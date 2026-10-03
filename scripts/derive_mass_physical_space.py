@@ -1,4 +1,9 @@
 """Exact finite-force index comparison for Cartesian rigid-motion gauges."""
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import itertools
 import json
 import sympy as sp

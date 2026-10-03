@@ -26,6 +26,11 @@ a window is at least the stepper's L-BFGS memory, the horizon over which
 its quasi-Newton model is built.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

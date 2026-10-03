@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Block identities for conditioning without unused query covariance blocks."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

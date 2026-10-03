@@ -14,6 +14,11 @@ This uses existing force tolerances and is invariant to positive force-unit
 rescaling.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

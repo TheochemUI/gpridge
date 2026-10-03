@@ -1,5 +1,10 @@
 """Exact Frobenius contraction of symmetric covariance blocks."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as sp

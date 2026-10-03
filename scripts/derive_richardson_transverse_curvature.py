@@ -15,6 +15,11 @@ is the truncation term the single-separation estimate carried.  Prints the
 identities and the first surviving term for a quintic force.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 F0, c, b, d, e, f, h, s = sp.symbols("F0 c b d e f h s", real=True)

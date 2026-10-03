@@ -7,6 +7,11 @@ The no-change case supplies no radius information and is assigned 1/2.
 This is a model-accuracy criterion, not a convergence theorem.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import hashlib
 import json
 from pathlib import Path

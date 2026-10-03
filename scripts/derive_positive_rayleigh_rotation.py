@@ -1,5 +1,10 @@
 """A positive directional curvature does not rule out a negative eigenmode."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 import sympy as sp
 

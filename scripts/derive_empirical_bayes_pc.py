@@ -47,6 +47,11 @@ likelihood. Two facts make this the right estimator and tractable:
 Everything below is checked symbolically; the script asserts and prints PASS.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 
