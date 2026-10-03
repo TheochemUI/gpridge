@@ -217,6 +217,7 @@ test_array = [  #
     ['test_block_ownership', files('gpr/ml/BlockOwnershipTest.cpp')],
     ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
     ['test_rgmin_lbfgs', files('gpr/ml/RgminLbfgsTest.cpp')],
+    ['test_rgmin_objective', files('gpr/ml/RgminObjectiveTest.cpp')],
     ['test_dest_lbfgs_engine', files('gpr/neb/DestLbfgsEngineTest.cpp')],
     ['test_dest_dimer_rotation', files('gpr/dimer/DestDimerRotationTest.cpp')],
     ['test_rgmin_step', files('gpr/optimization/RgminStepTest.cpp')],

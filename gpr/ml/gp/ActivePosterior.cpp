@@ -378,6 +378,16 @@ struct ChartFitObjective {
     Eigen::VectorXd cached_gradient;
     double cached_energy = std::numeric_limits<double>::quiet_NaN();
 
+    // Each cache miss owns one ActiveObjectiveTimer increment.
+    static constexpr std::size_t objective_cache_miss_work = 1;
+
+    const Eigen::VectorXd* cachedObjectiveParameters() const
+    {
+        return std::isfinite(cached_energy) && posterior.valid()
+                   ? &cached_theta
+                   : nullptr;
+    }
+
     void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
@@ -484,6 +494,16 @@ struct ActiveFitObjective {
     Eigen::VectorXd cached_parameters;
     Eigen::VectorXd cached_gradient;
     double cached_energy = std::numeric_limits<double>::quiet_NaN();
+
+    // Each cache miss owns one ActiveObjectiveTimer increment.
+    static constexpr std::size_t objective_cache_miss_work = 1;
+
+    const Eigen::VectorXd* cachedObjectiveParameters() const
+    {
+        return std::isfinite(cached_energy) && posterior.valid()
+                   ? &cached_parameters
+                   : nullptr;
+    }
 
     void selectParameters()
     {
