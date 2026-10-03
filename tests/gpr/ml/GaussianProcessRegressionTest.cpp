@@ -1938,8 +1938,8 @@ TEST_F(GaussianProcessRegressionTest,
                 double fine_energy = 0.0;
                 Eigen::VectorXd fine_gradient;
                 gpr::EnergyAndGradient fine(fine_energy, fine_gradient);
-                inner.evaluateEnergyAndGradient(point, set.x, set.x_ind,
-                                                set.y, fine);
+                inner.evaluateEnergyAndGradient(point, set.x, set.x_ind, set.y,
+                                                fine);
                 ASSERT_TRUE(std::isfinite(fine_energy));
                 ASSERT_TRUE(fine_gradient.allFinite());
                 Eigen::VectorXd expected = fine_gradient;
@@ -1955,8 +1955,8 @@ TEST_F(GaussianProcessRegressionTest,
                 Eigen::VectorXd grouped_gradient;
                 gpr::EnergyAndGradient grouped(grouped_energy,
                                                grouped_gradient);
-                tied.evaluateEnergyAndGradient(point, set.x, set.x_ind,
-                                               set.y, grouped);
+                tied.evaluateEnergyAndGradient(point, set.x, set.x_ind, set.y,
+                                               grouped);
                 EXPECT_GT(this->pair_local_grouped_gradients_for_testing_,
                           before);
                 EXPECT_DOUBLE_EQ(grouped_energy, fine_energy);
@@ -1966,9 +1966,9 @@ TEST_F(GaussianProcessRegressionTest,
                 gpr::EigenMatrix actual_covariance;
                 ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
                     geometry, set.x, set.x_ind, actual_covariance, true, true));
-                EXPECT_TRUE((actual_covariance.array() ==
-                             expected_covariance.array())
-                                .all());
+                EXPECT_TRUE(
+                    (actual_covariance.array() == expected_covariance.array())
+                        .all());
             }
         }
     }
