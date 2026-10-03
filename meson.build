@@ -1362,6 +1362,7 @@ if get_option('do_install')
             'ExpectedImprovement.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',
+            'StationaryKernel.h',
         ],
         'gpr/capi': [
             'gpr_optim_c.h',
