@@ -36,3 +36,4 @@ import GprOptim.AppendedPrecision
 import GprOptim.MeasuredForceTrust
 import GprOptim.ConditionedForceResolution
 import GprOptim.MeasuredEscape
+import GprOptim.FactoredChartContraction
