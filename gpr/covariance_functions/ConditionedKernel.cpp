@@ -12,6 +12,7 @@
 #include "../auxiliary/MatrixComparison.h"
 #include "../linalg/CholeskyPanels.h"
 #include "../linalg/ScalapackPDPotrfInverse.h"
+#include "../ml/PhaseTimers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/DistributedState.h"
 #endif
@@ -400,6 +401,9 @@ bool ConditionalKernelProjection::prepare(
         const Eigen::Index channels = dimensions_ + 1;
         const Eigen::Index order = anchor_rows_ * channels;
         if (order > std::numeric_limits<int>::max()) return false;
+        ++PhaseTimers::projection_count;
+        PhaseTimers::projection_max_anchor_rows = std::max(
+            PhaseTimers::projection_max_anchor_rows, static_cast<long>(order));
         execution->initialize(static_cast<int>(channels));
         int descriptor[9];
         auto local = execution->alloc_local(
@@ -407,6 +411,8 @@ bool ConditionalKernelProjection::prepare(
         if (local.empty()) local.resize(1, 0.0);
         int valid = 1;
         try {
+            ScopedPhaseTimer timer(PhaseTimers::projection_assembly_seconds,
+                                     "projection anchor assembly");
             const auto prepared_tiles =
                 kernel.prepareJointCovarianceTiles(anchors);
             const bool whole_tiles = execution->block_size() == channels;
@@ -495,11 +501,17 @@ bool ConditionalKernelProjection::prepare(
         factor_->observation_major = true;
         factor_->distributed =
             std::make_unique<linalg::ScalapackPDPotrfInverse>(execution);
-        if (!factor_->distributed->factorise(std::move(local), descriptor,
-                                             static_cast<int>(order)))
-            return false;
+        {
+            ScopedPhaseTimer timer(PhaseTimers::projection_factor_seconds,
+                                     "projection factor");
+            if (!factor_->distributed->factorise(std::move(local), descriptor,
+                                                 static_cast<int>(order)))
+                return false;
+        }
         Eigen::MatrixXd aq, qq;
         try {
+            ScopedPhaseTimer timer(PhaseTimers::projection_cross_seconds,
+                                     "projection cross covariance");
             aq = kernel.jointEnergyGradientCrossCovariance(anchors, query);
             qq = kernel.jointEnergyGradientCovariance(query);
             const Eigen::Index query_order = query_rows_ * channels;
@@ -517,12 +529,20 @@ bool ConditionalKernelProjection::prepare(
         for (Eigen::Index row = 0; row < order; ++row)
             ordered.row(row) =
                 aq.row((row % channels) * anchor_rows_ + row / channels);
-        ordered = factor_->distributed->solve_mat(ordered);
+        {
+            ScopedPhaseTimer timer(PhaseTimers::projection_solve_seconds,
+                                     "projection solve");
+            ordered = factor_->distributed->solve_mat(ordered);
+        }
         weights_.resize(aq.rows(), aq.cols());
         for (Eigen::Index row = 0; row < order; ++row)
             weights_.row((row % channels) * anchor_rows_ + row / channels) =
                 ordered.row(row);
-        covariance = conditionalCovariance(qq, aq, weights_);
+        {
+            ScopedPhaseTimer timer(PhaseTimers::projection_schur_seconds,
+                                     "projection Schur complement");
+            covariance = conditionalCovariance(qq, aq, weights_);
+        }
         valid_ = covariance.allFinite() && weights_.allFinite();
         return valid_;
     }
@@ -556,6 +576,9 @@ bool ConditionalKernelProjection::prepareBlocks(
                              aq.allFinite() && qq.allFinite(),
                          execution))
         return false;
+    ++PhaseTimers::projection_count;
+    PhaseTimers::projection_max_anchor_rows = std::max(
+        PhaseTimers::projection_max_anchor_rows, static_cast<long>(na));
     factor_ = std::make_unique<Factor>();
     if (aa.size()) aa.diagonal() += anchor_noise;
 #ifdef GPR_LINALG_SCALAPACK
@@ -566,10 +589,18 @@ bool ConditionalKernelProjection::prepareBlocks(
         auto values = execution->scatter(aa, static_cast<int>(na),
                                          static_cast<int>(na), descriptor);
         aa.resize(0, 0);
-        if (!factor_->distributed->factorise(std::move(values), descriptor,
-                                             static_cast<int>(na)))
-            return false;
-        weights_ = factor_->distributed->solve_mat(aq);
+        {
+            ScopedPhaseTimer timer(PhaseTimers::projection_factor_seconds,
+                                     "projection factor");
+            if (!factor_->distributed->factorise(std::move(values), descriptor,
+                                                 static_cast<int>(na)))
+                return false;
+        }
+        {
+            ScopedPhaseTimer timer(PhaseTimers::projection_solve_seconds,
+                                     "projection solve");
+            weights_ = factor_->distributed->solve_mat(aq);
+        }
     } else
 #else
     if (execution)
@@ -578,11 +609,23 @@ bool ConditionalKernelProjection::prepareBlocks(
 #endif
     {
         factor_->lower = std::move(aa);
-        const Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> local(factor_->lower);
+        const auto local = [&] {
+            ScopedPhaseTimer timer(PhaseTimers::projection_factor_seconds,
+                                     "projection factor");
+            return Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>>(factor_->lower);
+        }();
         if (local.info() != Eigen::Success) return false;
-        weights_ = local.solve(aq);
+        {
+            ScopedPhaseTimer timer(PhaseTimers::projection_solve_seconds,
+                                     "projection solve");
+            weights_ = local.solve(aq);
+        }
     }
-    covariance = conditionalCovariance(qq, aq, weights_);
+    {
+        ScopedPhaseTimer timer(PhaseTimers::projection_schur_seconds,
+                                 "projection Schur complement");
+        covariance = conditionalCovariance(qq, aq, weights_);
+    }
     valid_ = covariance.allFinite() && weights_.allFinite();
     return valid_;
 }

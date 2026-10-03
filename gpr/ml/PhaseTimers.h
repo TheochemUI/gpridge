@@ -38,6 +38,27 @@ struct PhaseTimers {
     /// Residual-kernel candidate fits of the active correction.
     static inline double residual_seconds = 0.0;
     static inline double correction_seconds = 0.0;
+    /// Candidate fits and support expansion have separate scopes. A selected
+    /// chart can be refitted against a larger support inside the expansion.
+    static inline double pair_objective_seconds = 0.0;
+    static inline double pair_covariance_seconds = 0.0;
+    static inline double pair_contraction_seconds = 0.0;
+    static inline int pair_objective_count = 0;
+    static inline long pair_max_joint_rows = 0;
+    static inline double chart_objective_seconds = 0.0;
+    static inline int chart_objective_count = 0;
+    static inline long chart_max_joint_rows = 0;
+    static inline double support_seconds = 0.0;
+    static inline double support_refit_seconds = 0.0;
+    static inline int support_expansions = 0;
+    static inline int support_refit_count = 0;
+    static inline double projection_assembly_seconds = 0.0;
+    static inline double projection_factor_seconds = 0.0;
+    static inline double projection_cross_seconds = 0.0;
+    static inline double projection_solve_seconds = 0.0;
+    static inline double projection_schur_seconds = 0.0;
+    static inline int projection_count = 0;
+    static inline long projection_max_anchor_rows = 0;
     static inline double subset_seconds = 0.0;     // FPS subset selection
     static inline double condition_seconds = 0.0;  // full-data conditioning
     static inline double cholesky_seconds = 0.0;   // dense/ScaLAPACK factor
@@ -88,6 +109,25 @@ struct PhaseTimers {
         factorization_rows = 0;
         residual_seconds = 0.0;
         correction_seconds = 0.0;
+        pair_objective_seconds = 0.0;
+        pair_covariance_seconds = 0.0;
+        pair_contraction_seconds = 0.0;
+        pair_objective_count = 0;
+        pair_max_joint_rows = 0;
+        chart_objective_seconds = 0.0;
+        chart_objective_count = 0;
+        chart_max_joint_rows = 0;
+        support_seconds = 0.0;
+        support_refit_seconds = 0.0;
+        support_expansions = 0;
+        support_refit_count = 0;
+        projection_assembly_seconds = 0.0;
+        projection_factor_seconds = 0.0;
+        projection_cross_seconds = 0.0;
+        projection_solve_seconds = 0.0;
+        projection_schur_seconds = 0.0;
+        projection_count = 0;
+        projection_max_anchor_rows = 0;
         subset_seconds = 0.0;
         condition_seconds = 0.0;
         cholesky_seconds = 0.0;
@@ -104,8 +144,10 @@ struct PhaseTimers {
 /// Adds the enclosing scope's wall time to one accumulator.
 class ScopedPhaseTimer {
 public:
-    explicit ScopedPhaseTimer(double& accumulator) noexcept
-        : accumulator_(accumulator), start_(std::chrono::steady_clock::now())
+    explicit ScopedPhaseTimer(double& accumulator,
+                               const char* label = nullptr) noexcept
+        : accumulator_(accumulator), start_(std::chrono::steady_clock::now()),
+          label_(label)
     {
     }
     ~ScopedPhaseTimer()
@@ -114,7 +156,8 @@ public:
                             std::chrono::steady_clock::now() - start_)
                             .count();
         PhaseTimers::notePeak(
-            &accumulator_ == &PhaseTimers::assembly_seconds ? "assembly"
+            label_ != nullptr ? label_
+            : &accumulator_ == &PhaseTimers::assembly_seconds ? "assembly"
             : &accumulator_ == &PhaseTimers::factorization_seconds
                 ? "factorization"
             : &accumulator_ == &PhaseTimers::objective_seconds ? "objective"
@@ -128,6 +171,7 @@ public:
 private:
     double& accumulator_;
     std::chrono::steady_clock::time_point start_;
+    const char* label_;
 };
 
 

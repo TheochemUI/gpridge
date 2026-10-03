@@ -395,6 +395,12 @@ struct ChartFitObjective {
         cached_energy = std::numeric_limits<double>::quiet_NaN();
         ActiveObjectiveTimer objective_timer(
             positions.rows() * (positions.cols() + 1), posterior.channels());
+        ScopedPhaseTimer chart_timer(PhaseTimers::chart_objective_seconds,
+                                      "chart objective");
+        ++PhaseTimers::chart_objective_count;
+        PhaseTimers::chart_max_joint_rows = std::max(
+            PhaseTimers::chart_max_joint_rows,
+            static_cast<long>(positions.rows() * (positions.cols() + 1)));
         ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
@@ -505,6 +511,12 @@ struct ActiveFitObjective {
         cached_energy = std::numeric_limits<double>::quiet_NaN();
         ActiveObjectiveTimer objective_timer(geometry_indices.size(),
                                              posterior.channels());
+        ScopedPhaseTimer pair_timer(PhaseTimers::pair_objective_seconds,
+                                     "pair objective");
+        ++PhaseTimers::pair_objective_count;
+        PhaseTimers::pair_max_joint_rows = std::max(
+            PhaseTimers::pair_max_joint_rows,
+            static_cast<long>(geometry_indices.size()));
         ++evaluations;
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
@@ -512,6 +524,8 @@ struct ActiveFitObjective {
         const Eigen::VectorXd theta = physicalParameters(reduced);
         const auto assemble = [&](EigenMatrix& covariance) {
             ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+            ScopedPhaseTimer pair_timer(PhaseTimers::pair_covariance_seconds,
+                                         "pair covariance");
             return model.evaluateActiveCovarianceFromGeometry(
                 geometry, geometry_indices, theta, active, covariance, false);
         };
@@ -535,6 +549,8 @@ struct ActiveFitObjective {
         Eigen::VectorXd products;
         {
             ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+            ScopedPhaseTimer contraction_timer(
+                PhaseTimers::pair_contraction_seconds, "pair contraction");
             if (!model.contractActiveCovarianceDerivatives(
                     geometry, geometry_indices, theta, active, weight, selected,
                     products))
@@ -1357,12 +1373,15 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         // also depend on the fitted coefficients, so they require their own
         // check against the observation noise at every omitted anchor.
         ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+        ScopedPhaseTimer support_timer(PhaseTimers::support_seconds,
+                                        "support expansion");
         state->conditioning.includeCovarianceSupport(*state->kernel,
                                                      state->observations.R);
         auto unconditioned = state->kernel;
         Eigen::Index fitted_anchor_count = last_active_fit_anchor_count_;
         bool expand = true;
         while (expand) {
+            ++PhaseTimers::support_expansions;
             const Coord final_anchors = state->conditioning.fitAnchors();
             ConditionalKernelProjection projection;
             EigenMatrix covariance;
@@ -1393,7 +1412,12 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                 const std::shared_ptr<const KernelOperator> other =
                     fixed.empty() ? nullptr
                                   : std::make_shared<Sum>(std::move(fixed));
-                selectCartesianResidual(*state, other, true);
+                {
+                    ScopedPhaseTimer refit_timer(
+                        PhaseTimers::support_refit_seconds, "support chart refit");
+                    ++PhaseTimers::support_refit_count;
+                    selectCartesianResidual(*state, other, true);
+                }
                 fitted_anchor_count = final_anchors.rows();
                 unconditioned = state->kernel;
             }

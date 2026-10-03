@@ -5906,6 +5906,35 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 << " pt_cond=" << gpr::PhaseTimers::condition_seconds
                 << " pt_chol=" << gpr::PhaseTimers::cholesky_seconds
                 << " pt_asm=" << gpr::PhaseTimers::assembly_seconds
+                << " pt_pair=" << gpr::PhaseTimers::pair_objective_seconds
+                << " npair=" << gpr::PhaseTimers::pair_objective_count
+                << " pair_rows=" << gpr::PhaseTimers::pair_max_joint_rows
+                << " pt_pair_cov=" << gpr::PhaseTimers::pair_covariance_seconds
+                << " pt_pair_contract="
+                << gpr::PhaseTimers::pair_contraction_seconds
+                << " pt_chart=" << gpr::PhaseTimers::chart_objective_seconds
+                << " nchart=" << gpr::PhaseTimers::chart_objective_count
+                << " chart_rows=" << gpr::PhaseTimers::chart_max_joint_rows
+                << " pt_support=" << gpr::PhaseTimers::support_seconds
+                << " nsupport=" << gpr::PhaseTimers::support_expansions
+                << " pt_support_refit="
+                << gpr::PhaseTimers::support_refit_seconds
+                << " nsupport_refit=" << gpr::PhaseTimers::support_refit_count
+                << " pt_anchor_asm="
+                << gpr::PhaseTimers::projection_assembly_seconds
+                << " pt_anchor_factor="
+                << gpr::PhaseTimers::projection_factor_seconds
+                << " pt_anchor_cross="
+                << gpr::PhaseTimers::projection_cross_seconds
+                << " pt_anchor_solve="
+                << gpr::PhaseTimers::projection_solve_seconds
+                << " pt_anchor_schur="
+                << gpr::PhaseTimers::projection_schur_seconds
+                << " nprojection=" << gpr::PhaseTimers::projection_count
+                << " anchor_rows="
+                << gpr::PhaseTimers::projection_max_anchor_rows
+                << " rss_peak_mb=" << gpr::PhaseTimers::rss_peak_mb
+                << " rss_peak_phase=" << gpr::PhaseTimers::rss_peak_phase
                 << " pt_pred=" << gpr::PhaseTimers::predict_seconds
                 << " npred=" << gpr::PhaseTimers::predict_count
                 << " gp_mean_total=" << gp_predict_mean_seconds_
