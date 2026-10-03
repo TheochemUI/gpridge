@@ -23,7 +23,7 @@ def main():
     a, b = sp.symbols("a b", positive=True)
     position = sp.Matrix([x, y])
     hessian = sp.diag(-a, b)
-    energy = (position.T * hessian * position)[0] / 2
+    _energy = (position.T * hessian * position)[0] / 2
     gradient = hessian * position
     axis = sp.Matrix([1, 0])
     velocity = -gradient + 2 * axis * axis.dot(gradient)

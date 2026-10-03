@@ -24,7 +24,12 @@ import sympy as sp
 
 F0, c, b, d, e, f, h, s = sp.symbols("F0 c b d e f h s", real=True)
 F = F0 + c * s + b * s**2 + d * s**3 + e * s**4 + f * s**5
-central = lambda sep: sp.expand((F.subs(s, sep) - F.subs(s, -sep)) / (2 * sep))
+
+
+def central(sep):
+    return sp.expand((F.subs(s, sep) - F.subs(s, -sep)) / (2 * sep))
+
+
 c_h, c_2h = central(h), central(2 * h)
 richardson = sp.expand((4 * c_h - c_2h) / 3)
 estimate = sp.expand((c_2h - c_h) / 3)
@@ -40,10 +45,14 @@ assert sp.simplify(estimate.subs(f, 0) - d * h**2) == 0
 print("c_R - c  =", sp.expand(richardson - c))
 print("c(h) - c =", sp.expand(c_h - c))
 
+
 # One measured side (the dimer axis): the forward difference keeps every
 # power, 2 c_f(h) - c_f(2h) is exact through the quadratic force term, and
 # c_f(2h) - c_f(h) is the first-order truncation of c_f(h).
-forward = lambda sep: sp.expand((F.subs(s, sep) - F.subs(s, 0)) / sep)
+def forward(sep):
+    return sp.expand((F.subs(s, sep) - F.subs(s, 0)) / sep)
+
+
 f_h, f_2h = forward(h), forward(2 * h)
 forward_richardson = sp.expand(2 * f_h - f_2h)
 forward_estimate = sp.expand(f_2h - f_h)
