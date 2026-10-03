@@ -7779,7 +7779,7 @@ void AtomicDimerTest::verifyFittedKernelRetainedUntilContradiction()
     // A training geometry re-measured on the same surface.
     gpr::Observation consistent;
     consistent.R = training.R.row(1);
-    consistent.E = gpr::FieldMatrixd::Constant(1, 1, training.E(0, 1));
+    consistent.E = training.E.row(1);
     consistent.G = training.G.row(1);
     dimer.all_obs.append(consistent);
     dimer.refit_oracle_batch_.clear();
