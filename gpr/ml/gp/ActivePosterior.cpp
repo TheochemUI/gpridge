@@ -21,7 +21,7 @@
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
-#include "../MapLBFGS.h"
+#include "../SCG.h"
 #include "../PhaseTimers.h"
 #include "../RgminOpt.h"
 #include "LaplacePosteriorTypes.h"
@@ -1348,7 +1348,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     optimizer.setBox(lower, upper);
     optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
 #else
-    funcmin::MapLBFGS optimizer;
+    funcmin::SCG optimizer;
 #endif
     optimizer.setAlgorithmSettings(settings);
     const Eigen::VectorXd initial_reduced = reduced;
