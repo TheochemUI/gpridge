@@ -4898,11 +4898,12 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row) {
             if ((all_obs.R.row(row).array() == middle_point.R.row(0).array())
                     .all()) {
-                observations_changed |=
-                    (all_obs.E.row(row).array() != middle_point.E.row(0).array())
-                        .any() ||
-                    (all_obs.G.row(row).array() != middle_point.G.row(0).array())
-                        .any();
+                observations_changed |= (all_obs.E.row(row).array() !=
+                                         middle_point.E.row(0).array())
+                                            .any() ||
+                                        (all_obs.G.row(row).array() !=
+                                         middle_point.G.row(0).array())
+                                            .any();
                 all_obs.E.row(row) = middle_point.E.row(0);
                 all_obs.G.row(row) = middle_point.G.row(0);
                 retained_seed = true;
