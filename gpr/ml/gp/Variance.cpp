@@ -130,30 +130,34 @@ bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
     // R = k* - Psi Z formed as residual VECTORS: the difference of squared
     // norms cancels catastrophically when k* lies in the retained range,
     // and w_c ~ 1/sigma2 would turn that rounding into negative variances.
-    const Eigen::MatrixXd Z = psi.transpose() * Kstar;
-    const Eigen::MatrixXd R = Kstar - psi * Z;
-    Eigen::MatrixXd right_Z, right_R;
+    using WideMatrix =
+        Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+    // The projection retains the same precision as a weighted functional.
+    // Rounding its columns separately loses the contrast between nearby
+    // derivative queries before the posterior can be contracted.
+    const WideMatrix Z =
+        psi.transpose().cast<long double>() * Kstar.cast<long double>();
+    const WideMatrix R = Kstar.cast<long double>() - psi.cast<long double>() * Z;
+    WideMatrix right_Z, right_R;
     const bool same_operand = &Kstar == &Kright;
     if (!same_operand) {
-        right_Z = psi.transpose() * Kright;
-        right_R = Kright - psi * right_Z;
+        right_Z =
+            psi.transpose().cast<long double>() * Kright.cast<long double>();
+        right_R = Kright.cast<long double>() - psi.cast<long double>() * right_Z;
     }
-    const Eigen::MatrixXd& Z_other = same_operand ? Z : right_Z;
-    const Eigen::MatrixXd& R_other = same_operand ? R : right_R;
+    const WideMatrix& Z_other = same_operand ? Z : right_Z;
+    const WideMatrix& R_other = same_operand ? R : right_R;
     // Nearby derivative queries have nearly equal covariance entries. Keep
     // the Gram contractions and prior subtraction in extended precision so
     // a subsequent finite-difference functional retains their small contrast.
-    Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> posterior =
-        prior.cast<long double>();
+    WideMatrix posterior = prior.cast<long double>();
     posterior.noalias() -=
-        Z.transpose().cast<long double>() *
-        inv_projected.cast<long double>().matrix().asDiagonal() *
-        Z_other.cast<long double>();
+        Z.transpose() *
+        inv_projected.cast<long double>().matrix().asDiagonal() * Z_other;
     const double w_c = basis.complementWeight(sigma2_eff);
     if (w_c > 0.0)
         posterior.noalias() -=
-            static_cast<long double>(w_c) *
-            (R.transpose().cast<long double>() * R_other.cast<long double>());
+            static_cast<long double>(w_c) * (R.transpose() * R_other);
     K_post = posterior.cast<double>();
     return K_post.allFinite();
 }
