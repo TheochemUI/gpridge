@@ -1794,9 +1794,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 completed, measured_basis, lowest_negative ? 1 : 0);
             const double second_flat =
                 second.valid ? flat_curvature(physical * second.mode) : 0.0;
-            const double completed_resolution = std::max(
-                measured.resolution, std::numeric_limits<double>::epsilon() *
-                                         dimension * completed.norm());
+            const double completed_roundoff =
+                std::numeric_limits<double>::epsilon() * dimension *
+                completed.norm();
+            const double completed_resolution =
+                std::max(measured.resolution, completed_roundoff);
             log_man << "Measured dimer spectrum: " << measured_count
                     << " measured columns of " << dimension
                     << ", measured curvatures " << measured.curvatures(0) << " "
@@ -1880,13 +1882,15 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             // the completed Hessian resolves a second negative eigenvalue,
             // the softest unmeasured direction of the completion is
             // measured next, until the span is complete or the completion
-            // holds one negative eigenvalue.
+            // holds one negative eigenvalue. The completion proposes an
+            // unmeasured direction even when its curvature falls within the
+            // uncertainty of the measured block.
             if (completed.rows() == dimension && measured_count < dimension) {
                 const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> whole(
                     completed, Eigen::EigenvaluesOnly);
                 if (whole.info() == Eigen::Success &&
                     whole.eigenvalues()(1) <
-                        -std::max(completed_resolution, second_flat)) {
+                        -std::max(completed_roundoff, second_flat)) {
                     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(
                         measured_basis);
                     const Eigen::MatrixXd full =
