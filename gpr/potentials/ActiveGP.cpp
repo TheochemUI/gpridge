@@ -124,7 +124,8 @@ int ActiveGP::force(long n_atoms, const double* positions,
         // A non-finite prediction returns a sized zero gradient and does
         // not call abs on the force.
         if (!std::isfinite(*energy)) {
-            for (long i = 0; i < 3 * n_atoms; ++i) forces[i] = 0.0;
+            for (long i = 0; i < 3 * n_atoms; ++i)
+                forces[i] = 0.0;
             if (variance != nullptr) *variance = var;
             return 0;
         }
@@ -155,7 +156,8 @@ int ActiveGP::force(long n_atoms, const double* positions,
             max_force = std::max(max_force, std::abs(forces[i]));
         }
         if (!finite_forces) {
-            for (long i = 0; i < 3 * n_atoms; ++i) forces[i] = 0.0;
+            for (long i = 0; i < 3 * n_atoms; ++i)
+                forces[i] = 0.0;
         } else if (max_force < config_.certify_below_force) {
             delegate = true;
             reason = AcquireReason::Certify;

@@ -121,8 +121,8 @@ void loadEnvironmentAtomTypes(std::istream& input,
                 if (k == EMPTY || k < 0 || k >= typed.n_pt) continue;
                 const long long ba = base_of_type[static_cast<std::size_t>(a)];
                 const long long bb = base_of_type[static_cast<std::size_t>(b)];
-                const auto key = std::make_pair(std::min(ba, bb),
-                                                std::max(ba, bb));
+                const auto key =
+                    std::make_pair(std::min(ba, bb), std::max(ba, bb));
                 const auto found = base_pairs.find(key);
                 const gpr::Index_t parent =
                     found != base_pairs.end()

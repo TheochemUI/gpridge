@@ -35,9 +35,8 @@ TEST(SymmetricCovarianceCholesky, NearlySymmetricPositiveFactorsAfterAverage)
 
     gpr::EigenMatrix attempt = covariance;
     ASSERT_TRUE(gpr::detail::factorCovarianceOrSymmetricPart(
-        attempt, [&](const gpr::EigenMatrix& matrix) {
-            return factor(matrix, lower);
-        }));
+        attempt,
+        [&](const gpr::EigenMatrix& matrix) { return factor(matrix, lower); }));
     EXPECT_LT((attempt - averaged).norm(), 1e-15);
 }
 
@@ -53,17 +52,15 @@ TEST(SymmetricCovarianceCholesky, IndefiniteSymmetricPartStillFails)
 
     gpr::EigenMatrix attempt = covariance;
     EXPECT_FALSE(gpr::detail::factorCovarianceOrSymmetricPart(
-        attempt, [&](const gpr::EigenMatrix& matrix) {
-            return factor(matrix, lower);
-        }));
+        attempt,
+        [&](const gpr::EigenMatrix& matrix) { return factor(matrix, lower); }));
     EXPECT_LT((attempt - averaged).norm(), 1e-15);
 
     gpr::EigenMatrix symmetric_indefinite(2, 2);
     symmetric_indefinite << 1.0, 2.0, 2.0, 1.0;
     gpr::EigenMatrix unchanged = symmetric_indefinite;
     EXPECT_FALSE(gpr::detail::factorCovarianceOrSymmetricPart(
-        unchanged, [&](const gpr::EigenMatrix& matrix) {
-            return factor(matrix, lower);
-        }));
+        unchanged,
+        [&](const gpr::EigenMatrix& matrix) { return factor(matrix, lower); }));
     EXPECT_LT((unchanged - symmetric_indefinite).norm(), 1e-15);
 }

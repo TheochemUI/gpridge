@@ -421,7 +421,8 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         if (hierarchical_mu_log_.size() != expected) return lpg;
         const double s2_m = hierarchicalPriorVariance(0);
         if (s2_m > 0.0)
-            lpg(0, 0) = -(std::log(magnSigma2) - hierarchical_mu_log_(0)) / s2_m;
+            lpg(0, 0) =
+                -(std::log(magnSigma2) - hierarchical_mu_log_(0)) / s2_m;
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
             const double s2 = hierarchicalPriorVariance(n + 1);
             if (!(s2 > 0.0)) continue;
@@ -2475,9 +2476,8 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
-    if (use_lognormal_magn_prior_ &&
-        prior_parameters_lognormal.getS2() > 0.0 && magnSigma2 > 0.0 &&
-        std::isfinite(magnSigma2)) {
+    if (use_lognormal_magn_prior_ && prior_parameters_lognormal.getS2() > 0.0 &&
+        magnSigma2 > 0.0 && std::isfinite(magnSigma2)) {
         curvature -= dirs.sigma_dir * dirs.sigma_dir /
                      prior_parameters_lognormal.getS2();
     } else if (magnSigma2 > 0.0 && prior_sqrtt.getNu() > 0.0 &&

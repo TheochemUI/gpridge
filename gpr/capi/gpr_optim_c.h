@@ -346,9 +346,9 @@ typedef struct {
     double es_adaptive_floor; /**< Adaptive physical cap floor. Default: 0.25 */
     double es_t_min;          /**< Adaptive initial threshold. Default: 0.15 */
     double
-        es_delta_explore; /**< Adaptive threshold growth span. Default: 0.35 */
-    int es_half_life;     /**< Adaptive threshold half-life in observations.
-                             Default: 50 */
+        es_delta_explore;  /**< Adaptive threshold growth span. Default: 0.35 */
+    int es_half_life;      /**< Adaptive threshold half-life in observations.
+                              Default: 50 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
 } gpr_dimer_config_t;
 
@@ -486,10 +486,10 @@ typedef struct {
                             Default: 0 */
 
     /* Global L-BFGS band-optimizer controls (mirror gprn CLI --neb-lbfgs-*). */
-    double lbfgs_max_move; /**< Unweighted per-atom Cartesian cap, A.
-                                Not a mass-weighted Matter displacement.
-                                Default: 0.1 (matches GPNEBConfig) */
-    int lbfgs_memory;      /**< History size m. Default: 20 */
+    double lbfgs_max_move;          /**< Unweighted per-atom Cartesian cap, A.
+                                         Not a mass-weighted Matter displacement.
+                                         Default: 0.1 (matches GPNEBConfig) */
+    int lbfgs_memory;               /**< History size m. Default: 20 */
     double lbfgs_inverse_curvature; /**< Default H0 scaling. Default: 0.01 */
     double
         lbfgs_finite_difference; /**< FD probe for first step. Default: 1e-6 */
@@ -498,10 +498,10 @@ typedef struct {
     int lbfgs_distance_reset;    /**< 0=off, 1=on. Default: 1 */
 
     /* Compatibility fields; GP-NEB reparametrization is event-driven. */
-    int reparam_period; /**< Legacy periodic control, retained for ABI
-                           compatibility. Default: 0 */
-    double reparam_tol; /**< Legacy spacing control, retained for ABI
-                           compatibility. Default: -1 */
+    int reparam_period;    /**< Legacy periodic control, retained for ABI
+                              compatibility. Default: 0 */
+    double reparam_tol;    /**< Legacy spacing control, retained for ABI
+                              compatibility. Default: -1 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
 
 } gpr_neb_config_t;

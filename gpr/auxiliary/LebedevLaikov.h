@@ -23,7 +23,6 @@
 #define GPR_AUXILIARY_LEBEDEV_LAIKOV_H_
 
 #include <Eigen/Dense>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -42,8 +41,8 @@ struct LebedevNode {
     double weight = 0.0;
 };
 
-inline void lebedevAddOrbit(std::vector<LebedevNode>& nodes, double x,
-                            double y, double z, double weight)
+inline void lebedevAddOrbit(std::vector<LebedevNode>& nodes, double x, double y,
+                            double z, double weight)
 {
     std::array<double, 3> coords{x, y, z};
     std::sort(coords.begin(), coords.end());
@@ -89,7 +88,8 @@ inline std::vector<LebedevNode> lebedevLaikovGrid(int order)
 inline double lebedevWeightSum(int order)
 {
     double sum = 0.0;
-    for (const LebedevNode& node : lebedevLaikovGrid(order)) sum += node.weight;
+    for (const LebedevNode& node: lebedevLaikovGrid(order))
+        sum += node.weight;
     return sum;
 }
 
@@ -140,8 +140,8 @@ inline bool permutationIsIdentity(const std::vector<int>& permutation, int nat)
     return true;
 }
 
-inline OracleOrientation kabschOrientation(
-    const Eigen::VectorXd& reference, const Eigen::VectorXd& positions)
+inline OracleOrientation kabschOrientation(const Eigen::VectorXd& reference,
+                                           const Eigen::VectorXd& positions)
 {
     OracleOrientation out;
     out.positions = positions;
@@ -170,8 +170,8 @@ inline OracleOrientation kabschOrientation(
     const Eigen::Vector3d translation =
         react_centroid - rotation * prod_centroid;
     Eigen::VectorXd aligned(n);
-    Eigen::Map<Eigen::Matrix<double, 3, Eigen::Dynamic>> mapped(
-        aligned.data(), 3, nat);
+    Eigen::Map<Eigen::Matrix<double, 3, Eigen::Dynamic>> mapped(aligned.data(),
+                                                                3, nat);
     mapped = (rotation * prod_c).colwise() + react_centroid;
     double dev = 0.0;
     for (Eigen::Index i = 0; i < n; ++i)
@@ -213,8 +213,8 @@ inline OracleOrientation orientGeometryForOracle(
         reference.size() != positions.size()) {
         return out;
     }
-    const EndpointAlignResult matched = alignProductToReactant(
-        reference, positions, types, types, kmax_factor);
+    const EndpointAlignResult matched =
+        alignProductToReactant(reference, positions, types, types, kmax_factor);
     if (matched.applied && matched.identity) return out;
     if (matched.applied &&
         detail::permutationIsIdentity(matched.permutation, nat) &&
@@ -237,8 +237,8 @@ inline void pullForcesToCallerFrame(double* forces, long n_atoms,
                                     const Eigen::Matrix3d& rotation)
 {
     if (!forces || n_atoms <= 0) return;
-    Eigen::Map<Eigen::Matrix<double, 3, Eigen::Dynamic>> mapped(
-        forces, 3, n_atoms);
+    Eigen::Map<Eigen::Matrix<double, 3, Eigen::Dynamic>> mapped(forces, 3,
+                                                                n_atoms);
     const Eigen::Matrix<double, 3, Eigen::Dynamic> pulled =
         rotation.transpose() * mapped;
     mapped = pulled;
@@ -248,10 +248,9 @@ inline void pullForcesToCallerFrame(double* forces, long n_atoms,
 //! @p eval(pos, forces, energy, energy_noise, force_noise) sees one
 //! rotated copy; forces it writes are in that copy's frame.
 template <class Eval>
-inline void averageOverLebedev(long n_atoms, const double* positions,
-                               int order, Eval eval, double* energy,
-                               double* forces, double* energy_noise,
-                               double* force_noise)
+inline void averageOverLebedev(long n_atoms, const double* positions, int order,
+                               Eval eval, double* energy, double* forces,
+                               double* energy_noise, double* force_noise)
 {
     const std::vector<LebedevNode> nodes = lebedevLaikovGrid(order);
     const Eigen::Index n3 = 3 * n_atoms;
@@ -264,17 +263,16 @@ inline void averageOverLebedev(long n_atoms, const double* positions,
     double energy_acc = 0.0;
     double energy_noise_acc = 0.0;
     double force_noise_acc = 0.0;
-    for (const LebedevNode& node : nodes) {
-        const bool north =
-            std::fabs(node.x) < 1.0e-15 && std::fabs(node.y) < 1.0e-15 &&
-            node.z > 0.0;
+    for (const LebedevNode& node: nodes) {
+        const bool north = std::fabs(node.x) < 1.0e-15 &&
+                           std::fabs(node.y) < 1.0e-15 && node.z > 0.0;
         const double* sample = positions;
         const Eigen::Matrix3d rotation = lebedevNodeRotation(node);
         if (!north) {
             Eigen::Map<Eigen::Matrix<double, 3, Eigen::Dynamic>> out(
                 rotated.data(), 3, n_atoms);
-            out = (rotation * (cloud.colwise() - centroid)).colwise() +
-                  centroid;
+            out =
+                (rotation * (cloud.colwise() - centroid)).colwise() + centroid;
             sample = rotated.data();
         }
         double sample_energy = 0.0;
