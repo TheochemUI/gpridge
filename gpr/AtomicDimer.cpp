@@ -1975,8 +1975,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         return false;
     // The order-one session follows the surrogate after a full fit on the
     // measured curvature rows. Its endpoint is measured and retained for
-    // ordinary posterior conditioning. A failed surrogate escape instead
-    // requires a measured energy descent and a full refit on that path.
+    // ordinary posterior conditioning. A failed surrogate escape uses a
+    // measured descent whose rows enter the same refit policy.
     if (escapeByOrderOneSaddleSession(midpoint, potential, recovery)) {
         log_man << "Second negative mode: measured the order-one surrogate "
                    "escape at "
@@ -1984,7 +1984,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 << " displacement for GP conditioning.\n";
         return false;
     }
-    curvature_requires_full_refit_ = true;
+    // Preserve unconsumed curvature. Active refits check every new descent
+    // row; a policy using one witness requires a full fit of the escape.
+    curvature_requires_full_refit_ =
+        curvature_requires_full_refit_ ||
+        !gpr_model->activePosteriorRefitsEnabled();
     // Negative curvature supplies an escape direction; the measured energy
     // sets its length. Halving finds the first downhill trial down to
     // coordinate resolution, and the displacement then doubles while the
@@ -2217,7 +2221,11 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     // The session refits again; the rows above are already retained.
     if (!escapeByOrderOneSaddleSession(start, potential, recovery) ||
         dimerGeometriesCoincide(recovery.R, midpoint.R)) {
-        curvature_requires_full_refit_ = true;
+        // A prefit consumes the curvature even when the surrogate stays at
+        // the midpoint. Without active row checks, the escape needs a full fit.
+        curvature_requires_full_refit_ =
+            curvature_requires_full_refit_ ||
+            !gpr_model->activePosteriorRefitsEnabled();
         // A surrogate that still places the mode positive pulls the
         // session back. The escape is then measured: halving finds the
         // first downhill trial along the mode, and the displacement
