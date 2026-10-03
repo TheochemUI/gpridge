@@ -157,6 +157,7 @@ public:
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
+    void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
     void verifyConsistentForcesAvoidCorrectionFit();
     void verifyRejectedConsistentForceTrialRefits();
     void verifyFixedThetaRefreshRetainsActiveCorrection();
