@@ -99,10 +99,33 @@ def verify_centered_projection():
     )
 
 
+def verify_projection_error():
+    basis = symbolic_matrix("p", 3, 2)
+    z, e = symbolic_matrix("z", 2, 1), symbolic_matrix("e", 2, 1)
+    r, f = symbolic_matrix("r", 3, 1), symbolic_matrix("f", 3, 1)
+    inverse = sp.diag(*sp.symbols("d0:2", real=True))
+    complement = sp.symbols("wc", real=True)
+    pe = basis * e
+    exact = (z.T * inverse * z)[0] + complement * (r.T * r)[0]
+    computed = ((z + e).T * inverse * (z + e))[0]
+    computed += complement * ((r - pe + f).T * (r - pe + f))[0]
+    retained_error = 2 * (z.T * inverse * e)[0] + (e.T * inverse * e)[0]
+    residual_error = -2 * (r.T * pe)[0] + (pe.T * pe)[0]
+    residual_error += 2 * ((r - pe).T * f)[0] + (f.T * f)[0]
+    assert sp.expand(computed - exact - retained_error - complement * residual_error) == 0
+    # Zero residual makes the range-complement cross term vanish, while
+    # the retained error still contains a term linear in the projection error.
+    scale = sp.symbols("t", real=True)
+    directional = retained_error.subs({e[i]: scale * e[i] for i in range(2)})
+    assert sp.diff(directional, scale).subs(scale, 0) == 2 * (z.T * inverse * e)[0]
+    print("PASS covariance error: retained and complement contributions are explicit")
+
+
 def main():
     verify_plane()
     verify_endpoint()
     verify_centered_projection()
+    verify_projection_error()
 
 
 if __name__ == "__main__":

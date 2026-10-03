@@ -20,6 +20,9 @@ EXPECTED = Counter(
     independent_projection_loss=4,
     wide_reconstruction=4,
     endpoint_cubic_correction=3,
+    weighted_error_identity=3,
+    retained_linear_error=3,
+    orthogonal_error_nonzero=3,
 )
 
 
