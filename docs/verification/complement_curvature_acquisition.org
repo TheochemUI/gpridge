@@ -12,7 +12,7 @@ q^T H_c q = q^T H q + c.
 #+end_example
 
 The update preserves symmetry. Choosing c permits either curvature sign along
-q, while every measured action remains identical. The identity also holds with
+q, while every measured action remains identical. The identity permits
 a fixed measurement error Y = H Q + E shared by both matrices. It does not
 require the measured span to be invariant under H.
 
@@ -31,9 +31,9 @@ The terminal index check is =AtomicDimer::resolveAdditionalNegativeMode= in
 - f is the configured flatness floor for the proposed mode.
 
 The probe requires lambda < -max(a, f). A floor that also includes measured
-resolution r requires lambda < -max(r, a, f). Every proposal satisfying the
-latter condition also satisfies the former. When r >= max(a, f), their
-additional proposals lie exactly in [-r, -max(a, f)).
+resolution r requires lambda < -max(r, a, f). Every proposal admitted by the
+measured-resolution guard satisfies the model guard. When r >= max(a, f),
+the model guard adds proposals exactly in [-r, -max(a, f)).
 
 The arithmetic floor is a source-defined acquisition threshold. These proofs
 do not establish that it bounds Eigen's eigenvalue error. The guard changes
