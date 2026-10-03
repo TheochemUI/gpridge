@@ -44,7 +44,11 @@ def main() -> None:
         check=True,
     )
     result = subprocess.run(
-        ["sollya", "--flush", str(scripts / "verify_factored_chart_contraction.sollya")],
+        [
+            "sollya",
+            "--flush",
+            str(scripts / "verify_factored_chart_contraction.sollya"),
+        ],
         capture_output=True,
         text=True,
         check=True,
