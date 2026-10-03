@@ -14,6 +14,7 @@
 #include <iomanip>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include "../../../gpr/ml/MapLBFGS.h"
