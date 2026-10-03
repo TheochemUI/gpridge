@@ -15,7 +15,8 @@ namespace pairlocal {
 
 /// The Sexpat kernel on inverse pair distances,
 ///
-///   K_ij = m exp(-S_ij),   S_ij = sum_f w_f (q_if - q_jf)^2,   w_f = 1 / l_t(f)^2,
+///   K_ij = m exp(-S_ij),   S_ij = sum_f w_f (q_if - q_jf)^2,   w_f = 1 /
+///   l_t(f)^2,
 ///
 /// has a joint [energy; gradient] covariance whose (i, j) tile over the
 /// channels (E, x_1, ..., x_D) is
@@ -132,9 +133,9 @@ private:
     Eigen::Index i_ = -1;
     Eigen::Index j_ = -1;
     double kernel_ = 0.0;
-    Eigen::VectorXd s_t_;    ///< per derivative group: sum w_f d_f^2
-    Eigen::VectorXd coef_;   ///< per pair: 2 w_f d_f
-    Eigen::VectorXd g_, h_;  ///< dof
+    Eigen::VectorXd s_t_;      ///< per derivative group: sum w_f d_f^2
+    Eigen::VectorXd coef_;     ///< per pair: 2 w_f d_f
+    Eigen::VectorXd g_, h_;    ///< dof
     Eigen::MatrixXd gt_, ht_;  ///< derivative groups x dof
     [[nodiscard]] Eigen::Index groupIndex(Eigen::Index type) const noexcept
     {

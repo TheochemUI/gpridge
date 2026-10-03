@@ -32,7 +32,10 @@ private:
         {
             gp.tied_length_scale_gradient_ = true;
         }
-        ~GradientScope() { gp.tied_length_scale_gradient_ = previous; }
+        ~GradientScope()
+        {
+            gp.tied_length_scale_gradient_ = previous;
+        }
         GradientScope(const GradientScope&) = delete;
         GradientScope& operator=(const GradientScope&) = delete;
     };
@@ -87,9 +90,8 @@ public:
                                                         gradient);
                       }) {
             const GradientScope scope(gp);
-            const bool ok = inner.evaluateGradientAfterEnergy(tied(w), x,
-                                                              x_ind, y,
-                                                              gradient);
+            const bool ok = inner.evaluateGradientAfterEnergy(tied(w), x, x_ind,
+                                                              y, gradient);
             if (ok) gp.reduceTiedLengthScaleGradient(gradient);
             return ok;
         } else {
@@ -104,13 +106,12 @@ public:
                                       double& curvature)
     {
         if constexpr (requires(Inner& o) {
-                          o.evaluateDirectionalCurvature(x_ind, x, y,
-                                                         direction, curvature);
+                          o.evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                         curvature);
                       }) {
             // A step of the leader moves every member with it.
-            return inner.evaluateDirectionalCurvature(x_ind, x, y,
-                                                      tied(direction),
-                                                      curvature);
+            return inner.evaluateDirectionalCurvature(
+                x_ind, x, y, tied(direction), curvature);
         } else {
             return false;
         }
