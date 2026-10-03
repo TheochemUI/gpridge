@@ -33,7 +33,9 @@ set(GPR_OPTIM_READCON_REVISION
     CACHE STRING "Immutable readcon-core revision used by FetchContent")
 
 foreach(_gpr_revision IN ITEMS GPR_OPTIM_RGPOT_REVISION GPR_OPTIM_READCON_REVISION)
-    if(NOT "${${_gpr_revision}}" MATCHES "^[0-9a-fA-F]{40}$")
+    string(LENGTH "${${_gpr_revision}}" _gpr_revision_length)
+    if(NOT _gpr_revision_length EQUAL 40 OR
+       NOT "${${_gpr_revision}}" MATCHES "^[0-9a-fA-F]+$")
         message(FATAL_ERROR
             "${_gpr_revision} must be a full 40-character commit revision")
     endif()
