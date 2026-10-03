@@ -1969,21 +1969,18 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             : separation;
     if (midpoint.E.size() == 0 || !std::isfinite(midpoint.E(0, 0)))
         return false;
-    // A measured second negative mode makes this point a higher-order
-    // saddle. Partitioned rational-function optimization of order one
-    // (rgsaddle's saddle session) maximizes along the lowest mode and
-    // minimizes along every other on the true surface, with a Hessian it
-    // updates from measured gradients, so it descends a weak second mode
-    // that a surrogate refit places positive. Every point it measures is
-    // retained as a training row. The measured-energy walk below stays
-    // the escape when the session is unavailable or does not converge.
+    // The order-one session follows the surrogate after a full fit on the
+    // measured curvature rows. Its endpoint is measured and retained for
+    // ordinary posterior conditioning. A failed surrogate escape instead
+    // requires a measured energy descent and a full refit on that path.
     if (escapeByOrderOneSaddleSession(midpoint, potential, recovery)) {
-        log_man << "Second negative mode: order-one saddle session reached "
-                   "a force-converged point at "
+        log_man << "Second negative mode: measured the order-one surrogate "
+                   "escape at "
                 << (recovery.R - midpoint.R).norm()
-                << " displacement for a full GP refit.\n";
+                << " displacement for GP conditioning.\n";
         return false;
     }
+    curvature_requires_full_refit_ = true;
     // Negative curvature supplies an escape direction; the measured energy
     // sets its length. Halving finds the first downhill trial down to
     // coordinate resolution, and the displacement then doubles while the
@@ -2095,9 +2092,6 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     // point it returns is measured.
     curvature_requires_full_refit_ = true;
     refitGPRModel(false, midpoint, gpr::Coord(), false);
-    // Escape measurements require a full refit at the accepted geometry,
-    // including a measured descent if the surrogate session cannot escape.
-    curvature_requires_full_refit_ = true;
     const Eigen::Index dof = midpoint.R.cols();
     const int64_t n_atoms = static_cast<int64_t>(dof / 3);
     Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
@@ -2219,6 +2213,7 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     // The session refits again; the rows above are already retained.
     if (!escapeByOrderOneSaddleSession(start, potential, recovery) ||
         dimerGeometriesCoincide(recovery.R, midpoint.R)) {
+        curvature_requires_full_refit_ = true;
         // A surrogate that still places the mode positive pulls the
         // session back. The escape is then measured: halving finds the
         // first downhill trial along the mode, and the displacement
@@ -2772,7 +2767,6 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
 
     bool used_analytic_hessian = false;
     bool endpoint_is_measured = false;
-#ifdef USE_RGMIN
     const bool can_use_analytic_hessian =
         gpr_model != nullptr && gpr_model->hasReusableHssvdPosterior() &&
         middle_point.R.rows() == 1 && middle_point.R.cols() > 0 &&
@@ -2810,10 +2804,10 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         gpr::Coord trial_orient = orient;
         double trial_curv = 0.0;
         const dimer::Dimer::RotationStepResult result =
-            dimer.rotateWithRgminDimer(middle_point.R, orient_old, approx_obs.G,
-                                       false, image1_evaluator, trial_orient,
-                                       trial_curv, trial_observed,
-                                       apply_hssvd_hvp);
+            dimer.rotateWithHessian(middle_point.R, orient_old, approx_obs.G,
+                                     false, image1_evaluator, trial_orient,
+                                     trial_curv, trial_observed,
+                                     apply_hssvd_hvp);
         if (result != dimer::Dimer::RotationStepResult::EvaluationFailed) {
             observed = trial_observed;
             orient = trial_orient;
@@ -2822,7 +2816,6 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
             endpoint_is_measured = true;
         }
     }
-#endif
 
     if (!used_analytic_hessian) {
         dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
