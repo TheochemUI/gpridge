@@ -577,12 +577,26 @@ escape_runtime_fixture = shared_library(
 )
 test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+rgsaddle_abi_fixtures = []
+foreach abi_minor : [13, 14]
+    abi_fixture = shared_library(
+        'rgsaddle_abi_' + abi_minor.to_string() + '_fixture',
+        'gpr/neb/RgsaddleAbiFixture.cpp',
+        dependencies: gpr_optim_dep.partial_dependency(includes: true),
+        cpp_args: ['-DGPR_TEST_RGSADDLE_ABI_MINOR=' + abi_minor.to_string()],
+        install: false,
+    )
+    rgsaddle_abi_fixtures += abi_fixture
+    test_env.set('GPR_TEST_RGSADDLE_ABI_' + abi_minor.to_string(), abi_fixture.full_path())
+endforeach
 foreach test : test_array
     runtime_dependencies = []
     if test.get(0) == 'test_gpr_params_oracle'
         runtime_dependencies += libgpr_engine
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture
+    elif test.get(0) == 'test_dest_rgsaddle_client'
+        runtime_dependencies += rgsaddle_abi_fixtures
     endif
     test_executable = executable(
         test.get(0),

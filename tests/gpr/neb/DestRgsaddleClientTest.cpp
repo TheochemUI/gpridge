@@ -149,6 +149,26 @@ TEST(DestRgsaddleClientTest, LoadRefusesANonPlugin)
     EXPECT_FALSE(client.loaded());
 }
 
+TEST(DestRgsaddleClientTest, RejectsIncompatibleConfigLayoutsBeforeSymbols)
+{
+    for (const char* variable : {"GPR_TEST_RGSADDLE_ABI_13",
+                                 "GPR_TEST_RGSADDLE_ABI_14"}) {
+        const char* library = std::getenv(variable);
+        ASSERT_NE(library, nullptr) << variable;
+        gpr::neb::DestRgsaddleClient client;
+        EXPECT_FALSE(client.load(library));
+        EXPECT_FALSE(client.loaded());
+        EXPECT_FALSE(client.hasIndex1());
+        EXPECT_FALSE(client.hasMinMode());
+        EXPECT_FALSE(client.hasSellaSaddle());
+        EXPECT_FALSE(client.hasKappaDimer());
+        EXPECT_EQ(client.abiMajor(), 0u);
+        EXPECT_EQ(client.abiMinor(), 0u);
+        EXPECT_EQ(client.lastMessage(),
+                  "rgsaddle requires ABI major 1 and minor 15 or later");
+    }
+}
+
 TEST(DestRgsaddleClientTest, BandBindRefusesUnloadedClient)
 {
     gpr::neb::DestRgsaddleClient client;
@@ -286,6 +306,8 @@ TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
     ASSERT_TRUE(client.load(dest)) << client.lastMessage();
     EXPECT_TRUE(client.loaded());
     EXPECT_EQ(client.abiMajor(), RGSADDLE_ABI_MAJOR);
+    EXPECT_GE(client.abiMinor(),
+              gpr::neb::DestRgsaddleClient::kMinimumAbiMinor);
     ASSERT_TRUE(client.hasKappaDimer());
     const double gradient[3] = {3.0, 0.0, 0.0};
     const double mode[3] = {1.0, 0.0, 0.0};
@@ -322,7 +344,7 @@ TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
     ASSERT_NE(session.get(), nullptr);
     int calls = 0;
     const rgsaddle_surface_fn surface =
-        [](void* user, rgsaddle_surface_request_t* req) -> int {
+        [](void* user, rgsaddle_surface_request_t* req) -> rgsaddle_status_t {
         if (req == nullptr || req->n_images != 1 || req->n_atoms != 1 ||
             req->positions == nullptr || req->energies == nullptr ||
             req->gradients == nullptr) {
@@ -521,10 +543,10 @@ TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
     double pos[9] = {0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.6, 0.0, 0.0};
     gpr::neb::detail::DestRgsaddleBandEngine engine;
     ASSERT_TRUE(engine.bind(client, n_images, n_atoms, pos));
-    auto surface = [](void*, rgsaddle_surface_request_t* req) -> int {
+    auto surface = [](void*, rgsaddle_surface_request_t* req) -> rgsaddle_status_t {
         if (req == nullptr || req->positions == nullptr ||
             req->energies == nullptr || req->gradients == nullptr) {
-            return -1;
+            return RGSADDLE_NULL_SESSION;
         }
         const long n_images = static_cast<long>(req->n_images);
         const long n_atoms = static_cast<long>(req->n_atoms);
@@ -543,7 +565,7 @@ TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
             }
             req->energies[s] = e;
         }
-        return 0;
+        return RGSADDLE_OK;
     };
     engine.setSurface(surface, nullptr);
     Retract interiors(Eigen::Map<Eigen::VectorXd>(pos + 3, 3));

@@ -65,10 +65,16 @@ public:
         cfg.max_rotations = max_rotations;
         cfg.krylov_dim = 8;
         cfg.force_tol = force_tol > 0.0 ? force_tol : 1e-3;
-        cfg.force_gate = static_cast<rgsaddle_force_gate_t>(force_gate);
         cfg.max_move = 0.1;
         sess_ = client.minModeCreate(&cfg, n_atoms, position, mode);
         if (sess_ == nullptr) return false;
+        if (client.minModeSetForceGate(
+                sess_, static_cast<rgsaddle_force_gate_t>(force_gate)) !=
+            RGSADDLE_OK) {
+            client.minModeFree(sess_);
+            sess_ = nullptr;
+            return false;
+        }
         client_ = &client;
         n_atoms_ = n_atoms;
         return true;

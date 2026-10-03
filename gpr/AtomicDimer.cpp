@@ -2071,12 +2071,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     return false;
 }
 
-int AtomicDimer::orderOneSurface(void* user,
+rgsaddle_status_t AtomicDimer::orderOneSurface(void* user,
                                  gpr_rgsaddle_surface_request_t* request)
 {
     auto* dimer = static_cast<AtomicDimer*>(user);
     if (dimer == nullptr || request == nullptr || request->n_images != 1)
-        return -1;
+        return RGSADDLE_NULL_SESSION;
     const Eigen::Index dof = 3 * request->n_atoms;
     gpr::Observation point;
     point.R.resize(1, dof);
@@ -2084,11 +2084,11 @@ int AtomicDimer::orderOneSurface(void* user,
         point.R(0, k) = request->positions[k];
     dimer->calculateApproximatePotential(point);
     if (point.E.size() == 0 || point.G.cols() != dof || !point.G.allFinite())
-        return -1;
+        return RGSADDLE_NULL_SESSION;
     request->energies[0] = point.E(0, 0);
     for (Eigen::Index k = 0; k < dof; ++k)
         request->gradients[k] = point.G(0, k);
-    return 0;
+    return RGSADDLE_OK;
 }
 
 bool AtomicDimer::escapeByOrderOneSaddleSession(
