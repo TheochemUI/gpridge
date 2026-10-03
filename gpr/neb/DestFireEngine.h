@@ -118,11 +118,23 @@ public:
         int) override
     {
     }
-    void setCurvatureExclusion(Eigen::Index, Eigen::Index) noexcept override {}
-    [[nodiscard]] int iteration() const override { return iteration_; }
-    [[nodiscard]] int historySize() const override { return 0; }
-    [[nodiscard]] double lastCurvatureDot() const override { return 0.0; }
-    [[nodiscard]] double lastCurvatureScale() const override { return 0.0; }
+    void setCurvatureExclusion(Eigen::Index, Eigen::Index) noexcept override { }
+    [[nodiscard]] int iteration() const override
+    {
+        return iteration_;
+    }
+    [[nodiscard]] int historySize() const override
+    {
+        return 0;
+    }
+    [[nodiscard]] double lastCurvatureDot() const override
+    {
+        return 0.0;
+    }
+    [[nodiscard]] double lastCurvatureScale() const override
+    {
+        return 0.0;
+    }
 
 private:
     static constexpr double kIstep = 1.0;

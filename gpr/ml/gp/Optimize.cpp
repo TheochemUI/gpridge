@@ -29,18 +29,16 @@
 #include "../NoiseGridSearch.h"
 #include "LaplacePosteriorTypes.h"
 
-
 namespace {
 // The rgmin SCG carries the same settings, MAP objective and
 // exhausted-budget flag as the in-tree one, so every site that keys on
 // "is this an SCG" must accept both. A single trait keeps the four
 // call sites from drifting as alternatives are added to the variant.
 template <typename T>
-inline constexpr bool kIsScgLike =
-    std::is_same_v<T, funcmin::SCG>
+inline constexpr bool kIsScgLike = std::is_same_v<T, funcmin::SCG>
 #ifdef USE_RGMIN
-    || std::is_same_v<T, funcmin::RgminScg> ||
-    std::is_same_v<T, funcmin::RgminOpt>
+                                   || std::is_same_v<T, funcmin::RgminScg> ||
+                                   std::is_same_v<T, funcmin::RgminOpt>
 #endif
     ;
 }  // namespace
@@ -943,7 +941,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // one -- routing LOCAL_LOO through it there would silently cache a
     // secant built from the WRONG objective.
     const bool using_local_loo_objective =
-        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOCAL_LOO;
+        hyperparameter_objective_mode_ ==
+        HyperparameterObjectiveMode::LOCAL_LOO;
     if (using_loo_objective && !training_geom_ready) {
         if (report_level >= 1) {
             log_man << "LOO hyperparameter objective requires the training "
@@ -990,18 +989,20 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     // prior); only SCG/MapLBFGS take the scale-free anchor.
                     if constexpr (kIsScgLike<OptType> ||
                                   std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                        _popt.optimize(
-                            opt_R_matrix, opt_R_indices,
-                            opt_energy_and_gradient, parameters_cf,
-                            &TrainingGeometryObjective::evaluateEnergyAndGradient,
-                            geometry_objective, current_barrier_strength,
-                            lengthscale_rho0);
+                        _popt.optimize(opt_R_matrix, opt_R_indices,
+                                       opt_energy_and_gradient, parameters_cf,
+                                       &TrainingGeometryObjective::
+                                           evaluateEnergyAndGradient,
+                                       geometry_objective,
+                                       current_barrier_strength,
+                                       lengthscale_rho0);
                     } else {
-                        _popt.optimize(
-                            opt_R_matrix, opt_R_indices,
-                            opt_energy_and_gradient, parameters_cf,
-                            &TrainingGeometryObjective::evaluateEnergyAndGradient,
-                            geometry_objective, current_barrier_strength);
+                        _popt.optimize(opt_R_matrix, opt_R_indices,
+                                       opt_energy_and_gradient, parameters_cf,
+                                       &TrainingGeometryObjective::
+                                           evaluateEnergyAndGradient,
+                                       geometry_objective,
+                                       current_barrier_strength);
                     }
                     failedOptimizer = _popt.failedOptim;
                 },
@@ -1013,17 +1014,18 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 using OptType = std::decay_t<decltype(_popt)>;
                 if constexpr (kIsScgLike<OptType> ||
                               std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                    _popt.optimize(
-                        opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
-                        parameters_cf,
-                        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                        *this, current_barrier_strength, lengthscale_rho0);
+                    _popt.optimize(opt_R_matrix, opt_R_indices,
+                                   opt_energy_and_gradient, parameters_cf,
+                                   &gpr::GaussianProcessRegression::
+                                       evaluateEnergyAndGradient,
+                                   *this, current_barrier_strength,
+                                   lengthscale_rho0);
                 } else {
-                    _popt.optimize(
-                        opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
-                        parameters_cf,
-                        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                        *this, current_barrier_strength);
+                    _popt.optimize(opt_R_matrix, opt_R_indices,
+                                   opt_energy_and_gradient, parameters_cf,
+                                   &gpr::GaussianProcessRegression::
+                                       evaluateEnergyAndGradient,
+                                   *this, current_barrier_strength);
                 }
                 failedOptimizer = _popt.failedOptim;
             },
@@ -1045,8 +1047,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 
     const double skip_scg_threshold =
         objectiveStationaritySkipThreshold(parameters_cf);
-    if (!failedOptimizer && !using_loo_objective && !using_local_loo_objective &&
-        skip_scg_threshold > 0.0) {
+    if (!failedOptimizer && !using_loo_objective &&
+        !using_local_loo_objective && skip_scg_threshold > 0.0) {
         bool stationarity_cache_ready = false;
         bool map_lbfgs_optimizer = false;
         std::visit(
@@ -1276,10 +1278,10 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
         objective_stationarity_bb_inverse_scale_ > 0.0 &&
         std::isfinite(objective_stationarity_bb_inverse_scale_);
     last_stationarity_model_ = L_posterior != nullptr ? 1
-                               : U_hessian != nullptr  ? 2
-                               : H_inverse != nullptr  ? 3
-                               : use_bb_scalar         ? 4
-                                                       : 0;
+                               : U_hessian != nullptr ? 2
+                               : H_inverse != nullptr ? 3
+                               : use_bb_scalar        ? 4
+                                                      : 0;
     if (L_posterior == nullptr && U_hessian == nullptr &&
         H_inverse == nullptr && !use_bb_scalar) {
         return std::numeric_limits<double>::infinity();
@@ -1392,8 +1394,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
         // s.s / s.y, and alpha g is the step it implies.
         if (gradient_reference.size() == 0) {
             double energy_here = std::numeric_limits<double>::quiet_NaN();
-            gradient_reference =
-                Eigen::VectorXd::Zero(theta_reference.size());
+            gradient_reference = Eigen::VectorXd::Zero(theta_reference.size());
             EnergyAndGradient eg_here(energy_here, gradient_reference);
             evaluateEnergyAndGradient(theta_reference, opt_R_matrix,
                                       opt_R_indices, opt_y, eg_here);
@@ -1414,8 +1415,8 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             Eigen::VectorXd gradient_probe =
                 Eigen::VectorXd::Zero(theta_reference.size());
             EnergyAndGradient eg_probe(energy_probe, gradient_probe);
-            evaluateEnergyAndGradient(theta_probe, opt_R_matrix,
-                                      opt_R_indices, opt_y, eg_probe);
+            evaluateEnergyAndGradient(theta_probe, opt_R_matrix, opt_R_indices,
+                                      opt_y, eg_probe);
             if (gradient_probe.allFinite()) {
                 const Eigen::VectorXd y_probe =
                     gradient_probe - gradient_reference;
@@ -1451,8 +1452,8 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             Eigen::VectorXd grad_trial =
                 Eigen::VectorXd::Zero(theta_trial.size());
             EnergyAndGradient eg_trial(energy_trial, grad_trial);
-            evaluateEnergyAndGradient(theta_trial, opt_R_matrix,
-                                      opt_R_indices, opt_y, eg_trial);
+            evaluateEnergyAndGradient(theta_trial, opt_R_matrix, opt_R_indices,
+                                      opt_y, eg_trial);
             if (std::isfinite(energy_trial) && grad_trial.allFinite() &&
                 energy_trial < energy_reference) {
                 Eigen::VectorXd theta_accepted = theta_trial;
@@ -1461,10 +1462,10 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
                 setParameters(theta_accepted);
                 newton_accepted = true;
                 if (report_level >= 1) {
-                    log_man << "Objective warm start: ||H^-1 g_new||="
-                            << shift_norm << " >= " << skip_threshold
-                            << ", objective " << energy_reference << " -> "
-                            << energy_trial << ".\n";
+                    log_man
+                        << "Objective warm start: ||H^-1 g_new||=" << shift_norm
+                        << " >= " << skip_threshold << ", objective "
+                        << energy_reference << " -> " << energy_trial << ".\n";
                 }
             }
         }
@@ -1578,8 +1579,7 @@ void GaussianProcessRegression::updateModelWithFullData(
     const Observation& full_observation)
 {
     detail::requireJointTrainingObservation(
-        full_observation,
-        "GaussianProcessRegression::updateModelWithFullData");
+        full_observation, "GaussianProcessRegression::updateModelWithFullData");
 #ifdef GPR_LINALG_SCALAPACK
     parked_training_cholesky_.clear();
     // Keep a live DistributedState L. decomposeCovarianceMatrix tries
@@ -1862,8 +1862,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     // One explicit inverse: every block needs its own diagonal slice of
     // P, so the total solve work equals a full inverse anyway. Paid once
     // per prune, and the prune shrinks every later O(n^3) refit.
-    const EigenMatrix P =
-        llt.solve(EigenMatrix::Identity(C.rows(), C.rows()));
+    const EigenMatrix P = llt.solve(EigenMatrix::Identity(C.rows(), C.rows()));
     const EigenMatrix W = K_qt * P;  // n_band x n smoother weights
 
     influence.resize(n_obs);
@@ -1944,17 +1943,16 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
     // Normalize ratios to geometric mean 1 so s carries the scale.
     const Eigen::VectorXd log_ratio = ratio.array().log();
     const double log_gm = log_ratio.mean();
-    const Eigen::VectorXd unit_ratio =
-        (log_ratio.array() - log_gm).exp();
+    const Eigen::VectorXd unit_ratio = (log_ratio.array() - log_gm).exp();
 
     // Warm start: current fitted geometric-mean lengthscale, or the
     // descriptor scale itself on a cold model.
     double s_center = std::exp(log_gm);
     if (ls.size() > 0 && (ls.array() > 0.0).all()) {
-        s_center = std::exp(Eigen::Map<const Eigen::ArrayXd>(ls.data(),
-                                                             ls.size())
-                                .log()
-                                .mean());
+        s_center =
+            std::exp(Eigen::Map<const Eigen::ArrayXd>(ls.data(), ls.size())
+                         .log()
+                         .mean());
     }
 
     aux::AuxiliaryFunctionality aux_func;
@@ -1997,11 +1995,10 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
     std::vector<GridCandidate> candidates;
     candidates.reserve(kGridPoints);
     for (int g = 0; g < kGridPoints; ++g) {
-        const double t =
-            kGridPoints > 1
-                ? -1.0 + 2.0 * static_cast<double>(g) /
-                             static_cast<double>(kGridPoints - 1)
-                : 0.0;
+        const double t = kGridPoints > 1
+                             ? -1.0 + 2.0 * static_cast<double>(g) /
+                                          static_cast<double>(kGridPoints - 1)
+                             : 0.0;
         const double s = s_center * std::exp(t * kLogSpan);
         fillLengthscales(s);
         EigenMatrix K_XX;
@@ -2014,9 +2011,8 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
         NoiseGridSearch searcher;
         const NoiseSearchResult result = searcher.searchGP(fl);
         if (!std::isfinite(result.best_likelihood)) continue;
-        candidates.push_back(
-            {s, result.best_prefactor, result.best_noise,
-             result.best_likelihood});
+        candidates.push_back({s, result.best_prefactor, result.best_noise,
+                              result.best_likelihood});
     }
     if (candidates.empty()) {
         performHyperparameterOptimization(observation);
@@ -2088,8 +2084,8 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
 
     constexpr int kPhysicsCheckedCandidates = 3;
     const GridCandidate* selected = nullptr;
-    const int check_count = std::min<int>(
-        kPhysicsCheckedCandidates, static_cast<int>(candidates.size()));
+    const int check_count = std::min<int>(kPhysicsCheckedCandidates,
+                                          static_cast<int>(candidates.size()));
     for (int c = 0; c < check_count; ++c) {
         if (bandProfileAccepted(candidates[static_cast<std::size_t>(c)])) {
             selected = &candidates[static_cast<std::size_t>(c)];

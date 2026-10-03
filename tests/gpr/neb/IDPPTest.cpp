@@ -316,18 +316,16 @@ TEST(IDPPTest, SidppHugeForceTolStopsImmediately)
     const double tiny_tol = 1e-12;
     const double step_size = 0.05;
 
-    const std::vector<Eigen::VectorXd> huge =
-        gpr::neb::sidppInterpolation(initial, final_state, n_images, n_atoms,
-                                     spring_constant, alpha, relax_steps,
-                                     max_iter_long, huge_tol, step_size);
+    const std::vector<Eigen::VectorXd> huge = gpr::neb::sidppInterpolation(
+        initial, final_state, n_images, n_atoms, spring_constant, alpha,
+        relax_steps, max_iter_long, huge_tol, step_size);
     const std::vector<Eigen::VectorXd> first_step =
         gpr::neb::sidppInterpolation(initial, final_state, n_images, n_atoms,
                                      spring_constant, alpha, relax_steps, 1,
                                      tiny_tol, step_size);
-    const std::vector<Eigen::VectorXd> long_run =
-        gpr::neb::sidppInterpolation(initial, final_state, n_images, n_atoms,
-                                     spring_constant, alpha, relax_steps,
-                                     max_iter_long, tiny_tol, step_size);
+    const std::vector<Eigen::VectorXd> long_run = gpr::neb::sidppInterpolation(
+        initial, final_state, n_images, n_atoms, spring_constant, alpha,
+        relax_steps, max_iter_long, tiny_tol, step_size);
 
     ASSERT_EQ(huge.size(), static_cast<std::size_t>(n_images));
     ASSERT_EQ(first_step.size(), static_cast<std::size_t>(n_images));

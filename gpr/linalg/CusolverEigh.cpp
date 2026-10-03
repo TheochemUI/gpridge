@@ -61,8 +61,8 @@ using cublasDgemm_t = cublasStatus_t (*)(cublasHandle_t, int /*transa*/,
                                          int /*k*/, const double* /*alpha*/,
                                          const double* /*A*/, int /*lda*/,
                                          const double* /*B*/, int /*ldb*/,
-                                         const double* /*beta*/,
-                                         double* /*C*/, int /*ldc*/);
+                                         const double* /*beta*/, double* /*C*/,
+                                         int /*ldc*/);
 constexpr int kCublasStatusSuccess = 0;
 constexpr int kCublasOpN = 0;  // CUBLAS_OP_N
 
@@ -227,7 +227,8 @@ struct CusolverEighLib::Impl {
                 sym<cublasDestroy_t>(cublas_handle_lib, "cublasDestroy_v2");
             cublasDgemm =
                 sym<cublasDgemm_t>(cublas_handle_lib, "cublasDgemm_v2");
-            cublas_symbols_loaded = cublasCreate && cublasDestroy && cublasDgemm;
+            cublas_symbols_loaded =
+                cublasCreate && cublasDestroy && cublasDgemm;
         }
 
         symbols_loaded = cudaMalloc && cudaFree && cudaMemcpy &&
@@ -350,8 +351,8 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
             break;
         if (!chk("reserve(A)", d.reserve(d.eig_a, bytes_a) ? 0 : 1, 0)) break;
         if (!chk("reserve(W)", d.reserve(d.eig_w, bytes_w) ? 0 : 1, 0)) break;
-        if (!chk("reserve(info)",
-                 d.reserve(d.eig_info, sizeof(int)) ? 0 : 1, 0))
+        if (!chk("reserve(info)", d.reserve(d.eig_info, sizeof(int)) ? 0 : 1,
+                 0))
             break;
         d_a = d.eig_a.ptr;
         d_w = d.eig_w.ptr;
@@ -473,15 +474,12 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
     const int n = static_cast<int>(n64);
 
     Impl& d = *impl_;
-    const std::size_t bytes_a =
-        static_cast<std::size_t>(m) * static_cast<std::size_t>(k) *
-        sizeof(double);
-    const std::size_t bytes_b =
-        static_cast<std::size_t>(k) * static_cast<std::size_t>(n) *
-        sizeof(double);
-    const std::size_t bytes_c =
-        static_cast<std::size_t>(m) * static_cast<std::size_t>(n) *
-        sizeof(double);
+    const std::size_t bytes_a = static_cast<std::size_t>(m) *
+                                static_cast<std::size_t>(k) * sizeof(double);
+    const std::size_t bytes_b = static_cast<std::size_t>(k) *
+                                static_cast<std::size_t>(n) * sizeof(double);
+    const std::size_t bytes_c = static_cast<std::size_t>(m) *
+                                static_cast<std::size_t>(n) * sizeof(double);
 
     double* d_a = nullptr;
     double* d_b = nullptr;
@@ -541,8 +539,7 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
 
         C.resize(m, n);
         if (!chk("cudaMemcpy(C,DtoH)",
-                 d.cudaMemcpy(C.data(), d_c, bytes_c,
-                              kCudaMemcpyDeviceToHost),
+                 d.cudaMemcpy(C.data(), d_c, bytes_c, kCudaMemcpyDeviceToHost),
                  kCudaSuccess))
             break;
         ok = true;

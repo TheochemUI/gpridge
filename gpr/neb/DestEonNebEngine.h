@@ -109,12 +109,27 @@ public:
         int) override
     {
     }
-    void setCurvatureExclusion(Eigen::Index, Eigen::Index) noexcept override {}
-    [[nodiscard]] int iteration() const override { return iteration_; }
-    [[nodiscard]] int historySize() const override { return 0; }
-    [[nodiscard]] double lastCurvatureDot() const override { return 0.0; }
-    [[nodiscard]] double lastCurvatureScale() const override { return 0.0; }
-    [[nodiscard]] int lastStatus() const noexcept { return last_status_; }
+    void setCurvatureExclusion(Eigen::Index, Eigen::Index) noexcept override { }
+    [[nodiscard]] int iteration() const override
+    {
+        return iteration_;
+    }
+    [[nodiscard]] int historySize() const override
+    {
+        return 0;
+    }
+    [[nodiscard]] double lastCurvatureDot() const override
+    {
+        return 0.0;
+    }
+    [[nodiscard]] double lastCurvatureScale() const override
+    {
+        return 0.0;
+    }
+    [[nodiscard]] int lastStatus() const noexcept
+    {
+        return last_status_;
+    }
     [[nodiscard]] double lastMaxForce() const noexcept
     {
         return last_max_force_;
@@ -124,8 +139,8 @@ private:
     void packInteriors(const Eigen::VectorXd& interiors)
     {
         const Eigen::Index stride = 3 * band_.n_atoms;
-        Eigen::Map<Eigen::VectorXd>(
-            band_.positions + stride, interior_dof_) = interiors;
+        Eigen::Map<Eigen::VectorXd>(band_.positions + stride, interior_dof_) =
+            interiors;
     }
 
     [[nodiscard]] Eigen::VectorXd unpackInteriors() const
@@ -135,9 +150,9 @@ private:
                                                  interior_dof_);
     }
 
-    [[nodiscard]] Eigen::VectorXd clipAtomMaxmove(
-        const Eigen::VectorXd& before, const Eigen::VectorXd& after,
-        double max_move) const
+    [[nodiscard]] Eigen::VectorXd clipAtomMaxmove(const Eigen::VectorXd& before,
+                                                  const Eigen::VectorXd& after,
+                                                  double max_move) const
     {
         Eigen::VectorXd clipped = after;
         const Eigen::Index n_atoms = band_.n_atoms;

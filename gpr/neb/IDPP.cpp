@@ -326,8 +326,7 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
     validateMovingAtoms(n_atoms, moving_atoms);
     std::vector<Eigen::MatrixXd> d_targets(static_cast<std::size_t>(N));
     for (int img = 1; img < N - 1; ++img) {
-        const double t =
-            static_cast<double>(img) / static_cast<double>(N - 1);
+        const double t = static_cast<double>(img) / static_cast<double>(N - 1);
         d_targets[static_cast<std::size_t>(img)] =
             buildDTargetForFraction(d_init, d_final, t, inverse_distance);
     }

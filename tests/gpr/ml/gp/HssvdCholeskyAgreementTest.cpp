@@ -70,16 +70,15 @@ gpr::Observation trainingSet()
     for (int i = 0; i < n; ++i) {
         obs.R.row(i) << 0.0, 0.0, 0.0, r[i], 0.0, 0.0;
         const double d = r[i] - 1.0;
-        obs.E(i, 0) = 0.5 * d * d;          // harmonic, smooth
-        obs.G(i, 3) = d;                     // dE/dx on the second atom
+        obs.E(i, 0) = 0.5 * d * d;  // harmonic, smooth
+        obs.G(i, 3) = d;            // dE/dx on the second atom
     }
     return obs;
 }
 
 /// A model configured identically apart from the factorisation.
-void configure(gpr::GaussianProcessRegression& gp,
-               const gpr::Observation& obs, gpr::AtomsConfiguration& cfg,
-               bool hssvd)
+void configure(gpr::GaussianProcessRegression& gp, const gpr::Observation& obs,
+               gpr::AtomsConfiguration& cfg, bool hssvd)
 {
     gpr::InputParameters params;
     params.gp_sigma2.value = 1e-4;

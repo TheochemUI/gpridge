@@ -52,8 +52,15 @@ def energy_of(atoms, calc) -> float:
     return float(atoms.get_potential_energy())
 
 
-def assemble_one(label: str, irc_dir: Path, ref_dir: Path, saddle_dir: Path,
-                 out_dir: Path, model: str, task: str) -> dict:
+def assemble_one(
+    label: str,
+    irc_dir: Path,
+    ref_dir: Path,
+    saddle_dir: Path,
+    out_dir: Path,
+    model: str,
+    task: str,
+) -> dict:
     from ase.io import read, write
 
     fwd = irc_dir / label / "irc_forward.con"
@@ -68,8 +75,10 @@ def assemble_one(label: str, irc_dir: Path, ref_dir: Path, saddle_dir: Path,
     # the reference reactant is the reactant, so a forward barrier stays
     # the forward barrier of the same reaction.
     ref_r = read(str(ref_dir / label / "reactant.con"))
-    d = {k: kabsch_rmsd(v.get_positions(), ref_r.get_positions())
-         for k, v in ends.items()}
+    d = {
+        k: kabsch_rmsd(v.get_positions(), ref_r.get_positions())
+        for k, v in ends.items()
+    }
     react_key = min(d, key=d.get)
     prod_key = "reverse" if react_key == "forward" else "forward"
 
@@ -138,17 +147,29 @@ def main(argv=None) -> int:
     records, rejected = [], []
     for label in labels:
         print(f"=== {label}", flush=True)
-        rec = assemble_one(label, args.irc_geoms, args.reference,
-                           args.saddle_dir, args.out_dir, args.model, args.task)
+        rec = assemble_one(
+            label,
+            args.irc_geoms,
+            args.reference,
+            args.saddle_dir,
+            args.out_dir,
+            args.model,
+            args.task,
+        )
         records.append(rec)
         if rec.get("error") or not rec.get("brackets_saddle"):
             rejected.append(label)
-            print(f"    REJECTED: {rec.get('error') or 'does not bracket its saddle'}",
-                  flush=True)
+            print(
+                f"    REJECTED: {rec.get('error') or 'does not bracket its saddle'}",
+                flush=True,
+            )
         else:
-            print(f"    reactant={rec['reactant_from']:8s} "
-                  f"fwd={rec['forward_barrier_eV']:+.4f} "
-                  f"rev={rec['reverse_barrier_eV']:+.4f}", flush=True)
+            print(
+                f"    reactant={rec['reactant_from']:8s} "
+                f"fwd={rec['forward_barrier_eV']:+.4f} "
+                f"rev={rec['reverse_barrier_eV']:+.4f}",
+                flush=True,
+            )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "manifest.json").write_text(
@@ -156,16 +177,19 @@ def main(argv=None) -> int:
             {
                 "derived_from": str(args.saddle_dir),
                 "construction": "both endpoints are the two ends of the path "
-                                "through the reference saddle",
+                "through the reference saddle",
                 "direction_rule": "the end nearer the reference reactant is "
-                                  "the reactant",
+                "the reactant",
                 "model": args.model,
                 "task": args.task,
                 "labels": records,
                 "rejected": rejected,
             },
-            indent=2, sort_keys=True, default=float,
-        ) + "\n"
+            indent=2,
+            sort_keys=True,
+            default=float,
+        )
+        + "\n"
     )
     ok = len(records) - len(rejected)
     print(f"\n{ok} of {len(records)} cells bracket their saddle")

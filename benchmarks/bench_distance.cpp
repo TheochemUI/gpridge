@@ -172,9 +172,8 @@ void BM_dist_at_moving_query(benchmark::State& state)
     }
 
     state.SetLabel("n_train=" + std::to_string(n_train) + " n_query=" +
-                   std::to_string(n_query) + " n_mov=" +
-                   std::to_string(n_mov) + " n_fro=" +
-                   std::to_string(n_fro) + " moving-query");
+                   std::to_string(n_query) + " n_mov=" + std::to_string(n_mov) +
+                   " n_fro=" + std::to_string(n_fro) + " moving-query");
 }
 
 BENCHMARK(BM_dist_at_moving_query)

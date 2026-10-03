@@ -115,8 +115,7 @@ void FileManager::readInputFile(const std::string file_name,
             // split_line[1] would drop the rest.
             if (split_line.size() != 2) {
                 io::ErrorManager err;
-                err << "Key '" << split_line[0] << "' has "
-                    << split_line.size()
+                err << "Key '" << split_line[0] << "' has " << split_line.size()
                     << " assignment-separated fields, expected 2; line "
                        "skipped.\n";
                 continue;

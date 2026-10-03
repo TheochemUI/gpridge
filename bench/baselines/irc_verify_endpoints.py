@@ -82,13 +82,21 @@ def mass_weighted_mode(atoms, delta: float) -> tuple[np.ndarray, float]:
     h_mw = h * np.outer(inv, inv)
     vals, vecs = np.linalg.eigh(0.5 * (h_mw + h_mw.T))
     # Back to Cartesian displacement: x = M^{-1/2} x_mw.
-    mode = (vecs[:, 0] * inv)
+    mode = vecs[:, 0] * inv
     n = np.linalg.norm(mode)
     return (mode / n).reshape(-1, 3), float(vals[0])
 
 
-def irc_descend(atoms, calc, fmax: float, steps: int, dt: float,
-                damping: float, max_step: float, handoff: float):
+def irc_descend(
+    atoms,
+    calc,
+    fmax: float,
+    steps: int,
+    dt: float,
+    damping: float,
+    max_step: float,
+    handoff: float,
+):
     """Damped-velocity steepest descent in mass-weighted coordinates.
 
     An unconstrained minimiser started next to a saddle can cross a ridge
@@ -112,7 +120,7 @@ def irc_descend(atoms, calc, fmax: float, steps: int, dt: float,
         used += 1
         # Mass-weighted acceleration, so heavy atoms are not dragged by
         # the same displacement as light ones.
-        a = f * (inv_sqrt_m ** 2)
+        a = f * (inv_sqrt_m**2)
         v = (v + a * dt) * damping
         # Velocity that no longer points downhill is inertia carrying the
         # walker off the path; drop it rather than steer with it.
@@ -147,11 +155,23 @@ def relax_from(atoms, calc, fmax: float, steps: int):
     return atoms, float(abs(atoms.get_forces()).max()), int(opt.get_number_of_steps())
 
 
-def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
-               task: str, fmax: float, steps: int, push: float,
-               delta: float, method: str, dt: float, damping: float,
-               max_step: float, handoff: float,
-               write_dir: Path | None) -> dict:
+def verify_one(
+    label: str,
+    saddle: Path,
+    relaxed_dir: Path,
+    model: str,
+    task: str,
+    fmax: float,
+    steps: int,
+    push: float,
+    delta: float,
+    method: str,
+    dt: float,
+    damping: float,
+    max_step: float,
+    handoff: float,
+    write_dir: Path | None,
+) -> dict:
     from ase.io import read
 
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
@@ -170,7 +190,9 @@ def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
     # way, which is a result rather than an error.
     if eig >= 0.0:
         return {
-            "label": label, "charge": charge, "spin": spin,
+            "label": label,
+            "charge": charge,
+            "spin": spin,
             "lowest_eigenvalue": eig,
             "verdict": "reference geometry is not a saddle on this potential",
             "calls": int(calc.n_calls),
@@ -204,7 +226,9 @@ def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
         }
 
     out = {
-        "label": label, "charge": charge, "spin": spin,
+        "label": label,
+        "charge": charge,
+        "spin": spin,
         "lowest_eigenvalue": eig,
         "push_A": push,
         "method": method,
@@ -227,7 +251,8 @@ def verify_one(label: str, saddle: Path, relaxed_dir: Path, model: str,
         }
     for k, v in ends.items():
         out.setdefault("irc_ends", {})[k] = {
-            "fmax": v["fmax"], "iterations": v["iterations"],
+            "fmax": v["fmax"],
+            "iterations": v["iterations"],
             "path_travelled_A": v["travelled"],
             "converged": bool(v["fmax"] <= fmax),
             "energy_eV": v["energy_eV"],
@@ -261,8 +286,12 @@ def main(argv=None) -> int:
     # committed to one side of the ridge, short enough that the descent
     # does not have to reach the minimum on capped steps.
     ap.add_argument("--handoff", type=float, default=0.6)
-    ap.add_argument("--write-geoms", type=Path, default=None,
-                    help="Directory to write irc_{forward,reverse}.con into.")
+    ap.add_argument(
+        "--write-geoms",
+        type=Path,
+        default=None,
+        help="Directory to write irc_{forward,reverse}.con into.",
+    )
     args = ap.parse_args(argv)
 
     results = []
@@ -278,23 +307,37 @@ def main(argv=None) -> int:
             continue
         print(f"=== {label} from {saddle.name}", flush=True)
         try:
-            rec = verify_one(label, saddle, args.relaxed_dir, args.model,
-                             args.task, args.fmax, args.steps, args.push,
-                             args.fd_delta, args.method, args.dt,
-                             args.damping, args.max_step, args.handoff,
-                             args.write_geoms)
+            rec = verify_one(
+                label,
+                saddle,
+                args.relaxed_dir,
+                args.model,
+                args.task,
+                args.fmax,
+                args.steps,
+                args.push,
+                args.fd_delta,
+                args.method,
+                args.dt,
+                args.damping,
+                args.max_step,
+                args.handoff,
+                args.write_geoms,
+            )
         except Exception as exc:
-            results.append({"label": label,
-                            "error": f"{type(exc).__name__}: {exc}"})
+            results.append({"label": label, "error": f"{type(exc).__name__}: {exc}"})
             print(f"FAIL {label}: {exc}", file=sys.stderr, flush=True)
             continue
         results.append(rec)
         for which, e in rec.get("endpoints", {}).items():
             if "rmsd_A" in e:
-                print(f"    {which:9s} nearest={e['nearest_irc_end']:8s} "
-                      f"rmsd={e['rmsd_A']:.3f} A "
-                      f"(fwd {e['rmsd_to_forward_A']:.3f} / "
-                      f"rev {e['rmsd_to_reverse_A']:.3f})", flush=True)
+                print(
+                    f"    {which:9s} nearest={e['nearest_irc_end']:8s} "
+                    f"rmsd={e['rmsd_A']:.3f} A "
+                    f"(fwd {e['rmsd_to_forward_A']:.3f} / "
+                    f"rev {e['rmsd_to_reverse_A']:.3f})",
+                    flush=True,
+                )
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(results, indent=2, default=float) + "\n")

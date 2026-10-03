@@ -34,7 +34,8 @@ gpr::Coord makeUnitAxis(gpr::Index_t d)
         norm += o(0, j) * o(0, j);
     }
     norm = std::sqrt(norm);
-    for (gpr::Index_t j = 0; j < d; ++j) o(0, j) /= norm;
+    for (gpr::Index_t j = 0; j < d; ++j)
+        o(0, j) /= norm;
     return o;
 }
 
@@ -98,7 +99,8 @@ TEST(DimerUncertaintyAware, AnisotropicVarianceChangesTheRotation)
 
     double diff = 0.0, scale = 0.0;
     for (gpr::Index_t j = 0; j < d; ++j) {
-        diff += (aware(0, j) - classical(0, j)) * (aware(0, j) - classical(0, j));
+        diff +=
+            (aware(0, j) - classical(0, j)) * (aware(0, j) - classical(0, j));
         scale += classical(0, j) * classical(0, j);
     }
     EXPECT_GT(std::sqrt(diff / scale), 1e-3)

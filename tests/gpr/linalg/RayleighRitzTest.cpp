@@ -132,7 +132,7 @@ TEST(RayleighRitzTest, EigenvalueRelativeResidualAcceptsRotationBound)
 
     ASSERT_TRUE(result.converged);
     ASSERT_LT(result.eigenvalue, 0.0);
-    EXPECT_LE(0.5 * std::atan(result.residual_norm /
-                              std::abs(result.eigenvalue)),
-              angle_tolerance);
+    EXPECT_LE(
+        0.5 * std::atan(result.residual_norm / std::abs(result.eigenvalue)),
+        angle_tolerance);
 }

@@ -27,6 +27,7 @@
 #endif
 #endif
 #include <rgmin.h>
+
 #include <rgmin/optimize.hpp>
 #endif
 
@@ -89,10 +90,9 @@ struct InlaDestCtx {
         }
         cached_grad = eg.gradient;
         cache_ok = true;
-        factor_ok = std::isfinite(cached_energy) &&
-                    gp->isDecomposedSuccessfully() &&
-                    cached_grad.size() == theta.size() &&
-                    cached_grad.allFinite();
+        factor_ok =
+            std::isfinite(cached_energy) && gp->isDecomposedSuccessfully() &&
+            cached_grad.size() == theta.size() && cached_grad.allFinite();
     }
 };
 
@@ -121,11 +121,11 @@ rgmin_status_t inlaHess(void* user, const DLManagedTensorVersioned* x,
     const Eigen::VectorXd theta = destTensorToVec(x);
     ctx->evalAt(theta);
     Eigen::MatrixXd H;
-    const bool assembled =
-        ctx->factor_ok &&
-        ctx->gp->assembleExactHessian(*ctx->x_ind, *ctx->x, *ctx->y, ctx->p,
-                                      H) &&
-        H.rows() == ctx->p && H.cols() == ctx->p && H.allFinite();
+    const bool assembled = ctx->factor_ok &&
+                           ctx->gp->assembleExactHessian(*ctx->x_ind, *ctx->x,
+                                                         *ctx->y, ctx->p, H) &&
+                           H.rows() == ctx->p && H.cols() == ctx->p &&
+                           H.allFinite();
     if (assembled) {
         ctx->cached_hessian = H;
         ctx->hessian_ok = true;

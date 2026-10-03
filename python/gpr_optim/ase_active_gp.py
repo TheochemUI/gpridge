@@ -67,9 +67,16 @@ class ActiveGPCalculator(_CALC_BASE):
     implemented_properties = ["energy", "forces"]
     name = "ActiveGPCalculator"
 
-    def __init__(self, inner_calc, library=None, sigma_lo_factor=None,
-                 sigma_hi_factor=None, certify_below_force=None,
-                 refit_training_revisions=None, **kwargs):
+    def __init__(
+        self,
+        inner_calc,
+        library=None,
+        sigma_lo_factor=None,
+        sigma_hi_factor=None,
+        certify_below_force=None,
+        refit_training_revisions=None,
+        **kwargs,
+    ):
         if _CALC_BASE is not object:
             super().__init__(**kwargs)
         else:
@@ -96,8 +103,10 @@ class ActiveGPCalculator(_CALC_BASE):
         """
         from ase import Atoms
 
-        probe = Atoms(numbers=np.asarray(atomic_numbers, dtype=int),
-                      positions=np.asarray(positions, dtype=float))
+        probe = Atoms(
+            numbers=np.asarray(atomic_numbers, dtype=int),
+            positions=np.asarray(positions, dtype=float),
+        )
         if box is not None and np.any(box):
             probe.set_cell(box)
             probe.set_pbc(True)
@@ -117,12 +126,14 @@ class ActiveGPCalculator(_CALC_BASE):
 
     def calculate(self, atoms=None, properties=None, system_changes=None):
         if _CALC_BASE is not object:
-            super().calculate(atoms, properties or self.implemented_properties,
-                              system_changes or [])
+            super().calculate(
+                atoms, properties or self.implemented_properties, system_changes or []
+            )
         target = atoms if atoms is not None else self.atoms
         box = np.array(target.get_cell()) if target.get_cell().any() else None
         energy, forces, variance = self._engine.force(
-            target.get_positions(), target.get_atomic_numbers(), box)
+            target.get_positions(), target.get_atomic_numbers(), box
+        )
         self.results = {
             "energy": float(energy),
             "forces": np.asarray(forces, dtype=float),

@@ -496,8 +496,7 @@ TEST(MapObjectiveTest, LengthscalePriorRho0ScaleInvariance)
         Eigen::VectorXd grad_scaled = Eigen::VectorXd::Zero(w.size());
         applyMapPenalty(w_scaled, cfg_scaled, energy_scaled, &grad_scaled);
 
-        EXPECT_NEAR(energy_scaled, energy_base, 1e-9)
-            << "c=" << c;
+        EXPECT_NEAR(energy_scaled, energy_base, 1e-9) << "c=" << c;
         // The gradient wrt w(i) is also scale-invariant: it is a function of
         // r_sq = (ell/rho0)^2 alone, and r is unchanged by the joint rescale.
         EXPECT_NEAR(grad_scaled(1), grad_base(1), 1e-9) << "c=" << c;

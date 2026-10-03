@@ -29,7 +29,8 @@ TEST(SexpatCFHwy, TailAgreesWithBodyAcrossTheWidthBoundary)
     // them exactly, whatever mix of body and tail that prefix happens to use.
     const size_t kMax = 64;
     std::vector<double> d(kMax);
-    for (size_t i = 0; i < kMax; ++i) d[i] = sample(i);
+    for (size_t i = 0; i < kMax; ++i)
+        d[i] = sample(i);
 
     std::vector<double> full(kMax, 0.0);
     gpr::hwy_kernels::se_kernel_exp_truncate_sq(
@@ -38,8 +39,7 @@ TEST(SexpatCFHwy, TailAgreesWithBodyAcrossTheWidthBoundary)
     for (size_t count = 1; count <= kMax; ++count) {
         std::vector<double> got(count, 0.0);
         gpr::hwy_kernels::se_kernel_exp_truncate_sq(
-            d.data(), got.data(), magnSigma2, eps,
-            static_cast<int64_t>(count));
+            d.data(), got.data(), magnSigma2, eps, static_cast<int64_t>(count));
         for (size_t i = 0; i < count; ++i) {
             EXPECT_EQ(got[i], full[i])
                 << "count=" << count << " index=" << i
@@ -59,14 +59,13 @@ TEST(SexpatCFHwy, SquaredTailAgreesWithBodyForNonSquaredKernel)
         d[i] = 0.05 + 1.0 / (7.0 + static_cast<double>(i % 13));
 
     std::vector<double> full(kMax, 0.0);
-    gpr::hwy_kernels::se_kernel_exp_truncate(
-        d.data(), full.data(), magnSigma2, eps, static_cast<int64_t>(kMax));
+    gpr::hwy_kernels::se_kernel_exp_truncate(d.data(), full.data(), magnSigma2,
+                                             eps, static_cast<int64_t>(kMax));
 
     for (size_t count = 1; count <= kMax; ++count) {
         std::vector<double> got(count, 0.0);
         gpr::hwy_kernels::se_kernel_exp_truncate(
-            d.data(), got.data(), magnSigma2, eps,
-            static_cast<int64_t>(count));
+            d.data(), got.data(), magnSigma2, eps, static_cast<int64_t>(count));
         for (size_t i = 0; i < count; ++i) {
             EXPECT_EQ(got[i], full[i]) << "count=" << count << " index=" << i;
         }

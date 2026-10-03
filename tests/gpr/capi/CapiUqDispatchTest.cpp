@@ -294,8 +294,9 @@ TEST(CapiUqDispatch, PythonStubSetHyperparametersKwargsMatchNanobind)
     EXPECT_NE(core.find("\"atoms_config\"_a"), std::string::npos);
     EXPECT_NE(src.find("def optimize(self, observations: Observation)"),
               std::string::npos);
-    EXPECT_NE(src.find("def calculate_potential(self, observation: Observation)"),
-              std::string::npos);
+    EXPECT_NE(
+        src.find("def calculate_potential(self, observation: Observation)"),
+        std::string::npos);
     EXPECT_NE(src.find("def set_use_alpha_k_predict_mean(self, enabled: bool)"),
               std::string::npos);
     EXPECT_NE(src.find("def set_rff_features_requested(self, n_features: int)"),
@@ -334,7 +335,8 @@ TEST(CapiUqDispatch, GprnNimagesHelpCountsIntermediates)
     const std::string help = readRepoFile("main_neb.cpp");
     const std::string docs = readRepoFile("docs/cli_reference.md");
     if (help.empty()) GTEST_SKIP() << "main_neb.cpp not at source root";
-    if (docs.empty()) GTEST_SKIP() << "docs/cli_reference.md not at source root";
+    if (docs.empty())
+        GTEST_SKIP() << "docs/cli_reference.md not at source root";
     EXPECT_EQ(help.find("including endpoints"), std::string::npos);
     EXPECT_NE(help.find("intermediate NEB images (excluding endpoints)"),
               std::string::npos);
@@ -348,15 +350,18 @@ TEST(CapiUqDispatch, KappaMaxHelpDoesNotClaimZeroDisablesCap)
     const std::string help = readRepoFile("main_neb.cpp");
     const std::string docs = readRepoFile("docs/cli_reference.md");
     if (help.empty()) GTEST_SKIP() << "main_neb.cpp not at source root";
-    if (docs.empty()) GTEST_SKIP() << "docs/cli_reference.md not at source root";
+    if (docs.empty())
+        GTEST_SKIP() << "docs/cli_reference.md not at source root";
     EXPECT_EQ(help.find("0 disables the cap"), std::string::npos);
     EXPECT_NE(help.find("principledKappaMaxDefault"), std::string::npos);
-    EXPECT_NE(help.find("--principled-nugget false turns the nugget and cap off"),
-              std::string::npos);
+    EXPECT_NE(
+        help.find("--principled-nugget false turns the nugget and cap off"),
+        std::string::npos);
     EXPECT_EQ(docs.find("0 disables the cap"), std::string::npos);
     EXPECT_NE(docs.find("principledKappaMaxDefault"), std::string::npos);
-    EXPECT_NE(docs.find("`--principled-nugget false` turns the nugget and cap off"),
-              std::string::npos);
+    EXPECT_NE(
+        docs.find("`--principled-nugget false` turns the nugget and cap off"),
+        std::string::npos);
 }
 
 }  // namespace

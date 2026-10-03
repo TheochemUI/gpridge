@@ -198,9 +198,9 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         // Both branches need invr1 = 1/sqrt(r2) and num*invr1^3 over the same
         // array; the pairtype branch was doing it scalar while the branch
         // below called the vectorised kernel for the identical computation.
-        gpr::hwy_kernels::recip_sqrt_cube(
-            invr1_arr.data(), deriv_x1_arr.data(), invr1_arr.data(),
-            deriv_x1_arr.data(), static_cast<int64_t>(n1));
+        gpr::hwy_kernels::recip_sqrt_cube(invr1_arr.data(), deriv_x1_arr.data(),
+                                          invr1_arr.data(), deriv_x1_arr.data(),
+                                          static_cast<int64_t>(n1));
         if (hwy_pairtype) {
             gpr::hwy_kernels::accumulate_gradient_blocks_batched_pairtype(
                 d1_data, d2_data, d12_data, d1pt_data, d2pt_data, d12pt_data,
@@ -385,7 +385,8 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
                 hwy_d12 && (calc_options & OptionsForGradCalculation::D12_pt);
             double* const d1_data = hwy_d1 ? derivatives.D1->data() : nullptr;
             double* const d2_data = hwy_d2 ? derivatives.D2->data() : nullptr;
-            double* const d12_data = hwy_d12 ? derivatives.D12->data() : nullptr;
+            double* const d12_data =
+                hwy_d12 ? derivatives.D12->data() : nullptr;
             double* const d1pt_data =
                 hwy_d1pt ? derivatives_pt.D1[pt].data() : nullptr;
             double* const d2pt_data =

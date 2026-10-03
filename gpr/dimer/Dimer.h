@@ -209,7 +209,6 @@ public:
         use_rgmin_translation_ = on;
     }
 
-
 #ifdef USE_RGMIN
     void bindRgminTranslation(gpr::optim::RgminStep* session) noexcept
     {
@@ -225,7 +224,10 @@ public:
     /// Take the dest Jónsson/Heyden in-plane Rayleigh-Ritz instead of
     /// the in-tree Fourier angle. On by default when dest is compiled.
     /// Tests that lock the Fourier golden set this false.
-    void setUseRgminRotation(bool on) noexcept { use_rgmin_rotation_ = on; }
+    void setUseRgminRotation(bool on) noexcept
+    {
+        use_rgmin_rotation_ = on;
+    }
 
     [[nodiscard]] bool usesRgminRotation() const noexcept
     {

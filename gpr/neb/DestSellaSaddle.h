@@ -18,7 +18,10 @@ namespace neb {
 class DestSellaSaddle {
 public:
     DestSellaSaddle() = default;
-    ~DestSellaSaddle() { release(); }
+    ~DestSellaSaddle()
+    {
+        release();
+    }
     DestSellaSaddle(const DestSellaSaddle&) = delete;
     DestSellaSaddle& operator=(const DestSellaSaddle&) = delete;
 
@@ -60,7 +63,10 @@ public:
         return client_->sellaSaddlePosition(sess_, out) == 0;
     }
 
-    [[nodiscard]] int64_t nAtoms() const noexcept { return n_atoms_; }
+    [[nodiscard]] int64_t nAtoms() const noexcept
+    {
+        return n_atoms_;
+    }
 
 private:
     void release()

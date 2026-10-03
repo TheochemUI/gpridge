@@ -14,7 +14,7 @@ When pyeonclient is installed, preferred ASE converters from
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any, List, Optional, Sequence
 
 import numpy as np
 
@@ -145,9 +145,7 @@ def apply_path_matrix_to_matters(
     """Write path matrix into Matter/Atoms positions in place."""
     path = np.asarray(path, dtype=np.float64)
     if path.shape[0] != len(matters):
-        raise ValueError(
-            f"path rows {path.shape[0]} != n_matters {len(matters)}"
-        )
+        raise ValueError(f"path rows {path.shape[0]} != n_matters {len(matters)}")
     for i, m in enumerate(matters):
         n3 = path[i]
         n_atoms = n3.size // 3

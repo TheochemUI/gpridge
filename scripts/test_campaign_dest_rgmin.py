@@ -42,7 +42,9 @@ def main() -> int:
         missing.append("terra_setup.sh: no use_rgmin intro-buildoptions assert")
     gpu = ROOT / "bench/fireworks/scripts/terra_build_gpu_gprn.sh"
     if 'opts.get("use_rgmin") == "enabled"' not in gpu.read_text():
-        missing.append("terra_build_gpu_gprn.sh: no use_rgmin intro-buildoptions assert")
+        missing.append(
+            "terra_build_gpu_gprn.sh: no use_rgmin intro-buildoptions assert"
+        )
     if missing:
         print("campaign dest use_rgmin lock failed:", file=sys.stderr)
         for line in missing:

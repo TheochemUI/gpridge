@@ -228,5 +228,4 @@ TEST(GPNEBDiagnosticsTest, ForwardBarrierUsesReactantEndpoint)
     EXPECT_DOUBLE_EQ(gpr::neb::detail::forwardBarrierEnergy(path, 1), 3.0);
 }
 
-
 }  // namespace

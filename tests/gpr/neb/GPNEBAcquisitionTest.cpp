@@ -253,7 +253,6 @@ TEST(GPNEBTest, ImspeRefitSkipRequiresSmallRelativeGainAndLiveFit)
         /*rejected_proposal=*/false, /*oracle_updates_current_path=*/true));
 }
 
-
 TEST(GPNEBTest, AdjacentMepRecoveryCommitsOnlyCertifiedMeasuredTrial)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -301,7 +300,6 @@ TEST(GPNEBTest, AdjacentMepRecoveryCommitsOnlyCertifiedMeasuredTrial)
     EXPECT_TRUE(path.image(1).evaluated);
 }
 
-
 TEST(GPNEBTest, AdjacentMepRecoveryRetainsAcceptedCurvatureForSameTarget)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -342,7 +340,6 @@ TEST(GPNEBTest, AdjacentMepRecoveryRetainsAcceptedCurvatureForSameTarget)
     EXPECT_FALSE(recovery.takeMeasuredInverseCurvature().has_value());
 }
 
-
 TEST(GPNEBTest, AdjacentMepRecoveryRetainsRejectedTrialCurvature)
 {
     Eigen::VectorXd init(3), final_state(3);
@@ -380,7 +377,6 @@ TEST(GPNEBTest, AdjacentMepRecoveryRetainsRejectedTrialCurvature)
     EXPECT_NEAR(*seed, 0.4, 1e-12);
 }
 
-
 TEST(GPNEBTest, AdjacentMepRecoveryRearmPreservesPendingSecantTrial)
 {
     Eigen::VectorXd init(2), final_state(2);
@@ -411,7 +407,6 @@ TEST(GPNEBTest, AdjacentMepRecoveryRearmPreservesPendingSecantTrial)
     EXPECT_DOUBLE_EQ(recovery.deficit(), 4.0);
 }
 
-
 TEST(GPNEBTest, TerminalSweepWaitsWhenVarianceIsHigh)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldStartTerminalSweep(
@@ -420,7 +415,6 @@ TEST(GPNEBTest, TerminalSweepWaitsWhenVarianceIsHigh)
         /*max_true_force_eval=*/0.045, /*conv_tol=*/0.05,
         /*ci_force_confident=*/false));
 }
-
 
 TEST(GPNEBTest, MeasuredProposalProtectionRetainsPreRefitImprovement)
 {
@@ -434,7 +428,6 @@ TEST(GPNEBTest, MeasuredProposalProtectionRetainsPreRefitImprovement)
         /*candidate_applied=*/false, /*improved_before_refit=*/true,
         /*improved_after_refit=*/true));
 }
-
 
 TEST(GPNEBTest, JointObservationVarianceKeepsEveryChannel)
 {
@@ -452,7 +445,6 @@ TEST(GPNEBTest, JointObservationVarianceKeepsEveryChannel)
     EXPECT_DOUBLE_EQ(joint.gradient(1), 0.09);
     EXPECT_DOUBLE_EQ(joint.gradient(2), 0.16);
 }
-
 
 TEST(GPNEBTest, JointObservationVarianceSanitizesEveryChannel)
 {
@@ -474,7 +466,6 @@ TEST(GPNEBTest, JointObservationVarianceSanitizesEveryChannel)
                      0.13);
 }
 
-
 TEST(GPNEBTest, RecoveryGrowthCandidatesReflectAndExtendLocalTrajectory)
 {
     Eigen::VectorXd source(1);
@@ -493,7 +484,6 @@ TEST(GPNEBTest, RecoveryGrowthCandidatesReflectAndExtendLocalTrajectory)
     EXPECT_NEAR(candidates[1](0), -1.0, 1e-12);
     EXPECT_NEAR(candidates[2](0), 2.0, 1e-12);
 }
-
 
 TEST(GPNEBTest, RecoveryGrowthSelectionPrioritizesMeasuredUtility)
 {
@@ -514,7 +504,6 @@ TEST(GPNEBTest, RecoveryGrowthSelectionPrioritizesMeasuredUtility)
               2);
 }
 
-
 TEST(GPNEBTest, RecoveryGrowthCandidatesRejectDegenerateSteps)
 {
     Eigen::VectorXd source = Eigen::VectorXd::Zero(2);
@@ -529,6 +518,5 @@ TEST(GPNEBTest, RecoveryGrowthCandidatesRejectDegenerateSteps)
                     source, Eigen::VectorXd::Zero(1), local_observations)
                     .empty());
 }
-
 
 }  // namespace
