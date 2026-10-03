@@ -300,6 +300,7 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_a = 1e-20;
     c.tp_hyperprior_b = 1e-20;
     c.use_zbl_prior_mean = 0;
+    c.use_ff_prior_mean = 0;
     return c;
 }
 
@@ -426,6 +427,7 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.use_psis_deterministic = 1;  // true; only fires when use_psis_laplace=1
     c.use_delta_method = 0;        // false; opt-in for INLA-Delta variance
     c.use_zbl_prior_mean = 0;
+    c.use_ff_prior_mean = 0;
     c.report_level = 0;
     return c;
 }
@@ -457,6 +459,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.use_psis_deterministic = 1;
     c.use_delta_method = 0;
     c.use_zbl_prior_mean = 0;
+    c.use_ff_prior_mean = 0;
     c.rff_features = 0;
     c.scalapack_block_size = 0;
     c.scalapack_nprow = 0;
@@ -482,6 +485,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.lbfgs_distance_reset = 1;
     c.reparam_period = 0;
     c.reparam_tol = -1.0;
+    c.use_ff_prior_mean = 0;
     return c;
 }
 
@@ -608,6 +612,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
 
     model->model->initialize(params, model->atoms_config);
     model->model->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
+    model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
     model->initialized = true;
     model->trained = false;
 
@@ -625,6 +630,10 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
         return GPR_ERR_INVALID_ARG;
     }
     if (!R || !E || !G || n_obs <= 0 || n_coords <= 0) {
+        return GPR_ERR_INVALID_ARG;
+    }
+    if (n_coords != 3 * model->atoms_config.atoms_mov.type.size()) {
+        set_error("n_coords must equal three times the moving atom count");
         return GPR_ERR_INVALID_ARG;
     }
 
@@ -917,10 +926,8 @@ int gpr_model_get_jitter(gpr_model_t model, double* out)
 {
     GPR_TRY
     if (!model) return GPR_ERR_NULL_HANDLE;
-    if (!out) return GPR_ERR_INVALID_ARG;
-    // Jitter is set during initialize but not easily queryable
-    // from the current API. Return 0 for now.
-    *out = 0.0;
+    if (!model->initialized || !out) return GPR_ERR_INVALID_ARG;
+    *out = model->model->getJitterSigma2();
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -937,10 +944,13 @@ int gpr_model_get_alpha(gpr_model_t model, double* out, int n)
     if (!model) return GPR_ERR_NULL_HANDLE;
     if (!model->trained) return GPR_ERR_NOT_TRAINED;
     if (!out || n <= 0) return GPR_ERR_INVALID_ARG;
-    // The alpha vector is protected; not directly accessible without
-    // making it public. For now, this is unsupported.
-    set_error("get_alpha not yet implemented");
-    return GPR_ERR_INTERNAL;
+    const auto& alpha = model->model->getAlpha();
+    if (n < alpha.size()) {
+        set_error("output buffer is smaller than the posterior weight vector");
+        return GPR_ERR_INVALID_ARG;
+    }
+    std::memcpy(out, alpha.data(), alpha.size() * sizeof(double));
+    return GPR_SUCCESS;
     GPR_CATCH
 }
 
@@ -1186,6 +1196,7 @@ static int gpr_dimer_search_impl(
                 gpr->setUncertaintyMode(gpr::UncertaintyMode::MAP);
         }
         gpr->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
+        gpr->setUseFFPriorMean(config->use_ff_prior_mean != 0);
     }
     if (config->variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(config->variance_accept_tau);
@@ -1340,6 +1351,7 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.use_psis_deterministic = (config->use_psis_deterministic != 0);
     neb_cfg.use_delta_method = (config->use_delta_method != 0);
     neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
+    neb_cfg.use_ff_prior_mean = (config->use_ff_prior_mean != 0);
     neb_cfg.rff_features = config->rff_features;
     neb_cfg.scalapack_block_size = config->scalapack_block_size;
     neb_cfg.scalapack_nprow = config->scalapack_nprow;

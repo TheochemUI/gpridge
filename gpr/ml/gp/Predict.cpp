@@ -8,12 +8,14 @@
 // which feed the same path.
 
 #include "../GaussianProcessRegression.h"
+#include "../PhaseTimers.h"
 
 #ifdef GPR_PREDICT_VIA_PCG
 #include "../../linalg/IterativeSolver.h"
 #endif
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "CalibrationBounds.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -43,6 +45,75 @@ namespace gpr {
 extern double g_max_abs_alpha;
 
 namespace {
+
+Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
+                                          Eigen::Index order
+#ifdef GPR_LINALG_SCALAPACK
+                                          ,
+                                          linalg::DistributedState* state
+#endif
+)
+{
+    constexpr Eigen::Index block_size = 64;
+    if (order <= 2 * block_size ||
+        order > std::numeric_limits<int>::max() / block_size)
+        return {};
+    Eigen::VectorXd bounds = Eigen::VectorXd::Zero(order);
+    int rank = 0, ranks = 1;
+    Eigen::MatrixXd packed;
+#ifdef GPR_LINALG_SCALAPACK
+    if (factor.rows() == order && factor.cols() == order) state = nullptr;
+    if (state) {
+        rank = state->myrank();
+        ranks = state->nprocs();
+        packed = Eigen::MatrixXd::Zero(order, block_size);
+        const int* descriptor = state->cached_L_desc();
+        for (int column = 0; column < state->local_cols(order); ++column) {
+            const int global_column = state->global_index_for_local(
+                column, state->block_size(), state->mycol(), state->npcol());
+            if (global_column >= order) continue;
+            const Eigen::Index end =
+                std::min(order, (global_column / block_size + 1) * block_size);
+            for (int global_row = global_column; global_row < end;
+                 ++global_row) {
+                if (!state->owns_global_entry(global_row, global_column))
+                    continue;
+                const int row = state->local_index_for_global(
+                    global_row, state->block_size(), state->myrow(),
+                    state->nprow());
+                packed(global_row, global_column % block_size) =
+                    state->cached_L()[row + static_cast<std::size_t>(column) *
+                                                descriptor[8]];
+            }
+        }
+        if (ranks > 1)
+            MPI_Allreduce(MPI_IN_PLACE, packed.data(),
+                          static_cast<int>(packed.size()), MPI_DOUBLE, MPI_SUM,
+                          state->world_comm());
+    }
+#endif
+    // A diagonal block of L^-1 is the inverse of the same diagonal block
+    // of L. Its column norms omit nonnegative contributions outside that
+    // block, so their lower bounds also bound diag((L L^T)^-1).
+    const Eigen::Index blocks = (order + block_size - 1) / block_size;
+    for (Eigen::Index block = rank; block < blocks; block += ranks) {
+        const Eigen::Index start = block * block_size;
+        const Eigen::Index count = std::min(block_size, order - start);
+        const Eigen::MatrixXd diagonal =
+            packed.size()
+                ? Eigen::MatrixXd(packed.block(start, 0, count, count))
+                : Eigen::MatrixXd(factor.block(start, start, count, count));
+        const Eigen::VectorXd lower =
+            detail::triangularPrecisionLowerBounds(diagonal);
+        if (lower.size() == count) bounds.segment(start, count) = lower;
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (state && ranks > 1)
+        MPI_Allreduce(MPI_IN_PLACE, bounds.data(), static_cast<int>(order),
+                      MPI_DOUBLE, MPI_SUM, state->world_comm());
+#endif
+    return bounds;
+}
 
 #ifdef GPR_LINALG_SCALAPACK
 struct PredictProfile {
@@ -76,7 +147,7 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
-    a = linalg::back_solve(L, b);
+    a = backend().back_solve(L, b);
 }
 
 bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
@@ -174,8 +245,8 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                     int up = 0;
                     MPI_Initialized(&up);
                     if (up) {
-                        MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-                        MPI_Comm_size(MPI_COMM_WORLD, &np);
+                        MPI_Comm_rank(mpiContext().comm, &rk);
+                        MPI_Comm_size(mpiContext().comm, &np);
                     }
 #endif
                     std::fprintf(
@@ -213,45 +284,11 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     }
 #endif
 #ifdef GPR_PREDICT_VIA_PCG
-    // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022).
+    // The iterative reference solves the same regularized covariance as the
+    // direct path. Preconditioner quality controls work; acceptance requires
+    // the explicitly evaluated residual of the original system.
     //
-    // Status: ships with replicated full-LLT preconditioner. Four
-    // matvec-free preconditioners were attempted and all failed on the
-    // derivative-augmented kernel at N ~ 430:
-    //
-    //   1. Nystrom with k=108 even-subsampled anchors: dimer forces
-    //      stuck at 21+ (vs baseline decreasing to 0.05).
-    //   2. Pivoted-Cholesky Nystrom with k=256, tol_pc=1e-8: dimer
-    //      forces oscillating 11-12 at np=1 outer iter 23+.
-    //   3. Lanczos-deflation with k_lan=64 deflating LARGEST Ritz
-    //      values (sign error -- ill-conditioning is from small ones):
-    //      forces 6.5 -> 4.5 -> 7.2 bouncing.
-    //   4. Lanczos-deflation with k_lan=64, k_eff=32 SMALLEST Ritz
-    //      values (correct sign): forces 0.5 - 6 bouncing, also no
-    //      convergence within 22 outer iters.
-    //
-    // Quantitative bound: PCG with deflation preconditioner on the
-    // smallest k_eff eigenvalues gives cond(M^-1 K) ~ lambda_max /
-    // lambda_{k_eff+1}. For the dimer's outer trust update to be
-    // stable, cond(M^-1 K) must be < 100 (alpha error * trust radius
-    // bounds by saddle-search contraction modulus). For our K with
-    // eigenvalues spanning ~8 decades over N=430 indices roughly
-    // log-spaced, the indices needed to reduce cond by a factor of
-    // 1e4 (1e6 -> 1e2) are k_eff ~ 0.7 N. At that k_eff the Lanczos
-    // setup cost O(N^2 k_eff) >= O(N^3 / 6) full LLT, so no perf win
-    // is possible.
-    //
-    // Wenger 2022 demonstrates PCG-for-GP on value-observation kernels where
-    // the spectrum decays exponentially -- a few dozen modes capture
-    // > 99% of trace. Derivative augmentation flattens the decay
-    // because the K^{partial-partial} block introduces high-frequency
-    // content from the second derivatives of the squared-exponential.
-    // The Wenger argument does not transfer to this derivative-augmented
-    // kernel.
-    //
-    // K_dense regularisation matches cholesky_distributed:
-    //   1. add jitter_sigma2 on the diagonal,
-    //   2. if use_correction_, add (K_sum^2 / denom) shift.
+    // Regularization includes jitter and the configured diagonal correction.
     const int m = static_cast<int>(y.size());
 
     EigenMatrix K_dense;
@@ -269,26 +306,8 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
         }
     }
 
-    // Replicated full-LLT preconditioner: every rank computes its own
-    // LLT(K_dense). M^-1 r = LLT.solve(r) -- exact, deterministic, PCG
-    // converges in 1 iter. Bench-verified to match the cholesky-path
-    // trajectory at np=1, 8, 16 on d016 PET-MAD (18-19 outer iters).
-    //
-    // | ranks | wall (s) | cholesky baseline (s) |
-    // | np=1  |   57.62  |                57.05   |
-    // | np=8  |   18.89  |                14.66   |
-    // | np=16 |   34.03  |                12.62   |
-    //
-    // NOT a perf path: the per-rank LLT cost is O(N^3) replicated
-    // across ranks, while cholesky_distributed scales O(N^3 / nprocs).
-    // Ships as the correctness baseline confirming PCG works at
-    // multi-rank when the preconditioner has the conditioning of K.
-    //
-    // A matvec-free Nystrom preconditioner with k=108 even-subsampled
-    // anchors is inadequate: K's spectrum on derivative-augmented GP kernels
-    // decays slowly, the low-rank approximation captures insufficient
-    // spectrum mass, and PCG fails to meet the dimer force tolerance. A
-    // stronger preconditioner belongs behind an explicit solver mode.
+    // A replicated Cholesky preconditioner supplies a numerical reference for
+    // the iterative path. Its cubic setup cost offers no factorization saving.
     Eigen::LLT<EigenMatrix> full_llt(K_dense);
     if (full_llt.info() != Eigen::Success) {
         calculateMeanPrediction(y);
@@ -327,11 +346,146 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     }
     a = permuteTrainingVector(pcg_result.x);
     b.resize(0);
+    // LOO calibration from the same factor the mean used: q = diag(K^-1)
+    // as the column norms of L^-1, alpha = the natural-order PCG solution
+    // (the median z^2 is order-free). Previously this branch never set the
+    // factor, so the dense backend reported 1.0 while the stable basis
+    // reported the statistic.
+    if (m >= 2) {
+        const EigenMatrix L_dense = full_llt.matrixL();
+        const Eigen::VectorXd q =
+            backend().forward_solve_mat_colwise_squared_norm(
+                L_dense, EigenMatrix::Identity(m, m));
+        if (q.size() == pcg_result.x.size()) {
+            hssvd_variance_calibration_factor_ =
+                looVarianceCalibrationFactor(pcg_result.x, q);
+        }
+    }
 #else
     calculateMeanPrediction(y);
     calculatePosteriorMeanPrediction();
+    // Calibration uses the same alpha and inverse diagonal on every backend.
+    // Both vectors share the factor's training permutation; the median is
+    // independent of that ordering.
+    if (a.size() >= 2 && hasTrainingCholeskyFactor(a.size())) {
+        if (training_inverse_diagonal_.size() != a.size()) {
+            int unit_calibration = looCalibrationIsUnityFromCholeskyDiagonal(
+                a, trainingCholeskyDiagonal());
+#ifdef GPR_LINALG_SCALAPACK
+            if (training_cholesky_is_distributed_) {
+                auto& state = backend().distributed();
+                if (state.nprocs() > 1)
+                    MPI_Allreduce(MPI_IN_PLACE, &unit_calibration, 1, MPI_INT,
+                                  MPI_MIN, state.world_comm());
+            }
+#endif
+            if (!unit_calibration) {
+                const Eigen::VectorXd bounds = blockPrecisionLowerBounds(
+                    L, a.size()
+#ifdef GPR_LINALG_SCALAPACK
+                           ,
+                    training_cholesky_is_distributed_ ? &backend().distributed()
+                                                      : nullptr
+#endif
+                );
+                unit_calibration =
+                    detail::precisionBoundsCertifyUnitCalibration(a, bounds);
+#ifdef GPR_LINALG_SCALAPACK
+                if (training_cholesky_is_distributed_) {
+                    auto& state = backend().distributed();
+                    if (state.nprocs() > 1)
+                        MPI_Allreduce(MPI_IN_PLACE, &unit_calibration, 1,
+                                      MPI_INT, MPI_MIN, state.world_comm());
+                }
+#endif
+            }
+            if (unit_calibration) {
+                hssvd_variance_calibration_factor_ = 1.0;
+                return;
+            }
+        }
+        const Eigen::VectorXd& inverse_diagonal =
+            trainingInverseDiagonalInFactorLayout();
+        if (inverse_diagonal.size() == a.size()) {
+            hssvd_variance_calibration_factor_ =
+                looVarianceCalibrationFactor(a, inverse_diagonal);
+        }
+    }
 #endif
 }
+
+Eigen::VectorXd GaussianProcessRegression::trainingCholeskyDiagonal() const
+{
+    const Eigen::Index order = a.size();
+    if (!hasTrainingCholeskyFactor(order)) return {};
+    if (L.rows() == order && L.cols() == order) return L.diagonal();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& state = backend().distributed();
+    Eigen::VectorXd diagonal = Eigen::VectorXd::Zero(order);
+    const int* descriptor = state.cached_L_desc();
+    for (int i = 0; i < order; ++i) {
+        const int owner_row = (i / state.block_size()) % state.nprow();
+        const int owner_col = (i / state.block_size()) % state.npcol();
+        if (owner_row != state.myrow() || owner_col != state.mycol()) continue;
+        const int row = state.local_index_for_global(
+            i, state.block_size(), state.myrow(), state.nprow());
+        const int column = state.local_index_for_global(
+            i, state.block_size(), state.mycol(), state.npcol());
+        diagonal(i) = state.cached_L()[row + static_cast<std::size_t>(column) *
+                                                 descriptor[8]];
+    }
+    if (state.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), static_cast<int>(order),
+                      MPI_DOUBLE, MPI_SUM, state.world_comm());
+    return diagonal;
+#else
+    return {};
+#endif
+}
+
+const Eigen::VectorXd&
+GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
+{
+    if (training_inverse_diagonal_.size() == a.size() ||
+        !hasTrainingCholeskyFactor(a.size()))
+        return training_inverse_diagonal_;
+#ifdef GPR_LINALG_SCALAPACK
+    if (training_cholesky_is_distributed_) {
+        training_inverse_diagonal_ =
+            backend().cholesky_inverse_diagonal_distributed(
+                L, static_cast<int>(a.size()));
+    } else {
+        const EigenMatrix inverse_factor =
+            L.template triangularView<Eigen::Lower>().solve(
+                EigenMatrix::Identity(a.size(), a.size()));
+        training_inverse_diagonal_ =
+            inverse_factor.colwise().squaredNorm().transpose();
+    }
+#else
+    training_inverse_diagonal_ =
+        backend().forward_solve_mat_colwise_squared_norm(
+            L, EigenMatrix::Identity(a.size(), a.size()));
+#endif
+    ++inverse_diagonal_builds_for_testing_;
+    return training_inverse_diagonal_;
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+EigenMatrix GaussianProcessRegression::wholeRankCachedCholeskyFactor() const
+{
+    auto& st = backend().distributed();
+    if (st.nprocs() != 1 || !st.has_cached_L() || st.cached_n() <= 0)
+        return EigenMatrix();
+    const int n = st.cached_n();
+    const int* desc = st.cached_L_desc();
+    const int lld = desc ? std::max(desc[8], n) : n;
+    Eigen::Map<const Eigen::MatrixXd, 0, Eigen::OuterStride<>> whole(
+        st.cached_L(), n, n, Eigen::OuterStride<>(lld));
+    EigenMatrix L_whole = EigenMatrix::Zero(n, n);
+    L_whole.template triangularView<Eigen::Lower>() = whole;
+    return L_whole;
+}
+#endif
 
 void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
 {
@@ -383,7 +537,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
-    b = linalg::forward_solve(L, y_perm);
+    b = backend().forward_solve(L, y_perm);
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
@@ -471,7 +625,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6):
         // per-test-point per-pair predict-mean, bypassing the
         // (D_train x D_test) accumulator sub-block loop.
-        if (use_alpha_k_predict_mean_ && sexpat_cov_func) {
+        if (use_alpha_k_predict_mean_ && sexpat_cov_func &&
+            !sexpat_cov_func->usesManifoldChart() &&
+            !sexpat_cov_func->usesGeodesicHeatKernel()) {
             // R_matrix is the per-observation training matrix with each
             // training POSITION repeated (D + 1) times (one row per
             // energy + per gradient component). Extract the unique
@@ -506,7 +662,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 // alpha_G_flat_slice, which is material at np=1.
                 predict_full_training_set();
             } else {
-                auto& alpha_st = linalg::DistributedState::instance();
+                auto& alpha_st = backend().distributed();
                 alpha_st.initialize();
                 const int mpi_np = alpha_st.nprocs();
                 const int mpi_rank = alpha_st.myrank();
@@ -567,7 +723,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 }
             }
             if (reduce_alpha_k_mean) {
-                linalg::ordered_sum_bcast(
+                backend().ordered_sum_bcast(
                     alpha_k_mean.data(), static_cast<int>(alpha_k_mean.size()));
             }
             EG_R_local += alpha_k_mean;
@@ -624,6 +780,16 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 void GaussianProcessRegression::calculatePotentialDispatched(
     Observation& image1)
 {
+    if (active_posterior_) {
+        calculateActivePosteriorMean(image1);
+        return;
+    }
+    calculateBackgroundPotentialDispatched(image1);
+}
+
+void GaussianProcessRegression::calculateBackgroundPotentialDispatched(
+    Observation& image1)
+{
     // The trained model is in standardized output coordinates (targets
     // E~=(E-y_mean_)/y_scale_, G~=G/y_scale_), so the inner predicts below
     // return E~ and its raw-descriptor gradient. Un-normalize once after
@@ -637,7 +803,7 @@ void GaussianProcessRegression::calculatePotentialDispatched(
     // uncertainty_mode_. Below the cutoff this is false and the
     // mode-specific dispatch below runs unchanged (the LAPLACE_SLICE arm
     // keeps its own layered-RFF fast path).
-    if (rff_replaces_exact_ && rff_model_.isBuilt() && !zblPriorMeanActive()) {
+    if (rff_replaces_exact_ && rff_model_.isBuilt()) {
         calculatePotentialRFF(image1);
         return;
     }
@@ -665,8 +831,7 @@ void GaussianProcessRegression::calculatePotentialDispatched(
             // calculatePotentialLaplaceSlice() (the slice mixture mean)
             // is kept reachable for off-dispatch benches and the unit
             // test fixture; it just isn't on the production hot path.
-            if (rff_features_ > 0 && rff_model_.isBuilt() &&
-                !zblPriorMeanActive()) {
+            if (rff_features_ > 0 && rff_model_.isBuilt()) {
                 // The RFF model trains on the raw observation and centers
                 // internally on its own e_ref_, so its predict already
                 // returns PHYSICAL energies. Return before the y_mean_ /

@@ -31,9 +31,17 @@
 #define GPR_ML_GP_STABLE_BASIS_H_
 
 #include <Eigen/Core>
+#include <cstdlib>
+#include <limits>
+#include <memory>
 #include <vector>
 
+#include "gpr/linalg/MpiContext.h"
+
 namespace gpr {
+namespace linalg {
+class BackendContext;
+}
 
 namespace detail {
 
@@ -41,6 +49,8 @@ namespace detail {
 [[nodiscard]] bool useRankBlockKernelAppend(
     bool gpu_full_eigensolver_available) noexcept;
 [[nodiscard]] bool gpuFullKernelEigensolverAvailable() noexcept;
+[[nodiscard]] bool gpuFullKernelEigensolverAvailable(
+    const linalg::MpiContext& process_group) noexcept;
 
 }  // namespace detail
 
@@ -121,8 +131,58 @@ private:
 // Validated in scripts/hssvd_gradient_prototype.py (cond 6.4e13 -> 1.0,
 // off-node energy 1.5e-6 / gradient 4.4e-6) and symbolically in
 // scripts/derive_hssvd_gradient.py (A_full A_full^T == K_full to 2.2e-16).
+/// Leave-one-out variance calibration factor from posterior weights alpha
+/// and the diagonal of the noisy precision (K + sigma2 I)^-1: the median
+/// squared LOO z-score over the chi-square(1) median, floored at 1. Shared
+/// by the dense Cholesky and HS-SVD backends.
+double looVarianceCalibrationFactor(const Eigen::VectorXd& alpha,
+                                    const Eigen::VectorXd& inv_diag);
+
+/// Certify unit LOO calibration using diag(L) without forming diag(K^-1).
+/// An inconclusive bound returns false and requires the full LOO statistic.
+bool looCalibrationIsUnityFromCholeskyDiagonal(const Eigen::VectorXd& alpha,
+                                               const Eigen::VectorXd& diagonal);
+
 class StableBasisND {
 public:
+    StableBasisND();
+    explicit StableBasisND(std::shared_ptr<linalg::BackendContext> context);
+    /// Likelihood variance (noise + jitter) the plateau chop must respect:
+    /// a component with s^2 > chop_tol * sigma2 is never dropped, because
+    /// its removal perturbs (K + sigma2 I)^-1 by s^2/sigma2 relative.
+    void setChopNoiseVariance(double sigma2) noexcept
+    {
+        chop_sigma2_ = sigma2;
+    }
+    [[nodiscard]] double chopNoiseVariance() const noexcept
+    {
+        return chop_sigma2_;
+    }
+    /// Largest eigenvalue discarded by the last truncation (0 when none).
+    [[nodiscard]] double droppedEigenvalueMax() const noexcept
+    {
+        return dropped_s2_max_;
+    }
+    /// Weight of the complement (I - Psi Psi^T) in (K + sigma2 I)^-1:
+    /// 1/(dropped_s2_max + sigma2), the lower end of the exact range.
+    [[nodiscard]] double complementWeight(double sigma2) const noexcept
+    {
+        // A full orthogonal basis has no complement. Its rounded projector
+        // residual must not be amplified by the inverse noise variance.
+        if (Psi_.cols() == Psi_.rows()) return 0.0;
+        // The exact weight of a dropped component in (K + sigma2 I)^-1 lies
+        // in [1/(s2_drop_max + sigma2), 1/sigma2]; the lower end never
+        // overshoots the explicit posterior and is exact to
+        // s2_drop_max/sigma2 relative. It applies to the targets too: the
+        // observation noise lives in the null directions of K, and the
+        // weights carry y_null/sigma2 exactly as the dense factor does.
+        // Callers form the complement from residual vectors, never from a
+        // difference of squared norms, so rounding in a null direction
+        // enters as |r|^2 ~ eps^2 and not as eps/sigma2.
+        const double d = dropped_s2_max_ + sigma2;
+        return (d > 0.0 && std::isfinite(d)) ? 1.0 / d : 0.0;
+    }
+    void recordDroppedSpectrum(const Eigen::VectorXd& S);
     /// Process-wide count of kernel eigenfactorizations (full and append),
     /// the O(m^3) operations of this backend; read per outer iteration by
     /// the driver's report line.
@@ -548,6 +608,12 @@ public:
                                   Eigen::MatrixXd& dPhi_eps) const;
 
 private:
+    std::shared_ptr<linalg::BackendContext> backend_context_;
+    [[nodiscard]] linalg::BackendContext& backend() const
+    {
+        return *backend_context_;
+    }
+
     // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives
     // phi_n'(x_k) at a single coordinate, n=0..max_degree, via the stably
     // scaled Hermite recurrence (avoids 2^n n! overflow).
@@ -603,6 +669,8 @@ private:
     int dim_ = 0;
     int M_ = 0;
     int max_degree_ = 0;
+    double chop_sigma2_ = 0.0;
+    double dropped_s2_max_ = 0.0;
     int rank_ = 0;
     bool gradient_enhanced_ = false;
     double alpha_ = 1.0;

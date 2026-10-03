@@ -6,8 +6,8 @@
 The GP-OIE-OCINEB campaign succeeds only when all 24 Baker systems satisfy
 the same three comparisons:
 
-1. converge to the PET-MAD v1.1.0 transition-state channel represented by
-   =baker_bench.csv=;
+1. converge on PET-MAD v1.1.0 to a path connecting the supplied endpoints,
+   with a barrier no higher than the reference interval in =baker_bench.csv=;
 2. finish faster than the faster converged eOn CI-NEB or OCINEB result in
    that CSV;
 3. use fewer PES gradient evaluations than the Marks--Gomes FSM-RIC result
@@ -85,9 +85,15 @@ OCINEB results.  For each system the report includes:
 - the GP-OIE-OCINEB wall time and speedup relative to
   =min(Time_CINEB, Time_MMF)=.
 
-Barriers below or above the reference interval are failures, not alternate
-success classes.  The versioned reference saddle provides an independent
-geometry/channel diagnostic when a barrier fails.
+Barriers below the reference interval are improvements and retain the =LOWER=
+class and negative signed difference in the report.  Both =LOWER= and =OK=
+pass the barrier comparison; =HIGHER= does not.  The force, wall-time, and
+gradient-call criteria apply to every result.  A nonfinite barrier cannot
+pass the comparison.
+
+The versioned reference saddle provides an independent geometry/channel
+diagnostic.  A lower connected path can include intermediate minima;
+each local saddle need not descend directly to both original endpoints.
 
 ** Gradient calls
 

@@ -1,0 +1,17 @@
+prec = 256!;
+for av in [|1e-4,1,1e4|] do {
+  for sv in [|1e-5,1,1e5|] do {
+    for bv in [|-3,0.1,4|] do {
+      reference = 1/av^2 + bv^2/(av^2*sv^2);
+      af = round(av,D,RN); sf = round(sv,D,RN); bf = round(bv,D,RN);
+      olddiag = round(round(1/af,D,RN)^2,D,RN);
+      whitened = round(1/sf,D,RN);
+      qnew = round(whitened/sf,D,RN);
+      qold = round(round(-bf*qnew,D,RN)/af,D,RN);
+      correction = round(qold/whitened,D,RN);
+      updated = round(olddiag+round(correction^2,D,RN),D,RN);
+      print("CHECK append_diagonal", abs(updated-reference) <= 64*2^(-52)*reference);
+    };
+  };
+};
+quit;

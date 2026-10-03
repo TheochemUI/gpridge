@@ -23,6 +23,126 @@ TEST(GprnCliTest, DefaultDoesNotPruneObservations)
     EXPECT_FALSE(cli.use_prune);
 }
 
+TEST(GprnCliTest, CiConvergenceRequiresExplicitPathForceCertificate)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--band-certificate-force-scale"),
+        const_cast<char*>("1.2"),
+    };
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_TRUE(defaults.climbing_image_converged_only);
+    EXPECT_DOUBLE_EQ(defaults.band_certificate_force_scale, 0.0);
+    EXPECT_FALSE(defaults.ci_index_certificate);
+    EXPECT_DOUBLE_EQ(
+        parseCli(argv.size(), argv.data()).band_certificate_force_scale, 1.2);
+}
+
+TEST(GprnCliTest, AdditionalSaddleCertificatesAreExplicit)
+{
+    std::array<char*, 9> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--ci-index-certificate"),
+        const_cast<char*>("true"),
+        const_cast<char*>("--band-midpoint-certificate"),
+        const_cast<char*>("true"),
+    };
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_FALSE(defaults.ci_index_certificate);
+    EXPECT_FALSE(defaults.band_midpoint_certificate);
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_TRUE(selected.ci_index_certificate);
+    EXPECT_TRUE(selected.band_midpoint_certificate);
+}
+
+TEST(GprnCliTest, AdaptiveHandoffCanLeaseTheFirstGpDimerRefinement)
+{
+    EXPECT_EXIT(
+        ([] {
+            std::array<char*, 7> argv = {
+                const_cast<char*>("gprn"),
+                const_cast<char*>("--reactant"),
+                const_cast<char*>("r.con"),
+                const_cast<char*>("--product"),
+                const_cast<char*>("p.con"),
+                const_cast<char*>("--mmf-handoff-policy"),
+                const_cast<char*>("adaptive"),
+            };
+            const auto selected = parseCli(argv.size(), argv.data());
+            gpr::neb::OCINEBConfig config;
+            config.use_mmf = true;
+            config.force_tolerance = 0.05;
+            config.handoff_policy = gpr::neb::detail::resolveMmfHandoffPolicy(
+                selected.mmf_handoff_policy, gpr::neb::NEBMode::GP_OIE);
+            gpr::neb::OCINEBController controller(config);
+            controller.recordMmfHandoffForce(7.19854, true);
+            const bool trigger =
+                controller.shouldTrigger(0.25, true, 6, 18, true, false, 32,
+                                         true, false, true, false, true);
+            std::_Exit(trigger ? 0 : 2);
+        }()),
+        ::testing::ExitedWithCode(0), "");
+}
+
+TEST(GprnCliTest, MmfHandoffSelectionRejectsUnknownPolicies)
+{
+    EXPECT_EXIT(([] {
+                    std::array<char*, 7> argv = {
+                        const_cast<char*>("gprn"),
+                        const_cast<char*>("--reactant"),
+                        const_cast<char*>("r.con"),
+                        const_cast<char*>("--product"),
+                        const_cast<char*>("p.con"),
+                        const_cast<char*>("--mmf-handoff-policy"),
+                        const_cast<char*>("unrecognized"),
+                    };
+                    (void)parseCli(argv.size(), argv.data());
+                    std::_Exit(0);
+                }()),
+                ::testing::ExitedWithCode(1), "--mmf-handoff-policy");
+}
+
+TEST(GprnCliTest, PairCutoffOptionsRetainAnUnboundedDefault)
+{
+    std::array<char*, 9> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--gp-pair-cutoff"),
+        const_cast<char*>("5.0"),   const_cast<char*>("--gp-pair-cutoff-width"),
+        const_cast<char*>("0.8"),
+    };
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_DOUBLE_EQ(selected.gp_pair_cutoff, 5.0);
+    EXPECT_DOUBLE_EQ(selected.gp_pair_cutoff_width, 0.8);
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff, 0.0);
+    EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff_width, 0.0);
+}
+
+TEST(GprnCliTest, EnvironmentResidualsAreSelectable)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-environment-residuals"),
+        const_cast<char*>("true"),
+    };
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_TRUE(selected.gp_environment_residuals);
+    EXPECT_FALSE(parseCli(5, argv.data()).gp_environment_residuals);
+}
+
 TEST(GprnCliTest, RelativeNeighborhoodGraphIsExplicitlyOptIn)
 {
     std::array<char*, 7> argv = {
@@ -406,3 +526,94 @@ TEST(GprnCliTest, KappaMaxHelpDoesNotClaimZeroDisablesCap)
     }
     EXPECT_TRUE(found);
 }
+
+TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--gp-nonperiodic"),
+        const_cast<char*>("true"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    ASSERT_TRUE(cli.gp_nonperiodic);
+    EXPECT_FALSE(parseCli(5, argv.data()).gp_nonperiodic);
+#ifdef USE_READCON
+    LoadedFrame reactant;
+    reactant.has_cell = true;
+    for (const int i: {0, 4, 8})
+        reactant.box[i] = 30.0;
+    gpr::neb::GPNEBConfig config;
+    config.cell = reactant.box;
+    applyCliToNebConfig(cli, reactant, reactant, config);
+    for (const double entry: config.cell)
+        EXPECT_DOUBLE_EQ(entry, 0.0);
+    auto periodic = cli;
+    periodic.gp_nonperiodic = false;
+    applyCliToNebConfig(periodic, reactant, reactant, config);
+    EXPECT_DOUBLE_EQ(config.cell[0], 30.0);
+#endif
+}
+
+#ifdef USE_READCON
+TEST(GprnCliTest, ChemicalTypesPreserveTheSelectedChartAndHeatComponents)
+{
+    std::array<char*, 11> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-environment-types"),
+        const_cast<char*>("environments.json"),
+        const_cast<char*>("--gp-manifold-chart"),
+        const_cast<char*>("true"),
+        const_cast<char*>("--gp-geodesic-prior"),
+        const_cast<char*>("true"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    ASSERT_STREQ(cli.gp_environment_types, "environments.json");
+    ASSERT_TRUE(cli.gp_manifold_chart);
+    ASSERT_TRUE(cli.gp_geodesic_prior);
+    LoadedFrame reactant;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(cli, reactant, reactant, config);
+    EXPECT_TRUE(config.attach_manifold_chart);
+    EXPECT_TRUE(config.use_geodesic_prior);
+}
+#endif
+
+TEST(GprnCliTest, KappaDimerSwitchingLengthIsSelectable)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--dimer-kappa-beta"),
+        const_cast<char*>("5.0"),
+    };
+    EXPECT_DOUBLE_EQ(parseCli(argv.size(), argv.data()).dimer_kappa_beta, 5.0);
+    EXPECT_DOUBLE_EQ(parseCli(5, argv.data()).dimer_kappa_beta, 0.0);
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(GprnCliTest, NativeEntryPreservesBorrowedMpi)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--dump-cli-args"),
+        nullptr,
+    };
+    ASSERT_EQ(gprn_main_for_test(argv.size() - 1, argv.data()), 0);
+    int finalized = 0;
+    ASSERT_EQ(MPI_Finalized(&finalized), MPI_SUCCESS);
+    ASSERT_EQ(finalized, 0);
+    int size = 0;
+    ASSERT_EQ(MPI_Comm_size(MPI_COMM_WORLD, &size), MPI_SUCCESS);
+    EXPECT_GE(size, 1);
+}
+#endif

@@ -33,6 +33,7 @@ void ChemfilesManager::readConfiguration(const std::string& filename,
     atoms_config.is_frozen.resize(1, static_cast<Eigen::Index>(natoms));
     atoms_config.id.resize(1, static_cast<Eigen::Index>(natoms));
     atoms_config.atomicNrs.resize(1, static_cast<Eigen::Index>(natoms));
+    atoms_config.atomic_masses.resize(static_cast<Eigen::Index>(natoms));
 
     for (size_t i = 0; i < natoms; ++i) {
         *(atoms_config.positions.data() + 3 * i) = positions[i][0];
@@ -47,6 +48,7 @@ void ChemfilesManager::readConfiguration(const std::string& filename,
         auto atomic_number = frame[i].atomic_number();
         *(atoms_config.atomicNrs.data() + i) =
             atomic_number ? static_cast<int>(*atomic_number) : 0;
+        atoms_config.atomic_masses(static_cast<Eigen::Index>(i)) = frame[i].mass();
     }
 
     // Read cell dimensions

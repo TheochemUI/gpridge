@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../../../gpr/ParameterDefaults.h"
+#include "../../../gpr/ml/ScaleFreeTrustRegion.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
@@ -385,3 +386,61 @@ TEST(GPNEBConfigTest, HookReparamQueuesOnlyOracleSupportedRedistribution)
 }
 
 }  // namespace
+
+// A model profile carries a default objective; the classic profiles reset
+// it to NLML. An objective named on the command line has to survive that
+// reset, and every switch keyed on the effective objective (learned noise
+// is NLML-only, LOO needs the HS-SVD dual factor) has to follow it.
+TEST(GPNEBConfigTest, ExplicitObjectiveOutranksModelProfileDefault)
+{
+    gpr::GaussianProcessRegression gp;
+    gpr::InputParameters params = makeTwoAtomGPParams();
+    gpr::AtomsConfiguration atoms = makeTwoAtomGPConfig();
+    gp.initialize(params, atoms);
+
+    gpr::neb::GPNEBConfig config;
+    config.model_profile = gpr::GPModelProfile::GPRD_ZBL;
+    config.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOO;
+    config.learn_likelihood_noise = true;
+    config.use_hssvd_solver = false;
+
+    config.hyperparameter_objective_explicit = false;
+    gpr::neb::applyConfigToGP(config, gp);
+    EXPECT_EQ(gp.getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::NLML)
+        << "without an explicit request the profile default stands";
+    EXPECT_TRUE(gp.getLikGaussian().getOptimizeSigma2());
+
+    config.hyperparameter_objective_explicit = true;
+    gpr::neb::applyConfigToGP(config, gp);
+    EXPECT_EQ(gp.getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::LOO);
+    EXPECT_FALSE(gp.getLikGaussian().getOptimizeSigma2())
+        << "LOO does not fit the likelihood noise";
+    EXPECT_TRUE(gp.getHssvdBackend()) << "LOO needs the HS-SVD dual factor";
+}
+
+TEST(GPNEBConfig, MeasuredForceErrorContractsBelowTheExplorationFloor)
+{
+    gpr::neb::GPNEBConfig config;
+    config.trust_t_min = 0.15;
+    const double resolution = gpr::ScaleFreeTrustConfig{}.radius_floor;
+    double radius = config.trust_radius;
+    for (int iteration = 0; iteration < 12; ++iteration) {
+        const double expected = std::max(0.25 * radius, resolution);
+        radius = gpr::neb::detail::gradientFidelityTrustRadius(config, radius,
+                                                             16.4213);
+        EXPECT_DOUBLE_EQ(radius, expected);
+    }
+    EXPECT_DOUBLE_EQ(radius, resolution);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::gradientFidelityTrustRadius(
+                         config, 0.01, 2.0),
+                     0.0025);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::gradientFidelityTrustRadius(config, 0.01, 0.1), 0.02);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::gradientFidelityTrustRadius(config, 0.01, 0.5), 0.01);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::gradientFidelityTrustRadius(config, 1.0, 0.0),
+        config.trust_adaptive_A);
+}

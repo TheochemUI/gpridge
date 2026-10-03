@@ -206,6 +206,11 @@ class ActiveGPEngine:
             ctypes.c_void_p,
             ctypes.c_void_p,
         ]
+        lib.rgpot_engine_hint.restype = ctypes.c_int
+        lib.rgpot_engine_hint.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
+            ctypes.c_char_p, ctypes.c_size_t,
+        ]
 
     # -- host callbacks -------------------------------------------------
     def _invoke_oracle(self, _ctx, n_atoms, positions, atomic_nrs, forces, energy, box):
@@ -235,12 +240,28 @@ class ActiveGPEngine:
         posterior, so host quasi-Newton history keys on it."""
         return int(self._lib.rgpot_engine_model_state(self._handle))
 
-    def force(self, positions, atomic_numbers, box=None):
+    def incorporate(self):
+        """Fit acquired observations and advance the model's surface epoch.
+
+        Calls with no pending observations leave the epoch unchanged.
+        """
+        error = ctypes.create_string_buffer(1024)
+        rc = self._lib.rgpot_engine_hint(
+            self._handle, None, 0, error, len(error))
+        if rc != 0:
+            detail = error.value.decode("utf-8", errors="replace")
+            raise RuntimeError(f"rgpot_engine_hint returned {rc}: {detail}")
+
+    def force(self, positions, atomic_numbers, box=None, *, incorporate=True):
         """Energy, forces and predictive variance at one geometry.
 
         The engine answers from the posterior where it is resolved and
         calls the oracle where it is not; the caller cannot tell which
         happened except through ``acquisitions`` and the variance.
+
+        The call ends an incorporation boundary by default. Pass
+        ``incorporate=False`` for evaluations sharing one fixed posterior,
+        then call :meth:`incorporate` at the host's update boundary.
         """
         pos = np.ascontiguousarray(positions, dtype=np.float64).reshape(-1, 3)
         n = pos.shape[0]
@@ -265,6 +286,8 @@ class ActiveGPEngine:
         )
         if rc != 0:
             raise RuntimeError(f"rgpot_engine_force returned {rc}")
+        if incorporate:
+            self.incorporate()
         return energy.value, forces, variance.value
 
     def close(self):

@@ -24,7 +24,9 @@
 #include "../auxiliary/Distance.h"
 #include "../prior/PriorBase.h"
 #include "GeodesicHeatEnergyForceKernel.h"
+#include "KernelOperator.h"
 #include "ManifoldEnergyForceKernel.h"
+#include "gpr/linalg/MpiContext.h"
 
 namespace gpr {
 
@@ -66,8 +68,8 @@ class KernelOperator;
  * @brief Pair-type inverse-distance squared-exponential primitive.
  *
  * Geodesic add is assembled as Sum(Sexpat, GeodesicHeat). Manifold
- * dispatch is assembled as Pullback(SE, chart). Mutual exclusion of
- * those operators is an assembly error, not an XOR inside this class.
+ * dispatch is assembled as Pullback(SE, chart). A geodesic summand can
+ * augment either base; chart and pair-metric length scales are independent.
  */
 class SexpatCF {
     friend class Sexpat;
@@ -76,22 +78,14 @@ public:
     SexpatCF();
     virtual ~SexpatCF();
 
-    struct AlphaKPairInfo {
-        Eigen::Index atom_a = 0;
-        Eigen::Index atom_b = 0;
-        bool is_frozen = false;
-        double inv_l2 = 0.0;
-    };
+    using AlphaKPairInfo = Sexpat::AlphaKPairInfo;
+    using PreparedAlphaK = Sexpat::PreparedAlphaK;
 
-    struct PreparedAlphaK {
-        Eigen::Index num_train = 0;
-        Eigen::Index dof = 0;
-        std::vector<AlphaKPairInfo> pairs;
-        std::vector<double> alpha_E;
-        std::vector<double> inv_r_train;
-        std::vector<double> c_p_train;
-        bool valid = false;
-    };
+    [[nodiscard]] bool meanHessianVector(const Coord& training,
+                                         const Eigen::VectorXd& weights,
+                                         const Eigen::VectorXd& position,
+                                         const Eigen::VectorXd& direction,
+                                         Eigen::VectorXd& action) const;
 
     /**
      * @brief Evaluate the log prior density of the parameters.
@@ -134,6 +128,13 @@ public:
      * @param C Covariance matrix
      */
     void calculateCovarianceMatrix(const Coord& x1, Coord& x2, FieldMatrixd& C);
+
+    /// Dimensionless support scores from the selected prediction covariance.
+    /// A score of one corresponds to normalized energy covariance exp(-1/2).
+    /// Nonpositive composed covariance gives an infinite score.
+    void correlationDistances(const Coord& left, const Coord& right,
+                              const AtomsConfiguration& configuration,
+                              FieldMatrixd& distances) const;
 
     /**
      * @brief Evaluate training variance vector.
@@ -378,11 +379,15 @@ public:
      * inv_l_pt^2 * shared_distance_neg[pt] (== -K * dist_pt_actual in the
      * legacy negated sign convention). Scalar-length case collapses to a
      * single DKff[1] entry that sums across pairtypes.
+     * An optional nonempty parameter list selects output blocks in the given
+     * order. All parameters still contribute to the kernel and its Cartesian
+     * derivatives; only the requested hyperparameter derivatives are formed.
      */
     [[nodiscard]] bool calculateGradOfCovMatrixFromGeometry(
         const FieldMatrixd& shared_kernel,
         const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
-        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff) const;
+        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff,
+        const std::vector<Eigen::Index>* parameter_indices = nullptr) const;
 
     /**
      * @brief Geometry-path replacement for
@@ -401,7 +406,8 @@ public:
     [[nodiscard]] bool calculateGradOfCovMatrixWithDerivativesFromGeometry(
         const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,
         const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
-        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff) const;
+        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff,
+        const std::vector<Eigen::Index>* parameter_indices = nullptr) const;
 
     /**
      * @brief Geometry-path replacement for
@@ -414,7 +420,8 @@ public:
     [[nodiscard]] bool calculateGradOfCovMatrixWithDerivatives2FromGeometry(
         const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,
         const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
-        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff) const;
+        const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff,
+        const std::vector<Eigen::Index>* parameter_indices = nullptr) const;
 
     /**
      * @brief Apply a cross-block geometry directly to a vector.
@@ -554,10 +561,15 @@ public:
                                  Eigen::RowMajor>>
             mu_G_out) const;
 
+    /// Accumulate joint energy/force quadratic derivatives. Distributed
+    /// execution is collective; local calls do not enter MPI. The optional
+    /// count reports the unique training pairs evaluated by this rank.
     void trainingGradientAlphaK(
         const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
         const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
-        Eigen::Ref<Eigen::VectorXd> quad_out);
+        Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed = false,
+        std::size_t* local_pair_count = nullptr,
+        const linalg::MpiContext* process_group = nullptr);
 
     inline void setMagnSigma2(double value);
 
@@ -602,10 +614,20 @@ public:
         return manifold_geometry_rows_evaluated_for_testing_;
     }
 
-    /// Attach a geodesic heat summand so assembly can form
-    /// Sum(Sexpat, GeodesicHeat). A zero covariance weight disables it.
+    /// Attach a geodesic heat summand to the selected pair or chart base.
+    /// A zero covariance weight disables it.
     void setGeodesicHeatReferencePath(const Coord& reference_path,
                                       double covariance_weight);
+    /// Attach an immutable heat component with its own reference and metric.
+    void setGeodesicHeatKernel(
+        std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel);
+    [[nodiscard]] const std::shared_ptr<const GeodesicHeatEnergyForceKernel>&
+    geodesicHeatKernel() const noexcept
+    {
+        return geodesic_heat_kernel_;
+    }
+    /// Convert the additive component to a different output variance unit.
+    void rescaleGeodesicHeatCovariance(double factor);
     void clearGeodesicHeatKernel() noexcept;
     [[nodiscard]] bool usesGeodesicHeatKernel() const noexcept
     {
@@ -642,6 +664,20 @@ public:
 
     inline FieldMatrixd& getLengthScaleRef();
     inline const FieldMatrixd& getLengthScaleRef() const;
+    /// Pair-type metric retained independently of the chart's fitted length.
+    [[nodiscard]] FieldMatrixd& getAtomisticLengthScaleRef() noexcept
+    {
+        return lengthScale;
+    }
+
+    [[nodiscard]] const FieldMatrixd& getAtomisticLengthScaleRef()
+        const noexcept
+    {
+        return lengthScale;
+    }
+    /// The configured base and optional additive heat component.
+    [[nodiscard]] std::shared_ptr<const KernelOperator> assembledOperator()
+        const;
 
     inline void clear();
 
@@ -676,8 +712,50 @@ public:
     /// MAP and a shared ~s2_log = tau^2~ regulariser that pulls per-image
     /// ~theta_i~ back toward the global MAP when the per-image data set is
     /// small.
+    /// Per-length-scale weights of the prior terms; empty restores one
+    /// prior per length scale.
+    void setLengthScalePriorWeights(const Eigen::VectorXd& weights)
+    {
+        length_prior_weight_ = weights;
+    }
+    [[nodiscard]] const Eigen::VectorXd& lengthScalePriorWeights() const noexcept
+    {
+        return length_prior_weight_;
+    }
     inline void setHierarchicalPrior(const Eigen::VectorXd& mu_log,
                                      double s2_log);
+    /// The same prior with a variance per packed parameter (the shared
+    /// ~s2_log~ where an entry is not positive): the population prior of a
+    /// pair type sets its own width.
+    inline void setHierarchicalPrior(const Eigen::VectorXd& mu_log,
+                                     double s2_log,
+                                     const Eigen::VectorXd& s2_log_per);
+    [[nodiscard]] const Eigen::VectorXd& hierarchicalPriorMu() const noexcept
+    {
+        return hierarchical_mu_log_;
+    }
+    /// Length scales (index into the length-scale block) the population
+    /// prior anchors: under the classic joint energy/force prior of the
+    /// gprd profiles these take the per-type log-Gaussian in place of the
+    /// classic term; the others keep the classic term.
+    void setHierarchicalAnchorMask(std::vector<char> mask)
+    {
+        hierarchical_anchor_ = std::move(mask);
+    }
+    [[nodiscard]] bool hierarchicalAnchored(Eigen::Index n) const noexcept
+    {
+        return n >= 0 &&
+               n < static_cast<Eigen::Index>(hierarchical_anchor_.size()) &&
+               hierarchical_anchor_[static_cast<std::size_t>(n)] != 0;
+    }
+    /// Variance of packed parameter ~n~ under the hierarchical prior.
+    [[nodiscard]] double hierarchicalPriorVariance(Eigen::Index n) const noexcept
+    {
+        if (n >= 0 && n < hierarchical_s2_log_per_.size() &&
+            hierarchical_s2_log_per_(n) > 0.0)
+            return hierarchical_s2_log_per_(n);
+        return hierarchical_s2_log_;
+    }
 
     /// Disable the hierarchical prior set via ~setHierarchicalPrior~.
     /// Restores the global-GP zero-prior branch.
@@ -730,20 +808,28 @@ public:
     }
 
 private:
-    void requireExclusiveAssembly() const;
+    [[nodiscard]] FieldMatrixd chartParameterBlock(
+        const Coord& left, const Coord& right, Eigen::Index left_channel,
+        Eigen::Index right_channel,
+        ManifoldEnergyForceKernel::Derivative derivative) const;
+    void chartDirectionalBlocks(const Coord& left, const Coord& right,
+                                Eigen::Index left_channel,
+                                Eigen::Index right_channel,
+                                const Eigen::VectorXd& direction,
+                                FieldMatrixd& first,
+                                FieldMatrixd& second) const;
     void noteManifoldGeometryRows(Eigen::Index left_rows,
                                   Eigen::Index right_rows) const noexcept;
     [[nodiscard]] FieldMatrixd inverseDistanceCovarianceBlock(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const;
-    [[nodiscard]] std::shared_ptr<const KernelOperator> assembledOperator()
-        const;
 
 private:
     bool initialized;
     double magnSigma2;
     FieldMatrixd lengthScale;
+    FieldMatrixd chart_length_scale_;
     AtomsConfiguration conf_info;
     aux::Distance dist_calculator_;
     std::shared_ptr<const geometry::InternalCoordinateChart> manifold_chart_;
@@ -759,8 +845,19 @@ private:
     // use_hierarchical_prior_ is true; otherwise the global-GP prior
     // contribution is zero.
     bool use_hierarchical_prior_ = false;
+    /// Weight of each length scale's own prior term (empty: all one). A
+    /// tie group of length scales carries its prior once, on its leader.
+    Eigen::VectorXd length_prior_weight_;
+    [[nodiscard]] double lengthPriorWeight(Eigen::Index n) const noexcept
+    {
+        return n >= 0 && n < length_prior_weight_.size()
+                   ? length_prior_weight_(n)
+                   : 1.0;
+    }
     Eigen::VectorXd hierarchical_mu_log_;
     double hierarchical_s2_log_ = 0.0;
+    Eigen::VectorXd hierarchical_s2_log_per_;
+    std::vector<char> hierarchical_anchor_;
 
     // Penalized-Complexity (PC) prior on each per-pairtype length scale
     // (Simpson et al. 2017; Fuglstad et al. 2019, JASA). For the range rho:

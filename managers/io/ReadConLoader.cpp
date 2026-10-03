@@ -6,15 +6,153 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../gpr/Enums.h"
+#include "../../gpr/auxiliary/MinImage.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
+#include "../../gpr/auxiliary/ReactiveAtomTypes.h"
 
 namespace gpr::io {
+
+void loadEnvironmentAtomTypes(std::istream& input,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters)
+{
+    const Eigen::Index n = atoms_config.atomicNrs.size();
+    if (n <= 0 || atoms_config.positions.size() != 3 * n ||
+        atoms_config.is_frozen.size() != n) {
+        throw std::invalid_argument(
+            "environment types require a complete atomic configuration");
+    }
+    std::vector<long long> labels;
+    std::vector<long long> bases;
+    std::map<long long, int> elements;
+    std::map<long long, long long> base_of_label;
+    std::string line;
+    while (std::getline(input, line)) {
+        line.erase(line.find('#') == std::string::npos ? line.size()
+                                                       : line.find('#'));
+        std::istringstream row(line);
+        row >> std::ws;
+        if (row.eof()) continue;
+        long long atom, atomic_number, label;
+        long long base = -1;
+        std::string extra;
+        if (!(row >> atom >> atomic_number >> label) ||
+            atom != static_cast<long long>(labels.size()) || atom >= n ||
+            label < 0 || atomic_number != atoms_config.atomicNrs(0, atom)) {
+            throw std::invalid_argument(
+                "environment types require one ordered index, atomic number, "
+                "and nonnegative type per atom");
+        }
+        // An optional fourth column names the base type (element and
+        // reaction role) the environment type refines.
+        if (row >> base) {
+            if (base < 0 || (row >> extra))
+                throw std::invalid_argument(
+                    "environment types take one optional nonnegative base "
+                    "type per atom");
+        } else {
+            base = -1;
+        }
+        if (!bases.empty() && (bases.back() < 0) != (base < 0))
+            throw std::invalid_argument(
+                "environment types either all carry a base type or none");
+        const auto [it, inserted] =
+            elements.emplace(label, static_cast<int>(atomic_number));
+        if (!inserted && it->second != atomic_number) {
+            throw std::invalid_argument(
+                "an environment type cannot contain different elements");
+        }
+        if (base >= 0) {
+            const auto [bit, binserted] = base_of_label.emplace(label, base);
+            if (!binserted && bit->second != base)
+                throw std::invalid_argument(
+                    "an environment type cannot refine two base types");
+        }
+        labels.push_back(label);
+        bases.push_back(base);
+    }
+    if (input.bad() || static_cast<Eigen::Index>(labels.size()) != n) {
+        throw std::invalid_argument(
+            "environment types do not cover every atom");
+    }
+
+    std::map<long long, gpr::Index_t> compact;
+    std::unordered_map<std::string, gpr::Index_t> names;
+    for (const auto& [label, element]: elements) {
+        const auto type = static_cast<gpr::Index_t>(compact.size());
+        compact.emplace(label, type);
+        names.emplace(
+            "Z" + std::to_string(element) + ":env" + std::to_string(label),
+            type);
+    }
+    gpr::AtomsConfiguration typed;
+    typed.copy(atoms_config);
+    typed.type.resize(1, n);
+    for (Eigen::Index atom = 0; atom < n; ++atom)
+        typed.type(0, atom) =
+            compact.at(labels[static_cast<std::size_t>(atom)]);
+    typed.atoms_froz_active.clear();
+    initializeAtomsConfiguration(typed.positions, parameters, names, typed);
+    typed.pair_type_parent.clear();
+    typed.n_base_pt = 0;
+    if (!bases.empty() && bases.front() >= 0) {
+        // Base pair types in order of first appearance over the pair types.
+        std::map<std::pair<long long, long long>, gpr::Index_t> base_pairs;
+        typed.pair_type_parent.assign(static_cast<std::size_t>(typed.n_pt),
+                                      static_cast<gpr::Index_t>(0));
+        std::vector<char> seen(static_cast<std::size_t>(typed.n_pt), 0);
+        std::vector<long long> base_of_type(compact.size(), -1);
+        for (const auto& [label, type]: compact)
+            base_of_type[static_cast<std::size_t>(type)] =
+                base_of_label.at(label);
+        for (gpr::Index_t a = 0; a < typed.pairtype.rows(); ++a) {
+            for (gpr::Index_t b = a; b < typed.pairtype.cols(); ++b) {
+                const auto k = typed.pairtype(a, b);
+                if (k == EMPTY || k < 0 || k >= typed.n_pt) continue;
+                const long long ba = base_of_type[static_cast<std::size_t>(a)];
+                const long long bb = base_of_type[static_cast<std::size_t>(b)];
+                const auto key = std::make_pair(std::min(ba, bb),
+                                                std::max(ba, bb));
+                const auto found = base_pairs.find(key);
+                const gpr::Index_t parent =
+                    found != base_pairs.end()
+                        ? found->second
+                        : base_pairs
+                              .emplace(key, static_cast<gpr::Index_t>(
+                                                base_pairs.size()))
+                              .first->second;
+                if (seen[static_cast<std::size_t>(k)] &&
+                    typed.pair_type_parent[static_cast<std::size_t>(k)] !=
+                        parent)
+                    throw std::invalid_argument(
+                        "a pair type cannot refine two base pair types");
+                typed.pair_type_parent[static_cast<std::size_t>(k)] = parent;
+                seen[static_cast<std::size_t>(k)] = 1;
+            }
+        }
+        typed.n_base_pt = static_cast<gpr::Index_t>(base_pairs.size());
+    }
+    atoms_config.copy(typed);
+}
+
+void loadEnvironmentAtomTypes(const std::string& path,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters)
+{
+    std::ifstream input(path);
+    if (!input)
+        throw std::invalid_argument("could not open environment types: " +
+                                    path);
+    loadEnvironmentAtomTypes(input, atoms_config, parameters);
+}
 
 void initializeAtomsConfiguration(
     const gpr::Coord& R_init, const gpr::InputParameters& parameters,
@@ -64,6 +202,7 @@ void initializeAtomsConfiguration(
     atoms_config.pairtype.resize((gpr::Index_t)atomtypes.size(),
                                  (gpr::Index_t)atomtypes.size());
     atoms_config.pairtype.setConstant(EMPTY);
+    atoms_config.n_pt = 0;
 
     problem_setup.setPairtypeForMovingAtoms(
         atoms_config.atoms_mov.type, atoms_config.n_pt, atoms_config.pairtype);
@@ -80,12 +219,29 @@ void initializeAtomsConfiguration(
     // nearest-neighbour rule (no effect for molecular systems with no frozen
     // atoms, or when nn_frozen / eviction were set explicitly).
     atoms_config.seedNearestNeighbourFromActive();
+    if (parameters.gp_nonperiodic.value) {
+        std::fill(std::begin(atoms_config.cell), std::end(atoms_config.cell),
+                  0.0);
+    } else {
+        geometry::copyMicLattice(atoms_config.cell,
+                                 parameters.cell_dimensions.value);
+    }
 }
 
 std::array<double, 9> cellMatrixFromLengthsAndAngles(
     const std::array<double, 3>& cell, const std::array<double, 3>& angles)
 {
     std::array<double, 9> m{};
+
+    // Exactly-90-degree cells keep the bit-exact diagonal box. The
+    // trig path leaves cos(pi/2) leftovers (~1e-15) that would
+    // otherwise look like a MIC lattice.
+    if (angles[0] == 90.0 && angles[1] == 90.0 && angles[2] == 90.0) {
+        m[0] = cell[0];
+        m[4] = cell[1];
+        m[8] = cell[2];
+        return m;
+    }
 
     const double alpha = angles[0] * M_PI / 180.0;
     const double beta = angles[1] * M_PI / 180.0;
@@ -129,7 +285,9 @@ void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
 void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
                                      gpr::AtomsConfiguration& atoms_config,
                                      gpr::Coord& R_init,
-                                     gpr::InputParameters& parameters)
+                                     gpr::InputParameters& parameters,
+                                     const readcon::CFrame* product,
+                                     std::vector<int>* reactive_atoms)
 {
     const int n_atoms = static_cast<int>(frame.num_atoms);
     atoms_config.clear();
@@ -138,6 +296,7 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
     atoms_config.is_frozen.resize(1, n_atoms);
     atoms_config.id.resize(1, n_atoms);
     atoms_config.atomicNrs.resize(1, n_atoms);
+    atoms_config.atomic_masses.resize(n_atoms);
     atoms_config.type.resize(1, n_atoms);
 
     std::map<uint64_t, gpr::Index_t> z_to_type;
@@ -171,6 +330,7 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
             static_cast<gpr::Index_t>(frame.atoms[i].atom_id);
         atoms_config.atomicNrs(0, i) =
             static_cast<gpr::Index_t>(frame.atoms[i].atomic_number);
+        atoms_config.atomic_masses(i) = frame.atoms[i].mass;
         atoms_config.type(0, i) = z_to_type.at(frame.atoms[i].atomic_number);
     }
     if (n_partially_fixed > 0)
@@ -191,6 +351,49 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
     setCellDimensionsFromLengthsAndAngles(
         {frame.cell[0], frame.cell[1], frame.cell[2]},
         {frame.angles[0], frame.angles[1], frame.angles[2]}, parameters);
+
+    if (reactive_atoms) reactive_atoms->clear();
+    if (product) {
+        if (static_cast<int>(product->num_atoms) != n_atoms) {
+            std::cerr << "ReadConLoader: product frame has "
+                      << product->num_atoms << " atoms, reactant " << n_atoms
+                      << "; reactive atom types skipped\n";
+        } else {
+            bool same_elements = true;
+            std::vector<int> Z(static_cast<std::size_t>(n_atoms));
+            std::vector<gpr::Index_t> types(static_cast<std::size_t>(n_atoms));
+            Eigen::VectorXd x_react(3 * n_atoms), x_prod(3 * n_atoms);
+            for (int i = 0; i < n_atoms; ++i) {
+                Z[static_cast<std::size_t>(i)] =
+                    static_cast<int>(frame.atoms[i].atomic_number);
+                same_elements =
+                    same_elements && product->atoms[i].atomic_number ==
+                                         frame.atoms[i].atomic_number;
+                types[static_cast<std::size_t>(i)] = atoms_config.type(0, i);
+                x_react.segment<3>(3 * i) << frame.atoms[i].x, frame.atoms[i].y,
+                    frame.atoms[i].z;
+                x_prod.segment<3>(3 * i) << product->atoms[i].x,
+                    product->atoms[i].y, product->atoms[i].z;
+            }
+            if (!same_elements) {
+                std::cerr << "ReadConLoader: product elements differ from "
+                             "the reactant; reactive atom types skipped\n";
+            } else {
+                std::array<double, 9> cell{};
+                if (!parameters.gp_nonperiodic.value)
+                    std::copy(std::begin(parameters.cell_dimensions.value),
+                              std::begin(parameters.cell_dimensions.value) + 9,
+                              cell.begin());
+                const auto reactive = gpr::geometry::assignReactiveAtomTypes(
+                    x_react, x_prod, Z, types, atomtypes, cell);
+                for (int i = 0; i < n_atoms; ++i)
+                    atoms_config.type(0, i) =
+                        reactive.types[static_cast<std::size_t>(i)];
+                atomtypes = reactive.atomtypes;
+                if (reactive_atoms) *reactive_atoms = reactive.reactive_atoms;
+            }
+        }
+    }
 
     initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
 }

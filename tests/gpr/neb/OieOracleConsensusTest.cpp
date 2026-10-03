@@ -3,16 +3,20 @@
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "../../../gpr/linalg/DistributedState.h"
+#include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
+#include "../../../gpr/neb/ObservationArchive.h"
 #include "../../../gpr/neb/OieOracleConsensus.h"
 
 #ifdef GPR_HAVE_MPI
@@ -51,6 +55,48 @@ int mpiRank()
 }
 
 }  // namespace
+
+TEST(OieOracleConsensusTest, EvaluatesEachCartesianStencilPositionOnce)
+{
+    initializeMpiIfAvailable();
+    constexpr int dimension = 6;
+    constexpr int probes = 2 * dimension + 1;
+    Eigen::MatrixXd positions = Eigen::MatrixXd::Zero(dimension, probes);
+    for (int j = 0; j < dimension; ++j) {
+        positions(j, 2 * j + 1) = 0.01;
+        positions(j, 2 * j + 2) = -0.01;
+    }
+    const Eigen::VectorXd stiffness =
+        Eigen::VectorXd::LinSpaced(dimension, 1.0, dimension);
+    int local_calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& x) {
+        ++local_calls;
+        Eigen::VectorXd gradient = stiffness.asDiagonal() * x;
+        return std::pair<double, Eigen::VectorXd>{0.5 * x.dot(gradient),
+                                                  std::move(gradient)};
+    };
+    const auto measured =
+        gpr::neb::detail::evaluateOwnedOraclePositions(positions, oracle);
+    int calls = local_calls;
+#ifdef GPR_HAVE_MPI
+    MPI_Allreduce(&local_calls, &calls, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+#endif
+    EXPECT_EQ(calls, probes);
+    EXPECT_LE(local_calls, (probes + mpiSize() - 1) / mpiSize());
+    ASSERT_EQ(measured.gradient.rows(), probes);
+    ASSERT_EQ(measured.gradient.cols(), dimension);
+    ASSERT_EQ(measured.valid.size(), probes);
+    ASSERT_EQ(measured.energy.size(), probes);
+    for (int i = 0; i < probes; ++i) {
+        EXPECT_TRUE(measured.valid[i]);
+        const Eigen::VectorXd expected =
+            stiffness.asDiagonal() * positions.col(i);
+        EXPECT_EQ((measured.gradient.row(i).transpose() - expected).norm(),
+                  0.0);
+        EXPECT_DOUBLE_EQ(measured.energy[i],
+                         0.5 * positions.col(i).dot(expected));
+    }
+}
 
 TEST(OieOracleConsensusTest, BroadcastsRootSelectedImageAndCoordinates)
 {
@@ -145,6 +191,56 @@ TEST(OieOracleConsensusTest, BroadcastsRootBandVector)
     EXPECT_DOUBLE_EQ(consensus(2), 0.0);
     EXPECT_DOUBLE_EQ(consensus(3), 0.25);
     EXPECT_DOUBLE_EQ(consensus(4), 0.5);
+}
+
+TEST(OieOracleConsensusTest, HoldsRejectedImagesAtAcceptedCoordinatesOnAllRanks)
+{
+    initializeMpiIfAvailable();
+    gpr::EigenMatrix initial(6, 3);
+    initial << -1.0, 0.0, 0.0, -0.5, 0.25, 0.0, 0.0, 0.5, 0.0, 0.5, 0.25, 0.0,
+        0.75, 0.125, 0.0, 1.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(initial, 0.1);
+    path.image(2).is_climbing = true;
+    std::vector<char> active(path.numImages(), 1);
+    active[4] = 0;
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; }, {}, 2, active);
+    const Eigen::Index dof = objective.imageDof();
+    const Eigen::VectorXd accepted = objective.positions();
+    const Eigen::VectorXd root_trial =
+        accepted + Eigen::VectorXd::Constant(accepted.size(), 0.125);
+    const Eigen::VectorXd local_trial =
+        accepted +
+        Eigen::VectorXd::Constant(accepted.size(),
+                                  mpiRank() == 0 ? 0.125 : 2.0 + mpiRank());
+    objective.setPositions(local_trial);
+    EXPECT_TRUE(path.image(1).positions.isApprox(root_trial.head(dof), 0.0));
+    std::vector<char> blocked(path.numImages(), 0);
+    blocked[1] = 1;
+
+    const auto boundary = gpr::neb::detail::holdOieUnsupportedImages(
+        objective, accepted, blocked);
+    ASSERT_TRUE(boundary);
+    EXPECT_EQ(boundary.image_index, 1);
+    EXPECT_TRUE(boundary.positions.isApprox(root_trial.head(dof), 0.0));
+
+    EXPECT_TRUE(path.image(1).positions.isApprox(accepted.head(dof), 0.0));
+    EXPECT_TRUE(
+        path.image(2).positions.isApprox(accepted.segment(dof, dof), 0.0));
+    EXPECT_TRUE(path.image(3).positions.isApprox(
+        root_trial.segment(2 * dof, dof), 0.0));
+    EXPECT_TRUE(path.image(4).positions.isApprox(accepted.tail(dof), 0.0));
+    EXPECT_TRUE(path.image(2).is_climbing);
+    EXPECT_EQ(objective.activeImages()[1], 0);
+    EXPECT_EQ(objective.activeImages()[3], 1);
+    EXPECT_EQ(objective.activeImages()[4], 0);
+
+    objective.setPositions(accepted);
+    EXPECT_TRUE(objective.positions().isApprox(accepted, 0.0));
+    EXPECT_TRUE(
+        path.image(0).positions.isApprox(initial.row(0).transpose(), 0.0));
+    EXPECT_TRUE(
+        path.image(5).positions.isApprox(initial.row(5).transpose(), 0.0));
 }
 
 TEST(OieOracleConsensusTest, BroadcastsRootEndpointAssignmentState)
@@ -386,3 +482,38 @@ TEST(OieOracleConsensusTest, LazyPotentialOracleTracksEnergyAndForceNoise)
     EXPECT_DOUBLE_EQ(force_noise_rms, 0.07);
     EXPECT_EQ(oracle_calls, 3);
 }
+
+#if defined(USE_READCON_DB) && defined(GPR_HAVE_MPI)
+TEST(OieOracleConsensusTest, ObservationArchiveUsesTheCallerSubcommunicator)
+{
+    initializeMpiIfAvailable();
+    MPI_Comm comm;
+    const int color = mpiRank() % 2;
+    ASSERT_EQ(MPI_Comm_split(MPI_COMM_WORLD, color, mpiRank(), &comm),
+              MPI_SUCCESS);
+    const auto group = gpr::linalg::MpiContext::fromCommunicator(comm);
+    int writer_pid = static_cast<int>(::getpid());
+    MPI_Bcast(&writer_pid, 1, MPI_INT, 0, comm);
+    const std::string directory = ::testing::TempDir() + "/gp-archive-mpi-" +
+                                  std::to_string(writer_pid) + "-" +
+                                  std::to_string(color);
+    {
+        std::array<double, 9> box{};
+        box[0] = box[4] = box[8] = 25.0;
+        gpr::neb::ObservationArchive archive(directory, {8, 1}, box, group);
+        const auto start = archive.size();
+        Eigen::VectorXd position(6), gradient(6);
+        position << 0.1, 0.2, 0.3, 1.1, 1.2, 1.3;
+        gradient << 0.5, -0.3, 0.1, -0.2, 0.7, -0.4;
+        const double energy = -10.0 - color;
+        EXPECT_TRUE(archive.append(position, energy - group.rank, gradient));
+        EXPECT_EQ(archive.size(), start + 1);
+        const auto rows = archive.fetchAll();
+        ASSERT_EQ(rows.size(), start + 1);
+        EXPECT_DOUBLE_EQ(rows.back().energy, energy);
+        EXPECT_TRUE(rows.back().positions.isApprox(position, 1e-12));
+        EXPECT_TRUE(rows.back().gradient.isApprox(gradient, 1e-12));
+    }
+    EXPECT_EQ(MPI_Comm_free(&comm), MPI_SUCCESS);
+}
+#endif

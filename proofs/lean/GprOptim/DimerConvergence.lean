@@ -1,5 +1,9 @@
 /-
-  GP-Dimer Convergence and Barrier Energy Error
+  Conditional gradient errors, scalar linear decay and barrier energy errors.
+
+  These statements assume a surrogate critical point or an explicit scalar
+  exponential solution. They do not establish convergence of a dimer iteration,
+  a changing GP surrogate, or a molecular saddle search.
 -/
 
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv

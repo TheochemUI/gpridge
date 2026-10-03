@@ -122,6 +122,44 @@ inline OwnedImageState allreduceOwnedImageState(
     return consensus;
 }
 
+/// Measure each position column on one rank and share all valid results.
+/// Invalid results and provider exceptions participate in the same collective.
+template <typename Oracle>
+OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
+                                             const Oracle& oracle)
+{
+    int rank = 0;
+    int ranks = 1;
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+    }
+#endif
+    const Eigen::Index count = positions.cols();
+    const Eigen::Index dimension = positions.rows();
+    OwnedImageState local;
+    local.valid.assign(count, 0);
+    local.energy.assign(count, 0.0);
+    local.gradient = Eigen::MatrixXd::Zero(count, dimension);
+    for (Eigen::Index i = rank; i < count; i += ranks) {
+        try {
+            const auto [energy, gradient] = oracle(positions.col(i));
+            if (std::isfinite(energy) && gradient.size() == dimension &&
+                gradient.allFinite()) {
+                local.valid[i] = 1;
+                local.energy[i] = energy;
+                local.gradient.row(i) = gradient.transpose();
+            }
+        } catch (const std::exception&) {
+            local.valid[i] = 0;
+        }
+    }
+    return allreduceOwnedImageState(local);
+}
+
 inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
                                            int root_rank = 0)
 {

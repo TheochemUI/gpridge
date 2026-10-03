@@ -25,6 +25,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -99,8 +100,8 @@ void configure(gpr::GaussianProcessRegression& gp, const gpr::Observation& obs,
     gp.getConstantCovarianceFunction().setConstSigma2(1.0);
     // Explicit hyperparameters, so both paths see the same kernel and the
     // only difference between them is the factorisation.
-    gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
-    gp.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, cfg.n_pt);
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.0);
     gp.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
     gp.getSexpAtCovarianceFunction().setConfInfo(cfg);
     gp.updateModelWithFullData(const_cast<gpr::Observation&>(obs));
@@ -186,6 +187,374 @@ TEST(HssvdCholeskyAgreement, MeanAndVarianceAgreeAcrossDistances)
         // visible symptom of the cancellation this guards.
         EXPECT_GE(a.variance, -1e-12) << p.what << ": hssvd variance sign";
         EXPECT_GE(b.variance, -1e-12) << p.what << ": cholesky variance sign";
+    }
+}
+
+TEST(HssvdCholeskyAgreement, IntegratedVarianceUsesTheSelectedPosterior)
+{
+    for (const bool hssvd: {false, true}) {
+        for (const auto mode: {gpr::UncertaintyMode::EB,
+                              gpr::UncertaintyMode::LAPLACE}) {
+            SCOPED_TRACE(hssvd);
+            SCOPED_TRACE(static_cast<int>(mode));
+            auto cfg = twoAtomConfig();
+            gpr::GaussianProcessRegression gp;
+            configure(gp, trainingSet(), cfg, hssvd);
+            gp.setUncertaintyMode(mode);
+            gp.resetLaplacePosteriorSignatureBuildsForTesting();
+            gpr::Observation dispatched;
+            dispatched.R = queryAt(2.5);
+            gp.calculateVarianceDispatched(dispatched);
+            EXPECT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
+
+            gpr::Observation integrated;
+            integrated.R = dispatched.R;
+            gp.calculateVarianceLaplace(integrated);
+            const double scale2 = gp.outputScale() * gp.outputScale();
+            integrated.E *= scale2;
+            integrated.G *= scale2;
+            EXPECT_TRUE(dispatched.E.isApprox(integrated.E, 1e-10));
+            EXPECT_TRUE(dispatched.G.isApprox(integrated.G, 1e-10));
+
+            Eigen::RowVectorXd energy_variance;
+            ASSERT_TRUE(gp.tryGateEnergyVariance(dispatched, energy_variance));
+            ASSERT_EQ(energy_variance.size(), 1);
+            EXPECT_NEAR(energy_variance(0), integrated.E(0, 0), 1e-10);
+        }
+    }
+}
+
+TEST(HssvdCholeskyAgreement, IntegratedMarginalsMatchBatchedJointCovariance)
+{
+    for (const bool pair_tiles: {false, true}) {
+        for (const int geometry: {0, 1, 2}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "pair_tiles=" << pair_tiles
+                         << " geometry=" << geometry);
+            auto cfg = twoAtomConfig();
+            if (geometry == 1) {
+                cfg.cell[0] = cfg.cell[4] = cfg.cell[8] = 12.0;
+            } else if (geometry == 2) {
+                cfg.pair_cutoff = 2.0;
+                cfg.pair_cutoff_width = 0.5;
+            }
+            gpr::GaussianProcessRegression gp;
+            const auto training = trainingSet();
+            configure(gp, training, cfg, false);
+            gp.setPairLocalTiles(pair_tiles);
+            gp.setPrincipledNugget(true);
+            gp.updateModelWithFullData(training);
+            gp.setVarianceConvention(
+                gpr::GaussianProcessRegression::VarianceConvention::Latent);
+            gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+            const auto posterior = gp.retainHyperparameterPosterior();
+            ASSERT_FALSE(posterior.empty());
+            ASSERT_GT(posterior.points().size(), 1U);
+
+            gpr::Observation query;
+            query.R.resize(4, 6);
+            query.R.row(0) = queryAt(0.9);
+            query.R.row(1) = queryAt(1.05);
+            query.R.row(2) = queryAt(2.5);
+            query.R.row(3) = query.R.row(0);
+            gpr::EigenMatrix joint;
+            gp.calculateObservationPosteriorCovariance(query.R, joint);
+            gp.calculateVarianceDispatched(query);
+            ASSERT_EQ(joint.rows(), 28);
+            ASSERT_EQ(joint.cols(), 28);
+            ASSERT_EQ(query.E.size(), 4);
+            ASSERT_EQ(query.G.rows(), 4);
+            ASSERT_EQ(query.G.cols(), 6);
+            ASSERT_TRUE(joint.allFinite());
+            for (Eigen::Index row = 0; row < 4; ++row) {
+                EXPECT_NEAR(query.E.data()[row], joint(row, row), 1e-10);
+                for (Eigen::Index component = 0; component < 6; ++component) {
+                    const Eigen::Index channel = 4 * (component + 1) + row;
+                    EXPECT_NEAR(query.G(row, component),
+                                joint(channel, channel), 1e-10);
+                }
+            }
+        }
+    }
+}
+
+TEST(HssvdCholeskyAgreement, TiedPosteriorMatchesItsBaseParameterization)
+{
+    for (const bool hssvd: {false, true}) {
+        for (const auto mode: {gpr::UncertaintyMode::MAP,
+                              gpr::UncertaintyMode::EB,
+                              gpr::UncertaintyMode::LAPLACE}) {
+            SCOPED_TRACE(hssvd);
+            SCOPED_TRACE(static_cast<int>(mode));
+            auto base_config = twoAtomConfig();
+            base_config.n_base_pt = 1;
+            base_config.pair_type_parent = {0};
+            auto fine_config = base_config;
+            fine_config.n_pt = 3;
+            fine_config.pair_type_parent = {0, 0, 0};
+            gpr::GaussianProcessRegression base, fine;
+            configure(base, trainingSet(), base_config, hssvd);
+            configure(fine, trainingSet(), fine_config, hssvd);
+            ASSERT_TRUE(fine.lengthScaleTiesActive(3));
+            base.setUncertaintyMode(mode);
+            fine.setUncertaintyMode(mode);
+            const auto expected = answerAt(base, 1.3);
+            const auto actual = answerAt(fine, 1.3);
+            EXPECT_NEAR(actual.mean, expected.mean, 1e-10);
+            EXPECT_NEAR(actual.variance, expected.variance, 1e-10);
+        }
+    }
+}
+
+TEST(HssvdCholeskyAgreement, SharedHyperparametersPreserveConditionalMixture)
+{
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        auto cfg = twoAtomConfig();
+        auto all = trainingSet();
+        gpr::GaussianProcessRegression source;
+        configure(source, all, cfg, hssvd);
+        source.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        const auto posterior = source.retainHyperparameterPosterior();
+        ASSERT_FALSE(posterior.empty());
+        ASSERT_EQ(posterior.points().size(), posterior.weights().size());
+        ASSERT_GT(posterior.points().size(), 1U);
+
+        gpr::Observation rows;
+        rows.R = all.R.bottomRows(2);
+        rows.E = all.E.bottomRows(2);
+        rows.G = all.G.bottomRows(2);
+        gpr::GaussianProcessRegression local;
+        configure(local, rows, cfg, hssvd);
+        local.synchronizeOutputTransformFrom(source);
+        local.updateModelWithFullData(rows);
+        local.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        ASSERT_TRUE(local.conditionOnHyperparameterPosterior(posterior));
+        gpr::Observation actual;
+        actual.R = queryAt(1.6);
+        local.calculatePotentialDispatched(actual);
+        gpr::EigenMatrix covariance;
+        local.calculateObservationPosteriorCovariance(actual.R, covariance);
+
+        Eigen::VectorXd mean = Eigen::VectorXd::Zero(7);
+        Eigen::MatrixXd second = Eigen::MatrixXd::Zero(7, 7);
+        double mass = 0.0;
+        local.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        for (std::size_t k = 0; k < posterior.points().size(); ++k) {
+            local.setParameters(posterior.points()[k]);
+            local.updateModelWithFullData(rows);
+            gpr::Observation conditional;
+            conditional.R = actual.R;
+            local.calculatePotentialDispatched(conditional);
+            Eigen::VectorXd value(7);
+            value << conditional.E(0, 0), conditional.G.row(0).transpose();
+            gpr::EigenMatrix conditional_covariance;
+            local.calculateObservationPosteriorCovariance(
+                actual.R, conditional_covariance);
+            const double weight = posterior.weights()[k];
+            mass += weight;
+            mean += weight * value;
+            second += weight *
+                      (conditional_covariance + value * value.transpose());
+        }
+        EXPECT_NEAR(mass, 1.0, 1e-12);
+        Eigen::VectorXd actual_mean(7);
+        actual_mean << actual.E(0, 0), actual.G.row(0).transpose();
+        EXPECT_TRUE(actual_mean.isApprox(mean, 1e-10));
+        EXPECT_TRUE(covariance.isApprox(second - mean * mean.transpose(), 1e-10))
+            << "maximum covariance error="
+            << (covariance - second + mean * mean.transpose()).cwiseAbs().maxCoeff()
+            << " covariance norm=" << covariance.norm()
+            << " expected norm=" << (second - mean * mean.transpose()).norm();
+        local.restoreOutputTransform(source.outputMean(),
+                                     2.0 * source.outputScale(), true);
+        EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
+    }
+}
+
+TEST(HssvdCholeskyAgreement, SharedHyperparametersRequireTheDescriptorDomain)
+{
+    auto cfg = twoAtomConfig();
+    const auto rows = trainingSet();
+    gpr::GaussianProcessRegression source;
+    configure(source, rows, cfg, false);
+    source.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    const auto posterior = source.retainHyperparameterPosterior();
+    ASSERT_FALSE(posterior.empty());
+
+    for (const bool change_cell: {false, true}) {
+        SCOPED_TRACE(change_cell);
+        auto destination = cfg;
+        if (change_cell) {
+            destination.cell[0] = 4.0;
+            destination.cell[4] = 4.0;
+            destination.cell[8] = 4.0;
+        } else {
+            destination.pair_cutoff = 1.4;
+            destination.pair_cutoff_width = 0.7;
+        }
+        gpr::GaussianProcessRegression local;
+        configure(local, rows, destination, false);
+        local.synchronizeOutputTransformFrom(source);
+        local.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        ASSERT_TRUE(local.packInlaHyperparameters().isApprox(
+            source.packInlaHyperparameters(), 0.0));
+        EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
+    }
+}
+
+TEST(HssvdCholeskyAgreement, SharedHyperparametersRequireTheSamePriorComponents)
+{
+    auto cfg = twoAtomConfig();
+    const auto rows = trainingSet();
+    gpr::GaussianProcessRegression source;
+    configure(source, rows, cfg, false);
+    source.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    const auto posterior = source.retainHyperparameterPosterior();
+    ASSERT_FALSE(posterior.empty());
+
+    for (const bool change_mean: {false, true}) {
+        SCOPED_TRACE(change_mean);
+        gpr::GaussianProcessRegression local;
+        configure(local, rows, cfg, false);
+        local.synchronizeOutputTransformFrom(source);
+        local.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        ASSERT_TRUE(local.conditionOnHyperparameterPosterior(posterior));
+        if (change_mean) {
+            local.setUseZBLPriorMean(!source.getUseZBLPriorMean());
+        } else {
+            local.setGeodesicHeatPrior(
+                std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+                    rows.R, cfg,
+                    local.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(),
+                    0.2));
+        }
+        EXPECT_FALSE(local.conditionOnHyperparameterPosterior(posterior));
+        EXPECT_TRUE(local.currentHyperparameterPosterior().empty());
+    }
+    source.setUseZBLPriorMean(!source.getUseZBLPriorMean());
+    EXPECT_TRUE(source.currentHyperparameterPosterior().empty());
+}
+
+TEST(HssvdCholeskyAgreement, DimerCurvatureDifferentiatesTheMixtureMean)
+{
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        auto cfg = twoAtomConfig();
+        gpr::GaussianProcessRegression gp;
+        configure(gp, trainingSet(), cfg, hssvd);
+        gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        const auto query = queryAt(2.5);
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+        direction(3) = 1.0;
+
+        gpr::Observation stencil;
+        constexpr double step = 1e-4;
+        stencil.R.resize(4, 6);
+        constexpr double shifts[] = {-2.0, -1.0, 1.0, 2.0};
+        for (int i = 0; i < 4; ++i)
+            stencil.R.row(i) = query.row(0) +
+                               shifts[i] * step * direction.transpose();
+        gp.calculatePotentialDispatched(stencil);
+        ASSERT_GT(gp.laplacePosteriorSignatureBuildsForTesting(), 0U);
+        const Eigen::VectorXd finite_difference =
+            (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
+             (stencil.G.row(3) - stencil.G.row(0))).transpose() / (12.0 * step);
+        auto hessian = gp.prepareMeanHessian(query);
+        Eigen::VectorXd action;
+        ASSERT_TRUE(hessian(direction, action));
+        EXPECT_LE((action - finite_difference).norm(),
+                  1e-6 * std::max(1.0, finite_difference.norm()));
+
+        gp.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        Eigen::VectorXd map_action;
+        ASSERT_TRUE(gp.calculateMeanHessianVectorDispatched(
+            query, direction, map_action));
+        EXPECT_GT((map_action - finite_difference).norm(), 1e-5)
+            << "the fixture must distinguish the MAP and mixture curvature";
+    }
+}
+
+TEST(HssvdCholeskyAgreement, IntegratedVarianceFallbackKeepsOutputUnits)
+{
+    auto cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression gp;
+    configure(gp, trainingSet(), cfg, /*hssvd=*/true);
+    const double scale2 = gp.outputScale() * gp.outputScale();
+    ASSERT_GT(std::abs(scale2 - 1.0), 0.1);
+    gpr::Observation map;
+    map.R = queryAt(2.5);
+    gp.calculateVarianceDispatched(map);
+
+    // The LOO objective has no NLML Hessian for Laplace integration.
+    // Its conditional variance still has the fitted output transform.
+    gp.setHyperparameterObjectiveMode(gpr::HyperparameterObjectiveMode::LOO);
+    gp.setUncertaintyMode(gpr::UncertaintyMode::EB);
+    gpr::Observation fallback;
+    fallback.R = map.R;
+    gp.calculateVarianceLaplace(fallback);
+    EXPECT_TRUE((scale2 * fallback.E).isApprox(map.E, 1e-10));
+    EXPECT_TRUE((scale2 * fallback.G).isApprox(map.G, 1e-10));
+    gp.calculateVarianceDispatched(fallback);
+    EXPECT_TRUE(fallback.E.isApprox(map.E, 1e-10));
+    EXPECT_TRUE(fallback.G.isApprox(map.G, 1e-10));
+}
+
+TEST(HssvdCholeskyAgreement, IntegratedJointCovarianceMatchesItsMarginals)
+{
+    for (const bool hssvd: {false, true}) {
+        for (const auto mode: {gpr::UncertaintyMode::EB,
+                              gpr::UncertaintyMode::LAPLACE}) {
+            SCOPED_TRACE(hssvd);
+            SCOPED_TRACE(static_cast<int>(mode));
+            auto cfg = twoAtomConfig();
+            gpr::GaussianProcessRegression gp;
+            configure(gp, trainingSet(), cfg, hssvd);
+            gp.setUncertaintyMode(mode);
+            gp.setVarianceConvention(
+                gpr::GaussianProcessRegression::VarianceConvention::Latent);
+            gpr::Observation latent;
+            latent.R.resize(2, 6);
+            latent.R.row(0) = queryAt(2.5);
+            latent.R.row(1) = queryAt(1.6);
+            gp.calculateVarianceDispatched(latent);
+
+            gpr::EigenMatrix covariance;
+            gp.calculateObservationPosteriorCovariance(latent.R, covariance);
+            ASSERT_EQ(covariance.rows(), 14);
+            ASSERT_EQ(covariance.cols(), 14);
+            for (int i = 0; i < 2; ++i) {
+                EXPECT_NEAR(covariance(i, i), latent.E(0, i), 1e-11);
+                for (int d = 0; d < 6; ++d)
+                    EXPECT_NEAR(covariance(2 + 2 * d + i, 2 + 2 * d + i),
+                                latent.G(i, d), 1e-11);
+            }
+            EXPECT_TRUE(covariance.isApprox(covariance.transpose(), 1e-12));
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(covariance);
+            ASSERT_EQ(spectrum.info(), Eigen::Success);
+            EXPECT_GE(spectrum.eigenvalues().minCoeff(), -1e-11);
+
+            Eigen::VectorXd weights = Eigen::VectorXd::Zero(14);
+            weights(0) = 0.3;
+            weights(1) = -0.3;
+            weights(8) = 1.0;
+            weights(9) = -1.0;
+            EXPECT_NEAR(gp.calculateObservationFunctionalVariance(latent.R,
+                                                                  weights),
+                        weights.dot(covariance * weights), 1e-11);
+
+            gp.setVarianceConvention(
+                gpr::GaussianProcessRegression::VarianceConvention::Predictive);
+            gpr::Observation predictive;
+            predictive.R = latent.R;
+            gp.calculateVarianceDispatched(predictive);
+            const double noise = gp.outputScale() * gp.outputScale() *
+                                 gp.likelihoodNoiseVariance();
+            EXPECT_TRUE((predictive.E - latent.E).isApprox(
+                gpr::FieldMatrixd::Constant(1, 2, noise), 1e-8));
+            EXPECT_TRUE((predictive.G - latent.G).isApprox(
+                gpr::FieldMatrixd::Constant(2, 6, noise), 1e-8));
+        }
     }
 }
 

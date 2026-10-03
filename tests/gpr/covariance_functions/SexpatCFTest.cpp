@@ -660,6 +660,63 @@ TEST_F(SexpAtTest, geometryGradientBlocksReuseOutputStorage)
         "D12 same-dim");
 }
 
+TEST_F(SexpAtTest, SelectedGeometryGradientsRetainTheFullKernel)
+{
+    sexpat.setConfInfo(conf_info);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    const auto theta = logTheta(2.2e-8, {1.7e-3, 3.1e-3});
+    std::vector<gpr::FieldMatrixd> distances;
+    ASSERT_TRUE(sexpat.buildSharedDistanceForTrainingGeometry(x1, distances));
+    gpr::FieldMatrixd kernel;
+    ASSERT_TRUE(sexpat.buildSharedKernel(distances, theta, kernel));
+    gpr::FieldMatrixIdx dim1(1, 1), dim2(1, 1);
+    dim1(0, 0) = 1;
+    dim2(0, 0) = 2;
+    gpr::SexpatCF::CrossBlockGeometry energy_gradient, gradient_gradient;
+    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
+        x1, x1, OptionsForGradCalculation::D1, dim1, dim1, energy_gradient));
+    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
+        x1, x1,
+        OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+            OptionsForGradCalculation::D12,
+        dim1, dim2, gradient_gradient));
+
+    const auto check = [&](auto evaluate) {
+        std::vector<gpr::FieldMatrixd> full, selected;
+        ASSERT_TRUE(evaluate(nullptr, full));
+        ASSERT_EQ(full.size(), 3U);
+        ASSERT_GT(full[2].norm(), 0.0);
+        for (const std::vector<Eigen::Index> indices:
+             {std::vector<Eigen::Index>{2}, {2, 0}}) {
+            ASSERT_TRUE(evaluate(&indices, selected));
+            ASSERT_EQ(selected.size(), indices.size());
+            for (std::size_t i = 0; i < indices.size(); ++i) {
+                EXPECT_TRUE((selected[i].array() ==
+                             full[static_cast<std::size_t>(indices[i])].array())
+                                .all());
+            }
+        }
+        const std::vector<Eigen::Index> invalid{3};
+        EXPECT_FALSE(evaluate(&invalid, selected));
+        EXPECT_TRUE(selected.empty());
+    };
+    check([&](const std::vector<Eigen::Index>* indices,
+              std::vector<gpr::FieldMatrixd>& blocks) {
+        return sexpat.calculateGradOfCovMatrixFromGeometry(
+            kernel, distances, theta, blocks, indices);
+    });
+    check([&](const std::vector<Eigen::Index>* indices,
+              std::vector<gpr::FieldMatrixd>& blocks) {
+        return sexpat.calculateGradOfCovMatrixWithDerivativesFromGeometry(
+            energy_gradient, kernel, distances, theta, blocks, indices);
+    });
+    check([&](const std::vector<Eigen::Index>* indices,
+              std::vector<gpr::FieldMatrixd>& blocks) {
+        return sexpat.calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+            gradient_gradient, kernel, distances, theta, blocks, indices);
+    });
+}
+
 TEST_F(SexpAtTest, DirectionalBlocksMatchPackedThetaFiniteDifference)
 {
     sexpat.setConfInfo(conf_info);

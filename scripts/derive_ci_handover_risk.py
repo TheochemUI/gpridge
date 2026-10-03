@@ -14,6 +14,11 @@ probability 1/2, so R_i < 1/2 is a scale-free sufficient certificate that image
 i has posterior majority support as the band maximum.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

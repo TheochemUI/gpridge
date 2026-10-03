@@ -4,14 +4,47 @@
 
 #include "ManifoldEnergyForceKernel.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
+
+#include "../linalg/CollectiveAssembly.h"
+#include "../linalg/LocalExecutor.h"
+#include "../ml/PhaseTimers.h"
 
 namespace gpr {
 
 namespace {
+
+struct CompensatedSum {
+    double sum = 0.0;
+    double correction = 0.0;
+
+    void add(double value)
+    {
+        const double next = sum + value;
+        // TwoSum recovers the rounding error without an operand-size branch.
+        const double recovered_value = next - sum;
+        correction +=
+            (sum - (next - recovered_value)) + (value - recovered_value);
+        sum = next;
+    }
+};
+
+template <typename Left, typename Right>
+CompensatedSum compensatedProductSum(const Eigen::MatrixBase<Left>& left,
+                                     const Eigen::MatrixBase<Right>& right)
+{
+    CompensatedSum result;
+    for (Eigen::Index column = 0; column < left.cols(); ++column)
+        for (Eigen::Index row = 0; row < left.rows(); ++row)
+            result.add(left(row, column) * right(row, column));
+    return result;
+}
 
 void requirePositiveFinite(double value, const char* name)
 {
@@ -24,7 +57,7 @@ void requirePositiveFinite(double value, const char* name)
 }  // namespace
 
 ManifoldEnergyForceKernel::ManifoldEnergyForceKernel(
-    std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+    std::shared_ptr<const geometry::CoordinateChart> chart,
     double magnitude_variance, double length_scale)
     : chart_(std::move(chart))
 {
@@ -34,6 +67,14 @@ ManifoldEnergyForceKernel::ManifoldEnergyForceKernel(
     }
     setMagnitudeVariance(magnitude_variance);
     setLengthScale(length_scale);
+    if (dynamic_cast<const geometry::AffineCoordinateChart*>(chart_.get())) {
+        const Eigen::MatrixXd jacobian = chart_->jacobian(chart_->anchor());
+        const Eigen::Index dimensions = jacobian.cols();
+        affine_metric_.resize(dimensions, dimensions);
+        for (Eigen::Index b = 0; b < dimensions; ++b)
+            for (Eigen::Index c = 0; c < dimensions; ++c)
+                affine_metric_(c, b) = jacobian.col(c).dot(jacobian.col(b));
+    }
 }
 
 void ManifoldEnergyForceKernel::setMagnitudeVariance(double value)
@@ -89,28 +130,64 @@ double ManifoldEnergyForceKernel::covariance(const ChartPoint& left,
                                              Eigen::Index right_channel) const
 {
     const Eigen::VectorXd delta = left.coordinates - right.coordinates;
-    const double inverse_length2 = 1.0 / (length_scale_ * length_scale_);
-    const double kernel =
-        magnitude_variance_ *
-        std::exp(-0.5 * inverse_length2 * delta.squaredNorm());
-    if (left_channel < 0 && right_channel < 0) return kernel;
-
+    const double a = 1.0 / (length_scale_ * length_scale_);
+    const double r2 = delta.squaredNorm();
+    const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
     const double left_delta =
         left_channel < 0 ? 0.0 : left.jacobian.col(left_channel).dot(delta);
     const double right_delta =
         right_channel < 0 ? 0.0 : right.jacobian.col(right_channel).dot(delta);
-    if (left_channel < 0) {
-        return kernel * inverse_length2 * right_delta;
-    }
-    if (right_channel < 0) {
-        return -kernel * inverse_length2 * left_delta;
+    const double tangent_inner =
+        left_channel < 0 || right_channel < 0
+            ? 0.0
+            : left.jacobian.col(left_channel)
+                  .dot(right.jacobian.col(right_channel));
+    return covarianceEntry(kernel, a, a * r2, left_delta, right_delta,
+                           tangent_inner, left_channel, right_channel,
+                           derivative_);
+}
+
+double ManifoldEnergyForceKernel::covarianceEntry(
+    double kernel, double a, double s, double left_delta, double right_delta,
+    double tangent_inner, Eigen::Index left_channel, Eigen::Index right_channel,
+    Derivative derivative)
+{
+    // With a = 1/l^2, d_L = J_L . delta, d_R = J_R . delta, t = J_L . J_R:
+    //   EE = k, EG = k a d_R, GE = -k a d_L, GG = k (a t - a^2 d_L d_R).
+    // d/dlog sigma^2 multiplies every entry by 1 (the tensor itself). For
+    // d/dlog l use da/dlog l = -2a and dk/dlog l = k a r^2, which gives
+    //   EE' = k a r^2, EG' = k a d_R (a r^2 - 2), GE' = -k a d_L (a r^2 - 2),
+    //   GG' = k [a t (a r^2 - 2) - a^2 d_L d_R (a r^2 - 4)].
+    // Hyperparameter derivatives commute with the chart pull-back, so the
+    // same Jacobian sandwich applies to every mode.
+    // Second derivative in log l (scripts/derive_chart_second_derivatives.py):
+    //   EE'' = k s (s - 2), EG'' = k a d_R (s^2 - 6 s + 4),
+    //   GE'' = -k a d_L (s^2 - 6 s + 4),
+    //   GG'' = k [a t (s^2 - 6 s + 4) - a^2 d_L d_R (s^2 - 10 s + 16)].
+    const bool dl = derivative == Derivative::LogLengthScale;
+    const bool dl2 = derivative == Derivative::LogLengthScale2;
+    const double q2 = s * s - 6.0 * s + 4.0;
+    if (left_channel < 0 && right_channel < 0) {
+        return dl2 ? kernel * s * (s - 2.0) : (dl ? kernel * s : kernel);
     }
 
-    const double tangent_inner =
-        left.jacobian.col(left_channel).dot(right.jacobian.col(right_channel));
-    return kernel *
-           (inverse_length2 * tangent_inner -
-            inverse_length2 * inverse_length2 * left_delta * right_delta);
+    if (left_channel < 0) {
+        return kernel * a * right_delta * (dl2 ? q2 : (dl ? (s - 2.0) : 1.0));
+    }
+    if (right_channel < 0) {
+        return -kernel * a * left_delta * (dl2 ? q2 : (dl ? (s - 2.0) : 1.0));
+    }
+
+    if (dl2) {
+        return kernel *
+               (a * tangent_inner * q2 -
+                a * a * left_delta * right_delta * (s * s - 10.0 * s + 16.0));
+    }
+    if (!dl) {
+        return kernel * (a * tangent_inner - a * a * left_delta * right_delta);
+    }
+    return kernel * (a * tangent_inner * (s - 2.0) -
+                     a * a * left_delta * right_delta * (s - 4.0));
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::covarianceBlock(
@@ -139,7 +216,9 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
 {
     const Eigen::Index dimensions = chart_->anchor().size();
     const auto points = evaluatePoints(positions);
-    return assembleJointEnergyGradientCovariance(points, points, dimensions);
+    return assembleJointEnergyGradientCovariance(points, points, dimensions,
+                                                 linalg::MpiContext::local(),
+                                                 linalg::LocalExecutor(1));
 }
 
 Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCrossCovariance(
@@ -149,36 +228,415 @@ Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCrossCovariance(
     const Eigen::Index dimensions = chart_->anchor().size();
     const auto left = evaluatePoints(left_positions);
     const auto right = evaluatePoints(right_positions);
-    return assembleJointEnergyGradientCovariance(left, right, dimensions);
+    return assembleJointEnergyGradientCovariance(left, right, dimensions,
+                                                 linalg::MpiContext::local(),
+                                                 linalg::LocalExecutor(1));
+}
+
+Eigen::MatrixXd ManifoldEnergyForceKernel::jointEnergyGradientCovariance(
+    const Eigen::MatrixXd& positions, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
+{
+    std::array<Eigen::MatrixXd, 1> result;
+    linalg::assembleCollectively(context, result, [&] {
+        const auto points = evaluatePoints(positions);
+        result.front() = assembleJointEnergyGradientCovariance(
+            points, points, chart_->anchor().size(), context, execution);
+    });
+    return std::move(result.front());
+}
+
+ManifoldEnergyForceKernel::JointCovarianceTileFunction
+ManifoldEnergyForceKernel::prepareJointCovarianceTiles(
+    const Eigen::MatrixXd& positions) const
+{
+    return [kernel = *this, points = evaluatePoints(positions)](
+               Eigen::Index i, Eigen::Index j) -> Eigen::MatrixXd {
+        const auto rows = static_cast<Eigen::Index>(points.size());
+        if (i < 0 || j < 0 || i >= rows || j >= rows)
+            throw std::out_of_range("chart covariance tile index is invalid");
+        const std::span<const ChartPoint> span(points);
+        return kernel.assembleJointEnergyGradientCovariance(
+            span.subspan(i, 1), span.subspan(j, 1),
+            kernel.chart_->anchor().size(), linalg::MpiContext::local(),
+            linalg::LocalExecutor(1));
+    };
 }
 
 Eigen::MatrixXd
 ManifoldEnergyForceKernel::assembleJointEnergyGradientCovariance(
-    const std::vector<ChartPoint>& left, const std::vector<ChartPoint>& right,
-    Eigen::Index dimensions) const
+    std::span<const ChartPoint> left, std::span<const ChartPoint> right,
+    Eigen::Index dimensions, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
 {
     const Eigen::Index n_left = static_cast<Eigen::Index>(left.size());
     const Eigen::Index n_right = static_cast<Eigen::Index>(right.size());
     Eigen::MatrixXd result = Eigen::MatrixXd::Zero(n_left * (dimensions + 1),
                                                    n_right * (dimensions + 1));
-    const auto channelOffset = [](Eigen::Index channel, Eigen::Index n) {
-        return channel < 0 ? Eigen::Index{0} : n + channel * n;
-    };
-    for (Eigen::Index left_channel = -1; left_channel < dimensions;
-         ++left_channel) {
-        const Eigen::Index row0 = channelOffset(left_channel, n_left);
-        for (Eigen::Index right_channel = -1; right_channel < dimensions;
-             ++right_channel) {
-            const Eigen::Index col0 = channelOffset(right_channel, n_right);
-            for (Eigen::Index i = 0; i < n_left; ++i) {
-                for (Eigen::Index j = 0; j < n_right; ++j) {
-                    result(row0 + i, col0 + j) =
-                        covariance(left[static_cast<std::size_t>(i)],
-                                   right[static_cast<std::size_t>(j)],
-                                   left_channel, right_channel);
+    visitJointEnergyGradientCovariance(
+        left, right, dimensions, context, execution,
+        [&](std::size_t, Eigen::Index row, Eigen::Index col, double value) {
+            result(row, col) = value;
+        });
+    return result;
+}
+
+template <typename Entry>
+void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
+    std::span<const ChartPoint> left, std::span<const ChartPoint> right,
+    Eigen::Index dimensions, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution, const Entry& entry) const
+{
+    const Eigen::Index n_left = static_cast<Eigen::Index>(left.size());
+    const Eigen::Index n_right = static_cast<Eigen::Index>(right.size());
+    const double a = 1.0 / (length_scale_ * length_scale_);
+    // An affine chart has a constant Jacobian. The cached metric serves all
+    // distributed observation tiles and every hyperparameter derivative;
+    // each entry retains covarianceBlock's scalar contraction order.
+    const std::size_t pairs = left.size() * right.size();
+    const auto rank = static_cast<std::size_t>(context.rank);
+    const auto ranks = static_cast<std::size_t>(context.nprocs);
+    const std::size_t owned = rank < pairs ? 1 + (pairs - 1 - rank) / ranks : 0;
+    const auto workers =
+        std::min(owned, static_cast<std::size_t>(execution.concurrency()));
+    PhaseTimers::chart_assembly_tiles.fetch_add(owned,
+                                                std::memory_order_relaxed);
+    execution.forEach(workers, [&](std::size_t worker) {
+        Eigen::VectorXd left_delta(dimensions), right_delta(dimensions);
+        for (std::size_t local = worker; local < owned; local += workers) {
+            const std::size_t pair = rank + local * ranks;
+            const Eigen::Index i =
+                static_cast<Eigen::Index>(pair % left.size());
+            const Eigen::Index j =
+                static_cast<Eigen::Index>(pair / left.size());
+            const auto& right_point = right[static_cast<std::size_t>(j)];
+            const auto& left_point = left[static_cast<std::size_t>(i)];
+            const Eigen::VectorXd delta =
+                left_point.coordinates - right_point.coordinates;
+            const double r2 = delta.squaredNorm();
+            const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
+            const double s = a * r2;
+            const auto emit = [&](Eigen::Index row, Eigen::Index col, double dl,
+                                  double dr, double tangent, Eigen::Index c,
+                                  Eigen::Index b) {
+                if constexpr (std::is_invocable_v<Entry, std::size_t,
+                                                  Eigen::Index, Eigen::Index,
+                                                  double, double>) {
+                    entry(worker, row, col,
+                          covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
+                                          Derivative::LogMagnitudeVariance),
+                          covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
+                                          Derivative::LogLengthScale));
+                } else {
+                    entry(worker, row, col,
+                          covarianceEntry(kernel, a, s, dl, dr, tangent, c, b,
+                                          derivative_));
                 }
+            };
+            // One geometry pair supplies all observation channels. Scalar
+            // contractions preserve the block evaluator's accumulation order.
+            for (Eigen::Index channel = 0; channel < dimensions; ++channel) {
+                left_delta(channel) =
+                    left_point.jacobian.col(channel).dot(delta);
+                right_delta(channel) =
+                    right_point.jacobian.col(channel).dot(delta);
             }
+            emit(i, j, 0.0, 0.0, 0.0, -1, -1);
+            for (Eigen::Index channel = 0; channel < dimensions; ++channel) {
+                emit((channel + 1) * n_left + i, j, left_delta(channel), 0.0,
+                     0.0, channel, -1);
+                emit(i, (channel + 1) * n_right + j, 0.0, right_delta(channel),
+                     0.0, -1, channel);
+            }
+            for (Eigen::Index b = 0; b < dimensions; ++b)
+                for (Eigen::Index c = 0; c < dimensions; ++c)
+                    emit((c + 1) * n_left + i, (b + 1) * n_right + j,
+                         left_delta(c), right_delta(b),
+                         affine_metric_.size() > 0
+                             ? affine_metric_(c, b)
+                             : left_point.jacobian.col(c).dot(
+                                   right_point.jacobian.col(b)),
+                         c, b);
         }
+    });
+}
+
+double ManifoldEnergyForceKernel::contractJointEnergyGradientCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions, const Eigen::MatrixXd& weight,
+    const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
+{
+    std::array<Eigen::MatrixXd, 1> result;
+    linalg::assembleCollectively(context, result, [&] {
+        const Eigen::Index dimensions = chart_->anchor().size();
+        if (weight.rows() != left_positions.rows() * (dimensions + 1) ||
+            weight.cols() != right_positions.rows() * (dimensions + 1) ||
+            !weight.allFinite())
+            throw std::invalid_argument("invalid joint covariance weight");
+        const auto left = evaluatePoints(left_positions);
+        const auto right = evaluatePoints(right_positions);
+        Eigen::VectorXd sums = Eigen::VectorXd::Zero(execution.concurrency());
+        visitJointEnergyGradientCovariance(
+            left, right, dimensions, context, execution,
+            [&](std::size_t worker, Eigen::Index row, Eigen::Index col,
+                double value) { sums(worker) += weight(row, col) * value; });
+        result.front() = Eigen::MatrixXd::Constant(1, 1, sums.sum());
+    });
+    return result.front()(0, 0);
+}
+
+ManifoldEnergyForceKernel::JointContraction
+ManifoldEnergyForceKernel::prepareJointContraction(
+    const Eigen::MatrixXd& positions, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
+{
+    std::vector<ChartPoint> points;
+    std::array<Eigen::MatrixXd, 0> no_tensors;
+    linalg::assembleCollectively(context, no_tensors,
+                                 [&] { points = evaluatePoints(positions); });
+    return [kernel = *this, points = std::move(points), context, execution](
+               Eigen::Index first, const Eigen::MatrixXd& weight,
+               Derivative derivative) {
+        const Eigen::Index dimensions = kernel.chart_->anchor().size();
+        const Eigen::Index channels = dimensions + 1;
+        const Eigen::Index rows = static_cast<Eigen::Index>(points.size());
+        double result = 0.0;
+        std::array<Eigen::MatrixXd, 0> no_tensors;
+        linalg::assembleCollectively(context, no_tensors, [&] {
+            if (first < 0 || first > rows || weight.rows() % channels != 0 ||
+                weight.rows() / channels > rows - first ||
+                weight.cols() != rows * channels || !weight.allFinite())
+                throw std::invalid_argument(
+                    "invalid prepared covariance weight");
+            const auto count =
+                static_cast<std::size_t>(weight.rows() / channels);
+            const std::span<const ChartPoint> all(points);
+            auto selected = kernel;
+            selected.setDerivative(derivative);
+            Eigen::VectorXd sums =
+                Eigen::VectorXd::Zero(execution.concurrency());
+            selected.visitJointEnergyGradientCovariance(
+                all.subspan(static_cast<std::size_t>(first), count), all,
+                dimensions, context, execution,
+                [&](std::size_t worker, Eigen::Index row, Eigen::Index col,
+                    double value) {
+                    sums(worker) += weight(row, col) * value;
+                });
+            result = sums.sum();
+        });
+        linalg::ordered_sum_bcast(&result, 1, context);
+        return result;
+    };
+}
+
+Eigen::Vector2d
+ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
+    const Eigen::MatrixXd& positions, const JointWeightRows& weight_rows,
+    const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
+{
+    Eigen::MatrixXd contributions;
+    std::array<Eigen::MatrixXd, 0> no_tensors;
+    linalg::assembleCollectively(context, no_tensors, [&] {
+        if (!weight_rows || context.nprocs <= 0 || context.rank < 0 ||
+            context.rank >= context.nprocs)
+            throw std::invalid_argument("invalid joint contraction ownership");
+        const auto points = evaluatePoints(positions);
+        const std::span<const ChartPoint> all(points);
+        const auto local = linalg::MpiContext::local();
+        const linalg::LocalExecutor serial(1);
+        const Eigen::Index rows = positions.rows();
+        const Eigen::Index channels = positions.cols() + 1;
+        contributions = Eigen::MatrixXd::Zero(rows, 4);
+        const Eigen::Index first_owned = rows * context.rank / context.nprocs;
+        const Eigen::Index end_owned =
+            rows * (context.rank + 1) / context.nprocs;
+        constexpr Eigen::Index batch_rows = 16;
+        for (Eigen::Index first = first_owned; first < end_owned;
+             first += batch_rows) {
+            const Eigen::Index count = std::min(batch_rows, end_owned - first);
+            const Eigen::MatrixXd weight = weight_rows(first, count);
+            if (weight.rows() != count * channels ||
+                weight.cols() != rows * channels || !weight.allFinite())
+                throw std::invalid_argument("invalid joint contraction rows");
+            // Each geometry owns its complete column traversal. Neither rank
+            // nor thread partitioning changes the order of its products.
+            execution.forEach(
+                static_cast<std::size_t>(count), [&](std::size_t offset) {
+                    const auto row = static_cast<Eigen::Index>(offset);
+                    CompensatedSum magnitude, length;
+                    visitJointEnergyGradientCovariance(
+                        all.subspan(static_cast<std::size_t>(first + row), 1),
+                        all, positions.cols(), local, serial,
+                        [&](std::size_t, Eigen::Index channel, Eigen::Index col,
+                            double dm, double dl) {
+                            const double w = weight(channel * count + row, col);
+                            magnitude.add(w * dm);
+                            length.add(w * dl);
+                        });
+                    contributions.row(first + row) << magnitude.sum,
+                        magnitude.correction, length.sum, length.correction;
+                });
+        }
+    });
+    // One rank contributes to each row. Preserve the compensation through
+    // communication, then combine rows in their common geometry order.
+    linalg::ordered_sum_bcast(contributions.data(), contributions.size(),
+                              context);
+    Eigen::Vector2d result;
+    for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
+        CompensatedSum total;
+        for (Eigen::Index row = 0; row < contributions.rows(); ++row) {
+            total.add(contributions(row, 2 * parameter));
+            total.add(contributions(row, 2 * parameter + 1));
+        }
+        result(parameter) = total.sum + total.correction;
+    }
+    return result;
+}
+
+Eigen::Vector2d
+ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
+    const Eigen::MatrixXd& positions, const JointWeightRows& left_factors,
+    const JointWeightRows& right_factors, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
+{
+    struct ProjectedFactor {
+        Eigen::VectorXd energy;
+        Eigen::MatrixXd gradient;
+    };
+    Eigen::MatrixXd contributions;
+    std::array<Eigen::MatrixXd, 0> no_tensors;
+    linalg::assembleCollectively(context, no_tensors, [&] {
+        if (affine_metric_.size() == 0)
+            throw std::invalid_argument(
+                "factored contraction requires an affine chart");
+        if (!left_factors || !right_factors || context.nprocs <= 0 ||
+            context.rank < 0 || context.rank >= context.nprocs)
+            throw std::invalid_argument(
+                "invalid factored contraction ownership");
+        const auto points = evaluatePoints(positions);
+        const Eigen::Index rows = positions.rows();
+        const Eigen::Index dimensions = positions.cols();
+        const Eigen::Index first_owned = rows * context.rank / context.nprocs;
+        const Eigen::Index end_owned =
+            rows * (context.rank + 1) / context.nprocs;
+        const Eigen::Index owned = end_owned - first_owned;
+        contributions = Eigen::MatrixXd::Zero(rows, 4);
+        if (!owned) return;
+        Eigen::Index factor_columns = -1;
+        const auto project = [&](const JointWeightRows& factors,
+                                 Eigen::Index row) {
+            const Eigen::MatrixXd factor = factors(row, 1);
+            if (factor.rows() != dimensions + 1 ||
+                (factor_columns >= 0 && factor.cols() != factor_columns) ||
+                !factor.allFinite())
+                throw std::invalid_argument("invalid joint weight factor rows");
+            factor_columns = factor.cols();
+            ProjectedFactor result;
+            result.energy = factor.row(0).transpose();
+            result.gradient.noalias() =
+                points[static_cast<std::size_t>(row)].jacobian *
+                factor.bottomRows(dimensions);
+            return result;
+        };
+        std::vector<ProjectedFactor> left;
+        left.reserve(static_cast<std::size_t>(owned));
+        for (Eigen::Index row = first_owned; row < end_owned; ++row)
+            left.push_back(project(left_factors, row));
+        std::vector<std::array<CompensatedSum, 2>> sums(
+            static_cast<std::size_t>(owned));
+        const double a = 1.0 / (length_scale_ * length_scale_);
+        constexpr Eigen::Index batch_rows = 16;
+        PhaseTimers::chart_assembly_tiles.fetch_add(
+            static_cast<std::size_t>(owned * rows), std::memory_order_relaxed);
+        for (Eigen::Index first = 0; first < rows; first += batch_rows) {
+            const Eigen::Index count = std::min(batch_rows, rows - first);
+            std::vector<ProjectedFactor> right;
+            right.reserve(static_cast<std::size_t>(count));
+            for (Eigen::Index row = first; row < first + count; ++row)
+                right.push_back(project(right_factors, row));
+            execution.forEach(
+                static_cast<std::size_t>(owned), [&](std::size_t offset) {
+                    const Eigen::Index i =
+                        first_owned + static_cast<Eigen::Index>(offset);
+                    const auto& l = left[offset];
+                    auto& magnitude = sums[offset][0];
+                    auto& length = sums[offset][1];
+                    Eigen::VectorXd p(factor_columns), z(factor_columns);
+                    for (Eigen::Index row = 0; row < count; ++row) {
+                        const Eigen::Index j = first + row;
+                        const auto& r = right[static_cast<std::size_t>(row)];
+                        const Eigen::VectorXd delta =
+                            points[static_cast<std::size_t>(i)].coordinates -
+                            points[static_cast<std::size_t>(j)].coordinates;
+                        const double r2 = delta.squaredNorm();
+                        const double kernel =
+                            magnitude_variance_ * std::exp(-0.5 * a * r2);
+                        const double s = a * r2;
+                        p.noalias() = l.gradient.transpose() * delta;
+                        z.noalias() = r.gradient.transpose() * delta;
+                        const auto ee =
+                            compensatedProductSum(l.energy, r.energy);
+                        const auto eg = compensatedProductSum(l.energy, z);
+                        const auto ge = compensatedProductSum(p, r.energy);
+                        const auto gg =
+                            compensatedProductSum(l.gradient, r.gradient);
+                        const auto outer = compensatedProductSum(p, z);
+                        const auto add = [](CompensatedSum& target,
+                                            const CompensatedSum& value,
+                                            const auto& scale) {
+                            target.add(scale(value.sum));
+                            target.add(scale(value.correction));
+                        };
+                        // The factor contraction keeps each differential block:
+                        // EE, EG, GE, the chart metric and the directional
+                        // product. Scaling from the weight inward avoids
+                        // forming a^2 first.
+                        add(magnitude, ee,
+                            [&](double x) { return kernel * x; });
+                        add(magnitude, eg,
+                            [&](double x) { return kernel * (a * x); });
+                        add(magnitude, ge,
+                            [&](double x) { return -kernel * (a * x); });
+                        add(magnitude, gg,
+                            [&](double x) { return kernel * (a * x); });
+                        add(magnitude, outer,
+                            [&](double x) { return -kernel * (a * (a * x)); });
+                        add(length, ee,
+                            [&](double x) { return kernel * (s * x); });
+                        add(length, eg, [&](double x) {
+                            return kernel * (a * ((s - 2.0) * x));
+                        });
+                        add(length, ge, [&](double x) {
+                            return -kernel * (a * ((s - 2.0) * x));
+                        });
+                        add(length, gg, [&](double x) {
+                            return kernel * (a * ((s - 2.0) * x));
+                        });
+                        add(length, outer, [&](double x) {
+                            return -kernel * (a * (a * ((s - 4.0) * x)));
+                        });
+                    }
+                });
+        }
+        for (Eigen::Index offset = 0; offset < owned; ++offset) {
+            const auto& sum = sums[static_cast<std::size_t>(offset)];
+            contributions.row(first_owned + offset) << sum[0].sum,
+                sum[0].correction, sum[1].sum, sum[1].correction;
+        }
+    });
+    linalg::ordered_sum_bcast(contributions.data(), contributions.size(),
+                              context);
+    Eigen::Vector2d result;
+    for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
+        CompensatedSum total;
+        for (Eigen::Index row = 0; row < contributions.rows(); ++row) {
+            total.add(contributions(row, 2 * parameter));
+            total.add(contributions(row, 2 * parameter + 1));
+        }
+        result(parameter) = total.sum + total.correction;
     }
     return result;
 }

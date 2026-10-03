@@ -51,6 +51,9 @@
 namespace gpr {
 namespace neb {
 
+/// Whether an acquisition still needs a ledger entry when admitted to a model.
+enum class ObservationRetention { RecordAcquisition, AlreadyRecorded };
+
 namespace detail {
 inline void appendObservationRow(gpr::Observation& obs,
                                  const Eigen::VectorXd& positions,
@@ -137,6 +140,22 @@ inline int findPositionIndex(const gpr::Observation& obs,
 }
 }  // namespace detail
 
+/// Global parameters inherited by an image model in addition to theta.
+/// Fixed covariance and likelihood terms use the training-output units;
+/// the output transform determines their physical interpretation.
+struct SharedParameterState {
+    gpr::GaussianProcessRegression::LengthScaleFitState length_scales;
+    double output_mean = 0.0;
+    double output_scale = 1.0;
+    double likelihood_variance = 0.0;
+    double constant_variance = 0.0;
+    bool output_mean_frozen = false;
+    gpr::UncertaintyMode uncertainty_mode = gpr::UncertaintyMode::MAP;
+    std::uint64_t hyperparameter_observation_revision = 0;
+
+    [[nodiscard]] bool operator==(const SharedParameterState&) const = default;
+};
+
 /// Shared GP + training data state for an active-learning saddle
 /// search session. Caller-owned, passed by pointer to ~gpNEB~ and
 /// ~AtomicDimer~ entry points.
@@ -151,8 +170,8 @@ inline int findPositionIndex(const gpr::Observation& obs,
 ///   - ~image_models[i]~ :: per-image *local* GP slot. Each image i
 ///     owns the subset of oracle calls evaluated while it was the
 ///     worst image (NEB picker) or while it was the CI image (OCINEB
-///     burst). Local GPs warm-start from the global theta and carry a
-///     hierarchical prior centered on it. The per-image GP for image i
+///     burst). Local GPs inherit global theta; compatible EB and Laplace
+///     models also share its hyperparameter distribution. The image GP
 ///     answers ~predictAtImage~ when the slot has at least
 ///     ~min_per_image_n_train~ direct oracle rows; otherwise the call
 ///     falls back to the global GP.
@@ -289,11 +308,6 @@ struct ActiveLearningSession {
                 throw std::invalid_argument(
                     "image GP requires a valid internal-coordinate chart");
             }
-            if (hasGeodesicReferencePath()) {
-                throw std::logic_error(
-                    "fixed chart and soft geodesic image priors are mutually "
-                    "exclusive");
-            }
             if (internal_coordinate_chart_ == chart &&
                 internal_coordinate_length_scale_ == length_scale) {
                 return;
@@ -337,11 +351,6 @@ struct ActiveLearningSession {
                 !reference_path.allFinite()) {
                 throw std::invalid_argument(
                     "image GP requires a finite geodesic reference path");
-            }
-            if (internal_coordinate_chart_) {
-                throw std::logic_error(
-                    "fixed chart and soft geodesic image priors are mutually "
-                    "exclusive");
             }
             if (geodesic_reference_path_.rows() == reference_path.rows() &&
                 geodesic_reference_path_.cols() == reference_path.cols() &&
@@ -400,15 +409,18 @@ struct ActiveLearningSession {
 
         std::uint64_t synchronizeSurrogateRevision(
             const Eigen::VectorXd& theta_global,
-            double likelihood_noise_floor_sigma2) const
+            double likelihood_noise_floor_sigma2,
+            const SharedParameterState& shared_state = {}) const
         {
             if (!surrogate_inputs_initialized_ ||
+                surrogate_shared_state_ != shared_state ||
                 !surrogateInputsMatch(
                     surrogate_theta_, surrogate_noise_floor_sigma2_,
                     theta_global, likelihood_noise_floor_sigma2)) {
                 ++surrogate_revision_;
                 surrogate_theta_ = theta_global;
                 surrogate_noise_floor_sigma2_ = likelihood_noise_floor_sigma2;
+                surrogate_shared_state_ = shared_state;
                 surrogate_inputs_initialized_ = true;
             }
             return surrogate_revision_;
@@ -471,6 +483,32 @@ struct ActiveLearningSession {
                 direct_indices_.push_back(global_row_index);
             }
             ++direct_observation_count_;
+            recordObservationMutation();
+        }
+
+        /// A selected global row retains its identity when repeated oracle
+        /// draws update its targets. Invalidate this image's posterior only
+        /// when the selected observation changes.
+        void refreshSelectedObservation(int global_row,
+                                        const gpr::Observation& global)
+        {
+            const auto found = std::find(selected_indices_.begin(),
+                                         selected_indices_.end(), global_row);
+            if (found == selected_indices_.end()) return;
+            const auto row = static_cast<Eigen::Index>(
+                std::distance(selected_indices_.begin(), found));
+            const bool unchanged =
+                (observations_.R.row(row).array() ==
+                 global.R.row(global_row).array())
+                    .all() &&
+                observations_.E(row, 0) == global.E(global_row, 0) &&
+                (observations_.G.row(row).array() ==
+                 global.G.row(global_row).array())
+                    .all();
+            if (unchanged) return;
+            observations_.R.row(row) = global.R.row(global_row);
+            observations_.E.row(row) = global.E.row(global_row);
+            observations_.G.row(row) = global.G.row(global_row);
             recordObservationMutation();
         }
 
@@ -600,9 +638,11 @@ struct ActiveLearningSession {
 
         [[nodiscard]] bool materializedFor(
             const Eigen::VectorXd& theta_global,
-            double likelihood_noise_floor_sigma2) const
+            double likelihood_noise_floor_sigma2,
+            const SharedParameterState& shared_state = {}) const
         {
             if (materialized_revision_ != observation_revision_) return false;
+            if (materialized_shared_state_ != shared_state) return false;
             if (materialized_geometry_prior_revision_ !=
                 geometry_prior_revision_) {
                 return false;
@@ -613,16 +653,18 @@ struct ActiveLearningSession {
         }
 
         void recordMaterialized(const Eigen::VectorXd& theta_global,
-                                double likelihood_noise_floor_sigma2)
+                                double likelihood_noise_floor_sigma2,
+                                const SharedParameterState& shared_state = {})
         {
             const double effective_noise_sigma2 =
                 gp_ ? gp_->getSigma2() : likelihood_noise_floor_sigma2;
-            (void)synchronizeSurrogateRevision(theta_global,
-                                               effective_noise_sigma2);
+            (void)synchronizeSurrogateRevision(
+                theta_global, effective_noise_sigma2, shared_state);
             materialized_revision_ = observation_revision_;
             materialized_geometry_prior_revision_ = geometry_prior_revision_;
             materialized_theta_ = theta_global;
             materialized_noise_floor_sigma2_ = likelihood_noise_floor_sigma2;
+            materialized_shared_state_ = shared_state;
         }
 
     private:
@@ -678,6 +720,7 @@ struct ActiveLearningSession {
         std::uint64_t geometry_prior_revision_ = 0;
         mutable bool surrogate_inputs_initialized_ = false;
         mutable Eigen::VectorXd surrogate_theta_;
+        mutable SharedParameterState surrogate_shared_state_;
         mutable double surrogate_noise_floor_sigma2_ =
             std::numeric_limits<double>::quiet_NaN();
         std::uint64_t materialized_revision_ =
@@ -685,6 +728,7 @@ struct ActiveLearningSession {
         std::uint64_t materialized_geometry_prior_revision_ =
             std::numeric_limits<std::uint64_t>::max();
         Eigen::VectorXd materialized_theta_;
+        SharedParameterState materialized_shared_state_;
         double materialized_noise_floor_sigma2_ =
             std::numeric_limits<double>::quiet_NaN();
     };
@@ -693,6 +737,36 @@ struct ActiveLearningSession {
     /// present for index alignment but are only used when explicitly
     /// sampled.
     std::vector<ImageModel> image_models;
+
+    [[nodiscard]] SharedParameterState sharedParameterState() const
+    {
+        if (!initialised) return {};
+        return {gp.lengthScaleFitState(),
+                gp.outputMean(),
+                gp.outputScale(),
+                gp.likelihoodNoiseVariance(),
+                gp.getConstantCovarianceFunction().getConstSigma2(),
+                gp.outputMeanFrozen(),
+                gp.getUncertaintyMode(),
+                integratesHyperparameters(gp) ? training_revision_ : 0};
+    }
+
+    [[nodiscard]] static bool integratesHyperparameters(
+        const gpr::GaussianProcessRegression& model)
+    {
+        const auto mode = model.getUncertaintyMode();
+        return mode == gpr::UncertaintyMode::EB ||
+               mode == gpr::UncertaintyMode::LAPLACE;
+    }
+
+    [[nodiscard]] bool sharesGlobalHyperparameters(
+        const gpr::GaussianProcessRegression& model) const
+    {
+        return integratesHyperparameters(gp) &&
+               integratesHyperparameters(model) &&
+               !gp.getSexpAtCovarianceFunction().usesManifoldChart() &&
+               !model.getSexpAtCovarianceFunction().usesManifoldChart();
+    }
 
     [[nodiscard]] std::uint64_t imageModelSurrogateRevision(int image_idx) const
     {
@@ -703,16 +777,24 @@ struct ActiveLearningSession {
         const double effective_noise_sigma2 = effectiveModelNoiseVariance(
             image_models[image_idx].gp(), likelihoodNoiseFloorSigma2());
         return image_models[image_idx].synchronizeSurrogateRevision(
-            gp.packInlaHyperparameters(), effective_noise_sigma2);
+            gp.packInlaHyperparameters(), effective_noise_sigma2,
+            sharedParameterState());
+    }
+
+    [[nodiscard]] std::uint64_t trainingRevision() const noexcept
+    {
+        return training_revision_;
     }
 
     [[nodiscard]] std::uint64_t globalModelSurrogateRevision() const
     {
         const Eigen::VectorXd theta = gp.packInlaHyperparameters();
+        const auto shared_state = sharedParameterState();
         const double effective_noise_sigma2 =
             effectiveModelNoiseVariance(&gp, likelihoodNoiseFloorSigma2());
         if (!global_surrogate_inputs_initialized_ ||
             global_surrogate_training_revision_ != training_revision_ ||
+            global_surrogate_shared_state_ != shared_state ||
             !surrogateInputsMatch(global_surrogate_theta_,
                                   global_surrogate_noise_sigma2_, theta,
                                   effective_noise_sigma2)) {
@@ -720,6 +802,7 @@ struct ActiveLearningSession {
             global_surrogate_training_revision_ = training_revision_;
             global_surrogate_theta_ = theta;
             global_surrogate_noise_sigma2_ = effective_noise_sigma2;
+            global_surrogate_shared_state_ = shared_state;
             global_surrogate_inputs_initialized_ = true;
         }
         return global_surrogate_revision_;
@@ -797,11 +880,9 @@ struct ActiveLearningSession {
     std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
         gp_setup;
 
-    /// Connecting-path energy ceiling shared with the OCINEB burst: the
-    /// maximum true-PES energy of the seeded initial band. A dimer
-    /// handback above it is off-channel by the witness argument (the
-    /// seeded band already connects the endpoints below that energy).
-    /// Infinity when no fully evaluated band exists.
+    /// Optional absolute saddle-energy limit supplied by the caller and shared
+    /// with the OCINEB burst. Infinity disables it. Sampled path energies do
+    /// not supply an upper bound on the continuous path maximum.
     double path_energy_ceiling = std::numeric_limits<double>::infinity();
 
     /// True once ~initialise()~ has populated ~gp~ + ~atoms_config~
@@ -905,71 +986,121 @@ struct ActiveLearningSession {
         markActiveModel(-1);
     }
 
-    /// Bound the global active set to the rows nearest the band, dropping
-    /// the farthest.
-    ///
-    /// The active set otherwise only grows: appendObservation adds and
-    /// nothing removes, so the kernel order climbs as the row count times
-    /// (1 + 3 natoms) and the O(m^3) factorisation with it. A dedup
-    /// criterion cannot answer that, because the acquisition picks the
-    /// highest-variance image, which is by construction the point farthest
-    /// from existing data -- the rows are not redundant, there are simply
-    /// more of them than the factorisation can carry.
-    ///
-    /// The archive is what makes dropping free. Every acquisition is
-    /// recorded there before any admission decision and nothing removes
-    /// from it, so a dropped row is not lost: the per-image models can
-    /// re-select it, and it is still the record of what was sampled.
-    ///
-    /// Rows go out through the same single-row removal the threshold prune
-    /// uses, because the image models hold INDICES into training_obs and
-    /// compactAfterRowRemoval is what keeps them pointing at the same
-    /// geometries. Replacing the matrix wholesale would leave those indices
-    /// silently addressing different rows.
-    ///
-    /// Distance is EMD to the nearest band image, the metric the archive's
-    /// own neighbourhood selection uses: a row far from every image cannot
-    /// shape the band.
-    ///
-    /// @return rows removed.
+    /// Retain band support and acquired corrections within a row budget.
+    /// A sweep of recent acquisitions protects rejected trial and dimer
+    /// observations outside the retained band. Each band image then reserves
+    /// its nearest row in the prediction kernel's metric. Among the other
+    /// rows the one whose removal changes the posterior mean least in the
+    /// kernel norm is dropped first; the observation archive is intact.
     int boundActiveSetToBand(const gpr::Coord& band_positions,
                              Eigen::Index max_rows)
     {
-        if (!initialised || max_rows <= 0) return 0;
-        const Eigen::Index D = training_obs.R.cols();
-        if (D <= 0 || band_positions.cols() != D) return 0;
+        const Eigen::Index rows = training_obs.R.rows();
+        if (!initialised || max_rows <= 0 || rows <= max_rows) return 0;
+        const Eigen::Index dimensions = training_obs.R.cols();
+        if (dimensions <= 0 || band_positions.cols() != dimensions ||
+            band_positions.rows() == 0)
+            return 0;
 
-        int removed = 0;
-        while (training_obs.R.rows() > max_rows) {
-            aux::Distance distance;
-            gpr::FieldMatrixd d;
-            distance.dist_emd(band_positions, training_obs.R, atoms_config, d);
-            if (d.rows() != band_positions.rows() ||
-                d.cols() != training_obs.R.rows())
-                break;
-            // Farthest row from the band, by its own nearest image.
-            Eigen::Index worst = -1;
-            double worst_d = -1.0;
-            for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
-                const double s = d.col(r).minCoeff();
-                if (std::isfinite(s) && s > worst_d) {
-                    worst_d = s;
-                    worst = r;
-                }
-            }
-            if (worst < 0) break;
-            detail::eraseObservationRow(training_obs, worst);
-            if (static_cast<size_t>(worst) < training_multiplicity.size()) {
-                training_multiplicity.erase(training_multiplicity.begin() +
-                                            worst);
-            }
-            for (auto& model: image_models) {
-                model.compactAfterRowRemoval(static_cast<int>(worst));
-            }
-            ++removed;
+        gpr::FieldMatrixd distances;
+        const auto& covariance = gp.getSexpAtCovarianceFunction();
+        const auto& scales = covariance.getLengthScaleRef();
+        if (scales.size() > 0 && scales.allFinite() &&
+            scales.minCoeff() > 0.0) {
+            covariance.correlationDistances(band_positions, training_obs.R,
+                                            atoms_config, distances);
+        } else {
+            aux::Distance metric;
+            metric.dist_emd(band_positions, training_obs.R, atoms_config,
+                            distances);
         }
-        if (removed > 0) recordTrainingMutation();
-        return removed;
+        if (distances.rows() != band_positions.rows() ||
+            distances.cols() != rows)
+            return 0;
+
+        std::vector<char> protected_row(static_cast<std::size_t>(rows), 0);
+        const Eigen::Index recent = std::min(
+            band_positions.rows(), std::max<Eigen::Index>(1, max_rows / 2));
+        for (Eigen::Index row = rows - recent; row < rows; ++row)
+            protected_row[static_cast<std::size_t>(row)] = 1;
+        Eigen::Index protected_count = recent;
+        for (Eigen::Index image = 0;
+             image < distances.rows() && protected_count < max_rows; ++image) {
+            Eigen::Index nearest;
+            const double distance = distances.row(image).minCoeff(&nearest);
+            if (std::isfinite(distance) &&
+                !protected_row[static_cast<std::size_t>(nearest)]) {
+                protected_row[static_cast<std::size_t>(nearest)] = 1;
+                ++protected_count;
+            }
+        }
+
+        const Eigen::Index removed = rows - max_rows;
+        const auto erase_row = [&](Eigen::Index row) {
+            detail::eraseObservationRow(training_obs, row);
+            if (static_cast<std::size_t>(row) < training_multiplicity.size())
+                training_multiplicity.erase(training_multiplicity.begin() +
+                                            row);
+            for (auto& model: image_models)
+                model.compactAfterRowRemoval(static_cast<int>(row));
+            protected_row.erase(protected_row.begin() + row);
+        };
+        // The row whose removal changes the posterior mean least in the
+        // kernel norm goes first. That norm bounds the change at every
+        // geometry, so a measured row far from the band that still holds
+        // the band out of the region it left is kept, and a row its
+        // neighbours reproduce is dropped. One removal changes what every
+        // remaining row is worth, so the norms are evaluated again before
+        // the next one.
+        Eigen::Index pending = removed;
+        while (pending > 0 && gp_model_ready_ && gp.hasBeenOptimized()) {
+            Eigen::VectorXd influence, removal_norm;
+            if (!gp.observationBandInfluence(training_obs, band_positions,
+                                             influence, /*collective=*/true,
+                                             protected_row, &removal_norm) ||
+                removal_norm.size() != training_obs.R.rows())
+                break;
+            Eigen::Index least = -1;
+            for (Eigen::Index row = 0; row < removal_norm.size(); ++row) {
+                if (protected_row[static_cast<std::size_t>(row)] ||
+                    !std::isfinite(removal_norm(row)))
+                    continue;
+                if (least < 0 || removal_norm(row) < removal_norm(least))
+                    least = row;
+            }
+            if (least < 0) break;
+            erase_row(least);
+            --pending;
+        }
+        if (pending > 0 && training_obs.R.rows() == rows) {
+            // Without a fitted model the kernel norm is undefined: the rows
+            // farthest from the band in the prediction metric are dropped.
+            std::vector<std::pair<double, Eigen::Index>> candidates;
+            for (Eigen::Index row = 0; row < rows; ++row) {
+                if (protected_row[static_cast<std::size_t>(row)]) continue;
+                double distance = distances.col(row).minCoeff();
+                if (!std::isfinite(distance))
+                    distance = std::numeric_limits<double>::infinity();
+                candidates.emplace_back(distance, row);
+            }
+            std::stable_sort(candidates.begin(), candidates.end(),
+                             [](const auto& left, const auto& right) {
+                                 return left.first > right.first;
+                             });
+            std::vector<Eigen::Index> removed_rows;
+            for (std::size_t i = 0;
+                 i < candidates.size() &&
+                 static_cast<Eigen::Index>(i) < pending;
+                 ++i)
+                removed_rows.push_back(candidates[i].second);
+            std::sort(removed_rows.begin(), removed_rows.end(),
+                      std::greater<>());
+            for (const Eigen::Index row: removed_rows) erase_row(row);
+            pending -= static_cast<Eigen::Index>(removed_rows.size());
+        }
+        if (pending == removed) return 0;
+        recordTrainingMutation();
+        return static_cast<int>(removed - pending);
     }
 
     /// Spacing below which a new row carries no information the model can
@@ -1029,32 +1160,21 @@ struct ActiveLearningSession {
     /// helper. Every distinct oracle acquisition is a joint energy-and-force
     /// observation and is retained in full.
     void appendObservation(const Eigen::VectorXd& positions, double energy,
-                           const Eigen::VectorXd& gradient)
+                           const Eigen::VectorXd& gradient,
+                           ObservationRetention retention =
+                               ObservationRetention::RecordAcquisition)
     {
 #ifdef USE_READCON_DB
         // Every acquisition reaches the ledger, merged draws included.
-        if (observation_archive_)
+        if (observation_archive_ &&
+            retention == ObservationRetention::RecordAcquisition)
             (void)observation_archive_->append(positions, energy, gradient);
+#else
+        (void)retention;
 #endif
         const int existing = detail::findPositionRow(training_obs, positions);
         if (existing >= 0) {
-            // A re-oracled configuration is a repeated observation of
-            // one point. Folding it in as a count-weighted running
-            // mean keeps the covariance full rank while using every
-            // draw: a deterministic oracle leaves the targets
-            // unchanged, a stochastic one contracts their noise as
-            // 1/n. The multiplicity rides alongside for consumers
-            // that scale per-row likelihood noise.
-            syncTrainingMultiplicity();
-            const double m = static_cast<double>(
-                training_multiplicity[static_cast<size_t>(existing)]);
-            training_obs.E(existing, 0) =
-                (m * training_obs.E(existing, 0) + energy) / (m + 1.0);
-            training_obs.G.row(existing) =
-                (m * training_obs.G.row(existing) + gradient.transpose()) /
-                (m + 1.0);
-            training_multiplicity[static_cast<size_t>(existing)] += 1;
-            recordTrainingMutation();
+            mergeRepeatedObservation(existing, energy, gradient);
             return;
         }
         // Admission at the model's own resolution. Without this the only
@@ -1083,6 +1203,23 @@ struct ActiveLearningSession {
     void setResolutionDedup(bool on) noexcept
     {
         resolution_dedup_enabled_ = on;
+    }
+
+    /// True when ~appendObservation~ would refuse a row at @p positions
+    /// under the resolution gate: a training row already lies closer than
+    /// the model's own resolution floor, so a measurement there is
+    /// informationless and the posterior at @p positions is the data.
+    /// Certificates that demand "current oracle data" at an image must
+    /// accept this state as observed, or they wait forever for a row the
+    /// session will never store.
+    [[nodiscard]] bool withinTrainingResolution(
+        const Eigen::VectorXd& positions) const
+    {
+        if (!resolution_dedup_enabled_ || training_obs.R.rows() == 0) {
+            return false;
+        }
+        const double floor_d = observationResolutionFloor();
+        return floor_d > 0.0 && nearestTrainingDistance(positions) < floor_d;
     }
 
     [[nodiscard]] long resolutionDedupRejected() const noexcept
@@ -1198,26 +1335,45 @@ struct ActiveLearningSession {
     /// just degenerates to a global-only append, matching the
     /// single-argument overload.
     void appendObservation(int image_idx, const Eigen::VectorXd& positions,
-                           double energy, const Eigen::VectorXd& gradient)
+                           double energy, const Eigen::VectorXd& gradient,
+                           ObservationRetention retention =
+                               ObservationRetention::RecordAcquisition)
     {
+#ifdef USE_READCON_DB
+        if (observation_archive_ &&
+            retention == ObservationRetention::RecordAcquisition)
+            (void)observation_archive_->append(positions, energy, gradient);
+#else
+        (void)retention;
+#endif
         int global_row_index =
             detail::findPositionIndex(training_obs, positions);
         if (global_row_index < 0) {
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
-#ifdef USE_READCON_DB
-            if (observation_archive_)
-                (void)observation_archive_->append(positions, energy, gradient);
-#endif
             retireVirtualObservationsNear(positions);
             recordTrainingMutation();
+        } else {
+            mergeRepeatedObservation(global_row_index, energy, gradient);
         }
-        if (image_idx >= 0 &&
-            image_idx < static_cast<int>(image_models.size())) {
-            image_models[image_idx].appendObservation(
-                positions, energy, gradient, global_row_index);
-        }
+        (void)attachImageObservation(image_idx, global_row_index);
+    }
+
+    /// Bind an acquired canonical row to an image without treating its reuse
+    /// as another draw from the oracle. Image targets use the canonical mean.
+    [[nodiscard]] bool attachImageObservation(int image_idx,
+                                              int global_row_index)
+    {
+        if (image_idx < 0 ||
+            image_idx >= static_cast<int>(image_models.size()) ||
+            global_row_index < 0 || global_row_index >= training_obs.R.rows())
+            return false;
+        image_models[image_idx].appendObservation(
+            training_obs.R.row(global_row_index).transpose(),
+            training_obs.E(global_row_index, 0),
+            training_obs.G.row(global_row_index).transpose(), global_row_index);
+        return true;
     }
 
     /// Append a force-quality observation at the live chain geometry and bind
@@ -1539,15 +1695,18 @@ struct ActiveLearningSession {
 
     /// Anchor the GLOBAL Sexpat energy-force tensor on a nonredundant
     /// molecular tangent chart. The isotropic intrinsic length is matched
-    /// to the current global force variance. A missing metric, a geodesic
-    /// overlay, or an invalid chart leaves Cartesian Sexpat in place.
+    /// to the current global force variance. A missing metric or an invalid
+    /// chart leaves Cartesian Sexpat in place; a heat prior composes with it.
     bool setGlobalInternalCoordinateChart(
         std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart)
     {
-        if (!chart || !chart->valid() ||
-            global_geodesic_reference_path_.size() > 0) {
+        if (!chart || !chart->valid()) {
             clearGlobalInternalCoordinateChart();
             return false;
+        }
+        if (global_internal_coordinate_chart_ == chart &&
+            gp.getSexpAtCovarianceFunction().manifoldChart() == chart) {
+            return true;
         }
         const std::optional<double> length_scale =
             gp.inferInternalCoordinateLengthScale(*chart);
@@ -1555,20 +1714,16 @@ struct ActiveLearningSession {
             clearGlobalInternalCoordinateChart();
             return false;
         }
-        if (global_internal_coordinate_chart_ == chart &&
-            global_internal_coordinate_length_scale_ == *length_scale &&
-            gp.getSexpAtCovarianceFunction().usesManifoldChart()) {
-            return true;
-        }
+        kernel_requires_refit_ = true;
         global_internal_coordinate_chart_ = std::move(chart);
         global_internal_coordinate_length_scale_ = *length_scale;
         parkActiveModelBeforeSwitch(-1);
-        gp.clearGeodesicHeatPrior();
         gp.setInternalCoordinateChart(global_internal_coordinate_chart_,
                                       global_internal_coordinate_length_scale_);
         if (training_obs.R.rows() > 0) {
             materializeWithNoiseFloor(gp, training_obs,
                                       likelihoodNoiseFloorSigma2());
+            conditioned_training_revision_ = training_revision_;
         }
         ++global_surrogate_revision_;
         markActiveModel(-1);
@@ -1591,6 +1746,7 @@ struct ActiveLearningSession {
         global_internal_coordinate_length_scale_ =
             std::numeric_limits<double>::quiet_NaN();
         if (had_chart || gp_uses_chart) {
+            kernel_requires_refit_ = true;
             if (initialised && training_obs.R.rows() > 0) {
                 materializeWithNoiseFloor(gp, training_obs,
                                           likelihoodNoiseFloorSigma2());
@@ -1614,8 +1770,7 @@ struct ActiveLearningSession {
     /// Supply the GLOBAL GP with a band reference path for the soft
     /// geodesic heat prior, without touching per-image local models.
     /// The additive amplitude is evidence-fitted at each ~refitGP~ (a
-    /// zero optimum preserves the atomistic model exactly, so the
-    /// overlay can only help or be inert; see
+    /// zero optimum retains the base covariance; see
     /// docs/orgmode/theory/soft_geodesic_heat_kernel.org and
     /// scripts/derive_soft_geodesic_energy_force_gp.py).
     bool setBandGeodesicReferencePath(const gpr::Coord& reference_path)
@@ -1626,9 +1781,6 @@ struct ActiveLearningSession {
         }
         if (atoms_config.positions.cols() > 0 &&
             reference_path.cols() != atoms_config.positions.cols()) {
-            return false;
-        }
-        if (global_internal_coordinate_chart_) {
             return false;
         }
         setGlobalGeodesicReferencePath(reference_path);
@@ -1655,11 +1807,10 @@ struct ActiveLearningSession {
     }
 
     /// Refit image ~i~'s local GP on its current training data, with
-    /// theta inherited from the global ~gp~ (no per-image SCG: the
-    /// local data is too sparse to give a meaningful hyperparameter
-    /// fit, and the shared theta makes the local + global predictions
-    /// consistent at the per-image data boundary). Returns false when no
-    /// valid local posterior can be materialized.
+    /// theta inherited from the global ~gp~. Compatible EB and Laplace
+    /// models share its parameter measure and condition on local rows.
+    /// Distinct conditioning sets can give different boundary predictions.
+    /// Returns false when no valid local posterior can be materialized.
     bool refitImageGP(int i)
     {
         if (i < 0 || i >= static_cast<int>(image_models.size())) return false;
@@ -1668,6 +1819,13 @@ struct ActiveLearningSession {
         if (!local_gp) return false;
         const gpr::Observation& local_obs = model.observations();
         if (local_obs.R.rows() == 0) return false;
+        gpr::GaussianProcessRegression::HyperparameterPosterior
+            shared_posterior;
+        if (sharesGlobalHyperparameters(*local_gp)) {
+            ensureSingletonForGlobal();
+            shared_posterior = gp.retainHyperparameterPosterior();
+            if (shared_posterior.empty()) return false;
+        }
         // No per-image SCG. The local set is a geometric
         // neighbourhood of an image that may have been oracled many
         // times at nearly the same geometry, so it carries
@@ -1675,22 +1833,43 @@ struct ActiveLearningSession {
         // that ill-conditioned covariance drives theta_i to extremes
         // and the per-image variance blows up -- the chain barrier
         // then runs away. The local GP instead inherits the global
-        // MAP theta and only conditions on its local rows: the
-        // localisation lives in the data subset, and the shared theta
-        // keeps the local and global predictions consistent at the
-        // neighbourhood boundary.
+        // MAP theta and only conditions on its local rows. Integrated
+        // uncertainty uses the global weights without counting this
+        // subset's likelihood a second time.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
+        const auto shared_state = sharedParameterState();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         parkActiveModelBeforeSwitch(i);
+        local_gp->restoreLengthScaleFitState(shared_state.length_scales);
         local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
         local_gp->synchronizeOutputTransformFrom(gp);
-        if (theta_global.size() > 0) local_gp->setParameters(theta_global);
+        auto& local_covariance = local_gp->getSexpAtCovarianceFunction();
+        const auto& global_covariance = gp.getSexpAtCovarianceFunction();
+        local_covariance.getAtomisticLengthScaleRef() =
+            global_covariance.getAtomisticLengthScaleRef();
+        local_covariance.setMagnSigma2(global_covariance.getMagnSigma2());
+        local_gp->getConstantCovarianceFunction().setConstSigma2(
+            gp.getConstantCovarianceFunction().getConstSigma2());
         if (model.internalCoordinateChart()) {
             local_gp->setInternalCoordinateChart(
                 model.internalCoordinateChart(),
                 model.internalCoordinateLengthScale());
-            materializeWithNoiseFloor(*local_gp, local_obs, noise_floor_sigma2);
-        } else if (model.hasGeodesicReferencePath()) {
+        }
+        // Pack this model's parameter domain: the global pair metric can
+        // have several lengths while a local chart has exactly one.
+        Eigen::VectorXd local_parameters = local_covariance.combineParameters();
+        if (theta_global.size() >
+            global_covariance.getLengthScaleRef().size() + 1) {
+            const Eigen::Index count = local_parameters.size();
+            local_parameters.conservativeResize(count + 1);
+            local_parameters(count) = std::log(gp.likelihoodNoiseVariance());
+        }
+        local_gp->setParameters(local_parameters);
+        // Fixed likelihood noise belongs to the shared model even when its
+        // variance is absent from the optimized parameter vector.
+        (void)local_gp->setLikelihoodNoiseVariance(
+            gp.outputScale() * gp.outputScale() * gp.likelihoodNoiseVariance());
+        if (model.hasGeodesicReferencePath()) {
             (void)local_gp->applyLikelihoodNoiseVarianceFloor(
                 noise_floor_sigma2, local_obs);
             (void)local_gp->fitGeodesicHeatPrior(model.geodesicReferencePath(),
@@ -1700,7 +1879,11 @@ struct ActiveLearningSession {
         }
         local_gp->claimActiveTrainingCholeskyFactor();
         if (!local_gp->activateMaterializedPosterior()) return false;
-        model.recordMaterialized(theta_global, noise_floor_sigma2);
+        if (!shared_posterior.empty() &&
+            !local_gp->conditionOnHyperparameterPosterior(shared_posterior))
+            return false;
+        model.recordMaterialized(theta_global, noise_floor_sigma2,
+                                 shared_state);
         markActiveModel(i);
         return true;
     }
@@ -1713,6 +1896,14 @@ struct ActiveLearningSession {
     void ensureSingletonForGlobal()
     {
         if (training_obs.R.rows() == 0) return;
+        // Factor ownership does not identify the observations it conditions.
+        // Appended or corrected canonical rows change the shared posterior
+        // even while theta and the process-wide factor owner remain fixed.
+        if (gp_model_ready_ &&
+            conditioned_training_revision_ != training_revision_) {
+            conditionGPOnTrainingData();
+            return;
+        }
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (activeModelIs(-1)) {
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
@@ -1748,9 +1939,12 @@ struct ActiveLearningSession {
         if (local_obs.R.rows() == 0) return false;
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
-        if (model.materializedFor(theta_global, noise_floor_sigma2)) {
+        if (model.materializedFor(theta_global, noise_floor_sigma2,
+                                  sharedParameterState())) {
             if (activeModelIs(i)) {
                 if (!local_gp->activateMaterializedPosterior()) {
+                    if (sharesGlobalHyperparameters(*local_gp))
+                        return refitImageGP(i);
                     local_gp->updateModelWithFullData(local_obs);
                     local_gp->claimActiveTrainingCholeskyFactor();
                     if (!local_gp->activateMaterializedPosterior()) {
@@ -1765,6 +1959,7 @@ struct ActiveLearningSession {
                 markActiveModel(i);
                 return true;
             }
+            if (sharesGlobalHyperparameters(*local_gp)) return refitImageGP(i);
             local_gp->updateModelWithFullData(local_obs);
             local_gp->claimActiveTrainingCholeskyFactor();
             if (!local_gp->activateMaterializedPosterior()) return false;
@@ -1774,7 +1969,8 @@ struct ActiveLearningSession {
         return refitImageGP(i);
     }
 
-    void markModelMaterialized(int owner, const Eigen::VectorXd& theta)
+    void markModelMaterialized(int owner, const Eigen::VectorXd& theta,
+                               const SharedParameterState& shared_state)
     {
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
@@ -1783,10 +1979,11 @@ struct ActiveLearningSession {
                 (void)model.gp()->applyLikelihoodNoiseVarianceFloor(
                     noise_floor_sigma2, model.observations());
             }
-            model.recordMaterialized(theta, noise_floor_sigma2);
+            model.recordMaterialized(theta, noise_floor_sigma2, shared_state);
         } else if (owner < 0 && training_obs.R.rows() > 0) {
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                        training_obs);
+            conditioned_training_revision_ = training_revision_;
         }
         markActiveModel(owner);
     }
@@ -1840,8 +2037,29 @@ struct ActiveLearningSession {
         class ScopedParameterRestore {
         public:
             explicit ScopedParameterRestore(ModelLease& lease)
-                : lease_(&lease), theta_(lease.gp().packInlaHyperparameters())
+                : lease_(&lease),
+                  theta_(lease.gp().packInlaHyperparameters()),
+                  global_theta_(lease.session_->gp.packInlaHyperparameters()),
+                  fit_state_(lease.gp().lengthScaleFitState()),
+                  global_shared_state_(lease.session_->sharedParameterState()),
+                  global_training_revision_(lease.session_->trainingRevision()),
+                  output_mean_(lease.gp().outputMean()),
+                  output_scale_(lease.gp().outputScale()),
+                  output_mean_frozen_(lease.gp().outputMeanFrozen()),
+                  hyperparameter_posterior_(
+                      lease.gp().retainHyperparameterPosterior()),
+                  active_posterior_(lease.gp().retainActivePosterior())
             {
+                if (theta_.size() > 0) {
+                    physical_noise_ = output_scale_ * output_scale_ *
+                                      lease.gp().likelihoodNoiseVariance();
+                    constant_variance_ = lease.gp()
+                                             .getConstantCovarianceFunction()
+                                             .getConstSigma2();
+                    heat_kernel_ = lease.gp()
+                                       .getSexpAtCovarianceFunction()
+                                       .geodesicHeatKernel();
+                }
             }
 
             ScopedParameterRestore(const ScopedParameterRestore&) = delete;
@@ -1864,11 +2082,40 @@ struct ActiveLearningSession {
             {
                 if (!lease_) return;
                 if (lease_->observations().R.rows() > 0) {
-                    if (theta_.size() > 0) lease_->gp().setParameters(theta_);
-                    lease_->gp().updateModelWithFullData(
-                        lease_->observations());
-                    lease_->session_->markModelMaterialized(lease_->owner_,
-                                                            theta_);
+                    // Kernel amplitudes and likelihood noise share the
+                    // output coordinates of the fitted model. Fixed kernel
+                    // components are absent from the optimized theta vector.
+                    if (theta_.size() > 0) {
+                        auto& gp = lease_->gp();
+                        gp.restoreLengthScaleFitState(fit_state_);
+                        gp.restoreOutputTransform(output_mean_, output_scale_,
+                                                  output_mean_frozen_);
+                        gp.setParameters(theta_);
+                        (void)gp.setLikelihoodNoiseVariance(physical_noise_);
+                        gp.getConstantCovarianceFunction().setConstSigma2(
+                            constant_variance_);
+                        gp.getSexpAtCovarianceFunction().setGeodesicHeatKernel(
+                            heat_kernel_);
+                    }
+                    if (!lease_->gp().restoreActivePosterior(
+                            active_posterior_, lease_->observations())) {
+                        lease_->gp().updateModelWithFullData(
+                            lease_->observations());
+                    }
+                    // A local model restores the parameter domain it entered
+                    // with. A global refit makes that local model stale.
+                    lease_->session_->markModelMaterialized(
+                        lease_->owner_, global_theta_, global_shared_state_);
+                    if (!hyperparameter_posterior_.empty() &&
+                        (lease_->owner_ >= 0 ||
+                         lease_->session_->trainingRevision() ==
+                             global_training_revision_) &&
+                        !lease_->gp().conditionOnHyperparameterPosterior(
+                            hyperparameter_posterior_)) {
+                        throw std::logic_error(
+                            "Image handback changes the shared parameter "
+                            "domain");
+                    }
                 }
                 lease_ = nullptr;
             }
@@ -1876,6 +2123,21 @@ struct ActiveLearningSession {
         private:
             ModelLease* lease_;
             Eigen::VectorXd theta_;
+            Eigen::VectorXd global_theta_;
+            gpr::GaussianProcessRegression::LengthScaleFitState fit_state_;
+            SharedParameterState global_shared_state_;
+            std::uint64_t global_training_revision_;
+            double output_mean_;
+            double output_scale_;
+            bool output_mean_frozen_;
+            double physical_noise_ = 0.0;
+            double constant_variance_ = 0.0;
+            std::shared_ptr<const gpr::GeodesicHeatEnergyForceKernel>
+                heat_kernel_;
+            gpr::GaussianProcessRegression::HyperparameterPosterior
+                hyperparameter_posterior_;
+            gpr::GaussianProcessRegression::ActivePosteriorRestorePoint
+                active_posterior_;
         };
 
         [[nodiscard]] ScopedParameterRestore scopedParameterRestore() &
@@ -2059,9 +2321,46 @@ struct ActiveLearningSession {
         const Eigen::Index min_rows = 4;
         if (training_obs.R.rows() <= min_rows) return 0;
 
+        // Influence belongs to the retained observations, including acquired
+        // rows. Activate their distributed factor so pruning can stream its
+        // solves without replicating a full covariance on every rank.
+        ensureSingletonForGlobal();
+        // Rows the band stands on are the support of the region it may
+        // relax in: an image may step only while it stays within one
+        // kernel correlation length of some training row (the ARD metric
+        // r^2 = sum ((1/r_ij - 1/r_ij')/l_ij)^2, r <= 1). Every row within
+        // that length of a current band image is kept; pruning it shrank
+        // the support the next step needs, and a point acquired past the
+        // boundary was dropped in the same outer (irc 11_trans_butadiene
+        // ocineb: one call per outer for 999 outers).
+        std::vector<char> protected_row(
+            static_cast<std::size_t>(training_obs.R.rows()), 0);
+        if (band_positions.rows() > 0 &&
+            band_positions.cols() == training_obs.R.cols()) {
+            gpr::FieldMatrixd kernel_distance_matrix;
+            gp.getSexpAtCovarianceFunction().correlationDistances(
+                band_positions, training_obs.R, atoms_config,
+                kernel_distance_matrix);
+            for (Eigen::Index b = 0; b < kernel_distance_matrix.rows(); ++b) {
+                for (Eigen::Index r = 0; r < kernel_distance_matrix.cols();
+                     ++r) {
+                    const double d = kernel_distance_matrix(b, r);
+                    if (std::isfinite(d) && d <= 1.0 &&
+                        r < static_cast<Eigen::Index>(protected_row.size())) {
+                        protected_row[static_cast<std::size_t>(r)] = 1;
+                    }
+                }
+            }
+        }
+        const Eigen::Index recent =
+            std::min(band_positions.rows(), training_obs.R.rows());
+        for (Eigen::Index r = training_obs.R.rows() - recent;
+             r < training_obs.R.rows(); ++r)
+            protected_row[static_cast<std::size_t>(r)] = 1;
         Eigen::VectorXd influence;
         if (!gp.observationBandInfluence(training_obs, band_positions,
-                                         influence)) {
+                                         influence, /*collective=*/true,
+                                         protected_row)) {
             return 0;
         }
         if (influence.size() != training_obs.R.rows()) return 0;
@@ -2078,36 +2377,6 @@ struct ActiveLearningSession {
         int pruned = 0;
         Eigen::Index r_min = -1;
         double v_min = std::numeric_limits<double>::infinity();
-        // Rows the band stands on are the support of the region it may
-        // relax in: an image may step only while it stays within one
-        // kernel correlation length of some training row (the ARD metric
-        // r^2 = sum ((1/r_ij - 1/r_ij')/l_ij)^2, r <= 1). Every row within
-        // that length of a current band image is kept; pruning it shrank
-        // the support the next step needs, and a point acquired past the
-        // boundary was dropped in the same outer (irc 11_trans_butadiene
-        // ocineb: one call per outer for 999 outers).
-        std::vector<char> protected_row(
-            static_cast<std::size_t>(training_obs.R.rows()), 0);
-        if (band_positions.rows() > 0 &&
-            band_positions.cols() == training_obs.R.cols()) {
-            const gpr::FieldMatrixd& length_scale =
-                gp.getSexpAtCovarianceFunction().getLengthScaleRef();
-            aux::Distance kernel_distance;
-            gpr::FieldMatrixd kernel_distance_matrix;
-            gpr::Coord band_rows = band_positions;
-            kernel_distance.dist_at(band_rows, training_obs.R, atoms_config,
-                                    length_scale, kernel_distance_matrix);
-            for (Eigen::Index b = 0; b < kernel_distance_matrix.rows(); ++b) {
-                for (Eigen::Index r = 0; r < kernel_distance_matrix.cols();
-                     ++r) {
-                    const double d = kernel_distance_matrix(b, r);
-                    if (std::isfinite(d) && d <= 1.0 &&
-                        r < static_cast<Eigen::Index>(protected_row.size())) {
-                        protected_row[static_cast<std::size_t>(r)] = 1;
-                    }
-                }
-            }
-        }
         for (Eigen::Index r = 0; r < influence.size(); ++r) {
             if (protected_row[static_cast<std::size_t>(r)]) continue;
             if (influence(r) < v_min) {
@@ -2141,6 +2410,7 @@ struct ActiveLearningSession {
                 materializeWithNoiseFloor(gp, training_obs,
                                           likelihoodNoiseFloorSigma2());
             }
+            conditioned_training_revision_ = training_revision_;
             markActiveModel(-1);
         }
         return pruned;
@@ -2175,7 +2445,11 @@ struct ActiveLearningSession {
     {
         if (!initialised) initialise();
         parkActiveModelBeforeSwitch(-1);
-        gp.clearGeodesicHeatPrior();
+        // Coordinate updates retain the other component in the likelihood.
+        // The heat amplitude is re-estimated on the supplied path after the
+        // base parameters have been optimized.
+        if (global_geodesic_reference_path_.size() == 0)
+            gp.clearGeodesicHeatPrior();
         if (global_internal_coordinate_chart_) {
             gp.setInternalCoordinateChart(
                 global_internal_coordinate_chart_,
@@ -2187,6 +2461,12 @@ struct ActiveLearningSession {
         (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                    training_obs);
         if (global_internal_coordinate_chart_) {
+            // The charted likelihood uses its analytic parameter gradient.
+            // The pair-distance stationarity shortcut does not represent
+            // this covariance and cannot certify its parameter fit.
+            gp.optimize(training_obs);
+            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                       training_obs);
             materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
         } else {
             // The objective's stationarity test runs first: a stationary
@@ -2200,10 +2480,14 @@ struct ActiveLearningSession {
             if (!held_or_stepped) gp.optimize(training_obs);
             (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
                                                        training_obs);
-            if (global_geodesic_reference_path_.size() > 0) {
-                (void)gp.fitGeodesicHeatPrior(global_geodesic_reference_path_,
-                                              training_obs);
-            }
+        }
+        if (global_internal_coordinate_chart_) {
+            global_internal_coordinate_length_scale_ =
+                gp.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0);
+        }
+        if (global_geodesic_reference_path_.size() > 0) {
+            (void)gp.fitGeodesicHeatPrior(global_geodesic_reference_path_,
+                                          training_obs);
         }
         if (virtual_obs.R.rows() > 0) {
             materializeWithNoiseFloor(gp, composedTrainingObs(),
@@ -2211,6 +2495,8 @@ struct ActiveLearningSession {
         }
         gp_model_ready_ = true;
         fitted_training_revision_ = training_revision_;
+        conditioned_training_revision_ = training_revision_;
+        kernel_requires_refit_ = false;
         markActiveModel(-1);
     }
 
@@ -2221,7 +2507,7 @@ struct ActiveLearningSession {
     [[nodiscard]] bool hyperparametersNeedRefit() const noexcept
     {
         return training_obs.R.rows() > 0 &&
-               (!gp_model_ready_ ||
+               (!gp_model_ready_ || kernel_requires_refit_ ||
                 fitted_training_revision_ != training_revision_);
     }
 
@@ -2247,6 +2533,7 @@ struct ActiveLearningSession {
     {
         if (!initialised || training_obs.R.rows() == 0) return false;
         if (!hyperparametersNeedRefit()) return false;
+        if (kernel_requires_refit_) return true;
         const bool never_fitted = fitted_training_revision_ ==
                                   std::numeric_limits<std::uint64_t>::max();
         if (never_fitted) return true;
@@ -2290,11 +2577,77 @@ struct ActiveLearningSession {
             const std::uint64_t growth =
                 never_fitted ? refit_training_revisions_
                              : (training_revision_ - fitted_training_revision_);
-            if (never_fitted || growth >= refit_training_revisions_) {
+            if (kernel_requires_refit_ || never_fitted ||
+                growth >= refit_training_revisions_) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
             }
         }
+        conditionGPOnTrainingData();
+    }
+
+    /// Condition acquired rows when their forces agree with the proposing
+    /// posterior. The caller appends them to training_obs without conditioning
+    /// the GP first, so the comparison uses predictions made without the rows.
+    /// Exceeding the row ceiling requires pruning and a full refit.
+    bool conditionGPOnConsistentRows(
+        const gpr::Observation& acquired, ConvergenceNormType force_norm,
+        Eigen::Index max_rows = 0,
+        double force_tolerance = std::numeric_limits<double>::infinity())
+    {
+        if (!initialised || !gp_model_ready_ || kernel_requires_refit_ ||
+            (max_rows > 0 && training_obs.R.rows() > max_rows) ||
+            !gp.hasBeenOptimized() || !(force_tolerance > 0.0))
+            return false;
+        double force_error = 0.0, force_sd = 0.0;
+        if (gp.measuredRowsAgreeWithPosterior(acquired, force_norm,
+                                              &force_error, &force_sd) !=
+                gpr::GaussianProcessRegression::MeasuredRowVerdict::
+                    Consistent ||
+            std::max(force_error, force_sd) >= force_tolerance)
+            return false;
+        // Statistical agreement with a broad posterior cannot certify the
+        // force resolution. Unresolved rows retain the kernel-refit policy.
+        gp.clearModeRefitHint();
+        conditionGPOnTrainingData();
+        return gp.isDecomposedSuccessfully();
+    }
+
+    /// Assimilate a statistically consistent measurement, then require its
+    /// conditioned force error and uncertainty to resolve the physical scale.
+    /// A broad predictive distribution can narrow when the measured row is
+    /// added; broad uncertainty alone is not evidence against the kernel.
+    /// False requests a refit and may leave the new rows conditioned.
+    bool conditionGPOnResolvedRows(const gpr::Observation& acquired,
+                                   ConvergenceNormType force_norm,
+                                   Eigen::Index max_rows,
+                                   double force_tolerance)
+    {
+        if (!(std::isfinite(force_tolerance) && force_tolerance > 0.0) ||
+            !conditionGPOnConsistentRows(acquired, force_norm, max_rows))
+            return false;
+        double force_error = 0.0, force_sd = 0.0;
+        const auto verdict = gp.measuredRowsAgreeWithPosterior(
+            acquired, force_norm, &force_error, &force_sd);
+        return verdict == gpr::GaussianProcessRegression::MeasuredRowVerdict::
+                              Consistent &&
+               std::max(force_error, force_sd) < force_tolerance;
+    }
+
+    /// Condition every retained observation at the fitted kernel parameters.
+    /// The fitted training revision remains unchanged so a continued search
+    /// can distinguish posterior conditioning from hyperparameter fitting.
+    void conditionGPOnTrainingData()
+    {
+        if (!initialised || training_obs.R.rows() == 0) return;
+        // Refactorizing the same measured rows does not change p(theta | D).
+        // Preserve its existing measure while rebuilding conditional factors;
+        // changed observations or parameter state require a new measure.
+        const auto posterior =
+            conditioned_training_revision_ == training_revision_ &&
+                    virtual_obs.R.rows() == 0
+                ? gp.currentHyperparameterPosterior()
+                : gpr::GaussianProcessRegression::HyperparameterPosterior{};
         if (!gp_model_ready_) {
             gp.setHyperparameters(training_obs, atoms_config, true, true, true);
         }
@@ -2307,10 +2660,32 @@ struct ActiveLearningSession {
                                       likelihoodNoiseFloorSigma2());
         }
         gp_model_ready_ = true;
+        conditioned_training_revision_ = training_revision_;
+        if (!posterior.empty())
+            (void)gp.conditionOnHyperparameterPosterior(posterior);
         markActiveModel(-1);
     }
 
 private:
+    void mergeRepeatedObservation(int row, double energy,
+                                  const Eigen::VectorXd& gradient)
+    {
+        // One covariance row represents all repeated draws at its geometry.
+        // Every image selecting that row uses the same count-weighted target.
+        syncTrainingMultiplicity();
+        auto& count = training_multiplicity[static_cast<std::size_t>(row)];
+        const double weight = static_cast<double>(count);
+        training_obs.E(row, 0) =
+            (weight * training_obs.E(row, 0) + energy) / (weight + 1.0);
+        training_obs.G.row(row) =
+            (weight * training_obs.G.row(row) + gradient.transpose()) /
+            (weight + 1.0);
+        ++count;
+        recordTrainingMutation();
+        for (auto& model: image_models)
+            model.refreshSelectedObservation(row, training_obs);
+    }
+
     // SCG frequency cap: full refits are considered only every this
     // many training-set appends, regardless of model profile.
     std::uint64_t refit_training_revisions_ = 5;
@@ -2329,7 +2704,11 @@ private:
     uint64_t archive_pool_snapshot_ = 0;
 #endif
     bool gp_model_ready_ = false;
+    // A changed coordinate map needs its own fit even at unchanged data.
+    bool kernel_requires_refit_ = false;
     std::uint64_t training_revision_ = 0;
+    std::uint64_t conditioned_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
     std::uint64_t fitted_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();
     mutable std::uint64_t global_surrogate_revision_ = 0;
@@ -2337,6 +2716,7 @@ private:
         std::numeric_limits<std::uint64_t>::max();
     mutable bool global_surrogate_inputs_initialized_ = false;
     mutable Eigen::VectorXd global_surrogate_theta_;
+    mutable SharedParameterState global_surrogate_shared_state_;
     mutable double global_surrogate_noise_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
     gpr::Coord global_geodesic_reference_path_;
@@ -2366,7 +2746,8 @@ private:
                                           double noise_floor_sigma2)
     {
         if (!model.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                     observations)) {
+                                                     observations) &&
+            !model.refreshActivePosterior(observations)) {
             model.updateModelWithFullData(observations);
         }
     }

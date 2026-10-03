@@ -176,13 +176,15 @@ TEST(DenseLLTInverseTest, ThrowsBeforeFactorise)
     gpr::linalg::DenseLLTInverse op;
     // Wrap each [[nodiscard]] op call in a lambda so the EXPECT_THROW
     // macro discards the returned proxy without a -Wunused-result warn.
-    EXPECT_THROW({ (void)op.solve(Eigen::VectorXd::Zero(2)); },
-                 std::logic_error);
-    EXPECT_THROW({ (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
-                 std::logic_error);
+    EXPECT_THROW(
+        { (void)op.solve(Eigen::VectorXd::Zero(2)); }, std::logic_error);
+    EXPECT_THROW(
+        { (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
+        std::logic_error);
     EXPECT_THROW({ (void)op.log_det(); }, std::logic_error);
-    EXPECT_THROW({ (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
-                 std::logic_error);
+    EXPECT_THROW(
+        { (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
+        std::logic_error);
 }
 
 // CusolverInverse routes K^{-1} through the compile-time linalg backend
@@ -266,13 +268,15 @@ TEST(CusolverInverseTest, TraceInvTimesMatchesDirect)
 TEST(CusolverInverseTest, ThrowsBeforeFactorise)
 {
     gpr::linalg::CusolverInverse op;
-    EXPECT_THROW({ (void)op.solve(Eigen::VectorXd::Zero(2)); },
-                 std::logic_error);
-    EXPECT_THROW({ (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
-                 std::logic_error);
+    EXPECT_THROW(
+        { (void)op.solve(Eigen::VectorXd::Zero(2)); }, std::logic_error);
+    EXPECT_THROW(
+        { (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
+        std::logic_error);
     EXPECT_THROW({ (void)op.log_det(); }, std::logic_error);
-    EXPECT_THROW({ (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
-                 std::logic_error);
+    EXPECT_THROW(
+        { (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
+        std::logic_error);
 }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -347,6 +351,37 @@ TEST(ScalapackPDPotrfInverseTest, FactoriseSucceedsOnDistributedK)
     EXPECT_EQ(op.kind(), gpr::linalg::KernelInverse::Kind::Distributed);
 }
 
+TEST(ScalapackPDPotrfInverseTest, PrecisionPreservesTheOwnedFactor)
+{
+    const auto covariance = makeFixture(256);
+    gpr::linalg::ScalapackPDPotrfInverse factor;
+    ASSERT_TRUE(factor.factorise(covariance));
+    const auto lower = factor.lowerFactor();
+    EXPECT_LT(
+        (lower * lower.transpose() - covariance).norm() / covariance.norm(),
+        1e-12);
+    const gpr::EigenMatrix reference =
+        covariance.llt().solve(gpr::EigenMatrix::Identity(256, 256));
+    const auto precision = factor.precision();
+    EXPECT_LT((precision - reference).norm() / reference.norm(), kRelTol);
+    EXPECT_DOUBLE_EQ((factor.lowerFactor() - lower).norm(), 0.0);
+    const auto rhs = makeRhsVector(256, 18);
+    const auto solution = factor.solve(rhs);
+    EXPECT_LT((covariance * solution - rhs).norm() / rhs.norm(), kRelTol);
+
+    gpr::linalg::ScalapackPDPotrfInverse independent;
+    ASSERT_TRUE(independent.factorise(2.0 * covariance));
+    EXPECT_LT(
+        (independent.precision() - 0.5 * reference).norm() / reference.norm(),
+        kRelTol);
+    EXPECT_DOUBLE_EQ((factor.lowerFactor() - lower).norm(), 0.0);
+    EXPECT_LT((factor.precision() - reference).norm() / reference.norm(),
+              kRelTol);
+    EXPECT_FALSE(factor.factorise(gpr::EigenMatrix::Zero(0, 0)));
+    EXPECT_THROW((void)factor.precision(), std::logic_error);
+    EXPECT_THROW((void)factor.lowerFactor(), std::logic_error);
+}
+
 TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLT)
 {
     const auto K = makeFixture(kFixtureN);
@@ -364,6 +399,66 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLT)
 
     const double rel = (x - x_ref).norm() / x_ref.norm();
     EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
+}
+
+TEST(ScalapackPDPotrfInverseTest,
+     PanelStoragePreservesRankLocalLifetimeAndCopyIsolation)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+    ResetScalapackConfig reset_config;
+    constexpr int order = 197;
+    const auto covariance = makeFixture(order);
+    gpr::linalg::CholeskyPanels panels;
+    {
+        gpr::linalg::ScalapackPDPotrfInverse factor;
+        ASSERT_TRUE(factor.factorise(covariance));
+        panels = factor.lowerFactorPanels();
+    }
+    MPI_Comm local = MPI_COMM_NULL;
+    MPI_Comm_split_type(st.world_comm(), MPI_COMM_TYPE_SHARED, st.myrank(),
+                        MPI_INFO_NULL, &local);
+    int local_ranks = 0;
+    MPI_Comm_size(local, &local_ranks);
+    MPI_Comm_free(&local);
+#ifdef __unix__
+    EXPECT_EQ(panels.hasSharedStorage(), local_ranks > 1);
+#else
+    EXPECT_FALSE(panels.hasSharedStorage());
+#endif
+    ASSERT_EQ(panels.rows(), order);
+    EXPECT_LT(panels.storedElements(), order * order);
+
+    // The local snapshot owns its storage independently of the process grid.
+    st.configure(/*block_size=*/17, /*nprow=*/1);
+    st.initialize();
+    auto changed = panels;
+    for (Eigen::Index i = 0; i < changed.panelCount(); ++i)
+        changed.panel(i).setZero();
+    EXPECT_FALSE(changed.hasSharedStorage());
+    const auto reference = covariance.llt();
+    for (int query = 0; query <= st.myrank(); ++query) {
+        const auto rhs = makeRhsMatrix(order, query + 1, 91 + query);
+        const gpr::EigenMatrix expected = reference.solve(rhs);
+        auto solution = rhs;
+        panels.solveInPlace(solution);
+        EXPECT_LT((solution - expected).norm() / expected.norm(),
+                  kScalapackRelTol);
+    }
+    // Each rank retires its last mapping without calling a collective from
+    // the destructor; peers retain usable factors until their own retirement.
+    for (int owner = 0; owner < st.nprocs(); ++owner) {
+        if (st.myrank() == owner) panels = gpr::linalg::CholeskyPanels();
+        MPI_Barrier(st.world_comm());
+        if (st.myrank() > owner) {
+            const auto rhs = makeRhsVector(order, 71 + owner);
+            const Eigen::VectorXd expected = reference.solve(rhs);
+            auto solution = rhs;
+            panels.solveInPlace(solution);
+            EXPECT_LT((solution - expected).norm() / expected.norm(),
+                      kScalapackRelTol);
+        }
+    }
 }
 
 TEST(ScalapackPDPotrfInverseTest, SolveMatMatchesDenseLLT)

@@ -41,12 +41,15 @@ Proved (SymPy, with the single-observation SE posterior as the range model):
 
 from __future__ import annotations
 
+if not __debug__:
+    raise RuntimeError("symbolic verification requires assertions; omit -O")
+
 import sympy as sp
 
 
 def require(name: str, cond) -> None:
-    if cond is not True and cond != 0 and not bool(cond):
-        raise AssertionError(f"{name} FAILED ({cond})")
+    if cond is not True and cond is not sp.true:
+        raise AssertionError(f"{name} FAILED ({cond!r})")
     print(f"{name}: ok")
 
 

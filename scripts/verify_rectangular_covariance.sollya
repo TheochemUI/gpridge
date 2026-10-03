@@ -1,0 +1,25 @@
+prec = 256!;
+for av in [|1e-4,1,1e4|] do {
+  for cv in [|1e-5,1,1e5|] do {
+    for ratio in [|-3,0.1,4|] do {
+      bv = av*ratio;
+      ax = 0.3; ay = -0.4; bx = 0.7; rhs_y = 0.15;
+      wa0 = ax/av; wa1 = (ay-bv*wa0)/cv;
+      wb0 = bx/av; wb1 = (rhs_y-bv*wb0)/cv;
+      reference = wa0*wb0 + wa1*wb1;
+      af = round(av,D,RN); bf = round(bv,D,RN); cf = round(cv,D,RN);
+      ua0 = round(round(ax,D,RN)/af,D,RN);
+      ua1 = round(round(round(ay,D,RN)-round(bf*ua0,D,RN),D,RN)/cf,D,RN);
+      ub0 = round(round(bx,D,RN)/af,D,RN);
+      ub1 = round(round(round(rhs_y,D,RN)-round(bf*ub0,D,RN),D,RN)/cf,D,RN);
+      whitened = round(round(ua0*ub0,D,RN)+round(ua1*ub1,D,RN),D,RN);
+      solved1 = round(ub1/cf,D,RN);
+      solved0 = round(round(ub0-round(bf*solved1,D,RN),D,RN)/af,D,RN);
+      action = round(round(round(ax,D,RN)*solved0,D,RN)+round(round(ay,D,RN)*solved1,D,RN),D,RN);
+      scale = abs(wa0*wb0)+abs(wa1*wb1)+abs(ax*solved0)+abs(ay*solved1);
+      print("CHECK whitened", abs(whitened-reference) <= 64*2^(-52)*scale);
+      print("CHECK precision_action", abs(action-reference) <= 64*2^(-52)*scale);
+    };
+  };
+};
+quit;

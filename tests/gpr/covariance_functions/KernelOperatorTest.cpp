@@ -4,7 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <atomic>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -116,6 +119,93 @@ TEST(KernelOperatorTest, SumRejectsEmptyOrNullSummands)
 {
     EXPECT_THROW((void)gpr::Sum({}), std::invalid_argument);
     EXPECT_THROW((void)gpr::Sum({nullptr}), std::invalid_argument);
+}
+
+TEST(KernelOperatorTest, PreparedChartTilesReuseGeometryAndOwnParameters)
+{
+    class CountingChart final : public gpr::geometry::CoordinateChart {
+    public:
+        std::shared_ptr<const gpr::geometry::CoordinateChart> source =
+            makeWaterChart();
+        mutable int coordinates_count = 0, jacobian_count = 0;
+        Eigen::Index rank() const noexcept override
+        {
+            return source->rank();
+        }
+        const Eigen::VectorXd& anchor() const noexcept override
+        {
+            return source->anchor();
+        }
+        const Eigen::MatrixXd& tangentBasis() const noexcept override
+        {
+            return source->tangentBasis();
+        }
+        const Eigen::MatrixXd& tangentProjector() const noexcept override
+        {
+            return source->tangentProjector();
+        }
+        Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+        {
+            ++coordinates_count;
+            return source->coordinates(x);
+        }
+        Eigen::MatrixXd jacobian(const Eigen::VectorXd& x) const override
+        {
+            ++jacobian_count;
+            return source->jacobian(x);
+        }
+    };
+    const auto chart = std::make_shared<CountingChart>();
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    for (const auto derivative:
+         {Kernel::Derivative::Value, Kernel::Derivative::LogMagnitudeVariance,
+          Kernel::Derivative::LogLengthScale,
+          Kernel::Derivative::LogLengthScale2}) {
+        Eigen::MatrixXd positions = queryPositions();
+        Kernel reference(chart->source, 1.3, 0.7);
+        reference.setDerivative(derivative);
+        const Eigen::MatrixXd expected =
+            reference.jointEnergyGradientCovariance(positions);
+        Kernel::JointCovarianceTileFunction tiles;
+        chart->coordinates_count = chart->jacobian_count = 0;
+        {
+            Kernel kernel(chart, 1.3, 0.7);
+            kernel.setDerivative(derivative);
+            tiles = kernel.prepareJointCovarianceTiles(positions);
+            kernel.setMagnitudeVariance(9.0);
+            kernel.setLengthScale(2.0);
+            kernel.setDerivative(Kernel::Derivative::Value);
+        }
+        positions.setZero();
+        for (int repeat = 0; repeat < 3; ++repeat)
+            for (Eigen::Index i = 1; i >= 0; --i)
+                for (Eigen::Index j = 0; j < 2; ++j) {
+                    const Eigen::MatrixXd tile = tiles(i, j);
+                    ASSERT_EQ(tile.rows(), 10);
+                    ASSERT_EQ(tile.cols(), 10);
+                    for (Eigen::Index a = 0; a < 10; ++a)
+                        for (Eigen::Index b = 0; b < 10; ++b)
+                            EXPECT_DOUBLE_EQ(tile(a, b),
+                                             expected(2 * a + i, 2 * b + j));
+                }
+        EXPECT_EQ(chart->coordinates_count, 2);
+        EXPECT_EQ(chart->jacobian_count, 2);
+        EXPECT_THROW(tiles(-1, 0), std::out_of_range);
+        EXPECT_THROW(tiles(0, 2), std::out_of_range);
+    }
+}
+
+TEST(KernelOperatorTest, MeanProductHandlesEmptyObservationSets)
+{
+    const gpr::Pullback kernel(makeWaterChart(), 1.3, 0.5);
+    const gpr::Coord positions = queryPositions(), empty(0, 9);
+    const Eigen::VectorXd weights = Eigen::VectorXd::Ones(20);
+    EXPECT_EQ(
+        kernel.applyJointCrossCovariance(empty, positions, weights).size(), 0);
+    const auto product =
+        kernel.applyJointCrossCovariance(positions, empty, Eigen::VectorXd());
+    EXPECT_EQ(product.size(), 20);
+    EXPECT_EQ(product.norm(), 0.0);
 }
 
 TEST(KernelOperatorTest, ProjectSandwichIsNKqNT)
@@ -270,6 +360,179 @@ gpr::Coord linearReferencePath()
 
 }  // namespace
 
+TEST(KernelOperatorTest, PreparedMixedTilesPreserveAllChannelsAndOwnInputs)
+{
+    class LinearKernel final : public gpr::KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index a,
+                                        Eigen::Index b) const override
+        {
+            if (a < 0 && b < 0) return (left * right.transpose()).array() + 1.0;
+            if (a < 0) return left.col(b).replicate(1, right.rows());
+            if (b < 0)
+                return right.col(a).transpose().replicate(left.rows(), 1);
+            return Eigen::MatrixXd::Constant(left.rows(), right.rows(), a == b);
+        }
+    };
+    for (const bool mixed: {false, true}) {
+        SCOPED_TRACE(mixed);
+        Eigen::MatrixXd positions = linearReferencePath();
+        positions(1, 1) = 0.06;
+        positions(3, 7) = -0.04;
+        const Eigen::Index count = positions.rows();
+        gpr::KernelOperator::JointCovarianceTileFunction tiles;
+        Eigen::MatrixXd expected;
+        {
+            auto primitive = std::make_shared<gpr::SexpatCF>();
+            primitive->setConfInfo(makeTriatomicConfiguration());
+            primitive->setMagnSigma2(1.3);
+            primitive->setLengthScale(0.5);
+            const auto chart =
+                std::make_shared<gpr::geometry::AffineCoordinateChart>(
+                    positions.row(0).transpose(), Eigen::MatrixXd(0, 9));
+            auto manifold = std::make_shared<gpr::ManifoldEnergyForceKernel>(
+                chart, 0.7, 0.9);
+            std::shared_ptr<const gpr::KernelOperator> kernel =
+                std::make_shared<gpr::Sexpat>(primitive);
+            if (mixed)
+                kernel = std::make_shared<gpr::Sum>(
+                    std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+                        kernel, std::make_shared<gpr::Pullback>(manifold),
+                        std::make_shared<LinearKernel>()});
+            expected = kernel->jointEnergyGradientCovariance(positions);
+            tiles = kernel->prepareJointCovarianceTiles(positions);
+            ASSERT_TRUE(tiles);
+            for (Eigen::Index a = -1; a < 9; ++a)
+                for (Eigen::Index b = -1; b < 9; ++b)
+                    EXPECT_LT(
+                        (expected.block((a + 1) * count, (b + 1) * count, count,
+                                        count) -
+                         kernel->covarianceBlock(positions, positions, a, b))
+                            .norm(),
+                        1e-12);
+            primitive->setMagnSigma2(200.0);
+            primitive->setLengthScale(0.01);
+            manifold->setLengthScale(1.7);
+        }
+        positions.setZero();
+        for (Eigen::Index i = count - 1; i >= 0; --i)
+            for (Eigen::Index j = 0; j < count; ++j) {
+                const Eigen::MatrixXd tile = tiles(i, j);
+                ASSERT_EQ(tile.rows(), 10);
+                ASSERT_EQ(tile.cols(), 10);
+                for (Eigen::Index a = 0; a < 10; ++a)
+                    for (Eigen::Index b = 0; b < 10; ++b)
+                        EXPECT_DOUBLE_EQ(
+                            tile(a, b), expected(a * count + i, b * count + j));
+            }
+        EXPECT_THROW(tiles(count, 0), std::out_of_range);
+        EXPECT_THROW(tiles(0, -1), std::out_of_range);
+    }
+}
+
+TEST(KernelOperatorTest, FittedSexpatMeanOwnsParametersAndPairCoefficients)
+{
+    const gpr::Coord training = linearReferencePath();
+    const gpr::Coord query = training.bottomRows(2).array() + 0.02;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    gpr::KernelOperator::MeanFunction fitted;
+    Eigen::VectorXd expected;
+    {
+        gpr::SexpatCF primitive;
+        primitive.setConfInfo(makeTriatomicConfiguration());
+        primitive.setMagnSigma2(1.3);
+        primitive.setLengthScale(0.5);
+        const gpr::Sexpat kernel(primitive);
+        expected = kernel.applyJointCrossCovariance(query, training, weights);
+        fitted = kernel.prepareMean(training, weights);
+        ASSERT_TRUE(fitted);
+        primitive.setMagnSigma2(200.0);
+        primitive.setLengthScale(0.01);
+    }
+    EXPECT_EQ((fitted(query) - expected).norm(), 0.0);
+    EXPECT_EQ(fitted(gpr::Coord(0, 9)).size(), 0);
+}
+
+TEST(KernelOperatorTest, FittedSexpatHessianOwnsObservationFunctionals)
+{
+    gpr::Coord training = linearReferencePath();
+    training(1, 1) = 0.06;
+    Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    Eigen::VectorXd point = training.row(2).transpose();
+    point(7) += 0.03;
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
+    Eigen::VectorXd expected;
+    gpr::KernelOperator::MeanHessianFunction fitted;
+    {
+        auto primitive = std::make_shared<gpr::SexpatCF>();
+        primitive->setConfInfo(makeTriatomicConfiguration());
+        primitive->setMagnSigma2(1.3);
+        primitive->setLengthScale(0.5);
+        const gpr::Sexpat kernel(primitive);
+        ASSERT_TRUE(kernel.meanHessianVector(training, weights, point,
+                                             direction, expected));
+        fitted = kernel.prepareMeanHessianVector(training, weights);
+        ASSERT_TRUE(fitted);
+        primitive->setMagnSigma2(200.0);
+        primitive->setLengthScale(0.01);
+        training.setZero();
+        weights.setZero();
+    }
+    Eigen::VectorXd actual, again;
+    ASSERT_TRUE(fitted(point, direction, actual));
+    EXPECT_LT((actual - expected).norm(), 1e-12 * expected.norm());
+    ASSERT_TRUE(fitted(point, 2.0 * direction, again));
+    EXPECT_LT((again - 2.0 * expected).norm(), 2e-12 * expected.norm());
+    EXPECT_FALSE(fitted(point.head(6), direction, again));
+}
+
+TEST(KernelOperatorTest, ScopedSexpatHessianOwnsGeometryAndMatchesGradient)
+{
+    gpr::Coord training = linearReferencePath();
+    training(1, 1) = 0.06;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    Eigen::VectorXd point = training.row(2).transpose();
+    point(7) += 0.03;
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
+    gpr::KernelOperator::HessianAction action;
+    Eigen::VectorXd reference;
+    {
+        gpr::SexpatCF primitive;
+        primitive.setConfInfo(makeTriatomicConfiguration());
+        primitive.setMagnSigma2(1.3);
+        primitive.setLengthScale(0.5);
+        const gpr::Sexpat kernel(primitive);
+        const auto preparation = kernel.prepareMeanHessian(training, weights);
+        ASSERT_TRUE(preparation);
+        action = preparation(point);
+        ASSERT_TRUE(action);
+        constexpr double h = 1e-5;
+        gpr::Coord plus = (point + h * direction).transpose();
+        gpr::Coord minus = (point - h * direction).transpose();
+        reference =
+            (kernel.applyJointCrossCovariance(plus, training, weights).tail(9) -
+             kernel.applyJointCrossCovariance(minus, training, weights)
+                 .tail(9)) /
+            (2 * h);
+        point.setConstant(900.0);
+        primitive.setMagnSigma2(200.0);
+        primitive.setLengthScale(0.01);
+    }
+    Eigen::VectorXd actual, twice;
+    ASSERT_TRUE(action(direction, actual));
+    EXPECT_LT((actual - reference).norm(), 1e-7 * reference.norm());
+    ASSERT_TRUE(action(2 * direction, twice));
+    EXPECT_LT((twice - 2 * actual).norm(), 1e-13 * actual.norm());
+    Eigen::VectorXd translation = Eigen::VectorXd::Zero(9);
+    for (int i = 0; i < 3; ++i)
+        translation(3 * i + 1) = 1.0;
+    ASSERT_TRUE(action(translation, actual));
+    EXPECT_EQ(actual.norm(), 0.0);
+    EXPECT_FALSE(action(direction.head(6), actual));
+}
+
 TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
 {
     const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
@@ -331,24 +594,1459 @@ TEST(KernelOperatorTest, SexpatManifoldDispatchIsPullback)
         block.isApprox(pullback.covarianceBlock(x, y, -1, -1), 1.0e-13));
 }
 
-TEST(KernelOperatorTest, ManifoldAndGeodesicTogetherIsAssemblyError)
+TEST(KernelOperatorTest, ManifoldAndGeodesicComposeEveryCartesianChannel)
 {
     const auto chart = makeWaterChart();
+    const auto configuration = makeTriatomicConfiguration();
+    const gpr::Coord reference = linearReferencePath();
+    const gpr::FieldMatrixd metric = gpr::FieldMatrixd::Constant(1, 1, 1.0);
+    auto heat = std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+        reference, configuration, metric, 0.7);
+    const gpr::Sum expected({std::make_shared<gpr::Pullback>(chart, 1.4, 0.65),
+                             std::make_shared<gpr::GeodesicHeat>(heat)});
     gpr::SexpatCF covariance;
-    covariance.setConfInfo(makeTriatomicConfiguration());
+    covariance.setConfInfo(configuration);
     covariance.setMagnSigma2(1.4);
     covariance.setLengthScale(1.0);
     covariance.setManifoldChart(chart, 0.65);
-    covariance.setGeodesicHeatReferencePath(linearReferencePath(), 0.7);
-
+    covariance.setGeodesicHeatReferencePath(reference, 0.7);
     gpr::Coord x = queryPositions().topRows(1);
     gpr::Coord y = queryPositions().bottomRows(1);
-    gpr::FieldMatrixd block;
-    EXPECT_THROW(covariance.calculateCovarianceMatrix(x, y, block),
-                 std::logic_error);
+    gpr::FieldMatrixd ee;
+    ASSERT_NO_THROW(covariance.calculateCovarianceMatrix(x, y, ee));
+    EXPECT_TRUE(ee.isApprox(expected.covarianceBlock(x, y, -1, -1), 1e-12));
+    for (Eigen::Index i = 0; i < x.cols(); ++i) {
+        gpr::FieldMatrixIdx left(1, 1);
+        left(0, 0) = i + 1;
+        std::vector<gpr::FieldMatrixd> blocks;
+        covariance.ginput4(x, y, left, blocks);
+        ASSERT_EQ(blocks.size(), 1u);
+        EXPECT_TRUE(
+            blocks[0].isApprox(expected.covarianceBlock(x, y, i, -1), 1e-12));
+        for (Eigen::Index j = 0; j < x.cols(); ++j) {
+            gpr::FieldMatrixIdx right(1, 1);
+            right(0, 0) = j + 1;
+            if (i == j)
+                covariance.ginput2(x, y, left, blocks);
+            else
+                covariance.ginput3(x, y, left, right, blocks);
+            ASSERT_EQ(blocks.size(), 1u);
+            EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, i, j),
+                                           1e-12));
+        }
+    }
+}
+
+TEST(KernelOperatorTest, ChartParametersPreserveTheIndependentHeatMetric)
+{
+    auto configuration = makeTriatomicConfiguration();
+    configuration.type << 0, 1, 2;
+    configuration.atoms_mov.type << 0, 1, 2;
+    configuration.pairtype.resize(3, 3);
+    configuration.pairtype << 0, 0, 1, 0, 0, 2, 1, 2, 0;
+    configuration.n_pt = 3;
+    gpr::FieldMatrixd lengths(1, 3);
+    lengths << 0.8, 1.1, 1.4;
+    gpr::SexpatCF covariance;
+    covariance.setConfInfo(configuration);
+    covariance.getLengthScaleRef() = lengths;
+    covariance.setMagnSigma2(1.4);
+    covariance.setManifoldChart(makeWaterChart(), 0.65);
+    ASSERT_NO_THROW(
+        covariance.setGeodesicHeatReferencePath(linearReferencePath(), 0.7));
+    const gpr::Coord positions = queryPositions();
+    const auto heat =
+        covariance.geodesicHeatJointEnergyGradientCovariance(positions);
+    Eigen::VectorXd theta = covariance.combineParameters();
+    ASSERT_EQ(theta.size(), 2);
+    theta(0) += 0.2;
+    theta(1) -= 0.1;
+    covariance.setParameters(theta);
+    ASSERT_TRUE(covariance.usesGeodesicHeatKernel());
+    EXPECT_EQ(covariance.geodesicHeatJointEnergyGradientCovariance(positions),
+              heat);
+    covariance.clearManifoldChart();
+    EXPECT_EQ(covariance.getLengthScaleRef(), lengths);
+}
+
+TEST(KernelOperatorTest, EnergyDiagonalsMatchEveryComponentAndHyperderivative)
+{
+    const auto chart = makeWaterChart();
+    const auto configuration = makeTriatomicConfiguration();
+    gpr::Coord positions = linearReferencePath();
+    positions.col(4).setConstant(0.1);
+    auto primitive = std::make_shared<gpr::SexpatCF>();
+    primitive->setConfInfo(configuration);
+    primitive->setMagnSigma2(1.4);
+    primitive->setLengthScale(0.09);
+    const auto sexpat = std::make_shared<gpr::Sexpat>(primitive);
+    const auto pullback = std::make_shared<gpr::Pullback>(chart, 1.4, 0.23);
+    const auto heat = std::make_shared<gpr::GeodesicHeat>(
+        std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+            positions, configuration, gpr::FieldMatrixd::Constant(1, 1, 0.09),
+            7.0));
+    std::vector<std::shared_ptr<const gpr::KernelOperator>> kernels{
+        sexpat, pullback, heat,
+        std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{pullback,
+                                                                    heat})};
+    using Derivative = gpr::ManifoldEnergyForceKernel::Derivative;
+    for (const auto derivative:
+         {Derivative::LogMagnitudeVariance, Derivative::LogLengthScale,
+          Derivative::LogLengthScale2}) {
+        auto differentiated =
+            std::make_shared<gpr::ManifoldEnergyForceKernel>(chart, 1.4, 0.23);
+        differentiated->setDerivative(derivative);
+        kernels.push_back(std::make_shared<gpr::Pullback>(differentiated));
+    }
+    for (const auto& kernel: kernels) {
+        const Eigen::VectorXd expected =
+            kernel->covarianceBlock(positions, positions, -1, -1).diagonal();
+        EXPECT_TRUE(
+            kernel->energyDiagonal(positions).isApprox(expected, 1e-13));
+        EXPECT_EQ(kernel->energyDiagonal(positions.topRows(0)).size(), 0);
+    }
+}
+
+TEST(KernelOperatorTest, DefaultEnergyDiagonalUsesOnlyPointwiseSelfCovariances)
+{
+    class PointwiseKernel final : public gpr::KernelOperator {
+    public:
+        mutable Eigen::Index evaluations = 0;
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index,
+                                        Eigen::Index) const override
+        {
+            EXPECT_EQ(left.rows(), 1);
+            EXPECT_EQ(right.rows(), 1);
+            ++evaluations;
+            return left * right.transpose();
+        }
+    } kernel;
+    const Eigen::MatrixXd positions = queryPositions();
+    EXPECT_TRUE(kernel.energyDiagonal(positions).isApprox(
+        positions.rowwise().squaredNorm(), 1e-14));
+    EXPECT_EQ(kernel.evaluations, positions.rows());
+}
+
+TEST(KernelOperatorTest, EnergyCorrelationSupportHandlesExtremeVarianceScales)
+{
+    class LinearKernel final : public gpr::KernelOperator {
+    public:
+        explicit LinearKernel(double scale) : scale_(scale) { }
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index,
+                                        Eigen::Index) const override
+        {
+            return scale_ * (left * right.transpose());
+        }
+
+    private:
+        double scale_;
+    };
+    Eigen::MatrixXd positions(4, 2);
+    positions << 1.0, 0.0, 3.0, 4.0, -3.0, 4.0, 0.0, 0.0;
+    for (const double scale: {1e-300, 1.0, 1e300}) {
+        SCOPED_TRACE(::testing::Message() << "scale=" << scale);
+        const LinearKernel kernel(scale);
+        const auto distances =
+            kernel.energyCorrelationDistances(positions, positions);
+        EXPECT_NEAR(distances(0, 1), std::sqrt(-2.0 * std::log(0.6)), 1e-14);
+        EXPECT_GT(distances(0, 1), 1.0);
+        EXPECT_EQ(distances(0, 2), std::numeric_limits<double>::infinity());
+        EXPECT_EQ(distances(0, 3), std::numeric_limits<double>::infinity());
+        EXPECT_EQ(distances(3, 3), std::numeric_limits<double>::infinity());
+        const auto empty =
+            kernel.energyCorrelationDistances(positions.topRows(0), positions);
+        EXPECT_EQ(empty.rows(), 0);
+        EXPECT_EQ(empty.cols(), 4);
+    }
+}
+
+TEST(KernelOperatorTest, ComposedSupportMatchesNormalizedEnergyCovariance)
+{
+    const auto configuration = makeTriatomicConfiguration();
+    gpr::Coord positions = linearReferencePath();
+    positions.col(4).setConstant(0.1);
+    for (const bool charted: {false, true}) {
+        SCOPED_TRACE(::testing::Message() << "charted=" << charted);
+        gpr::SexpatCF covariance;
+        covariance.setConfInfo(configuration);
+        covariance.setMagnSigma2(0.001);
+        covariance.setLengthScale(0.09);
+        if (charted) covariance.setManifoldChart(makeWaterChart(), 0.23);
+        covariance.setGeodesicHeatReferencePath(positions, 7.0);
+        gpr::Coord right = positions;
+        gpr::FieldMatrixd gram, distances;
+        covariance.calculateCovarianceMatrix(positions, right, gram);
+        covariance.correlationDistances(positions, right, configuration,
+                                        distances);
+        ASSERT_EQ(distances.rows(), positions.rows());
+        ASSERT_EQ(distances.cols(), positions.rows());
+        bool has_anticorrelation = false;
+        for (Eigen::Index i = 0; i < positions.rows(); ++i) {
+            for (Eigen::Index j = 0; j < positions.rows(); ++j) {
+                SCOPED_TRACE(::testing::Message() << "i=" << i << " j=" << j);
+                const double correlation =
+                    gram(i, j) / std::sqrt(gram(i, i) * gram(j, j));
+                if (correlation <= 0.0) {
+                    has_anticorrelation = true;
+                    EXPECT_EQ(distances(i, j),
+                              std::numeric_limits<double>::infinity());
+                } else {
+                    ASSERT_TRUE(std::isfinite(distances(i, j)));
+                    EXPECT_NEAR(
+                        std::exp(-0.5 * distances(i, j) * distances(i, j)),
+                        correlation, 1e-12);
+                }
+            }
+        }
+        EXPECT_TRUE(has_anticorrelation);
+    }
+}
+
+TEST(KernelOperatorTest, ChartHeatHessianActionIncludesBothComponents)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    const Eigen::VectorXd anchor = linearReferencePath().row(2).transpose();
+    const std::vector<PrimitiveInternal> topology{
+        PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
+        PrimitiveInternal::angle(0, 1, 2)};
+    const auto internals = std::make_shared<InternalCoordinateSet>(
+        3, std::vector<char>{},
+        gpr::geometry::resolveCollinearAngles(topology, anchor));
+    const auto chart =
+        std::make_shared<InternalCoordinateChart>(internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    ASSERT_EQ(chart->rank(), 4);
+    const auto heat = std::make_shared<gpr::GeodesicHeat>(
+        std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+            linearReferencePath(), makeTriatomicConfiguration(),
+            gpr::FieldMatrixd::Constant(1, 1, 0.4), 0.7));
+    const auto pullback = std::make_shared<gpr::Pullback>(chart, 1.4, 0.65);
+    const gpr::Sum sum({pullback, heat});
+    const gpr::Coord training = linearReferencePath().middleRows(1, 2);
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.4, 0.5);
+    const Eigen::VectorXd point = linearReferencePath().row(2).transpose();
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.2, 0.4);
+    Eigen::VectorXd actual, chart_action, heat_action;
+    ASSERT_TRUE(heat->meanHessianVector(training, weights, point, direction,
+                                        heat_action));
+    EXPECT_GT(heat_action.norm(), 1e-8);
+    ASSERT_TRUE(pullback->meanHessianVector(training, weights, point, direction,
+                                            chart_action));
+    ASSERT_TRUE(
+        sum.meanHessianVector(training, weights, point, direction, actual));
+    EXPECT_LE((actual - chart_action - heat_action).norm(),
+              1e-12 * actual.norm());
+    constexpr double step = 1e-5;
+    const gpr::Coord plus = (point + step * direction).transpose();
+    const gpr::Coord minus = (point - step * direction).transpose();
+    const Eigen::VectorXd expected =
+        ((sum.jointEnergyGradientCrossCovariance(plus, training) -
+          sum.jointEnergyGradientCrossCovariance(minus, training)) *
+         weights)
+            .tail(9) /
+        (2.0 * step);
+    EXPECT_LE((actual - expected).norm(),
+              2e-6 * std::max(1.0, expected.norm()));
 }
 
 TEST(KernelOperatorTest, GeodesicHeatRejectsNullKernel)
 {
     EXPECT_THROW((void)gpr::GeodesicHeat(nullptr), std::invalid_argument);
+}
+
+#include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
+#include "../../../gpr/linalg/MpiContext.h"
+
+namespace {
+
+gpr::AtomicEnvironments radialEnvironments(const Eigen::VectorXd& positions)
+{
+    const Eigen::Vector3d vector =
+        positions.segment<3>(3) - positions.head<3>();
+    const double distance = vector.norm();
+    gpr::AtomicEnvironments result;
+    result.atomic_numbers = {1, 8};
+    result.values = Eigen::MatrixXd::Constant(2, 1, 1.0 / distance);
+    result.jacobians.assign(2, Eigen::MatrixXd::Zero(6, 1));
+    for (auto& jacobian: result.jacobians) {
+        jacobian.col(0).head<3>() = vector / std::pow(distance, 3);
+        jacobian.col(0).tail<3>() = -jacobian.col(0).head<3>();
+    }
+    return result;
+}
+
+gpr::AtomicEnvironments affineEnvironments(const Eigen::VectorXd& positions)
+{
+    gpr::AtomicEnvironments result;
+    result.atomic_numbers = {1, 1, 8};
+    result.values.resize(3, 7);
+    for (Eigen::Index atom = 0; atom < 3; ++atom) {
+        Eigen::MatrixXd jacobian = Eigen::MatrixXd::Zero(9, 7);
+        for (Eigen::Index feature = 0; feature < 7; ++feature) {
+            for (Eigen::Index dimension = 0; dimension < 6; ++dimension) {
+                jacobian(dimension, feature) =
+                    std::sin(0.17 * (1 + atom + 3 * dimension + 7 * feature));
+                jacobian(6 + dimension % 3, feature) -=
+                    jacobian(dimension, feature);
+            }
+            result.values(atom, feature) =
+                0.03 * (atom + feature) + jacobian.col(feature).dot(positions);
+        }
+        result.jacobians.push_back(std::move(jacobian));
+    }
+    return result;
+}
+
+}  // namespace
+
+TEST(SpeciesEnvironmentKernelTest,
+     TrainingCovarianceReusesTheFittedSymmetricTensor)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const auto positions = queryPositions();
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            affineEnvironments(positions.row(row).transpose()));
+    const Kernel::LengthScales lengths{{1, 0.7}, {8, 1.1}};
+    const Kernel kernel(affineEnvironments, lengths, 1e12);
+    const auto fitted = Kernel::jointWithLogLengthDerivatives(
+                            environments, lengths, 1e12, {1, 8})
+                            .front();
+    const auto training = kernel.jointEnergyGradientCovariance(positions);
+    EXPECT_EQ((training - training.transpose()).cwiseAbs().maxCoeff(), 0.0);
+    EXPECT_EQ((training - fitted).cwiseAbs().maxCoeff(), 0.0);
+}
+
+TEST(SpeciesEnvironmentKernelTest, SelfCrossCovarianceMatchesTrainingTensor)
+{
+    const gpr::SpeciesEnvironmentKernel kernel(affineEnvironments,
+                                               {{1, 0.7}, {8, 1.1}}, 1e12);
+    const auto positions = queryPositions();
+    const auto covariance = kernel.jointEnergyGradientCovariance(positions);
+    const auto cross =
+        kernel.jointEnergyGradientCrossCovariance(positions, positions);
+    EXPECT_EQ((cross - covariance).cwiseAbs().maxCoeff(), 0.0);
+}
+
+TEST(SpeciesEnvironmentKernelTest,
+     ParallelFittingAndPredictionPreserveEveryEntry)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    using Executor = gpr::linalg::LocalExecutor;
+    const Kernel::LengthScales lengths{{1, 0.7}, {8, 1.1}};
+    const Kernel serial(affineEnvironments, lengths, 1e12, Executor(1));
+    Eigen::MatrixXd positions(7, 9);
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        for (Eigen::Index column = 0; column < positions.cols(); ++column)
+            positions(row, column) =
+                waterAnchor()(column) +
+                0.07 * std::sin(static_cast<double>((row + 1) * (column + 1)));
+    const Eigen::MatrixXd query = positions.bottomRows(3).array() + 0.11;
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            affineEnvironments(positions.row(row).transpose()));
+    const auto context = gpr::linalg::MpiContext::local();
+    const auto fitted = Kernel::jointWithLogLengthDerivatives(
+        environments, lengths, 1e12, {1, 8}, context, Executor(1));
+    const auto covariance = serial.jointEnergyGradientCovariance(positions);
+    const auto cross =
+        serial.jointEnergyGradientCrossCovariance(positions, query);
+    const int maximum = Executor::parallelAvailable() ? 4 : 1;
+    for (int threads = 1; threads <= maximum; ++threads) {
+        const Executor execution(threads);
+        const Kernel parallel(affineEnvironments, lengths, 1e12, execution);
+        const auto actual = Kernel::jointWithLogLengthDerivatives(
+            environments, lengths, 1e12, {1, 8}, context, execution);
+        ASSERT_EQ(actual.size(), fitted.size());
+        for (std::size_t channel = 0; channel < actual.size(); ++channel)
+            EXPECT_EQ((actual[channel] - fitted[channel]).cwiseAbs().maxCoeff(),
+                      0.0);
+        EXPECT_EQ(
+            (parallel.jointEnergyGradientCovariance(positions) - covariance)
+                .cwiseAbs()
+                .maxCoeff(),
+            0.0);
+        EXPECT_EQ(
+            (parallel.jointEnergyGradientCrossCovariance(positions, query) -
+             cross)
+                .cwiseAbs()
+                .maxCoeff(),
+            0.0);
+        for (const auto channel: {-1, 0, 5, 8})
+            EXPECT_EQ((parallel.covarianceBlock(positions, query, channel, 2) -
+                       serial.covarianceBlock(positions, query, channel, 2))
+                          .cwiseAbs()
+                          .maxCoeff(),
+                      0.0);
+    }
+}
+
+TEST(SpeciesEnvironmentKernelTest, DifferentCentralElementsDoNotShareEnergy)
+{
+    gpr::AtomicEnvironments left;
+    left.atomic_numbers = {1};
+    left.values = Eigen::MatrixXd::Constant(1, 2, 0.5);
+    left.jacobians = {Eigen::MatrixXd::Zero(3, 2)};
+    auto right = left;
+    right.atomic_numbers = {6};
+    const auto different = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+        left, right, {}, 2.0);
+    EXPECT_EQ(different.squaredNorm(), 0.0);
+    const auto same =
+        gpr::SpeciesEnvironmentKernel::energyGradientBlock(left, left, {}, 2.0);
+    EXPECT_DOUBLE_EQ(same(0, 0), 2.0);
+    EXPECT_EQ(same.bottomRows(3).squaredNorm(), 0.0);
+}
+
+TEST(SpeciesEnvironmentKernelTest, MeanProductAvoidsDenseCartesianBlocks)
+{
+    struct CountingKernel : gpr::SpeciesEnvironmentKernel {
+        using SpeciesEnvironmentKernel::SpeciesEnvironmentKernel;
+        mutable int dense_products = 0;
+        Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+            const Eigen::MatrixXd& left,
+            const Eigen::MatrixXd& right) const override
+        {
+            ++dense_products;
+            return SpeciesEnvironmentKernel::jointEnergyGradientCrossCovariance(
+                left, right);
+        }
+    };
+    using Executor = gpr::linalg::LocalExecutor;
+    const gpr::SpeciesEnvironmentKernel reference(
+        affineEnvironments, {{1, 0.7}, {8, 1.1}}, 1.7, Executor(1));
+    Eigen::MatrixXd training(7, 9);
+    for (Eigen::Index row = 0; row < training.rows(); ++row)
+        for (Eigen::Index d = 0; d < training.cols(); ++d)
+            training(row, d) =
+                waterAnchor()(d) + 0.07 * std::sin((row + 1.0) * (d + 1.0));
+    const Eigen::MatrixXd query = training.bottomRows(3).array() + 0.11;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(70, -1.3, 1.7);
+    const Eigen::VectorXd expected =
+        reference.jointEnergyGradientCrossCovariance(query, training) * weights;
+    const int maximum = Executor::parallelAvailable() ? 4 : 1;
+    for (int threads = 1; threads <= maximum; ++threads) {
+        const CountingKernel kernel(affineEnvironments, {{1, 0.7}, {8, 1.1}},
+                                    1.7, Executor(threads));
+        const auto actual =
+            kernel.applyJointCrossCovariance(query, training, weights);
+        ASSERT_EQ(actual.size(), expected.size());
+        EXPECT_LT((actual - expected).norm(), 1e-12 * expected.norm());
+        EXPECT_EQ(kernel.dense_products, 0);
+    }
+}
+
+TEST(SpeciesEnvironmentKernelTest, FittedMeanOwnsTermsAndEvaluatesEveryQuery)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    gpr::Coord training(2, 6);
+    training << 0, 0, 0, 1.0, 0.2, 0, 0.1, 0, 0.1, 1.2, 0.1, 0.2;
+    Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -1.5, 2.0);
+    const gpr::Coord query = training.array() + 0.03;
+    const Kernel reference(radialEnvironments, {{1, 0.3}, {8, 0.7}}, 1.3);
+    const Eigen::VectorXd expected =
+        reference.jointEnergyGradientCrossCovariance(query, training) * weights;
+    const auto calls = std::make_shared<std::atomic<int>>(0);
+    gpr::KernelOperator::MeanFunction fitted;
+    {
+        const Kernel kernel(
+            [calls](const Eigen::VectorXd& position) {
+                ++*calls;
+                return radialEnvironments(position);
+            },
+            {{1, 0.3}, {8, 0.7}}, 1.3);
+        fitted = kernel.prepareMean(training, weights);
+        ASSERT_TRUE(fitted);
+        EXPECT_EQ(calls->load(), training.rows());
+    }
+    training.setConstant(100.0);
+    weights.setZero();
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        const int before = calls->load();
+        const Eigen::VectorXd actual = fitted(query);
+        EXPECT_EQ(calls->load(), before + query.rows());
+        EXPECT_LT((actual - expected).norm(), 1e-12 * expected.norm());
+    }
+    for (Eigen::Index d = 0; d < query.cols(); ++d) {
+        gpr::Coord plus = query, minus = query;
+        plus.col(d).array() += 1e-6;
+        minus.col(d).array() -= 1e-6;
+        const Eigen::VectorXd fd = (fitted(plus) - fitted(minus)) / 2e-6;
+        EXPECT_LT((fd.head(2) - fitted(query).segment((d + 1) * 2, 2)).norm(),
+                  1e-7);
+    }
+    EXPECT_EQ(fitted(gpr::Coord(0, 6)).size(), 0);
+}
+
+TEST(SpeciesEnvironmentKernelTest, MeanProductPreservesNonlinearFeatureForces)
+{
+    const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments,
+                                               {{1, 0.3}, {8, 0.7}}, 1.3);
+    gpr::Coord training(2, 6);
+    training << 0, 0, 0, 1.0, 0.2, 0, 0.1, 0, 0.1, 1.2, 0.1, 0.2;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -1.5, 2.0);
+    const gpr::Coord query = training.array() + 0.03;
+    const Eigen::VectorXd explicit_product =
+        kernel.jointEnergyGradientCrossCovariance(query, training) * weights;
+    const auto actual =
+        kernel.applyJointCrossCovariance(query, training, weights);
+    EXPECT_LT((actual - explicit_product).norm(),
+              1e-12 * explicit_product.norm());
+    for (Eigen::Index d = 0; d < query.cols(); ++d) {
+        gpr::Coord plus = query, minus = query;
+        plus.col(d).array() += 1e-6;
+        minus.col(d).array() -= 1e-6;
+        const Eigen::VectorXd fd =
+            (kernel.applyJointCrossCovariance(plus, training, weights) -
+             kernel.applyJointCrossCovariance(minus, training, weights)) /
+            2e-6;
+        EXPECT_LT((fd.head(2) - actual.segment((d + 1) * 2, 2)).norm(), 1e-7);
+    }
+    EXPECT_THROW((void)kernel.applyJointCrossCovariance(query, training,
+                                                        weights.head(13)),
+                 std::invalid_argument);
+    EXPECT_EQ(
+        kernel.applyJointCrossCovariance(gpr::Coord(0, 6), training, weights)
+            .size(),
+        0);
+    EXPECT_EQ(kernel
+                  .applyJointCrossCovariance(query, gpr::Coord(0, 6),
+                                             Eigen::VectorXd())
+                  .norm(),
+              0.0);
+}
+
+TEST(SpeciesEnvironmentKernelTest, HermiteHessianDifferentiatesFeatureCurvature)
+{
+    const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments,
+                                               {{1, 0.03}, {8, 0.2}}, 1.3);
+    gpr::Coord training(2, 6);
+    training << 0.0, 0.0, 0.0, 1.0, 0.2, 0.0, 0.1, 0.0, 0.1, 1.2, 0.1, 0.2;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -1.5, 2.0);
+    Eigen::VectorXd x = training.row(0).transpose(), v(6), action;
+    x(3) += 0.02;
+    v << 0.2, -0.4, 0.5, -0.3, 0.7, 0.9;
+    Eigen::MatrixXd hessian(6, 6);
+    for (Eigen::Index d = 0; d < 6; ++d) {
+        ASSERT_TRUE(kernel.meanHessianVector(
+            training, weights, x, Eigen::VectorXd::Unit(6, d), action));
+        hessian.col(d) = action;
+    }
+    EXPECT_LT((hessian - hessian.transpose()).norm(), 1e-9 * hessian.norm());
+    ASSERT_TRUE(kernel.meanHessianVector(training, weights, x, v, action));
+    EXPECT_LT((action - hessian * v).norm(), 1e-9 * hessian.norm());
+    const gpr::Coord plus = (x + 1e-6 * v).transpose();
+    const gpr::Coord minus = (x - 1e-6 * v).transpose();
+    const Eigen::VectorXd reference =
+        ((kernel.jointEnergyGradientCrossCovariance(plus, training) -
+          kernel.jointEnergyGradientCrossCovariance(minus, training)) *
+         weights)
+            .tail(6) /
+        2e-6;
+    EXPECT_LT((action - reference).norm(), 2e-7 * hessian.norm());
+}
+
+TEST(SpeciesEnvironmentKernelTest, CartesianDerivativesComeFromEnergyCovariance)
+{
+    Eigen::VectorXd a(6), b(6);
+    a << 0.0, 0.0, 0.0, 1.0, 0.2, 0.0;
+    b << 0.1, 0.0, 0.1, 1.2, 0.1, 0.2;
+    const gpr::SpeciesEnvironmentKernel::LengthScales scales{{1, 0.4},
+                                                             {8, 0.8}};
+    const auto left = radialEnvironments(a);
+    const auto center = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+        left, radialEnvironments(b), scales, 1.7);
+    const double step = 1e-5;
+    for (Eigen::Index d = 0; d < b.size(); ++d) {
+        auto plus = b, minus = b;
+        plus(d) += step;
+        minus(d) -= step;
+        const auto kp = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+            left, radialEnvironments(plus), scales, 1.7);
+        const auto km = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+            left, radialEnvironments(minus), scales, 1.7);
+        for (Eigen::Index row = 0; row < center.rows(); ++row)
+            EXPECT_NEAR(center(row, 1 + d),
+                        (kp(row, 0) - km(row, 0)) / (2 * step), 2e-8);
+    }
+}
+
+TEST(SpeciesEnvironmentKernelTest,
+     FitScopedLengthDerivativesMatchFiniteDifferences)
+{
+    Eigen::MatrixXd positions(3, 6);
+    positions << 0, 0, 0, 1, 0, 0, 0, 0, 0, 1.1, 0.1, 0, 0.1, 0, 0, 1.2, 0.1,
+        0.2;
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const Kernel::LengthScales scales{{1, 0.4}, {8, 0.8}};
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            radialEnvironments(positions.row(row).transpose()));
+    const Kernel kernel(radialEnvironments, scales, 1.7);
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+    direction(3) = 1.0;
+    EXPECT_NEAR(kernel.directionalInverseLength(positions.row(0).transpose(),
+                                                direction),
+                2.5, 1e-14);
+    EXPECT_LT((Kernel::jointFromEnvironments(environments, scales, 1.7) -
+               kernel.jointEnergyGradientCovariance(positions))
+                  .norm(),
+              1e-12);
+    constexpr double step = 1e-5;
+    for (const int species: {1, 8}) {
+        auto plus = scales, minus = scales;
+        plus[species] *= std::exp(step);
+        minus[species] *= std::exp(-step);
+        const Eigen::MatrixXd reference =
+            (Kernel::jointFromEnvironments(environments, plus, 1.7) -
+             Kernel::jointFromEnvironments(environments, minus, 1.7)) /
+            (2 * step);
+        const Eigen::MatrixXd derivative =
+            Kernel::jointFromEnvironments(environments, scales, 1.7, species);
+        EXPECT_LT((derivative - reference).norm(), 1e-7);
+        EXPECT_LT((derivative - derivative.transpose()).norm(), 1e-12);
+    }
+}
+
+TEST(SpeciesEnvironmentKernelTest,
+     FusedJointDerivativesPreserveSpeciesOrderAndCartesianChannels)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    Eigen::MatrixXd positions(3, 6);
+    positions << 0, 0, 0, 1, 0, 0, 0, 0, 0, 1.1, 0.1, 0, 0.1, 0, 0, 1.2, 0.1,
+        0.2;
+    const Kernel::LengthScales scales{{1, 0.4}, {8, 0.8}, {6, 0.7}};
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            radialEnvironments(positions.row(row).transpose()));
+    const std::vector<int> species{8, 6, 1};
+    const auto fused = Kernel::jointWithLogLengthDerivatives(
+        environments, scales, 1.7, species);
+    ASSERT_EQ(fused.size(), 4u);
+    const Kernel kernel(radialEnvironments, scales, 1.7);
+    EXPECT_LT((fused.front() - kernel.jointEnergyGradientCovariance(positions))
+                  .norm(),
+              1e-12);
+    EXPECT_EQ(fused[2].norm(), 0.0);
+    constexpr double step = 1e-5;
+    for (std::size_t parameter = 0; parameter < species.size(); ++parameter) {
+        auto plus = scales, minus = scales;
+        plus[species[parameter]] *= std::exp(step);
+        minus[species[parameter]] *= std::exp(-step);
+        const Kernel upper(radialEnvironments, plus, 1.7);
+        const Kernel lower(radialEnvironments, minus, 1.7);
+        const Eigen::MatrixXd numerical =
+            (upper.jointEnergyGradientCovariance(positions) -
+             lower.jointEnergyGradientCovariance(positions)) /
+            (2 * step);
+        EXPECT_LT((fused[parameter + 1] - numerical).norm(), 1e-7);
+        EXPECT_LT((fused[parameter + 1] -
+                   Kernel::jointFromEnvironments(environments, scales, 1.7,
+                                                 species[parameter]))
+                      .norm(),
+                  1e-12);
+    }
+    auto invalid = environments;
+    invalid[1].jacobians[0](0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(
+        Kernel::jointWithLogLengthDerivatives(invalid, scales, 1.7, species),
+        std::invalid_argument);
+    EXPECT_THROW(
+        Kernel::jointWithLogLengthDerivatives(environments, scales, 1.7, {0}),
+        std::invalid_argument);
+}
+
+TEST(SpeciesEnvironmentKernelTest,
+     JointLayoutIsPositiveSemidefiniteAndTranslationInvariant)
+{
+    const gpr::SpeciesEnvironmentKernel kernel(radialEnvironments,
+                                               {{1, 0.4}, {8, 0.8}}, 1.7);
+    Eigen::MatrixXd positions(3, 6);
+    positions << 0, 0, 0, 1, 0, 0, 0, 0, 0, 1.1, 0.1, 0, 0.1, 0, 0, 1.2, 0.1,
+        0.2;
+    const auto covariance = kernel.jointEnergyGradientCovariance(positions);
+    ASSERT_EQ(covariance.rows(), 21);
+    expectSymmetricPositiveSemidefinite(covariance);
+    for (Eigen::Index axis = 0; axis < 3; ++axis) {
+        const Eigen::MatrixXd sum = covariance.middleRows(3 * (axis + 1), 3) +
+                                    covariance.middleRows(3 * (axis + 4), 3);
+        EXPECT_NEAR(sum.norm(), 0.0, 1e-12);
+    }
+    for (Eigen::Index left_channel = -1; left_channel < 6; ++left_channel) {
+        for (Eigen::Index right_channel = -1; right_channel < 6;
+             ++right_channel) {
+            const auto block = kernel.covarianceBlock(
+                positions, positions, left_channel, right_channel);
+            EXPECT_TRUE(
+                block.isApprox(covariance.block(3 * (left_channel + 1),
+                                                3 * (right_channel + 1), 3, 3),
+                               1e-13));
+        }
+    }
+}
+
+TEST(SpeciesEnvironmentKernelTest, EnvironmentOrderingDoesNotChangeCovariance)
+{
+    Eigen::VectorXd positions(6);
+    positions << 0, 0, 0, 1.2, 0.1, 0;
+    const auto original = radialEnvironments(positions);
+    auto reordered = original;
+    std::swap(reordered.atomic_numbers[0], reordered.atomic_numbers[1]);
+    reordered.values.row(0).swap(reordered.values.row(1));
+    std::swap(reordered.jacobians[0], reordered.jacobians[1]);
+    const auto expected = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+        original, original, {}, 1.0);
+    const auto actual = gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+        reordered, original, {}, 1.0);
+    EXPECT_TRUE(actual.isApprox(expected, 1e-14));
+    EXPECT_EQ(gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+                  original, original, {}, 0.0)
+                  .squaredNorm(),
+              0.0);
+}
+
+#include "../../../gpr/covariance_functions/ConditionedKernel.h"
+
+namespace {
+
+/// A spread of water-like configurations, distinct enough that the
+/// environment covariance between them is neither one nor zero.
+Eigen::MatrixXd environmentSpread(Eigen::Index count)
+{
+    Eigen::MatrixXd positions(count, 9);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        positions.row(row) = waterAnchor().transpose();
+        for (Eigen::Index column = 0; column < 9; ++column)
+            positions(row, column) +=
+                0.05 * std::sin(0.7 * (row + 1) + 0.31 * column);
+    }
+    return positions;
+}
+
+std::vector<gpr::AtomicEnvironments> spreadEnvironments(
+    const Eigen::MatrixXd& positions)
+{
+    std::vector<gpr::AtomicEnvironments> environments;
+    environments.reserve(positions.rows());
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            affineEnvironments(positions.row(row).transpose()));
+    return environments;
+}
+
+const gpr::SpeciesEnvironmentKernel::LengthScales& spreadLengths()
+{
+    static const gpr::SpeciesEnvironmentKernel::LengthScales lengths{{1, 0.7},
+                                                                     {8, 1.1}};
+    return lengths;
+}
+
+/// Posterior of a residual conditioned to vanish at the leading anchors,
+/// evaluated on the trailing query configurations.
+struct ResidualPosterior {
+    Eigen::MatrixXd covariance;
+    Eigen::VectorXd mean;
+};
+
+ResidualPosterior conditionResidual(const Eigen::MatrixXd& joint,
+                                    Eigen::Index anchors, Eigen::Index queries,
+                                    Eigen::Index dimensions,
+                                    const Eigen::VectorXd& anchor_values,
+                                    double noise)
+{
+    const Eigen::Index channels = dimensions + 1;
+    const Eigen::Index na = anchors * channels, nq = queries * channels;
+    const Eigen::Index rows = anchors + queries;
+    Eigen::MatrixXd aa(na, na), aq(na, nq);
+    for (Eigen::Index a = 0; a <= dimensions; ++a)
+        for (Eigen::Index b = 0; b <= dimensions; ++b) {
+            aa.block(a * anchors, b * anchors, anchors, anchors) =
+                joint.block(a * rows, b * rows, anchors, anchors);
+            aq.block(a * anchors, b * queries, anchors, queries) =
+                joint.block(a * rows, b * rows + anchors, anchors, queries);
+        }
+    Eigen::MatrixXd qq(nq, nq);
+    for (Eigen::Index a = 0; a <= dimensions; ++a)
+        for (Eigen::Index b = 0; b <= dimensions; ++b)
+            qq.block(a * queries, b * queries, queries, queries) = joint.block(
+                a * rows + anchors, b * rows + anchors, queries, queries);
+    aa.diagonal().array() += noise;
+    const Eigen::LLT<Eigen::MatrixXd> factor(aa);
+    EXPECT_EQ(factor.info(), Eigen::Success);
+    const Eigen::MatrixXd weights = factor.solve(aq);
+    return {qq - aq.transpose() * weights, weights.transpose() * anchor_values};
+}
+
+}  // namespace
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     EveryConfigurationInducingIsTheExactTensor)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const auto environments = spreadEnvironments(environmentSpread(5));
+    std::vector<Eigen::Index> inducing{0, 1, 2, 3, 4};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+        environments, spreadLengths(), 3.0, {1, 8});
+    const auto sparse = Kernel::sparseJointWithLogLengthDerivatives(
+        environments, inducing, spreadLengths(), 3.0, {1, 8},
+        gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+        gpr::linalg::configuredEnvironmentGpu());
+    ASSERT_EQ(sparse.size(), exact.size());
+    for (std::size_t channel = 0; channel < exact.size(); ++channel)
+        EXPECT_EQ((sparse[channel] - exact[channel]).cwiseAbs().maxCoeff(), 0.0)
+            << "channel " << channel;
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     InducingConfigurationsThatSpanTheDataReproduceTheExactTensor)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    Eigen::MatrixXd positions = environmentSpread(5);
+    // The last configuration repeats the second, so the four distinct ones
+    // span every row of the exact covariance.
+    positions.row(4) = positions.row(1);
+    const auto environments = spreadEnvironments(positions);
+    const std::vector<Eigen::Index> inducing{0, 1, 2, 3};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+        environments, spreadLengths(), 3.0, {1, 8});
+    const auto sparse = Kernel::sparseJointWithLogLengthDerivatives(
+        environments, inducing, spreadLengths(), 3.0, {1, 8},
+        gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+        gpr::linalg::configuredEnvironmentGpu());
+    ASSERT_EQ(sparse.size(), exact.size());
+    for (std::size_t channel = 0; channel < exact.size(); ++channel) {
+        const double scale = exact[channel].cwiseAbs().maxCoeff();
+        EXPECT_LT((sparse[channel] - exact[channel]).cwiseAbs().maxCoeff(),
+                  1e-8 * std::max(scale, 1.0))
+            << "channel " << channel;
+    }
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest, EachConfigurationKeepsItsOwnExactBlock)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const Eigen::Index count = 6, dimensions = 9;
+    const auto environments = spreadEnvironments(environmentSpread(count));
+    const std::vector<Eigen::Index> inducing{0, 2};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+        environments, spreadLengths(), 3.0, {1, 8});
+    const auto sparse = Kernel::sparseJointWithLogLengthDerivatives(
+        environments, inducing, spreadLengths(), 3.0, {1, 8},
+        gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+        gpr::linalg::configuredEnvironmentGpu());
+    double own_block_error = 0.0, cross_configuration_gap = 0.0;
+    for (std::size_t channel = 0; channel < exact.size(); ++channel)
+        for (Eigen::Index a = 0; a <= dimensions; ++a)
+            for (Eigen::Index b = 0; b <= dimensions; ++b)
+                for (Eigen::Index i = 0; i < count; ++i)
+                    for (Eigen::Index j = 0; j < count; ++j) {
+                        const double difference = std::abs(
+                            sparse[channel](a * count + i, b * count + j) -
+                            exact[channel](a * count + i, b * count + j));
+                        if (i == j)
+                            own_block_error =
+                                std::max(own_block_error, difference);
+                        else
+                            cross_configuration_gap =
+                                std::max(cross_configuration_gap, difference);
+                    }
+    EXPECT_EQ(own_block_error, 0.0);
+    EXPECT_GT(cross_configuration_gap, 0.0);
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     ProjectedPriorNeverExceedsTheExactPrior)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const Eigen::Index count = 6;
+    const auto environments = spreadEnvironments(environmentSpread(count));
+    const std::vector<Eigen::Index> inducing{0, 2};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+                           environments, spreadLengths(), 3.0, {1, 8})
+                           .front();
+    // Without the restored blocks the projection is the Nystrom lower bound;
+    // the restored blocks add a block-diagonal positive semidefinite term, so
+    // the prior stays a covariance.
+    const auto sparse =
+        Kernel::sparseJointWithLogLengthDerivatives(
+            environments, inducing, spreadLengths(), 3.0, {1, 8},
+            gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+            gpr::linalg::configuredEnvironmentGpu())
+            .front();
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(sparse);
+    ASSERT_EQ(solver.info(), Eigen::Success);
+    EXPECT_GT(solver.eigenvalues().minCoeff(),
+              -1e-8 * sparse.cwiseAbs().maxCoeff());
+    EXPECT_LT((sparse - sparse.transpose()).cwiseAbs().maxCoeff(),
+              1e-10 * sparse.cwiseAbs().maxCoeff());
+    EXPECT_EQ((sparse.diagonal() - exact.diagonal()).cwiseAbs().maxCoeff(),
+              0.0);
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     FewerInducingConfigurationsDoNotLowerTheResidualVariance)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const Eigen::Index count = 7, anchors = 3, dimensions = 9;
+    const Eigen::Index queries = count - anchors;
+    const auto environments = spreadEnvironments(environmentSpread(count));
+    // Every anchor is inducing, so the conditioning solve is the exact one.
+    const std::vector<Eigen::Index> inducing{0, 1, 2, 4};
+    const auto exact = Kernel::jointWithLogLengthDerivatives(
+                           environments, spreadLengths(), 3.0, {1, 8})
+                           .front();
+    const auto sparse =
+        Kernel::sparseJointWithLogLengthDerivatives(
+            environments, inducing, spreadLengths(), 3.0, {1, 8},
+            gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+            gpr::linalg::configuredEnvironmentGpu())
+            .front();
+    Eigen::VectorXd anchor_values(anchors * (dimensions + 1));
+    for (Eigen::Index row = 0; row < anchor_values.size(); ++row)
+        anchor_values(row) = 0.01 * std::sin(0.53 * row);
+    const auto exact_posterior = conditionResidual(
+        exact, anchors, queries, dimensions, anchor_values, 1e-4);
+    const auto sparse_posterior = conditionResidual(
+        sparse, anchors, queries, dimensions, anchor_values, 1e-4);
+    const double scale = exact_posterior.covariance.diagonal().maxCoeff();
+    ASSERT_GT(scale, 0.0);
+    // Reported variances are the sparse posterior's. They are never below the
+    // exact ones: the conditioning is exact because the anchors are inducing,
+    // and each configuration keeps its own exact block.
+    for (Eigen::Index row = 0; row < sparse_posterior.covariance.rows(); ++row)
+        EXPECT_GE(sparse_posterior.covariance(row, row),
+                  exact_posterior.covariance(row, row) - 1e-10 * scale)
+            << "row " << row;
+    EXPECT_LT(
+        (sparse_posterior.mean - exact_posterior.mean).cwiseAbs().maxCoeff(),
+        1e-10 * std::max(exact_posterior.mean.cwiseAbs().maxCoeff(), 1.0));
+    // The approximation is real: correlations between distinct
+    // configurations are not the exact ones.
+    EXPECT_GT((sparse_posterior.covariance - exact_posterior.covariance)
+                  .cwiseAbs()
+                  .maxCoeff(),
+              0.0);
+}
+
+TEST(SparseSpeciesEnvironmentKernelTest,
+     LogLengthDerivativesDifferentiateTheProjectedCovariance)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const auto environments = spreadEnvironments(environmentSpread(6));
+    const std::vector<Eigen::Index> inducing{0, 3};
+    const auto tensors = Kernel::sparseJointWithLogLengthDerivatives(
+        environments, inducing, spreadLengths(), 3.0, {1, 8},
+        gpr::linalg::MpiContext::local(), gpr::linalg::LocalExecutor{},
+        gpr::linalg::configuredEnvironmentGpu());
+    const double step = 1e-5;
+    for (std::size_t index = 0; index < 2; ++index) {
+        const int species = index == 0 ? 1 : 8;
+        auto forward = spreadLengths(), backward = spreadLengths();
+        forward[species] *= std::exp(step);
+        backward[species] *= std::exp(-step);
+        const auto high = Kernel::sparseJointFromEnvironments(
+            environments, inducing, forward, 3.0);
+        const auto low = Kernel::sparseJointFromEnvironments(
+            environments, inducing, backward, 3.0);
+        const Eigen::MatrixXd numerical = (high - low) / (2.0 * step);
+        const Eigen::MatrixXd& analytical = tensors[index + 1];
+        const double scale = numerical.cwiseAbs().maxCoeff();
+        ASSERT_GT(scale, 0.0);
+        EXPECT_LT((numerical - analytical).cwiseAbs().maxCoeff(), 1e-5 * scale)
+            << "species " << species;
+    }
+}
+
+TEST(ConditionedKernelTest, MeanProductComposesWithTheFullKernelPrior)
+{
+    const auto chart = makeWaterChart();
+    const auto environment = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+        affineEnvironments,
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+    const auto primitive = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+            std::make_shared<gpr::Pullback>(chart, 1.3, 0.5), environment});
+    const gpr::Coord training = queryPositions();
+    gpr::Coord query = training;
+    query(0, 3) += 0.03;
+    query(1, 7) -= 0.02;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    const gpr::ConditionedKernel conditioned(
+        primitive, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+    for (const gpr::KernelOperator* kernel:
+         {static_cast<const gpr::KernelOperator*>(primitive.get()),
+          static_cast<const gpr::KernelOperator*>(&conditioned)}) {
+        for (const gpr::Coord* positions:
+             {static_cast<const gpr::Coord*>(&query), &training}) {
+            const Eigen::VectorXd explicit_product =
+                kernel->jointEnergyGradientCrossCovariance(*positions,
+                                                           training) *
+                weights;
+            EXPECT_LT((kernel->applyJointCrossCovariance(*positions, training,
+                                                         weights) -
+                       explicit_product)
+                          .norm(),
+                      2e-12 * std::max(1.0, explicit_product.norm()));
+        }
+    }
+}
+
+TEST(ConditionedKernelTest, FittedMeanOwnsTheComposedKernelAndAnchorSolve)
+{
+    const gpr::Coord training = queryPositions();
+    const gpr::Coord query = training.array() + 0.04;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    gpr::KernelOperator::MeanFunction fitted;
+    Eigen::VectorXd expected;
+    {
+        auto environment = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+            affineEnvironments,
+            gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}},
+            1.7);
+        auto primitive = std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+                std::make_shared<gpr::Pullback>(makeWaterChart(), 1.3, 0.5),
+                environment});
+        const gpr::ConditionedKernel kernel(
+            primitive, training.topRows(1),
+            Eigen::VectorXd::Constant(10, 1e-4));
+        expected = kernel.applyJointCrossCovariance(query, training, weights);
+        fitted = kernel.prepareMean(training, weights);
+        ASSERT_TRUE(fitted);
+    }
+    EXPECT_EQ((fitted(query) - expected).norm(), 0.0);
+}
+
+TEST(ConditionedKernelTest, FittedProjectionDoesNotReassembleAnchorCovariance)
+{
+    const auto evaluations = std::make_shared<std::atomic<int>>(0);
+    auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+        [evaluations](const Eigen::VectorXd& position) {
+            ++*evaluations;
+            return affineEnvironments(position);
+        },
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+    const gpr::Coord positions = queryPositions();
+    const gpr::Coord anchors = positions.topRows(1);
+    const gpr::Coord query = positions.bottomRows(1);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(10, 1e-4);
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd expected;
+    ASSERT_TRUE(
+        projection.prepare(primitive->jointEnergyGradientCovariance(positions),
+                           1, 1, 9, noise, expected));
+    evaluations->store(0);
+    const auto fitted = std::move(projection).intoKernel(primitive, anchors);
+    // Fixed anchor functionals are prepared once; no covariance is rebuilt.
+    EXPECT_EQ(evaluations->load(), anchors.rows());
+    EXPECT_LT((fitted->jointEnergyGradientCovariance(query) - expected).norm(),
+              1e-12);
+    EXPECT_THROW((void)std::move(projection).intoKernel(primitive, anchors),
+                 std::invalid_argument);
+}
+
+TEST(ConditionedKernelTest, FittedMeanEvaluatesEachQueryOnce)
+{
+    const auto evaluations = std::make_shared<std::atomic<int>>(0);
+    auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+        [evaluations](const Eigen::VectorXd& position) {
+            ++*evaluations;
+            return affineEnvironments(position);
+        },
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.7);
+    const gpr::Coord training = queryPositions();
+    const gpr::Coord query = training.array() + 0.04;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    const gpr::ConditionedKernel kernel(primitive, training.topRows(1),
+                                        Eigen::VectorXd::Constant(10, 1e-4));
+    const Eigen::VectorXd expected =
+        kernel.jointEnergyGradientCrossCovariance(query, training) * weights;
+    const auto fitted = kernel.prepareMean(training, weights);
+    ASSERT_TRUE(fitted);
+    evaluations->store(0);
+    for (int call = 1; call <= 2; ++call) {
+        const auto actual = fitted(query);
+        EXPECT_EQ(evaluations->load(), call * query.rows());
+        EXPECT_LT((actual - expected).norm(),
+                  2e-12 * std::max(1.0, expected.norm()));
+    }
+}
+
+TEST(ConditionedKernelTest, FittedCrossCovarianceOwnsItsObservationFunctionals)
+{
+    const auto evaluations = std::make_shared<std::atomic<int>>(0);
+    gpr::Coord training = queryPositions();
+    const gpr::Coord query = training.array() + 0.04;
+    Eigen::MatrixXd expected;
+    gpr::KernelOperator::CrossCovarianceFunction fitted;
+    {
+        auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+            [evaluations](const Eigen::VectorXd& position) {
+                ++*evaluations;
+                return affineEnvironments(position);
+            },
+            gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}},
+            1.7);
+        auto sum = std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{primitive});
+        auto kernel = std::make_shared<gpr::ConditionedKernel>(
+            sum, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+        expected = kernel->jointEnergyGradientCrossCovariance(query, training);
+        fitted = gpr::makeKernelCrossCovariance(kernel, training);
+        ASSERT_TRUE(fitted);
+    }
+    training.setConstant(100.0);
+    evaluations->store(0);
+    for (int call = 1; call <= 2; ++call) {
+        const Eigen::MatrixXd actual = fitted(query);
+        EXPECT_EQ(evaluations->load(), 2 * call * query.rows());
+        EXPECT_LT((actual - expected).norm(),
+                  2e-12 * std::max(1.0, expected.norm()));
+    }
+    EXPECT_EQ(fitted(query.topRows(0)).rows(), 0);
+}
+
+TEST(ConditionedKernelTest, FittedHessianEvaluatesOnlyTheQueryStencil)
+{
+    const auto evaluations = std::make_shared<std::atomic<int>>(0);
+    gpr::Coord training = queryPositions();
+    Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.7, 1.1);
+    const Eigen::VectorXd position = training.row(0).transpose().array() + 0.04;
+    const Eigen::VectorXd direction =
+        Eigen::VectorXd::LinSpaced(position.size(), -0.4, 0.8).normalized();
+    gpr::KernelOperator::MeanHessianFunction fitted;
+    Eigen::VectorXd expected;
+    {
+        auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+            [evaluations](const Eigen::VectorXd& point) {
+                ++*evaluations;
+                return affineEnvironments(point);
+            },
+            gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}},
+            1.7);
+        auto sum = std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const gpr::KernelOperator>>{primitive});
+        auto kernel = std::make_shared<gpr::ConditionedKernel>(
+            sum, training.topRows(1), Eigen::VectorXd::Constant(10, 1e-4));
+        ASSERT_TRUE(kernel->meanHessianVector(training, weights, position,
+                                              direction, expected));
+        fitted = gpr::makeKernelMeanHessianVector(kernel, training, weights);
+        ASSERT_TRUE(fitted);
+    }
+    training.setConstant(100.0);
+    weights.setZero();
+    evaluations->store(0);
+    for (int call = 1; call <= 2; ++call) {
+        Eigen::VectorXd actual;
+        ASSERT_TRUE(fitted(position, direction, actual));
+        EXPECT_EQ(evaluations->load(), 5 * call);
+        EXPECT_LT((actual - expected).norm(),
+                  2e-11 * std::max(1.0, expected.norm()));
+    }
+}
+
+TEST(ConditionedKernelTest, SelfCrossCovarianceMatchesFittedResidualTensor)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const auto positions = queryPositions();
+    const Kernel::LengthScales lengths{{1, 0.7}, {8, 1.1}};
+    const auto primitive =
+        std::make_shared<Kernel>(affineEnvironments, lengths, 1e12);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(10, 10.0);
+    const gpr::ConditionedKernel kernel(primitive, positions.topRows(1), noise);
+    const gpr::Coord query = positions.bottomRows(1);
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            affineEnvironments(positions.row(row).transpose()));
+    const auto joint =
+        Kernel::jointFromEnvironments(environments, lengths, 1e12);
+    Eigen::MatrixXd fitted;
+    std::vector<Eigen::MatrixXd> derivatives;
+    ASSERT_TRUE(gpr::conditionKernelMatrix(joint, {}, 1, 1, 9, noise, fitted,
+                                           derivatives));
+    const auto covariance = kernel.jointEnergyGradientCovariance(query);
+    const auto cross = kernel.jointEnergyGradientCrossCovariance(query, query);
+    EXPECT_EQ((covariance - fitted).cwiseAbs().maxCoeff(), 0.0);
+    EXPECT_EQ((cross - fitted).cwiseAbs().maxCoeff(), 0.0);
+}
+
+TEST(KernelOperatorTest, MarginalsMatchComposedAndConditionedKernels)
+{
+    const auto chart = makeWaterChart();
+    auto first = std::make_shared<gpr::Pullback>(chart, 2.0, 0.5);
+    auto second = std::make_shared<gpr::Pullback>(chart, 1.25, 0.8);
+    auto sum = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{first, second});
+    Eigen::MatrixXd positions(5, 9);
+    positions.topRows(2) = queryPositions();
+    for (Eigen::Index i = 2; i < 5; ++i) {
+        positions.row(i) = positions.row(i % 2);
+        positions(i, 3) += 0.04 * i;
+    }
+    auto conditioned = std::make_shared<gpr::ConditionedKernel>(
+        sum, positions.topRows(2), Eigen::VectorXd::Constant(20, 1e-5));
+    for (const std::shared_ptr<const gpr::KernelOperator>& kernel:
+         std::vector<std::shared_ptr<const gpr::KernelOperator>>{first, sum,
+                                                                 conditioned}) {
+        const auto expected =
+            kernel->jointEnergyGradientCovariance(positions).diagonal().eval();
+        const auto actual = kernel->jointEnergyGradientDiagonal(positions);
+        ASSERT_EQ(actual.size(), 50);
+        EXPECT_LT((actual - expected).cwiseAbs().maxCoeff(), 1e-11);
+        EXPECT_EQ(
+            kernel->jointEnergyGradientDiagonal(Eigen::MatrixXd(0, 9)).size(),
+            0);
+    }
+    Eigen::MatrixXd invalid = positions;
+    invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW((void)sum->jointEnergyGradientDiagonal(invalid),
+                 std::invalid_argument);
+}
+
+TEST(ConditionedKernelTest, RetainedEnergyAndForceVarianceRespectsAnchorNoise)
+{
+    Eigen::MatrixXd positions(3, 6);
+    positions << 0, 0, 0, 1, 0, 0, 0, 0, 0, 1.1, 0.1, 0, 0.1, 0, 0, 1.2, 0.1,
+        0.2;
+    const auto primitive = std::make_shared<gpr::SpeciesEnvironmentKernel>(
+        radialEnvironments,
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.4}, {8, 0.8}}, 1.7);
+    constexpr double noise = 1e-6;
+    const gpr::ConditionedKernel kernel(primitive, positions.topRows(1),
+                                        Eigen::VectorXd::Constant(7, noise));
+    const auto covariance = kernel.jointEnergyGradientCovariance(positions);
+    expectSymmetricPositiveSemidefinite(covariance);
+    for (Eigen::Index channel = 0; channel < 7; ++channel)
+        EXPECT_LE(covariance(3 * channel, 3 * channel), noise * (1.0 + 1e-8));
+    for (Eigen::Index left = -1; left < 6; ++left)
+        for (Eigen::Index right = -1; right < 6; ++right)
+            EXPECT_LT(
+                (kernel.covarianceBlock(positions, positions, left, right) -
+                 covariance.block(3 * (left + 1), 3 * (right + 1), 3, 3))
+                    .norm(),
+                1e-12);
+}
+
+TEST(ConditionedKernelTest,
+     ParameterDerivativeDifferentiatesTheSameConditioning)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    Eigen::MatrixXd positions(3, 6);
+    positions << 0, 0, 0, 1, 0, 0, 0, 0, 0, 1.1, 0.1, 0, 0.1, 0, 0, 1.2, 0.1,
+        0.2;
+    std::vector<gpr::AtomicEnvironments> environments;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            radialEnvironments(positions.row(row).transpose()));
+    const Kernel::LengthScales lengths{{1, 0.4}, {8, 0.8}};
+    const auto joint =
+        Kernel::jointFromEnvironments(environments, lengths, 1.7);
+    const auto derivative =
+        Kernel::jointFromEnvironments(environments, lengths, 1.7, 1);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(7, 1e-3);
+    Eigen::MatrixXd covariance;
+    std::vector<Eigen::MatrixXd> derivatives;
+    ASSERT_TRUE(gpr::conditionKernelMatrix(joint, {derivative}, 1, 2, 6, noise,
+                                           covariance, derivatives));
+    auto evaluated = [&](double shift) {
+        auto shifted = lengths;
+        shifted[1] *= std::exp(shift);
+        const gpr::ConditionedKernel kernel(
+            std::make_shared<Kernel>(radialEnvironments, shifted, 1.7),
+            positions.topRows(1), noise);
+        return kernel.jointEnergyGradientCovariance(positions.bottomRows(2));
+    };
+    EXPECT_LT((covariance - evaluated(0.0)).norm(), 1e-12);
+    const Eigen::MatrixXd finite_difference =
+        (evaluated(1e-5) - evaluated(-1e-5)) / 2e-5;
+    ASSERT_EQ(derivatives.size(), 1);
+    EXPECT_LT((derivatives[0] - finite_difference).norm(), 1e-6);
+}
+
+TEST(ConditionedKernelTest, AdjointPreservesDerivativeContractions)
+{
+    for (Eigen::Index anchors: {1, 2})
+        for (Eigen::Index queries: {1, 3}) {
+            constexpr Eigen::Index dimensions = 2;
+            const Eigen::Index channels =
+                (anchors + queries) * (dimensions + 1);
+            const Eigen::Index nq = queries * (dimensions + 1);
+            Eigen::MatrixXd basis(channels, channels);
+            for (Eigen::Index i = 0; i < channels; ++i)
+                for (Eigen::Index j = 0; j < channels; ++j)
+                    basis(i, j) = std::sin(0.17 * i + 0.31 * j + 0.013 * i * j);
+            const Eigen::MatrixXd joint =
+                basis * basis.transpose() +
+                Eigen::MatrixXd::Identity(channels, channels);
+            const Eigen::MatrixXd direction = basis + basis.transpose();
+            const Eigen::MatrixXd weight = basis.topLeftCorner(nq, nq);
+            const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(
+                anchors * (dimensions + 1), 0.01, 0.08);
+            gpr::ConditionalKernelProjection projection;
+            Eigen::MatrixXd covariance;
+            ASSERT_TRUE(projection.prepare(joint, anchors, queries, dimensions,
+                                           noise, covariance));
+            const Eigen::MatrixXd pulled = projection.adjoint(weight);
+            const double forward =
+                (weight.array() * projection.derivative(direction).array())
+                    .sum();
+            const double backward = (pulled.array() * direction.array()).sum();
+            EXPECT_NEAR(forward, backward, 1e-11);
+            EXPECT_LT((pulled - pulled.transpose()).norm(), 1e-13);
+            auto objective = [&](double step) {
+                gpr::ConditionalKernelProjection shifted;
+                Eigen::MatrixXd value;
+                if (!shifted.prepare(joint + step * direction, anchors, queries,
+                                     dimensions, noise, value))
+                    throw std::runtime_error(
+                        "invalid finite difference covariance");
+                return (weight.array() * value.array()).sum();
+            };
+            EXPECT_NEAR(backward, (objective(1e-5) - objective(-1e-5)) / 2e-5,
+                        1e-7);
+        }
+}
+
+TEST(ConditionedKernelTest, AdjointRejectsInvalidWeightsAndUnpreparedState)
+{
+    gpr::ConditionalKernelProjection projection;
+    const Eigen::MatrixXd joint = Eigen::MatrixXd::Identity(4, 4);
+    const Eigen::MatrixXd weight = Eigen::MatrixXd::Identity(2, 2);
+    EXPECT_THROW(projection.adjoint(weight), std::invalid_argument);
+    Eigen::MatrixXd covariance;
+    ASSERT_TRUE(projection.prepare(joint, 1, 1, 1, Eigen::VectorXd::Ones(2),
+                                   covariance));
+    EXPECT_THROW(projection.adjoint(joint), std::invalid_argument);
+    Eigen::MatrixXd invalid = weight;
+    invalid(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(projection.adjoint(invalid), std::invalid_argument);
+}
+
+TEST(ConditionedKernelTest, ParallelDerivativesPreserveEveryEntry)
+{
+    constexpr Eigen::Index anchors = 2, queries = 5, dimensions = 6;
+    constexpr Eigen::Index channels = (anchors + queries) * (dimensions + 1);
+    Eigen::MatrixXd basis(channels, channels);
+    for (Eigen::Index i = 0; i < channels; ++i)
+        for (Eigen::Index j = 0; j < channels; ++j)
+            basis(i, j) = std::sin(0.17 * i + 0.31 * j + 0.013 * i * j);
+    const Eigen::MatrixXd joint = basis * basis.transpose() +
+                                  Eigen::MatrixXd::Identity(channels, channels);
+    std::vector<Eigen::MatrixXd> derivatives;
+    for (int parameter = 0; parameter < 9; ++parameter) {
+        const Eigen::MatrixXd raw =
+            basis.array().sin().matrix() * (0.1 + parameter);
+        derivatives.push_back((raw + raw.transpose()).eval());
+    }
+    const Eigen::VectorXd noise =
+        Eigen::VectorXd::LinSpaced(anchors * (dimensions + 1), 0.01, 0.08);
+    Eigen::MatrixXd reference;
+    std::vector<Eigen::MatrixXd> reference_derivatives;
+    ASSERT_TRUE(gpr::conditionKernelMatrix(
+        joint, derivatives, anchors, queries, dimensions, noise, reference,
+        reference_derivatives, gpr::linalg::LocalExecutor(1)));
+    const int maximum = gpr::linalg::LocalExecutor::parallelAvailable() ? 4 : 1;
+    for (int threads = 1; threads <= maximum; ++threads) {
+        Eigen::MatrixXd result;
+        std::vector<Eigen::MatrixXd> result_derivatives;
+        ASSERT_TRUE(gpr::conditionKernelMatrix(
+            joint, derivatives, anchors, queries, dimensions, noise, result,
+            result_derivatives, gpr::linalg::LocalExecutor(threads)));
+        EXPECT_TRUE((result.array() == reference.array()).all());
+        ASSERT_EQ(result_derivatives.size(), reference_derivatives.size());
+        for (std::size_t i = 0; i < result_derivatives.size(); ++i)
+            EXPECT_TRUE((result_derivatives[i].array() ==
+                         reference_derivatives[i].array())
+                            .all());
+    }
+}
+
+TEST(ConditionedKernelTest, HessianActionDifferentiatesConditionedMean)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    Eigen::MatrixXd training(2, 6), anchor(1, 6), query(1, 6);
+    training << 0, 0, 0, 1.1, 0.1, 0, 0, 0, 0, 1.2, 0.1, 0.1;
+    anchor << 0, 0, 0, 1, 0, 0;
+    query << 0, 0, 0, 1.15, 0.1, 0.1;
+    const gpr::ConditionedKernel kernel(
+        std::make_shared<Kernel>(radialEnvironments,
+                                 Kernel::LengthScales{{1, 0.4}, {8, 0.8}}, 1.7),
+        anchor, Eigen::VectorXd::Constant(7, 1e-3));
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -0.5, 0.8);
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(6), action;
+    direction(3) = 1.0;
+    ASSERT_TRUE(kernel.meanHessianVector(
+        training, weights, query.row(0).transpose(), direction, action));
+    auto plus = query, minus = query;
+    plus(0, 3) += 1e-5;
+    minus(0, 3) -= 1e-5;
+    const Eigen::VectorXd difference =
+        (kernel.jointEnergyGradientCrossCovariance(plus, training) -
+         kernel.jointEnergyGradientCrossCovariance(minus, training)) *
+        weights / 2e-5;
+    EXPECT_LT((action - difference.tail(6)).norm(), 1e-6);
+}
+
+TEST(ConditionedKernelTest, ScopedSumHessianPreservesAnchorsAndParallelActions)
+{
+    gpr::Coord training = linearReferencePath();
+    training(1, 1) = 0.06;
+    Eigen::VectorXd position = training.row(2).transpose();
+    position(7) += 0.03;
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    gpr::SexpatCF first, second;
+    first.setConfInfo(makeTriatomicConfiguration());
+    second.setConfInfo(makeTriatomicConfiguration());
+    first.setMagnSigma2(1.3);
+    second.setMagnSigma2(0.2);
+    first.setLengthScale(0.5);
+    second.setLengthScale(0.15);
+    const auto sum = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const gpr::KernelOperator>>{
+            std::make_shared<gpr::Sexpat>(first),
+            std::make_shared<gpr::Sexpat>(second)});
+    const gpr::ConditionedKernel kernel(sum, training.topRows(2),
+                                        Eigen::VectorXd::Constant(20, 1e-3));
+    const auto prepare = kernel.prepareMeanHessian(training, weights);
+    ASSERT_TRUE(prepare);
+    const auto apply = prepare(position);
+    ASSERT_TRUE(apply);
+    Eigen::MatrixXd actual(9, 9), expected(9, 9);
+    std::atomic<bool> valid{true};
+    const bool parallel = gpr::linalg::LocalExecutor::parallelAvailable();
+    if (!parallel)
+        EXPECT_THROW(gpr::linalg::LocalExecutor(4), std::invalid_argument);
+    gpr::linalg::LocalExecutor(parallel ? 4 : 1).forEach(9, [&](std::size_t d) {
+        Eigen::VectorXd column;
+        if (!apply(Eigen::VectorXd::Unit(9, d), column) || column.size() != 9) {
+            valid.store(false);
+            return;
+        }
+        actual.col(d) = column;
+    });
+    ASSERT_TRUE(valid.load());
+    for (Eigen::Index d = 0; d < 9; ++d) {
+        gpr::Coord plus = position.transpose(), minus = plus;
+        plus(0, d) += 1e-5;
+        minus(0, d) -= 1e-5;
+        const Eigen::VectorXd difference =
+            (kernel.jointEnergyGradientCrossCovariance(plus, training) -
+             kernel.jointEnergyGradientCrossCovariance(minus, training)) *
+            weights / 2e-5;
+        expected.col(d) = difference.tail(9);
+    }
+    EXPECT_LT((actual - expected).norm(), 1e-7 * expected.norm());
+    EXPECT_LT((actual - actual.transpose()).norm(), 1e-12 * actual.norm());
 }

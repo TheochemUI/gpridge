@@ -3,24 +3,22 @@
 # requires-python = ">=3.11"
 # dependencies = ["sympy>=1.13"]
 # ///
-"""Riemannian tangent projection of GP-mean steps and forces.
+"""Wilson row-space projection and its limits for GP geometry.
 
-The soft geodesic prior shapes where the surrogate carries support; this line
-governs what the optimizer is allowed to do with the surrogate's mean. A
-molecular geometry moves on the submanifold cut out by the internal-coordinate
-(Wilson) map q(R). Its tangent space at an anchor is the row space of the Wilson
-matrix B, and ~InternalCoordinateChart~ carries the orthogonal projector
-P = V V^T from the thin SVD B = U S V^T.
+InternalCoordinateChart carries P = V V^T from the thin SVD B = U S V^T
+of the internal-coordinate Jacobian. This is a descriptor row-space projector.
+It represents physically allowed motion only when separate constraints justify
+that identification. For explicit regular constraints c(x) = 0, the allowed
+tangent space is ker Dc, not the row space of an arbitrary descriptor map.
 
 Proved here:
 
-  (1) P is the orthogonal projector onto the tangent space, with trace equal to
+  (1) P is the orthogonal projector onto the selected row space, with trace equal to
       the nonredundant rank;
   (2) rigid translations and rotations produce no first-order internal change,
       so they lie in null(P) without any bond-specific penalty;
   (3) a Cartesian step splits orthogonally into a tangent part and a normal
-      part, the normal part produces no first-order internal change, and its
-      length is exactly the off-manifold excursion;
+      part; the normal part produces no first-order descriptor change;
   (4) a pullback gradient B^T g_q is already tangent, and for a raw Cartesian
       force P F is the unique least-squares best tangent approximation;
   (5) the dimer's force inversion F -> F - 2 (F.n) n commutes with P exactly
@@ -28,9 +26,11 @@ Proved here:
       keeps the inversion; a normal axis commutes but loses the inversion
       entirely, so the dimer cannot climb; a mixed axis breaks commutation, so
       projecting a dimer step is only well posed on a tangent axis;
-  (6) rigid modes are exact Hessian null modes, hence zero-curvature seeds that
-      contaminate a minimum-mode search taken over the full Cartesian space, and
-      they are excluded by restricting the search to the tangent space.
+  (6) translation invariance gives exact translational Hessian null modes;
+  (7) a linear triatomic has physical bending directions in the pair-distance
+      Jacobian nullspace, beyond its five independent rigid motions;
+  (8) rotational invariance gives H Omega x = Omega grad E. Rotations are
+      Cartesian Hessian null modes at stationary points, not at every geometry.
 
 Run: pixi run -e symbolic derive-riemannian-tangent-projection
 """
@@ -90,7 +90,7 @@ def theorem_tangent_projector_is_orthogonal() -> None:
     print("Tangent projector: PASS")
 
 
-def theorem_rigid_motions_span_the_projector_nullspace() -> None:
+def theorem_rigid_motions_lie_in_the_projector_nullspace() -> None:
     """Translations and rotations produce no first-order internal change."""
     print("== Rigid motions lie in the projector nullspace ==")
     coordinates = sp.symbols("x0 y0 z0 x1 y1 z1 x2 y2 z2", real=True)
@@ -122,7 +122,7 @@ def theorem_rigid_motions_span_the_projector_nullspace() -> None:
 
 
 def theorem_off_manifold_residual_decomposition() -> None:
-    """The normal part of a step is exactly its off-manifold excursion."""
+    """Orthogonal decomposition relative to a fixed descriptor row space."""
     print("== Off-manifold residual decomposition ==")
     basis = tangent_basis()
     projector = sp.simplify(basis * basis.T)
@@ -252,9 +252,9 @@ def theorem_dimer_inversion_commutes_with_projection() -> None:
     print("Dimer force inversion under tangent projection: PASS")
 
 
-def theorem_rigid_modes_are_zero_curvature_contaminants() -> None:
-    """Rigid modes are exact Hessian null modes, so spurious minimum modes."""
-    print("== Rigid modes are zero-curvature contaminants ==")
+def theorem_translations_are_hessian_null_modes() -> None:
+    """Translation invariance makes translations exact Hessian null modes."""
+    print("== Translations are Hessian null modes ==")
     coordinates = sp.symbols("x0 y0 z0 x1 y1 z1", real=True)
     positions = [sp.Matrix(coordinates[0:3]), sp.Matrix(coordinates[3:6])]
     separation = positions[0] - positions[1]
@@ -273,23 +273,87 @@ def theorem_rigid_modes_are_zero_curvature_contaminants() -> None:
         sp.simplify((translation.T * hessian * translation)[0]),
     )
 
-    # The bond Wilson row spans the tangent space, and the rigid mode is normal
-    # to it, so a tangent-restricted minimum-mode search cannot return it.
+    # Translation lies outside the bond descriptor row space.
     wilson = sp.Matrix([distance]).jacobian(sp.Matrix(coordinates))
     require_zero_matrix(
         "translation_is_outside_the_bond_tangent_space",
         sp.simplify(wilson * translation),
     )
-    print("Rigid modes are zero-curvature contaminants: PASS")
+    print("Translations are Hessian null modes: PASS")
+
+
+def theorem_linear_pair_nullspace_contains_physical_bending() -> None:
+    """A pair-distance differential need not resolve every internal motion."""
+    coordinates = sp.Matrix(sp.symbols("x0 y0 z0 x1 y1 z1 x2 y2 z2", real=True))
+    positions = [coordinates[i : i + 3, :] for i in (0, 3, 6)]
+    pairs = [(0, 1), (0, 2), (1, 2)]
+    distances = sp.Matrix(
+        [
+            sp.sqrt((positions[i] - positions[j]).dot(positions[i] - positions[j]))
+            for i, j in pairs
+        ]
+    )
+    anchor = dict(zip(coordinates, [-1, 0, 0, 0, 0, 0, 1, 0, 0]))
+    wilson = distances.jacobian(coordinates).subs(anchor)
+    bending = sp.Matrix([0, 1, 0, 0, -2, 0, 0, 1, 0])
+    translations = [sp.Matrix(list(axis) * 3) for axis in sp.eye(3).columnspace()]
+    rotations = [
+        sp.Matrix.vstack(*[axis.cross(p).subs(anchor) for p in positions])
+        for axis in sp.eye(3).columnspace()
+    ]
+    rigid = sp.Matrix.hstack(*(translations + rotations))
+    require("linear_pair_rank_is_two", wilson.rank() == 2)
+    require("linear_rigid_rank_is_five", rigid.rank() == 5)
+    require_zero_matrix("bending_has_no_first_order_pair_change", wilson * bending)
+    require_zero_matrix("bending_is_orthogonal_to_rigid_motion", rigid.T * bending)
+    second_change = (bending.T * sp.hessian(distances[0], coordinates) * bending)[0]
+    require_zero(
+        "bending_changes_pair_distance_at_second_order", second_change.subs(anchor) - 9
+    )
+    print("Linear pair nullspace contains physical bending: PASS")
+
+
+def theorem_rotation_hessian_requires_the_gradient_term() -> None:
+    """Rotational invariance gives H Omega x = Omega grad E, not H Omega x = 0."""
+    x, y = sp.symbols("x y", real=True)
+    position = sp.Matrix([x, y])
+    rotation = sp.Matrix([[0, -1], [1, 0]])
+    energy = (sp.sqrt(x * x + y * y) - 1) ** 2 / 2
+    gradient = sp.Matrix([sp.diff(energy, value) for value in position])
+    hessian = sp.hessian(energy, position)
+    velocity = rotation * position
+    require_zero_matrix(
+        "rotational_hessian_identity",
+        hessian * velocity - rotation * gradient,
+    )
+    anchor = {x: 2, y: 0}
+    require_zero_matrix(
+        "nonstationary_rotation_has_nonzero_hessian_action",
+        (hessian * velocity).subs(anchor) - sp.Matrix([0, 1]),
+    )
+    acceleration = rotation * velocity
+    require_zero(
+        "curved_rotation_path_cancels_cartesian_curvature",
+        ((velocity.T * hessian * velocity)[0] + gradient.dot(acceleration)).subs(
+            anchor
+        ),
+    )
+    require_zero_matrix(
+        "stationary_rotation_is_a_hessian_null_mode",
+        (hessian * velocity).subs({x: 1, y: 0}),
+    )
+    print("Rotational Hessian identity: PASS")
 
 
 def main() -> None:
     theorem_tangent_projector_is_orthogonal()
-    theorem_rigid_motions_span_the_projector_nullspace()
+    theorem_rigid_motions_lie_in_the_projector_nullspace()
     theorem_off_manifold_residual_decomposition()
     theorem_projected_force_is_the_riemannian_gradient()
     theorem_dimer_inversion_commutes_with_projection()
-    theorem_rigid_modes_are_zero_curvature_contaminants()
+    theorem_translations_are_hessian_null_modes()
+    theorem_linear_pair_nullspace_contains_physical_bending()
+    theorem_rotation_hessian_requires_the_gradient_term()
     print("ALL_CHECKS_PASS")
 
 

@@ -1,0 +1,25 @@
+prec = 256!;
+display = decimal!;
+/* The extrapolation (4 a - b)/3 and the estimate (b - a)/3 in double
+   arithmetic: the rounding of each is within four half-ulps of the
+   operands' magnitude, so a sign certified with a margin of one estimate
+   survives rounding whenever the estimate exceeds that allowance. */
+for a in [|1.1774e-2, 3.53584e-2, -0.5, 13.7018|] do {
+    for b in [|1.0e-2, 4.2e-2, -0.52, 13.9|] do {
+        ra = round(a, D, RN); rb = round(b, D, RN);
+        cR = round(round(4*ra, D, RN) - rb, D, RN);
+        cR = round(cR/3, D, RN);
+        delta = round(round(rb - ra, D, RN)/3, D, RN);
+        exact_cR = (4*ra - rb)/3;
+        exact_delta = (rb - ra)/3;
+        allowance = 4 * 2^(-52) * max(1, abs(4*ra), abs(rb));
+        print("CHECK extrapolation_rounding", abs(cR - exact_cR) <= allowance);
+        print("CHECK estimate_rounding", abs(delta - exact_delta) <= allowance);
+        if (abs(exact_delta) > allowance) then {
+            print("CHECK certified_sign_survives",
+                  (exact_cR > abs(exact_delta) + allowance) == (cR > abs(delta) + allowance)
+                  || abs(exact_cR - abs(exact_delta)) <= 2*allowance);
+        };
+    };
+};
+quit;

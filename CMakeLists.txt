@@ -19,7 +19,9 @@ endif()
 option(GPR_OPTIM_BUILD_TESTS "Build tests" ${GPR_OPTIM_MAIN_PROJECT})
 option(GPR_OPTIM_USE_HIGHWAY "Use Highway SIMD" OFF)
 option(GPR_OPTIM_USE_OPENMP "Use OpenMP" OFF)
+option(GPR_OPTIM_USE_FEATOMIC "Enable native SOAP descriptors with featomic 0.6.5" OFF)
 option(GPR_OPTIM_USE_READCON "Use readcon-core for .con file I/O in gprd" OFF)
+option(GPR_OPTIM_USE_RGMIN "Use rgmin for GP fitting and dimer steps" OFF)
 set(GPR_OPTIM_INSTALL ${GPR_OPTIM_MAIN_PROJECT} CACHE BOOL "Install headers and library")
 set(GPR_OPTIM_READCON_SOURCE_DIR "" CACHE PATH
     "Local readcon-core source directory")
@@ -32,7 +34,9 @@ set(GPR_OPTIM_READCON_REVISION
     CACHE STRING "Immutable readcon-core revision used by FetchContent")
 
 foreach(_gpr_revision IN ITEMS GPR_OPTIM_RGPOT_REVISION GPR_OPTIM_READCON_REVISION)
-    if(NOT "${${_gpr_revision}}" MATCHES "^[0-9a-fA-F]{40}$")
+    string(LENGTH "${${_gpr_revision}}" _gpr_revision_length)
+    if(NOT _gpr_revision_length EQUAL 40 OR
+       NOT "${${_gpr_revision}}" MATCHES "^[0-9a-fA-F]+$")
         message(FATAL_ERROR
             "${_gpr_revision} must be a full 40-character commit revision")
     endif()
@@ -42,6 +46,31 @@ message(STATUS "gpr_optim rgpot revision: ${GPR_OPTIM_RGPOT_REVISION}")
 message(STATUS "gpr_optim readcon-core revision: ${GPR_OPTIM_READCON_REVISION}")
 
 # --- Dependencies ---
+# Dynamic clients share the runtime's public declarations without linking it.
+set(GPR_OPTIM_RGSADDLE_INCLUDE_DIR "" CACHE PATH
+    "Directory containing the production rgsaddle C header")
+if(GPR_OPTIM_RGSADDLE_INCLUDE_DIR)
+    get_filename_component(_gpr_rgsaddle_include
+        "${GPR_OPTIM_RGSADDLE_INCLUDE_DIR}" ABSOLUTE
+        BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgsaddle-headers/include/rgsaddle.h")
+    set(_gpr_rgsaddle_include
+        "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgsaddle-headers/include")
+else()
+    include(FetchContent)
+    # Populate only: no upstream build system or Rust target is configured.
+    FetchContent_Populate(gpr_rgsaddle_headers
+        GIT_REPOSITORY https://github.com/OmniPotentRPC/rgsaddle.git
+        GIT_TAG ad595aa1dc84907a13dc6494504f8b42b0280ddf
+        GIT_SUBMODULES ""
+    )
+    set(_gpr_rgsaddle_include "${gpr_rgsaddle_headers_SOURCE_DIR}/include")
+endif()
+if(NOT EXISTS "${_gpr_rgsaddle_include}/rgsaddle.h")
+    message(FATAL_ERROR
+        "GPR_OPTIM_RGSADDLE_INCLUDE_DIR must contain the production rgsaddle.h")
+endif()
+
 find_package(Eigen3 3.3 QUIET)
 if(NOT Eigen3_FOUND)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/eigen-3.4.0/CMakeLists.txt")
@@ -59,6 +88,49 @@ endif()
 if(GPR_OPTIM_USE_HIGHWAY)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(HWY REQUIRED IMPORTED_TARGET libhwy)
+endif()
+
+if(GPR_OPTIM_USE_RGMIN OR GPR_OPTIM_BUILD_TESTS)
+    find_path(GPR_OPTIM_RGMIN_INCLUDE_DIR rgmin.h)
+    find_library(GPR_OPTIM_RGMIN_LIBRARY NAMES rgmin)
+    find_path(GPR_OPTIM_DLPACK_INCLUDE_DIR dlpack/dlpack.h
+        HINTS "${GPR_OPTIM_RGMIN_INCLUDE_DIR}"
+              "${GPR_OPTIM_RGMIN_INCLUDE_DIR}/../tests/support"
+    )
+    if(NOT GPR_OPTIM_RGMIN_INCLUDE_DIR OR NOT GPR_OPTIM_RGMIN_LIBRARY OR
+       NOT GPR_OPTIM_DLPACK_INCLUDE_DIR)
+        message(FATAL_ERROR
+            "rgmin, its C headers, and DLPack are required for rgmin support and adapter tests. "
+            "Set GPR_OPTIM_RGMIN_INCLUDE_DIR, GPR_OPTIM_RGMIN_LIBRARY, and "
+            "GPR_OPTIM_DLPACK_INCLUDE_DIR to the "
+            "dependency pinned in subprojects/rgmin.wrap.")
+    endif()
+    add_library(gpr_rgmin UNKNOWN IMPORTED)
+    set_target_properties(gpr_rgmin PROPERTIES
+        IMPORTED_LOCATION "${GPR_OPTIM_RGMIN_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${GPR_OPTIM_RGMIN_INCLUDE_DIR};${GPR_OPTIM_DLPACK_INCLUDE_DIR}"
+    )
+endif()
+
+# LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
+# bonds wrap through it when the 3x3 cell is nonzero.
+find_package(minimage QUIET)
+if(NOT minimage_FOUND)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/minimage/CMakeLists.txt")
+        set(MINIMAGE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(MINIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
+        add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/subprojects/minimage
+            ${CMAKE_CURRENT_BINARY_DIR}/_deps/minimage EXCLUDE_FROM_ALL)
+    else()
+        include(FetchContent)
+        set(MINIMAGE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(MINIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(minimage
+            GIT_REPOSITORY https://github.com/lode-org/minimage.git
+            GIT_TAG v0.1.1
+            GIT_SHALLOW TRUE)
+        FetchContent_MakeAvailable(minimage)
+    endif()
 endif()
 
 # rgpot (header-only core when pure_lib=true)
@@ -145,17 +217,25 @@ add_library(gpr_optim
     gpr/potentials/NestedEngineOracle.cpp
     gpr/potentials/GprMeanPotential.cpp
     gpr/auxiliary/Distance.cpp
+    gpr/auxiliary/CutoffNeighbors.cpp
+    gpr/auxiliary/PairCutoff.cpp
     gpr/auxiliary/Gradient.cpp
     gpr/auxiliary/InverseDistanceDescriptor.cpp
     gpr/auxiliary/InternalCoordinates.cpp
+    gpr/auxiliary/ReactiveAtomTypes.cpp
     gpr/auxiliary/ProblemSetUp.cpp
+    gpr/auxiliary/MlflowFileStore.cpp
+    gpr/covariance_functions/AdditivePairKernel.cpp
     gpr/covariance_functions/ConstantCF.cpp
     gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp
     gpr/covariance_functions/GeodesicCovarianceEvidence.cpp
     gpr/covariance_functions/ConstrainedChartCovariance.cpp
     gpr/covariance_functions/KernelOperator.cpp
+    gpr/covariance_functions/ConditionedKernel.cpp
     gpr/covariance_functions/ManifoldEnergyForceKernel.cpp
+    gpr/covariance_functions/SpeciesEnvironmentKernel.cpp
     gpr/covariance_functions/SexpatCF.cpp
+    gpr/covariance_functions/SexpatOperator.cpp
     gpr/dimer/Dimer.cpp
     gpr/irc/IRCDriver.cpp
     gpr/linalg/DenseLLTInverse.cpp
@@ -164,10 +244,16 @@ add_library(gpr_optim
     gpr/linalg/CusolverInverse.cpp
     gpr/linalg/CusolverEigh.cpp
     gpr/linalg/ProbeExecutor.cpp
+    gpr/linalg/MpiCommunicator.cpp
+    gpr/linalg/BackendContext.cpp
+    gpr/linalg/LocalExecutor.cpp
+    gpr/linalg/LinalgThreads.cpp
+    gpr/linalg/EnvironmentGpuExecutor.cpp
     gpr/capi/gpr_optim_c.cpp
     gpr/neb/AcquisitionStrategy.cpp
     gpr/neb/oie/AcquisitionPolicy.cpp
     gpr/neb/GPNEB.cpp
+    gpr/neb/BandTrace.cpp
     gpr/neb/EonRelaxClient.cpp
     gpr/neb/DestRgsaddleClient.cpp
     gpr/neb/IDPP.cpp
@@ -175,10 +261,15 @@ add_library(gpr_optim
     gpr/neb/OCINEBController.cpp
     gpr/neb/OuterIterCompositionTrace.cpp
     gpr/neb/TrustGuard.cpp
+    gpr/neb/SaddlePolish.cpp
     gpr/ml/ARDGridSearch.cpp
     gpr/ml/FactorizedLikelihood.cpp
     gpr/ml/GaussianProcessRegression.cpp
     gpr/ml/ObservationAcquisition.cpp
+    gpr/ml/RgminObjective.cpp
+    gpr/ml/gp/HyperparameterPosterior.cpp
+    gpr/ml/gp/PairLocalKernel.cpp
+    gpr/ml/gp/RobustRows.cpp
     gpr/ml/gp/BMA.cpp
     gpr/ml/gp/CovarianceAssembly.cpp
     gpr/ml/gp/Decompose.cpp
@@ -189,6 +280,7 @@ add_library(gpr_optim
     gpr/ml/gp/LaplaceSlice.cpp
     gpr/ml/gp/Optimize.cpp
     gpr/ml/gp/Predict.cpp
+    gpr/ml/gp/ActivePosterior.cpp
     gpr/ml/gp/RFF.cpp
     gpr/ml/gp/StableBasis.cpp
     gpr/ml/gp/LowRankSolve.cpp
@@ -224,26 +316,51 @@ add_library(gpr_optim
     gpr/prior/PriorUnif.cpp
     managers/io/FileManager.cpp
     managers/io/ReadConLoader.cpp
+    managers/io/SeedKernel.cpp
 )
 add_library(gpr_optim::gpr_optim ALIAS gpr_optim)
 
 target_include_directories(gpr_optim PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    $<BUILD_INTERFACE:${_gpr_rgsaddle_include}>
     $<INSTALL_INTERFACE:include>
 )
 
 target_link_libraries(gpr_optim PUBLIC Eigen3::Eigen)
+if(GPR_OPTIM_USE_RGMIN)
+    target_link_libraries(gpr_optim PUBLIC gpr_rgmin)
+    target_compile_definitions(gpr_optim PUBLIC USE_RGMIN)
+endif()
+target_link_libraries(gpr_optim PRIVATE ${CMAKE_DL_LIBS})
+# Cutoff lists use the same Vesin source and ABI as the potential frontends.
+if(TARGET rgpot::vesin)
+    target_link_libraries(gpr_optim PRIVATE rgpot::vesin)
+else()
+    set(_gpr_vesin_source "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgpot/third_party/vesin")
+    if(DEFINED rgpot_SOURCE_DIR)
+        set(_gpr_vesin_source "${rgpot_SOURCE_DIR}/third_party/vesin")
+    endif()
+    find_package(Threads REQUIRED)
+    target_sources(gpr_optim PRIVATE "${_gpr_vesin_source}/vesin-single-build.cpp")
+    target_include_directories(gpr_optim PRIVATE "${_gpr_vesin_source}")
+    target_link_libraries(gpr_optim PRIVATE Threads::Threads)
+endif()
+if(GPR_OPTIM_USE_FEATOMIC)
+    find_package(featomic 0.6.5 EXACT CONFIG REQUIRED)
+    target_link_libraries(gpr_optim PUBLIC featomic::shared)
+    target_compile_definitions(gpr_optim PUBLIC GPR_USE_FEATOMIC)
+endif()
+if(TARGET minimage::minimage)
+    target_link_libraries(gpr_optim PUBLIC minimage::minimage)
+elseif(TARGET minimage)
+    target_link_libraries(gpr_optim PUBLIC minimage)
+endif()
 target_compile_features(gpr_optim PUBLIC cxx_std_20)
 
 if(TARGET rgpot)
-    # rgpot provides CuH2Pot and the ForceInput/ForceOut interface.
-    # Use PRIVATE to avoid exporting rgpot in the install target set.
-    get_target_property(_rgpot_incs rgpot INTERFACE_INCLUDE_DIRECTORIES)
-    if(_rgpot_incs)
-        target_include_directories(gpr_optim PUBLIC ${_rgpot_incs})
-    endif()
-    target_link_libraries(gpr_optim PRIVATE rgpot)
+    # Public potential adapters instantiate rgpot types in consumer code.
+    target_link_libraries(gpr_optim PUBLIC rgpot)
 endif()
 
 # --- Optional features ---
@@ -264,7 +381,7 @@ endif()
 
 if(GPR_OPTIM_USE_READCON)
     target_compile_definitions(gpr_optim PUBLIC USE_READCON)
-    target_link_libraries(gpr_optim PRIVATE ${_gpr_readcon_target})
+    target_link_libraries(gpr_optim PUBLIC ${_gpr_readcon_target})
 endif()
 
 # --- Tests ---
@@ -277,8 +394,8 @@ if(GPR_OPTIM_BUILD_TESTS)
     # (matches the meson pattern where -I builddir/tests is on the path).
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)
 
-    macro(gpr_add_test name source)
-        add_executable(${name} ${source})
+    macro(gpr_add_test name)
+        add_executable(${name} ${ARGN})
         target_link_libraries(${name} PRIVATE gpr_optim GTest::gtest_main)
         target_include_directories(${name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}
@@ -294,14 +411,32 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_field tests/data_types/FieldTest.cpp)
     gpr_add_test(test_observation tests/data_types/ObservationTest.cpp)
     gpr_add_test(test_distance tests/gpr/auxiliary/DistanceTest.cpp)
+    gpr_add_test(test_pair_cutoff tests/gpr/auxiliary/PairCutoffTest.cpp)
     gpr_add_test(test_gradient tests/gpr/auxiliary/GradientTest.cpp)
     gpr_add_test(test_problemsetup tests/gpr/auxiliary/ProblemSetUpTest.cpp)
     gpr_add_test(test_sexpatcf tests/gpr/covariance_functions/SexpatCFTest.cpp)
     gpr_add_test(test_constantcf tests/gpr/covariance_functions/ConstantCFTest.cpp)
+    gpr_add_test(test_conditioned_kernel_projection tests/gpr/covariance_functions/ConditionedKernelProjectionTest.cpp)
+    gpr_add_test(test_manifold_energy_force_kernel tests/gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp)
+    gpr_add_test(test_stationary_chart_kernel tests/gpr/covariance_functions/StationaryChartKernelTest.cpp)
+    add_executable(test_fortran_ownership
+        fortran/gpr_optim.f90 tests/fortran/HandleOwnershipTest.f90)
+    target_link_libraries(test_fortran_ownership PRIVATE gpr_optim)
+    add_test(NAME test_fortran_ownership COMMAND test_fortran_ownership)
+    if(GPR_OPTIM_USE_FEATOMIC)
+        gpr_add_test(test_featomic_environment tests/gpr/covariance_functions/FeatomicEnvironmentTest.cpp)
+    endif()
     gpr_add_test(test_dimer tests/gpr/dimer/DimerTest.cpp)
     gpr_add_test(test_dimerrotrem tests/gpr/dimer/DimerRotRemTest.cpp)
     gpr_add_test(test_gpr tests/gpr/ml/GaussianProcessRegressionTest.cpp)
     gpr_add_test(test_scg tests/gpr/ml/SCGTest.cpp)
+    gpr_add_test(test_rgmin_objective tests/gpr/ml/RgminObjectiveTest.cpp)
+    if(NOT GPR_OPTIM_USE_RGMIN)
+        # Exercise the adapter even when the library uses built-in solvers.
+        target_sources(test_rgmin_objective PRIVATE gpr/ml/RgminObjective.cpp)
+        target_compile_definitions(test_rgmin_objective PRIVATE USE_RGMIN)
+        target_link_libraries(test_rgmin_objective PRIVATE gpr_rgmin)
+    endif()
     gpr_add_test(test_likgauss tests/gpr/observation_models/LikGaussianTest.cpp)
     gpr_add_test(test_cuh2pot tests/gpr/potentials/CuH2PotTest.cpp)
     gpr_add_test(test_potentialwrapper tests/gpr/potentials/PotentialWrapperTest.cpp)
@@ -312,17 +447,41 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_prior_tt tests/gpr/prior/PriorTTest.cpp)
     gpr_add_test(test_prior_unif tests/gpr/prior/PriorUnifTest.cpp)
     gpr_add_test(test_atomic_dimer tests/gpr/AtomicDimerTest.cpp)
+    add_library(escape_runtime_fixture SHARED tests/gpr/neb/EscapeRuntimeFixture.cpp)
+    target_include_directories(escape_runtime_fixture PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR} ${_gpr_rgsaddle_include})
+    target_compile_features(escape_runtime_fixture PRIVATE cxx_std_20)
+    add_dependencies(test_atomic_dimer escape_runtime_fixture)
+    target_link_libraries(test_atomic_dimer PRIVATE ${CMAKE_DL_LIBS})
+    set_tests_properties(test_atomic_dimer PROPERTIES
+        ENVIRONMENT "GPR_TEST_RGSADDLE_LIBRARY=$<TARGET_FILE:escape_runtime_fixture>")
     gpr_add_test(test_dimer_integration tests/gpr/DimerIntegrationTest.cpp)
+    gpr_add_test(test_ci_index_certificate tests/gpr/neb/ClimbingImageIndexCertificateTest.cpp)
+    gpr_add_test(test_dest_rgsaddle_client tests/gpr/neb/DestRgsaddleClientTest.cpp)
     gpr_add_test(test_distfuncs tests/backend/DistributionFunctionsTest.cpp)
     gpr_add_test(test_managers_io tests/managers/io/FileManagerTest.cpp)
     gpr_add_test(test_readcon_loader tests/managers/io/ReadConLoaderTest.cpp)
     gpr_add_test(test_lbfgs tests/gpr/optimization/LBFGSTest.cpp)
     gpr_add_test(test_irc_driver tests/gpr/irc/IRCDriverTest.cpp)
     gpr_add_test(test_eigenbackend tests/gpr/linalg/EigenBackendTest.cpp)
+    gpr_add_test(test_covariance_equilibration tests/gpr/linalg/CovarianceEquilibrationTest.cpp)
     gpr_add_test(test_rgpot_wrapper tests/gpr/potentials/RgpotWrapperTest.cpp)
     gpr_add_test(test_neb tests/gpr/neb/NEBPathTest.cpp)
-    gpr_add_test(test_gpneb tests/gpr/neb/GPNEBTest.cpp)
+    gpr_add_test(test_gpneb
+        tests/gpr/neb/GPNEBConfigTest.cpp
+        tests/gpr/neb/GPNEBDiagnosticsTest.cpp
+        tests/gpr/neb/ParameterDefaultsTest.cpp
+        tests/gpr/neb/GPNEBAcquisitionTest.cpp
+        tests/gpr/neb/GPNEBCoreTest.cpp
+        tests/gpr/neb/GPNEBIntegrationTest.cpp
+        tests/gpr/neb/GPNEBOieTest.cpp
+        tests/gpr/neb/GPNEBSessionTest.cpp
+        tests/gpr/neb/OCINEBControllerTest.cpp)
     gpr_add_test(test_analytical_potentials tests/gpr/potentials/AnalyticalPotentialsTest.cpp)
+    gpr_add_test(test_tersoff_potential tests/gpr/potentials/TersoffPotentialTest.cpp)
+    gpr_add_test(test_parameter_search tests/gpr/bo/ParameterSearchTest.cpp)
+    gpr_add_test(test_radial_derivative tests/gpr/bo/RadialDerivativeTest.cpp)
+    gpr_add_test(test_radial_expression tests/gpr/bo/RadialExpressionTest.cpp)
     gpr_add_test(test_factorized tests/gpr/ml/FactorizedLikelihoodTest.cpp)
     gpr_add_test(test_tp tests/gpr/ml/StudentTProcessRegressionTest.cpp)
     gpr_add_test(test_bma tests/gpr/ml/BayesianModelAveragingTest.cpp)
@@ -332,6 +491,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_capi_uq_dispatch tests/gpr/capi/CapiUqDispatchTest.cpp)
     gpr_add_test(test_capi_lifecycle tests/gpr/capi/CapiLifecycleTest.cpp)
     gpr_add_test(test_capi_potential tests/gpr/capi/CapiPotentialTest.cpp)
+    gpr_add_test(test_reactive_atom_types tests/gpr/auxiliary/ReactiveAtomTypesTest.cpp)
 
     if(GPR_OPTIM_USE_HIGHWAY)
         gpr_add_test(test_sexpatcf_hwy
@@ -354,6 +514,10 @@ if(GPR_OPTIM_INSTALL)
     install(TARGETS gpr_optim
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+
+    install(FILES "${_gpr_rgsaddle_include}/rgsaddle.h"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     )
 
     # Public API forwarding headers

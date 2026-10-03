@@ -226,6 +226,7 @@ typedef struct {
     double tp_hyperprior_a; /**< TP inverse-gamma shape. Default: 1e-20 */
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
+    int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
 } gpr_model_config_t;
 
 gpr_model_config_t gpr_model_config_defaults(void);
@@ -348,6 +349,7 @@ typedef struct {
         es_delta_explore; /**< Adaptive threshold growth span. Default: 0.35 */
     int es_half_life;     /**< Adaptive threshold half-life in observations.
                              Default: 50 */
+    int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
 } gpr_dimer_config_t;
 
 /**
@@ -499,6 +501,7 @@ typedef struct {
                            compatibility. Default: 0 */
     double reparam_tol; /**< Legacy spacing control, retained for ABI
                            compatibility. Default: -1 */
+    int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
 
 } gpr_neb_config_t;
 
@@ -642,7 +645,7 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out);
  *  model's noise-dependent posterior state. */
 int gpr_model_set_sigma2(gpr_model_t model, double value);
 
-/** Get jitter value. */
+/** Get the initialized model's numerical diagonal jitter variance. */
 int gpr_model_get_jitter(gpr_model_t model, double* out);
 
 /** Number of training observations currently stored. */
@@ -651,6 +654,8 @@ int gpr_model_n_observations(gpr_model_t model);
 /**
  * Get posterior mean weights (alpha vector).
  * Size = n_obs * (1 + n_coords). Returns GPR_ERR_NOT_TRAINED if untrained.
+ * n is the output buffer capacity in doubles and must be at least Size.
+ * Extra capacity is left unchanged. An invalid buffer is not written.
  */
 int gpr_model_get_alpha(gpr_model_t model, double* out, int n);
 

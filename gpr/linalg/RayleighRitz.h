@@ -158,7 +158,7 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
                 T(j, i) = value;
             }
         }
-        T = 0.5 * (T + T.transpose());
+        T = (0.5 * (T + T.transpose())).eval();
 
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(T);
         if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0)

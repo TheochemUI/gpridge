@@ -36,6 +36,9 @@
 #include "../../backend/Macros.h"
 
 namespace gpr {
+namespace linalg {
+class BackendContext;
+}
 
 class ObservationLikelihood;
 
@@ -98,6 +101,11 @@ public:
     /// setHessian().
     void setHessian(const Eigen::MatrixXd& H);
 
+    /// Observed information in q free coordinates, with a full-column-rank
+    /// p x q map from free increments to the ambient theta coordinates.
+    void setHessian(const Eigen::MatrixXd& H,
+                    const Eigen::MatrixXd& parameter_directions);
+
     void setLikelihood(Likelihood lik)
     {
         lik_ = lik;
@@ -141,12 +149,11 @@ public:
      *           (default true). When false, only the 1 + 2p axial
      *           subset is built; the corner Cholesky factorisations
      *           that dominate per-call BMA / LAPLACE-CCD wall are
-     *           skipped. Trade-off: corners contribute ~25-40% of
-     *           the total grid weight at p = 4 with f0 = sqrt(6),
-     *           so axial-only loses some calibrated-uncertainty
-     *           accuracy but cuts per-call cost from K = 25 to K = 9.
-     *           Use true for paper-quality
-     *           variance, false for the production-fast variance gate.
+     *           skipped. Both rules preserve the Gaussian first and
+     *           second moments; the corner points change higher mixed
+     *           moments. At p = 4 the axial rule uses K = 9 points
+     *           instead of K = 25, with weights normalized for those
+     *           nine points.
      */
     void buildGrid(double f0 = -1.0, bool include_corners = true);
 
@@ -181,6 +188,8 @@ public:
      */
     INLAPrediction predict(const Eigen::VectorXd& y,
                            KernelBuilder kernel_builder) const;
+    INLAPrediction predict(const Eigen::VectorXd& y, KernelBuilder kb,
+                           linalg::BackendContext& workspace) const;
 
     /// Grid accessors (for testing).
     [[nodiscard]] const std::vector<Eigen::VectorXd>& gridPoints()
@@ -219,7 +228,8 @@ public:
         return L_scale_;
     }
 
-    /// p x p inverse of the effective posterior precision at theta*.
+    /// Ambient covariance of the posterior at theta*. Tied directions
+    /// have zero variance normal to their parameter subspace.
     /// Assembled as L_scale * L_scale^T from the cached eigendecomposition;
     /// cheaper than calling inverse() and numerically stable because
     /// setHessian() stores a strictly positive spectrum.
@@ -244,7 +254,7 @@ private:
 
     Eigen::VectorXd theta_star_;
     Eigen::MatrixXd H_;
-    Eigen::MatrixXd U_;        ///< eigenvectors of H
+    Eigen::MatrixXd U_;        ///< dual directions of the precision factor
     Eigen::VectorXd lambda_;   ///< eigenvalues of H
     Eigen::MatrixXd L_scale_;  ///< U * Lambda^{-1/2} for z -> theta
     double f0_ = -1.0;

@@ -10,6 +10,16 @@ from gpr_optim._adapters import ase_potential
 ase = pytest.importorskip("ase")
 
 
+def test_atoms_configuration_preserves_isotope_masses():
+    from ase import Atoms
+    from gpr_optim._adapters import atoms_config_from_ase
+
+    atoms = Atoms("HCO", positions=[[0, 0, 0], [4, 0, 0], [0, 3, 0]],
+                  masses=[2.014, 13.003, 17.999])
+    config = atoms_config_from_ase(atoms)
+    np.testing.assert_array_equal(config.atomic_masses, atoms.get_masses())
+
+
 class TestASEPotential:
     def test_missing_ase_import_raises_actionable_error(self, monkeypatch):
         real_import = builtins.__import__

@@ -24,6 +24,17 @@ public:
     AtomicDimerTest();
     virtual ~AtomicDimerTest();
 
+    void measureArchiveMidpoint(gpr::Observation& observation,
+                                pot::PotentialWrapper& potential)
+    {
+        dimer.evaluateAccurateEnergyAndForceAtMidPoint(observation, potential);
+    }
+    bool measureArchiveCandidate(gpr::Observation& observation,
+                                 pot::PotentialWrapper& potential)
+    {
+        return dimer.evaluateAccurateEnergyAndForce(observation, potential);
+    }
+
     void defineStartPath(const gpr::Coord& R_latest_conv,
                          const gpr::Coord& orient_latest_conv,
                          const gpr::Coord& orient_init_gpr,
@@ -33,6 +44,11 @@ public:
     bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
                                      const gpr::Coord& R_all,
                                      gpr::Index_t& num_es1);
+    bool limitTranslationAtSeed(const gpr::Coord& seed,
+                                const gpr::Coord& current,
+                                gpr::Coord& proposed);
+    bool retractTranslationForTest(const gpr::Coord& current,
+                                   gpr::Coord& proposed);
     bool projectInterAtomicTrustBoundaryForTest(const gpr::Coord& R_current,
                                                 const gpr::Coord& R_trial,
                                                 const gpr::Coord& R_all,
@@ -55,6 +71,14 @@ public:
         gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
         const size_t& outer_iter_idx);
     void expectFirstSurrogateActionPreviewMatchesExecutedStep(bool use_hssvd);
+    void verifyTranslationHistoryResetsAtPhaseBoundary();
+    void verifyKappaSaddleRefinement();
+    void verifyCurvatureUncertaintyUsesJointCovariance();
+    void verifyFailedContourPreviewRetainsModel();
+    void verifyProjectedStepContractsToTheSurrogateSaddle();
+    void verifyLocalRestartUsesCurrentCurvature();
+    void verifyAnalyticSpectrumWithAlignedStencil(bool active_residual);
+    void verifyAnalyticRefinementOmitsContourVariance(bool active_residual);
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
     std::size_t performPureWithApproxOrientPredictDeltaForTest(
@@ -90,11 +114,79 @@ public:
     void setObservedDataForOptimizationTest(
         const gpr::Observation& observed_data);
     bool hasOptimizedCurrentObservedDataForTest() const;
+    void synchronizeObservedDataForTest();
     void optimizeGPRModelForTest();
     gpr::Index_t gpOptimizeCallsForTest() const;
     void appendPhaseRecordForTest(double curvature);
     void assignFinalResultsForTest(const gpr::Observation& middle_point);
     void clearDimerForTest();
+    void verifyCurvatureStateReset(bool clear);
+    void evaluateInitialMidpointForTest(gpr::Observation& midpoint,
+                                        pot::PotentialWrapper& potential);
+    void verifyInitialRotationResidualFit();
+    void verifyMeasuredForceRescueIsObserved();
+    void verifyOracleKeepsSurrogateEndpoint();
+    void verifyMeasuredTrustBoundaryRequestsOracle();
+    void verifyRejectedTrialIsRefittedBeforeRescue(
+        bool verify_contraction = false);
+    void verifyFinalCurvatureUsesMeasuredForces(
+        double oracle_sign, double surrogate_equilibrium = 3.6,
+        bool verify_full_refit = false);
+    void verifyMeasuredRotationRejectsConvergence(bool at_start);
+    void verifyMeasuredRotationRefinesAtFixedMidpoint();
+    void verifyMeasuredRotationFromPositiveCurvature();
+    void verifyForceQuietPhaseRefreshesMode();
+    void verifyAnalyticHessianRotation();
+    void verifyPositiveGpSecondModeIsMeasured();
+    void verifyCompleteMeasuredTransverseSpace(
+        double hidden_curvature, bool verify_trust_anchor = false,
+        double quartic = 0.0, double cross_stencil_error = 0.0,
+        bool verify_measured_escape_length = false,
+        double min_escape_length = 0.0);
+    void verifyCenteredMeasuredSpectrum();
+    void verifyRefinedPositiveComplement();
+    void verifyWeakNegativeModelComplement(double hidden_curvature);
+    void verifyRefinedTransportedNegativePair();
+    void verifyMeasuredEscapeWithUnresolvedStationaryCubic();
+    void verifyFiniteForceMassMetric();
+    void verifyIndexProbeRemovesRigidComponents(bool supply_unit_masses);
+    void verifyProgressiveMeasuredSpectrum(bool negative_complement,
+                                           bool coupled_complement = false,
+                                           double cross_stencil_error = 0.0,
+                                           int repeat_index_check = 0,
+                                           bool stiff_column_error = false);
+    void verifySurrogateNegativeModesMeasuredBeforeTranslation();
+    void verifyFittedKernelRetainedUntilContradiction();
+    void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
+    void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
+    void verifyMeasuredFallbackConsumesFittedCurvature(bool restart,
+                                                       bool runtime_available);
+    void verifyIdenticalMidpointRetainsFittedModel(bool supplied);
+    void verifyConsistentForcesAvoidCorrectionFit();
+    void verifyRejectedConsistentForceTrialRefits();
+    void verifyFixedThetaRefreshRetainsActiveCorrection();
+    void verifyCertificateTargetPreservesLocalGlobalization();
+    void verifyMeasuredLocalPotential(bool check_derivatives);
+    void verifyTransverseCurvatureContradictionRefits(bool before_phase);
+    void verifyMeasuredCurvatureIsLocal(bool verify_step);
+    void verifyTerminalCertificateKeepsConfiguredTranslation();
+    void verifyTrustedDimerOvershootBacktracks();
+    void verifyLocalForceBasinUsesConfiguredNorm();
+    void verifyTrustedGlobalDimerStepCanIncreaseResidual(
+        bool below_tolerance = false);
+    void verifyMeasuredRotationStopsAtResolution();
+    void verifyMeasuredRotationIgnoresEnergyResolution();
+    void verifyMeasuredRotationRetainsActions();
+    void verifyMeasuredRotationSurvivesResidualGrowth();
+    void verifyTerminalIndexSuppliesMeasuredMode(bool retain_certified = false);
+    void verifyIndexStencilSeedsTerminalRotation();
+    void verifyStationaryEnergyBoundHandback();
+    void verifyHyperparameterPoolFollowsTheFootprint();
+    void verifyFixedThetaRefreshConditionsWithoutRebuild();
+    void verifyFixedThetaRefreshUpdatesVarianceFootprint();
+    void verifyFixedThetaRefreshPreservesVarianceSupport();
+    void verifyHigherIndexCannotConvergeAfterRecovery(
+        bool force_quiet_start = false);
 
     atmd::AtomicDimer dimer;
 

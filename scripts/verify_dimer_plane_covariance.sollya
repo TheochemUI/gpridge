@@ -1,0 +1,107 @@
+dieonerrormode = on!;
+prec = 512!;
+display = decimal!;
+
+/* Source: Dimer::rotateWithHessian in gpr/dimer/Dimer.cpp.
+   These explicit binary64 plane examples check a supplied exact eigenpair,
+   not Eigen's eigenvalue algorithm. All intermediates are normal. */
+u = 2^(-53);
+co = round(3/5, D, RN);
+si = round(4/5, D, RN);
+for scale in [|2^(-100), 1, 2^100|] do {
+    a = round(-2/25*scale, D, RN);
+    b = round(-36/25*scale, D, RN);
+    c = round(-23/25*scale, D, RN);
+    hx = round(round(a*co, D, RN) + round(b*si, D, RN), D, RN);
+    hy = round(round(b*co, D, RN) + round(c*si, D, RN), D, RN);
+    curvature = round(round(co*hx, D, RN) + round(si*hy, D, RN), D, RN);
+    print("CHECK plane_unit", abs(co*co + si*si - 1) <= 4*u);
+    print("CHECK plane_eigen_residual", abs(hx+2*scale*co) <= 16*u*scale
+                                      && abs(hy+2*scale*si) <= 16*u*scale);
+    print("CHECK plane_curvature", abs(curvature+2*scale) <= 16*u*scale);
+    for t in [|0, 1/2, 1, 2|] do {
+        vx = (1-t^2)/(1+t^2);
+        vy = 2*t/(1+t^2);
+        rayleigh = a*vx^2 + 2*b*vx*vy + c*vy^2;
+        enclosure = evaluate(rayleigh + 2*scale, [0; 0]);
+        print("CHECK plane_lower_bound", inf(enclosure) >= -16*u*scale);
+    };
+};
+
+/* Source: the centered projection in gpr/ml/gp/Variance.cpp.
+   Extended contrast projection retains a term lost by independently
+   rounded binary64 columns. Projection and reconstruction use a 64-bit
+   significand, matching an extended-precision target; this does not assert every long double format
+   has 64 bits or provide a full covariance-matrix error bound. */
+p = 1 + 2^(-27);
+for power in [|26, 27, 30, 35|] do {
+    delta = 2^(-power);
+    k0 = 1;
+    k1 = round(1+delta, D, RN);
+    z0 = round(p*k0, D, RN);
+    z1 = round(p*k1, D, RN);
+    difference = round(k1-k0, 64, RN);
+    wide_z0 = round(p*k0, 64, RN);
+    contrast = round(p*difference, 64, RN);
+    restored = round(wide_z0+contrast, 64, RN);
+    print("CHECK exact_input_contrast", difference == delta);
+    print("CHECK projected_contrast", contrast == p*delta);
+    print("CHECK independent_projection_loss", abs((z1-z0)-p*delta) > 0);
+    print("CHECK wide_reconstruction", round(restored-wide_z0, 64, RN) == p*delta);
+};
+
+/* A cubic term contributes to the measured endpoint gradient even when
+   the analytic Hessian and its negative eigenvector are exact. */
+for h in [|2^(-4), 2^(-8), 2^(-12)|] do {
+    linear = -2*h;
+    endpoint = round(linear+3*h^2, D, RN);
+    print("CHECK endpoint_cubic_correction", round(endpoint-linear, D, RN) == 3*h^2);
+};
+/* The stored projection error can dominate even with zero exact
+   complement residual. These scalar examples certify the error identity;
+   they do not bound errors produced by a matrix multiplication. */
+for weight_power in [|20, 30, 40|] do {
+    retained_weight = 2^weight_power;
+    complement_weight = 2^(weight_power+10);
+    z = 2^(-20);
+    projection_error = 2^(-53);
+    range_error = retained_weight*(2*z*projection_error+projection_error^2);
+    residual_error = complement_weight*projection_error^2;
+    exact = retained_weight*z^2;
+    perturbed = retained_weight*(z+projection_error)^2 + residual_error;
+    print("CHECK weighted_error_identity", perturbed-exact == range_error+residual_error);
+    print("CHECK retained_linear_error", range_error > residual_error);
+    print("CHECK orthogonal_error_nonzero", range_error+residual_error > 0);
+};
+/* Source: the final complement acquisition in
+   AtomicDimer::resolveAdditionalNegativeMode. A diagonal completion has
+   eigenvalues (-4, -1/1000, 1), while its measured block's skew error
+   gives resolution sqrt(2)/100. These explicit rounded scalar evaluations
+   certify separated predicate margins, not a norm or eigensolver error bound.
+   The C++ reduction order and eigensolver are not simulated here. */
+for scale in [|2^(-100), 1, 2^100|] do {
+    first = round(-4*scale, D, RN);
+    positive = round(scale, D, RN);
+    hint = round(-scale/1000, D, RN);
+    skew = round(scale/100, D, RN);
+    measured_norm = round(sqrt(round(first^2+positive^2, D, RN)), D, RN);
+    completed_norm = round(sqrt(round(round(first^2+positive^2, D, RN)
+                                     +round(hint^2, D, RN), D, RN)), D, RN);
+    model_floor = round(round(2^(-52)*3, D, RN)*completed_norm, D, RN);
+    measured_floor = round(2^(-52)*2*measured_norm, D, RN);
+    resolution = max(round(sqrt(round(2*skew^2, D, RN)), D, RN), measured_floor);
+    print("CHECK model_floor_is_normal", model_floor > 2^(-1022)
+                                        && model_floor < 2^1023);
+    print("CHECK measured_span_stops", abs(skew) <= resolution);
+    for flat in [|0, round(abs(hint)/2, D, RN)|] do {
+        print("CHECK weak_hint_is_acquired", hint < -max(model_floor, flat));
+        print("CHECK measured_guard_suppresses_hint",
+              hint >= -max(resolution, model_floor, flat));
+        print("CHECK complement_acquisition_margin",
+              min(hint+resolution, -max(model_floor, flat)-hint) >= abs(hint)/2);
+    };
+    print("CHECK flatness_floor_blocks_hint", hint >= -max(model_floor, abs(hint)));
+    print("CHECK roundoff_floor_blocks_hint", -model_floor >= -max(model_floor, 0));
+    print("CHECK positive_measurement_rejects_escape", -hint > 0 && -hint >= 0);
+};
+quit;

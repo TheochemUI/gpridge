@@ -7,14 +7,20 @@
 
 #include "SCGTest.h"
 
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iomanip>
 #include <limits>
+#include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include "../../../gpr/ml/MapLBFGS.h"
+#include "../../../gpr/ml/ModeRefitPolicy.h"
 #ifdef USE_RGMIN
+#include "../../../gpr/ml/RgminOpt.h"
 #include "../../../gpr/ml/RgminScg.h"
 #endif
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
@@ -33,7 +39,8 @@ struct ScgFixtureData {
     gpr::ScgOptimizationSettings settings;
 };
 
-void setupScgFixture(ScgFixtureData& data)
+void setupScgFixture(ScgFixtureData& data,
+                     const gpr::InputParameters& input_parameters = {})
 {
     gpr::EigenMatrix tmp_matrix(14, 7);
     gpr::FieldMatrixd tmp;
@@ -54,14 +61,10 @@ void setupScgFixture(ScgFixtureData& data)
     conf_info.atoms_mov.type.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
-    // Stationary optimum of the fixture NLML. The middle component was
-    // re-pinned 2026-07-24 (v0.3.0): accumulated objective evolution since the
-    // original pin (lengthscale-derivative sign fix, chop-tolerance default)
-    // shifted it 8e-4 along a flat direction. The point is verified stationary
-    // -- final gradient norm 9e-5, well under the 1e-3 check below -- so this
-    // is the current correct optimum, not a masked regression.
-    data.w_ref << -13.55952457750427e+000, -1.6416851582501406e+000,
-        -3.9835835162291908e+000;
+    // Independent 50-digit joint energy/gradient covariance reference.
+    // The NLML gradient norm is below 7e-54 and the smallest Hessian
+    // eigenvalue is 0.02656479216489456 at this stationary point.
+    data.w_ref << -13.559457521897029, -1.6415731266591899, -3.9835696058204489;
     data.w << -18.7861445569979e+000, -7.02546595438817e+000,
         -7.02546595438817e+000;
 
@@ -91,7 +94,6 @@ void setupScgFixture(ScgFixtureData& data)
     conf_info.pairtype(1, 1) = EMPTY;
     conf_info.n_pt = 2;
 
-    gpr::InputParameters input_parameters;
     data.model.initialize(input_parameters, conf_info);
 
     data.model.getLikGaussian().setSigma2(10.0000000000000e-009);
@@ -327,6 +329,31 @@ struct CurvatureSeededLineSearchHolder {
     {
         ++curvature_calls;
         curvature = 2.0 * direction.squaredNorm();
+        return true;
+    }
+};
+
+struct OffsetQuadraticHolder {
+    double offset = 0.0;
+    double curvature = 1.0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        eg.energy = offset + 0.5 * curvature * w.squaredNorm();
+        eg.gradient = curvature * w;
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& value)
+    {
+        value = curvature * direction.squaredNorm();
         return true;
     }
 };
@@ -570,6 +597,138 @@ struct OneDimensionalQuadraticHolder {
     }
 };
 
+struct LengthscaleSubspaceBowl {
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        curvature = direction.squaredNorm();
+        return true;
+    }
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        const Eigen::Vector3d target(0.0, 1.0, 2.0);
+        eg.gradient = w - target;
+        eg.energy = 0.5 * eg.gradient.squaredNorm();
+    }
+};
+
+struct RejectedTrialObjective {
+    int evaluations = 0;
+    bool reject_initial = false;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++evaluations;
+        eg.energy = reject_initial || w(0) != 0.0
+                        ? std::numeric_limits<double>::infinity()
+                        : 0.0;
+        eg.gradient = Eigen::VectorXd::Constant(1, -1.0);
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        curvature = direction.squaredNorm();
+        return true;
+    }
+};
+
+template <typename Optimizer>
+void checkSuppliedMapObjective(Optimizer& optimizer)
+{
+    LengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    settings.common.report_level = 0;
+    settings.lambda = 1.0;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    cfg.signal_variance = 3.0;
+    cfg.barrier_strength = 0.2;
+    cfg.weight_mode = gpr::MapPriorWeightMode::Full;
+    cfg.use_magn_ceiling = true;
+    cfg.max_log_magnSigma2 = std::log(300.0);
+    cfg.active_parameters = {true, false, false};
+    const auto derivative = [](double amplitude) {
+        const double magnitude = std::exp(amplitude);
+        return amplitude + magnitude / (6.0 + magnitude) - 0.5 +
+               0.2 / (std::log(300.0) - amplitude);
+    };
+    double lower = -2.0, upper = 1.0;
+    ASSERT_LT(derivative(lower), 0.0);
+    ASSERT_GT(derivative(upper), 0.0);
+    for (int iteration = 0; iteration < 80; ++iteration) {
+        const double middle = 0.5 * (lower + upper);
+        if (derivative(middle) > 0.0)
+            upper = middle;
+        else
+            lower = middle;
+    }
+    Eigen::VectorXd theta(3);
+    theta << -1.0, 1.0, 2.0;
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0);
+    const Eigen::VectorXd y = (Eigen::Vector2d() << 0.0, 2.0).finished();
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    ASSERT_FALSE(optimizer.failedOptim);
+    EXPECT_NEAR(theta(0), 0.5 * (lower + upper), 1e-5);
+    EXPECT_LT(std::abs(derivative(theta(0))), 1e-5);
+    EXPECT_EQ(theta(1), 1.0);
+    EXPECT_EQ(theta(2), 2.0);
+}
+
+template <typename Optimizer>
+void checkFixedLengthscaleSubspace(Optimizer& optimizer)
+{
+    LengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    settings.common.max_iter = 200;
+    settings.common.tolerance_func = 1e-12;
+    settings.common.tolerance_sol = 1e-12;
+    settings.active_parameters = {true, true, false};
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta(3);
+    theta << 3.0, -4.0, -5.0;
+    const gpr::EigenMatrix x = gpr::EigenMatrix::Zero(1, 1);
+    const Eigen::VectorXd index = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(1);
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_NEAR(theta(0), 0.0, 1e-5);
+    EXPECT_NEAR(theta(1), 1.0, 1e-5);
+    EXPECT_EQ(theta(2), -5.0);
+
+    settings.active_parameters.clear();
+    optimizer.setAlgorithmSettings(settings);
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_NEAR(theta(2), 2.0, 1e-5);
+}
+
 }  // namespace
 
 SCGTest::SCGTest()
@@ -633,12 +792,552 @@ TEST_F(SCGTest, IterationBudgetSetsExhaustedFlag)
     EXPECT_TRUE(scg.exhaustedIterationBudget);
 }
 
-TEST_F(SCGTest, WarmStartIterationBudgetDoesNotTriggerFullRetry)
+TEST_F(SCGTest, NoIterationLimitConverges)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    data.settings.common.tolerance_func = 1e-8;
+    data.settings.common.tolerance_sol = 1e-8;
+    data.settings.common.max_iter = 0;
+    scg.setAlgorithmSettings(data.settings);
+    scg.optimize(data.x, data.x_ind, data.y, data.w,
+                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                 data.model, 0.0);
+    ASSERT_FALSE(scg.failedOptim);
+    EXPECT_FALSE(scg.exhaustedIterationBudget);
+    EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
+}
+
+TEST_F(SCGTest, InvalidTrialsHonorTheDampingLimitWithoutIterationCap)
+{
+    RejectedTrialObjective objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    settings.lambda = 1.0;
+    settings.lambda_limit = 100.0;
+    scg.setAlgorithmSettings(settings);
+    Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    scg.optimize(x, empty, empty, w,
+                 &RejectedTrialObjective::evaluateEnergyAndGradient, objective,
+                 0.0);
+    EXPECT_TRUE(scg.failedOptim);
+    EXPECT_FALSE(scg.exhaustedIterationBudget);
+    EXPECT_EQ(objective.evaluations, 5);
+    EXPECT_EQ(w(0), 0.0);
+}
+
+TEST_F(SCGTest, InvalidInitialObjectiveFailsWithoutIterationCap)
+{
+    RejectedTrialObjective objective;
+    objective.reject_initial = true;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    scg.setAlgorithmSettings(settings);
+    Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    scg.optimize(x, empty, empty, w,
+                 &RejectedTrialObjective::evaluateEnergyAndGradient, objective,
+                 0.0);
+    EXPECT_TRUE(scg.failedOptim);
+    EXPECT_FALSE(scg.exhaustedIterationBudget);
+    EXPECT_EQ(objective.evaluations, 1);
+    EXPECT_EQ(w(0), 0.0);
+}
+
+struct BoxDomainObjective {
+    int outside_evaluations = 0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& result)
+    {
+        if (w(0) < 0.0) ++outside_evaluations;
+        result.energy = 0.5 * (w(0) + 1.0) * (w(0) + 1.0);
+        result.gradient = Eigen::VectorXd::Constant(1, w(0) + 1.0);
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        curvature = direction.squaredNorm();
+        return true;
+    }
+};
+
+template <typename Optimizer>
+void checkScgRespectsObjectiveDomain(Optimizer& optimizer)
+{
+    BoxDomainObjective objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 0;
+    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig domain;
+    domain.parameter_lower = Eigen::VectorXd::Zero(1);
+    domain.parameter_upper =
+        Eigen::VectorXd::Constant(1, std::numeric_limits<double>::infinity());
+    Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.25);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    optimizer.optimize(x, empty, empty, w,
+                       &BoxDomainObjective::evaluateEnergyAndGradient,
+                       objective, 0.0, empty, &domain);
+    EXPECT_EQ(objective.outside_evaluations, 0);
+    EXPECT_GE(w(0), 0.0);
+    EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+}
+
+TEST_F(SCGTest, ObjectiveDomainRejectsTrialsBeforeCovarianceWork)
+{
+    checkScgRespectsObjectiveDomain(scg);
+}
+
+struct MapDomainObjective {
+    double lower = -std::numeric_limits<double>::infinity();
+    double upper = std::numeric_limits<double>::infinity();
+    double target = 0.0;
+    int outside_evaluations = 0;
+    int combined_evaluations = 0;
+    int energy_evaluations = 0;
+    int reused_gradients = 0;
+
+    void observe(const Eigen::VectorXd& w)
+    {
+        if (!w.allFinite() || w(0) < lower || w(0) > upper)
+            ++outside_evaluations;
+    }
+
+    double value(const Eigen::VectorXd& w) const
+    {
+        return 0.5 * (w(0) - target) * (w(0) - target);
+    }
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& result)
+    {
+        observe(w);
+        ++combined_evaluations;
+        result.energy = value(w);
+        result.gradient = Eigen::VectorXd::Constant(1, w(0) - target);
+    }
+};
+
+struct MapDomainValueObjective : MapDomainObjective {
+    double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                          const Eigen::VectorXd&, const Eigen::VectorXd&)
+    {
+        observe(w);
+        ++energy_evaluations;
+        return value(w);
+    }
+};
+
+struct MapDomainReuseObjective : MapDomainValueObjective {
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const gpr::EigenMatrix&,
+                                     const Eigen::VectorXd&,
+                                     const Eigen::VectorXd&,
+                                     Eigen::VectorXd& gradient)
+    {
+        observe(w);
+        ++reused_gradients;
+        gradient = Eigen::VectorXd::Constant(1, w(0) - target);
+        return true;
+    }
+};
+
+template <typename Objective>
+void checkMapLbfgsDomainCallbacks()
+{
+    for (const double direction: {-1.0, 1.0}) {
+        SCOPED_TRACE(direction);
+        Objective objective;
+        objective.target = direction;
+        if (direction < 0.0)
+            objective.lower = 0.0;
+        else
+            objective.upper = 0.0;
+        funcmin::MapObjectiveConfig domain;
+        domain.parameter_lower = Eigen::VectorXd::Constant(1, objective.lower);
+        domain.parameter_upper = Eigen::VectorXd::Constant(1, objective.upper);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 8;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 0.0;
+        settings.common.tolerance_sol = 0.0;
+        funcmin::MapLBFGS optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, -0.25 * direction);
+        const double initial_energy = objective.value(w);
+        const gpr::EigenMatrix x(0, 0);
+        const Eigen::VectorXd empty(0);
+        optimizer.optimize(x, empty, empty, w,
+                           &Objective::evaluateEnergyAndGradient, objective,
+                           0.0, empty, &domain);
+        EXPECT_EQ(objective.outside_evaluations, 0);
+        EXPECT_GE(w(0), objective.lower);
+        EXPECT_LE(w(0), objective.upper);
+        EXPECT_LT(objective.value(w), initial_energy);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_GT(objective.combined_evaluations, 0);
+        if constexpr (std::is_base_of_v<MapDomainValueObjective, Objective>)
+            EXPECT_GT(objective.energy_evaluations, 0);
+        if constexpr (std::is_base_of_v<MapDomainReuseObjective, Objective>)
+            EXPECT_GT(objective.reused_gradients, 0);
+    }
+}
+
+TEST_F(SCGTest, mapLbfgsDomainGuardsCombinedCallbacks)
+{
+    checkMapLbfgsDomainCallbacks<MapDomainObjective>();
+}
+
+TEST_F(SCGTest, mapLbfgsDomainGuardsEnergyOnlyCallbacks)
+{
+    checkMapLbfgsDomainCallbacks<MapDomainValueObjective>();
+}
+
+TEST_F(SCGTest, mapLbfgsDomainGuardsReusedGradientCallbacks)
+{
+    checkMapLbfgsDomainCallbacks<MapDomainReuseObjective>();
+}
+
+TEST_F(SCGTest, mapLbfgsInvalidInitialDomainNeverInvokesTheObjective)
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const int scenario: {0, 1, 2, 3, 4, 5}) {
+        SCOPED_TRACE(scenario);
+        MapDomainReuseObjective objective;
+        funcmin::MapObjectiveConfig domain;
+        domain.parameter_lower = Eigen::VectorXd::Constant(1, -infinity);
+        domain.parameter_upper = Eigen::VectorXd::Constant(1, infinity);
+        Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
+        switch (scenario) {
+            case 0:
+                domain.parameter_lower(0) = 1.0;
+                break;
+            case 1:
+                domain.parameter_upper(0) = -1.0;
+                break;
+            case 2:
+                domain.parameter_lower(0) = nan;
+                break;
+            case 3:
+                domain.parameter_upper(0) = nan;
+                break;
+            case 4:
+                domain.parameter_lower = Eigen::VectorXd::Zero(2);
+                break;
+            case 5:
+                domain.parameter_upper = Eigen::VectorXd::Zero(2);
+                break;
+        }
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 1;
+        settings.common.report_level = 0;
+        funcmin::MapLBFGS optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        const gpr::EigenMatrix x(0, 0);
+        const Eigen::VectorXd empty(0);
+        optimizer.optimize(x, empty, empty, w,
+                           &MapDomainReuseObjective::evaluateEnergyAndGradient,
+                           objective, 0.0, empty, &domain);
+        EXPECT_TRUE(optimizer.failedOptim);
+        EXPECT_EQ(w(0), 0.0);
+        EXPECT_EQ(objective.combined_evaluations, 0);
+        EXPECT_EQ(objective.energy_evaluations, 0);
+        EXPECT_EQ(objective.reused_gradients, 0);
+    }
+}
+
+#ifdef USE_RGMIN
+TEST_F(SCGTest, RgminObjectiveDomainRejectsTrialsBeforeCovarianceWork)
+{
+    funcmin::RgminScg optimizer;
+    checkScgRespectsObjectiveDomain(optimizer);
+}
+
+TEST_F(SCGTest, RgminFireRespectsTheSuppliedObjectiveDomain)
+{
+    for (const auto method: {RGMIN_FIRE, RGMIN_FIRE2}) {
+        BoxDomainObjective objective;
+        funcmin::RgminOpt optimizer;
+        optimizer.setMethod(method);
+        ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        optimizer.setAlgorithmSettings(settings);
+        funcmin::MapObjectiveConfig domain;
+        domain.parameter_lower = Eigen::VectorXd::Zero(1);
+        domain.parameter_upper = Eigen::VectorXd::Constant(
+            1, std::numeric_limits<double>::infinity());
+        Eigen::VectorXd theta = Eigen::VectorXd::Constant(1, 0.25);
+        const EigenMatrix x(0, 0);
+        const Eigen::VectorXd empty(0);
+        optimizer.optimize(x, empty, empty, theta,
+                           &BoxDomainObjective::evaluateEnergyAndGradient,
+                           objective, 0.0, empty, &domain);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+        EXPECT_EQ(objective.outside_evaluations, 0);
+        EXPECT_DOUBLE_EQ(theta(0), 0.0);
+    }
+}
+
+TEST_F(SCGTest, RgminFireRespectsTheAmplitudeBarrierDomain)
+{
+    struct AmplitudeObjective {
+        int outside_evaluations = 0;
+        void evaluateEnergyAndGradient(const Eigen::VectorXd& theta,
+                                       const EigenMatrix&,
+                                       const Eigen::VectorXd&,
+                                       const Eigen::VectorXd&,
+                                       EnergyAndGradient& result)
+        {
+            if (!(theta(0) < 1.0)) ++outside_evaluations;
+            const double gradient = theta(0) - 2.0;
+            result.energy = 0.5 * gradient * gradient;
+            result.gradient = Eigen::VectorXd::Constant(1, gradient);
+        }
+    };
+    for (const auto method: {RGMIN_FIRE, RGMIN_FIRE2}) {
+        AmplitudeObjective objective;
+        funcmin::RgminOpt optimizer;
+        optimizer.setMethod(method);
+        ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        optimizer.setAlgorithmSettings(settings);
+        funcmin::MapObjectiveConfig domain;
+        domain.use_magn_ceiling = true;
+        domain.max_log_magnSigma2 = 1.0;
+        Eigen::VectorXd theta = Eigen::VectorXd::Zero(1);
+        const EigenMatrix x(0, 0);
+        const Eigen::VectorXd empty(0);
+        optimizer.optimize(x, empty, empty, theta,
+                           &AmplitudeObjective::evaluateEnergyAndGradient,
+                           objective, 0.0, empty, &domain);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+        EXPECT_EQ(objective.outside_evaluations, 0);
+        EXPECT_LT(theta(0), 1.0);
+        EXPECT_NEAR(theta(0), 1.0, 1e-12);
+    }
+}
+
+TEST_F(SCGTest, ConstantKernelPreservesMapPrecisionAcrossObjectivePaths)
+{
+    const Eigen::Vector3d theta(-13.613927155640024, -1.9463815018658307,
+                                -3.9978521573986193);
+    for (int path = 0; path < 3; ++path) {
+        SCOPED_TRACE(path);
+        ScgFixtureData data;
+        setupScgFixture(data);
+        double energy = 0.0;
+        Eigen::VectorXd gradient(3);
+        gpr::EnergyAndGradient objective(energy, gradient);
+        if (path == 0) {
+            data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind,
+                                                 data.y, objective);
+        } else if (path == 1) {
+            gpr::TrainingKernelGeometry geometry;
+            ASSERT_TRUE(data.model.prepareTrainingKernelGeometry(
+                data.x, data.x_ind, geometry));
+            data.model.evaluateEnergyAndGradientFromGeometry(
+                theta, geometry, data.x, data.x_ind, data.y, objective);
+        } else {
+            data.model.evaluateEnergyAndGradientLocal(theta, data.x, data.x_ind,
+                                                      data.y, objective);
+        }
+        funcmin::MapObjectiveConfig map;
+        map.signal_variance = 1e-6;
+        map.barrier_strength = 0.0041;
+        map.lengthscale_rho0.resize(2);
+        map.lengthscale_rho0 << 2.0011508421172393e-6, 0.0013979104939210466;
+        funcmin::applyMapPenalty(theta, map, energy, &gradient);
+        // Independent 50-digit joint-kernel value and stationary point.
+        EXPECT_NEAR(energy, -43.273646068866988837, 1e-11);
+        EXPECT_LT(gradient.norm(), 1e-6);
+    }
+}
+
+TEST_F(SCGTest, ConstantKernelLocalHessianMatchesHighPrecisionReference)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    const Eigen::Vector3d theta(-13.613927155640024, -1.9463815018658307,
+                                -3.9978521573986193);
+    data.model.setParameters(theta);
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(data.model.assembleExactHessianLocalDense(
+        data.x_ind, data.x, data.y, theta.size(), hessian));
+    funcmin::MapObjectiveConfig map;
+    map.signal_variance = 1e-6;
+    map.barrier_strength = 0.0041;
+    map.lengthscale_rho0.resize(2);
+    map.lengthscale_rho0 << 2.0011508421172393e-6, 0.0013979104939210466;
+    for (Eigen::Index i = 0; i < theta.size(); ++i)
+        hessian(i, i) += funcmin::mapPenaltyDirectionalCurvature(
+            theta, Eigen::Vector3d::Unit(i), map);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(hessian);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    const Eigen::Vector3d reference(0.089467352802992282, 0.67874982891899508,
+                                    63.083116750002581);
+    for (Eigen::Index i = 0; i < reference.size(); ++i)
+        EXPECT_NEAR(spectrum.eigenvalues()(i), reference(i), 1e-8);
+}
+
+TEST_F(SCGTest, StalledScgUsesRgminToConverge)
+{
+    ScgFixtureData data;
+    gpr::InputParameters fit_settings;
+    fit_settings.tolerance_func.value = 1e-6;
+    fit_settings.tolerance_sol.value = 1e-6;
+    setupScgFixture(data, fit_settings);
+    data.model.setScgDampingLimitForTesting(1e-30);
+    data.model.setLaplaceSkipScgThreshold(0.0);
+    const gpr::Observation training = makeTwoPointObservation(data.x, data.y);
+    data.model.optimize(training);
+    EXPECT_TRUE(data.model.lastScgFallbackUsedForTesting());
+    ASSERT_FALSE(data.model.failedOptim());
+    const Eigen::VectorXd fitted =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    double energy = 0.0;
+    Eigen::VectorXd gradient(fitted.size());
+    gpr::EnergyAndGradient objective(energy, gradient);
+    data.model.evaluateEnergyAndGradient(fitted, data.x, data.x_ind, data.y,
+                                         objective);
+    // Independent 50-digit joint-kernel MAP reference. The model's two
+    // descriptor spreads set the prior anchors in inverse-distance units.
+    funcmin::MapObjectiveConfig map;
+    map.signal_variance = 1e-6;
+    map.barrier_strength = 0.0041;
+    map.lengthscale_rho0.resize(2);
+    map.lengthscale_rho0 << 2.0011508421172393e-6, 0.0013979104939210466;
+    funcmin::applyMapPenalty(fitted, map, energy, &gradient);
+    const Eigen::Vector3d reference(-13.613927155640024, -1.9463815018658307,
+                                    -3.9978521573986193);
+    EXPECT_LT(gradient.norm(), 1e-3);
+    EXPECT_LT((fitted - reference).norm(), 1e-4);
+}
+
+TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    data.settings.common.tolerance_func = 1e-8;
+    data.settings.common.tolerance_sol = 1e-8;
+    data.settings.common.max_iter = 0;
+    funcmin::RgminScg optimizer;
+    optimizer.setAlgorithmSettings(data.settings);
+    optimizer.optimize(
+        data.x, data.x_ind, data.y, data.w,
+        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient, data.model,
+        0.0);
+    ASSERT_FALSE(optimizer.failedOptim);
+    EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+    EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
+}
+
+TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)
+{
+    for (const auto profile:
+         {gpr::GPModelProfile::GPRD_ZBL, gpr::GPModelProfile::CHEMGP}) {
+        ScgFixtureData data;
+        gpr::InputParameters fit_settings;
+        fit_settings.tolerance_func.value = 1e-6;
+        fit_settings.tolerance_sol.value = 1e-6;
+        setupScgFixture(data, fit_settings);
+        data.model.setModelProfile(profile);
+        data.model.setScgDampingLimitForTesting(1e-30);
+        data.model.setLaplaceSkipScgThreshold(0.0);
+        data.model.optimize(makeTwoPointObservation(data.x, data.y));
+        EXPECT_TRUE(data.model.lastScgFallbackUsedForTesting());
+        ASSERT_FALSE(data.model.failedOptim());
+
+        const Eigen::VectorXd fitted =
+            data.model.getSexpAtCovarianceFunction().combineParameters();
+        double energy = 0.0;
+        Eigen::VectorXd gradient(fitted.size());
+        gpr::EnergyAndGradient objective(energy, gradient);
+        data.model.evaluateEnergyAndGradient(fitted, data.x, data.x_ind, data.y,
+                                             objective);
+        EXPECT_LT(gradient.norm(), 1e-3);
+    }
+}
+
+TEST_F(SCGTest, TrustedModeRefitPreservesBackgroundThroughOptimize)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    const auto configuration =
+        data.model.getSexpAtCovarianceFunction().getConfInfo();
+    auto history = makeTwoPointObservation(data.x, data.y);
+    data.model.optimize(history);
+    ASSERT_FALSE(data.model.failedOptim());
+    const auto rebuilds = data.model.fullDataRebuildsForTesting();
+    const auto theta =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    const double mean = data.model.outputMean();
+    const double scale = data.model.outputScale();
+    gpr::Observation oracle;
+    oracle.R = history.R.bottomRows(1);
+    oracle.R(0, 0) += 1e-4;
+    oracle.R(0, 3) += 1e-4;
+    data.model.calculatePotentialDispatched(oracle);
+    gpr::Coord mode = gpr::Coord::Zero(1, 6);
+    mode(0, 0) = mode(0, 3) = std::sqrt(0.5);
+    data.model.setActivePosteriorRefits(true);
+    ASSERT_TRUE(data.model.configureModeRefit(oracle, mode, 1.0));
+    ASSERT_TRUE(data.model.hasPendingActivePosteriorRefit());
+    history.R.conservativeResize(3, 6);
+    history.G.conservativeResize(3, 6);
+    history.E.conservativeResize(1, 3);
+    history.R.row(2) = oracle.R;
+    history.G.row(2) = oracle.G;
+    history.E(0, 2) = oracle.E(0, 0);
+    data.model.setHyperparameters(history, configuration, false, false, false);
+    EXPECT_EQ(data.model.outputMean(), mean);
+    EXPECT_EQ(data.model.outputScale(), scale);
+    data.model.optimize(history);
+    ASSERT_TRUE(data.model.hasActivePosterior());
+    EXPECT_EQ(data.model.activePosteriorObservationCount(), 1);
+    EXPECT_EQ(data.model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ(
+        (data.model.getSexpAtCovarianceFunction().combineParameters() - theta)
+            .norm(),
+        0.0);
+
+    oracle.G.array() += 100.0;
+    EXPECT_FALSE(data.model.configureModeRefit(oracle, mode, 1.0));
+    EXPECT_FALSE(data.model.hasPendingActivePosteriorRefit());
+    data.model.setHyperparameters(history, configuration, false, false, false);
+    data.model.optimize(history);
+    EXPECT_FALSE(data.model.hasActivePosterior());
+    EXPECT_GT(data.model.fullDataRebuildsForTesting(), rebuilds);
+}
+#endif
+
+TEST_F(SCGTest, RepeatedRefitsConvergeWithoutIterationCaps)
 {
     ScgFixtureData data;
     setupScgFixture(data);
     data.model.setScgMaxIterationsForTesting(400);
-    data.model.setWarmStartMaxIterations(1);
     data.model.setLaplaceSkipScgThreshold(0.0);
 
     const gpr::Observation obs_train = makeTwoPointObservation(data.x, data.y);
@@ -650,7 +1349,37 @@ TEST_F(SCGTest, WarmStartIterationBudgetDoesNotTriggerFullRetry)
     obs_next.E(0, 0) += 0.05;
     data.model.optimize(obs_next);
     EXPECT_FALSE(data.model.failedOptim());
-    EXPECT_TRUE(data.model.lastScgHitIterationBudgetForTesting());
+    EXPECT_FALSE(data.model.lastScgHitIterationBudgetForTesting());
+}
+
+TEST_F(SCGTest, UncertainModeRefitUsesFullIterationBudget)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.model.setScgMaxIterationsForTesting(400);
+    data.model.setLaplaceSkipScgThreshold(0.0);
+    const gpr::Observation training = makeTwoPointObservation(data.x, data.y);
+    data.model.optimize(training);
+    ASSERT_FALSE(data.model.failedOptim());
+
+    gpr::Observation updated = training;
+    updated.E(0, 0) += 0.05;
+    updated.G(0, 0) += 0.001;
+    gpr::Observation oracle;
+    oracle.R = updated.R.topRows(1);
+    oracle.E = updated.E.topRows(1);
+    oracle.G = updated.G.topRows(1);
+    gpr::Coord mode = gpr::Coord::Zero(1, oracle.R.cols());
+    mode(0, 0) = 1.0;
+    ASSERT_FALSE(data.model.configureModeRefit(oracle, mode, 1e-8));
+    data.model.optimize(updated);
+    EXPECT_FALSE(data.model.failedOptim());
+    EXPECT_FALSE(data.model.lastScgHitIterationBudgetForTesting());
+
+    updated.E(0, 0) += 0.05;
+    data.model.optimize(updated);
+    EXPECT_FALSE(data.model.failedOptim());
+    EXPECT_FALSE(data.model.lastScgHitIterationBudgetForTesting());
 }
 
 TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
@@ -663,7 +1392,6 @@ TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
     ScgFixtureData first;
     setupScgFixture(first);
     first.model.setScgMaxIterationsForTesting(400);
-    first.model.setWarmStartMaxIterations(1);
     first.model.setLaplaceSkipScgThreshold(0.0);
     const gpr::Observation obs_train =
         makeTwoPointObservation(first.x, first.y);
@@ -683,7 +1411,6 @@ TEST_F(SCGTest, identicalFitsInOneProcessAgreeBitwise)
     ScgFixtureData second;
     setupScgFixture(second);
     second.model.setScgMaxIterationsForTesting(400);
-    second.model.setWarmStartMaxIterations(1);
     second.model.setLaplaceSkipScgThreshold(0.0);
     second.model.optimize(obs_train);
     ASSERT_TRUE(second.model.hasBeenOptimized());
@@ -993,6 +1720,92 @@ TEST_F(SCGTest, mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch)
     EXPECT_EQ(holder.objective_value_calls, 0);
     EXPECT_EQ(holder.curvature_calls, 0);
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
+}
+
+TEST_F(SCGTest, mapLbfgsStationarityIgnoresObjectiveOffset)
+{
+    const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+    for (const double offset: {0.0, 0x1p26, -0x1p26}) {
+        SCOPED_TRACE(offset);
+        OffsetQuadraticHolder holder;
+        holder.offset = offset;
+        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.25);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 0.0;
+        settings.common.tolerance_sol = 0.0;
+        funcmin::MapLBFGS optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        optimizer.optimize(x, empty, empty, w,
+                           &OffsetQuadraticHolder::evaluateEnergyAndGradient,
+                           holder, 0.0);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_NEAR(w(0), 0.0, 1.0e-12);
+    }
+}
+
+TEST_F(SCGTest, mapLbfgsFunctionConvergenceIgnoresObjectiveOffset)
+{
+    const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+    for (const double offset: {0.0, 0x1p16, -0x1p16}) {
+        SCOPED_TRACE(offset);
+        OffsetQuadraticHolder holder;
+        holder.offset = offset;
+        holder.curvature = 0.5;
+        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.5);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 1.0e-4;
+        settings.common.tolerance_sol = 0.0;
+        funcmin::MapLBFGS optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        optimizer.optimize(x, empty, empty, w,
+                           &OffsetQuadraticHolder::evaluateEnergyAndGradient,
+                           holder, 0.0);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_NEAR(w(0), 0.0, 1.0e-12);
+    }
+}
+
+TEST_F(SCGTest, mapLbfgsArmijoRejectsResolvedIncreaseAboveLargeOffset)
+{
+    for (const double offset: {0.0, 0x1p26, -0x1p26}) {
+        SCOPED_TRACE(offset);
+        EXPECT_FALSE(funcmin::detail::satisfiesSufficientDecrease(
+            offset + 0.25, offset, -0.125));
+        EXPECT_TRUE(funcmin::detail::satisfiesSufficientDecrease(
+            offset - 0.25, offset, -0.125));
+    }
+}
+
+TEST_F(SCGTest, scgFunctionConvergenceIgnoresObjectiveOffset)
+{
+    const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+    for (const double offset: {0.0, 0x1p16, -0x1p16}) {
+        SCOPED_TRACE(offset);
+        OffsetQuadraticHolder holder;
+        holder.offset = offset;
+        holder.curvature = 0.5;
+        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.5);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 0;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 1.0e-8;
+        settings.common.tolerance_sol = 1.0e-2;
+        settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
+        settings.lambda = 100.0;
+        scg.setAlgorithmSettings(settings);
+        scg.optimize(x, empty, empty, w,
+                     &OffsetQuadraticHolder::evaluateEnergyAndGradient, holder,
+                     0.0);
+        EXPECT_FALSE(scg.failedOptim);
+        EXPECT_LT(std::fabs(w(0)), 1.0e-4);
+    }
 }
 
 // A zero-spread (degenerate) energy target must not anchor the magnSigma2
@@ -1436,6 +2249,58 @@ TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
     }
 }
 
+TEST_F(SCGTest, ObjectiveStationarityReadsTheFittedObjectiveUnderLoo)
+{
+    // The refit-skip test must read the gradient of the objective the
+    // hyperparameters were fitted on. Under the leave-one-out objective the
+    // marginal-likelihood gradient is not small at the LOO optimum, which
+    // made every outer iteration refit; the dispatcher returns the LOO
+    // gradient there and the marginal-likelihood gradient otherwise.
+    ScgFixtureData data;
+    setupScgFixture(data);
+    const Eigen::VectorXd theta = data.w;
+    data.model.setUseTrainingGeometryHandle(true);
+
+    Eigen::VectorXd g_nlml(theta.size());
+    double e_nlml = 0.0;
+    gpr::EnergyAndGradient eg_nlml(e_nlml, g_nlml);
+    data.model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::NLML);
+    data.model.evaluateHyperparameterObjectiveEnergyAndGradient(
+        theta, data.x, data.x_ind, data.y, eg_nlml);
+    Eigen::VectorXd g_ref(theta.size());
+    double e_ref = 0.0;
+    gpr::EnergyAndGradient eg_ref(e_ref, g_ref);
+    data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind, data.y,
+                                         eg_ref);
+    ASSERT_TRUE(g_nlml.allFinite());
+    EXPECT_NEAR((g_nlml - g_ref).norm(), 0.0, 1e-12 * (1.0 + g_ref.norm()));
+
+    data.model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::LOO);
+    Eigen::VectorXd g_loo(theta.size());
+    double e_loo = 0.0;
+    gpr::EnergyAndGradient eg_loo(e_loo, g_loo);
+    data.model.evaluateHyperparameterObjectiveEnergyAndGradient(
+        theta, data.x, data.x_ind, data.y, eg_loo);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(
+        data.model.prepareTrainingKernelGeometry(data.x, data.x_ind, geometry));
+    Eigen::VectorXd g_loo_ref(theta.size());
+    double e_loo_ref = 0.0;
+    gpr::EnergyAndGradient eg_loo_ref(e_loo_ref, g_loo_ref);
+    data.model.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+        theta, geometry, data.x, data.x_ind, data.y, eg_loo_ref);
+    ASSERT_TRUE(g_loo.allFinite());
+    EXPECT_NEAR(e_loo, e_loo_ref, 1e-12 * (1.0 + std::abs(e_loo_ref)));
+    EXPECT_NEAR((g_loo - g_loo_ref).norm(), 0.0,
+                1e-12 * (1.0 + g_loo_ref.norm()));
+    // And it is a different objective: the two gradients disagree.
+    EXPECT_GT((g_loo - g_nlml).norm(), 1e-6 * (1.0 + g_nlml.norm()));
+    data.model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::NLML);
+}
+
 TEST_F(SCGTest, ObjectiveStationaritySliceHessianUsesPredictedMapShiftNorm)
 {
     ScgFixtureData data;
@@ -1616,6 +2481,340 @@ TEST_F(SCGTest, ObjectiveStationarityAutoThresholdUsesOptimizerStepScale)
     EXPECT_LT(shift_norm, auto_threshold);
 }
 
+TEST_F(SCGTest, AutomaticStationarityDoesNotBuildDenseHessianAfterScg)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.model.setScgMaxIterationsForTesting(400);
+    data.model.setHssvdBackend(true);
+    data.model.setHssvdObjectiveContractions(true);
+    data.model.setLaplaceSkipScgThreshold(0.0);
+    data.model.setObjectiveStationaritySkipAuto(true);
+    const gpr::Observation observation =
+        makeTwoPointObservation(data.x, data.y);
+
+    data.model.optimize(observation);
+    ASSERT_FALSE(data.model.failedOptim());
+    EXPECT_FALSE(data.model.hasObjectiveStationarityHessianForTesting());
+
+    ScgFixtureData reference;
+    setupScgFixture(reference);
+    reference.model.setScgMaxIterationsForTesting(400);
+    reference.model.setHssvdBackend(true);
+    reference.model.setHssvdObjectiveContractions(true);
+    reference.model.setLaplaceSkipScgThreshold(0.0);
+    reference.model.optimize(observation);
+    ASSERT_FALSE(reference.model.failedOptim());
+    const Eigen::VectorXd fitted =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    const Eigen::VectorXd expected =
+        reference.model.getSexpAtCovarianceFunction().combineParameters();
+    EXPECT_EQ((fitted - expected).norm(), 0.0);
+}
+
+TEST_F(SCGTest, ActiveLengthscalesRemainFixedUntilFullRefit)
+{
+    checkFixedLengthscaleSubspace(scg);
+}
+
+TEST_F(SCGTest, ModeRefitsPreservePairIdentityAndRefreshOnUncertainty)
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.positions.resize(1, 9);
+    conf.atoms_mov.positions << 0, 0, 0, 1, 0, 0, 4, 0, 0;
+    conf.atoms_mov.type.resize(1, 3);
+    conf.atoms_mov.type << 0, 1, 2;
+    conf.pairtype.resize(3, 3);
+    conf.pairtype << EMPTY, 0, 1, 0, EMPTY, 2, 1, 2, EMPTY;
+    conf.n_pt = 3;
+    const gpr::FieldMatrixd lengths = gpr::FieldMatrixd::Ones(1, 3);
+    Eigen::VectorXd mode = Eigen::VectorXd::Zero(9);
+    mode(0) = -std::sqrt(0.5);
+    mode(3) = std::sqrt(0.5);
+    gpr::ModeRefitPolicy policy;
+    const std::vector<bool> expected{true, false, false};
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.01, 0.05),
+              expected);
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, -mode,
+                            0.01, 0.01, 0.05),
+              expected);
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths, mode, 0.1,
+                            0.01, 0.05)
+                    .empty());
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.1, 0.05)
+                    .empty());
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.01, 0.05),
+              expected);
+    Eigen::VectorXd rotated = Eigen::VectorXd::Zero(9);
+    rotated(1) = -std::sqrt(0.5);
+    rotated(4) = std::sqrt(0.5);
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths, rotated,
+                            0.01, 0.01, 0.05)
+                    .empty());
+}
+
+TEST_F(SCGTest, ModeRefitsIncludeMovingFrozenPairsAndFullRefreshes)
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.positions = gpr::Coord::Zero(1, 3);
+    conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    conf.atoms_froz_active.positions.resize(1, 6);
+    conf.atoms_froz_active.positions << 1, 0, 0, 4, 0, 0;
+    conf.atoms_froz_active.type.resize(1, 2);
+    conf.atoms_froz_active.type << 1, 2;
+    conf.pairtype.resize(3, 3);
+    conf.pairtype.setConstant(EMPTY);
+    conf.pairtype(0, 1) = conf.pairtype(1, 0) = 0;
+    conf.pairtype(0, 2) = conf.pairtype(2, 0) = 1;
+    conf.n_pt = 2;
+    const gpr::FieldMatrixd lengths = gpr::FieldMatrixd::Ones(1, 2);
+    const Eigen::Vector3d mode(1, 0, 0);
+    gpr::ModeRefitPolicy policy;
+    for (int i = 0; i < 7; ++i) {
+        EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode,
+                                0.01, 0.01, 0.05),
+                  (std::vector<bool>{true, false}));
+    }
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.01, 0.05)
+                    .empty());
+    EXPECT_EQ(policy.select(conf.atoms_mov.positions, conf, lengths, mode, 0.01,
+                            0.01, 0.05),
+              (std::vector<bool>{true, false}));
+    EXPECT_TRUE(policy
+                    .select(conf.atoms_mov.positions, conf, lengths,
+                            Eigen::Vector3d::Zero(), 0.01, 0.01, 0.05)
+                    .empty());
+}
+
+TEST_F(SCGTest, MapLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
+{
+    funcmin::MapLBFGS optimizer;
+    checkFixedLengthscaleSubspace(optimizer);
+}
+
+TEST_F(SCGTest, NativeSolversRetainTheSuppliedMapObjective)
+{
+    checkSuppliedMapObjective(scg);
+    funcmin::MapLBFGS optimizer;
+    checkSuppliedMapObjective(optimizer);
+}
+
+#ifdef USE_RGMIN
+TEST_F(SCGTest, RgminScgActiveLengthscalesRemainFixedUntilFullRefit)
+{
+    funcmin::RgminScg optimizer;
+    checkFixedLengthscaleSubspace(optimizer);
+}
+
+TEST_F(SCGTest, RgminLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
+{
+    funcmin::RgminOpt optimizer;
+    optimizer.setMethod(RGMIN_LBFGS);
+    checkFixedLengthscaleSubspace(optimizer);
+}
+
+TEST_F(SCGTest, RgminMapStepRequiresObjectiveDecrease)
+{
+    struct ScaledBowl {
+        void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                       const gpr::EigenMatrix&,
+                                       const Eigen::VectorXd&,
+                                       const Eigen::VectorXd&,
+                                       gpr::EnergyAndGradient& eg)
+        {
+            eg.gradient = 10.0 * w;
+            eg.energy = 5.0 * w.squaredNorm();
+        }
+    } objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 1;
+    settings.common.report_level = 0;
+    funcmin::RgminOpt optimizer;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    Eigen::VectorXd theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    const double initial_value = 5.0 * theta.squaredNorm();
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0), y(0);
+    optimizer.optimize(x, index, y, theta,
+                       &ScaledBowl::evaluateEnergyAndGradient, objective, 0.0,
+                       Eigen::VectorXd(), &cfg);
+    EXPECT_LT(5.0 * theta.squaredNorm(), initial_value);
+}
+
+namespace {
+struct PersistentFitBowl {
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& eg)
+    {
+        Eigen::Matrix3d hessian;
+        hessian << 4.0, 1.0, 0.0, 1.0, 3.0, 1.0, 0.0, 1.0, 2.0;
+        eg.gradient = hessian * w;
+        eg.energy = 0.5 * w.dot(eg.gradient);
+    }
+};
+}  // namespace
+
+TEST_F(SCGTest, RgminFailedFitDoesNotSeedPersistentSession)
+{
+    PersistentFitBowl objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setPersistentSession(true);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 1;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    Eigen::VectorXd theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0), y(0);
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    ASSERT_TRUE(optimizer.failedOptim);
+    ASSERT_TRUE(optimizer.exhaustedIterationBudget);
+    ASSERT_EQ(optimizer.warmStarts(), 0u);
+    settings.common.max_iter = 200;
+    optimizer.setAlgorithmSettings(settings);
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.warmStarts(), 0u);
+    EXPECT_LT(theta.norm(), 1e-9);
+}
+
+TEST_F(SCGTest, RgminPersistentSessionRespectsAChangedActiveSubspace)
+{
+    PersistentFitBowl objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setPersistentSession(true);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    Eigen::VectorXd theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0), y(0);
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    ASSERT_FALSE(optimizer.failedOptim);
+    theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    cfg.active_parameters = {true, false, true};
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.warmStarts(), 0u);
+    EXPECT_EQ(theta(1), -4.0);
+    EXPECT_NEAR(theta(0), 1.0, 1e-9);
+    EXPECT_NEAR(theta(2), 2.0, 1e-9);
+}
+
+TEST_F(SCGTest, RgminPersistentSessionKeepsEquivalentFullMasks)
+{
+    PersistentFitBowl objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setPersistentSession(true);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    Eigen::VectorXd theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0), y(0);
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    ASSERT_FALSE(optimizer.failedOptim);
+    ASSERT_EQ(optimizer.warmStarts(), 0u);
+
+    theta = Eigen::Vector3d(2.0, -4.0, 5.0);
+    cfg.active_parameters = {true, true, true};
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.warmStarts(), 1u);
+    EXPECT_LT(theta.norm(), 1e-9);
+}
+
+TEST_F(SCGTest, RgminPersistentSessionReleasesRemovedBounds)
+{
+    PersistentFitBowl objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setPersistentSession(true);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    optimizer.setAlgorithmSettings(settings);
+    optimizer.setBox(Eigen::Vector3d::Ones(), Eigen::Vector3d::Constant(3.0));
+    funcmin::MapObjectiveConfig cfg;
+    Eigen::VectorXd theta = Eigen::Vector3d::Constant(2.0);
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0), y(0);
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    ASSERT_FALSE(optimizer.failedOptim);
+    ASSERT_LT((theta - Eigen::Vector3d::Ones()).norm(), 1e-9);
+
+    optimizer.setBox(Eigen::VectorXd(), Eigen::VectorXd());
+    optimizer.optimize(x, index, y, theta, &PersistentFitBowl::evaluate,
+                       objective, 0.0, Eigen::VectorXd(), &cfg);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.warmStarts(), 1u);
+    EXPECT_LT(theta.norm(), 1e-9);
+}
+
+TEST_F(SCGTest, RgminBoxFitConvergesWithAnInactiveLengthscale)
+{
+    LengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    settings.active_parameters = {true, true, false};
+    funcmin::RgminOpt optimizer;
+    optimizer.setAlgorithmSettings(settings);
+    const double inf = std::numeric_limits<double>::infinity();
+    optimizer.setBox(Eigen::Vector3d(0.5, -inf, -5.0),
+                     Eigen::Vector3d(inf, 0.5, -5.0));
+    Eigen::VectorXd theta = Eigen::Vector3d(3.0, -4.0, -5.0);
+    const gpr::EigenMatrix x = gpr::EigenMatrix::Zero(1, 1);
+    const Eigen::VectorXd index = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(1);
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    ASSERT_FALSE(optimizer.failedOptim);
+    EXPECT_NEAR(theta(0), 0.5, 1e-10);
+    EXPECT_NEAR(theta(1), 0.5, 1e-10);
+    EXPECT_EQ(theta(2), -5.0);
+}
+
+TEST_F(SCGTest, RgminSolversRetainTheSuppliedMapObjective)
+{
+    funcmin::RgminScg scg_optimizer;
+    checkSuppliedMapObjective(scg_optimizer);
+    funcmin::RgminOpt lbfgs_optimizer;
+    checkSuppliedMapObjective(lbfgs_optimizer);
+}
+#endif
+
 TEST_F(SCGTest, FullObservationOptimizationPredicateTracksSubsetCap)
 {
     ScgFixtureData data;
@@ -1785,6 +2984,32 @@ TEST_F(SCGTest, mapLbfgsOptimizerModeBuildsFiniteModel)
     }
 }
 
+TEST_F(SCGTest, parameterOptimizerSelectionsUseAuthoritativeBackend)
+{
+#ifdef USE_RGMIN
+    const char* expected_backend = "rgmin";
+#else
+    const char* expected_backend = "builtin";
+#endif
+    for (const auto mode: {HyperparameterOptimizationMode::SCG,
+                           HyperparameterOptimizationMode::MAP_LBFGS}) {
+        ScgFixtureData data;
+        setupScgFixture(data);
+        data.model.setHyperparameterOptimizationMode(mode);
+        EXPECT_STREQ(data.model.getHyperparameterOptimizerBackend(),
+                     expected_backend);
+    }
+    for (const char* algorithm: {"SCG_opt", "MAP_LBFGS_opt"}) {
+        SCOPED_TRACE(algorithm);
+        InputParameters parameters;
+        parameters.optimization_alg.value = algorithm;
+        ScgFixtureData data;
+        setupScgFixture(data, parameters);
+        EXPECT_STREQ(data.model.getHyperparameterOptimizerBackend(),
+                     expected_backend);
+    }
+}
+
 TEST_F(SCGTest, optInLeaveOneOutObjectiveRoutesThroughOptimizer)
 {
     ScgFixtureData data;
@@ -1909,6 +3134,108 @@ TEST_F(SCGTest, inlaDestRfoUsesFiniteUnsquashedLogBox)
 
 #ifdef USE_RGMIN
 namespace {
+struct ThrowingRgminObjective {
+    bool throw_curvature = false;
+    bool throw_nonstandard = false;
+
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& result)
+    {
+        if (!throw_curvature) {
+            if (throw_nonstandard) throw 17;
+            throw std::runtime_error("residual objective failed");
+        }
+        result.energy = w.squaredNorm();
+        result.gradient = 2.0 * w;
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double&)
+    {
+        throw std::runtime_error("residual curvature failed");
+    }
+};
+
+template <typename Optimizer>
+bool rejectsThrowingRgminFit(bool curvature, bool nonstandard = false)
+{
+    Optimizer optimizer;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 0;
+    settings.common.report_level = 1;
+    settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
+    optimizer.setAlgorithmSettings(settings);
+    ThrowingRgminObjective objective{curvature, nonstandard};
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    Eigen::VectorXd theta = Eigen::VectorXd::Ones(2);
+    const funcmin::MapObjectiveConfig configuration;
+    optimizer.optimize(x, empty, empty, theta,
+                       &ThrowingRgminObjective::evaluate, objective, 0.0, empty,
+                       &configuration);
+    return optimizer.failedOptim && !optimizer.exhaustedIterationBudget &&
+           (theta.array() == 1.0).all();
+}
+
+TEST_F(SCGTest, RgminLbfgsContainsObjectiveExceptions)
+{
+    EXPECT_EXIT(
+        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminOpt>(false) ? 0 : 1),
+        ::testing::ExitedWithCode(0), "residual objective failed");
+}
+
+TEST_F(SCGTest, RgminScgContainsObjectiveExceptions)
+{
+    EXPECT_EXIT(
+        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminScg>(false) ? 0 : 1),
+        ::testing::ExitedWithCode(0), "residual objective failed");
+}
+
+TEST_F(SCGTest, RgminScgContainsCurvatureExceptions)
+{
+    EXPECT_EXIT(
+        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminScg>(true) ? 0 : 1),
+        ::testing::ExitedWithCode(0), "residual curvature failed");
+}
+
+TEST_F(SCGTest, RgminLbfgsContainsNonstandardExceptions)
+{
+    EXPECT_EXIT(
+        std::_Exit(rejectsThrowingRgminFit<funcmin::RgminOpt>(false, true) ? 0
+                                                                           : 1),
+        ::testing::ExitedWithCode(0), "non-standard exception");
+}
+
+TEST_F(SCGTest, RgminGradientCallbackContainsObjectiveExceptions)
+{
+    using Context =
+        funcmin::RgminNlmlCtx<ThrowingRgminObjective,
+                              decltype(&ThrowingRgminObjective::evaluate)>;
+    ThrowingRgminObjective objective;
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    const funcmin::MapObjectiveConfig configuration;
+    Context context(x, empty, empty, objective,
+                    &ThrowingRgminObjective::evaluate, configuration, false);
+    Eigen::VectorXd theta = Eigen::VectorXd::Ones(2);
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(2);
+    auto* input = rgmin_tensor_borrow_cpu_f64(theta.data(), theta.size());
+    auto* output =
+        rgmin_tensor_borrow_cpu_f64(gradient.data(), gradient.size());
+    ASSERT_NE(input, nullptr);
+    ASSERT_NE(output, nullptr);
+    rgmin_status_t status = RGMIN_SUCCESS;
+    EXPECT_NO_THROW(status =
+                        funcmin::rgminGrad<Context>(&context, input, output));
+    EXPECT_EQ(status, RGMIN_INTERNAL_ERROR);
+    EXPECT_TRUE(gradient.array().isNaN().all());
+    rgmin_tensor_free(output);
+    rgmin_tensor_free(input);
+}
+
 // Consecutive-identical w is one visit: dest eval+grad is two callbacks
 // at the same point; SCG.inl is one evaluate_penalized.
 // FD shares the algorithm and stays inside 1e-10. EXACT prices the
@@ -1983,6 +3310,64 @@ struct RecordingBowl {
         return true;
     }
 };
+
+TEST_F(SCGTest, RgminWarmAmplitudeRecoveryRetainsFittedLengthscales)
+{
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0);
+    const Eigen::VectorXd y = (Eigen::Vector2d() << 0.0, 2.0).finished();
+    for (const double amplitude: {0.25, 8.0}) {
+        LengthscaleSubspaceBowl bowl;
+        NlmlTrace trace;
+        RecordingNlml<LengthscaleSubspaceBowl> objective{&bowl, &trace};
+        Eigen::VectorXd theta(3);
+        theta << amplitude, 9.0, -4.0;
+        const double anchor =
+            funcmin::mapRobustSignalVarianceAnchor(x, y.size(), y, theta);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 200;
+        settings.common.tolerance_func = 1e-12;
+        settings.common.tolerance_sol = 1e-12;
+        settings.active_parameters = {true, false, true};
+        funcmin::RgminOpt optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        optimizer.optimize(
+            x, index, y, theta,
+            &RecordingNlml<LengthscaleSubspaceBowl>::evaluateEnergyAndGradient,
+            objective, 0.0);
+        ASSERT_FALSE(optimizer.failedOptim);
+        ASSERT_FALSE(trace.visits.empty());
+        const auto& initial = trace.visits.front().w;
+        EXPECT_EQ(initial(0), amplitude == 8.0
+                                  ? std::log(funcmin::mapHalfCauchyASq(anchor))
+                                  : amplitude);
+        EXPECT_EQ(initial(1), 9.0);
+        EXPECT_EQ(initial(2), -4.0);
+        EXPECT_NEAR(theta(0), 0.0, 1e-10);
+        EXPECT_EQ(theta(1), 9.0);
+        EXPECT_NEAR(theta(2), 2.0, 1e-10);
+    }
+}
+
+TEST_F(SCGTest, RgminWarmAmplitudeRecoveryRespectsAFixedAmplitude)
+{
+    LengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.active_parameters = {false, true, true};
+    funcmin::RgminOpt optimizer;
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta(3);
+    theta << 8.0, 9.0, -4.0;
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd index(0);
+    const Eigen::VectorXd y = (Eigen::Vector2d() << 0.0, 2.0).finished();
+    optimizer.optimize(x, index, y, theta,
+                       &LengthscaleSubspaceBowl::evaluateEnergyAndGradient,
+                       objective, 0.0);
+    EXPECT_TRUE(optimizer.failedOptim);
+    EXPECT_EQ(theta(0), 8.0);
+}
 
 void expectMatchingNlmlTraces(const NlmlTrace& tree, const NlmlTrace& ffi,
                               const char* label, double visit_tol,

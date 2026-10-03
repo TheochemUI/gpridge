@@ -98,6 +98,25 @@ def test_model_state_is_monotone():
         engine.close()
 
 
+def test_explicit_boundary_retains_the_posterior_between_evaluations():
+    oracle = MorseH2()
+    engine = ActiveGPEngine(oracle)
+    try:
+        initial = engine.model_state
+        engine.force(geometry(0.70), [1, 1], BOX, incorporate=False)
+        engine.force(geometry(0.78), [1, 1], BOX, incorporate=False)
+        assert oracle.calls == 2
+        assert engine.model_state == initial
+        engine.incorporate()
+        fitted = engine.model_state
+        assert fitted > initial
+        assert engine.model_updates == fitted
+        engine.incorporate()
+        assert engine.model_state == fitted
+    finally:
+        engine.close()
+
+
 def test_oracle_failure_reaches_the_caller():
     class Broken(MorseH2):
         def __call__(self, *args):

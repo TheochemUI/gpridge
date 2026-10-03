@@ -517,7 +517,7 @@ struct NebParams {
   imspeRefitSkipRelativeTol @28 :Float64 = 0.0; # --imspe-refit-skip-relative-tol
   thetaShiftSkipTol @29 :Float64 = 0.0;  # --theta-shift-skip-tol
   thetaShiftSkipAuto @30 :Bool = false;  # --theta-shift-skip-auto
-  gpWarmStartMaxIter @31 :Int32 = 3;     # --gp-warm-start-max-iter
+  gpWarmStartMaxIter @31 :Int32 = 3;     # Reserved for wire compatibility; ignored.
 
   # Scale-free trust region (TuRBO/LABCAT fraction-of-spread). The EMD trust
   # radius is anchored to scalefreeTau * median pairwise EMD spread of the

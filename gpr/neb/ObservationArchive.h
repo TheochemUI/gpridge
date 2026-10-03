@@ -23,13 +23,16 @@
 #ifdef USE_READCON_DB
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "gpr/linalg/MpiContext.h"
 #include "readcon-db.h"
 
 namespace gpr {
@@ -46,10 +49,14 @@ public:
     /// Open (or create) the corpus at \p dir. \p atomic_numbers is the
     /// per-atom Z list in position order; \p box is the 3x3 row-major
     /// cell. Both are fixed for a run, matching the band's fixed
-    /// composition.
-    ObservationArchive(const std::string& dir, std::vector<int> atomic_numbers,
-                       const std::array<double, 9>& box)
-        : natoms_(atomic_numbers.size())
+    /// composition. With an explicit process group, rank zero owns the
+    /// writer; construction, size(), and fetchAll() are collective on that
+    /// communicator. The caller owns its lifetime. append() performs no MPI.
+    ObservationArchive(
+        const std::string& dir, std::vector<int> atomic_numbers,
+        const std::array<double, 9>& box,
+        linalg::MpiContext process_group = linalg::MpiContext::local())
+        : natoms_(atomic_numbers.size()), process_group_(process_group)
     {
         std::vector<uint32_t> z;
         z.reserve(atomic_numbers.size());
@@ -57,13 +64,21 @@ public:
             z.push_back(static_cast<uint32_t>(zi));
         }
         const double cell3[3] = {box[0], box[4], box[8]};
-        if (rkrdb_archive_open(dir.c_str(), z.data(),
-                               static_cast<uint32_t>(z.size()), cell3,
-                               &id_) != RKRDB_OK) {
+        int status = RKRDB_OK;
+        if (process_group_.rank == 0) {
+            status = rkrdb_archive_open(dir.c_str(), z.data(),
+                                        static_cast<uint32_t>(z.size()), cell3,
+                                        &id_);
+            open_ = status == RKRDB_OK;
+        }
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+        if (process_group_.is_distributed())
+            MPI_Bcast(&status, 1, MPI_INT, 0, process_group_.comm);
+#endif
+        if (status != RKRDB_OK) {
             throw std::runtime_error(
                 "ObservationArchive: rkrdb_archive_open failed at " + dir);
         }
-        open_ = true;
     }
 
     ~ObservationArchive()
@@ -80,7 +95,11 @@ public:
     [[nodiscard]] uint64_t size() const noexcept
     {
         uint64_t count = 0;
-        (void)rkrdb_archive_appended(id_, &count);
+        if (open_) (void)rkrdb_archive_appended(id_, &count);
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+        if (process_group_.is_distributed())
+            MPI_Bcast(&count, 1, MPI_UINT64_T, 0, process_group_.comm);
+#endif
         return count;
     }
 
@@ -89,6 +108,10 @@ public:
     bool append(const Eigen::VectorXd& positions, double energy,
                 const Eigen::VectorXd& gradient) noexcept
     {
+        if (process_group_.rank != 0) return true;
+        if (positions.size() != static_cast<Eigen::Index>(3 * natoms_) ||
+            gradient.size() != positions.size())
+            return false;
         try {
             // GP gradient -> CON forces.
             const Eigen::VectorXd forces = -gradient;
@@ -104,6 +127,50 @@ public:
     /// relevance filtering is the caller's job.
     [[nodiscard]] std::vector<ArchivedRow> fetchAll(
         uint32_t limit = 0) const noexcept
+    {
+        std::vector<ArchivedRow> rows;
+        if (open_) rows = fetchLocal(limit);
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+        if (process_group_.is_distributed()) {
+            uint64_t count = rows.size();
+            MPI_Bcast(&count, 1, MPI_UINT64_T, 0, process_group_.comm);
+            const std::size_t dof = 3 * natoms_;
+            const std::size_t stride = 1 + 2 * dof;
+            std::vector<double> packed(count * stride);
+            if (process_group_.rank == 0) {
+                for (std::size_t i = 0; i < rows.size(); ++i) {
+                    double* row = packed.data() + i * stride;
+                    row[0] = rows[i].energy;
+                    std::copy_n(rows[i].positions.data(), dof, row + 1);
+                    std::copy_n(rows[i].gradient.data(), dof, row + 1 + dof);
+                }
+            }
+            for (std::size_t offset = 0; offset < packed.size();) {
+                const int chunk = static_cast<int>(std::min(
+                    packed.size() - offset,
+                    static_cast<std::size_t>(std::numeric_limits<int>::max())));
+                MPI_Bcast(packed.data() + offset, chunk, MPI_DOUBLE, 0,
+                          process_group_.comm);
+                offset += static_cast<std::size_t>(chunk);
+            }
+            if (process_group_.rank != 0) {
+                rows.reserve(count);
+                for (std::size_t i = 0; i < count; ++i) {
+                    const double* row = packed.data() + i * stride;
+                    rows.push_back(
+                        {Eigen::Map<const Eigen::VectorXd>(row + 1, dof),
+                         row[0],
+                         Eigen::Map<const Eigen::VectorXd>(row + 1 + dof,
+                                                           dof)});
+                }
+            }
+        }
+#endif
+        return rows;
+    }
+
+private:
+    [[nodiscard]] std::vector<ArchivedRow> fetchLocal(uint32_t limit) const
     {
         std::vector<ArchivedRow> rows;
         (void)rkrdb_archive_flush(id_);
@@ -132,8 +199,8 @@ public:
         return rows;
     }
 
-private:
     std::size_t natoms_ = 0;
+    linalg::MpiContext process_group_;
     size_t id_ = static_cast<size_t>(-1);
     bool open_ = false;
 };

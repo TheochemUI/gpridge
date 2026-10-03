@@ -14,22 +14,44 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
 #include <limits>
+#include <optional>
+#include <random>
+#include <type_traits>
 #include <typeinfo>
 #include <unordered_set>
 #include <utility>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../auxiliary/ForceNorm.h"
+#include "Helpers.h"
+#include "KernelGeometryIdentity.h"
+#include "gpr/prior/CovalentBondPrior.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/DistributedState.h"
 #endif
+#include "../AnnealStage.h"
 #include "../FactorizedLikelihood.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
 #include "../NoiseGridSearch.h"
 #include "LaplacePosteriorTypes.h"
+#include "OptimizerState.h"
+#include "QuadraticEvidence.h"
+#include "TiedLengthScaleObjective.h"
 
 namespace {
+template <typename T>
+inline constexpr bool kUsesScg = std::is_same_v<T, funcmin::SCG>
+#ifdef USE_RGMIN
+                                 || std::is_same_v<T, funcmin::RgminScg>
+#endif
+    ;
 // The rgmin SCG carries the same settings, MAP objective and
 // exhausted-budget flag as the in-tree one, so every site that keys on
 // "is this an SCG" must accept both. A single trait keeps the four
@@ -45,6 +67,16 @@ inline constexpr bool kIsScgLike = std::is_same_v<T, funcmin::SCG>
 
 namespace gpr {
 namespace {
+
+std::vector<bool> fullRefitMask(const SexpatCF* kernel,
+                                const LikGaussian* likelihood)
+{
+    if (kernel == nullptr) return {};
+    return std::vector<bool>(
+        1 + kernel->getLengthScaleRef().size() +
+            (likelihood != nullptr && likelihood->getOptimizeSigma2()),
+        true);
+}
 
 struct TrainingGeometryObjective {
     GaussianProcessRegression& gp;
@@ -130,8 +162,7 @@ struct CanonicalDistributedMapObjective {
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient)
     {
-        auto& st = linalg::DistributedState::instance();
-        st.initialize();
+        const auto process_group = gp.mpiContext();
 
         double energy = std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd gradient(w.size());
@@ -160,9 +191,9 @@ struct CanonicalDistributedMapObjective {
             gradient.setZero();
         }
 
-        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
+        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, process_group.comm);
         MPI_Bcast(gradient.data(), static_cast<int>(gradient.size()),
-                  MPI_DOUBLE, 0, st.world_comm());
+                  MPI_DOUBLE, 0, process_group.comm);
         energy_and_gradient.energy = energy;
         energy_and_gradient.gradient = gradient;
     }
@@ -171,8 +202,7 @@ struct CanonicalDistributedMapObjective {
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y)
     {
-        auto& st = linalg::DistributedState::instance();
-        st.initialize();
+        const auto process_group = gp.mpiContext();
 
         double energy = 0.0;
         if (gp.getHyperparameterObjectiveMode() ==
@@ -188,7 +218,7 @@ struct CanonicalDistributedMapObjective {
         } else {
             energy = gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
         }
-        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
+        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, process_group.comm);
         return energy;
     }
 
@@ -205,17 +235,16 @@ struct CanonicalDistributedMapObjective {
             return false;
         }
 
-        auto& st = linalg::DistributedState::instance();
-        st.initialize();
+        const auto process_group = gp.mpiContext();
         bool ok = gp.evaluateGradientAfterEnergyFromGeometry(
             w, geometry, x, x_ind, y, gradient);
         int ok_int = ok ? 1 : 0;
         if (!ok || gradient.size() != w.size()) {
             gradient = Eigen::VectorXd::Zero(w.size());
         }
-        MPI_Bcast(&ok_int, 1, MPI_INT, 0, st.world_comm());
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
         MPI_Bcast(gradient.data(), static_cast<int>(gradient.size()),
-                  MPI_DOUBLE, 0, st.world_comm());
+                  MPI_DOUBLE, 0, process_group.comm);
         return ok_int != 0 && gradient.allFinite();
     }
 
@@ -225,16 +254,15 @@ struct CanonicalDistributedMapObjective {
                                       const Eigen::VectorXd& direction,
                                       double& curvature)
     {
-        auto& st = linalg::DistributedState::instance();
-        st.initialize();
+        const auto process_group = gp.mpiContext();
         bool ok = gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
                                                   curvature, &geometry);
         int ok_int = ok ? 1 : 0;
         if (!ok) {
             curvature = std::numeric_limits<double>::quiet_NaN();
         }
-        MPI_Bcast(&ok_int, 1, MPI_INT, 0, st.world_comm());
-        MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, st.world_comm());
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
+        MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, process_group.comm);
         return ok_int != 0 && std::isfinite(curvature);
     }
 };
@@ -251,14 +279,74 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
-    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) {
-        // Charted Sexpat (image-local or classic global) inherits its
-        // scalar length and only conditions the joint [E, F] posterior.
-        has_been_optimized_ = true;
-        updateModelWithFullData(observation);
-        return;
+    if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) {
+        const bool select_components = hasPendingResidualModelRefit();
+        const auto active =
+            select_components
+                ? std::vector<bool>(sexpat_cov_func->getLengthScaleRef().size(),
+                                    true)
+                : active_refit_lengths_;
+        const bool skipped_setup = active_refit_setup_skipped_;
+        clearModeRefitHint();
+        const bool fitted = fitActivePosteriorImpl(
+            observation, active, select_components, select_components);
+        // An independent, anchor-conditioned residual expands the retained
+        // posterior even when both components use the pair primitive. The
+        // fitted candidate evidence determines which correction is retained.
+        if (fitted) {
+            has_been_optimized_ = true;
+            return;
+        }
+        active_posterior_.reset();
+        mode_refit_policy_.reset();
+        if (skipped_setup)
+            setHyperparameters(observation, atoms_config, false, false, false);
+        if (report_level >= 1)
+            log_man << "Active correction did not converge; refitting all GP "
+                       "hyperparameters.\n";
+    }
+    active_posterior_.reset();
+    if (has_been_optimized_ && scg_opt_settings.active_parameters.empty()) {
+        // A full refit releases the seed's identifiability mask. Active
+        // refits carry an explicit mask or an anchor-conditioned residual;
+        // a changed target must not remain confined to the seed's amplitude.
+        scg_opt_settings.active_parameters =
+            fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
+    }
+    if (sexpat_cov_func &&
+        lengthScaleTiesActive(sexpat_cov_func->getLengthScaleRef().size())) {
+        // Subset selection and identifiability use the same constrained
+        // kernel as the objective, independently of tied members' inputs.
+        Eigen::VectorXd tied = sexpat_cov_func->combineParameters();
+        tieLengthScaleParameters(tied);
+        setParameters(tied);
+    }
+    // The leave-one-out objectives use the pair-distance training geometry
+    // that a composite chart kernel does not have; a charted Sexpat is
+    // fitted on the marginal likelihood, whose gradient the chart kernel
+    // provides in closed form, for the duration of this call.
+    struct ObjectiveOverride {
+        HyperparameterObjectiveMode& slot;
+        const HyperparameterObjectiveMode saved;
+        ObjectiveOverride(HyperparameterObjectiveMode& s,
+                          HyperparameterObjectiveMode mode)
+            : slot(s), saved(s)
+        {
+            slot = mode;
+        }
+        ~ObjectiveOverride()
+        {
+            slot = saved;
+        }
+    };
+    std::optional<ObjectiveOverride> chart_objective;
+    if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart() &&
+        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::NLML) {
+        chart_objective.emplace(hyperparameter_objective_mode_,
+                                HyperparameterObjectiveMode::NLML);
     }
     has_been_optimized_ = true;
+    last_warm_start_infeasible_ = false;
 
     if (hyperparameter_optimization_mode_ ==
         HyperparameterOptimizationMode::INLA) {
@@ -275,30 +363,14 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     int retry_count = 0;
     const Eigen::VectorXd fallback_parameters =
         sexpat_cov_func->combineParameters();
-
-    // Bounded INLA-style trust update via SCG cap. Accepted warm-start
-    // parameters seed SCG with a small NLML budget, so each outer dimer
-    // iteration does only a few NLML evaluations. A numerical failure
-    // (not an iteration-budget stop) retries the full budget and raises
-    // warm_start_recently_failed_ so the capped path stays disabled for one
-    // call.
-    const int saved_max_iter = scg_opt_settings.common.max_iter;
-    bool warm_start_capped = false;
-    if (prev_optimization_succeeded_ && !warm_start_recently_failed_ &&
-        warm_start_max_iter_ > 0 && warm_start_max_iter_ < saved_max_iter) {
-        scg_opt_settings.common.max_iter = warm_start_max_iter_;
-        warm_start_capped = true;
-        if (report_level >= 1) {
-            log_man << "Warm-start trust update active: SCG capped at "
-                    << warm_start_max_iter_ << " iters.\n";
-        }
-    }
+    bool retry_full_observation = false;
 
     while (retry_count <= max_retries) {
         // 1. Select a subset of data for efficient optimization based on the
         // current history size.
         Observation optimization_observation =
-            selectOptimizationSubset(observation);
+            retry_full_observation ? observation
+                                   : selectOptimizationSubset(observation);
 
         // 2. Run the numerical optimization on the subset.
         // Pre-cache inverse distances: positions are fixed during optimization,
@@ -310,44 +382,37 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             performHyperparameterOptimization(optimization_observation);
         sexpat_cov_func->clearDistanceCache();
 
-        // Warm-start: hitting the iteration cap is the bounded INLA
-        // step. Retry the full budget only on a numerical failure.
-        if (failedOptimizer && warm_start_capped) {
-            if (last_scg_exhausted_iteration_budget_) {
-                failedOptimizer = false;
-                warm_start_capped = false;
-                if (report_level >= 1) {
-                    log_man << "Warm-start trust update accepted at SCG "
-                               "iteration budget.\n";
-                }
-            } else {
-                warm_start_capped = false;
-                warm_start_recently_failed_ = true;
-                scg_opt_settings.common.max_iter = saved_max_iter;
-                failedOptimizer = false;
-                if (report_level >= 1) {
-                    log_man << "Warm-start trust step failed; retrying SCG "
-                               "with full max_iter = "
-                            << saved_max_iter << ".\n";
-                }
-                continue;  // do not increment retry_count
-            }
-        }
-
-        // If the numerical optimization itself fails, retrying with more data
-        // is unlikely to help. We break the loop and proceed with the failed
-        // state.
+        // A failed stationarity check can still leave a feasible improvement
+        // of the same MAP objective. Preserve it without reporting convergence.
         if (failedOptimizer) {
             if (report_level >= 1) {
-                log_man << "Numerical optimization failed. Aborting "
-                           "optimization attempts.\n";
+                log_man << "Hyperparameter optimizer did not converge; "
+                        << (last_failed_fit_improved_
+                                ? "retaining its feasible MAP improvement.\n"
+                                : "retaining the input hyperparameters.\n");
             }
-            setParameters(fallback_parameters);
+            setParameters(last_failed_fit_improved_ ? optimized_parameters
+                                                    : fallback_parameters);
+            if (!retry_full_observation &&
+                optimization_observation.E.size() < observation.E.size()) {
+                retry_full_observation = true;
+                last_warm_start_infeasible_ = false;
+                scg_opt_settings.active_parameters =
+                    fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
+                mode_refit_policy_.reset();
+                if (report_level >= 1) {
+                    log_man << "Retrying the failed subset fit with all "
+                            << observation.E.size()
+                            << " retained observations and length scales.\n";
+                }
+                continue;
+            }
             break;
         }
 
         // 3. Set the new parameters so they can be monitored.
         setParameters(optimized_parameters);
+        if (retry_full_observation) break;
 
         // 4. Monitor for instability. If it returns true, we need to retry.
         if (use_hod) {
@@ -408,8 +473,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // redundant work. The layered path remains for the below-cutoff case
     // where the exact decompose ran and RFF only accelerates the mean.
     if (rff_features_requested_ > 0 && is_decomposed_succesfully &&
-        observation.E.size() > 0 && !rff_replaces_exact_ &&
-        !zblPriorMeanActive()) {
+        observation.E.size() > 0 && !rff_replaces_exact_) {
         // Overdetermined-BLR guard: the RFF design matrix has
         // n_obs * (1 + D) rows and D_rff columns. The Bayesian linear
         // regression needs the system to be at least 2x overdetermined
@@ -452,18 +516,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             }
         }
     }
-
-    // Restore the SCG max_iter override (if any) and update the
-    // warm-start eligibility flags for the next call.
-    scg_opt_settings.common.max_iter = saved_max_iter;
-    if (!failedOptimizer && is_decomposed_succesfully) {
-        prev_optimization_succeeded_ = true;
-        // One successful re-run with the full budget clears the recent-
-        // failure flag so the next call gets the warm-start cap again.
-        warm_start_recently_failed_ = false;
-    } else {
-        prev_optimization_succeeded_ = false;
-    }
 }
 
 /**
@@ -477,87 +529,74 @@ void GaussianProcessRegression::optimize(const Observation& observation)
  * force_threshold gate is +inf and does not drop points.
  *
  * @param full_observation The complete set of observations.
- * @return An Observation object containing the selected subset.
+ * @return The kept rows of full_observation, in ascending order.
  */
-Observation GaussianProcessRegression::selectOptimizationSubset(
+std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
     const Observation& full_observation) const
 {
-    Observation optimization_observation;
+    ScopedPhaseTimer subset_timer(PhaseTimers::subset_seconds);
     const int num_optimization_points = fps_options.history;
     const int num_latest_points = fps_options.latest_points;
     const int num_total_points = full_observation.R.rows();
-    const bool energy_is_row_vector =
-        full_observation.E.rows() == 1 &&
-        full_observation.E.cols() == num_total_points;
-    auto resize_subset = [&](const int num_rows) {
-        optimization_observation.R.resize(num_rows, full_observation.R.cols());
-        optimization_observation.R.setZero();
-        if (energy_is_row_vector) {
-            optimization_observation.E.resize(1, num_rows);
-        } else {
-            optimization_observation.E.resize(num_rows,
-                                              full_observation.E.cols());
-        }
-        optimization_observation.E.setZero();
-        optimization_observation.G.resize(num_rows, full_observation.G.cols());
-        optimization_observation.G.setZero();
-    };
-    auto copy_subset_row = [&](const int dest_row_idx, const int src_row_idx) {
-        optimization_observation.R.row(dest_row_idx) =
-            full_observation.R.row(src_row_idx);
-        if (energy_is_row_vector) {
-            optimization_observation.E(0, dest_row_idx) =
-                full_observation.E(0, src_row_idx);
-        } else {
-            optimization_observation.E.row(dest_row_idx) =
-                full_observation.E.row(src_row_idx);
-        }
-        optimization_observation.G.row(dest_row_idx) =
-            full_observation.G.row(src_row_idx);
-    };
     // TODO(rg): Make this a configurable parameter
     const double force_threshold = std::numeric_limits<double>::infinity();
     std::vector<int> valid_indices;
     valid_indices.reserve(num_total_points);
+    std::vector<int> required_indices;
+    const bool have_required =
+        optimization_required_positions_.cols() == full_observation.R.cols();
 
+    const bool pooled =
+        static_cast<int>(optimization_row_pool_.size()) == num_total_points;
     for (int i = 0; i < num_total_points; ++i) {
+        bool required = false;
+        if (have_required)
+            for (Eigen::Index row = 0;
+                 row < optimization_required_positions_.rows(); ++row)
+                if ((full_observation.R.row(i).array() ==
+                     optimization_required_positions_.row(row).array())
+                        .all()) {
+                    required = true;
+                    break;
+                }
+        if (!required && pooled &&
+            !optimization_row_pool_[static_cast<std::size_t>(i)])
+            continue;
         double max_force = 0.0;
         for (int j = 0; j < full_observation.G.cols(); ++j) {
             max_force = std::max(max_force, std::abs(full_observation.G(i, j)));
         }
         if (max_force < force_threshold) {
             valid_indices.push_back(i);
+            if (required) required_indices.push_back(i);
         }
     }
 
     const int num_valid_points = valid_indices.size();
 
-    if (num_valid_points <= num_optimization_points) {
-        // Take all valid points
-        resize_subset(num_valid_points);
-
-        for (int i = 0; i < num_valid_points; ++i) {
-            int idx = valid_indices[i];
-            copy_subset_row(i, idx);
-        }
-        return optimization_observation;
-    }
+    if (num_valid_points <= num_optimization_points) return valid_indices;
 
     // --- Combined Latest + Farthest Point Sampling (FPS) on VALID points ---
     aux::Distance distance_calculator;
-    std::vector<int> selected_indices;
-    std::unordered_set<int> selected_indices_set;
+    std::vector<int> selected_indices = required_indices;
+    std::unordered_set<int> selected_indices_set(required_indices.begin(),
+                                                 required_indices.end());
+    const int actual_latest_points =
+        std::min(num_latest_points, num_valid_points);
+    const int subset_size =
+        std::max({num_optimization_points, actual_latest_points,
+                  static_cast<int>(required_indices.size())});
 
     // 1. Start with the 'num_latest_points' most recent *valid* points.
-    int actual_latest_points = std::min(num_latest_points, num_valid_points);
-    int num_fps_points_to_select =
-        std::max(0, num_optimization_points - actual_latest_points);
-
-    for (int i = 0; i < actual_latest_points; ++i) {
+    for (int i = 0; i < actual_latest_points &&
+                    static_cast<int>(selected_indices.size()) < subset_size;
+         ++i) {
         int current_idx = valid_indices[num_valid_points - 1 - i];
-        selected_indices.push_back(current_idx);
-        selected_indices_set.insert(current_idx);
+        if (selected_indices_set.insert(current_idx).second)
+            selected_indices.push_back(current_idx);
     }
+    const int num_fps_points_to_select =
+        std::max(0, subset_size - static_cast<int>(selected_indices.size()));
 
     if (num_fps_points_to_select > 0) {
         // --- FPS Implementation for the remaining points ---
@@ -637,16 +676,54 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
         }
     }
 
-    // 3. Build the final optimization_observation from the selected indices
     std::sort(selected_indices.begin(), selected_indices.end());
-    int num_final = selected_indices.size();
-    resize_subset(num_final);
+    return selected_indices;
+}
 
-    for (int i = 0; i < num_final; ++i) {
-        int idx = selected_indices[i];
-        copy_subset_row(i, idx);
+/**
+ * @brief Select a hyperparameter-optimization subset via FPS-EMD.
+ *
+ * FPS-EMD (Goswami & Jonsson, ChemPhysChem 27 (2025),
+ * doi:10.1002/cphc.202500730) is a hyperparameter subset: full X stays
+ * for prediction. Keep fps_options.latest_points (default 2) most
+ * recent observations, then greedy-maximin the remainder of
+ * fps_options.history on fps_options.metric (default EMD). The
+ * force_threshold gate is +inf and does not drop points.
+ *
+ * @param full_observation The complete set of observations.
+ * @return An Observation object containing the selected subset.
+ */
+Observation GaussianProcessRegression::selectOptimizationSubset(
+    const Observation& full_observation) const
+{
+    Observation optimization_observation;
+    const int num_total_points = full_observation.R.rows();
+    const bool energy_is_row_vector =
+        full_observation.E.rows() == 1 &&
+        full_observation.E.cols() == num_total_points;
+    const std::vector<int> selected_indices =
+        selectOptimizationSubsetRows(full_observation);
+    const int num_final = selected_indices.size();
+    optimization_observation.R.resize(num_final, full_observation.R.cols());
+    optimization_observation.R.setZero();
+    if (energy_is_row_vector) {
+        optimization_observation.E.resize(1, num_final);
+    } else {
+        optimization_observation.E.resize(num_final, full_observation.E.cols());
     }
-
+    optimization_observation.E.setZero();
+    optimization_observation.G.resize(num_final, full_observation.G.cols());
+    optimization_observation.G.setZero();
+    for (int i = 0; i < num_final; ++i) {
+        const int idx = selected_indices[i];
+        optimization_observation.R.row(i) = full_observation.R.row(idx);
+        if (energy_is_row_vector) {
+            optimization_observation.E(0, i) = full_observation.E(0, idx);
+        } else {
+            optimization_observation.E.row(i) = full_observation.E.row(idx);
+        }
+        optimization_observation.G.row(i) = full_observation.G.row(idx);
+    }
     return optimization_observation;
 }
 
@@ -722,6 +799,18 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
         if (const_cov_fun) {
             const_cov_fun->setConstSigma2(frame.saved_const_sigma2 * inv_c2);
         }
+        if (sexpat_cov_func &&
+            usesClassicJointEnergyForcePrior(model_profile_)) {
+            // The prior is a Student-t density on sqrt(signal variance).
+            // Its location and scale follow the target units; the induced
+            // log-variance density and its derivatives are invariant.
+            frame.saved_magnitude_prior =
+                sexpat_cov_func->getPriorParametersSqrtt();
+            PriorBase prior = *frame.saved_magnitude_prior;
+            prior.setMu(prior.getMu() / frame.target_scale);
+            prior.setS2(prior.getS2() * inv_c2);
+            sexpat_cov_func->setPriorParametersSqrtt(prior);
+        }
     }
 
     return frame;
@@ -738,6 +827,9 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
     jitter_sigma2 = frame.saved_jitter_sigma2;
     if (frame.has_const_covariance && const_cov_fun) {
         const_cov_fun->setConstSigma2(frame.saved_const_sigma2);
+    }
+    if (frame.saved_magnitude_prior && sexpat_cov_func) {
+        sexpat_cov_func->setPriorParametersSqrtt(*frame.saved_magnitude_prior);
     }
 
     if (theta != nullptr && theta->size() > 0) {
@@ -760,13 +852,375 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
  * @param opt_observation The subset of data to use for optimization.
  * @return An Eigen::VectorXd containing the optimized hyperparameters.
  */
+bool GaussianProcessRegression::configureModeRefit(
+    const Observation& oracle, const Coord& mode, double force_tolerance,
+    ConvergenceNormType force_norm)
+{
+    clearModeRefitHint();
+    // A rejected active fit releases every parameter. An empty mask lets
+    // the automatic identifiability policy hold length scales instead.
+    scg_opt_settings.active_parameters =
+        fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
+    double force_error = 0.0, force_sd = 0.0;
+    if (mode.rows() != 1 || mode.cols() != oracle.R.cols() ||
+        !measureModeRefitTrust(oracle, force_sd, force_error, force_norm)) {
+        mode_refit_policy_.reset();
+        return false;
+    }
+    return selectModeRefit(oracle, mode, force_tolerance, force_sd,
+                           force_error);
+}
+
+bool GaussianProcessRegression::measureModeRefitTrust(
+    const Observation& oracle, double& force_sd, double& force_error,
+    ConvergenceNormType force_norm)
+{
+    // A conditional correction uses the fitted MAP posterior independently
+    // of the optimizer that estimated its background hyperparameters.
+    const bool conditional = active_posterior_refits_ &&
+                             uncertainty_mode_ == UncertaintyMode::MAP &&
+                             !rff_replaces_exact_;
+    const bool supported = conditional ||
+                           hyperparameter_optimization_mode_ ==
+                               HyperparameterOptimizationMode::SCG ||
+                           hyperparameter_optimization_mode_ ==
+                               HyperparameterOptimizationMode::RGMIN_SCG ||
+                           hyperparameter_optimization_mode_ ==
+                               HyperparameterOptimizationMode::RGMIN_OPT ||
+                           hyperparameter_optimization_mode_ ==
+                               HyperparameterOptimizationMode::MAP_LBFGS;
+    if (!supported || !has_been_optimized_ || !is_decomposed_succesfully ||
+        !sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
+        oracle.R.rows() != 1 || oracle.R.cols() <= 0 || !oracle.R.allFinite() ||
+        oracle.G.rows() != 1 || oracle.G.cols() != oracle.R.cols() ||
+        !oracle.G.allFinite()) {
+        mode_refit_policy_.reset();
+        return false;
+    }
+    Observation prediction;
+    prediction.R = oracle.R;
+    prediction.E.resize(1, 1);
+    prediction.G.resize(1, oracle.R.cols());
+    calculatePotentialDispatched(prediction);
+    if (prediction.G.rows() != oracle.G.rows() ||
+        prediction.G.cols() != oracle.G.cols() || !prediction.G.allFinite()) {
+        mode_refit_policy_.reset();
+        return false;
+    }
+    const Eigen::RowVectorXd force_residual = (prediction.G - oracle.G).row(0);
+    force_error = gpr::forceNorm(force_residual, force_norm);
+    calculateVarianceDispatched(prediction);
+    force_sd =
+        prediction.G.allFinite() && prediction.G.size() == oracle.G.size()
+            ? gpr::forceNorm(prediction.G.row(0).cwiseMax(0.0).cwiseSqrt(),
+                             force_norm)
+            : std::numeric_limits<double>::infinity();
+    return std::isfinite(force_sd) && std::isfinite(force_error);
+}
+
+GaussianProcessRegression::MeasuredRowVerdict
+GaussianProcessRegression::measuredRowsAgreeWithPosterior(
+    const Observation& rows, ConvergenceNormType force_norm,
+    double* max_force_error, double* max_force_sd)
+{
+    double worst_error = 0.0, worst_sd = 0.0;
+    if (max_force_error) *max_force_error = worst_error;
+    if (max_force_sd) *max_force_sd = worst_sd;
+    if (rows.R.rows() <= 0 || rows.G.rows() != rows.R.rows() ||
+        rows.G.cols() != rows.R.cols())
+        return MeasuredRowVerdict::Unmeasurable;
+    // A row contradicts the posterior when the evidence it can add
+    // exceeds one nat: under the posterior's own Gaussian a residual of
+    // e against a spread of sd is worth at most (e/sd)^2/2 - 1/2 in log
+    // likelihood over a model that reproduced it. Any row above one
+    // spread used to force a refit, so a 1.5-spread row at 3 meV/A
+    // against 2 meV/A (04_cope's dimer, 21 of 25 fits improving the
+    // objective by under 0.2 nats) bought a correction fit every phase.
+    double evidence = 0.0;
+    for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {
+        Observation measured;
+        measured.R = rows.R.middleRows(row, 1);
+        measured.G = rows.G.middleRows(row, 1);
+        double row_sd = 0.0, row_error = 0.0;
+        if (!measureModeRefitTrust(measured, row_sd, row_error, force_norm))
+            return MeasuredRowVerdict::Unmeasurable;
+        worst_error = std::max(worst_error, row_error);
+        worst_sd = std::max(worst_sd, row_sd);
+        if (row_error > row_sd) {
+            const double ratio = row_sd > 0.0
+                                     ? row_error / row_sd
+                                     : std::numeric_limits<double>::infinity();
+            evidence += std::isfinite(ratio)
+                            ? 0.5 * (ratio * ratio - 1.0)
+                            : std::numeric_limits<double>::infinity();
+        }
+    }
+    if (max_force_error) *max_force_error = worst_error;
+    if (max_force_sd) *max_force_sd = worst_sd;
+    return evidence >= 1.0 ? MeasuredRowVerdict::Contradicted
+                           : MeasuredRowVerdict::Consistent;
+}
+
+bool GaussianProcessRegression::configureMinimumModeRefit(
+    const Observation& oracle, double force_tolerance,
+    ConvergenceNormType force_norm)
+{
+    clearModeRefitHint();
+    scg_opt_settings.active_parameters =
+        fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
+    double force_sd = 0.0, force_error = 0.0;
+    if (!active_posterior_refits_ || !(force_tolerance > 0.0) ||
+        !std::isfinite(force_tolerance) || oracle.R.rows() <= 0 ||
+        oracle.G.rows() != oracle.R.rows() ||
+        oracle.G.cols() != oracle.R.cols()) {
+        mode_refit_policy_.reset();
+        return false;
+    }
+    Observation witness;
+    double worst_trust = -1.0;
+    bool overconfident = false;
+    bool full_length_fit = false;
+    bool component_contradiction = false;
+    for (Eigen::Index row = 0; row < oracle.R.rows(); ++row) {
+        Observation measured;
+        measured.R = oracle.R.middleRows(row, 1);
+        measured.G = oracle.G.middleRows(row, 1);
+        double row_sd = 0.0, row_error = 0.0;
+        const bool eligible =
+            measureModeRefitTrust(measured, row_sd, row_error, force_norm);
+        if (!eligible) {
+            if (report_level >= 1)
+                log_man << "Minimum-mode refit: full fit, acquired row " << row
+                        << "/" << oracle.R.rows() << ", eligible " << eligible
+                        << ", fitted " << has_been_optimized_ << ", decomposed "
+                        << is_decomposed_succesfully << ", force uncertainty "
+                        << row_sd << ", measured force error " << row_error
+                        << "\n";
+            mode_refit_policy_.reset();
+            return false;
+        }
+        full_length_fit = full_length_fit || row_sd >= force_tolerance;
+        component_contradiction =
+            component_contradiction ||
+            ((environment_residuals_ || additive_pair_residuals_) &&
+             row_error > row_sd);
+        overconfident = overconfident || row_error >= force_tolerance;
+        // A measured force error at the tolerance is evidence against the
+        // surrogate's hyperparameters: the next full fit's anneal stage.
+        if (row_error >= force_tolerance) surrogate_contradicted_ = true;
+        force_sd = std::max(force_sd, row_sd);
+        force_error = std::max(force_error, row_error);
+        const double trust = std::max(row_sd, row_error);
+        if (trust > worst_trust) {
+            worst_trust = trust;
+            witness = std::move(measured);
+        }
+    }
+    if (active_posterior_ && overconfident) {
+        // The measured contradiction is against the combined posterior.
+        // Refitting only its conditional correction keeps the background
+        // fixed at its anchors and cannot reassess that part of the model.
+        mode_refit_policy_.reset();
+        if (report_level >= 1)
+            log_man << "Minimum-mode refit: full fit of contradicted combined "
+                       "posterior, force uncertainty "
+                    << force_sd << ", measured force error " << force_error
+                    << "\n";
+        return false;
+    }
+    if (full_length_fit) {
+        // Any acquired contradiction can require a richer kernel, even
+        // when another acquired row has high, calibrated uncertainty.
+        // All residual length scales vary; candidate evidence decides
+        // whether to retain the background and adopt the correction.
+        residual_model_refit_ = component_contradiction;
+        if (report_level >= 1)
+            log_man << "Minimum-mode refit: "
+                    << (residual_model_refit_ ? "residual model fit"
+                                              : "full fit")
+                    << ", acquired rows " << oracle.R.rows()
+                    << ", force uncertainty " << force_sd
+                    << ", measured force error " << force_error << "\n";
+        mode_refit_policy_.reset();
+        return false;
+    }
+    if (overconfident) {
+        residual_model_refit_ = true;
+        if (report_level >= 1)
+            log_man << "Residual model refit: " << oracle.R.rows()
+                    << " measured rows, force uncertainty " << force_sd
+                    << ", measured force error " << force_error
+                    << ", residual variance from the sparse posterior ("
+                    << last_residual_inducing_count_ << " inducing of "
+                    << last_residual_configuration_count_
+                    << " configurations in the last fit, exact per "
+                       "configuration)\n";
+        mode_refit_policy_.reset();
+        return false;
+    }
+    const Eigen::Index dof = oracle.R.cols();
+    EigenMatrix hessian;
+    PreparedHssvdHessianVector prepared;
+    if (!(prepareMeanHessianVectorHssvd(witness.R, prepared) &&
+          applyMeanHessianBlockHssvd(prepared, EigenMatrix::Identity(dof, dof),
+                                     hessian))) {
+        hessian.resize(dof, dof);
+        const auto mean_hessian = prepareMeanHessian(witness.R);
+        if (!mean_hessian) {
+            mode_refit_policy_.reset();
+            return false;
+        }
+        for (Eigen::Index column = 0; column < dof; ++column) {
+            Eigen::VectorXd action;
+            if (!mean_hessian(Eigen::VectorXd::Unit(dof, column), action)) {
+                mode_refit_policy_.reset();
+                return false;
+            }
+            hessian.col(column) = action;
+        }
+    }
+    hessian = 0.5 * (hessian + hessian.transpose()).eval();
+    Eigen::SelfAdjointEigenSolver<EigenMatrix> modes(hessian);
+    if (modes.info() != Eigen::Success || !modes.eigenvalues().allFinite() ||
+        modes.eigenvalues()(0) >=
+            -std::sqrt(std::numeric_limits<double>::epsilon()) *
+                hessian.norm()) {
+        mode_refit_policy_.reset();
+        return false;
+    }
+    const Coord mode = modes.eigenvectors().col(0).transpose();
+    return selectModeRefit(witness, mode, force_tolerance, force_sd,
+                           force_error);
+}
+
+bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
+                                                const Coord& mode,
+                                                double force_tolerance,
+                                                double force_sd,
+                                                double force_error)
+{
+    const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+    const auto active = mode_refit_policy_.select(
+        oracle.R, atoms_config, lengths, mode.transpose(), force_sd,
+        force_error, force_tolerance,
+        /*require_parameter_reduction=*/!active_posterior_refits_);
+    if (active.empty()) {
+        residual_model_refit_ =
+            active_posterior_refits_ && !active_posterior_ &&
+            std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
+            std::isfinite(force_sd) && std::isfinite(force_error) &&
+            ((force_sd < force_tolerance && force_error >= force_tolerance) ||
+             ((environment_residuals_ || additive_pair_residuals_) &&
+              force_error > force_sd));
+        if (report_level >= 1) {
+            log_man << "Mode refit: full length scales, "
+                    << "force uncertainty " << force_sd
+                    << ", measured force error " << force_error << "\n";
+        }
+        return false;
+    }
+    if (active_posterior_refits_) {
+        active_refit_lengths_ = active;
+        if (report_level >= 1)
+            log_man << "Mode refit: retained full posterior with "
+                    << std::count(active.begin(), active.end(), true) << "/"
+                    << active.size() << " active correction lengths.\n";
+        return true;
+    }
+    auto& mask = scg_opt_settings.active_parameters;
+    mask.assign(1 + active.size() +
+                    (lik_gaussian && lik_gaussian->getOptimizeSigma2() ? 1 : 0),
+                true);
+    std::copy(active.begin(), active.end(), mask.begin() + 1);
+    if (report_level >= 1) {
+        log_man << "Mode refit: active length scales "
+                << std::count(active.begin(), active.end(), true) << "/"
+                << active.size() << ", force uncertainty " << force_sd
+                << ", measured force error " << force_error << "\n";
+    }
+    return true;
+}
+
 Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
+    if (const char* path = std::getenv("GPR_TRAINING_AUDIT")) {
+        // Audit ownership follows the model's communicator, including
+        // fits that have not configured a distributed factorization grid.
+        if (backend().mpi().rank == 0) {
+            std::ofstream audit(path, std::ios::app);
+            if (!audit)
+                throw std::runtime_error("cannot open GP training audit");
+            audit << std::setprecision(17) << "fit " << opt_observation.R.rows()
+                  << ' ' << outputMean() << ' ' << outputScale() << '\n';
+            for (Eigen::Index row = 0; row < opt_observation.R.rows(); ++row)
+                audit << "row " << row << ' ' << opt_observation.R.row(row)
+                      << ' ' << opt_observation.E.data()[row] << ' '
+                      << opt_observation.G.row(row) << '\n';
+        }
+    }
+    last_scg_fallback_used_ = false;
+    last_failed_fit_improved_ = false;
+    struct OneRefitMask {
+        std::vector<bool>& mask;
+        ~OneRefitMask()
+        {
+            mask.clear();
+        }
+    } one_refit_mask{scg_opt_settings.active_parameters};
+    // Rows that all lie within one length scale of each other identify only
+    // the ratio of amplitude to length scale: the likelihood is flat along
+    // m / l^2 = F^2 and the optimizer runs to the length-scale floor with a
+    // vanishing amplitude (14_hydro's supplied-seed dimer: two rows 0.01 A
+    // apart, mag2 7e-7 and every length at the 0.02 floor, kept through 39
+    // rows by warm starts). Such rows hold the length scales where they are
+    // and fit the amplitude and noise; the lengths move once the rows spread
+    // past one length scale, the kernel's own support scale.
+    if (scg_opt_settings.active_parameters.empty() && sexpat_cov_func &&
+        opt_observation.R.rows() > 1 && !sexpat_cov_func->usesManifoldChart() &&
+        sexpat_cov_func->getLengthScaleRef().size() > 0) {
+        FieldMatrixd scores;
+        sexpat_cov_func->correlationDistances(
+            opt_observation.R, opt_observation.R, atoms_config, scores);
+        double farthest = 0.0;
+        bool finite = scores.rows() == opt_observation.R.rows();
+        for (Eigen::Index i = 0; finite && i < scores.rows(); ++i)
+            for (Eigen::Index j = i + 1; j < scores.cols(); ++j) {
+                if (!std::isfinite(scores(i, j))) {
+                    finite = false;
+                    break;
+                }
+                farthest = std::max(farthest, scores(i, j));
+            }
+        if (finite && farthest < 1.0) {
+            const Eigen::Index lengths =
+                sexpat_cov_func->getLengthScaleRef().size();
+            auto& mask = scg_opt_settings.active_parameters;
+            mask.assign(
+                static_cast<std::size_t>(1 + lengths) +
+                    (lik_gaussian && lik_gaussian->getOptimizeSigma2() ? 1 : 0),
+                true);
+            std::fill(mask.begin() + 1, mask.begin() + 1 + lengths, false);
+            if (report_level >= 1)
+                log_man << "Hyperparameter identifiability: the training rows "
+                           "lie within "
+                        << farthest
+                        << " length scales of each other; holding the length "
+                           "scales and fitting the amplitude.\n";
+        }
+    }
     aux::AuxiliaryFunctionality aux_func;
     Eigen::MatrixXd opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_energy_and_gradient;
+    // The fit's block geometry lives for the fit.
+    struct FitGeometryLease {
+        const GaussianProcessRegression& model;
+        ~FitGeometryLease()
+        {
+            model.releaseFitGeometry();
+        }
+    } fit_geometry_lease{*this};
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(opt_observation.R,
                                                    opt_R_matrix, opt_R_indices);
@@ -778,6 +1232,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const OptimizationObjectiveFrame objective_frame =
         enterOptimizationObjectiveFrame(
             opt_energy_and_gradient, opt_observation.E.size(), &parameters_cf);
+    const Eigen::Index covariance_parameter_count = parameters_cf.size();
     // Learned likelihood noise: append log(sigma2) AFTER the frame entry
     // so the entry carries frame units (the frame already rescaled the
     // lik sigma2 by 1/target_scale^2, exactly the transform the
@@ -792,31 +1247,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             parameters_cf(n0) = std::log(frame_sigma2);
         }
     }
-    // Defensive projection of a possibly-stale warm-started magnSigma2 into
-    // the SAME data-scale ceiling SCG/MapLBFGS will enforce below
-    // (mapMaxLogMagnSigma2, MapObjective.h): 100*signal_variance, seeded
-    // here from the (already frame-standardized) energy block's own
-    // variance, no absolute eV-scale constant. Falls back to
-    // signal_variance=1 (matching the SCG.inl/MapLBFGS.inl "no evidence"
-    // convention) when the energy block is degenerate; the real MAP ceiling
-    // is switched off entirely for degenerate data (see SCG.inl), so this
-    // seed only has to be a reasonable pre-clamp, not the enforced barrier.
-    const Eigen::Index energy_count = opt_observation.E.size();
-    double signal_variance_seed = 1.0;
-    if (energy_count > 1 && opt_energy_and_gradient.size() >= energy_count) {
-        const auto e_block = opt_energy_and_gradient.head(energy_count);
-        const double e_mean = e_block.mean();
-        const double e_var = (e_block.array() - e_mean).square().mean();
-        if (std::isfinite(e_var) && e_var > 0.0) signal_variance_seed = e_var;
-    }
-    const double max_log_magnsigma2 =
-        funcmin::mapMaxLogMagnSigma2(signal_variance_seed);
-
-    if (parameters_cf.size() > 0) {
-        parameters_cf(0) =
-            std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
-    }
-
     double log_lengthscale_lower = -std::numeric_limits<double>::infinity();
     if (opt_observation.R.rows() > 0 && opt_observation.R.cols() > 0) {
         aux::Distance distance;
@@ -837,12 +1267,64 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         if (!std::isfinite(log_lengthscale_lower) || theta.size() <= 1) return;
         const double interior_lower = std::nextafter(
             log_lengthscale_lower, std::numeric_limits<double>::infinity());
-        for (Eigen::Index i = 1; i < theta.size(); ++i) {
+        for (Eigen::Index i = 1; i < covariance_parameter_count; ++i) {
             if (!(theta(i) > log_lengthscale_lower)) theta(i) = interior_lower;
         }
     };
+    if (std::isfinite(log_lengthscale_lower) &&
+        scg_opt_settings.active_parameters.size() ==
+            static_cast<std::size_t>(parameters_cf.size())) {
+        for (Eigen::Index i = 1; i < covariance_parameter_count; ++i) {
+            if (!scg_opt_settings
+                     .active_parameters[static_cast<std::size_t>(i)] &&
+                !(parameters_cf(i) > log_lengthscale_lower)) {
+                scg_opt_settings.active_parameters.clear();
+                mode_refit_policy_.reset();
+                if (report_level >= 1) {
+                    log_man << "A fixed length scale is outside the fitted "
+                               "domain; refitting all length scales.\n";
+                }
+                break;
+            }
+        }
+    }
+    const bool ties_active =
+        lengthScaleTiesActive(covariance_parameter_count - 1);
+    // The mask before the ties: which length scales the data identify.
+    // An empty mask means every parameter is fitted; the mask is left as
+    // it is, since a non-empty mask also marks the active-subspace refit
+    // regime for the code after the fit.
+    const std::vector<bool> identifiable_mask =
+        scg_opt_settings.active_parameters;
+    // Tied members start at their leader's scale; the structure (mask,
+    // bounds, priors) is applied once the MAP configuration exists.
+    if (ties_active) tieLengthScaleParameters(parameters_cf);
     project_lengthscales_to_domain(parameters_cf);
     Eigen::VectorXd old_parameters_cf = parameters_cf;
+    Eigen::VectorXd parameter_lower = Eigen::VectorXd::Constant(
+        parameters_cf.size(), -std::numeric_limits<double>::infinity());
+    Eigen::VectorXd parameter_upper = -parameter_lower;
+    if (std::isfinite(log_lengthscale_lower) &&
+        covariance_parameter_count > 1) {
+        parameter_lower.segment(1, covariance_parameter_count - 1)
+            .setConstant(
+                std::nextafter(log_lengthscale_lower,
+                               std::numeric_limits<double>::infinity()));
+    }
+    // The bounds before any parameter is pinned: a released tie member
+    // returns to these.
+    const Eigen::VectorXd general_lower = parameter_lower;
+    const Eigen::VectorXd general_upper = parameter_upper;
+    if (scg_opt_settings.active_parameters.size() ==
+        static_cast<std::size_t>(parameters_cf.size())) {
+        for (Eigen::Index i = 0; i < parameters_cf.size(); ++i) {
+            if (!scg_opt_settings
+                     .active_parameters[static_cast<std::size_t>(i)]) {
+                parameter_lower(i) = parameters_cf(i);
+                parameter_upper(i) = parameters_cf(i);
+            }
+        }
+    }
 
     // Scale-free MAP lengthscale-prior anchor: rho0_k = per-pairtype
     // descriptor std, the same data-derived scale setHyperparameters uses to
@@ -855,10 +1337,42 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     Eigen::VectorXd lengthscale_rho0;
     computePairtypeDescriptorScale(opt_observation.R, atoms_config,
                                    lengthscale_rho0);
+    poolDescriptorScaleByTies(lengthscale_rho0);
+    if (ls_seed_chemical_floor_ && lengthscale_rho0.size() > 0 &&
+        lengthscale_rho0.size() == atoms_config.n_pt) {
+        // The MAP prior anchors each length scale at rho0_k; floor it the
+        // way the seed is floored so the prior does not pull a barely
+        // moving pair back to its collapsed spread.
+        const priors::CovalentBondPrior bond_prior(atoms_config);
+        const Eigen::VectorXd chemical =
+            bond_prior.lengthScalePerPairtype().cwiseInverse();
+        for (Eigen::Index k = 0; k < lengthscale_rho0.size(); ++k) {
+            if (std::isfinite(chemical(k)) && chemical(k) > 0.0)
+                lengthscale_rho0(k) =
+                    std::max(lengthscale_rho0(k), chemical(k));
+        }
+    }
 
-    // The feasible log-lengthscale domain matches the INLA mode box.
-    // Projection keeps SCG/L-BFGS away from collapsed kernels without adding a
-    // reciprocal barrier term to the objective; the half-Student-t prior still
+    // A pair type the population prior has seen is anchored at the
+    // campaign's location for its element pair (after the tie pooling: the
+    // members of a group share the element pair and so the anchor).
+    if (!population_prior_.empty() && atoms_config.n_pt > 0) {
+        const auto entries = population_prior_.perPairtype(atoms_config);
+        // Without a descriptor scale (too few rows per pair type) the
+        // population still anchors the types it has seen; the others fall
+        // back per index as before.
+        if (lengthscale_rho0.size() != atoms_config.n_pt)
+            lengthscale_rho0 = Eigen::VectorXd::Constant(
+                atoms_config.n_pt, std::numeric_limits<double>::quiet_NaN());
+        for (Eigen::Index k = 0; k < lengthscale_rho0.size(); ++k) {
+            const auto* entry = entries[static_cast<std::size_t>(k)];
+            if (entry != nullptr)
+                lengthscale_rho0(k) = std::exp(entry->log_length_mu);
+        }
+    }
+
+    // The coordinate box excludes collapsed length scales without adding a
+    // reciprocal barrier to the MAP objective. The half-Student-t prior
     // supplies smooth regularisation inside the domain.
     scg_opt_settings.use_tail_lower_barrier = false;
     scg_opt_settings.tail_lower_barrier =
@@ -887,9 +1401,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         [&](auto& opt) {
             using OptType = std::decay_t<decltype(opt)>;
             if constexpr (kIsScgLike<OptType>) {
-                opt.setAlgorithmSettings(scg_opt_settings);
+                auto settings = scg_opt_settings;
+                settings.common.max_iter = 0;
+                opt.setAlgorithmSettings(settings);
             } else if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                opt.setAlgorithmSettings(scg_opt_settings);
+                auto settings = scg_opt_settings;
+                settings.common.max_iter = 0;
+                opt.setAlgorithmSettings(settings);
             }
 #ifdef USE_CERES
             else if constexpr (std::is_same_v<OptType, funcmin::Ceres>) {
@@ -897,7 +1415,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
 #endif
         },
-        popt);
+        optimizer_state_->optimizer);
 
     if (this->report_level >= 2) {
         log_man << "Starting optimization with " << opt_R_matrix.rows()
@@ -927,7 +1445,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const bool training_geom_ready =
         canUseTrainingGeometryObjective() && use_training_geometry_handle_ &&
         prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
-                                      training_geom);
+                                      training_geom, /*reused=*/true);
     const bool using_loo_objective =
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO;
     // Unlike LOO, LOCAL_LOO does not need the training geometry handle
@@ -953,83 +1471,811 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         return old_parameters_cf;
     }
 
+    funcmin::MapObjectiveConfig map_objective_config =
+        funcmin::makeMapObjectiveConfig(
+            opt_R_matrix, opt_energy_and_gradient, parameters_cf,
+            current_barrier_strength, lengthscale_rho0, scg_opt_settings,
+            hyperparameter_optimization_mode_ !=
+                HyperparameterOptimizationMode::MAP_LBFGS);
+    if (usesClassicJointEnergyForcePrior(model_profile_)) {
+        // The model objective includes its complete log-parameter prior.
+        // Optimizers preserve that density and the supplied parameter box.
+        map_objective_config.barrier_strength = 0.0;
+        map_objective_config.weight_mode = MapPriorWeightMode::Annealed;
+        map_objective_config.use_magn_ceiling = false;
+        map_objective_config.use_tail_lower_barrier = false;
+    }
+    map_objective_config.parameter_lower = parameter_lower;
+    map_objective_config.parameter_upper = parameter_upper;
+    // The tie structure: the leader of each group is its one parameter,
+    // with the group's single prior; a member has no prior of its own and
+    // keeps the general bounds and its place in the mask: the wrapped
+    // objective gives it no gradient, so the optimizer never moves it,
+    // while a masked-out member would lose its share of the group sum and
+    // a degenerate box would stop the bounded optimizer short. Reapplied
+    // when the review changes the structure.
+    auto refresh_tie_structure = [&]() {
+        if (!ties_active) return;
+        const auto& ties = length_scale_ties_;
+        // The mask is not touched: a member stays in it, since the
+        // objective zeroes the gradient of a masked parameter before the
+        // reduction sums a group; the member is held by its zero reduced
+        // gradient instead.
+        const bool masked = identifiable_mask.size() ==
+                            static_cast<std::size_t>(parameters_cf.size());
+        map_objective_config.prior_weight =
+            Eigen::VectorXd::Ones(parameters_cf.size());
+        for (Index_t t = 0; t < ties.count(); ++t) {
+            const Eigen::Index i = 1 + t;
+            const auto index = static_cast<std::size_t>(i);
+            const bool leader = ties.leader[static_cast<std::size_t>(t)] == t;
+            const bool identified = !masked || identifiable_mask[index];
+            map_objective_config.prior_weight(i) = leader ? 1.0 : 0.0;
+            if (!leader || identified) {
+                parameter_lower(i) = general_lower(i);
+                parameter_upper(i) = general_upper(i);
+            } else {
+                parameter_lower(i) = parameters_cf(i);
+                parameter_upper(i) = parameters_cf(i);
+            }
+        }
+        map_objective_config.parameter_lower = parameter_lower;
+        map_objective_config.parameter_upper = parameter_upper;
+    };
+    refresh_tie_structure();
+    funcmin::restoreMapAmplitudeFeasibility(parameters_cf,
+                                            map_objective_config);
+    // Log-parameter proposals use the configured prior's width. Unit width
+    // is the factor-e scale of a log parameter without a configured prior.
+    const double prior_s2 =
+        scg_opt_settings.map_use_configured_lengthscale_prior
+            ? scg_opt_settings.map_lengthscale_prior_s2
+            : (sexpat_cov_func != nullptr
+                   ? sexpat_cov_func->getPriorParametersGaussian().getS2()
+                   : 0.0);
+    const double parameter_search_halfwidth =
+        std::isfinite(prior_s2) && prior_s2 > 0.0 ? std::sqrt(prior_s2) : 1.0;
+    auto run_map_optimizer = [&](auto& optimizer, auto& objective,
+                                 auto callback) {
+#ifdef USE_RGMIN
+        using Optimizer = std::decay_t<decltype(optimizer)>;
+        if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
+            optimizer.setBox(parameter_lower, parameter_upper);
+            optimizer.setPersistentSession(true);
+        }
+#endif
+        const Eigen::VectorXd initial_parameters = parameters_cf;
+        const int objective_count_before = PhaseTimers::objective_count;
+        std::size_t rgmin_logical_work = 0;
+        std::size_t rgmin_physical_work = 0;
+        const auto retain_feasible_improvement = [&](bool failed) {
+            // Diagnostics measure executed work. The anneal budget follows
+            // the single-entry request policy for the local rgmin fit.
+            last_fit_evaluations_ = static_cast<std::size_t>(std::max(
+                0, PhaseTimers::objective_count - objective_count_before));
+            last_fit_budget_evaluations_ =
+                last_fit_evaluations_ -
+                std::min(last_fit_evaluations_, rgmin_physical_work) +
+                rgmin_logical_work;
+            if (failed) surrogate_contradicted_ = true;
+            if (scg_opt_settings.common.check_derivative &&
+                parameters_cf.allFinite()) {
+                const Eigen::VectorXd theta = parameters_cf;
+                struct ObjectiveSample {
+                    double raw_value = 0.0;
+                    double map_value = 0.0;
+                    Eigen::VectorXd raw_gradient;
+                    Eigen::VectorXd map_gradient;
+                };
+                const auto sample = [&](const Eigen::VectorXd& point) {
+                    ObjectiveSample result;
+                    result.raw_gradient.resize(point.size());
+                    EnergyAndGradient eg(result.raw_value, result.raw_gradient);
+                    (objective.*callback)(point, opt_R_matrix, opt_R_indices,
+                                          opt_energy_and_gradient, eg);
+                    result.map_value = result.raw_value;
+                    result.map_gradient = result.raw_gradient;
+                    funcmin::applyMapPenalty(point, map_objective_config,
+                                             result.map_value,
+                                             &result.map_gradient);
+                    return result;
+                };
+                const auto center = sample(theta);
+                EigenMatrix audit_factor;
+                if (!use_correction_ && !principled_nugget_ &&
+                    hyperparameter_objective_mode_ ==
+                        HyperparameterObjectiveMode::NLML) {
+#ifdef GPR_LINALG_SCALAPACK
+                    auto& state = backend().distributed();
+                    if (state.has_cached_L() &&
+                        state.cached_n() == opt_energy_and_gradient.size())
+                        audit_factor = state.gather(
+                            state.cached_L(), state.cached_L_desc(),
+                            state.cached_n(), state.cached_n(), true);
+#else
+                    audit_factor = L;
+#endif
+                }
+                Eigen::VectorXd audit_upper = parameter_upper;
+                if (map_objective_config.use_magn_ceiling)
+                    audit_upper(0) =
+                        std::min(audit_upper(0),
+                                 map_objective_config.max_log_magnSigma2);
+                bool audit_root = true;
+#ifdef GPR_LINALG_SCALAPACK
+                audit_root = backend().distributed().is_root();
+#endif
+                if (audit_root && !use_correction_ && !principled_nugget_ &&
+                    hyperparameter_objective_mode_ ==
+                        HyperparameterObjectiveMode::NLML) {
+                    EigenMatrix covariance;
+                    const bool cached_objective =
+                        hssvdObjectiveStampMatches() &&
+                        hssvd_objective_trace_via_cholesky_ &&
+                        hssvd_objective_pending_covariance_.rows() ==
+                            opt_energy_and_gradient.size();
+                    if (cached_objective) {
+                        covariance = hssvd_objective_pending_covariance_;
+                        if (!hssvd_objective_pending_permutation_.perm.empty())
+                            covariance = gpr::unpermuteSymmetricMatrix(
+                                covariance,
+                                hssvd_objective_pending_permutation_);
+                    } else {
+                        evaluateTrainingCovarianceMatrix(
+                            opt_R_matrix, opt_R_indices, covariance, true);
+                        covariance.diagonal().array() += jitter_sigma2;
+                    }
+                    log_man << "GP objective snapshot covariance: "
+                            << (cached_objective ? "active objective cache"
+                                                 : "independent assembly")
+                            << "\n";
+                    const double noise =
+                        lik_gaussian->getSigma2() + jitter_sigma2;
+                    const double constant = const_cov_fun->getConstSigma2();
+                    const double prior = -const_cov_fun->calculateLogPrior() -
+                                         sexpat_cov_func->calculateLogPrior() -
+                                         lik_gaussian->evaluateLogPrior();
+                    const FieldMatrixd prior_gradient =
+                        sexpat_cov_func->calculateLogPriorGradient();
+                    const double prior_amplitude_gradient =
+                        prior_gradient.size() ? -prior_gradient(0, 0) : 0.0;
+                    const std::uint64_t sizes[] = {
+                        static_cast<std::uint64_t>(covariance.rows()),
+                        static_cast<std::uint64_t>(opt_observation.E.size())};
+                    const double metadata[] = {noise,
+                                               constant,
+                                               center.raw_value,
+                                               prior,
+                                               center.raw_gradient(0),
+                                               prior_amplitude_gradient};
+                    std::ofstream snapshot("gp-map-objective.bin",
+                                           std::ios::binary);
+                    snapshot.write(reinterpret_cast<const char*>(sizes),
+                                   sizeof(sizes));
+                    snapshot.write(reinterpret_cast<const char*>(metadata),
+                                   sizeof(metadata));
+                    snapshot.write(
+                        reinterpret_cast<const char*>(covariance.data()),
+                        covariance.size() * sizeof(double));
+                    snapshot.write(
+                        reinterpret_cast<const char*>(
+                            opt_energy_and_gradient.data()),
+                        opt_energy_and_gradient.size() * sizeof(double));
+                    if (!snapshot)
+                        throw std::runtime_error(
+                            "cannot write GP objective covariance snapshot");
+                    if (cached_objective &&
+                        audit_factor.rows() == covariance.rows() &&
+                        b.size() == covariance.rows() &&
+                        hssvd_objective_alpha_.size() == covariance.rows()) {
+                        audit_factor
+                            .template triangularView<Eigen::StrictlyUpper>()
+                            .setZero();
+                        std::vector<std::int64_t> permutation(
+                            covariance.rows());
+                        for (Eigen::Index i = 0; i < covariance.rows(); ++i)
+                            permutation[i] = hasTrainingPermutation()
+                                                 ? training_permutation_.perm[i]
+                                                 : i;
+                        const std::uint64_t factor_header[] = {1, sizes[0]};
+                        std::ofstream factor_snapshot("gp-map-factor.bin",
+                                                      std::ios::binary);
+                        factor_snapshot.write(
+                            reinterpret_cast<const char*>(factor_header),
+                            sizeof(factor_header));
+                        factor_snapshot.write(
+                            reinterpret_cast<const char*>(permutation.data()),
+                            permutation.size() * sizeof(std::int64_t));
+                        for (const auto* matrix: {&audit_factor})
+                            factor_snapshot.write(
+                                reinterpret_cast<const char*>(matrix->data()),
+                                matrix->size() * sizeof(double));
+                        for (const auto* vector: {&b, &hssvd_objective_alpha_})
+                            factor_snapshot.write(
+                                reinterpret_cast<const char*>(vector->data()),
+                                vector->size() * sizeof(double));
+                        if (!factor_snapshot)
+                            throw std::runtime_error(
+                                "cannot write GP objective factor snapshot");
+                    }
+                }
+                for (Eigen::Index index = 0; index < theta.size(); ++index) {
+                    for (double step: {1e-2, 1e-3, 1e-4, 1e-5, 1e-6}) {
+                        Eigen::VectorXd first = theta, second = theta;
+                        double c1 = 0.0, c2 = 0.0;
+                        const char* stencil = nullptr;
+                        if (theta(index) - step >= parameter_lower(index) &&
+                            theta(index) + step < audit_upper(index)) {
+                            first(index) += step;
+                            second(index) -= step;
+                            c1 = 1.0;
+                            c2 = -1.0;
+                            stencil = "central";
+                        } else if (theta(index) + 2.0 * step <
+                                   audit_upper(index)) {
+                            first(index) += step;
+                            second(index) += 2.0 * step;
+                            c1 = 4.0;
+                            c2 = -1.0;
+                            stencil = "forward";
+                        } else if (theta(index) - 2.0 * step >=
+                                   parameter_lower(index)) {
+                            first(index) -= step;
+                            second(index) -= 2.0 * step;
+                            c1 = -4.0;
+                            c2 = 1.0;
+                            stencil = "backward";
+                        } else {
+                            continue;
+                        }
+                        const auto a = sample(first), b = sample(second);
+                        const double derivative =
+                            (c1 * (a.map_value - center.map_value) +
+                             c2 * (b.map_value - center.map_value)) /
+                            (2.0 * step);
+                        const double raw_derivative =
+                            (c1 * (a.raw_value - center.raw_value) +
+                             c2 * (b.raw_value - center.raw_value)) /
+                            (2.0 * step);
+                        std::fprintf(
+                            stderr,
+                            "[map-gradient] index=%lld step=%.17g "
+                            "stencil=%s theta=%.17g value=%.17g "
+                            "gradient=%.17g derivative=%.17g "
+                            "raw_gradient=%.17g raw_derivative=%.17g\n",
+                            static_cast<long long>(index), step, stencil,
+                            theta(index), center.map_value,
+                            center.map_gradient(index), derivative,
+                            center.raw_gradient(index), raw_derivative);
+                    }
+                }
+                // Restore the covariance and objective caches at the fitted
+                // parameters so diagnostics preserve the model state.
+                const auto repeated = sample(theta);
+                if (audit_root)
+                    std::fprintf(
+                        stderr,
+                        "[map-gradient-repeat] value_delta=%.17g "
+                        "gradient_delta=%.17g\n",
+                        repeated.raw_value - center.raw_value,
+                        (repeated.raw_gradient - center.raw_gradient).norm());
+            }
+            if (!failed || !parameters_cf.allFinite()) return failed;
+            project_lengthscales_to_domain(parameters_cf);
+            const auto objective_value = [&](const Eigen::VectorXd& theta) {
+                double value = 0.0;
+                Eigen::VectorXd gradient(theta.size());
+                EnergyAndGradient result(value, gradient);
+                (objective.*callback)(theta, opt_R_matrix, opt_R_indices,
+                                      opt_energy_and_gradient, result);
+                funcmin::applyMapPenalty(theta, map_objective_config, value,
+                                         &gradient);
+                return gradient.allFinite() && std::isfinite(value)
+                           ? value
+                           : std::numeric_limits<double>::infinity();
+            };
+            const double fitted_value = objective_value(parameters_cf);
+            if (!std::isfinite(fitted_value)) return failed;
+            const double initial_value = objective_value(initial_parameters);
+            last_failed_fit_improved_ = fitted_value < initial_value;
+            if (last_failed_fit_improved_ && report_level >= 1) {
+                log_man << "Feasible MAP objective decrease: " << initial_value
+                        << " -> " << fitted_value << ".\n";
+            }
+            return failed;
+        };
+#ifdef USE_ANNEAL
+        // The global stage: on the first fit and every anneal_every_-th
+        // fit after it, anneal's box ensemble searches the box around the
+        // warm start and hands its best point to the local optimizer.
+        // A restricted fit (an amplitude-only or active-subspace refit)
+        // is not a search over the box: only a fit of every parameter
+        // counts and runs the stage.
+        const bool full_fit =
+            scg_opt_settings.active_parameters.empty() ||
+            std::all_of(scg_opt_settings.active_parameters.begin(),
+                        scg_opt_settings.active_parameters.end(),
+                        [](bool active) { return active; });
+        if (anneal_enabled_ && full_fit)
+            last_anneal_stage_.fits = ++anneal_fit_counter_;
+        const bool stage_due =
+            anneal_enabled_ && full_fit &&
+            (anneal_every_ > 0
+                 ? (anneal_fit_counter_ - 1) % anneal_every_ == 0
+                 : anneal_fit_counter_ == 1 || surrogate_contradicted_);
+        if (stage_due) {
+            surrogate_contradicted_ = false;
+            funcmin::AnnealStageSettings stage;
+            Eigen::VectorXd anneal_lower = parameter_lower;
+            Eigen::VectorXd anneal_upper = parameter_upper;
+            if (ties_active) {
+                // Only leaders parameterize the tied objective. Pinning its
+                // redundant storage coordinates keeps the ensemble's box
+                // distance and proposals in the independent subspace.
+                for (Index_t t = 0; t < length_scale_ties_.count(); ++t) {
+                    if (length_scale_ties_.leader[t] == t) continue;
+                    anneal_lower(1 + t) = parameters_cf(1 + t);
+                    anneal_upper(1 + t) = parameters_cf(1 + t);
+                }
+            }
+            const auto independent_parameters = static_cast<std::size_t>(
+                (anneal_lower.array() < anneal_upper.array()).count());
+            // The last local fit's work, with one opening evaluation and
+            // one per independent parameter as the automatic minimum.
+            stage.budget = anneal_budget_ > 0
+                               ? anneal_budget_
+                               : std::max(last_fit_budget_evaluations_,
+                                          independent_parameters + 1);
+            stage.replicas = anneal_replicas_;
+            // The box: the length-scale prior's scale either way from the
+            // warm start; a factor e when no prior scale is configured.
+            stage.box_halfwidth = parameter_search_halfwidth;
+            last_anneal_stage_.budget = stage.budget;
+            last_anneal_stage_.box_halfwidth = stage.box_halfwidth;
+            // The counter was advanced above: the first stage runs
+            // with seed + 1, each later one with its own fit number.
+            stage.seed = anneal_seed_ + anneal_fit_counter_;
+            const auto report = funcmin::annealMapStage(
+                opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                parameters_cf, objective, callback, map_objective_config,
+                anneal_lower, anneal_upper, stage, report_level);
+            last_anneal_stage_.ran = report.ran;
+            last_anneal_stage_.failed = report.failed;
+            last_anneal_stage_.improved = report.improved;
+            // The stage's point is another basin: the previous fit's
+            // quasi-Newton memory does not describe it.
+            if (report.improved) forgetRgminSessions();
+            last_anneal_stage_.start_value = report.start_value;
+            last_anneal_stage_.value = report.value;
+            last_anneal_stage_.evaluations = report.evaluations;
+            last_anneal_stage_.gradients = report.gradients;
+            last_anneal_stage_.hops = report.hops;
+            if (report.ran) ++last_anneal_stage_.runs;
+            if (report_level >= 1 && report.ran) {
+                log_man << "Anneal stage: objective " << report.start_value
+                        << " -> " << report.value << " in "
+                        << report.evaluations << " evaluations, "
+                        << report.gradients << " gradients, " << report.hops
+                        << " hops"
+                        << (report.improved ? "; the local fit starts there"
+                                            : "; the warm start stands")
+                        << ".\n";
+            }
+        }
+#endif
+#ifdef USE_RGMIN
+        // The MAP fit is judged by its gradient. SCG stops on its own step
+        // and objective-change test with that gradient orders of magnitude
+        // above the tolerance on every outer of a large cell (11_grignard:
+        // 0.4 against 0.001, 55 of 53 outers), and the rgmin L-BFGS retry
+        // then does the fit. A stall is remembered: from then on the fit
+        // starts with L-BFGS and the stalled optimizer is not run again,
+        // which removes the wasted half of the refit wall (measured 5.6 s
+        // against 13.2 s per outer on 17_oxycope).
+        auto run_alternative = [&](double gradient_tolerance) {
+            last_scg_fallback_used_ = true;
+            funcmin::RgminOpt& alternative = optimizer_state_->scg_alternative;
+            alternative.setPersistentSession(true);
+            alternative.setAlgorithmSettings(scg_opt_settings);
+            alternative.setMethod(RGMIN_LBFGS);
+            alternative.setGradTol(gradient_tolerance);
+            alternative.setBox(parameter_lower, parameter_upper);
+            alternative.optimize(opt_R_matrix, opt_R_indices,
+                                 opt_energy_and_gradient, parameters_cf,
+                                 callback, objective, current_barrier_strength,
+                                 lengthscale_rho0, &map_objective_config);
+            rgmin_logical_work += alternative.logicalObjectiveWork();
+            rgmin_physical_work += alternative.physicalObjectiveWork();
+            if (alternative.failedOptim && report_level >= 2) {
+                log_man << "Failed rgmin MAP parameters: "
+                        << parameters_cf.transpose() << "\n";
+            }
+            return retain_feasible_improvement(alternative.failedOptim);
+        };
+        if constexpr (kUsesScg<Optimizer>) {
+            if (scg_stalled_) {
+                return run_alternative(
+                    std::min(scg_opt_settings.common.tolerance_func,
+                             scg_opt_settings.common.tolerance_sol));
+            }
+        }
+#endif
+        optimizer.optimize(opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                           parameters_cf, callback, objective,
+                           current_barrier_strength, lengthscale_rho0,
+                           &map_objective_config);
+#ifdef USE_RGMIN
+        if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
+            rgmin_logical_work += optimizer.logicalObjectiveWork();
+            rgmin_physical_work += optimizer.physicalObjectiveWork();
+        }
+        if constexpr (kUsesScg<Optimizer>) {
+            const double gradient_tolerance =
+                std::min(scg_opt_settings.common.tolerance_func,
+                         scg_opt_settings.common.tolerance_sol);
+            bool needs_alternative =
+                optimizer.failedOptim || !parameters_cf.allFinite() ||
+                (parameters_cf.array() < parameter_lower.array()).any() ||
+                (parameters_cf.array() > parameter_upper.array()).any();
+            if (!needs_alternative) {
+                double value = 0.0;
+                Eigen::VectorXd gradient(parameters_cf.size());
+                EnergyAndGradient result(value, gradient);
+                (objective.*callback)(parameters_cf, opt_R_matrix,
+                                      opt_R_indices, opt_energy_and_gradient,
+                                      result);
+                funcmin::applyMapPenalty(parameters_cf, map_objective_config,
+                                         value, &gradient);
+                funcmin::projectMapGradient(map_objective_config, gradient);
+                needs_alternative = !std::isfinite(value) ||
+                                    !gradient.allFinite() ||
+                                    gradient.norm() > gradient_tolerance;
+                if (needs_alternative && report_level >= 1) {
+                    log_man << "SCG stopped with MAP gradient norm "
+                            << gradient.norm() << " above tolerance "
+                            << gradient_tolerance << ".\n";
+                }
+            }
+            if (needs_alternative) {
+                scg_stalled_ = true;
+                if (report_level >= 2) {
+                    log_man
+                        << "MAP input parameters: "
+                        << initial_parameters.transpose()
+                        << "\nSCG returned parameters: "
+                        << parameters_cf.transpose()
+                        << "\nMAP lower bounds: " << parameter_lower.transpose()
+                        << "\nMAP upper bounds: " << parameter_upper.transpose()
+                        << "\n";
+                }
+                if (report_level >= 1) {
+                    log_man << "SCG did not converge; retrying the MAP fit "
+                               "with rgmin L-BFGS.\n";
+                }
+                return run_alternative(gradient_tolerance);
+            }
+        }
+#endif
+        return retain_feasible_improvement(optimizer.failedOptim);
+    };
+
+    auto optimize_objective = [&](auto& objective) {
+        using Objective = std::decay_t<decltype(objective)>;
+        const auto callback = &Objective::evaluateEnergyAndGradient;
+        std::visit(
+            [&](auto& optimizer) {
+                using Optimizer = std::decay_t<decltype(optimizer)>;
+                if constexpr (kIsScgLike<Optimizer> ||
+                              std::is_same_v<Optimizer, funcmin::MapLBFGS>) {
+                    failedOptimizer =
+                        run_map_optimizer(optimizer, objective, callback);
+                } else {
+                    optimizer.optimize(opt_R_matrix, opt_R_indices,
+                                       opt_energy_and_gradient, parameters_cf,
+                                       callback, objective,
+                                       current_barrier_strength);
+                    failedOptimizer = optimizer.failedOptim;
+                }
+                if constexpr (std::is_same_v<Optimizer, funcmin::SCG>) {
+                    last_warm_start_infeasible_ =
+                        last_warm_start_infeasible_ ||
+                        (optimizer.warmStartInfeasible && failedOptimizer &&
+                         !last_failed_fit_improved_);
+                }
+            },
+            optimizer_state_->optimizer);
+    };
+    if (report_level >= 1) {
+        log_man << "GP parameter optimizer: "
+                << hyperparameterOptimizationModeName()
+                << " backend=" << getHyperparameterOptimizerBackend();
+        if (ties_active)
+            log_man << " tied length scales="
+                    << length_scale_ties_.count() -
+                           std::count(length_scale_ties_.released.begin(),
+                                      length_scale_ties_.released.end(), true);
+        log_man << "\n";
+    }
+    // Release tied length scales on accumulated evidence. Releases are
+    // monotone: a released scale stays its own. Each fit screens the tied
+    // members by the quadratic model along their own coordinate, g^2/(2h)
+    // against the Occam cost of one parameter, half the log of the row
+    // count. The curvatures h come from Hutchinson's diagonal estimator
+    // (Bekas, Kokiopoulou and Saad 2007): gradient differences along
+    // random sign vectors over the candidate coordinates, taken one at a
+    // time until every candidate is settled to one standard error or the
+    // candidates still ambiguous number no more than the probes spent, at
+    // which point those are probed exactly. The screened set is released
+    // in a trial refit, the realized change of the negative log marginal
+    // likelihood is attributed to the candidates in proportion to their
+    // predicted gains, and each candidate's share less the Occam cost
+    // feeds its cumulative sum (Page 1954), floored at zero; a candidate
+    // whose sum reaches the Occam cost is released, the others return to
+    // their groups. Evidence from one subset fit that falls short is thus
+    // kept, and a marginal scale is released only once several fits agree.
+    auto review_length_scale_ties = [&](auto& objective, auto callback) {
+        if (!ties_active || failedOptimizer) return;
+        const auto t0 = std::chrono::steady_clock::now();
+        auto& ties = length_scale_ties_;
+        if (ties.evidence.size() != ties.parent.size())
+            ties.evidence.assign(ties.parent.size(), 0.0);
+        // The objective's energy carries the covariance function's own
+        // prior, whose terms change with the tie structure (a released
+        // type gains one); the evidence compares likelihoods, so that
+        // prior is added back at the evaluated point.
+        const auto evaluate = [&](const Eigen::VectorXd& point, double& nlml,
+                                  Eigen::VectorXd& gradient) {
+            nlml = 0.0;
+            gradient = Eigen::VectorXd::Zero(point.size());
+            EnergyAndGradient eg(nlml, gradient);
+            (objective.*callback)(point, opt_R_matrix, opt_R_indices,
+                                  opt_energy_and_gradient, eg);
+            if (sexpat_cov_func != nullptr && std::isfinite(nlml))
+                nlml += sexpat_cov_func->calculateLogPrior();
+            double penalised = nlml;
+            funcmin::applyMapPenalty(point, map_objective_config, penalised,
+                                     &gradient);
+            return std::isfinite(nlml) && gradient.size() == point.size() &&
+                   gradient.allFinite();
+        };
+        const double occam =
+            0.5 * std::log(static_cast<double>(opt_energy_and_gradient.size()));
+        double nlml0 = 0.0;
+        Eigen::VectorXd base;
+        if (!evaluate(parameters_cf, nlml0, base)) return;
+        const double step = std::cbrt(std::numeric_limits<double>::epsilon());
+        // Candidates: tied members the data identify.
+        std::vector<Index_t> candidates;
+        for (Index_t t = 0; t < ties.count(); ++t) {
+            const auto index = static_cast<std::size_t>(t);
+            if (ties.released[index] || ties.leader[index] == t) continue;
+            const auto p = static_cast<std::size_t>(1 + t);
+            if (scg_opt_settings.active_parameters.size() ==
+                    static_cast<std::size_t>(parameters_cf.size()) &&
+                !scg_opt_settings.active_parameters[p])
+                continue;
+            candidates.push_back(t);
+        }
+        if (candidates.empty()) return;
+        // The quadratic is local to the same prior-width neighborhood used
+        // for hyperparameter exploration, intersected with the fit domain.
+        const auto lower_step = [&](Index_t p) {
+            return std::max(parameter_lower(p) - parameters_cf(p),
+                            -parameter_search_halfwidth);
+        };
+        const auto upper_step = [&](Index_t p) {
+            return std::min(parameter_upper(p) - parameters_cf(p),
+                            parameter_search_halfwidth);
+        };
+        const auto gain_at = [&](Index_t t, double curvature) {
+            const auto p = 1 + t;
+            return detail::quadraticEvidenceGain(base(p), curvature,
+                                                 lower_step(p), upper_step(p));
+        };
+        // Curvature and gain belong to this likelihood at this parameter
+        // vector. Changed training rows require their own screening probes.
+        // Hutchinson diagonal over the candidate coordinates.
+        const std::size_t count = candidates.size();
+        std::vector<double> sum(count, 0.0), sum_sq(count, 0.0);
+        std::vector<int> settled(count, 0);  // 1 pass, -1 fail, 0 ambiguous
+        std::vector<double> curvature(count, 0.0);
+        int probes = 0;
+        std::mt19937_64 signs(static_cast<std::uint64_t>(
+            opt_energy_and_gradient.size() + ties.count()));
+        const auto probe_along = [&](const Eigen::VectorXd& direction,
+                                     Eigen::VectorXd& hv) {
+            Eigen::VectorXd point = parameters_cf + step * direction;
+            double nlml_probe = 0.0;
+            Eigen::VectorXd shifted;
+            ++probes;
+            if (!evaluate(point, nlml_probe, shifted)) return false;
+            hv = (shifted - base) / step;
+            return true;
+        };
+        bool stochastic = count > 2;
+        if (stochastic) {
+            std::vector<int> z(count, 1);
+            for (std::size_t i = 1; i <= count; ++i) {
+                for (std::size_t c = 0; c < count; ++c)
+                    z[c] = (signs() & 1U) ? 1 : -1;
+                Eigen::VectorXd direction =
+                    Eigen::VectorXd::Zero(parameters_cf.size());
+                for (std::size_t c = 0; c < count; ++c)
+                    direction(1 + candidates[c]) = z[c];
+                Eigen::VectorXd hv;
+                if (!probe_along(direction, hv)) {
+                    stochastic = false;
+                    break;
+                }
+                for (std::size_t c = 0; c < count; ++c) {
+                    const double d = z[c] * hv(1 + candidates[c]);
+                    sum[c] += d;
+                    sum_sq[c] += d * d;
+                }
+                if (i < 2) continue;
+                std::size_t ambiguous = 0;
+                for (std::size_t c = 0; c < count; ++c) {
+                    const double mean = sum[c] / static_cast<double>(i);
+                    const double variance = std::max(
+                        0.0, sum_sq[c] / static_cast<double>(i) - mean * mean);
+                    const double error =
+                        std::sqrt(variance / static_cast<double>(i - 1));
+                    const double low = mean - error, high = mean + error;
+                    const auto p = 1 + candidates[c];
+                    settled[c] =
+                        static_cast<int>(detail::screenQuadraticEvidence(
+                            base(p), low, high, occam, lower_step(p),
+                            upper_step(p)));
+                    curvature[c] = mean;
+                    if (settled[c] == 0) ++ambiguous;
+                }
+                if (ambiguous == 0 || ambiguous <= i) break;
+            }
+        }
+        // Exact probes for the ambiguous candidates, or for all of them
+        // when the stochastic screen was not used.
+        for (std::size_t c = 0; c < count; ++c) {
+            if (stochastic && settled[c] != 0) continue;
+            Eigen::VectorXd direction =
+                Eigen::VectorXd::Zero(parameters_cf.size());
+            direction(1 + candidates[c]) = 1.0;
+            Eigen::VectorXd hv;
+            if (!probe_along(direction, hv)) {
+                settled[c] = -1;
+                continue;
+            }
+            curvature[c] = hv(1 + candidates[c]);
+            settled[c] = gain_at(candidates[c], curvature[c]) > occam ? 1 : -1;
+        }
+        std::vector<Index_t> screened;
+        std::vector<double> predicted;
+        for (std::size_t c = 0; c < count; ++c) {
+            if (settled[c] != 1) continue;
+            screened.push_back(candidates[c]);
+            predicted.push_back(gain_at(candidates[c], curvature[c]));
+        }
+        int released_now = 0;
+        if (!screened.empty()) {
+            // Trial release of the screened set.
+            const std::vector<bool> released_before = ties.released;
+            const Eigen::VectorXd parameters_before = parameters_cf;
+            const Eigen::VectorXd prior_weight_before =
+                map_objective_config.prior_weight;
+            const auto mask_before = scg_opt_settings.active_parameters;
+            const Eigen::VectorXd lower_before = parameter_lower;
+            const Eigen::VectorXd upper_before = parameter_upper;
+            for (const Index_t t: screened)
+                ties.released[static_cast<std::size_t>(t)] = true;
+            refreshLengthScaleLeaders();
+            refresh_tie_structure();
+            detail::TiedLengthScaleObjective<std::decay_t<decltype(objective)>>
+                tied{objective, *this};
+            optimize_objective(tied);
+            tieLengthScaleParameters(parameters_cf);
+            double nlml_after = 0.0;
+            Eigen::VectorXd gradient_after;
+            const bool ok = !failedOptimizer &&
+                            evaluate(parameters_cf, nlml_after, gradient_after);
+            const double change = ok ? nlml0 - nlml_after : 0.0;
+            double predicted_total = 0.0;
+            for (const double g: predicted)
+                predicted_total += g;
+            std::vector<Index_t> keep;
+            for (std::size_t k = 0; k < screened.size(); ++k) {
+                const auto index = static_cast<std::size_t>(screened[k]);
+                const double share =
+                    predicted_total > 0.0
+                        ? change * predicted[k] / predicted_total
+                        : change / static_cast<double>(screened.size());
+                double& evidence = ties.evidence[index];
+                evidence =
+                    ok ? std::max(0.0, evidence + share - occam) : evidence;
+                if (ok && evidence >= occam) keep.push_back(screened[k]);
+            }
+            if (report_level >= 1) {
+                log_man << "Length-scale ties: trial release of "
+                        << screened.size() << " pair type(s)";
+                for (std::size_t k = 0; k < screened.size(); ++k)
+                    log_man
+                        << " " << screened[k] << "/"
+                        << ties.parent[static_cast<std::size_t>(screened[k])]
+                        << "("
+                        << ties.evidence[static_cast<std::size_t>(screened[k])]
+                        << ")";
+                log_man << (ok ? " changed the objective by " : " failed; ")
+                        << (ok ? std::to_string(change) : std::string())
+                        << " against " << occam
+                        << " per parameter: " << keep.size() << " released.\n";
+            }
+            if (keep.size() == screened.size() && ok) {
+                released_now = static_cast<int>(keep.size());
+            } else {
+                // Return the others to their groups; a kept release keeps
+                // its fitted scale, the next fit refines the rest.
+                ties.released = released_before;
+                for (const Index_t t: keep)
+                    ties.released[static_cast<std::size_t>(t)] = true;
+                refreshLengthScaleLeaders();
+                if (keep.empty()) {
+                    parameters_cf = parameters_before;
+                    map_objective_config.prior_weight = prior_weight_before;
+                    scg_opt_settings.active_parameters = mask_before;
+                    parameter_lower = lower_before;
+                    parameter_upper = upper_before;
+                    map_objective_config.parameter_lower = parameter_lower;
+                    map_objective_config.parameter_upper = parameter_upper;
+                } else {
+                    refresh_tie_structure();
+                    tieLengthScaleParameters(parameters_cf);
+                }
+                released_now = static_cast<int>(keep.size());
+                failedOptimizer = false;
+            }
+        }
+        if (report_level >= 1 && (probes > 0 || released_now > 0)) {
+            log_man << "Length-scale ties: " << probes << " probes ("
+                    << (stochastic ? "stochastic" : "exact") << "), "
+                    << screened.size() << " screened, " << released_now
+                    << " released, "
+                    << std::count(ties.released.begin(), ties.released.end(),
+                                  true)
+                    << "/" << ties.count() << " own scales, occam " << occam
+                    << ", "
+                    << std::chrono::duration<double>(
+                           std::chrono::steady_clock::now() - t0)
+                           .count()
+                    << " s.\n";
+        }
+    };
+    auto optimize_with_ties = [&](auto& objective) {
+        using Objective = std::decay_t<decltype(objective)>;
+        if (ties_active) {
+            detail::TiedLengthScaleObjective<Objective> tied{objective, *this};
+            optimize_objective(tied);
+            // The optimizer's iterate is the tied point up to the per-index
+            // domain clamps; restate the ties before reading it.
+            tieLengthScaleParameters(parameters_cf);
+            review_length_scale_ties(objective,
+                                     &Objective::evaluateEnergyAndGradient);
+        } else {
+            optimize_objective(objective);
+        }
+    };
     if (training_geom_ready) {
 #ifdef GPR_LINALG_SCALAPACK
-        auto& st = linalg::DistributedState::instance();
+        auto& st = backend().distributed();
         st.initialize();
-        if (hyperparameter_optimization_mode_ ==
-                HyperparameterOptimizationMode::MAP_LBFGS &&
-            st.nprocs() > 1) {
-            CanonicalDistributedMapObjective distributed_objective{
-                *this, training_geom};
-            std::visit(
-                [&](auto& _popt) {
-                    using OptType = std::decay_t<decltype(_popt)>;
-                    if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                        _popt.optimize(opt_R_matrix, opt_R_indices,
-                                       opt_energy_and_gradient, parameters_cf,
-                                       &CanonicalDistributedMapObjective::
-                                           evaluateEnergyAndGradient,
-                                       distributed_objective,
-                                       current_barrier_strength,
-                                       lengthscale_rho0);
-                        failedOptimizer = _popt.failedOptim;
-                    }
-                },
-                popt);
+        if (st.nprocs() > 1) {
+            CanonicalDistributedMapObjective objective{*this, training_geom};
+            optimize_with_ties(objective);
         } else
 #endif
         {
-            TrainingGeometryObjective geometry_objective{*this, training_geom};
-            std::visit(
-                [&](auto& _popt) {
-                    using OptType = std::decay_t<decltype(_popt)>;
-                    // Ceres::optimize has no rho0 parameter (it does not
-                    // route through the shared MapObjective lengthscale
-                    // prior); only SCG/MapLBFGS take the scale-free anchor.
-                    if constexpr (kIsScgLike<OptType> ||
-                                  std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                        _popt.optimize(opt_R_matrix, opt_R_indices,
-                                       opt_energy_and_gradient, parameters_cf,
-                                       &TrainingGeometryObjective::
-                                           evaluateEnergyAndGradient,
-                                       geometry_objective,
-                                       current_barrier_strength,
-                                       lengthscale_rho0);
-                    } else {
-                        _popt.optimize(opt_R_matrix, opt_R_indices,
-                                       opt_energy_and_gradient, parameters_cf,
-                                       &TrainingGeometryObjective::
-                                           evaluateEnergyAndGradient,
-                                       geometry_objective,
-                                       current_barrier_strength);
-                    }
-                    failedOptimizer = _popt.failedOptim;
-                },
-                popt);
+            TrainingGeometryObjective objective{*this, training_geom};
+            optimize_with_ties(objective);
         }
     } else {
-        std::visit(
-            [&](auto& _popt) {
-                using OptType = std::decay_t<decltype(_popt)>;
-                if constexpr (kIsScgLike<OptType> ||
-                              std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                    _popt.optimize(opt_R_matrix, opt_R_indices,
-                                   opt_energy_and_gradient, parameters_cf,
-                                   &gpr::GaussianProcessRegression::
-                                       evaluateEnergyAndGradient,
-                                   *this, current_barrier_strength,
-                                   lengthscale_rho0);
-                } else {
-                    _popt.optimize(opt_R_matrix, opt_R_indices,
-                                   opt_energy_and_gradient, parameters_cf,
-                                   &gpr::GaussianProcessRegression::
-                                       evaluateEnergyAndGradient,
-                                   *this, current_barrier_strength);
-                }
-                failedOptimizer = _popt.failedOptim;
-            },
-            popt);
+        optimize_with_ties(*this);
     }
 
     last_scg_exhausted_iteration_budget_ = false;
@@ -1041,7 +2287,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     _popt.exhaustedIterationBudget;
             }
         },
-        popt);
+        optimizer_state_->optimizer);
 
     project_lengthscales_to_domain(parameters_cf);
 
@@ -1064,12 +2310,18 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     }
                 }
             },
-            popt);
+            optimizer_state_->optimizer);
         const bool use_bb_stationarity = use_hssvd_backend_ &&
                                          !map_lbfgs_optimizer &&
                                          objective_stationarity_bb_valid_;
+        // Automatic checks reuse optimizer curvature or evaluate a directional
+        // secant when observations change. A dense Hessian costs quadratically
+        // many directional probes as environment-specific length scales grow.
+        const bool explicit_stationarity_hessian =
+            laplace_skip_scg_threshold_ > 0.0 &&
+            std::isfinite(laplace_skip_scg_threshold_);
         if (!stationarity_cache_ready && !map_lbfgs_optimizer &&
-            !use_bb_stationarity) {
+            !use_bb_stationarity && explicit_stationarity_hessian) {
             stationarity_cache_ready = cacheObjectiveStationarityHessian(
                 opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
                 parameters_cf);
@@ -1128,7 +2380,18 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
     }
 
     const int num_params = new_parameters.size();
-    const int total_possible_flips = num_params * (monitoring_window_ - 1);
+    // A tied member mirrors its leader; only the fitted parameters count.
+    const auto counted = [&](int j) {
+        const auto& ties = length_scale_ties_;
+        if (!ties.valid || j < 1 || j > static_cast<int>(ties.count()))
+            return true;
+        const auto t = static_cast<std::size_t>(j - 1);
+        return ties.leader[t] == static_cast<Index_t>(t);
+    };
+    int counted_params = 0;
+    for (int j = 0; j < num_params; ++j)
+        if (counted(j)) ++counted_params;
+    const int total_possible_flips = counted_params * (monitoring_window_ - 1);
     if (total_possible_flips <= 0) {
         return false;  // Cannot compute flips, so no retry.
     }
@@ -1145,6 +2408,7 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
 
         // Check for sign flips for each hyperparameter component
         for (int j = 0; j < num_params; ++j) {
+            if (!counted(j)) continue;
             if (delta1(j) * delta2(j) < -1e-9) {  // Using a small tolerance
                 sign_flips++;
             }
@@ -1161,8 +2425,12 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
         }
 
         int old_history = fps_options.history;
-        fps_options.history =
-            std::min(old_history + history_increment_, max_history_);
+        // A history already at or beyond the cap (the full-set setting is
+        // INT_MAX) stays: old_history + increment would overflow.
+        if (old_history < max_history_) {
+            fps_options.history =
+                std::min(old_history + history_increment_, max_history_);
+        }
 
         if (report_level >= 1) {
             log_man << "Increasing FPS history size from " << old_history
@@ -1188,26 +2456,36 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
  *
  * @param full_observation The complete set of observations.
  */
-// MEASURED DEAD END -- do not re-attempt theta-skip as a wall optimization.
-// The motivation for skipping the hyperparameter re-optimization is to hold
-// theta bit-identical across outer iterations so the HS-SVD append path
-// (tryUpdateStableBasisAppend) becomes eligible and replaces the full
-// O(N^3) refresh. On d016 PET-MAD np=1 this does not pay off:
-//   * With SCG (no optimizer Hessian) the predicate ||H^-1 g_new|| triggers an
-//     EXACT NLML-Hessian assembly every phase: GP-optimize 3.5s -> 14.0s (~4x
-//     slower) with --theta-shift-skip-auto, while the skip never fires (the
-//     auto threshold tolerance_sol*(1+||theta||) is never met) and the append
-//     stays gated -> 15 full factorizations, 0 appends.
-//   * Even if the skip fired, the append wins only a ~1.3-1.6x constant factor
-//     on the eigensolve (derivative-augmented kernel spectrum: rank ~40 of 215
-//     at 99.9% energy under the production chop=1e-6, but the Kronecker
-//     projected block does not exploit this -- the per-config
-//     descriptor->cartesian Jacobian blocks the Kronecker form, keeping the
-//     effective block ~N x N; gpgradpy/Marchildon-Zingg + de Roos do not
-//     transfer). The eigensolve is only ~9% of wall, so the ceiling is small
-//     and the predicate overhead dominates it.
-// Net: theta-skip is a wall loss here. Real levers are elsewhere (oracle/force
-// calls, descriptor rsqrt, assembly construction). See the GPOptim survey note.
+#ifdef USE_RGMIN
+std::size_t GaussianProcessRegression::rgminWarmStartsForTesting()
+    const noexcept
+{
+    if (optimizer_state_ == nullptr) return 0;
+    std::size_t warm = optimizer_state_->scg_alternative.warmStarts();
+    std::visit(
+        [&](const auto& optimizer) {
+            using Optimizer = std::decay_t<decltype(optimizer)>;
+            if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>)
+                warm += optimizer.warmStarts();
+        },
+        optimizer_state_->optimizer);
+    return warm;
+}
+
+void GaussianProcessRegression::forgetRgminSessions() noexcept
+{
+    if (optimizer_state_ == nullptr) return;
+    optimizer_state_->scg_alternative.forgetSession();
+    std::visit(
+        [&](auto& optimizer) {
+            using Optimizer = std::decay_t<decltype(optimizer)>;
+            if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>)
+                optimizer.forgetSession();
+        },
+        optimizer_state_->optimizer);
+}
+#endif
+
 double GaussianProcessRegression::objectiveStationaritySkipThreshold(
     const Eigen::VectorXd& theta_reference) const noexcept
 {
@@ -1226,6 +2504,34 @@ double GaussianProcessRegression::objectiveStationaritySkipThreshold(
         }
     }
     return threshold;
+}
+
+void GaussianProcessRegression::
+    evaluateHyperparameterObjectiveEnergyAndGradient(
+        const Eigen::VectorXd& w, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+        EnergyAndGradient& energy_and_gradient)
+{
+    const bool loo =
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO;
+    const bool local_loo = hyperparameter_objective_mode_ ==
+                           HyperparameterObjectiveMode::LOCAL_LOO;
+    if (loo || local_loo) {
+        TrainingKernelGeometry geometry;
+        if (canUseTrainingGeometryObjective() &&
+            use_training_geometry_handle_ &&
+            prepareTrainingKernelGeometry(x, x_ind, geometry)) {
+            if (loo) {
+                evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                    w, geometry, x, x_ind, y, energy_and_gradient);
+            } else {
+                evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+                    w, geometry, x, x_ind, y, energy_and_gradient);
+            }
+            return;
+        }
+    }
+    evaluateEnergyAndGradient(w, x, x_ind, y, energy_and_gradient);
 }
 
 double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
@@ -1290,8 +2596,24 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     double energy_buf = 0.0;
     Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_reference.size());
     EnergyAndGradient eg(energy_buf, grad_buf);
-    evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
-                              opt_y, eg);
+    // The marginal likelihood at the reference goes through the fit's
+    // cached training geometry, the same route as the optimizer's own
+    // evaluations; the live block walk it replaced cost 11_grignard a
+    // sixth of its band wall at one evaluation per outer.
+    const TrainingKernelGeometry* reference_geometry =
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML &&
+                canUseTrainingGeometryObjective() &&
+                use_training_geometry_handle_
+            ? fitGeometryFor(opt_R_matrix, opt_R_indices)
+            : nullptr;
+    if (reference_geometry != nullptr) {
+        evaluateEnergyAndGradientFromGeometry(theta_reference,
+                                              *reference_geometry, opt_R_matrix,
+                                              opt_R_indices, opt_y, eg);
+    } else {
+        evaluateHyperparameterObjectiveEnergyAndGradient(
+            theta_reference, opt_R_matrix, opt_R_indices, opt_y, eg);
+    }
     const Eigen::Index hdim =
         L_posterior != nullptr
             ? L_posterior->rows()
@@ -1343,8 +2665,24 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 {
     if (shift_norm_out != nullptr)
         *shift_norm_out = std::numeric_limits<double>::infinity();
+    // A retained active correction does not block the test: the full
+    // fit the test stands in for rebuilds every row at the held or
+    // stepped parameters and replaces the correction either way. Only a
+    // pending correction or residual-model fit is a different objective.
+    if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit())
+        return false;
     last_stationarity_model_ = -1;
     if (!objectiveStationaritySkipMayBeActive() || sexpat_cov_func == nullptr) {
+        return false;
+    }
+    if (std::find(scg_opt_settings.active_parameters.begin(),
+                  scg_opt_settings.active_parameters.end(),
+                  false) != scg_opt_settings.active_parameters.end()) {
+        // The full inverse Hessian does not solve the restricted quadratic:
+        // its cross terms can move frozen length scales. The selected
+        // optimizer owns stationarity and warm steps in the active subspace.
+        last_refit_kind_ = 2;
+        last_stationarity_shift_ = std::numeric_limits<double>::infinity();
         return false;
     }
 
@@ -1370,7 +2708,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 
     const Eigen::VectorXd raw_theta = sexpat_cov_func->combineParameters();
     Eigen::VectorXd theta_reference = raw_theta;
-    const OptimizationObjectiveFrame objective_frame =
+    OptimizationObjectiveFrame objective_frame =
         enterOptimizationObjectiveFrame(opt_y, fit_observation.E.size(),
                                         &theta_reference);
     const double skip_threshold =
@@ -1386,18 +2724,44 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     double shift_norm = computeObjectiveStationarityShiftNorm(
         opt_R_matrix, opt_R_indices, opt_y, theta_reference, &shift,
         &energy_reference, &gradient_reference);
-    if (!std::isfinite(shift_norm)) {
-        // No cached curvature model (a secant between two optima of
-        // different objectives has y ~ 0 and never validates). Take the
-        // curvature of THIS objective along its gradient: one probe at a
-        // finite-difference distance gives the Barzilai-Borwein scale
-        // s.s / s.y, and alpha g is the step it implies.
+    // No cached curvature model of the objective being fitted. Under the
+    // leave-one-out objectives the refit runs: a one-probe secant along the
+    // gradient measures curvature along that direction only and, from a
+    // collapsed seed where the LOO gradient is flat, reported a
+    // microscopic shift and held the seed for a whole run (Baker 01_hcn
+    // under LOO, oracle count tripled). Under the marginal likelihood the
+    // secant is the Barzilai-Borwein scale of the objective whose optimum
+    // the previous fit certified, and it is what kept every refit at a
+    // fraction of a second on the boards: without it every refit ran the
+    // exact-Hessian probes (24-34 s each on 17_claisen and 16_h2po4_anion,
+    // with the dense kernel rebuild that took both cells to the OOM killer).
+    if (!std::isfinite(shift_norm) &&
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML) {
+        // The probes evaluate the same NLML the fit minimizes; through the
+        // training geometry they apply theta to the cached per-block
+        // geometry instead of rebuilding every pair derivative live (a
+        // 22-atom band spent a seventh of its wall in these two probes).
+        TrainingKernelGeometry probe_geometry;
+        const bool probe_geometry_ready =
+            canUseTrainingGeometryObjective() &&
+            use_training_geometry_handle_ &&
+            prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
+                                          probe_geometry, /*reused=*/true);
+        const auto probe = [&](const Eigen::VectorXd& theta,
+                               EnergyAndGradient& eg) {
+            if (probe_geometry_ready)
+                evaluateEnergyAndGradientFromGeometry(theta, probe_geometry,
+                                                      opt_R_matrix,
+                                                      opt_R_indices, opt_y, eg);
+            else
+                evaluateEnergyAndGradient(theta, opt_R_matrix, opt_R_indices,
+                                          opt_y, eg);
+        };
         if (gradient_reference.size() == 0) {
             double energy_here = std::numeric_limits<double>::quiet_NaN();
             gradient_reference = Eigen::VectorXd::Zero(theta_reference.size());
             EnergyAndGradient eg_here(energy_here, gradient_reference);
-            evaluateEnergyAndGradient(theta_reference, opt_R_matrix,
-                                      opt_R_indices, opt_y, eg_here);
+            probe(theta_reference, eg_here);
             energy_reference = energy_here;
         }
         const double g_norm = gradient_reference.allFinite()
@@ -1415,8 +2779,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             Eigen::VectorXd gradient_probe =
                 Eigen::VectorXd::Zero(theta_reference.size());
             EnergyAndGradient eg_probe(energy_probe, gradient_probe);
-            evaluateEnergyAndGradient(theta_probe, opt_R_matrix, opt_R_indices,
-                                      opt_y, eg_probe);
+            probe(theta_probe, eg_probe);
             if (gradient_probe.allFinite()) {
                 const Eigen::VectorXd y_probe =
                     gradient_probe - gradient_reference;
@@ -1431,6 +2794,21 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
                 }
             }
         }
+    }
+    // Still no curvature model (leave-one-out objectives, or a secant that
+    // did not validate): the refit runs.
+    if (!std::isfinite(shift_norm)) {
+        if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
+        last_stationarity_shift_ = shift_norm;
+        last_stationarity_threshold_ = skip_threshold;
+        leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+        setParameters(raw_theta);
+        if (report_level >= 1) {
+            log_man << "Objective refit: no cached curvature model for the "
+                       "fitted objective.\n";
+        }
+        last_refit_kind_ = 2;
+        return false;
     }
     if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
     last_stationarity_shift_ = shift_norm;
@@ -1452,15 +2830,36 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             Eigen::VectorXd grad_trial =
                 Eigen::VectorXd::Zero(theta_trial.size());
             EnergyAndGradient eg_trial(energy_trial, grad_trial);
-            evaluateEnergyAndGradient(theta_trial, opt_R_matrix, opt_R_indices,
-                                      opt_y, eg_trial);
-            if (std::isfinite(energy_trial) && grad_trial.allFinite() &&
-                energy_trial < energy_reference) {
+            // The trial is judged on the objective the reference was
+            // measured on; the parameters it maps to must be finite and
+            // positive (a secant step scaled by a wild curvature estimate
+            // can send log-parameters past the exponent range, which
+            // setParameters rejects: 01_hcn aborted there).
+            bool trial_ok = theta_trial.allFinite();
+            if (trial_ok) {
+                evaluateHyperparameterObjectiveEnergyAndGradient(
+                    theta_trial, opt_R_matrix, opt_R_indices, opt_y, eg_trial);
+            }
+            if (trial_ok && std::isfinite(energy_trial) &&
+                grad_trial.allFinite() && energy_trial < energy_reference) {
                 Eigen::VectorXd theta_accepted = theta_trial;
                 leaveOptimizationObjectiveFrame(objective_frame,
                                                 &theta_accepted);
-                setParameters(theta_accepted);
-                newton_accepted = true;
+                bool applied = theta_accepted.allFinite();
+                if (applied) {
+                    try {
+                        setParameters(theta_accepted);
+                    } catch (const std::invalid_argument&) {
+                        applied = false;
+                    }
+                }
+                if (!applied) {
+                    // Re-enter the frame so the refit branch below can
+                    // leave it and restore the raw parameters.
+                    objective_frame = enterOptimizationObjectiveFrame(
+                        opt_y, fit_observation.E.size(), &theta_reference);
+                }
+                newton_accepted = applied;
                 if (report_level >= 1) {
                     log_man
                         << "Objective warm start: ||H^-1 g_new||=" << shift_norm
@@ -1513,8 +2912,8 @@ bool GaussianProcessRegression::cacheObjectiveStationarityHessian(
     double energy_buf = 0.0;
     Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_reference.size());
     EnergyAndGradient eg(energy_buf, grad_buf);
-    evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
-                              opt_y, eg);
+    evaluateHyperparameterObjectiveEnergyAndGradient(
+        theta_reference, opt_R_matrix, opt_R_indices, opt_y, eg);
     if (!std::isfinite(energy_buf) || !grad_buf.allFinite()) return false;
 
     Eigen::MatrixXd H;
@@ -1578,14 +2977,13 @@ bool GaussianProcessRegression::cacheObjectiveStationarityInverseHessian(
 void GaussianProcessRegression::updateModelWithFullData(
     const Observation& full_observation)
 {
+    ScopedPhaseTimer condition_timer(PhaseTimers::condition_seconds);
     detail::requireJointTrainingObservation(
         full_observation, "GaussianProcessRegression::updateModelWithFullData");
+    active_posterior_.reset();
+    full_fit_observations_ = full_observation;
 #ifdef GPR_LINALG_SCALAPACK
     parked_training_cholesky_.clear();
-    // Keep a live DistributedState L. decomposeCovarianceMatrix tries
-    // tryIncrementalCholeskyAppend first and only invalidates on a full
-    // refactor; dropping the factor here forces every acquisition rebuild
-    // through pdpotrf even when the new rows are a suffix of the cache.
 #endif
     ++full_data_rebuilds_for_testing_;
     ++factor_epoch_;
@@ -1633,8 +3031,7 @@ void GaussianProcessRegression::updateModelWithFullData(
     // posterior well-conditioned (matches the layered-RFF gate). RFF
     // build failure falls through to the exact decompose.
     rff_replaces_exact_ = false;
-    if (rff_features_requested_ > 0 && full_observation.E.size() > 0 &&
-        !zblPriorMeanActive()) {
+    if (rff_features_requested_ > 0 && full_observation.E.size() > 0) {
         const Eigen::Index n_design =
             full_observation.R.rows() * (1 + full_observation.R.cols());
         if (n_design >=
@@ -1669,13 +3066,24 @@ void GaussianProcessRegression::updateModelWithFullData(
                 << (use_hssvd_backend_ ? 1 : 0) << ".\n";
     }
     bool posterior_refreshed = false;
-    if (use_hssvd_backend_) {
-        posterior_refreshed = refreshFullDataPosteriorHssvd();
-        is_decomposed_succesfully = posterior_refreshed;
-    }
-    if (!posterior_refreshed) {
-        is_decomposed_succesfully =
-            decomposeCovarianceMatrix(R_matrix, R_indices);
+    const auto condition_on_rows = [&]() {
+        posterior_refreshed = false;
+        if (use_hssvd_backend_) {
+            posterior_refreshed = refreshFullDataPosteriorHssvd();
+            is_decomposed_succesfully = posterior_refreshed;
+        }
+        if (!posterior_refreshed) {
+            is_decomposed_succesfully =
+                decomposeCovarianceMatrix(R_matrix, R_indices);
+        }
+    };
+    condition_on_rows();
+    // Robust rows: one EM sweep per rebuild. The E-step reads the
+    // conditioned model's leave-one-geometry-out residuals; the M-step
+    // is the same conditioning with the reweighted noise.
+    if (is_decomposed_succesfully && robust_nu_ > 0.0 &&
+        updateRobustRowWeights(full_observation)) {
+        condition_on_rows();
     }
     if (this->report_level >= 2) {
         log_man << "Full-data rebuild: covariance decompose status="
@@ -1724,8 +3132,21 @@ void GaussianProcessRegression::updateModelWithFullData(
 void GaussianProcessRegression::updateConfiguration(
     const AtomsConfiguration& conf_info)
 {
+    const bool changed_pair_hierarchy =
+        atoms_config.n_pt != conf_info.n_pt ||
+        atoms_config.n_base_pt != conf_info.n_base_pt ||
+        atoms_config.pair_type_parent != conf_info.pair_type_parent;
+    const AtomsConfiguration& kernel_conf = sexpat_cov_func != nullptr
+                                                ? sexpat_cov_func->getConfInfo()
+                                                : atoms_config;
+    if (!detail::sameSexpatGeometry(kernel_conf, conf_info))
+        serial_factor_signature_.valid = false;
     this->atoms_config = conf_info;
+    // Geometry updates retain learned releases. A changed chemical typing
+    // requires the hierarchy that belongs to those pair indices.
+    if (changed_pair_hierarchy) configureLengthScaleTies(conf_info);
     configureZBLPriorMean(conf_info);
+    configureFFPriorMean(conf_info);
 
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->setConfInfo(conf_info);
@@ -1795,7 +3216,16 @@ void GaussianProcessRegression::optimizeFactorized(
 
 bool GaussianProcessRegression::observationBandInfluence(
     const Observation& observation, const Coord& band_positions,
-    Eigen::VectorXd& influence)
+    Eigen::VectorXd& influence, bool collective)
+{
+    return observationBandInfluence(observation, band_positions, influence,
+                                    collective, {});
+}
+
+bool GaussianProcessRegression::observationBandInfluence(
+    const Observation& observation, const Coord& band_positions,
+    Eigen::VectorXd& influence, bool collective,
+    const std::vector<char>& protected_rows, Eigen::VectorXd* removal_norm)
 {
     // Exact block downdate (scripts/derive_adaptive_pruning_influence.py):
     // removing observation j shifts the posterior mean at query x* by
@@ -1821,11 +3251,16 @@ bool GaussianProcessRegression::observationBandInfluence(
     const Eigen::Index n_obs = observation.R.rows();
     const Eigen::Index dim = observation.R.cols();
     if (n_obs == 0 || dim == 0 || band_positions.rows() == 0 ||
-        band_positions.cols() != dim || observation.E.rows() != n_obs ||
-        observation.G.rows() != n_obs || observation.G.cols() != dim) {
+        band_positions.cols() != dim || observation.E.size() != n_obs ||
+        observation.G.rows() != n_obs || observation.G.cols() != dim ||
+        (!protected_rows.empty() &&
+         protected_rows.size() != static_cast<std::size_t>(n_obs))) {
         return false;
     }
     const Eigen::Index block = dim + 1;
+    Eigen::VectorXi excluded = Eigen::VectorXi::Zero(n_obs);
+    for (std::size_t row = 0; row < protected_rows.size(); ++row)
+        excluded(static_cast<Eigen::Index>(row)) = protected_rows[row] != 0;
 
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix x;
@@ -1838,14 +3273,102 @@ bool GaussianProcessRegression::observationBandInfluence(
     // so raw targets already are the frame the likelihood noise lives in
     // and the caller compares influences against that noise directly.
 
-    EigenMatrix C;
-    evaluateTrainingCovarianceMatrix(x, x_ind, C, /*serial_per_rank=*/true);
-    if (C.rows() != y.size()) return false;
-    if (jitter_sigma2 > 0.0) C.diagonal().array() += jitter_sigma2;
-
-    Eigen::LLT<EigenMatrix> llt(C);
-    if (llt.info() != Eigen::Success) return false;
-    const Eigen::VectorXd alpha = llt.solve(y);
+    const Eigen::Index order = y.size();
+    // A count-dependent nugget prevents appending to a factor, but a factor
+    // at this exact order already contains the required regularization.
+    bool reuse_factor = !use_hssvd_backend_ && !active_posterior_ &&
+                        !use_correction_ && sexpat_cov_func != nullptr &&
+                        lik_gaussian != nullptr &&
+                        !sexpat_cov_func->usesManifoldChart() &&
+                        !sexpat_cov_func->usesGeodesicHeatKernel() &&
+                        hasTrainingCholeskyFactor(order);
+    if (reuse_factor) {
+        const EigenMatrix ordered_rows = permuteTrainingRows(x);
+#ifdef GPR_LINALG_SCALAPACK
+        const auto& signature = distributed_factor_signature_;
+        reuse_factor =
+            collective && signature.jitter == 0.0 &&
+            signature.configured_jitter == jitter_sigma2 &&
+            detail::sameSexpatGeometry(signature.kernel_configuration,
+                                       sexpat_cov_func->getConfInfo());
+#else
+        const auto& signature = serial_factor_signature_;
+        reuse_factor =
+            signature.jitter_sigma2 == jitter_sigma2 &&
+            !signature.manifold_chart && !signature.geodesic_heat &&
+            signature.indices == permuteTrainingVector(x_ind) &&
+            detail::sameSexpatGeometry(signature.kernel_geometry,
+                                       sexpat_cov_func->getConfInfo());
+#endif
+        reuse_factor =
+            reuse_factor && signature.valid &&
+            signature.nugget_coefficient == kernelNuggetCoefficient(order) &&
+            signature.theta == sexpat_cov_func->combineParameters() &&
+            signature.rows.rows() == order &&
+            signature.rows.cols() == ordered_rows.cols() &&
+            signature.rows == ordered_rows;
+        if (reuse_factor) {
+            const Eigen::VectorXd noise = permuteTrainingVector(
+                lik_gaussian->evaluateTrainingVariance(x));
+            const Eigen::VectorXd constant = permuteTrainingVector(
+                detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
+            reuse_factor =
+                noise == signature.noise && constant == signature.constant;
+        }
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (collective) {
+        const auto context = backend().mpi();
+        int reusable = reuse_factor ? 1 : 0;
+        if (context.is_distributed())
+            MPI_Allreduce(MPI_IN_PLACE, &reusable, 1, MPI_INT, MPI_MIN,
+                          context.comm);
+        if (context.is_distributed())
+            MPI_Allreduce(MPI_IN_PLACE, excluded.data(),
+                          static_cast<int>(n_obs), MPI_INT, MPI_MIN,
+                          context.comm);
+        reuse_factor = reusable != 0;
+    }
+#else
+    (void)collective;
+#endif
+    EigenMatrix local_lower;
+    if (!reuse_factor) {
+        evaluateTrainingCovarianceMatrix(x, x_ind, local_lower,
+                                         /*serial_per_rank=*/true);
+        if (local_lower.rows() != order) return false;
+        if (jitter_sigma2 > 0.0)
+            local_lower.diagonal().array() += jitter_sigma2;
+        const Eigen::LLT<Eigen::Ref<EigenMatrix>> factor(local_lower);
+        if (factor.info() != Eigen::Success) return false;
+    } else {
+        ++band_influence_factor_reuses_for_testing_;
+    }
+    influence = Eigen::VectorXd::Constant(
+        n_obs, std::numeric_limits<double>::infinity());
+    if (removal_norm != nullptr) *removal_norm = influence;
+    if (excluded.minCoeff() != 0) return true;
+    const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
+        if (reuse_factor)
+            return backend().forward_solve_mat(L, permuteTrainingRows(rhs));
+        local_lower.template triangularView<Eigen::Lower>().solveInPlace(rhs);
+        return rhs;
+    };
+    const auto solve = [&](const EigenMatrix& rhs) -> EigenMatrix {
+        EigenMatrix result = whiten(rhs);
+        if (reuse_factor) {
+            result = backend().back_solve_mat(L, result);
+            if (hasTrainingPermutation())
+                result =
+                    gpr::unpermuteMatrixRows(result, training_permutation_);
+        } else {
+            local_lower.transpose()
+                .template triangularView<Eigen::Upper>()
+                .solveInPlace(result);
+        }
+        return result;
+    };
+    const Eigen::VectorXd alpha = solve(y);
 
     // Band queries on the energy channel only: the pruning question is
     // how far the reported energy profile moves.
@@ -1857,26 +3380,28 @@ bool GaussianProcessRegression::observationBandInfluence(
     EigenMatrix K_qt;
     evaluateCovarianceMatrix(xq, x, xq_ind, x_ind, K_qt,
                              /*serial_per_rank=*/true);
-    if (K_qt.rows() != n_band || K_qt.cols() != C.rows()) return false;
+    if (K_qt.rows() != n_band || K_qt.cols() != order) return false;
 
-    // One explicit inverse: every block needs its own diagonal slice of
-    // P, so the total solve work equals a full inverse anyway. Paid once
-    // per prune, and the prune shrinks every later O(n^3) refit.
-    const EigenMatrix P = llt.solve(EigenMatrix::Identity(C.rows(), C.rows()));
-    const EigenMatrix W = K_qt * P;  // n_band x n smoother weights
+    const EigenMatrix W = solve(K_qt.transpose()).transpose();
+    // Only one geometry's precision block is needed at a time:
+    // E_j^T C^-1 E_j = (L^-1 E_j)^T (L^-1 E_j). Streaming these
+    // right-hand sides bounds scratch storage by order * (dim + 1).
+    EigenMatrix columns = EigenMatrix::Zero(order, block);
 
-    influence.resize(n_obs);
     Eigen::VectorXi idx(block);
     EigenMatrix gram(block, block);
     Eigen::VectorXd alpha_block(block);
     for (Eigen::Index j = 0; j < n_obs; ++j) {
+        if (excluded(j)) continue;
         for (Eigen::Index b = 0; b < block; ++b)
             idx(b) = static_cast<int>(j + b * n_obs);
+        columns.setZero();
         for (Eigen::Index r = 0; r < block; ++r) {
             alpha_block(r) = alpha(idx(r));
-            for (Eigen::Index c = 0; c < block; ++c)
-                gram(r, c) = P(idx(r), idx(c));
+            columns(idx(r), r) = 1.0;
         }
+        const EigenMatrix block_whitened = whiten(columns);
+        gram.noalias() = block_whitened.transpose() * block_whitened;
         const Eigen::LDLT<EigenMatrix> gram_solver(gram);
         if (gram_solver.info() != Eigen::Success) {
             // Undecidable: never prune on a failed downdate.
@@ -1884,6 +3409,13 @@ bool GaussianProcessRegression::observationBandInfluence(
             continue;
         }
         const Eigen::VectorXd u = gram_solver.solve(alpha_block);
+        if (removal_norm != nullptr) {
+            // mu - mu_{-J} = k(., X) P E_J u has squared kernel norm
+            // u^T (E_J^T P E_J) u = alpha_J^T u.
+            const double squared = alpha_block.dot(u);
+            if (std::isfinite(squared))
+                (*removal_norm)(j) = std::sqrt(std::max(squared, 0.0));
+        }
         double worst = 0.0;
         Eigen::VectorXd w_j(block);
         for (Eigen::Index i = 0; i < n_band; ++i) {

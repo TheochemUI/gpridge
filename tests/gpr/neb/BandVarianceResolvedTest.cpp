@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Dense>
 #include <limits>
 #include <vector>
 
@@ -29,6 +30,9 @@ bool posteriorVarianceResolvedAcrossBand(double max_variance,
                                          double threshold,
                                          double spread_factor);
 double medianPositive(std::vector<double> values);
+double measuredVarianceCalibration(double force_error,
+                                   double reported_force_variance,
+                                   Eigen::Index dof, double noise_variance);
 }  // namespace gpr::neb::detail
 
 namespace {
@@ -112,3 +116,23 @@ TEST(BandVarianceResolved, MedianIgnoresTheOutlierAndBadEntries)
 }
 
 }  // namespace
+
+// The surrogate reported a force spread; the oracle's answer decides how
+// far to believe it. Inside the spread the factor is one; outside it is
+// the squared standardized residual, so the scaled variance reproduces
+// the measured error; the likelihood noise counts once per coordinate.
+TEST(BandVarianceResolved, MeasuredCalibrationIsTheSquaredStandardizedResidual)
+{
+    using gpr::neb::detail::measuredVarianceCalibration;
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(0.1, 0.04, 6, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(0.2, 0.04, 6, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(2.0, 0.04, 6, 0.0), 100.0);
+    // Six coordinates of noise 0.01 add 0.06 to the reported variance.
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(1.0, 0.04, 6, 0.01),
+                     1.0 / 0.10);
+    // Without a finite error or spread the surrogate's variance stands.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(nan, 0.04, 6, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(1.0, nan, 6, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(measuredVarianceCalibration(1.0, 0.0, 6, 0.0), 1.0);
+}

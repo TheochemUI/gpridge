@@ -18,17 +18,48 @@ enum class PrimitiveKind {
     Bond,
     Angle,
     Dihedral,
+    /// Linear bend n . (u_hat + v_hat) for a collinear triple a-b-c with
+    /// u = a - b, v = c - b and a fixed unit reference n orthogonal to the
+    /// axis. The valence angle has a cone singularity at collinearity;
+    /// the two linear bends with orthogonal
+    /// references are the smooth chart of the same bending manifold.
+    LinearBend,
 };
 
 struct PrimitiveInternal {
     PrimitiveKind kind = PrimitiveKind::Bond;
     std::array<int, 4> atoms = {-1, -1, -1, -1};
+    /// Reference direction of a LinearBend; unused by the other kinds.
+    Eigen::Vector3d reference = Eigen::Vector3d::Zero();
 
     [[nodiscard]] static PrimitiveInternal bond(int a, int b);
     [[nodiscard]] static PrimitiveInternal angle(int a, int b, int c);
     [[nodiscard]] static PrimitiveInternal dihedral(int a, int b, int c, int d);
+    [[nodiscard]] static PrimitiveInternal linearBend(
+        int a, int b, int c, const Eigen::Vector3d& reference);
     [[nodiscard]] int arity() const;
 };
+
+/// Treat a bending plane as unresolved when sin^2(theta) <= machine epsilon,
+/// consistent with the 1/sqrt(epsilon) conditioning limit for chart inverses.
+[[nodiscard]] bool angleIsCollinear(double sin2);
+
+/// Replace every valence angle that is collinear at ~positions~ by the pair
+/// of linear bends with orthogonal references, and drop every dihedral whose
+/// inner triple is collinear (its plane is undefined). Angles that are not
+/// collinear are returned unchanged.
+[[nodiscard]] std::vector<PrimitiveInternal> resolveCollinearAngles(
+    const std::vector<PrimitiveInternal>& primitives,
+    const Eigen::VectorXd& positions, const std::array<double, 9>& cell = {});
+/// Same over several geometries (a path): an angle collinear at ANY of them
+/// becomes the bend pair (references from the first geometry where it is
+/// collinear), a dihedral with an inner triple collinear at any is dropped.
+/// A chart built from a path topology is evaluated at every geometry of the
+/// path, so collinearity anywhere on it breaks the valence angle there.
+[[nodiscard]] std::vector<PrimitiveInternal> resolveCollinearAngles(
+    const std::vector<PrimitiveInternal>& primitives,
+    const std::vector<Eigen::VectorXd>& geometries,
+    const std::array<double, 9>& cell = {});
 
 enum class BondGraphKind {
     Gabriel,
@@ -42,27 +73,34 @@ enum class BondGraphKind {
 /// mask is supplied.
 [[nodiscard]] std::vector<std::pair<int, int>> gabrielBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms = {});
+    const std::vector<char>& moving_atoms = {},
+    const std::array<double, 9>& cell = {});
 /// Relative neighborhood graph (Toussaint 1980). Strict Gabriel
 /// subgraph: edge (a,b) exists iff no k satisfies
 /// max(|a-k|, |b-k|) < |a-b|. Same moving-atom rule, no cutoff.
 [[nodiscard]] std::vector<std::pair<int, int>> relativeNeighborhoodBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms = {});
+    const std::vector<char>& moving_atoms = {},
+    const std::array<double, 9>& cell = {});
+/// All distances, the Gabriel diametric ball and the lune test use the
+/// minimum-image convention of ~cell~ (minimage); an all-zero cell is vacuum.
 [[nodiscard]] std::vector<std::pair<int, int>> bondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
     const std::vector<char>& moving_atoms = {},
-    BondGraphKind kind = BondGraphKind::Gabriel);
+    BondGraphKind kind = BondGraphKind::Gabriel,
+    const std::array<double, 9>& cell = {});
 /// Union of per-geometry bond graphs. A forming or breaking pair that
 /// is an edge at any listed geometry stays in the set.
 [[nodiscard]] std::vector<std::pair<int, int>> unionBondGraph(
     int n_atoms, const std::vector<Eigen::VectorXd>& geometries,
     const std::vector<char>& moving_atoms = {},
-    BondGraphKind kind = BondGraphKind::Gabriel);
+    BondGraphKind kind = BondGraphKind::Gabriel,
+    const std::array<double, 9>& cell = {});
 [[nodiscard]] std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
     int n_atoms, const Eigen::VectorXd& positions,
     const std::vector<char>& moving_atoms = {},
-    BondGraphKind kind = BondGraphKind::Gabriel);
+    BondGraphKind kind = BondGraphKind::Gabriel,
+    const std::array<double, 9>& cell = {});
 
 [[nodiscard]] int countBonds(const std::vector<PrimitiveInternal>& primitives);
 [[nodiscard]] int countAngles(const std::vector<PrimitiveInternal>& primitives);
@@ -72,11 +110,16 @@ enum class BondGraphKind {
 class InternalCoordinateSet {
 public:
     InternalCoordinateSet(int n_atoms, std::vector<char> moving_atoms,
-                          std::vector<PrimitiveInternal> primitives);
+                          std::vector<PrimitiveInternal> primitives,
+                          std::array<double, 9> cell = {});
 
     [[nodiscard]] int numAtoms() const noexcept
     {
         return n_atoms_;
+    }
+    [[nodiscard]] const std::vector<char>& movingAtoms() const noexcept
+    {
+        return moving_atoms_;
     }
     [[nodiscard]] const std::vector<PrimitiveInternal>& primitives() const
     {
@@ -85,6 +128,10 @@ public:
     [[nodiscard]] const std::vector<Eigen::Index>& activeColumns() const
     {
         return active_columns_;
+    }
+    [[nodiscard]] const std::array<double, 9>& cell() const noexcept
+    {
+        return cell_;
     }
 
     [[nodiscard]] Eigen::VectorXd values(
@@ -97,7 +144,9 @@ public:
         const Eigen::VectorXd& full_step) const;
     /// Outcome of a linearized retraction: the retracted positions, the
     /// Gauss-Newton iterations taken, and the final internal-coordinate
-    /// residual norm.
+    /// residual norm. An angle target outside [0, pi] retains the Cartesian
+    /// trial and reports an infinite residual because the target has no
+    /// inverse.
     struct RetractionReport {
         Eigen::VectorXd positions;
         int iterations = 0;
@@ -125,10 +174,90 @@ private:
     std::vector<char> moving_atoms_;
     std::vector<PrimitiveInternal> primitives_;
     std::vector<Eigen::Index> active_columns_;
+    std::array<double, 9> cell_{};
 
     [[nodiscard]] Eigen::VectorXd residualToTarget(
         const Eigen::VectorXd& target, const Eigen::VectorXd& current) const;
     void validatePositions(const Eigen::VectorXd& positions) const;
+};
+
+/// Sella restricted_step.MaxInternalStep radii: 0.2 Å for bonds and
+/// linear bends, 0.2 rad for valence angles, 0.3 rad for dihedrals.
+[[nodiscard]] Eigen::VectorXd sellaInternalTrust(
+    const InternalCoordinateSet& coordinates);
+
+/// Scale a Cartesian step so no linearized primitive change exceeds its
+/// trust radius (Sella MaxInternalStep). An empty trust vector uses
+/// ~sellaInternalTrust~.
+[[nodiscard]] Eigen::VectorXd scaleCartesianStepToInternalTrust(
+    const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& cartesian_step,
+    const Eigen::VectorXd& internal_trust_per_primitive = {});
+
+/// MaxInternalStep, then Gauss-Newton retraction onto the linearized
+/// internal-coordinate target. A broken or empty chart returns the
+/// (possibly scaled) Cartesian trial.
+[[nodiscard]] Eigen::VectorXd retractRestrictedStep(
+    const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& cartesian_step,
+    const Eigen::VectorXd& internal_trust_per_primitive = {});
+
+/// A differentiable scalar-coordinate map on Cartesian positions.
+/// The anchor basis describes local directions; it does not impose constraints
+/// on atomic motion unless those constraints define the chart explicitly.
+class CoordinateChart {
+public:
+    virtual ~CoordinateChart() = default;
+    [[nodiscard]] bool valid() const noexcept
+    {
+        return rank() > 0;
+    }
+    [[nodiscard]] virtual Eigen::Index rank() const noexcept = 0;
+    [[nodiscard]] virtual const Eigen::VectorXd& anchor() const noexcept = 0;
+    [[nodiscard]] virtual const Eigen::MatrixXd& tangentBasis()
+        const noexcept = 0;
+    [[nodiscard]] virtual const Eigen::MatrixXd& tangentProjector()
+        const noexcept = 0;
+    [[nodiscard]] virtual Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& positions) const = 0;
+    [[nodiscard]] virtual Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd& positions) const = 0;
+};
+
+/// Affine coordinates z = N^T (x - anchor), with orthonormal N spanning ker A.
+/// A contains explicit linear constraints. An empty A retains every Cartesian
+/// direction, including normal motion at planar and linear geometries.
+class AffineCoordinateChart final : public CoordinateChart {
+public:
+    AffineCoordinateChart(Eigen::VectorXd anchor,
+                          const Eigen::MatrixXd& constraint_jacobian);
+    [[nodiscard]] Eigen::Index rank() const noexcept override
+    {
+        return tangent_basis_.cols();
+    }
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
+    {
+        return anchor_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
+    {
+        return tangent_basis_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector()
+        const noexcept override
+    {
+        return tangent_projector_;
+    }
+    [[nodiscard]] Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& positions) const override;
+    [[nodiscard]] Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd& positions) const override;
+
+private:
+    void validatePositions(const Eigen::VectorXd& positions) const;
+    Eigen::VectorXd anchor_;
+    Eigen::MatrixXd tangent_basis_;
+    Eigen::MatrixXd tangent_projector_;
 };
 
 /// Fixed nonredundant tangent chart for one molecular-geometry neighbourhood.
@@ -140,9 +269,10 @@ private:
 ///     z(x) = S^-1 U^T wrap(q(x) - q(x0)).
 ///
 /// Its anchor Jacobian is V^T and its Cartesian pullback metric is the
-/// projector V V^T. Rigid translations and rotations therefore lie in the
-/// null space without a bond-specific scale or penalty.
-class InternalCoordinateChart {
+/// projector V V^T. Symmetry generators of the coordinate map lie in its
+/// null space. Isolated pair distances have translation and rotation
+/// symmetry; a fixed periodic cell or frozen atoms can restrict that symmetry.
+class InternalCoordinateChart : public CoordinateChart {
 public:
     InternalCoordinateChart(
         std::shared_ptr<const InternalCoordinateSet> internal_coordinates,
@@ -152,19 +282,20 @@ public:
     {
         return rank() > 0;
     }
-    [[nodiscard]] Eigen::Index rank() const noexcept
+    [[nodiscard]] Eigen::Index rank() const noexcept override
     {
         return tangent_basis_.cols();
     }
-    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
     {
         return anchor_positions_;
     }
-    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
     {
         return tangent_basis_;
     }
-    [[nodiscard]] const Eigen::MatrixXd& tangentProjector() const noexcept
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector()
+        const noexcept override
     {
         return tangent_projector_;
     }
@@ -174,9 +305,9 @@ public:
     }
 
     [[nodiscard]] Eigen::VectorXd coordinates(
-        const Eigen::VectorXd& positions) const;
+        const Eigen::VectorXd& positions) const override;
     [[nodiscard]] Eigen::MatrixXd jacobian(
-        const Eigen::VectorXd& positions) const;
+        const Eigen::VectorXd& positions) const override;
 
 private:
     std::shared_ptr<const InternalCoordinateSet> internal_coordinates_;

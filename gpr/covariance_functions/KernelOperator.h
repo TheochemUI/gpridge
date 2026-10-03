@@ -6,13 +6,18 @@
 #define GPR_KERNELOPERATOR_H_
 
 #include <Eigen/Dense>
+#include <cstddef>
+#include <functional>
 #include <memory>
 #include <vector>
 
+#include "../../data_types/Coord.h"
 #include "../auxiliary/InternalCoordinates.h"
+#include "../auxiliary/PairCutoff.h"
 #include "ConstrainedChartCovariance.h"
 #include "GeodesicHeatEnergyForceKernel.h"
 #include "ManifoldEnergyForceKernel.h"
+#include "gpr/linalg/MpiContext.h"
 
 namespace gpr {
 
@@ -25,21 +30,121 @@ class KernelOperator {
 public:
     virtual ~KernelOperator() = default;
 
+    using MeanFunction = std::function<Eigen::VectorXd(const Eigen::MatrixXd&)>;
+    using CrossCovarianceFunction =
+        std::function<Eigen::MatrixXd(const Eigen::MatrixXd&)>;
+    using JointCovarianceTileFunction =
+        std::function<Eigen::MatrixXd(Eigen::Index, Eigen::Index)>;
+    using MeanHessianFunction = std::function<bool(
+        const Eigen::VectorXd&, const Eigen::VectorXd&, Eigen::VectorXd&)>;
+    using HessianAction =
+        std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
+    using MeanHessianPreparation =
+        std::function<HessianAction(const Eigen::VectorXd&)>;
+
+    /// Own the fitted mean coefficients and construct a scoped linear
+    /// Hessian operator at each requested geometry. No query is retained by
+    /// the fitted model. An empty preparation requests the directional path.
+    [[nodiscard]] virtual MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    {
+        return {};
+    }
+
+    /// Immutable observation functionals for a fixed right operand. Query
+    /// geometries are evaluated afresh; an empty function requests fallback.
+    [[nodiscard]] virtual CrossCovarianceFunction prepareCrossCovariance(
+        const Eigen::MatrixXd&) const
+    {
+        return {};
+    }
+
+    /// Own geometry and parameters for repeated single-geometry [E; G] tiles.
+    /// The arguments index the supplied rows. An empty function requests
+    /// evaluation through jointEnergyGradientCrossCovariance.
+    [[nodiscard]] virtual JointCovarianceTileFunction
+    prepareJointCovarianceTiles(const Eigen::MatrixXd&) const
+    {
+        return {};
+    }
+
+    /// Owning fitted derivative coefficients; query geometry is evaluated
+    /// afresh. An empty function requests the generic scalar-kernel action.
+    [[nodiscard]] virtual MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    {
+        return {};
+    }
+
+    /// Immutable fitted coefficients with fresh evaluation at every query.
+    /// An empty function requests the owning generic covariance product.
+    [[nodiscard]] virtual MeanFunction prepareMean(const Eigen::MatrixXd&,
+                                                   const Eigen::VectorXd&) const
+    {
+        return {};
+    }
+
+    /// Hessian action of the scalar kernel expansion with joint [E; G]
+    /// training coefficients. False denotes an unsupported derivative.
+    [[nodiscard]] virtual bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const;
+
     /// Covariance between one channel at each set of geometry rows.
     [[nodiscard]] virtual Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const = 0;
 
+    /// Energy self covariance at each geometry, without an all-pairs matrix.
+    [[nodiscard]] virtual Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const;
+
+    /// sqrt(-2 log rho) for normalized positive energy covariance rho.
+    /// Nonpositive covariance or invalid variance gives infinite distance.
+    /// This support score does not require a triangle inequality.
+    [[nodiscard]] Eigen::MatrixXd energyCorrelationDistances(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions) const;
+
     /// Cross covariance in Observation order on each operand.
     [[nodiscard]] virtual Eigen::MatrixXd jointEnergyGradientCrossCovariance(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions) const;
 
+    /// Contract the joint cross covariance with coefficients in [E; G] order.
+    /// Operators can apply their feature contractions without a dense tensor.
+    [[nodiscard]] virtual Eigen::VectorXd applyJointCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions,
+        const Eigen::VectorXd& weights) const;
+
     /// Joint covariance in Observation order [E; G_col0; ...; G_colD-1].
     [[nodiscard]] virtual Eigen::MatrixXd jointEnergyGradientCovariance(
         const Eigen::MatrixXd& positions) const;
+
+    /// Marginal prior variances in the same channel order as the joint matrix.
+    [[nodiscard]] virtual Eigen::VectorXd jointEnergyGradientDiagonal(
+        const Eigen::MatrixXd& positions) const;
 };
+
+/// Owning fitted mean, using the kernel's representation or its exact product.
+[[nodiscard]] KernelOperator::MeanFunction makeKernelMean(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
+[[nodiscard]] KernelOperator::CrossCovarianceFunction makeKernelCrossCovariance(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training);
+
+[[nodiscard]] KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
+[[nodiscard]] KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
 /// K = sum_i K_i on the same [E; G] layout.
 ///
@@ -49,11 +154,37 @@ class Sum : public KernelOperator {
 public:
     explicit Sum(std::vector<std::shared_ptr<const KernelOperator>> summands);
 
+    [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
+        const Eigen::MatrixXd& positions) const override;
+
+    [[nodiscard]] CrossCovarianceFunction prepareCrossCovariance(
+        const Eigen::MatrixXd& training) const override;
+
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanFunction prepareMean(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
+
     [[nodiscard]] const std::vector<std::shared_ptr<const KernelOperator>>&
     summands() const noexcept
     {
         return summands_;
     }
+
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
@@ -63,6 +194,11 @@ public:
     [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCrossCovariance(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions) const override;
+
+    [[nodiscard]] Eigen::VectorXd applyJointCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions,
+        const Eigen::VectorXd& weights) const override;
 
 private:
     std::vector<std::shared_ptr<const KernelOperator>> summands_;
@@ -75,19 +211,30 @@ private:
 /// object.
 class Pullback : public KernelOperator {
 public:
-    Pullback(std::shared_ptr<const geometry::InternalCoordinateChart> chart,
+    Pullback(std::shared_ptr<const geometry::CoordinateChart> chart,
              double magnitude_variance, double length_scale);
     explicit Pullback(
         std::shared_ptr<const ManifoldEnergyForceKernel> squared_exponential);
+
+    [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
+        const Eigen::MatrixXd& positions) const override;
+
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
 
     [[nodiscard]] const ManifoldEnergyForceKernel& squaredExponential() const
     {
         return *squared_exponential_;
     }
-    [[nodiscard]] const geometry::InternalCoordinateChart& chart() const
+    [[nodiscard]] const geometry::CoordinateChart& chart() const
     {
         return squared_exponential_->chart();
     }
+
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
@@ -107,8 +254,8 @@ private:
 
 /// Project: K = N K_q N^T on a fixed tangent chart.
 ///
-/// Reuses ConstrainedChartCovariance. Any off-manifold v satisfies
-/// v^T K v = 0 by construction.
+/// Reuses ConstrainedChartCovariance. Any v orthogonal to range(N) satisfies
+/// v^T K v = 0. The basis determines model support, not physical constraints.
 class Project {
 public:
     explicit Project(
@@ -131,7 +278,7 @@ public:
     [[nodiscard]] Eigen::MatrixXd applyField(const Eigen::MatrixXd& K_q,
                                              Eigen::Index n_points) const;
 
-    /// Ambient prior quadratic form v^T K v. Zero for off-manifold v.
+    /// Ambient prior quadratic form v^T K v. Zero for v orthogonal to N.
     [[nodiscard]] double ambientVariance(const Eigen::MatrixXd& K_q,
                                          const Eigen::VectorXd& v) const;
 
@@ -170,30 +317,128 @@ class SexpatCF;
 /// manifold dispatch are assembled outside Sexpat as Sum and Pullback.
 class Sexpat : public KernelOperator {
 public:
+    struct AlphaKPairInfo {
+        Eigen::Index atom_a = 0;
+        Eigen::Index atom_b = 0;
+        bool is_frozen = false;
+        double inv_l2 = 0.0;
+        Eigen::Index length_index = 0;
+    };
+
+    struct PreparedAlphaK {
+        Eigen::Index num_train = 0;
+        Eigen::Index dof = 0;
+        std::vector<AlphaKPairInfo> pairs;
+        std::vector<double> alpha_E;
+        std::vector<double> inv_r_train;
+        std::vector<double> c_p_train;
+        std::vector<CutoffPairFeatures> cutoff_rows;
+        std::vector<std::vector<double>> cutoff_gradient_weights;
+        bool valid = false;
+    };
+
     explicit Sexpat(const SexpatCF& primitive);
+    explicit Sexpat(std::shared_ptr<const SexpatCF> primitive);
+
+    [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
+        const Eigen::MatrixXd& positions) const override;
+
+    [[nodiscard]] MeanFunction prepareMean(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
+
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
 
+    /// Assemble all Cartesian channels from one sparse pair walk per geometry.
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions) const override;
+
+    /// Prepare Cartesian derivative weights in active pair coordinates.
+    /// Uniform translation weights vanish exactly for moving-moving pairs.
+    [[nodiscard]] bool prepareAlphaK(
+        const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+        PreparedAlphaK& prepared) const;
+
+    [[nodiscard]] Eigen::VectorXd applyJointCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions,
+        const Eigen::VectorXd& weights) const override;
+
+    /// Add the joint kernel action at query geometries to the output arrays.
+    void predictMeanAlphaK(
+        const Coord& x_train, const Coord& x_test,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+        Eigen::Ref<Eigen::VectorXd> mu_E_out,
+        Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>>
+            mu_G_out) const;
+
+    /// Apply cached training weights with the same kernel parameters.
+    void predictMeanAlphaKPrepared(
+        const PreparedAlphaK& prepared, const Coord& x_test,
+        Eigen::Ref<Eigen::VectorXd> mu_E_out,
+        Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>>
+            mu_G_out) const;
+
+    /// Add alpha^T (dK/dtheta) alpha for log amplitude and log lengths.
+    /// Local evaluation enters no MPI collectives. Distributed evaluation
+    /// assigns each symmetric training pair to one rank and reduces once.
+    void trainingGradientAlphaK(
+        const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+        Eigen::Ref<Eigen::VectorXd> quad_out, bool distributed = false,
+        std::size_t* local_pair_count = nullptr,
+        const linalg::MpiContext* process_group = nullptr) const;
+
 private:
+    std::shared_ptr<const SexpatCF> owned_primitive_;
     const SexpatCF* primitive_;
 };
 
 /// Finite spectral heat kernel as a KernelOperator summand.
 ///
-/// Production geodesic add is Sum(Sexpat, GeodesicHeat). This class
+/// This summand augments either Sexpat or Pullback through Sum and
 /// returns only the geodesic component.
 class GeodesicHeat : public KernelOperator {
 public:
     explicit GeodesicHeat(
         std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel);
 
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
+
     [[nodiscard]] const GeodesicHeatEnergyForceKernel& kernel() const
     {
         return *kernel_;
     }
+
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
