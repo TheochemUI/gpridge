@@ -16,6 +16,7 @@
 #include <limits>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -1711,6 +1712,179 @@ gpr::AtomsConfiguration makeTiedPairLocalConfiguration()
     return cfg;
 }
 }  // namespace
+
+namespace {
+struct PairLocalGeometryObjective {
+    gpr::GaussianProcessRegression& gp;
+    gpr::TrainingKernelGeometry& geometry;
+    bool throw_after_gradient = false;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y, eg);
+        if (throw_after_gradient) throw std::runtime_error("gradient failure");
+    }
+    double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix& x,
+                          const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
+    {
+        return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
+    }
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const gpr::EigenMatrix& x,
+                                     const Eigen::VectorXd& x_ind,
+                                     const Eigen::VectorXd& y,
+                                     Eigen::VectorXd& gradient)
+    {
+        const bool ok = gp.evaluateGradientAfterEnergyFromGeometry(
+            w, geometry, x, x_ind, y, gradient);
+        if (throw_after_gradient) throw std::runtime_error("gradient failure");
+        return ok;
+    }
+};
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       TiedPairWorkspacePreservesMaskedGradientsAndCovariance)
+{
+    const auto cfg = makeTiedPairLocalConfiguration();
+    Eigen::VectorXd theta = pairLocalTheta();
+    configurePairLocalModel(*this, cfg, theta);
+    this->tieLengthScaleParameters(theta);
+    this->setPrincipledNugget(true);
+    const auto set = makePairLocalTrainingSet(cfg, 5, 67);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(set.x, set.x_ind, geometry));
+    ASSERT_TRUE(geometry.pair_local.valid);
+    PairLocalGeometryObjective inner{*this, geometry};
+    gpr::detail::TiedLengthScaleObjective<PairLocalGeometryObjective> tied{
+        inner, *this};
+    Eigen::VectorXd raw_point = theta;
+    raw_point(5) += 0.27;  // a held member is copied from its leader
+
+    std::vector<bool> partial(static_cast<std::size_t>(theta.size()), true);
+    partial[2] = false;  // group leader held, its nonzero member selected
+    partial[3] = false;
+    std::vector<bool> one_member(static_cast<std::size_t>(theta.size()), false);
+    one_member[5] = true;
+    const std::vector<std::vector<bool>> masks{{}, partial, one_member};
+    for (const auto& mask: masks) {
+        this->scg_opt_settings.active_parameters = mask;
+        double fine_energy = 0.0;
+        Eigen::VectorXd fine_gradient;
+        gpr::EnergyAndGradient fine(fine_energy, fine_gradient);
+        inner.evaluateEnergyAndGradient(theta, set.x, set.x_ind, set.y, fine);
+        Eigen::VectorXd expected = fine_gradient;
+        this->reduceTiedLengthScaleGradient(expected);
+        gpr::EigenMatrix fine_covariance;
+        ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+            geometry, set.x, set.x_ind, fine_covariance, true, true));
+
+        const std::size_t before = this->pair_local_grouped_gradients_for_testing_;
+        double grouped_energy = 0.0;
+        Eigen::VectorXd grouped_gradient;
+        gpr::EnergyAndGradient grouped(grouped_energy, grouped_gradient);
+        tied.evaluateEnergyAndGradient(raw_point, set.x, set.x_ind, set.y, grouped);
+        EXPECT_GT(this->pair_local_grouped_gradients_for_testing_, before);
+        EXPECT_DOUBLE_EQ(grouped_energy, fine_energy);
+        ASSERT_EQ(grouped_gradient.size(), expected.size());
+        EXPECT_LE((grouped_gradient - expected).cwiseAbs().maxCoeff(),
+                  1e-8 * std::max(1.0, expected.cwiseAbs().maxCoeff()));
+        gpr::EigenMatrix grouped_covariance;
+        ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+            geometry, set.x, set.x_ind, grouped_covariance, true, true));
+        EXPECT_TRUE((grouped_covariance.array() == fine_covariance.array()).all());
+
+        EXPECT_DOUBLE_EQ(tied.evaluateEnergy(raw_point, set.x, set.x_ind, set.y),
+                         fine_energy);
+        Eigen::VectorXd reused_gradient;
+        ASSERT_TRUE(tied.evaluateGradientAfterEnergy(
+            raw_point, set.x, set.x_ind, set.y, reused_gradient));
+        EXPECT_LE((reused_gradient - expected).cwiseAbs().maxCoeff(),
+                  1e-8 * std::max(1.0, expected.cwiseAbs().maxCoeff()));
+
+        // Release screening is an unwrapped call and must recover every
+        // fine-coordinate term, including the contrasts lost by J^T.
+        const std::size_t grouped_count =
+            this->pair_local_grouped_gradients_for_testing_;
+        double screening_energy = 0.0;
+        Eigen::VectorXd screening_gradient;
+        gpr::EnergyAndGradient screening(screening_energy, screening_gradient);
+        inner.evaluateEnergyAndGradient(theta, set.x, set.x_ind, set.y, screening);
+        EXPECT_EQ(this->pair_local_grouped_gradients_for_testing_, grouped_count);
+        EXPECT_DOUBLE_EQ(screening_energy, fine_energy);
+        EXPECT_TRUE((screening_gradient.array() == fine_gradient.array()).all());
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TiedPairWorkspaceRestoresFineDerivativesAfterExceptionsAndEnergyFallback)
+{
+    const auto cfg = makeTiedPairLocalConfiguration();
+    Eigen::VectorXd theta = pairLocalTheta();
+    configurePairLocalModel(*this, cfg, theta);
+    this->tieLengthScaleParameters(theta);
+    const auto set = makePairLocalTrainingSet(cfg, 4, 71);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(set.x, set.x_ind, geometry));
+    PairLocalGeometryObjective inner{*this, geometry};
+    double fine_energy = 0.0;
+    Eigen::VectorXd fine_gradient;
+    gpr::EnergyAndGradient fine(fine_energy, fine_gradient);
+    inner.evaluateEnergyAndGradient(theta, set.x, set.x_ind, set.y, fine);
+    ASSERT_GT(std::abs(fine_gradient(5)), 1e-6);
+    gpr::detail::TiedLengthScaleObjective<PairLocalGeometryObjective> tied{
+        inner, *this};
+    const auto expect_fine_screening = [&]() {
+        const std::size_t count = this->pair_local_grouped_gradients_for_testing_;
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        inner.evaluateEnergyAndGradient(theta, set.x, set.x_ind, set.y, eg);
+        EXPECT_EQ(this->pair_local_grouped_gradients_for_testing_, count);
+        EXPECT_DOUBLE_EQ(energy, fine_energy);
+        EXPECT_TRUE((gradient.array() == fine_gradient.array()).all());
+    };
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    inner.throw_after_gradient = true;
+    EXPECT_THROW(tied.evaluateEnergyAndGradient(theta, set.x, set.x_ind, set.y, eg),
+                 std::runtime_error);
+    inner.throw_after_gradient = false;
+    expect_fine_screening();
+
+    (void)tied.evaluateEnergy(theta, set.x, set.x_ind, set.y);
+    inner.throw_after_gradient = true;
+    EXPECT_THROW((void)tied.evaluateGradientAfterEnergy(
+                     theta, set.x, set.x_ind, set.y, gradient),
+                 std::runtime_error);
+    inner.throw_after_gradient = false;
+    expect_fine_screening();
+
+    struct GradientOnlyObjective {
+        PairLocalGeometryObjective& inner;
+        void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                       const gpr::EigenMatrix& x,
+                                       const Eigen::VectorXd& x_ind,
+                                       const Eigen::VectorXd& y,
+                                       gpr::EnergyAndGradient& result)
+        {
+            inner.evaluateEnergyAndGradient(w, x, x_ind, y, result);
+        }
+    };
+    GradientOnlyObjective gradient_only{inner};
+    gpr::detail::TiedLengthScaleObjective<GradientOnlyObjective> energy_fallback{
+        gradient_only, *this};
+    const std::size_t before = this->pair_local_grouped_gradients_for_testing_;
+    EXPECT_DOUBLE_EQ(energy_fallback.evaluateEnergy(theta, set.x, set.x_ind, set.y),
+                     fine_energy);
+    EXPECT_GT(this->pair_local_grouped_gradients_for_testing_, before);
+    expect_fine_screening();
+}
 
 TEST_F(GaussianProcessRegressionTest, LengthScaleTiesFollowTheBasePairTypes)
 {
