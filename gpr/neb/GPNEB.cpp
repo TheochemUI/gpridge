@@ -9135,9 +9135,9 @@ GPNEBResult runGpOieNeb(
         }
         continuation_arm_pulled = restore ? 1 : 0;
         // The reference of the reward is the best merit measured so far.
-        continuation_merit_at_pull =
-            std::isfinite(continuation_best_merit) ? continuation_best_merit
-                                                   : merit_now;
+        continuation_merit_at_pull = std::isfinite(continuation_best_merit)
+                                         ? continuation_best_merit
+                                         : merit_now;
         if (config.verbose)
             neb_log() << "[gp_oie] continuation: "
                       << (restore ? "restore" : "continue")

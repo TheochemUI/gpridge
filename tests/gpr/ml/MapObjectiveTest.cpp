@@ -280,8 +280,7 @@ TEST(MapObjectiveTest, LogNormalMagnPriorMatchesFormulaAndStaysFinite)
     applyMapPenalty(w, cfg, energy, &gradient);
 
     const double dw = w(0) - mu;
-    const double expect =
-        0.5 * std::log(2.0 * M_PI * s2) + 0.5 * dw * dw / s2;
+    const double expect = 0.5 * std::log(2.0 * M_PI * s2) + 0.5 * dw * dw / s2;
     EXPECT_TRUE(std::isfinite(energy));
     EXPECT_NEAR(energy, expect, 1e-8);
     EXPECT_NEAR(gradient(0), dw / s2, 1e-8);

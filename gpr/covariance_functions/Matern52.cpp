@@ -29,8 +29,7 @@ Matern52::Matern52(std::shared_ptr<const geometry::CoordinateChart> chart,
     : chart_(std::move(chart))
 {
     if (!chart_ || !chart_->valid()) {
-        throw std::invalid_argument(
-            "Matern 5/2 kernel requires a valid chart");
+        throw std::invalid_argument("Matern 5/2 kernel requires a valid chart");
     }
     requirePositiveFinite(magnitude_variance, "kernel magnitude variance");
     requirePositiveFinite(length_scale, "kernel length scale");

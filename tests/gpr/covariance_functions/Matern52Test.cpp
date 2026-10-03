@@ -8,8 +8,8 @@
 #include <memory>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
-#include "../../../gpr/covariance_functions/Matern52.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
+#include "../../../gpr/covariance_functions/Matern52.h"
 
 namespace {
 
@@ -24,8 +24,8 @@ std::shared_ptr<const gpr::geometry::AffineCoordinateChart> identityChart()
 double closedForm(double radius, double signal_variance, double length)
 {
     const double scaled = std::sqrt(5.0) * radius / length;
-    return signal_variance * (1.0 + scaled + 5.0 * radius * radius /
-                                              (3.0 * length * length)) *
+    return signal_variance *
+           (1.0 + scaled + 5.0 * radius * radius / (3.0 * length * length)) *
            std::exp(-scaled);
 }
 
@@ -49,8 +49,7 @@ TEST(Matern52Test, ClosedFormMatchesSignalVarianceAndRadialValue)
     shifted << 0.3, 0.4;
     EXPECT_NEAR(kernel.covarianceBlock(origin, shifted, -1, -1)(0, 0),
                 closedForm(radius, signal_variance, length), 1.0e-12);
-    EXPECT_NEAR(closedForm(0.0, signal_variance, length), signal_variance,
-                0.0);
+    EXPECT_NEAR(closedForm(0.0, signal_variance, length), signal_variance, 0.0);
 }
 
 TEST(Matern52Test, ExplicitOptionDefaultsToSquaredExponential)
@@ -73,9 +72,9 @@ TEST(Matern52Test, ExplicitOptionDefaultsToSquaredExponential)
     EXPECT_TRUE(selected->covarianceBlock(origin, shifted, -1, -1)
                     .isApprox(squared.covarianceBlock(origin, shifted, -1, -1),
                               1.0e-13));
-    EXPECT_FALSE(selected->covarianceBlock(origin, shifted, -1, -1)
-                     .isApprox(matern.covarianceBlock(origin, shifted, -1, -1),
-                               1.0e-8));
+    EXPECT_FALSE(
+        selected->covarianceBlock(origin, shifted, -1, -1)
+            .isApprox(matern.covarianceBlock(origin, shifted, -1, -1), 1.0e-8));
 
     const auto opted = gpr::makeChartScalarKernel(
         chart, signal_variance, length, gpr::ChartScalarKernel::Matern52);

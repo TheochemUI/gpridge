@@ -552,15 +552,15 @@ struct CliArgs {
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
     // 0 explicitly disables the relative gate even on calibrated modes.
     double variance_accept_tau_relative =
-        -1.0;                                 // --variance-accept-tau-relative
-    double theta_shift_skip_tol = 0.0;        // --theta-shift-skip-tol
-    bool theta_shift_skip_auto = false;       // --theta-shift-skip-auto
-    bool gp_anneal_stage = false;             // --gp-anneal-stage
-    int gp_anneal_budget = 0;                 // --gp-anneal-budget (0 = last fit's)
-    int gp_anneal_replicas = 4;               // --gp-anneal-replicas
-    int gp_anneal_every = 0;                  // --gp-anneal-every (0 = on evidence)
-    int gp_variance_subset = 0;               // --gp-variance-subset (-1 = footprint)
-    int report_level = 2;                     // --report-level <N>
+        -1.0;                            // --variance-accept-tau-relative
+    double theta_shift_skip_tol = 0.0;   // --theta-shift-skip-tol
+    bool theta_shift_skip_auto = false;  // --theta-shift-skip-auto
+    bool gp_anneal_stage = false;        // --gp-anneal-stage
+    int gp_anneal_budget = 0;            // --gp-anneal-budget (0 = last fit's)
+    int gp_anneal_replicas = 4;          // --gp-anneal-replicas
+    int gp_anneal_every = 0;             // --gp-anneal-every (0 = on evidence)
+    int gp_variance_subset = 0;  // --gp-variance-subset (-1 = footprint)
+    int report_level = 2;        // --report-level <N>
     double dimer_imspe_soft_threshold = 0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
@@ -738,16 +738,17 @@ CliArgs parseCli(int argc, char** argv)
                                "--gp-nonperiodic expects true or false");
                        args.gp_nonperiodic = value == "true";
                    }));
-    parser.add(Option("--dimer-project-rotations")
-                   .argName("BOOL")
-                   .help("exclude molecular rigid rotations from measured "
-                         "dimer orientation searches; default true")
-                   .handler([&](std::string_view value) {
-                       if (value != "true" && value != "false")
-                           throw std::invalid_argument(
-                               "--dimer-project-rotations expects true or false");
-                       args.dimer_project_rotations = value == "true";
-                   }));
+    parser.add(
+        Option("--dimer-project-rotations")
+            .argName("BOOL")
+            .help("exclude molecular rigid rotations from measured "
+                  "dimer orientation searches; default true")
+            .handler([&](std::string_view value) {
+                if (value != "true" && value != "false")
+                    throw std::invalid_argument(
+                        "--dimer-project-rotations expects true or false");
+                args.dimer_project_rotations = value == "true";
+            }));
     parser.add(Option("--dimer-index-recovery")
                    .argName("BOOL")
                    .help("measure the Hessian index at a force-converged "
@@ -760,18 +761,19 @@ CliArgs parseCli(int argc, char** argv)
                                "--dimer-index-recovery expects true or false");
                        args.dimer_index_recovery = value == "true";
                    }));
-    parser.add(Option("--dimer-index-frequency-resolution")
-                   .argName("CM-1")
-                   .help("wavenumber below which the in-search index test "
-                         "treats a mode as flat; default 0, the stencil error alone")
-                   .handler([&](std::string_view value) {
-                       const double parsed = std::stod(std::string(value));
-                       if (!std::isfinite(parsed) || parsed < 0.0)
-                           throw std::invalid_argument(
-                               "--dimer-index-frequency-resolution expects a "
-                               "nonnegative wavenumber");
-                       args.dimer_index_frequency_resolution = parsed;
-                   }));
+    parser.add(
+        Option("--dimer-index-frequency-resolution")
+            .argName("CM-1")
+            .help("wavenumber below which the in-search index test "
+                  "treats a mode as flat; default 0, the stencil error alone")
+            .handler([&](std::string_view value) {
+                const double parsed = std::stod(std::string(value));
+                if (!std::isfinite(parsed) || parsed < 0.0)
+                    throw std::invalid_argument(
+                        "--dimer-index-frequency-resolution expects a "
+                        "nonnegative wavenumber");
+                args.dimer_index_frequency_resolution = parsed;
+            }));
     parser.add(Option("--gp-active-posterior")
                    .argName("BOOL")
                    .help("fit active corrections to a retained full GP "
@@ -1726,11 +1728,12 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setObjectiveStationaritySkipAuto(cli.theta_shift_skip_auto);
     gp->setVarianceSubsetConfigurations(std::max(0, cli.gp_variance_subset));
     gp->setVarianceSubsetFootprint(cli.gp_variance_subset < 0);
-    gp->setAnnealStage(cli.gp_anneal_stage,
-                       static_cast<std::size_t>(std::max(0, cli.gp_anneal_budget)),
-                       static_cast<std::size_t>(std::max(1, cli.gp_anneal_replicas)),
-                       static_cast<std::size_t>(std::max(0, cli.gp_anneal_every)),
-                       0u);  // gprd has no seed flag: one deterministic stage
+    gp->setAnnealStage(
+        cli.gp_anneal_stage,
+        static_cast<std::size_t>(std::max(0, cli.gp_anneal_budget)),
+        static_cast<std::size_t>(std::max(1, cli.gp_anneal_replicas)),
+        static_cast<std::size_t>(std::max(0, cli.gp_anneal_every)),
+        0u);  // gprd has no seed flag: one deterministic stage
     if (cli.profile_energy_split) gp->setProfileEnergySplit(true);
     if (cli.profile_gradient_split) gp->setProfileGradientSplit(true);
 
@@ -2157,12 +2160,16 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                         rows.R = points.transpose();
                         rows.E.resize(points.cols(), 1);
                         for (Eigen::Index i = 0; i < points.cols(); ++i)
-                            rows.E(i, 0) = state.energy[static_cast<std::size_t>(i)];
+                            rows.E(i, 0) =
+                                state.energy[static_cast<std::size_t>(i)];
                         rows.G = state.gradient;
                         for (char valid: state.valid)
                             if (!valid)
-                                return Eigen::MatrixXd(Eigen::MatrixXd::Constant(
-                                    1, 1, std::numeric_limits<double>::quiet_NaN()));
+                                return Eigen::MatrixXd(
+                                    Eigen::MatrixXd::Constant(
+                                        1, 1,
+                                        std::numeric_limits<
+                                            double>::quiet_NaN()));
                         return Eigen::MatrixXd(state.gradient);
                     };
                     const auto refined = gpr::optim::refineWeakModes(
@@ -2263,8 +2270,9 @@ int main(int argc, char** argv)
         // number of physical directions bounds the restarts. The search
         // is reported once, for the midpoint the last stencil measured.
         const Eigen::Index restarts =
-            cli.dimer_index_recovery ? atomic_dimer.getFinalCoordOfMidPoint().size()
-                                     : 0;
+            cli.dimer_index_recovery
+                ? atomic_dimer.getFinalCoordOfMidPoint().size()
+                : 0;
         long index_check_calls = 0;
         for (Eigen::Index round = 0;; ++round) {
             if (!atomic_dimer.getConverged()) break;

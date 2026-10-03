@@ -12,10 +12,10 @@
 
 #include "AtomicDimer.h"
 
-#include <optional>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #endif
@@ -1582,10 +1582,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             eps * std::max(action.norm(), midpoint.G.norm());
         // Roundoff of a central difference, entry by entry: the gradients'
         // magnitudes over the stencil width, above the actions' scale.
-        const auto roundoff_error = [&](const Eigen::VectorXd& g_plus,
-                                        const Eigen::VectorXd& g_minus,
-                                        double step)
-            -> std::optional<Eigen::VectorXd> {
+        const auto roundoff_error =
+            [&](const Eigen::VectorXd& g_plus, const Eigen::VectorXd& g_minus,
+                double step) -> std::optional<Eigen::VectorXd> {
             if (!(step > 0.0) || !std::isfinite(step) ||
                 g_plus.size() != g_minus.size() || !g_plus.allFinite() ||
                 !g_minus.allFinite())
@@ -1607,10 +1606,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 even_residual.size() != roundoff.size() ||
                 !even_residual.allFinite() || !roundoff.allFinite())
                 return std::nullopt;
-            Eigen::VectorXd error =
-                (even_residual.array().abs() / separation)
-                    .max(roundoff.array())
-                    .matrix();
+            Eigen::VectorXd error = (even_residual.array().abs() / separation)
+                                        .max(roundoff.array())
+                                        .matrix();
             if (!error.allFinite()) return std::nullopt;
             return error;
         };
@@ -1676,8 +1674,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     << " measured "
                     << direction.dot(physical.transpose() * coarse) << ".\n";
             columns.push_back({direction, physical.transpose() * coarse,
-                               physical_variance(*error),
-                               false});
+                               physical_variance(*error), false});
             stencils.push_back({cartesian, coarse, even});
             return true;
         };

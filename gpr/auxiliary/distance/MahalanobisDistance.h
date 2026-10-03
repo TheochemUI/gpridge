@@ -5,10 +5,9 @@
 #ifndef GPR_AUXILIARY_DISTANCE_MAHALANOBISDISTANCE_H_
 #define GPR_AUXILIARY_DISTANCE_MAHALANOBISDISTANCE_H_
 
+#include <Eigen/Cholesky>
 #include <cmath>
 #include <stdexcept>
-
-#include <Eigen/Cholesky>
 
 #include "DistanceBase.h"
 

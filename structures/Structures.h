@@ -801,8 +801,9 @@ struct AtomsConfiguration {
     FieldMatrixU8 is_frozen;  //!< Indicates whether atom is frozen or not
     FieldMatrixIdx id;        //!< ID of each atom (we do not use it)
     FieldMatrixi atomicNrs;   //!< Atomic Number of each atom
-    Eigen::VectorXd atomic_masses;  //!< Per-atom input masses; empty selects unit masses
-    FieldMatrixIdx type;      //!< Type of each atom
+    Eigen::VectorXd
+        atomic_masses;    //!< Per-atom input masses; empty selects unit masses
+    FieldMatrixIdx type;  //!< Type of each atom
 
     AtomsPositionAndType atoms_froz_active;  //!< Info on active frozen atoms
     AtomsPositionAndType

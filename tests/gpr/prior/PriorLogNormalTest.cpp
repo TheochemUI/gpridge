@@ -65,8 +65,13 @@ TEST_F(PriorLogNormalTest, matches_header_formula)
     prior.setMu(mu);
     prior.setS2(s2);
 
-    const double samples[] = {1.0e-8, 0.3, 1.0, std::exp(0.5), 1.0e6,
-                              1.0e300, std::numeric_limits<double>::max()};
+    const double samples[] = {1.0e-8,
+                              0.3,
+                              1.0,
+                              std::exp(0.5),
+                              1.0e6,
+                              1.0e300,
+                              std::numeric_limits<double>::max()};
     for (double x: samples) {
         gpr::FieldMatrixd point(1, 1);
         point(0, 0) = x;
@@ -82,8 +87,7 @@ TEST_F(PriorLogNormalTest, matches_header_formula)
         const gpr::FieldMatrixd grad = prior.calculateLogPriorGradient(point);
         EXPECT_TRUE(std::isfinite(grad(0, 0))) << "x=" << x;
         const double scale = std::max(1.0, std::fabs(grad_ref));
-        EXPECT_LE(std::fabs(grad(0, 0) - grad_ref) / scale, 1e-12)
-            << "x=" << x;
+        EXPECT_LE(std::fabs(grad(0, 0) - grad_ref) / scale, 1e-12) << "x=" << x;
     }
 }
 
