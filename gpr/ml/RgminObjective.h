@@ -13,6 +13,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstdio>
+#include <cstring>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -23,6 +24,7 @@
 
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
+#include "PhaseTimers.h"
 
 namespace funcmin {
 
@@ -83,10 +85,19 @@ struct RgminNlmlCtx {
     const FuncName func;
     const MapObjectiveConfig& map_cfg;
     const bool exact_curvature;
-    Eigen::VectorXd cached_w;
-    Eigen::VectorXd cached_g;
-    double cached_energy = 0.0;
-    bool cache_ok = false;
+    struct Sample {
+        Eigen::VectorXd w;
+        Eigen::VectorXd gradient;
+        double energy = 0.0;
+        std::size_t objective_work = 0;
+        bool valid = false;
+
+        [[nodiscard]] bool retainable() const
+        {
+            return valid && w.allFinite() && std::isfinite(energy) &&
+                   gradient.size() == w.size() && gradient.allFinite();
+        }
+    };
     bool trace_evaluations = false;
     RgminCallbackFailure failure;
 
@@ -94,14 +105,16 @@ struct RgminNlmlCtx {
                  const Eigen::VectorXd& indices, const Eigen::VectorXd& targets,
                  ClassName& model, FuncName objective,
                  const MapObjectiveConfig& configuration,
-                 bool use_exact_curvature)
+                 bool use_exact_curvature, bool retain_step_samples = false)
         : x(positions),
           x_ind(indices),
           y(targets),
           holder(model),
           func(objective),
           map_cfg(configuration),
-          exact_curvature(use_exact_curvature)
+          exact_curvature(use_exact_curvature),
+          retain_samples_(retain_step_samples && !use_exact_curvature),
+          seed_retained_(retain_samples_)
     {
         if (func == nullptr)
             throw std::invalid_argument("rgmin requires an objective function");
@@ -109,32 +122,153 @@ struct RgminNlmlCtx {
 
     rgmin_status_t captureCallbackError(const char* callback) noexcept
     {
-        cache_ok = false;
+        trial_.valid = false;
+        retained_.valid = false;
+        request_ok_ = false;
+        physical_ok_ = false;
+        seed_retained_ = false;
         return failure.capture(callback);
     }
 
-    void evalAt(const Eigen::VectorXd& w)
+    /// Pin only an evaluated sample; a step boundary never calls the holder.
+    /// The first successful callback also pins a box-projected opening point.
+    void pinAt(const Eigen::VectorXd& w)
     {
-        if (cache_ok && cached_w.size() == w.size() &&
-            (cached_w - w).lpNorm<Eigen::Infinity>() == 0.0) {
+        if (!retain_samples_ || failure.failed()) return;
+        if (retained_.retainable() && sameRepresentedPoint(retained_.w, w))
             return;
+        retained_.valid = false;
+        if (trial_.retainable() && sameRepresentedPoint(trial_.w, w))
+            retained_ = trial_;
+    }
+
+    [[nodiscard]] std::size_t logicalObjectiveWork() const noexcept
+    {
+        return logical_work_;
+    }
+
+    [[nodiscard]] std::size_t physicalObjectiveWork() const noexcept
+    {
+        return physical_work_;
+    }
+
+    const Sample& evalAt(const Eigen::VectorXd& w)
+    {
+        // The budget follows a separate single-entry request cache, including
+        // rejected-domain keys and numerical equality of the signs of zero.
+        const bool logical_miss =
+            retain_samples_ &&
+            (!request_ok_ || !sameRequestPoint(request_w_, w));
+        if (logical_miss) {
+            request_ok_ = false;
+            request_w_ = w;
         }
-        cache_ok = false;
-        cached_w = w;
-        cached_g.resize(w.size());
+        const Sample* sample = nullptr;
+        if (trial_.valid &&
+            (retain_samples_ ? sameRepresentedPoint(trial_.w, w)
+                             : sameRequestPoint(trial_.w, w))) {
+            sample = &trial_;
+        } else if (retain_samples_ && retained_.valid &&
+                   sameRepresentedPoint(retained_.w, w)) {
+            sample = &retained_;
+        }
+        if (sample != nullptr) {
+            if (logical_miss) logical_work_ += sample->objective_work;
+        } else {
+            sample = &evaluate(w, logical_miss);
+        }
+        if (logical_miss) request_ok_ = true;
+        if (seed_retained_ && sample->retainable()) {
+            retained_ = *sample;
+            seed_retained_ = false;
+        }
+        return *sample;
+    }
+
+    /// Cached first-order values do not restore mutable posterior state.
+    /// This physical evaluation is separate from the solver's request budget.
+    rgmin_status_t restoreHolderAt(const Eigen::VectorXd& w) noexcept
+    {
+        if (failure.failed()) return RGMIN_INTERNAL_ERROR;
+        if (!retain_samples_ ||
+            (physical_ok_ && sameRepresentedPoint(physical_w_, w)))
+            return RGMIN_SUCCESS;
+        try {
+            return evaluate(w, false).retainable() ? RGMIN_SUCCESS
+                                                  : RGMIN_INVALID_PARAMETER;
+        } catch (...) {
+            return captureCallbackError("final objective");
+        }
+    }
+
+private:
+    const bool retain_samples_;
+    bool seed_retained_;
+    Sample trial_;
+    Sample retained_;
+    Eigen::VectorXd request_w_;
+    Eigen::VectorXd physical_w_;
+    bool request_ok_ = false;
+    bool physical_ok_ = false;
+    std::size_t logical_work_ = 0;
+    std::size_t physical_work_ = 0;
+
+    static bool sameRequestPoint(const Eigen::VectorXd& a,
+                                 const Eigen::VectorXd& b)
+    {
+        return a.size() == b.size() &&
+               (a - b).lpNorm<Eigen::Infinity>() == 0.0;
+    }
+
+    static bool sameRepresentedPoint(const Eigen::VectorXd& a,
+                                     const Eigen::VectorXd& b)
+    {
+        return a.size() == b.size() && a.allFinite() && b.allFinite() &&
+               (a.size() == 0 ||
+                std::memcmp(a.data(), b.data(),
+                            static_cast<std::size_t>(a.size()) *
+                                sizeof(double)) == 0);
+    }
+
+    const Sample& evaluate(const Eigen::VectorXd& w, bool logical_miss)
+    {
+        trial_.valid = false;
+        trial_.w = w;
+        trial_.gradient.resize(w.size());
+        trial_.objective_work = 0;
         if (!mapParametersInDomain(w, map_cfg)) {
-            cached_energy = std::numeric_limits<double>::infinity();
-            cached_g.setConstant(std::numeric_limits<double>::quiet_NaN());
-            cache_ok = true;
-            return;
+            trial_.energy = std::numeric_limits<double>::infinity();
+            trial_.gradient.setConstant(
+                std::numeric_limits<double>::quiet_NaN());
+            trial_.valid = true;
+            return trial_;
         }
-        cached_energy = 0.0;
-        gpr::EnergyAndGradient eg(cached_energy, cached_g);
-        (holder.*func)(w, x, x_ind, y, eg);
-        cache_ok = true;
+        trial_.energy = 0.0;
+        gpr::EnergyAndGradient eg(trial_.energy, trial_.gradient);
+        const int work_before = gpr::PhaseTimers::objective_count;
+        const auto record_work = [&] {
+            const int delta = gpr::PhaseTimers::objective_count - work_before;
+            trial_.objective_work =
+                static_cast<std::size_t>(delta > 0 ? delta : 0);
+            physical_work_ += trial_.objective_work;
+            if (logical_miss) logical_work_ += trial_.objective_work;
+        };
+        physical_ok_ = false;
+        try {
+            (holder.*func)(w, x, x_ind, y, eg);
+        } catch (...) {
+            record_work();
+            throw;
+        }
+        record_work();
+        trial_.valid = true;
+        if (retain_samples_) {
+            physical_w_ = w;
+            physical_ok_ = trial_.retainable();
+        }
         if (trace_evaluations) {
-            double value = cached_energy;
-            Eigen::VectorXd gradient = cached_g;
+            double value = trial_.energy;
+            Eigen::VectorXd gradient = trial_.gradient;
             applyMapPenalty(w, map_cfg, value, &gradient);
             std::fprintf(stderr, "[map-evaluation] value=%.17g theta=", value);
             for (Eigen::Index i = 0; i < w.size(); ++i)
@@ -144,6 +278,7 @@ struct RgminNlmlCtx {
                 std::fprintf(stderr, " %.17g", gradient(i));
             std::fprintf(stderr, "\n");
         }
+        return trial_;
     }
 };
 
@@ -156,9 +291,9 @@ rgmin_status_t rgminEval(void* user, const DLManagedTensorVersioned* x,
     if (ctx->failure.failed()) return RGMIN_INTERNAL_ERROR;
     try {
         const Eigen::VectorXd w = tensorToVec(x);
-        ctx->evalAt(w);
-        double energy = ctx->cached_energy;
-        if (ctx->cached_g.size() != w.size() || !std::isfinite(energy))
+        const auto& sample = ctx->evalAt(w);
+        double energy = sample.energy;
+        if (sample.gradient.size() != w.size() || !std::isfinite(energy))
             return RGMIN_SUCCESS;
         applyMapPenalty(w, ctx->map_cfg, energy, nullptr);
         *value_out = energy;
@@ -181,9 +316,9 @@ rgmin_status_t rgminGrad(void* user, const DLManagedTensorVersioned* x,
     if (ctx->failure.failed()) return RGMIN_INTERNAL_ERROR;
     try {
         const Eigen::VectorXd w = tensorToVec(x);
-        ctx->evalAt(w);
-        double energy = ctx->cached_energy;
-        Eigen::VectorXd g = ctx->cached_g;
+        const auto& sample = ctx->evalAt(w);
+        double energy = sample.energy;
+        Eigen::VectorXd g = sample.gradient;
         if (g.size() != w.size() || g.size() != gout.size() ||
             !std::isfinite(energy))
             return RGMIN_SUCCESS;

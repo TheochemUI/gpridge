@@ -3867,6 +3867,8 @@ private:
     bool anneal_enabled_ = false;
     bool surrogate_contradicted_ = false;
     std::size_t last_fit_evaluations_ = 0;
+    /// Automatic anneal work basis under the local single-entry request policy.
+    std::size_t last_fit_budget_evaluations_ = 0;
     std::size_t anneal_budget_ = 0;
     std::size_t anneal_replicas_ = 4;
     std::size_t anneal_every_ = 0;
