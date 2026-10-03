@@ -83,6 +83,17 @@ public:
         return variance_ * std::exp(-0.5 * squared_distance);
     }
 
+    /// Right-hand derivatives of operator() with respect to its argument.
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        return -0.5 * (*this)(squared_distance);
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        return 0.25 * (*this)(squared_distance);
+    }
+
     [[nodiscard]] double variance() const noexcept
     {
         return variance_;
@@ -111,12 +122,38 @@ public:
         return variance_ * polynomial * std::exp(-root_five * radius);
     }
 
+    /// Right-hand derivative on a nonnegative squared distance. At zero the
+    /// value is the limit, not a clamp of operator().
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        const double radius = std::sqrt(squared_distance);
+        const double root_five = std::sqrt(5.0);
+        return variance_ * (-5.0 / 6.0) * (1.0 + root_five * radius) *
+               std::exp(-root_five * radius);
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        const double radius = std::sqrt(squared_distance);
+        return variance_ * (25.0 / 12.0) * std::exp(-std::sqrt(5.0) * radius);
+    }
+
     [[nodiscard]] double variance() const noexcept
     {
         return variance_;
     }
 
 private:
+    void requireNonnegative(double squared_distance) const
+    {
+        if (!(squared_distance >= 0.0) || !std::isfinite(squared_distance)) {
+            throw std::invalid_argument(
+                "matern derivative needs a nonnegative squared distance");
+        }
+    }
+
     double variance_;
 };
 
