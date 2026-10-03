@@ -125,6 +125,10 @@ def main() -> None:
     assert sp.simplify(sp.sqrt(s_a**2 + s_b**2) - sp.sqrt(sum(v))) == 0
     print("tied length-scale gradient and evidence rule verified")
 
+    from derive_grouped_pair_contraction import main as verify_grouped_contractions
+
+    verify_grouped_contractions()
+
 
 if __name__ == "__main__":
     main()
