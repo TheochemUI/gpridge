@@ -96,12 +96,12 @@ for scale in [|2^(-100), 1, 2^100|] do {
     for flat in [|0, round(abs(hint)/2, D, RN)|] do {
         print("CHECK weak_hint_is_acquired", hint < -max(model_floor, flat));
         print("CHECK measured_guard_suppresses_hint",
-              !(hint < -max(resolution, model_floor, flat)));
+              hint >= -max(resolution, model_floor, flat));
         print("CHECK complement_acquisition_margin",
               min(hint+resolution, -max(model_floor, flat)-hint) >= abs(hint)/2);
     };
-    print("CHECK flatness_floor_blocks_hint", !(hint < -max(model_floor, abs(hint))));
-    print("CHECK roundoff_floor_blocks_hint", !(-model_floor < -max(model_floor, 0)));
-    print("CHECK positive_measurement_rejects_escape", -hint > 0 && !(-hint < 0));
+    print("CHECK flatness_floor_blocks_hint", hint >= -max(model_floor, abs(hint)));
+    print("CHECK roundoff_floor_blocks_hint", -model_floor >= -max(model_floor, 0));
+    print("CHECK positive_measurement_rejects_escape", -hint > 0 && -hint >= 0);
 };
 quit;
