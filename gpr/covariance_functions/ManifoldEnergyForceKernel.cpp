@@ -510,15 +510,18 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
     std::array<Eigen::MatrixXd, 0> no_tensors;
     linalg::assembleCollectively(context, no_tensors, [&] {
         if (affine_metric_.size() == 0)
-            throw std::invalid_argument("factored contraction requires an affine chart");
+            throw std::invalid_argument(
+                "factored contraction requires an affine chart");
         if (!left_factors || !right_factors || context.nprocs <= 0 ||
             context.rank < 0 || context.rank >= context.nprocs)
-            throw std::invalid_argument("invalid factored contraction ownership");
+            throw std::invalid_argument(
+                "invalid factored contraction ownership");
         const auto points = evaluatePoints(positions);
         const Eigen::Index rows = positions.rows();
         const Eigen::Index dimensions = positions.cols();
         const Eigen::Index first_owned = rows * context.rank / context.nprocs;
-        const Eigen::Index end_owned = rows * (context.rank + 1) / context.nprocs;
+        const Eigen::Index end_owned =
+            rows * (context.rank + 1) / context.nprocs;
         const Eigen::Index owned = end_owned - first_owned;
         contributions = Eigen::MatrixXd::Zero(rows, 4);
         if (!owned) return;
@@ -554,57 +557,69 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
             right.reserve(static_cast<std::size_t>(count));
             for (Eigen::Index row = first; row < first + count; ++row)
                 right.push_back(project(right_factors, row));
-            execution.forEach(static_cast<std::size_t>(owned),
-                              [&](std::size_t offset) {
-                const Eigen::Index i = first_owned +
-                                       static_cast<Eigen::Index>(offset);
-                const auto& l = left[offset];
-                auto& magnitude = sums[offset][0];
-                auto& length = sums[offset][1];
-                Eigen::VectorXd p(factor_columns), z(factor_columns);
-                for (Eigen::Index row = 0; row < count; ++row) {
-                    const Eigen::Index j = first + row;
-                    const auto& r = right[static_cast<std::size_t>(row)];
-                    const Eigen::VectorXd delta =
-                        points[static_cast<std::size_t>(i)].coordinates -
-                        points[static_cast<std::size_t>(j)].coordinates;
-                    const double r2 = delta.squaredNorm();
-                    const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
-                    const double s = a * r2;
-                    p.noalias() = l.gradient.transpose() * delta;
-                    z.noalias() = r.gradient.transpose() * delta;
-                    const auto ee = compensatedProductSum(l.energy, r.energy);
-                    const auto eg = compensatedProductSum(l.energy, z);
-                    const auto ge = compensatedProductSum(p, r.energy);
-                    const auto gg = compensatedProductSum(l.gradient, r.gradient);
-                    const auto outer = compensatedProductSum(p, z);
-                    const auto add = [](CompensatedSum& target,
-                                        const CompensatedSum& value,
-                                        const auto& scale) {
-                        target.add(scale(value.sum));
-                        target.add(scale(value.correction));
-                    };
-                    // The factor contraction keeps each differential block:
-                    // EE, EG, GE, the chart metric and the directional product.
-                    // Scaling from the weight inward avoids forming a^2 first.
-                    add(magnitude, ee, [&](double x) { return kernel * x; });
-                    add(magnitude, eg, [&](double x) { return kernel * (a * x); });
-                    add(magnitude, ge, [&](double x) { return -kernel * (a * x); });
-                    add(magnitude, gg, [&](double x) { return kernel * (a * x); });
-                    add(magnitude, outer,
-                        [&](double x) { return -kernel * (a * (a * x)); });
-                    add(length, ee, [&](double x) { return kernel * (s * x); });
-                    add(length, eg,
-                        [&](double x) { return kernel * (a * ((s - 2.0) * x)); });
-                    add(length, ge,
-                        [&](double x) { return -kernel * (a * ((s - 2.0) * x)); });
-                    add(length, gg,
-                        [&](double x) { return kernel * (a * ((s - 2.0) * x)); });
-                    add(length, outer, [&](double x) {
-                        return -kernel * (a * (a * ((s - 4.0) * x)));
-                    });
-                }
-            });
+            execution.forEach(
+                static_cast<std::size_t>(owned), [&](std::size_t offset) {
+                    const Eigen::Index i =
+                        first_owned + static_cast<Eigen::Index>(offset);
+                    const auto& l = left[offset];
+                    auto& magnitude = sums[offset][0];
+                    auto& length = sums[offset][1];
+                    Eigen::VectorXd p(factor_columns), z(factor_columns);
+                    for (Eigen::Index row = 0; row < count; ++row) {
+                        const Eigen::Index j = first + row;
+                        const auto& r = right[static_cast<std::size_t>(row)];
+                        const Eigen::VectorXd delta =
+                            points[static_cast<std::size_t>(i)].coordinates -
+                            points[static_cast<std::size_t>(j)].coordinates;
+                        const double r2 = delta.squaredNorm();
+                        const double kernel =
+                            magnitude_variance_ * std::exp(-0.5 * a * r2);
+                        const double s = a * r2;
+                        p.noalias() = l.gradient.transpose() * delta;
+                        z.noalias() = r.gradient.transpose() * delta;
+                        const auto ee =
+                            compensatedProductSum(l.energy, r.energy);
+                        const auto eg = compensatedProductSum(l.energy, z);
+                        const auto ge = compensatedProductSum(p, r.energy);
+                        const auto gg =
+                            compensatedProductSum(l.gradient, r.gradient);
+                        const auto outer = compensatedProductSum(p, z);
+                        const auto add = [](CompensatedSum& target,
+                                            const CompensatedSum& value,
+                                            const auto& scale) {
+                            target.add(scale(value.sum));
+                            target.add(scale(value.correction));
+                        };
+                        // The factor contraction keeps each differential block:
+                        // EE, EG, GE, the chart metric and the directional
+                        // product. Scaling from the weight inward avoids
+                        // forming a^2 first.
+                        add(magnitude, ee,
+                            [&](double x) { return kernel * x; });
+                        add(magnitude, eg,
+                            [&](double x) { return kernel * (a * x); });
+                        add(magnitude, ge,
+                            [&](double x) { return -kernel * (a * x); });
+                        add(magnitude, gg,
+                            [&](double x) { return kernel * (a * x); });
+                        add(magnitude, outer,
+                            [&](double x) { return -kernel * (a * (a * x)); });
+                        add(length, ee,
+                            [&](double x) { return kernel * (s * x); });
+                        add(length, eg, [&](double x) {
+                            return kernel * (a * ((s - 2.0) * x));
+                        });
+                        add(length, ge, [&](double x) {
+                            return -kernel * (a * ((s - 2.0) * x));
+                        });
+                        add(length, gg, [&](double x) {
+                            return kernel * (a * ((s - 2.0) * x));
+                        });
+                        add(length, outer, [&](double x) {
+                            return -kernel * (a * (a * ((s - 4.0) * x)));
+                        });
+                    }
+                });
         }
         for (Eigen::Index offset = 0; offset < owned; ++offset) {
             const auto& sum = sums[static_cast<std::size_t>(offset)];
@@ -612,7 +627,8 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
                 sum[0].correction, sum[1].sum, sum[1].correction;
         }
     });
-    linalg::ordered_sum_bcast(contributions.data(), contributions.size(), context);
+    linalg::ordered_sum_bcast(contributions.data(), contributions.size(),
+                              context);
     Eigen::Vector2d result;
     for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
         CompensatedSum total;

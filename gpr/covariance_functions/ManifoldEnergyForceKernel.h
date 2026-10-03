@@ -159,8 +159,7 @@ public:
     /// geometries retain the general joint-weight contraction.
     [[nodiscard]] Eigen::Vector2d contractJointLogHyperparameterDerivatives(
         const Eigen::MatrixXd& positions, const JointWeightRows& left_factors,
-        const JointWeightRows& right_factors,
-        const linalg::MpiContext& context,
+        const JointWeightRows& right_factors, const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution) const;
 
 private:

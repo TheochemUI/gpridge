@@ -753,8 +753,10 @@ Eigen::MatrixXd ConditionalKernelProjection::observationLiftRows(
 {
     const Eigen::Index rows = anchor_rows_ + query_rows_;
     const Eigen::Index nq = query_rows_ * (dimensions_ + 1);
-    if (!valid_ || first < 0 || count < 0 || first > rows || count > rows - first)
-        throw std::invalid_argument("invalid conditioned observation lift rows");
+    if (!valid_ || first < 0 || count < 0 || first > rows ||
+        count > rows - first)
+        throw std::invalid_argument(
+            "invalid conditioned observation lift rows");
     Eigen::MatrixXd lift = Eigen::MatrixXd::Zero(count * (dimensions_ + 1), nq);
     const Eigen::Index anchor_count =
         first < anchor_rows_ ? std::min(count, anchor_rows_ - first) : 0;
