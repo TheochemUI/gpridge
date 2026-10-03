@@ -157,7 +157,8 @@ TEST(MpiCommunicatorTest, EnvironmentDerivativesUseOnlyTheirFittingGroup)
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
-TEST(MpiCommunicatorTest, AdditivePairFitsShareTheirGroupAndContractEachPairOnce)
+TEST(MpiCommunicatorTest,
+     AdditivePairFitsShareTheirGroupAndContractEachPairOnce)
 {
     initializeMpi();
     const auto world = gpr::linalg::MpiContext::world();
@@ -196,21 +197,24 @@ TEST(MpiCommunicatorTest, AdditivePairFitsShareTheirGroupAndContractEachPairOnce
         const auto features = kernel.rowFeatures(positions);
         const auto expected = Kernel::jointWithLogLengthDerivatives(
             features, kernel.pairs(), 9, lengths, 0.8, types);
-        Eigen::MatrixXd weight(expected.front().rows(), expected.front().cols());
+        Eigen::MatrixXd weight(expected.front().rows(),
+                               expected.front().cols());
         for (Eigen::Index i = 0; i < weight.rows(); ++i)
             for (Eigen::Index j = 0; j < weight.cols(); ++j)
                 weight(i, j) = std::sin(0.3 * i + 0.7 * j);
-        const auto expected_products = Kernel::contractJointLogLengthDerivatives(
-            features, kernel.pairs(), 9, lengths, 0.8, types, weight);
+        const auto expected_products =
+            Kernel::contractJointLogLengthDerivatives(
+                features, kernel.pairs(), 9, lengths, 0.8, types, weight);
         for (int workers = 1; workers <= maximum; ++workers) {
             const gpr::linalg::LocalExecutor execution(workers);
             const auto actual = Kernel::jointWithLogLengthDerivatives(
-                features, kernel.pairs(), 9, lengths, 0.8, types,
-                group.view(), execution);
+                features, kernel.pairs(), 9, lengths, 0.8, types, group.view(),
+                execution);
             ASSERT_EQ(actual.size(), expected.size());
             for (std::size_t channel = 0; channel < actual.size(); ++channel)
-                EXPECT_TRUE((actual[channel].array() ==
-                             expected[channel].array()).all());
+                EXPECT_TRUE(
+                    (actual[channel].array() == expected[channel].array())
+                        .all());
             const auto before = gpr::PhaseTimers::pair_contraction_tiles.load();
             const auto products = Kernel::contractJointLogLengthDerivatives(
                 features, kernel.pairs(), 9, lengths, 0.8, types, weight,
@@ -221,7 +225,8 @@ TEST(MpiCommunicatorTest, AdditivePairFitsShareTheirGroupAndContractEachPairOnce
             unsigned long long total_tiles = 0;
             ASSERT_EQ(MPI_Allreduce(&local_tiles, &total_tiles, 1,
                                     MPI_UNSIGNED_LONG_LONG, MPI_SUM,
-                                    group.view().comm), MPI_SUCCESS);
+                                    group.view().comm),
+                      MPI_SUCCESS);
             EXPECT_EQ(total_tiles,
                       positions.rows() * (positions.rows() + 1) / 2);
         }
@@ -386,7 +391,8 @@ TEST(MpiCommunicatorTest, FactoredChartContractionsPreserveSplitGroupOwnership)
     const auto world = gpr::linalg::MpiContext::world();
     const int color = world.rank % 2;
     MPI_Comm split = MPI_COMM_NULL;
-    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split), MPI_SUCCESS);
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
     gpr::linalg::MpiCommunicator group(split);
     ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
     const auto context = group.view();
@@ -395,7 +401,8 @@ TEST(MpiCommunicatorTest, FactoredChartContractionsPreserveSplitGroupOwnership)
     constraints.rightCols(3).setIdentity();
     Eigen::VectorXd anchor(6);
     anchor << 0, 0, 0, 1, 0, 0;
-    const auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(anchor, constraints);
+    const auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        anchor, constraints);
     Kernel kernel(chart, 1.3 + color, 0.8);
     const int maximum = LocalExecutor::parallelAvailable() ? 3 : 1;
     for (const Eigen::Index rows: {Eigen::Index{1}, Eigen::Index{35 + color}}) {
@@ -404,7 +411,8 @@ TEST(MpiCommunicatorTest, FactoredChartContractionsPreserveSplitGroupOwnership)
             positions(row, 3) += 0.013 * row;
             positions(row, 4) -= 0.021 * row;
         }
-        const auto factor = [&](double shift, Eigen::Index first, Eigen::Index count) {
+        const auto factor = [&](double shift, Eigen::Index first,
+                                Eigen::Index count) {
             Eigen::MatrixXd block(count * 7, 5 + color);
             for (Eigen::Index column = 0; column < block.cols(); ++column)
                 for (Eigen::Index channel = 0; channel < 7; ++channel)
@@ -421,24 +429,31 @@ TEST(MpiCommunicatorTest, FactoredChartContractionsPreserveSplitGroupOwnership)
             return factor(0.7, first, count);
         };
         const auto expected = kernel.contractJointLogHyperparameterDerivatives(
-            positions, left, right, gpr::linalg::MpiContext::local(), LocalExecutor(1));
+            positions, left, right, gpr::linalg::MpiContext::local(),
+            LocalExecutor(1));
         for (int workers = 1; workers <= maximum; ++workers)
             for (int trial = 0; trial < 2 + color; ++trial) {
-                gpr::PhaseTimers::chart_assembly_tiles.store(0, std::memory_order_relaxed);
+                gpr::PhaseTimers::chart_assembly_tiles.store(
+                    0, std::memory_order_relaxed);
                 Eigen::Index calls = 0;
-                const auto counted = [&](Eigen::Index first, Eigen::Index count) {
+                const auto counted = [&](Eigen::Index first,
+                                         Eigen::Index count) {
                     EXPECT_EQ(count, 1);
                     ++calls;
                     return left(first, count);
                 };
-                const auto actual = kernel.contractJointLogHyperparameterDerivatives(
-                    positions, counted, right, context, LocalExecutor(workers));
+                const auto actual =
+                    kernel.contractJointLogHyperparameterDerivatives(
+                        positions, counted, right, context,
+                        LocalExecutor(workers));
                 EXPECT_DOUBLE_EQ(actual(0), expected(0));
                 EXPECT_DOUBLE_EQ(actual(1), expected(1));
                 EXPECT_EQ(calls, rows * (context.rank + 1) / context.nprocs -
                                      rows * context.rank / context.nprocs);
-                double tiles = gpr::PhaseTimers::chart_assembly_tiles.load(std::memory_order_relaxed);
-                ASSERT_EQ(MPI_Allreduce(MPI_IN_PLACE, &tiles, 1, MPI_DOUBLE, MPI_SUM, context.comm),
+                double tiles = gpr::PhaseTimers::chart_assembly_tiles.load(
+                    std::memory_order_relaxed);
+                ASSERT_EQ(MPI_Allreduce(MPI_IN_PLACE, &tiles, 1, MPI_DOUBLE,
+                                        MPI_SUM, context.comm),
                           MPI_SUCCESS);
                 EXPECT_EQ(tiles, rows * rows);
             }
@@ -464,9 +479,10 @@ TEST(MpiCommunicatorTest, FactoredChartContractionsPreserveSplitGroupOwnership)
             ++empty_calls;
             return left(first, count);
         };
-        EXPECT_EQ(kernel.contractJointLogHyperparameterDerivatives(
-                      Eigen::MatrixXd(0, 6), empty, empty, context, LocalExecutor(1)),
-                  Eigen::Vector2d::Zero());
+        EXPECT_EQ(
+            kernel.contractJointLogHyperparameterDerivatives(
+                Eigen::MatrixXd(0, 6), empty, empty, context, LocalExecutor(1)),
+            Eigen::Vector2d::Zero());
         EXPECT_EQ(empty_calls, 0);
     }
 }
@@ -551,7 +567,8 @@ TEST(MpiCommunicatorTest,
             unsigned long long total_tiles = 0;
             ASSERT_EQ(MPI_Allreduce(&local_tiles, &total_tiles, 1,
                                     MPI_UNSIGNED_LONG_LONG, MPI_SUM,
-                                    group->view().comm), MPI_SUCCESS);
+                                    group->view().comm),
+                      MPI_SUCCESS);
             EXPECT_EQ(total_tiles,
                       positions.rows() * (positions.rows() + 1) / 2);
         }
@@ -700,10 +717,12 @@ TEST(MpiCommunicatorTest, BackendOperationsStayOnTheirSelectedProcessGroup)
     EXPECT_LT((product - matrix * rhs).norm(), 1e-11);
 }
 
-TEST(MpiCommunicatorTest, CalibrationDiagonalPreservesFactorsWithEmptyRowPartitions)
+TEST(MpiCommunicatorTest,
+     CalibrationDiagonalPreservesFactorsWithEmptyRowPartitions)
 {
     initializeMpi();
-    auto communication = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    auto communication =
+        std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
     gpr::linalg::DistributedState state(communication);
     state.initialize(8, 1);
     for (int order: {1, 3, 33}) {
@@ -713,20 +732,27 @@ TEST(MpiCommunicatorTest, CalibrationDiagonalPreservesFactorsWithEmptyRowPartiti
         gpr::EigenMatrix factor;
         ASSERT_TRUE(gpr::linalg::cholesky(covariance, factor, state));
         const std::size_t count =
-            static_cast<std::size_t>(state.local_rows(order)) * state.local_cols(order);
+            static_cast<std::size_t>(state.local_rows(order)) *
+            state.local_cols(order);
         std::vector<double> retained(count);
         if (count > 0) std::copy_n(state.cached_L(), count, retained.data());
         const auto diagonal =
-            gpr::linalg::cholesky_inverse_diagonal_distributed(factor, order, state);
-        const auto reference = covariance.llt().solve(
-            gpr::EigenMatrix::Identity(order, order)).eval();
+            gpr::linalg::cholesky_inverse_diagonal_distributed(factor, order,
+                                                               state);
+        const auto reference =
+            covariance.llt()
+                .solve(gpr::EigenMatrix::Identity(order, order))
+                .eval();
         ASSERT_EQ(diagonal.size(), order);
         EXPECT_LT((diagonal - reference.diagonal()).norm(), 1e-11);
         if (count > 0)
-            EXPECT_TRUE(std::equal(retained.begin(), retained.end(), state.cached_L()));
+            EXPECT_TRUE(
+                std::equal(retained.begin(), retained.end(), state.cached_L()));
         const auto ones = Eigen::VectorXd::Ones(order).eval();
         const auto solved = gpr::linalg::back_solve(
-            factor, gpr::linalg::forward_solve(factor, covariance * ones, state), state);
+            factor,
+            gpr::linalg::forward_solve(factor, covariance * ones, state),
+            state);
         EXPECT_LT((solved - ones).norm(), 1e-11);
     }
 }

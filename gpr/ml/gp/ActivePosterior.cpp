@@ -438,16 +438,17 @@ struct ChartFitObjective {
             const EigenMatrix weight =
                 0.5 * (conditional_weight + conditional_weight.transpose());
             result.gradient =
-                0.5 * kernel->contractJointLogHyperparameterDerivatives(
-                          positions,
-                          [&](Eigen::Index first, Eigen::Index count) -> EigenMatrix {
-                              return projection.observationLiftRows(first, count) *
-                                     weight;
-                          },
-                          [&](Eigen::Index first, Eigen::Index count) {
-                              return projection.observationLiftRows(first, count);
-                          },
-                          communication, execution);
+                0.5 *
+                kernel->contractJointLogHyperparameterDerivatives(
+                    positions,
+                    [&](Eigen::Index first, Eigen::Index count) -> EigenMatrix {
+                        return projection.observationLiftRows(first, count) *
+                               weight;
+                    },
+                    [&](Eigen::Index first, Eigen::Index count) {
+                        return projection.observationLiftRows(first, count);
+                    },
+                    communication, execution);
         } else {
             result.gradient =
                 0.5 * kernel->contractJointLogHyperparameterDerivatives(
