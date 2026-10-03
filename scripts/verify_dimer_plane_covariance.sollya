@@ -56,4 +56,20 @@ for h in [|2^(-4), 2^(-8), 2^(-12)|] do {
     endpoint = round(linear+3*h^2, D, RN);
     print("CHECK endpoint_cubic_correction", round(endpoint-linear, D, RN) == 3*h^2);
 };
+/* The stored projection error can dominate even with zero exact
+   complement residual. These scalar examples certify the error identity;
+   they do not bound errors produced by a matrix multiplication. */
+for weight_power in [|20, 30, 40|] do {
+    retained_weight = 2^weight_power;
+    complement_weight = 2^(weight_power+10);
+    z = 2^(-20);
+    projection_error = 2^(-53);
+    range_error = retained_weight*(2*z*projection_error+projection_error^2);
+    residual_error = complement_weight*projection_error^2;
+    exact = retained_weight*z^2;
+    perturbed = retained_weight*(z+projection_error)^2 + residual_error;
+    print("CHECK weighted_error_identity", perturbed-exact == range_error+residual_error);
+    print("CHECK retained_linear_error", range_error > residual_error);
+    print("CHECK orthogonal_error_nonzero", range_error+residual_error > 0);
+};
 quit;
