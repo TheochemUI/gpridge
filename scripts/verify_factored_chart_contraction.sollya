@@ -29,12 +29,12 @@ for n in [|560, 1170, 60480|] do {
 /* Every round below uses the IEEE binary64 format, including subnormals.
    It follows CompensatedSum::add in the C++ contraction. */
 procedure accumulate(s, c, v) {
-    var next, recovered, error;
+    var next, recovered, residual;
     next = round(s+v, D, RN);
     recovered = round(next-s, D, RN);
-    error = round(round(s-round(next-recovered, D, RN), D, RN)
+    residual = round(round(s-round(next-recovered, D, RN), D, RN)
                   + round(v-recovered, D, RN), D, RN);
-    return [|next, round(c+error, D, RN)|];
+    return [|next, round(c+residual, D, RN)|];
 };
 
 for large in [|2^53, 10^16, 2^100|] do {
@@ -62,21 +62,18 @@ print("CHECK gradient_length_absolute_error", abs(length_value-2*k) <= 4*u*k);
 
 /* Inward scaling preserves a weighted directional term even when a^2
    alone underflows. These powers match the C++ analytic fixture. */
-for exponent in [|300, 400, 500, 511|] do {
-    length = 2^exponent;
-    a = round(1/round(length*length, D, RN), D, RN);
-    weight = round(length*length, D, RN);
+for power in [|300, 400, 500, 511|] do {
+    ell = 2^power;
+    a = round(1/round(ell*ell, D, RN), D, RN);
+    weight = round(ell*ell, D, RN);
     inner = round(a*weight, D, RN);
     magnitude = -round(a*inner, D, RN);
-    scaled_weight = round(-4*weight, D, RN);
-    /* At exponent511, -4*weight overflows. Use the magnitude channel
-       for that domain; the length certificate uses a finite weight. */
     print("CHECK square_underflows", round(a*a, D, RN) == 0);
     print("CHECK directional_rescue", magnitude == -a);
 };
-for exponent in [|300, 400, 500|] do {
-    a = 2^(-2*exponent);
-    weight = 2^(2*exponent);
+for power in [|300, 400, 500|] do {
+    a = 2^(-2*power);
+    weight = 2^(2*power);
     value = -round(a*round(a*round(-4*weight, D, RN), D, RN), D, RN);
     print("CHECK length_directional_rescue", value == 4*a);
 };
