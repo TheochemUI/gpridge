@@ -781,6 +781,58 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             gpr::field::appendRows(gprior, gprior_cf);
             return;
         }
+        std::vector<Eigen::Index> pair_derivative_groups;
+        std::vector<Eigen::Index> pair_parameter_indices(
+            static_cast<std::size_t>(n_hp));
+        for (Index_t elt = 0; elt < n_hp; ++elt)
+            pair_parameter_indices[static_cast<std::size_t>(elt)] =
+                parameter_indices != nullptr
+                    ? (*parameter_indices)[static_cast<std::size_t>(elt)]
+                    : static_cast<Eigen::Index>(elt);
+        if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
+            const Eigen::Index length_count = grad_geom_theta.size() - 1;
+            if (tied_length_scale_gradient_ && grad_geom_active &&
+                lengthScaleTiesActive(length_count)) {
+                std::vector<bool> selected(static_cast<std::size_t>(length_count),
+                                           false);
+                for (const Eigen::Index p: pair_parameter_indices)
+                    if (p > 0) selected[static_cast<std::size_t>(p - 1)] = true;
+                std::vector<Eigen::Index> leader_groups(
+                    static_cast<std::size_t>(length_count), -1);
+                pair_derivative_groups.resize(
+                    static_cast<std::size_t>(length_count));
+                Eigen::Index group_count = 0;
+                Eigen::Index held_group = -1;
+                for (Eigen::Index t = 0; t < length_count; ++t) {
+                    const auto index = static_cast<std::size_t>(t);
+                    // A masked member still contributes to K, but cannot
+                    // contribute to a selected group's derivative sum.
+                    Eigen::Index& group = selected[index]
+                        ? leader_groups[static_cast<std::size_t>(
+                              length_scale_ties_.leader[index])]
+                        : held_group;
+                    if (group < 0) group = group_count++;
+                    pair_derivative_groups[index] = group;
+                }
+                if (group_count < length_count) {
+                    std::vector<bool> represented(
+                        static_cast<std::size_t>(group_count), false);
+                    for (Eigen::Index& p: pair_parameter_indices) {
+                        if (p == 0) continue;
+                        const Eigen::Index group = pair_derivative_groups[
+                            static_cast<std::size_t>(p - 1)];
+                        const auto index = static_cast<std::size_t>(group);
+                        p = represented[index] ? -1 : 1 + group;
+                        represented[index] = true;
+                    }
+                } else {
+                    pair_derivative_groups.clear();
+                }
+            }
+        }
+        // Only the trace and tile nugget terms are scattered by group.
+        // The independent alpha-K contraction and prior retain fine
+        // coordinates; the tied wrapper sums all three terms once.
         std::vector<double> Cdl(n_hp, 0.0);
         std::vector<double> Bdl(n_hp, 0.0);
         const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
@@ -1151,12 +1203,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             grad_geom_theta, grad_geom_handle->pair_local.n_pt);
                     if (weights.valid) {
                         pairlocal::TileEvaluator evaluator(
-                            grad_geom_handle->pair_local, weights);
+                            grad_geom_handle->pair_local, weights,
+                            pair_derivative_groups);
+                        if (!pair_derivative_groups.empty())
+                            ++pair_local_grouped_gradients_for_testing_;
                         const auto parameter_of = [&](Index_t elt) {
-                            return parameter_indices != nullptr
-                                       ? (*parameter_indices)[static_cast<
-                                             std::size_t>(elt)]
-                                       : static_cast<Eigen::Index>(elt);
+                            return pair_parameter_indices[
+                                static_cast<std::size_t>(elt)];
                         };
                         Eigen::VectorXd part;
                         EigenMatrix diag;
@@ -1178,13 +1231,17 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                    /*lower_only=*/obs_i == obs_j,
                                                    part);
                                 const double weight = obs_i == obs_j ? 1.0 : 2.0;
-                                for (Index_t elt = 0; elt < n_hp; ++elt)
-                                    cached_inverse_trace[elt].addProduct(
-                                        weight, part(parameter_of(elt)));
+                                for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                    const Eigen::Index p = parameter_of(elt);
+                                    if (p >= 0)
+                                        cached_inverse_trace[elt].addProduct(
+                                            weight, part(p));
+                                }
                                 if (obs_i == obs_j && diagonal_nugget > 0.0) {
                                     evaluator.diagonals(diag);
                                     for (Index_t elt = 0; elt < n_hp; ++elt) {
                                         const Eigen::Index p = parameter_of(elt);
+                                        if (p < 0) continue;
                                         for (Index_t c = 0; c < tile_size; ++c) {
                                             const double value =
                                                 diagonal_nugget * diag(p, c);
@@ -1740,13 +1797,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             grad_geom_theta, grad_geom_handle->pair_local.n_pt);
                     if (weights.valid) {
                         pairlocal::TileEvaluator evaluator(
-                            grad_geom_handle->pair_local, weights);
+                            grad_geom_handle->pair_local, weights,
+                            pair_derivative_groups);
+                        if (!pair_derivative_groups.empty())
+                            ++pair_local_grouped_gradients_for_testing_;
                         const Index_t tile = evaluator.tileSize();
                         const auto parameter_of = [&](Index_t elt) {
-                            return parameter_indices != nullptr
-                                       ? (*parameter_indices)[static_cast<
-                                             std::size_t>(elt)]
-                                       : static_cast<Eigen::Index>(elt);
+                            return pair_parameter_indices[
+                                static_cast<std::size_t>(elt)];
                         };
                         std::vector<linalg::CompensatedSum> trace(
                             static_cast<std::size_t>(n_hp));
@@ -1766,10 +1824,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     col_stride, /*lower_only=*/false, part);
                                 const double weight =
                                     obs_i == obs_j ? 1.0 : 2.0;
-                                for (Index_t elt = 0; elt < n_hp; ++elt)
-                                    trace[static_cast<std::size_t>(elt)]
-                                        .addProduct(weight,
-                                                    part(parameter_of(elt)));
+                                for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                    const Eigen::Index p = parameter_of(elt);
+                                    if (p >= 0)
+                                        trace[static_cast<std::size_t>(elt)]
+                                            .addProduct(weight, part(p));
+                                }
                                 if (accumulate_quad_blocks) {
                                     alpha_i.resize(tile);
                                     alpha_j.resize(tile);
@@ -1780,16 +1840,18 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     evaluator.quadratic(alpha_i.data(),
                                                         alpha_j.data(),
                                                         quad_part);
-                                    for (Index_t elt = 0; elt < n_hp; ++elt)
-                                        quad[static_cast<std::size_t>(elt)]
-                                            .addProduct(
-                                                weight,
-                                                quad_part(parameter_of(elt)));
+                                    for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                        const Eigen::Index p = parameter_of(elt);
+                                        if (p >= 0)
+                                            quad[static_cast<std::size_t>(elt)]
+                                                .addProduct(weight, quad_part(p));
+                                    }
                                 }
                                 if (obs_i == obs_j && diagonal_nugget > 0.0) {
                                     evaluator.diagonals(diag);
                                     for (Index_t elt = 0; elt < n_hp; ++elt) {
                                         const Eigen::Index p = parameter_of(elt);
+                                        if (p < 0) continue;
                                         for (Index_t c = 0; c < tile; ++c) {
                                             const Index_t row = c * num_rep + obs_i;
                                             const double value =

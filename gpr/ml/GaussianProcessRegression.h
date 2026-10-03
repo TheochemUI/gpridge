@@ -59,6 +59,10 @@
 #endif
 
 namespace gpr {
+namespace detail {
+template <class Inner>
+struct TiedLengthScaleObjective;
+}
 class KernelOperator;
 class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
 namespace laplace {
@@ -3277,10 +3281,16 @@ private:
         std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
     LengthScaleTies length_scale_ties_;
     bool use_length_scale_ties_ = true;
+    // Only a tied objective may request group contractions. Release
+    // screening requires every fine-coordinate derivative separately.
+    bool tied_length_scale_gradient_ = false;
+    template <class Inner>
+    friend struct detail::TiedLengthScaleObjective;
 
 public:
     /// Training covariance assemblies that took the pair-local tiles.
     mutable std::size_t pair_local_assemblies_for_testing_ = 0;
+    mutable std::size_t pair_local_grouped_gradients_for_testing_ = 0;
 
 private:
     double robust_nu_ = 0.0;
