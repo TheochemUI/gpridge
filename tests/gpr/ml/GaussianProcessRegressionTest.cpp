@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <random>
 #include <sstream>
@@ -1393,6 +1394,44 @@ Eigen::VectorXd pairLocalTheta()
     return theta;
 }
 }  // namespace
+
+TEST_F(GaussianProcessRegressionTest, PairLocalTilesOverwriteReusedStorage)
+{
+    const AtomsConfiguration cfg = makePairLocalConfiguration();
+    const Eigen::VectorXd theta = pairLocalTheta();
+    configurePairLocalModel(*this, cfg, theta);
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 4, 11);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(set.x, set.x_ind, geometry));
+    ASSERT_TRUE(geometry.pair_local.valid);
+    const auto weights =
+        pairlocal::weightsFromLogParameters(theta, geometry.pair_local.n_pt);
+    ASSERT_TRUE(weights.valid);
+    pairlocal::TileEvaluator evaluator(geometry.pair_local, weights);
+    const auto size = evaluator.tileSize();
+    Eigen::MatrixXd reused(size, size);
+    const auto* storage = reused.data();
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        for (Eigen::Index j = 0; j < set.n_conf; ++j) {
+            evaluator.prepare(i, j);
+            for (Eigen::Index parameter = 0;
+                 parameter < evaluator.parameterCount(); ++parameter) {
+                SCOPED_TRACE(::testing::Message()
+                             << "i=" << i << " j=" << j
+                             << " parameter=" << parameter);
+                Eigen::MatrixXd fresh;
+                evaluator.tile(parameter, fresh);
+                ASSERT_TRUE(fresh.allFinite());
+                reused.setConstant(std::numeric_limits<double>::quiet_NaN());
+                evaluator.tile(parameter, reused);
+                EXPECT_EQ(reused.data(), storage);
+                EXPECT_EQ(std::memcmp(fresh.data(), reused.data(),
+                                      fresh.size() * sizeof(double)),
+                          0);
+            }
+        }
+    }
+}
 
 TEST_F(GaussianProcessRegressionTest,
        PairLocalTilesAssembleTheBlockGeometryCovariance)
