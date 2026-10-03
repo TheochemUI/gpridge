@@ -1,166 +1,124 @@
-#+TITLE: The Riemannian tangent projection
+#+TITLE: Tangent projection and physical constraints
 #+AUTHOR: Theochem UI
 #+OPTIONS: toc:nil num:t
 
-The soft geodesic prior in [[file:soft_geodesic_heat_kernel.org][The soft geodesic heat-kernel prior]] shapes
-*where* the surrogate carries support along a reaction path. This
-page addresses a different question: once the surrogate has a mean
-prediction, what is the optimizer allowed to do with it? A molecular
-geometry does not move freely in \(\mathbb{R}^{3N}\); it moves on the
-submanifold cut out by the internal-coordinate map \(q(x)\), and
-every GP-mean step or predicted force should respect that submanifold
-rather than the ambient Cartesian space. =gpr::geometry::InternalCoordinateChart=
-carries the projector that enforces this, and every claim here is
-checked in =scripts/derive_riemannian_tangent_projection.py=.
+A molecular descriptor and a physical constraint serve different purposes.
+The descriptor \(q(x)\) tells the GP how to compare Cartesian geometries.
+An explicit constraint \(c(x)=0\) restricts the geometries the optimizer
+may visit. A descriptor Jacobian alone does not impose that restriction.
+The distinction matters for linear molecules, planar geometries, frozen
+atoms, and periodic surfaces.
 
-* The projector
+* Descriptor row space and allowed tangent space
 
-The tangent space of the internal-coordinate submanifold at an
-anchor geometry is the row space of the Wilson matrix \(B =
-\partial q/\partial x\). The chart computes the thin SVD \(B = U S
-V^\top\) and keeps \(P = VV^\top\) as the orthogonal projector onto
-that tangent space. Theorem =theorem_tangent_projector_is_orthogonal=
-checks that \(P\) is symmetric, idempotent (\(P^2 = P\)), fixes every
-tangent basis vector (\(PV = V\)), and has trace equal to the number
-of nonredundant internal coordinates, i.e. the tangent space
-dimension. These four properties are exactly the definition of an
-orthogonal projector. The theorem confirms the specific SVD-based
-construction the chart uses satisfies these properties directly,
-beyond only establishing that some projector exists in principle.
+=InternalCoordinateChart= forms the thin SVD of the Wilson matrix at
+its anchor, \(B=Dq=USV^\top\), and stores \(P=VV^\top\). This is the
+orthogonal projector onto \(\operatorname{range}(B^\top)\). The proof
+=theorem_tangent_projector_is_orthogonal= checks symmetry, idempotence,
+trace equal to rank, and preservation of the basis.
 
-* Rigid motions lie in the projector's null space by construction
+For regular physical constraints \(c(x)=0\), allowed infinitesimal
+motion instead satisfies \(Dc(x)s=0\). Under the Euclidean Cartesian
+metric its tangent projector is \(I-Dc^\dagger Dc\). An
+=AffineCoordinateChart= uses the nullspace of explicit linear
+constraints; with no constraints it retains every Cartesian direction.
+These projectors coincide only when their defining spaces coincide.
 
-A uniform Cartesian translation and an infinitesimal rigid rotation
-(the velocity field \(\omega \times r_i\) at each atom) both produce
-exactly zero first-order change in every internuclear-distance-based
-internal coordinate. Theorem
-=theorem_rigid_motions_span_the_projector_nullspace= checks
-\(B \cdot v_{\text{translate}} = 0\) and \(B \cdot v_{\text{rotate}}
-= 0\) directly from the Wilson Jacobian of pairwise inverse
-distances. No bond-specific penalty or special-cased six-mode removal
-is needed: rigid translation and rotation lie in \(\ker(B) =
-\ker(P)\) as a structural consequence of internal coordinates
-depending only on relative atom-atom geometry, for any molecule.
+Every step decomposes as \(s=Ps+(I-P)s\), with orthogonal components.
+The second component has zero first-order descriptor change, since
+\(B(I-P)s=0\). This does not prove that it leaves the physically allowed
+configuration space. Nor is its norm the exact distance from a curved
+constraint manifold; it is distance from the selected linear subspace.
 
-* A step splits into a tangent part and an off-manifold excursion
+* Linear molecules retain physical bending
 
-Any Cartesian step \(s\) decomposes orthogonally as \(s = Ps +
-(I-P)s\). Theorem =theorem_off_manifold_residual_decomposition=
-checks the split is exact, that the cross term
-\((Ps)^\top(I-P)s\) vanishes, and the resulting Pythagorean identity
-\(\|s\|^2 = \|Ps\|^2 + \|(I-P)s\|^2\). It further checks that the
-normal part \((I-P)s\) produces zero first-order change under any
-Wilson matrix whose rows span the tangent space, and that the
-internal-coordinate change produced by the full step \(s\) equals
-the change produced by its tangential part \(Ps\) alone. The normal
-component \((I-P)s\) is therefore exactly the off-manifold
-excursion: the part of a Cartesian step that internal coordinates
-cannot see, by construction rather than by approximation.
+For isolated, unconstrained atoms, pair distances are invariant under
+uniform translation and rigid rotation. Their infinitesimal generators
+lie in \(\ker B\), as checked by
+=theorem_rigid_motions_lie_in_the_projector_nullspace=. Membership is
+not a proof that those generators span the entire nullspace.
 
-* Projected force is the best tangent approximation
+The exact linear-triatomic counterexample uses atoms at
+\((-1,0,0),(0,0,0),(1,0,0)\). The three pair distances have Jacobian
+rank two, while the independent rigid motions have rank five.
+The bending displacement \((0,1,0),(0,-2,0),(0,1,0)\) is orthogonal
+to every rigid motion and satisfies \(Bs=0\). Nevertheless, the
+second derivative of the first bond length along that displacement is
+nine. =theorem_linear_pair_nullspace_contains_physical_bending= checks
+all these statements exactly. Removing the entire descriptor nullspace
+would remove physically meaningful motion.
 
-Two related facts hold for gradients and forces. First, a pullback
-gradient \(B^\top g_q\) built from an internal-coordinate gradient
-\(g_q\) is already tangent: theorem
-=theorem_projected_force_is_the_riemannian_gradient= checks
-\(P(B^\top g_q) = B^\top g_q\) directly, so projecting a pullback
-gradient is a no-op: the vector is already constructed
-from the row space of \(B\). Second, for an arbitrary raw Cartesian
-force \(F\) (for example, straight from the oracle, not yet expressed
-in internal coordinates), \(PF\) is the *least-squares-optimal*
-tangent approximation: for any candidate tangent vector \(c = V a\),
+Frozen atoms and a fixed periodic cell can also break whole-system
+symmetries. A surface calculation must derive its constraints from its
+actual boundary conditions. A fixed six-mode removal is not justified
+for every system; even an isolated linear molecule has only five
+independent rigid-motion generators.
+
+* Consistent energy and force observations
+
+For a scalar process \(E(x)=f(q(x))\),
+\(\nabla_x E=B^\top\nabla_q f\). The pullback gradient lies in the
+current descriptor row space. The Hessian contains both terms
 
 \[
-\|F - c\|^2 = \|F - PF\|^2 + \|PF - c\|^2,
+H_x=B^\top H_q B+\sum_a (\partial_a f)\,H_x q_a.
 \]
 
-which the theorem checks by expanding the residual gap directly, and
-which is minimized uniquely at \(c = PF\) since the second term is
-the only one that depends on \(c\) and it is a squared norm. \(PF\)
-is the closest tangent surrogate for the force under the Cartesian
-metric: the unique minimizer of the least-squares residual above.
+The second term can carry curvature along directions whose first-order
+descriptor change vanishes. A fixed projector sandwich alone does not
+supply this term or establish energy-force consistency.
+=ManifoldEnergyForceKernel= obtains energy and gradient observations
+by differentiating one scalar kernel. =ConstrainedChartCovariance=
+constructs the valid vector-field covariance \(NK_qN^\top\), but that
+construction by itself does not prove the field is an energy gradient.
 
-* The dimer axis commutation theorem
+For a known constraint manifold, its Riemannian gradient is the
+Cartesian gradient projected onto the actual allowed tangent space.
+The identity \(PF\) is the closest vector to \(F\) in
+\(\operatorname{range}(P)\) follows from orthogonal least squares;
+it does not identify which subspace is physically correct. The proof
+=theorem_projected_force_is_the_riemannian_gradient= checks the
+projection and pullback identities under this qualification.
 
-The dimer method's minimum-mode-following step inverts the force
-component along a probe axis \(n\):
-\(\mathrm{invert}(F, n) = F - 2(F\cdot n)\,n\). The natural question
-for a manifold-restricted dimer is whether projecting the force and
-inverting it commute, i.e. whether \(P\,\mathrm{invert}(F,n) =
-\mathrm{invert}(PF, n)\). Theorem
-=theorem_dimer_inversion_commutes_with_projection= derives the exact
-commutator in closed form,
+* Dimer reflection and projection
+
+With a unit dimer axis \(n\), reflection is
+\(R_nF=F-2n(n^\top F)\). For an orthogonal projector,
 
 \[
-P\,\mathrm{invert}(F,n) - \mathrm{invert}(PF,n) =
-  -2(F\cdot n)(Pn) + 2(F\cdot Pn)\,n,
+PR_nF-R_nPF=-2(F^\top n)Pn+2(F^\top Pn)n.
 \]
 
-and checks three cases against it:
+This vanishes for every force exactly when \(n\) lies in the range
+or nullspace of \(P\). A tangent axis retains reflection; a normal
+axis loses the climbing term because projection annihilates it.
+A mixed axis generally gives a nonzero commutator.
+=theorem_dimer_inversion_commutes_with_projection= checks the identity
+and explicit cases. A dimer subject to actual constraints therefore
+needs an axis in their allowed tangent space. This is not a reason to
+remove unconstrained physical bending using a descriptor projector.
 
-- *Tangent axis* (\(n = Va\) for some \(a\)): the commutator vanishes
-  identically. Projection and inversion commute, and the dimer keeps
-  its climbing behavior on the projected surrogate.
-- *Normal axis* (\(n \in \ker(P)\)): the commutator also vanishes,
-  but for a degenerate reason, checked separately
-  (=normal_axis_loses_the_inversion=): \(P\,\mathrm{invert}(F,n)\)
-  collapses to plain \(PF\), i.e. the inversion term is annihilated
-  by the projection entirely. Commutation here is not a success; it
-  means a dimer whose axis has left the tangent space cannot climb
-  through the projection at all, because the term meant to flip
-  the curvature disappears.
-- *Mixed axis* (partly tangent and partly normal, and not an
-  eigenvector of \(P\)): the commutator is checked nonzero by an
-  explicit numeric witness (=mixed_axis_breaks_commutation=).
-  Projecting before versus after the inversion then give different
-  forces.
+* Translation and rotation have different Cartesian Hessian identities
 
-The commutator has a closed form that vanishes exactly when \(n\) is
-an eigenvector of \(P\) (eigenvalue \(0\) or \(1\)), the precise
-algebraic condition rather than an approximation of it.
+Translation invariance gives \(Ht=0\) at every geometry for a uniform
+translation \(t\). =theorem_translations_are_hessian_null_modes=
+checks this for a harmonic bond without assuming stationarity.
 
-** Practical consequence: project the axis before the step
+For rotational invariance, equivariance of the gradient gives
+\(H\Omega x=\Omega\nabla E\), where \(\Omega\) is the rotation
+generator. Thus rotations are Hessian null modes at stationary points.
+Away from stationarity the right side need not vanish. The second
+energy derivative along the curved rotation path contains an
+acceleration term,
 
-Only two of the three cases above are usable, and only one is
-useful. If the dimer axis is left mixed and the code projects the
-resulting inverted force after the fact, \(P\,\mathrm{invert}(F,n)
-\ne \mathrm{invert}(PF,n)\): the two natural orders of composing
-projection and inversion disagree, and the value obtained depends on
-an implementation detail rather than on the physics. If the axis
-drifts fully normal, projecting the step or force alone
-deletes the climbing behavior with no error signal or warning, since
-\(P\,\mathrm{invert}(F,n)\) is indistinguishable from \(PF\). The fix
-implied by the closed-form commutator is to project the axis \(n\)
-itself onto the tangent space and renormalize it before running the
-inversion; this makes \(n\) an exact eigenvector of \(P\) by
-construction. Projecting only the step or only the resulting force,
-while never projecting the axis itself, does not carry this
-guarantee.
+\[
+(\Omega x)^\top H(\Omega x)+\nabla E^\top\Omega^2x=0.
+\]
 
-* Rigid modes are Hessian null modes, so exclude them by restricting to the tangent space
-
-A harmonic bond potential's Cartesian Hessian has rigid translation
-as an exact null mode: theorem
-=theorem_rigid_modes_are_zero_curvature_contaminants= checks both
-\(H v_{\text{translate}} = 0\) and the curvature
-\(v_{\text{translate}}^\top H v_{\text{translate}} = 0\) directly
-from the harmonic-bond Hessian. The result is a structural fact for
-any potential invariant under rigid motion; it is not specific to the
-harmonic form used for the check: energy is unchanged along a
-rigid-motion direction to all orders, so the Hessian is identically
-zero along it everywhere, including away from stationary points. The
-same theorem checks that this rigid translation lies outside the
-bond's tangent (Wilson) space, \(Bv_{\text{translate}} = 0\).
-
-Combined, these two facts mean rigid modes are exact zero-curvature
-directions that a full-Cartesian-space minimum-mode search could pick
-up as a spurious "minimum mode" and stall on. Restricting the search
-to the tangent space via \(P\) removes the six global rigid-motion
-directions from consideration automatically, the same way it removes
-them from any step or force decomposition above: rigid modes are
-zero-curvature contaminants of a Cartesian minimum-mode search, and
-they are excluded by construction once the search is confined to
-\(\mathrm{range}(P)\).
+=theorem_rotation_hessian_requires_the_gradient_term= verifies these
+identities and a nonstationary harmonic-bond counterexample. Constant
+energy along a curved symmetry orbit does not imply zero Cartesian
+Hessian curvature along its tangent line.
 
 * Verification
 
@@ -168,4 +126,6 @@ they are excluded by construction once the search is confined to
 pixi run -e symbolic derive-riemannian-tangent-projection
 #+end_src
 
-runs all six theorems above and reports =ALL_CHECKS_PASS=.
+runs the eight theorem groups and reports =ALL_CHECKS_PASS=.
+The identities establish algebraic properties and their limitations;
+molecular convergence and oracle counts require actual search results.

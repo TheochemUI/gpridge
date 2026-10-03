@@ -4,11 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
 #include "../../../gpr/dimer/Dimer.h"
 #include "../../../gpr/optimization/LBFGS.h"
+#include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 #include "../../../structures/Structures.h"
 
 namespace {
@@ -177,6 +179,91 @@ TEST(DestDimerRotationTest, DestGoldenQuadraticEigenpair)
     EXPECT_NEAR(curv, -1.0, 1e-10);
 }
 
+TEST(DestDimerRotationTest, RotatedImageUsesTheQueriedSurfaceEnergyAndGradient)
+{
+    dimer::Dimer dimer(kSep, true);
+    dimer.setUseRgminRotation(true);
+    gpr::Coord R, orient, G01;
+    quadraticFixture(R, orient, G01);
+    const auto fill = [](gpr::Observation& image) {
+        fillQuadraticG(image);
+        const double x = image.R(0, 0);
+        image.E(0, 0) += 17.0 + 1000.0 * x * x * x * x;
+        image.G(0, 0) += 4000.0 * x * x * x;
+    };
+    gpr::Observation seed;
+    seed.R = R + kSep * orient;
+    fill(seed);
+    G01.row(1) = seed.G.row(0);
+    gpr::Coord last_query;
+    auto evaluate = [&](gpr::Observation& image) {
+        last_query = image.R;
+        fill(image);
+        return true;
+    };
+    auto rotation = emptyRotInfo();
+    gpr::Coord rotated;
+    double curvature = 0.0;
+    gpr::Observation image;
+    const auto status =
+        dimer.rotateWithImage1Evaluator(R, orient, G01, 1e-8, true, evaluate,
+                                        rotation, rotated, curvature, image);
+    ASSERT_EQ(status, dimer::Dimer::RotationStepResult::Updated);
+    gpr::Observation expected;
+    expected.R = image.R;
+    fill(expected);
+    EXPECT_NEAR((last_query - image.R).norm(), 0.0, 1e-14);
+    EXPECT_NEAR((image.G - expected.G).norm(), 0.0, 1e-12);
+    EXPECT_NEAR(image.E(0, 0), expected.E(0, 0), 1e-12);
+    EXPECT_NEAR(curvature,
+                (image.G.row(0) - G01.row(0)).dot(rotated.row(0)) / kSep,
+                1e-12);
+}
+
+TEST(DestDimerRotationTest, AnalyticHessianRotationQueriesOnlyItsEndpoint)
+{
+    dimer::Dimer dimer(kSep, true);
+    gpr::Coord R, orient, G01;
+    quadraticFixture(R, orient, G01);
+    int surface_calls = 0;
+    auto evaluate = [&](gpr::Observation& image) {
+        ++surface_calls;
+        fillQuadraticG(image);
+        const double x = image.R(0, 0);
+        image.E(0, 0) += 17.0 + 1000.0 * x * x * x * x;
+        image.G(0, 0) += 4000.0 * x * x * x;
+        return true;
+    };
+    gpr::Observation seed;
+    seed.R = R + kSep * orient;
+    ASSERT_TRUE(evaluate(seed));
+    G01.row(1) = seed.G.row(0);
+    surface_calls = 0;
+    int hessian_calls = 0;
+    auto hessian = [&](const Eigen::VectorXd& direction,
+                       Eigen::VectorXd& value) {
+        ++hessian_calls;
+        value = direction;
+        value(0) *= -1.0;
+        return true;
+    };
+    gpr::Coord rotated;
+    gpr::Observation endpoint;
+    double curvature = 0.0;
+    ASSERT_EQ(dimer.rotateWithRgminDimer(R, orient, G01, true, evaluate,
+                                         rotated, curvature, endpoint, hessian),
+              dimer::Dimer::RotationStepResult::Updated);
+    EXPECT_EQ(hessian_calls, 2);
+    EXPECT_EQ(surface_calls, 1);
+    EXPECT_NEAR(std::abs(rotated(0, 0)), 1.0, 1e-12);
+    EXPECT_NEAR(rotated(0, 1), 0.0, 1e-12);
+    EXPECT_NEAR(curvature, -1.0, 1e-12);
+    EXPECT_NEAR(endpoint.E(0, 0),
+                17.0 - 0.5 * kSep * kSep + 1000.0 * std::pow(kSep, 4), 1e-12);
+    EXPECT_NEAR(std::abs(endpoint.G(0, 0)), kSep - 4000.0 * std::pow(kSep, 3),
+                1e-12);
+}
+
 TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
 {
     dimer::Dimer dimer(kSep, true);
@@ -216,6 +303,64 @@ TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
     EXPECT_NEAR(curv, -2.0, 1e-6);
 }
 
+TEST(DestDimerRotationTest, RetainedHistoryResolvesStiffModesWithFewerQueries)
+{
+    const Eigen::VectorXd diagonal =
+        (Eigen::VectorXd(6) << -0.02, 0.03, 0.4, 3.0, 30.0, 100.0).finished();
+    struct Result {
+        int queries = 0;
+        double residual = std::numeric_limits<double>::infinity();
+        double curvature = std::numeric_limits<double>::quiet_NaN();
+    };
+    const auto solve = [&](bool retain_history) {
+        Result result;
+        dimer::Dimer dimer(kSep, true);
+        dimer.setUseRgminRotation(true);
+        const gpr::Coord center = gpr::Coord::Zero(1, diagonal.size());
+        gpr::Coord orientation = gpr::Coord::Ones(1, diagonal.size());
+        orientation /= orientation.norm();
+        auto history = emptyRotInfo();
+        history.num_lbfgs_iter = diagonal.size();
+        const auto evaluate = [&](gpr::Observation& image) {
+            ++result.queries;
+            image.G = image.R.array().rowwise() * diagonal.transpose().array();
+            image.E.resize(1, 1);
+            image.E(0, 0) = 0.5 * image.R.row(0).dot(image.G.row(0));
+            return true;
+        };
+        for (Eigen::Index iteration = 0;
+             iteration < diagonal.size() * diagonal.size(); ++iteration) {
+            if (!retain_history) history.clear();
+            gpr::Coord gradients = gpr::Coord::Zero(2, diagonal.size());
+            gradients.row(1) =
+                kSep * diagonal.cwiseProduct(orientation.row(0).transpose());
+            gpr::Coord rotated;
+            gpr::Observation endpoint;
+            const auto status = dimer.rotateWithImage1Evaluator(
+                center, orientation, gradients, 0.0, true, evaluate, history,
+                rotated, result.curvature, endpoint);
+            EXPECT_NE(status, dimer::Dimer::RotationStepResult::EvaluationFailed);
+            if (status == dimer::Dimer::RotationStepResult::EvaluationFailed)
+                break;
+            orientation = rotated;
+            const Eigen::VectorXd axis = orientation.row(0).transpose();
+            const Eigen::VectorXd action = diagonal.cwiseProduct(axis);
+            result.curvature = axis.dot(action);
+            result.residual = (action - result.curvature * axis).norm();
+            if (result.residual < 1e-6) break;
+        }
+        return result;
+    };
+    const auto warm = solve(true);
+    const auto cold = solve(false);
+    RecordProperty("retained_history_endpoint_calls", warm.queries);
+    RecordProperty("reset_history_endpoint_calls", cold.queries);
+    EXPECT_LT(warm.residual, 1e-6);
+    EXPECT_NEAR(warm.curvature, diagonal.minCoeff(), 1e-8);
+    EXPECT_LT(warm.queries, cold.queries)
+        << "warm " << warm.queries << " cold " << cold.queries;
+}
+
 TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
 {
     dimer::Dimer dimer(kSep, true);
@@ -233,6 +378,115 @@ TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
     EXPECT_NEAR(dest(0, 1), 0.0, 1e-12);
     EXPECT_NEAR(curv_dest, -1.0, 1e-10);
     EXPECT_NEAR(std::abs(in_tree(0, 0) * dest(0, 0)), 1.0, 1e-12);
+}
+
+TEST(DestDimerRotationTest, SphereRotationHonorsThePhysicalSubspace)
+{
+    dimer::Dimer dimer(kSep, true);
+    const Eigen::MatrixXd basis = Eigen::Matrix3d::Identity().rightCols(2);
+    dimer.setRotationBasis(basis);
+    const gpr::Coord center = gpr::Coord::Zero(1, 3);
+    gpr::Coord orientation(1, 3);
+    orientation << 0.0, 0.6, 0.8;
+    const Eigen::Vector3d diagonal(-2.0, 0.5, 3.0);
+    const Eigen::Vector3d linear(5.0, -2.0, 1.0);
+    auto history = emptyRotInfo();
+    double curvature = 0.0;
+    const auto evaluate = [&](gpr::Observation& image) {
+        EXPECT_NEAR(image.R(0, 0), 0.0, 1e-14);
+        EXPECT_NEAR((image.R - center).norm(), kSep, 1e-14);
+        image.G = linear.transpose() +
+                  diagonal.cwiseProduct(image.R.row(0).transpose()).transpose();
+        image.E.resize(1, 1);
+        image.E(0, 0) = linear.dot(image.R.row(0)) +
+                        0.5 * image.R.row(0).dot(image.G.row(0) - linear.transpose());
+        return true;
+    };
+    for (int step = 0; step < 8; ++step) {
+        gpr::Observation seed;
+        seed.R = center + kSep * orientation;
+        ASSERT_TRUE(evaluate(seed));
+        gpr::Coord gradients(2, 3);
+        gradients.row(0) = linear;
+        gradients.row(1) = seed.G;
+        dimer.setRotationObservation(&seed);
+        gpr::Coord rotated;
+        gpr::Observation endpoint;
+        ASSERT_EQ(dimer.rotateWithImage1Evaluator(
+                      center, orientation, gradients, 0.0, true, evaluate,
+                      history, rotated, curvature, endpoint),
+                  dimer::Dimer::RotationStepResult::Updated);
+        orientation = rotated;
+    }
+    EXPECT_NEAR(orientation(0, 0), 0.0, 1e-14);
+    EXPECT_NEAR(std::abs(orientation(0, 1)), 1.0, 1e-6);
+    EXPECT_NEAR(curvature, 0.5, 1e-6);
+}
+
+TEST(DestDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
+{
+    gpr::Coord center(1, 9);
+    center << 0, 0, 0, 1, 0, 0, 0, 1, 0;
+    gpr::AtomsConfiguration configuration;
+    std::fill_n(configuration.cell, 9, 0.0);
+    configuration.is_frozen.setZero(1, 3);
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(center, configuration);
+    const Eigen::MatrixXd rotations =
+        dimer::rigid_motion_basis(center).rightCols(3);
+    const Eigen::MatrixXd translations =
+        dimer::rigid_motion_basis(center, false);
+    const Eigen::Vector3d spectrum(-0.2, 2.0, 20.0);
+    const Eigen::MatrixXd hessian =
+        physical * spectrum.asDiagonal() * physical.transpose();
+    EXPECT_LT((hessian * rotations).norm(), 1e-12);
+    configuration.atomic_masses = Eigen::Vector3d(1.0, 12.0, 16.0);
+    for (bool exclude_rotations: {false, true}) {
+        const Eigen::MatrixXd space = gpr::optim::physicalCurvatureBasis(
+            center, configuration, exclude_rotations,
+            gpr::optim::RigidMotionMetric::Cartesian);
+        ASSERT_EQ(space.cols(), exclude_rotations ? 3 : 6);
+        EXPECT_LT((translations.transpose() * space).norm(), 1e-12);
+        dimer::Dimer dimer(kSep, true);
+        dimer.setRotationBasis(space);
+        gpr::Coord orientation =
+            (physical.rowwise().sum() + rotations.rowwise().sum()).transpose();
+        orientation.normalize();
+        auto history = emptyRotInfo();
+        history.num_lbfgs_iter = space.cols();
+        double curvature = 0.0;
+        const auto evaluate = [&](gpr::Observation& image) {
+            const Eigen::VectorXd displacement =
+                (image.R - center).row(0).transpose();
+            image.G = (hessian * displacement).transpose();
+            image.E = gpr::FieldMatrixd::Constant(
+                1, 1, 0.5 * displacement.dot(hessian * displacement));
+            return true;
+        };
+        double residual = std::numeric_limits<double>::infinity();
+        for (Eigen::Index step = 0; step < center.cols() * center.cols();
+             ++step) {
+            gpr::Observation seed;
+            seed.R = center + kSep * orientation;
+            ASSERT_TRUE(evaluate(seed));
+            gpr::Coord gradients = gpr::Coord::Zero(2, center.cols());
+            gradients.row(1) = seed.G;
+            dimer.setRotationObservation(&seed);
+            gpr::Coord rotated;
+            gpr::Observation endpoint;
+            ASSERT_EQ(dimer.rotateWithImage1Evaluator(
+                          center, orientation, gradients, 0.0, true, evaluate,
+                          history, rotated, curvature, endpoint),
+                      dimer::Dimer::RotationStepResult::Updated);
+            orientation = rotated;
+            residual = (hessian * orientation.transpose() -
+                        curvature * orientation.transpose())
+                           .norm();
+            if (residual < 1e-6) break;
+        }
+        EXPECT_NEAR(curvature, spectrum.minCoeff(), 1e-8);
+        EXPECT_LT(residual, 1e-6);
+    }
 }
 
 #else

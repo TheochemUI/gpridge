@@ -231,6 +231,7 @@ class AtomsConfiguration:
     is_frozen: NDArray[np.uint8]
     id: NDArray[np.uint32]
     atomic_nrs: NDArray[np.int32]
+    atomic_masses: NDArray[np.float64]
     evict_frozen: bool
     nn_frozen: int
     nn_auto: bool
@@ -373,6 +374,16 @@ class GaussianProcessRegression:
     def set_hyperparameter_optimization_mode(
         self, mode: HyperparameterOptimizationMode
     ) -> None: ...
+    def get_jitter(self) -> float:
+        """Configured numerical diagonal jitter variance."""
+        ...
+    def get_alpha(self) -> NDArray[np.float64]:
+        """Owned copy of the posterior mean weights.
+
+        Length is ``n_obs * (1 + n_coords)``. The array does not alias model
+        storage. Raises ``ValueError`` when the model has no weight vector.
+        """
+        ...
     @property
     def failed_optimizer(self) -> bool: ...
     def get_num_potential_calls(self) -> int: ...
@@ -392,6 +403,9 @@ class GPNEBConfig:
     max_outer_iter: int
     band_refinement_max: int
     band_certificate_force_scale: float
+    band_midpoint_certificate: bool
+    ci_index_certificate: bool
+    band_leak_bound: bool
     first_attempt_wall_seconds: float
     max_inner_iter: int
     inner_step_size: float
@@ -441,7 +455,6 @@ class GPNEBConfig:
     hyperparameter_objective: HyperparameterObjectiveMode
     model_profile: GPModelProfile
     seed_full_chain: bool
-    gp_warm_start_max_iter: int
     max_inner_iter_gp: int
     oie_fixed_point_measured_step: bool
     oie_fixed_point_reparam: bool

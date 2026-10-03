@@ -38,6 +38,11 @@ required) and the analytic d Kstar/d theta (derived here).
 
 from __future__ import annotations
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import numpy as np
 import sympy as sp
 

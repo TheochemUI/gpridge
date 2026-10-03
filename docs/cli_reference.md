@@ -50,10 +50,10 @@ precedence rules and the exact field list.
 | `--nimages N` | int | 8 | Number of intermediate NEB images (excluding endpoints). `--nimages 8` builds 10 images (8 interior + 2 endpoints). |
 | `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`. Unknown values exit with an error. |
 | `--climbing-image <bool>` | bool | true | Enable the climbing-image variant. |
-| `--climbing-image-converged-only <bool>` | bool | true | Only promote the climbing image once the band is converged. |
+| `--climbing-image-converged-only <bool>` | bool | true | Require force convergence only at the active climbing image; false requires the whole band to converge. |
 | `--ci-activation-tol <eV/A>` | double | 0.5 | Absolute force tolerance that arms CI activation (eOn `ci_after`). |
 | `--ci-activation-factor <f>` | double | 0.8 | Relative force factor that arms CI activation (eOn `ci_after_rel`). |
-| `--converged-force <eV/A>` | double | 0.05 | Force convergence criterion for the whole band. |
+| `--converged-force <eV/A>` | double | 0.05 | Maximum per-atom force tolerance for the selected climbing-image or whole-band convergence mode. |
 | `--max-iterations N` | int | 200 | Maximum outer NEB iterations. |
 | `--spring-constant <k_max>` | double | 5.0 | NEB spring constant ceiling (`k_max`). The eOn energy-weighted taper still varies k between `0.1*k_max` and `k_max` by image energy. 5.0 is the eOn default; at 0.1 a steep exothermic band tears within one relaxation. |
 | `--spring-constant-min <k_min>` | double | -1.0 | Spring constant floor for the variable-spring taper. Negative derives `0.1*k_max`. |
@@ -119,6 +119,7 @@ eOn's `OCINEBController`.
 | `--mmf-angle-tol <cos>` | double | 0.85 | Alignment cosine tolerance for the dimer rotation. |
 | `--mmf-max-phases N` | int | 0 | Max burst phases; 0 uses condition-driven stopping. |
 | `--mmf-max-inner-iter N` | int | 0 | Max dimer inner iterations per phase. |
+| `--dimer-kappa-beta LENGTH` | double | 0 | Xiao basin constrained dimer switching length; 0 disables, paper uses 5 A. Available in gprd and gprn; requires RGSADDLE_LIBRARY with the kappa force ABI. |
 | `--mmf-max-rot-iter N` | int | 10 | Max dimer rotation iterations. |
 | `--mmf-eval-image1 <bool>` | bool | true | Evaluate image 1 during the burst. |
 | `--mmf-perturb <A>` | double | 0.05 | Perturbation distance along the dimer mode. |
@@ -227,7 +228,10 @@ surrogate is built, trained, and trusted.
 | `--variance-accept-tau <tau>` | double | 0.0 | Absolute variance-acceptance threshold. |
 | `--variance-accept-tau-relative <tau>` | double | -1.0 | Relative variance-acceptance threshold; negative keeps the `OCINEBConfig` default. |
 | `--imspe-refit-skip-relative-tol <tol>` | double | 0.0 | Skip an IMSPE-triggered refit below this relative tolerance. |
-| `--band-certificate-force-scale <s>` | double | 1.0 | Scales the force threshold the band certificate is checked against (`GPNEBConfig::band_certificate_force_scale`). |
+| `--band-certificate-force-scale <eV/A>` | double | 0.0 | Additional measured path-force threshold. A positive value requires neighbouring images to satisfy it even in CI-only mode; non-positive disables that additional requirement. |
+| `--band-midpoint-certificate <bool>` | bool | false | Require relaxed segment midpoints to lie below the climbing image, using additional oracle measurements when needed. |
+| `--ci-index-certificate <bool>` | bool | false | Measure true-PES curvatures at the converged climbing image and require a verified first-order saddle. |
+| `--band-leak-bound <bool>` | bool | false | Require the measured chord-discretization leak to meet the force tolerance. |
 | `--band-refinements N` | int | 0 | Maximum band refinement rounds after the first certified band (`band_refinement_max`); 0 disables refinement. |
 | `--first-attempt-wall-seconds <s>` | double | 0.0 | Wall-clock budget for the first attempt before the driver gives up on it (`first_attempt_wall_seconds`); 0 means no budget. |
 
@@ -263,9 +267,39 @@ surrogate is built, trained, and trusted.
 | --- | --- | --- | --- |
 | `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. |
 | `--write-con <neb.con>` | path | none | Write a multi-frame readcon spec-v2 file with per-image energy and `neb_band`/`neb_bead` metadata. |
+| `--oracle-stencil <path>` | path | none | After convergence, measure the saddle and every positive and negative Cartesian displacement once across MPI ranks. Write measured energies, gradients, species, cell, physical call count, and measurement wall time to JSON. An incomplete stencil or failed write returns a nonzero exit status. |
+| `--oracle-stencil-step <Angstrom>` | float | 0.01 | Finite positive displacement for the independent Cartesian validation stencil. |
 | `--trace-band-history <bool>` / `--no-trace-band-history` | bool | false | Record a per-outer-iteration band trace (energies, per-image posterior variance, hyperparameters) into the HDF5 `/trace` group and, when `--write-con` is also given, into the con-v2 trace file. |
 | `--trace-con <neb_trace.con>` | path | none | Trace output path when `--trace-band-history` is set. |
 | `--gp-report-level N` | int | 0 | GP fit reporting verbosity: 0 quiet, 1 warnings, 2 fit summaries, 3 deep internals. |
 | `--profile-predict-mean <bool>` | bool | false | Time-split the mean prediction path. |
 | `--profile-energy-split <bool>` | bool | false | Time-split the energy prediction path. |
 | `--profile-gradient-split <bool>` | bool | false | Time-split the gradient prediction path. |
+
+Both `gprn` and `gprd` accept `--oracle-stencil` and `--oracle-stencil-step`.
+The Cartesian stencil contains `6*N + 1` independent oracle measurements for
+`N` atoms. In `gprn`, its calls contribute to `Oracle calls (with validation)`
+and are excluded from `Oracle calls (to convergence)`. In `gprd`, the
+`Cartesian validation stencil` line reports validation calls and wall time
+separately from `Oracle calls (dimer total)`. Each driver uses the same
+potential instance and assigns each stencil position to one MPI rank.
+The native index certificate
+uses its own projected displacement stencil. The JSON retains unprojected
+gradients in eV/Angstrom so `scripts/validate_saddle.py::analyze_saddle` can
+apply its Cartesian finite differences, mass weighting, and rigid-mode
+projection through `scripts/oracle_stencil.py::OracleStencilCalculator`.
+
+For a stencil written to `oracle-stencil.json`, generate the frequency report
+without loading the oracle model or making additional potential evaluations:
+
+```sh
+python scripts/validate_saddle.py --oracle-stencil oracle-stencil.json --json validation.json
+```
+
+The report includes the imaginary-mode count, forces, frequencies, artifact
+checksum, original measurement count, and additional oracle calls (zero).
+The stencil supplies the geometry, element identities, and cell. If
+`--geometry` is also supplied, it must match those measurements. Use the same
+`--displacement` as `--oracle-stencil-step` when changing the 0.01 Angstrom
+default. Basin descents with `--irc-step` require a live model because they
+request positions outside the measured stencil.

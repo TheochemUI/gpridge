@@ -26,7 +26,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
                    FuncName func_to_min, ClassName& holder,
                    double current_barrier_strength,
-                   const Eigen::VectorXd& lengthscale_rho0)
+                   const Eigen::VectorXd& lengthscale_rho0,
+                   const MapObjectiveConfig* objective_config)
 {
     double sigma0 = 1e-4;
     gpr::Index_t func_count = 1;
@@ -38,6 +39,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     bool success = true;
     this->failedOptim = false;
     this->exhaustedIterationBudget = false;
+    this->warmStartInfeasible = false;
     gpr::Index_t nsuccess = 0;
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::io::LogManager log_man;
@@ -54,61 +56,14 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
 
-    // --- Lambda wrapper for priors and adaptive barriers ---
-    //
-    // Data-driven ceiling on log(magnSigma2): tie the barrier to the
-    // empirical target variance so it scales with the actual signal
-    // (Rasmussen-Williams sec. 5.4.1). c=100 leaves headroom for
-    // damped-Newton steps while still preventing kernel-rank collapse at
-    // magnSigma2 ~ 1e3 * Var(y). No absolute floor: an eV-scale constant
-    // like log(2.0) is unit-carrying and wrong whenever the target scale is
-    // not eV (standardized targets, other units, or a genuinely tiny-signal
-    // system). The ceiling is 100*signal_variance alone; see
-    // have_signal_variance below for the degenerate case.
-    const bool use_magn_ceiling = y.size() > 0;
-    double signal_variance = 1.0;
-    if (use_magn_ceiling) {
-        // Split y into its energy and gradient blocks, not Var([E; G]). y
-        // concatenates the energies (one per configuration, contiguous head)
-        // with the Cartesian gradients; x is N_cfg*(D+1) x (D+1), so the
-        // energy block is the leading y.size()/x.cols() entries. Peel the
-        // energy block when the [E;G] split is exact; fall back to the whole
-        // vector otherwise (mapRobustSignalVarianceAnchor then uses a robust
-        // variance over the complete target vector).
-        const Eigen::Index dcol = x.cols();
-        Eigen::Index n_e = dcol > 0 ? y.size() / dcol : 0;
-        if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
-            n_e = y.size();
-        // Anchor to the larger of the energy-block MAD variance and the
-        // gradient-implied amplitude floor (mapRobustSignalVarianceAnchor,
-        // gpr/ml/MapObjective.h): the GP fits energies AND gradients under
-        // one shared amplitude, so an energy-channel anchor can pin magnSigma2
-        // (and thus the posterior variance, which is bounded by it) below
-        // what the observed force residuals need to be representable as
-        // uncertainty (Baker 21). The MAD (both blocks) tracks the physical
-        // spread and ignores the active-learning band's clash tail.
-        signal_variance = mapRobustSignalVarianceAnchor(x, n_e, y, w);
-    }
-    // have_signal_variance is true only when the anchor carries a real,
-    // data-derived scale. mapRobustSignalVarianceAnchor floors at 1e-6, and
-    // a fully degenerate observation (identical energies AND negligible
-    // gradients) returns exactly that floor: there is then no data-derived
-    // scale to bound magnSigma2 against, so the ceiling barrier switches
-    // off rather than pinning to an arbitrary constant. The floor value
-    // itself still serves the half-Cauchy magnitude-prior scale, which is
-    // unconditional on the ceiling.
-    const bool have_signal_variance = use_magn_ceiling &&
-                                      std::isfinite(signal_variance) &&
-                                      signal_variance > 1e-6;
-    const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
-    const double barrier_strength = std::min(current_barrier_strength, 0.5);
-    MapObjectiveConfig map_cfg;
-    map_cfg.signal_variance = signal_variance;
-    map_cfg.barrier_strength = barrier_strength;
-    map_cfg.use_magn_ceiling = have_signal_variance;
-    map_cfg.max_log_magnSigma2 = max_log_magnSigma2;
-    map_cfg.lengthscale_rho0 = lengthscale_rho0;
-    mapConfigFromSettings(settings, map_cfg);
+    const MapObjectiveConfig map_cfg =
+        objective_config != nullptr
+            ? *objective_config
+            : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                     lengthscale_rho0, settings);
+    const double barrier_strength = map_cfg.barrier_strength;
+    const double max_log_magnSigma2 = map_cfg.max_log_magnSigma2;
+    const bool have_signal_variance = map_cfg.use_magn_ceiling;
     if (settings.common.report_level >= 1)
         log_man << "Effective barrier strength " << barrier_strength << "\n";
     if (settings.common.report_level >= 1 && have_signal_variance)
@@ -118,6 +73,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // weakly-informative priors and interior-point barriers.
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
                                   double& energy, Eigen::VectorXd& gradient) {
+        if (!mapParametersInDomain(w_current, map_cfg)) {
+            energy = std::numeric_limits<double>::infinity();
+            gradient = Eigen::VectorXd::Zero(w_current.size());
+            return;
+        }
         // 1. Call the original function to get the base energy and gradient
         gpr::EnergyAndGradient eg_wrapper(energy, gradient);
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
@@ -141,10 +101,17 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
 
         applyMapPenalty(w_current, map_cfg, energy, &gradient);
+        projectMapGradient(map_cfg, gradient);
     };
 
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
         if (settings.common.report_level < 1) return;
+
+        if (!mapParametersInDomain(trial, map_cfg)) {
+            log_man << " Warning! Proposed SCG step left the parameter "
+                       "domain; increasing lambda and retrying\n";
+            return;
+        }
 
         if (map_cfg.use_magn_ceiling &&
             !detail::isLogBarrierInterior(max_log_magnSigma2 - trial(0))) {
@@ -172,15 +139,40 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     };
 
     // Initial function value and gradient
+    // A warm start can sit outside the MAP amplitude barrier: the ceiling
+    // follows the signal-variance anchor of the rows being fitted, so a
+    // theta fitted on another row set (a session GP attached to a dimer
+    // whose rows span a smaller energy range) lands above it, every trial
+    // step then crosses the barrier, lambda climbs to its limit and the
+    // fit never moves. Projecting the amplitude alone leaves the rest of
+    // theta inconsistent with it (the escape dimer's curvature went to
+    // -2918 eV/A^2 on such a state); the flag lets the caller re-seed.
+    if (map_cfg.use_magn_ceiling && w.size() > 0 &&
+        !detail::isLogBarrierInterior(max_log_magnSigma2 - w(0))) {
+        this->warmStartInfeasible = true;
+        if (settings.common.report_level >= 1) {
+            log_man << " Warm start log(magnSigma2)=" << w(0)
+                    << " is outside the barrier at " << max_log_magnSigma2
+                    << "; the fit cannot move from it\n";
+        }
+    }
+
     evaluate_penalized(w, f_old, r_old);
+    if (!std::isfinite(f_old) || !r_old.allFinite()) {
+        this->failedOptim = true;
+        return;
+    }
 
     r = r_old;
     p = -r;
+    double objective_min = f_old;
+    double objective_max = f_old;
 
     if (settings.common.report_level >= 1) log_man << "\n";
 
     // Main optimization loop
-    while (iter_counter < settings.common.max_iter) {
+    while (settings.common.max_iter == 0 ||
+           iter_counter < settings.common.max_iter) {
         if (settings.common.report_level >= 1)
             log_man << " SCG iteration: " << iter_counter << "\n";
 
@@ -195,13 +187,17 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             kappa = p.dot(p);
 
             if (kappa < DBL_EPSILON) {
-                if (settings.common.report_level >= 2) {
-                    log_man << " Gradient smaller than machine precission"
-                            << "\n";
+                if (r.squaredNorm() < DBL_EPSILON) {
+                    this->failedOptim = false;
+                    exit_code = 1;
+                    break;
                 }
-                this->failedOptim = true;
-                exit_code = 1;
-                break;
+                // Conjugate directions can cancel while the gradient remains
+                // nonzero. Restart the recurrence along steepest descent.
+                p = -r;
+                mu = p.dot(r);
+                kappa = p.squaredNorm();
+                nsuccess = 0;
             }
 
             const double barrier_curvature =
@@ -263,6 +259,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             delta = settings.lambda * kappa;
             settings.lambda -= gamma / kappa;
         }
+        if (!std::isfinite(delta) || !(delta > 0.0) || !std::isfinite(mu) ||
+            !std::isfinite(settings.lambda)) {
+            this->failedOptim = true;
+            break;
+        }
 
         // Step 5
         alpha = -mu / delta;
@@ -275,6 +276,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             log_nonfinite_step_reason(x_new);
 
             settings.lambda = std::min(4. * settings.lambda, lambdamax);
+            if (settings.lambda >= settings.lambda_limit) {
+                this->failedOptim = true;
+                break;
+            }
             delta = gamma + settings.lambda * kappa;
             if (delta <= 0) {
                 delta = settings.lambda * kappa;
@@ -293,6 +298,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
         }
+        if (!std::isfinite(f_new) || !r_new.allFinite()) {
+            this->failedOptim = true;
+            break;
+        }
 
         // Step 6
         // check data types of f_new and f_old
@@ -308,25 +317,31 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
 
         if (success) {
+            objective_min = std::min(objective_min, f_new);
+            objective_max = std::max(objective_max, f_new);
+            // The step is measured against the same stationarity scale
+            // the refit-skip test uses on the Newton step
+            // (objectiveStationaritySkipThreshold: tolerance_sol times
+            // one plus the parameter norm): converging the fit tighter
+            // than the shift that would trigger the next refit buys
+            // nothing the surrogate can use.
             const bool solution_converged =
-                findMaxAbsValue(p * alpha) < settings.common.tolerance_sol;
+                settings.stationarity_step_stop
+                    ? (p * alpha).norm() <
+                          settings.common.tolerance_sol * (1.0 + w.norm())
+                    : findMaxAbsValue(p * alpha) <
+                          settings.common.tolerance_sol;
             const bool objective_converged =
                 std::fabs(f_new - f_old) <
-                settings.common.tolerance_func * (std::fabs(f_old) + 1.0);
+                settings.common.tolerance_func *
+                    (1.0 + (objective_max - objective_min));
             if (solution_converged && objective_converged) {
                 exit_code = 2;
                 this->failedOptim = false;
                 break;
             } else {
-                // Relative (plus unit-floor) function-change test. An absolute
-                // tolerance on |f_new - f_old| is a scale-magic number: the
-                // marginal-likelihood objective scales with the target
-                // magnitude, so under un-normalized (raw eV) targets the NLML
-                // and its per-step change are large and never fall below an
-                // O(1)-tuned absolute tolerance -- SCG then runs to the
-                // iteration cap (Success: 0) even when f has flattened. Scaling
-                // by (|f_old| + 1) converges on the relative change and reduces
-                // to the original test when |f| ~ 1.
+                // The observed objective range sets the relative change scale
+                // independently of any additive likelihood constant.
                 // Update variables for new position
                 f_old = f_new;
 
@@ -380,11 +395,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         ++iter_counter;
     }
 
-    // Hitting max_iter is a budget stop. failedOptim stays true so
-    // unconstrained fits still report Success: 0; exhaustedIterationBudget
-    // lets a warm-start cap accept the bounded step instead of retrying
-    // the full max_iter.
-    if (iter_counter == settings.common.max_iter) {
+    // A positive explicit iteration limit reports failure when exhausted.
+    // Zero leaves termination to convergence and numerical failure checks.
+    if (settings.common.max_iter > 0 &&
+        iter_counter == settings.common.max_iter) {
         exit_code = 0;
         this->failedOptim = true;
         this->exhaustedIterationBudget = true;

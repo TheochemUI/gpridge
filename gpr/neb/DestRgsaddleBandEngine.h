@@ -25,7 +25,7 @@ namespace detail {
 /// not need dest rgmin.
 class DestRgsaddleBandEngine final : public BandRelaxationEngine {
 public:
-    enum class Method { Fire = 0, Lbfgs = 1 };
+    enum class Method { Fire = 0, Lbfgs = 1, Rtr = 2 };
 
     DestRgsaddleBandEngine() = default;
     ~DestRgsaddleBandEngine() override
@@ -37,7 +37,8 @@ public:
     DestRgsaddleBandEngine& operator=(const DestRgsaddleBandEngine&) = delete;
 
     /// Bind a loaded dest client and a full band (endpoints included).
-    /// n_images >= 3. method is dest FIRE (0) or L-BFGS (1).
+    /// n_images >= 3. method is dest FIRE (0), L-BFGS (1) or the band
+    /// Riemannian trust region RTR-tCG (2).
     bool bind(DestRgsaddleClient& client, int64_t n_images, int64_t n_atoms,
               const double* positions, Method method = Method::Fire)
     {
@@ -46,17 +47,18 @@ public:
             return false;
         }
         release();
-        gpr_rgsaddle_band_config_t cfg{};
-        cfg.version.major = GPR_RGSADDLE_ABI_MAJOR;
+        rgsaddle_band_config_t cfg{};
+        cfg.version.major = RGSADDLE_ABI_MAJOR;
         cfg.version.minor = 0;
         cfg.tangent = 1;
         cfg.spring = 0;
         cfg.projection = 1;
-        cfg.method = method == Method::Lbfgs ? 1 : 0;
+        cfg.method =
+            method == Method::Lbfgs ? 1 : (method == Method::Rtr ? 2 : 0);
         cfg.spring_k = 0.1;
         cfg.ci_trigger_factor = 0.0;
         cfg.force_tol = 1e-3;
-        cfg.force_gate = 2;
+        cfg.force_gate = RGSADDLE_FORCE_MAX_ATOM;
         cfg.max_move = 0.1;
         cfg.memory = 20;
         band_ = client.bandCreate(&cfg, n_images, n_atoms, positions);
@@ -72,7 +74,7 @@ public:
         return true;
     }
 
-    void setSurface(gpr_rgsaddle_surface_fn surface, void* user)
+    void setSurface(rgsaddle_surface_fn surface, void* user)
     {
         surface_ = surface;
         user_ = user;
@@ -93,7 +95,7 @@ public:
         if (before.size() != interior_dof_) return false;
         packInteriors(before);
         if (client_->bandSetPositions(band_, full_.data()) != 0) return false;
-        gpr_rgsaddle_report_t report{};
+        rgsaddle_report_t report{};
         const int rc = client_->bandStep(band_, surface_, user_, &report);
         if (rc != 0) return false;
         if (client_->bandPositions(band_, full_.data()) != 0) return false;
@@ -196,7 +198,7 @@ private:
 
     DestRgsaddleClient* client_ = nullptr;
     DestRgsaddleClient::Band band_ = nullptr;
-    gpr_rgsaddle_surface_fn surface_ = nullptr;
+    rgsaddle_surface_fn surface_ = nullptr;
     void* user_ = nullptr;
     int64_t n_images_ = 0;
     int64_t n_atoms_ = 0;

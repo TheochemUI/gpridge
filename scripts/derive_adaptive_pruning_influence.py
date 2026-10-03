@@ -50,6 +50,11 @@ Two identities the implementation rests on.
 Run:  python scripts/derive_adaptive_pruning_influence.py
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import numpy as np
 import sympy as sp
 
@@ -191,7 +196,6 @@ def check_band_influence_is_prunable_signal():
     # target (a poisoning row). Its band influence must be smaller than a
     # near-band point's, so the influence criterion prunes the outlier
     # and keeps the informative rows.
-
     def se(a, b, ell=0.4):
         return np.exp(-0.5 * ((a[:, None] - b[None, :]) / ell) ** 2)
 

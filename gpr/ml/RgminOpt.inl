@@ -10,12 +10,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 
-// The eval and grad callbacks, the tensor view and the objective context
-// are the SCG waist's. Only the entry point differs: this one drives
-// rgmin_minimize over the solver axis instead of rgmin_minimize_scg with
-// SCG parameters and a curvature callback.
-#include "RgminScg.h"
+#include "RgminObjective.h"
 
 namespace funcmin {
 
@@ -24,48 +21,66 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                         const Eigen::VectorXd& y, Eigen::VectorXd& w,
                         FuncName func_to_min, ClassName& holder,
                         double current_barrier_strength,
-                        const Eigen::VectorXd& lengthscale_rho0)
+                        const Eigen::VectorXd& lengthscale_rho0,
+                        const MapObjectiveConfig* objective_config)
 {
     failedOptim = false;
     exhaustedIterationBudget = false;
+    logical_objective_work = 0;
+    physical_objective_work = 0;
 
-    // Identical MAP configuration to RgminScg and SCG.inl: the objective
-    // being minimised must not depend on which solver walks it, or a
-    // method comparison measures two different problems.
-    const bool use_magn_ceiling = y.size() > 0;
-    double signal_variance = 1.0;
-    if (use_magn_ceiling) {
-        const Eigen::Index dcol = x.cols();
-        Eigen::Index n_e = dcol > 0 ? y.size() / dcol : 0;
-        if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
-            n_e = y.size();
-        signal_variance = mapRobustSignalVarianceAnchor(x, n_e, y, w);
+    const MapObjectiveConfig map_cfg =
+        objective_config != nullptr
+            ? *objective_config
+            : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                     lengthscale_rho0, settings);
+
+    restoreMapAmplitudeFeasibility(w, map_cfg);
+
+    Eigen::VectorXd lower = Eigen::VectorXd::Constant(
+        w.size(), -std::numeric_limits<double>::infinity());
+    Eigen::VectorXd upper = -lower;
+    const auto intersect = [&](const Eigen::VectorXd& side, bool is_lower) {
+        if (side.size() == 0) return true;
+        if (side.size() != w.size() || side.array().isNaN().any()) return false;
+        if (is_lower)
+            lower = lower.cwiseMax(side);
+        else
+            upper = upper.cwiseMin(side);
+        return true;
+    };
+    if (!intersect(box_lo, true) || !intersect(box_hi, false) ||
+        !intersect(map_cfg.parameter_lower, true) ||
+        !intersect(map_cfg.parameter_upper, false)) {
+        failedOptim = true;
+        return;
     }
-    const bool have_signal_variance = use_magn_ceiling &&
-                                      std::isfinite(signal_variance) &&
-                                      signal_variance > 1e-6;
-    MapObjectiveConfig map_cfg;
-    map_cfg.signal_variance = signal_variance;
-    map_cfg.barrier_strength = std::min(current_barrier_strength, 0.5);
-    map_cfg.use_magn_ceiling = have_signal_variance;
-    map_cfg.max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
-    map_cfg.lengthscale_rho0 = lengthscale_rho0;
-    mapConfigFromSettings(settings, map_cfg);
+    const bool inertial =
+        method == rgmin::Method::Fire || method == rgmin::Method::Fire2;
+    if (inertial && map_cfg.use_magn_ceiling && w.size() > 0) {
+        upper(0) = std::min(
+            upper(0), std::nextafter(map_cfg.max_log_magnSigma2,
+                                     -std::numeric_limits<double>::infinity()));
+    }
+    if ((lower.array() > upper.array()).any()) {
+        failedOptim = true;
+        return;
+    }
+    const bool has_box =
+        lower.array().isFinite().any() || upper.array().isFinite().any();
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
-    Ctx ctx;
-    ctx.x = &x;
-    ctx.x_ind = &x_ind;
-    ctx.y = &y;
-    ctx.holder = &holder;
-    ctx.func = func_to_min;
-    ctx.map_cfg = map_cfg;
-    ctx.exact_curvature = false;  // no curvature callback on this entry
+    Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg, false, true);
+    const auto record_work = [&] {
+        logical_objective_work = ctx.logicalObjectiveWork();
+        physical_objective_work = ctx.physicalObjectiveWork();
+    };
+    ctx.trace_evaluations = settings.common.report_level >= 3;
 
     std::vector<double> wbuf(static_cast<std::size_t>(w.size()));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size()) = w;
-    DLManagedTensorVersioned* xt =
-        rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size());
+    const RgminTensorHandle xt(
+        rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) {
         failedOptim = true;
         return;
@@ -73,37 +88,174 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     rgmin::OptimizeControl ctrl;
     ctrl.max_iterations = static_cast<std::size_t>(settings.common.max_iter);
-    if (ctrl.max_iterations == 0) ctrl.max_iterations = 1;
-    ctrl.gtol = gtol;
-    ctrl.istep = 1.0;
+    ctrl.gtol = gtol > 0.0 ? gtol
+                           : std::min(settings.common.tolerance_func,
+                                      settings.common.tolerance_sol);
+    ctrl.istep = inertial ? 0.1 : 1.0;
     ctrl.memory = memory;
-    ctrl.maxmove = maxmove;
+    // A log-space step of norm log(2) bounds every multiplicative change
+    // in covariance amplitude and length scales between one half and two.
+    ctrl.maxmove = maxmove > 0.0 ? maxmove : (inertial ? std::log(2.0) : 0.0);
 
-    rgmin::Solver session(method, ctrl.to_control(),
-                          static_cast<std::size_t>(w.size()));
-    session.set_highs(true);
-    if (maxmove > 0.0) session.set_maxmove(maxmove);
-    if (box_lo.size() == static_cast<Eigen::Index>(w.size()) ||
-        box_hi.size() == static_cast<Eigen::Index>(w.size())) {
-        session.set_box(box_lo.size() ? box_lo.data() : nullptr,
-                        box_hi.size() ? box_hi.data() : nullptr,
-                        static_cast<std::size_t>(w.size()));
+    const auto dim = static_cast<std::size_t>(w.size());
+    // Empty and all-true masks describe the same tangent space. Solver
+    // memory depends on that space, independently of how it is specified.
+    const std::vector<bool> active_parameters =
+        map_cfg.active_parameters.empty() ? std::vector<bool>(dim, true)
+                                          : map_cfg.active_parameters;
+    const bool reuse =
+        persistent_session && session != nullptr && session_dim == dim &&
+        session_method == method && session_memory == ctrl.memory &&
+        session_gtol == ctrl.gtol && session_maxmove == ctrl.maxmove &&
+        session_active == active_parameters;
+    if (reuse) {
+        // The box bounds the next fit's rows, not the curvature the
+        // memory holds: a changed box (the amplitude ceiling and the
+        // length-scale floors follow the data) is re-applied to the kept
+        // session.
+        const bool box_changed =
+            session_has_box != has_box ||
+            (has_box && (session_lower != lower || session_upper != upper));
+        if (box_changed &&
+            session->set_box(has_box ? lower.data() : nullptr,
+                             has_box ? upper.data() : nullptr, dim) != 0) {
+            session.reset();
+            failedOptim = true;
+            if (settings.common.report_level >= 1) {
+                std::fprintf(stderr,
+                             "rgmin MAP optimizer cannot enforce its "
+                             "coordinate box.\n");
+            }
+            return;
+        }
+        session_has_box = has_box;
+        session_lower = lower;
+        session_upper = upper;
+        session->rebase();
+        ++warm_starts;
+        if (settings.common.report_level >= 1) {
+            std::fprintf(stderr,
+                         "rgmin MAP optimizer: warm start from the previous "
+                         "fit's memory.\n");
+        }
+    } else {
+        session =
+            std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
+        const int highs_status = session->set_highs(true);
+        if (maxmove > 0.0) session->set_maxmove(maxmove);
+        if (has_box) {
+            const int box_status =
+                session->set_box(lower.data(), upper.data(), dim);
+            if (highs_status != 0 || box_status != 0) {
+                session.reset();
+                failedOptim = true;
+                if (settings.common.report_level >= 1) {
+                    std::fprintf(stderr,
+                                 "rgmin MAP optimizer cannot enforce its "
+                                 "coordinate box.\n");
+                }
+                return;
+            }
+        }
+        session_dim = dim;
+        session_method = method;
+        session_memory = ctrl.memory;
+        session_gtol = ctrl.gtol;
+        session_maxmove = ctrl.maxmove;
+        session_has_box = has_box;
+        session_lower = lower;
+        session_upper = upper;
+        session_active = active_parameters;
     }
 
     rgmin::Report report{};
+    bool step_converged = false;
     try {
-        report = session.step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt);
-    } catch (...) {
-        rgmin_tensor_free(xt);
+        for (std::size_t iteration = 0;
+             ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
+             ++iteration) {
+            const std::vector<double> previous = wbuf;
+            ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
+            report =
+                session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt.get());
+            if (ctx.failure.failed()) break;
+            ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
+            if (settings.common.report_level >= 2) {
+                std::fprintf(stderr,
+                             "[map-rgmin] step=%zu value=%.17g "
+                             "gradient_norm=%.17g theta=",
+                             report.steps, report.value, report.grad_norm);
+                for (const double parameter: wbuf)
+                    std::fprintf(stderr, " %.17g", parameter);
+                std::fprintf(stderr, "\n");
+            }
+            if (!std::isfinite(report.value) ||
+                !std::isfinite(report.grad_norm) ||
+                report.grad_norm <= ctrl.gtol) {
+                break;
+            }
+            if (wbuf == previous) break;
+            // Stationarity on the step, the scale of the refit-skip test
+            // (tolerance_sol times one plus the parameter norm): a move
+            // below the shift that would trigger the next refit ends the
+            // fit as converged.
+            if (settings.stationarity_step_stop) {
+                double step_sq = 0.0, norm_sq = 0.0;
+                for (std::size_t k = 0; k < wbuf.size(); ++k) {
+                    const double d = wbuf[k] - previous[k];
+                    step_sq += d * d;
+                    norm_sq += wbuf[k] * wbuf[k];
+                }
+                const double step_tolerance =
+                    settings.common.tolerance_sol * (1.0 + std::sqrt(norm_sq));
+                if (step_tolerance > 0.0 &&
+                    std::sqrt(step_sq) <= step_tolerance) {
+                    step_converged = true;
+                    break;
+                }
+            }
+        }
+        if (!ctx.failure.failed() &&
+            ctx.restoreHolderAt(Eigen::Map<const Eigen::VectorXd>(
+                wbuf.data(), w.size())) != RGMIN_SUCCESS)
+            throw std::runtime_error(
+                "rgmin cannot restore final objective state");
+    } catch (const std::exception& error) {
+        record_work();
+        if (settings.common.report_level >= 1) {
+            if (ctx.failure.failed())
+                ctx.failure.report();
+            else
+                std::fprintf(stderr, "rgmin MAP optimizer failed: %s\n",
+                             error.what());
+        }
+        session.reset();
         failedOptim = true;
         return;
     }
-    rgmin_tensor_free(xt);
+    record_work();
+    if (ctx.failure.failed()) {
+        if (settings.common.report_level >= 1) ctx.failure.report();
+        session.reset();
+        failedOptim = true;
+        return;
+    }
+    if (!persistent_session) session.reset();
     w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
 
-    if (report.steps >= ctrl.max_iterations) {
-        failedOptim = true;
-        exhaustedIterationBudget = true;
+    const bool converged = std::isfinite(report.value) &&
+                           std::isfinite(report.grad_norm) &&
+                           (report.grad_norm <= ctrl.gtol || step_converged);
+    failedOptim = !converged;
+    exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
+                               report.steps >= ctrl.max_iterations;
+    // A fit that did not converge leaves no memory the next fit trusts.
+    if (failedOptim) session.reset();
+    if (failedOptim && settings.common.report_level >= 1) {
+        std::fprintf(stderr,
+                     "rgmin MAP optimizer did not converge: value=%.17g "
+                     "gradient_norm=%.17g tolerance=%.17g steps=%zu\n",
+                     report.value, report.grad_norm, ctrl.gtol, report.steps);
     }
 }
 

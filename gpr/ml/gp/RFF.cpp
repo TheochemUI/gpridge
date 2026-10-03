@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "../GaussianProcessRegression.h"
+#include "../PhaseTimers.h"
 #include "../RFFModel.h"
 
 namespace gpr {
@@ -46,8 +47,26 @@ void GaussianProcessRegression::buildRFFModel(const Observation& training_data,
             : kRFFNoiseGFloor;
     const double rff_noise_e = std::max(sigma2_safe, kRFFNoiseEFloor);
     const double rff_noise_g = std::max(jitter_safe, kRFFNoiseGFloor);
-    rff_model_.build(*sexpat_cov_func, atoms_config, training_data, D_rff,
+    // The random-feature regression fits the residual about the prior
+    // mean (ZBL when active), exactly as the exact posterior does; the mean
+    // is added back in calculatePotentialRFF. Without this the RFF model
+    // could not be used under the ZBL prior mean at all.
+    Observation residual = training_data;
+    if (zblPriorMeanActive()) {
+        for (Eigen::Index r = 0; r < residual.R.rows(); ++r) {
+            double e_mean = 0.0;
+            Eigen::VectorXd g_mean;
+            evaluatePriorMeanTargets(residual.R.row(r).transpose(), e_mean,
+                                     g_mean);
+            if (residual.E.rows() > r && residual.E.cols() > 0)
+                residual.E(r, 0) -= e_mean;
+            if (residual.G.rows() > r && residual.G.cols() == g_mean.size())
+                residual.G.row(r) -= g_mean.transpose();
+        }
+    }
+    rff_model_.build(*sexpat_cov_func, atoms_config, residual, D_rff,
                      rff_noise_e, rff_noise_g);
+    PhaseTimers::notePeak("rff_build");
     rff_features_ = D_rff;
 }
 
@@ -58,6 +77,7 @@ void GaussianProcessRegression::calculatePotentialRFF(Observation& image1)
     // regression in the random-feature space. Bumps the GP's call
     // counter to keep diagnostic parity with the exact-GP predict.
     rff_model_.calculatePotential(image1);
+    addPriorMeanToObservation(image1);
     ++num_of_potential_calls;
 }
 

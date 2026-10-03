@@ -1,0 +1,27 @@
+// Binary64 Schur complements and reconstruction across covariance scales.
+prec = 256!;
+display = decimal!;
+for scale in [|2^(-30),1,2^30|] do {
+    for noise in [|2^(-40),2^(-20),1|] do {
+        a = round(scale,D,RN);
+        b = round(3*scale/8,D,RN);
+        c = round(scale/3,D,RN);
+        x = round(5*scale^2/4,D,RN);
+        y = round(7*scale^2/8,D,RN);
+        u_exact = x/a;
+        v_exact = (y-b*u_exact)/c;
+        trailing = round(u_exact^2+v_exact^2+noise*scale^2,D,RN);
+        u = round(x/a,D,RN);
+        v = round(round(y-round(b*u,D,RN),D,RN)/c,D,RN);
+        gram = round(round(u*u,D,RN)+round(v*v,D,RN),D,RN);
+        schur = round(trailing-gram,D,RN);
+        diagonal = round(sqrt(schur),D,RN);
+        reconstructed = round(gram+round(diagonal^2,D,RN),D,RN);
+        residual = max(abs(round(a*u,D,RN)-x),
+                    abs(round(round(b*u,D,RN)+round(c*v,D,RN),D,RN)-y),
+                    abs(reconstructed-trailing));
+        bound = 64*2^(-52)*max(scale^2,abs(trailing));
+        print("CHECK schur_reconstruction",schur > 0 && residual <= bound);
+    };
+};
+quit;

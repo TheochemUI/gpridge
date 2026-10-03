@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+#ifndef GPR_LINALG_CHOLESKYPANELS_H_
+#define GPR_LINALG_CHOLESKYPANELS_H_
+
+#include <Eigen/Core>
+#include <algorithm>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace gpr::linalg {
+
+/// Lower Cholesky columns stored in panels, without the unused upper blocks.
+/// Solves use dense triangular diagonal blocks and matrix products below them.
+class CholeskyPanels {
+public:
+    static constexpr Eigen::Index panel_columns = 64;
+
+    CholeskyPanels() = default;
+
+    explicit CholeskyPanels(Eigen::Index order,
+                            Eigen::Index width = panel_columns)
+        : CholeskyPanels(order, width, {})
+    {
+    }
+
+private:
+    friend class ScalapackPDPotrfInverse;
+    using StorageAllocator =
+        std::function<std::shared_ptr<double>(Eigen::Index)>;
+
+    CholeskyPanels(Eigen::Index order, Eigen::Index width,
+                   const StorageAllocator& allocate)
+        : order_(order)
+    {
+        if (order < 0 || width <= 0)
+            throw std::invalid_argument("invalid Cholesky panel shape");
+        Eigen::Index entries = 0;
+        for (Eigen::Index first = 0; first < order;) {
+            const Eigen::Index rows = order - first;
+            const Eigen::Index columns = std::min(width, rows);
+            if (rows >
+                (std::numeric_limits<Eigen::Index>::max() - entries) / columns)
+                throw std::length_error("Cholesky panel storage is too large");
+            panels_.push_back({first, columns, entries});
+            entries += rows * columns;
+            first += columns;
+        }
+        entries_ = entries;
+        if (allocate) shared_values_ = allocate(entries);
+        if (!shared_values_) values_.resize(entries);
+    }
+
+public:
+    static CholeskyPanels fromLower(const Eigen::MatrixXd& lower)
+    {
+        if (lower.rows() != lower.cols())
+            throw std::invalid_argument("Cholesky factor must be square");
+        CholeskyPanels result(lower.rows());
+        for (Eigen::Index i = 0; i < result.panelCount(); ++i) {
+            const auto& part = result.panels_[i];
+            result.panel(i) =
+                lower.block(part.first, part.first, lower.rows() - part.first,
+                            part.columns);
+        }
+        return result;
+    }
+
+    [[nodiscard]] Eigen::Index panelCount() const noexcept
+    {
+        return static_cast<Eigen::Index>(panels_.size());
+    }
+
+    [[nodiscard]] Eigen::Map<Eigen::MatrixXd> panel(Eigen::Index index)
+    {
+        const auto& part = panels_.at(static_cast<std::size_t>(index));
+        if (shared_values_ && shared_read_only_) {
+            values_ = Eigen::Map<const Eigen::VectorXd>(shared_values_.get(),
+                                                        entries_);
+            shared_values_.reset();
+            shared_read_only_ = false;
+        }
+        double* data = shared_values_ ? shared_values_.get() : values_.data();
+        return {data + part.offset, order_ - part.first, part.columns};
+    }
+
+    [[nodiscard]] Eigen::Map<const Eigen::MatrixXd> panel(
+        Eigen::Index index) const
+    {
+        const auto& part = panels_.at(static_cast<std::size_t>(index));
+        const double* data =
+            shared_values_ ? shared_values_.get() : values_.data();
+        return {data + part.offset, order_ - part.first, part.columns};
+    }
+
+    [[nodiscard]] Eigen::Index rows() const noexcept
+    {
+        return order_;
+    }
+
+    [[nodiscard]] Eigen::Index storedElements() const noexcept
+    {
+        return entries_;
+    }
+
+    /// Immutable factor storage shared by MPI ranks on the same host.
+    [[nodiscard]] bool hasSharedStorage() const noexcept
+    {
+        return shared_values_ != nullptr;
+    }
+
+    template <typename Derived>
+    void forwardSolveInPlace(Eigen::MatrixBase<Derived>& right) const
+    {
+        if (right.rows() != order_)
+            throw std::invalid_argument("invalid Cholesky solve dimensions");
+        Eigen::Index first = 0;
+        for (Eigen::Index i = 0; i < panelCount(); ++i) {
+            const auto block = panel(i);
+            const Eigen::Index columns = block.cols();
+            const Eigen::Index trailing = block.rows() - columns;
+            auto current = right.derived().middleRows(first, columns);
+            block.topRows(columns).triangularView<Eigen::Lower>().solveInPlace(
+                current);
+            if (trailing > 0)
+                right.derived().bottomRows(trailing).noalias() -=
+                    block.bottomRows(trailing) * current;
+            first += columns;
+        }
+    }
+
+    template <typename Derived>
+    void solveInPlace(Eigen::MatrixBase<Derived>& right) const
+    {
+        forwardSolveInPlace(right);
+        Eigen::Index first = order_;
+        for (Eigen::Index i = panelCount(); i > 0;) {
+            const auto block = panel(--i);
+            const Eigen::Index columns = block.cols();
+            const Eigen::Index trailing = block.rows() - columns;
+            first -= columns;
+            auto current = right.derived().middleRows(first, columns);
+            if (trailing > 0)
+                current.noalias() -= block.bottomRows(trailing).transpose() *
+                                     right.derived().bottomRows(trailing);
+            block.topRows(columns)
+                .transpose()
+                .triangularView<Eigen::Upper>()
+                .solveInPlace(current);
+        }
+    }
+
+private:
+    struct Panel {
+        Eigen::Index first;
+        Eigen::Index columns;
+        Eigen::Index offset;
+    };
+    std::vector<Panel> panels_;
+    // One allocation keeps retired factors from fragmenting the process heap.
+    Eigen::VectorXd values_;
+    std::shared_ptr<double> shared_values_;
+    Eigen::Index entries_ = 0;
+    bool shared_read_only_ = false;
+    Eigen::Index order_ = 0;
+};
+
+}  // namespace gpr::linalg
+
+#endif

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+
+#include "LocalExecutor.h"
+
+#include <atomic>
+#include <stdexcept>
+
+namespace gpr::linalg {
+namespace {
+std::atomic<int> default_concurrency{1};
+}
+
+void configureKernelThreads(int threads)
+{
+    const LocalExecutor validated(threads);
+    default_concurrency.store(validated.concurrency(),
+                              std::memory_order_relaxed);
+}
+
+LocalExecutor::LocalExecutor()
+    : LocalExecutor(default_concurrency.load(std::memory_order_relaxed))
+{
+}
+
+LocalExecutor::LocalExecutor(int concurrency) : concurrency_(concurrency)
+{
+    if (concurrency < 1 || (concurrency > 1 && !parallelAvailable()))
+        throw std::invalid_argument(
+            "kernel threads require a positive count and parallel STL support");
+}
+
+bool LocalExecutor::parallelAvailable() noexcept
+{
+#ifdef GPR_USE_STDPAR
+    return true;
+#else
+    return false;
+#endif
+}
+
+}  // namespace gpr::linalg

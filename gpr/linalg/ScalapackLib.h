@@ -25,6 +25,7 @@
 #define GPR_LINALG_SCALAPACK_LIB_H_
 
 #include <dlfcn.h>
+#include <mpi.h>
 
 namespace gpr {
 namespace linalg {
@@ -38,7 +39,9 @@ public:
     using Cblacs_gridinfo_t = void (*)(int, int*, int*, int*, int*);
     using Cblacs_gridexit_t = void (*)(int);
     using Cblacs_exit_t = void (*)(int);
-    using Cblacs2sys_handle_t = int (*)(int);
+    using Cblacs2sys_handle_t = MPI_Comm (*)(int);
+    using Csys2blacs_handle_t = int (*)(MPI_Comm);
+    using Cfree_blacs_system_handle_t = void (*)(int);
 
     // ScaLAPACK tools (Fortran interface).
     using descinit_t = void (*)(int*, const int*, const int*, const int*,
@@ -59,6 +62,10 @@ public:
                               const int*, const int*, const int*, double*,
                               double*, const int*, const int*, const int*,
                               double*, const int*, int*);
+    using pdsyevd_t = void (*)(const char*, const char*, const int*, double*,
+                               const int*, const int*, const int*, double*,
+                               double*, const int*, const int*, const int*,
+                               double*, const int*, int*, const int*, int*);
     using pdsyevr_t = void (*)(const char*, const char*, const char*,
                                const int*, double*, const int*, const int*,
                                const int*, const double*, const double*,
@@ -69,6 +76,8 @@ public:
                                const int*, const int*, int*);
     using pdpotri_t = void (*)(const char*, const int*, double*, const int*,
                                const int*, const int*, int*);
+    using pdtrtri_t = void (*)(const char*, const char*, const int*, double*,
+                               const int*, const int*, const int*, int*);
     using pdtrsm_t = void (*)(const char*, const char*, const char*,
                               const char*, const int*, const int*,
                               const double*, const double*, const int*,
@@ -96,14 +105,18 @@ public:
     Cblacs_gridexit_t Cblacs_gridexit = nullptr;
     Cblacs_exit_t Cblacs_exit = nullptr;
     Cblacs2sys_handle_t Cblacs2sys_handle = nullptr;
+    Csys2blacs_handle_t Csys2blacs_handle = nullptr;
+    Cfree_blacs_system_handle_t Cfree_blacs_system_handle = nullptr;
     descinit_t descinit = nullptr;
     numroc_t numroc = nullptr;
     Cpdgemr2d_t Cpdgemr2d = nullptr;
     pdgesvd_t pdgesvd = nullptr;
     pdsyev_t pdsyev = nullptr;
+    pdsyevd_t pdsyevd = nullptr;
     pdsyevr_t pdsyevr = nullptr;
     pdpotrf_t pdpotrf = nullptr;
     pdpotri_t pdpotri = nullptr;
+    pdtrtri_t pdtrtri = nullptr;
     pdtrsm_t pdtrsm = nullptr;
     pdgemv_t pdgemv = nullptr;
     pdsyrk_t pdsyrk = nullptr;
@@ -155,15 +168,19 @@ private:
         ok &= bind(Cblacs_gridinfo, "Cblacs_gridinfo");
         ok &= bind(Cblacs_gridexit, "Cblacs_gridexit");
         ok &= bind(Cblacs_exit, "Cblacs_exit");
-        bind(Cblacs2sys_handle, "Cblacs2sys_handle");  // optional, not required
+        ok &= bind(Cblacs2sys_handle, "Cblacs2sys_handle");
+        ok &= bind(Csys2blacs_handle, "Csys2blacs_handle");
+        ok &= bind(Cfree_blacs_system_handle, "Cfree_blacs_system_handle");
         ok &= bind(descinit, "descinit_");
         ok &= bind(numroc, "numroc_");
         ok &= bind(Cpdgemr2d, "Cpdgemr2d");
         ok &= bind(pdgesvd, "pdgesvd_");
         ok &= bind(pdsyev, "pdsyev_");
+        bind(pdsyevd, "pdsyevd_");
         bind(pdsyevr, "pdsyevr_");
         ok &= bind(pdpotrf, "pdpotrf_");
         ok &= bind(pdpotri, "pdpotri_");
+        ok &= bind(pdtrtri, "pdtrtri_");
         ok &= bind(pdtrsm, "pdtrsm_");
         ok &= bind(pdgemv, "pdgemv_");
         ok &= bind(pdsyrk, "pdsyrk_");
@@ -210,9 +227,18 @@ inline void Cblacs_exit(int a)
 {
     gpr::linalg::ScalapackLib::instance().Cblacs_exit(a);
 }
-inline int Cblacs2sys_handle(int a)
+inline MPI_Comm Cblacs2sys_handle(int a)
 {
     return gpr::linalg::ScalapackLib::instance().Cblacs2sys_handle(a);
+}
+inline int Csys2blacs_handle(MPI_Comm communicator)
+{
+    return gpr::linalg::ScalapackLib::instance().Csys2blacs_handle(
+        communicator);
+}
+inline void Cfree_blacs_system_handle(int handle)
+{
+    gpr::linalg::ScalapackLib::instance().Cfree_blacs_system_handle(handle);
 }
 inline void descinit_(int* desc, const int* m, const int* n, const int* mb,
                       const int* nb, const int* irsrc, const int* icsrc,
@@ -253,6 +279,20 @@ inline void pdsyev_(const char* jobz, const char* uplo, const int* n, double* a,
     gpr::linalg::ScalapackLib::instance().pdsyev(jobz, uplo, n, a, ia, ja,
                                                  desca, w, z, iz, jz, descz,
                                                  work, lwork, info);
+}
+inline bool pdsyevd_available_()
+{
+    return gpr::linalg::ScalapackLib::instance().pdsyevd != nullptr;
+}
+inline void pdsyevd_(const char* jobz, const char* uplo, const int* n,
+                     double* a, const int* ia, const int* ja, const int* desca,
+                     double* w, double* z, const int* iz, const int* jz,
+                     const int* descz, double* work, const int* lwork,
+                     int* iwork, const int* liwork, int* info)
+{
+    gpr::linalg::ScalapackLib::instance().pdsyevd(
+        jobz, uplo, n, a, ia, ja, desca, w, z, iz, jz, descz, work, lwork,
+        iwork, liwork, info);
 }
 inline bool pdsyevr_available_()
 {

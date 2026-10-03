@@ -59,6 +59,22 @@ gpr::Observation make_observation(const Eigen::RowVectorXd& positions,
 
 }  // namespace
 
+// The onset radius is the outer switch edge: the mean is exactly zero at
+// and above it and positive just below. Unknown numbers have no onset.
+TEST(ZBLPriorMean, RepulsionOnsetRadiusIsTheSwitchEdge)
+{
+    const double onset = gpr::priors::ZBLPriorMean::repulsionOnsetRadius(1, 1);
+    EXPECT_NEAR(onset, 0.75 * 0.62, 1e-12);
+    EXPECT_NEAR(gpr::priors::ZBLPriorMean::repulsionOnsetRadius(6, 8),
+                0.75 * (0.76 + 0.66), 1e-12);
+    EXPECT_DOUBLE_EQ(gpr::priors::ZBLPriorMean::repulsionOnsetRadius(0, 8),
+                     0.0);
+    const gpr::priors::ZBLPriorMean mean(make_h2_config());
+    EXPECT_DOUBLE_EQ(mean.energy(h2_positions(onset)), 0.0);
+    EXPECT_DOUBLE_EQ(mean.energy(h2_positions(onset + 1e-9)), 0.0);
+    EXPECT_GT(mean.energy(h2_positions(onset - 1e-3)), 0.0);
+}
+
 // H-H covalent sum 0.62 A: the switch is one below 0.341, zero above
 // 0.465, so the mean walls off compression and is inert on bonding.
 TEST(ZBLPriorMean, SwitchedPairEnergyWallsCompressionOnly)

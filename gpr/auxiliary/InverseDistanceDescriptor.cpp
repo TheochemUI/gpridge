@@ -4,6 +4,12 @@
 
 #include "InverseDistanceDescriptor.h"
 
+#include <cmath>
+#include <map>
+
+#include "MinImage.h"
+#include "PairCutoff.h"
+
 namespace gpr {
 
 namespace {
@@ -34,7 +40,187 @@ Index_t frozen_pairtype(const AtomsConfiguration& conf_info, Eigen::Index i_fro,
                               conf_info.atoms_mov.type(0, j_mov));
 }
 
+void fillDenseCutoffDescriptor(const Coord& positions,
+                               const AtomsConfiguration& configuration,
+                               Eigen::VectorXd* values, EigenMatrix* jacobian,
+                               EigenMatrix* hessian,
+                               const Eigen::VectorXd* direction)
+{
+    if (positions.rows() != 1)
+        throw std::invalid_argument("a descriptor requires one geometry row");
+    const Eigen::Index moving = configuration.atoms_mov.type.size();
+    const Eigen::Index frozen = configuration.atoms_froz_active.type.size();
+    const Eigen::Index size =
+        InverseDistanceDescriptor::featureDimension(configuration);
+    if (values) *values = Eigen::VectorXd::Zero(size);
+    if (jacobian) *jacobian = EigenMatrix::Zero(size, 3 * moving);
+    if (hessian) {
+        if (!direction || direction->size() != 3 * moving ||
+            !direction->allFinite())
+            throw std::invalid_argument(
+                "descriptor Hessian direction has incompatible dimensions");
+        *hessian = EigenMatrix::Zero(size, 3 * moving);
+    }
+    const auto rows = cutoffPairFeatures(positions, configuration);
+    std::map<std::pair<Eigen::Index, Eigen::Index>, const CutoffPairFeature*>
+        pairs;
+    for (const auto& pair: rows.front())
+        pairs[{pair.first, pair.second}] = &pair;
+    Eigen::Index index = 0;
+    const auto append = [&](Eigen::Index first, Eigen::Index second) {
+        const auto found = pairs.find({first, second});
+        if (found != pairs.end()) {
+            const auto& pair = *found->second;
+            if (values) (*values)(index) = pair.value;
+            if (jacobian) {
+                jacobian->block<1, 3>(index, 3 * first) =
+                    pair.gradient.transpose();
+                if (second < moving)
+                    jacobian->block<1, 3>(index, 3 * second) =
+                        -pair.gradient.transpose();
+            }
+            if (hessian) {
+                Eigen::Vector3d relative = direction->segment<3>(3 * first);
+                if (second < moving)
+                    relative -= direction->segment<3>(3 * second);
+                const Eigen::RowVector3d derivative =
+                    (pair.hessian * relative).transpose();
+                hessian->block<1, 3>(index, 3 * first) = derivative;
+                if (second < moving)
+                    hessian->block<1, 3>(index, 3 * second) = -derivative;
+            }
+        }
+        ++index;
+    };
+    // Dense callers retain the complete pair vocabulary; sparse assembly
+    // never allocates rows for absent pairs.
+    for (Eigen::Index j = 0; j < moving; ++j)
+        for (Eigen::Index i = j + 1; i < moving; ++i)
+            if (is_active_pairtype(configuration,
+                                   moving_pairtype(configuration, i, j)))
+                append(j, i);
+    for (Eigen::Index j = 0; j < moving; ++j)
+        for (Eigen::Index i = 0; i < frozen; ++i)
+            if (is_active_pairtype(configuration,
+                                   frozen_pairtype(configuration, i, j)))
+                append(j, moving + i);
+}
+
 }  // namespace
+
+void InverseDistanceDescriptor::computeDirectionalFeatures(
+    const Coord& x, const AtomsConfiguration& configuration,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
+    Eigen::VectorXd& rates, std::vector<int>& pairtypes)
+{
+    computeDirectionalFeatures(x, configuration, direction, phi, rates,
+                               pairtypes, nullptr);
+}
+
+void InverseDistanceDescriptor::computeDirectionalFeatures(
+    const Coord& x, const AtomsConfiguration& configuration,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
+    Eigen::VectorXd& rates, std::vector<int>& pairtypes,
+    Eigen::VectorXd* gradient_norms)
+{
+    if (x.rows() != 1 || direction.size() != x.cols() || !direction.allFinite())
+        throw std::invalid_argument(
+            "descriptor direction has incompatible dimensions");
+    if (!(configuration.pair_cutoff > 0.0)) {
+        EigenMatrix jacobian;
+        computeWithJacobian(x, configuration, phi, jacobian);
+        rates = jacobian * direction;
+        if (gradient_norms) *gradient_norms = jacobian.rowwise().norm();
+        pairtypes = featurePairtypes(configuration);
+        return;
+    }
+    const auto rows = cutoffPairFeatures(x, configuration);
+    const auto& pairs = rows.front();
+    phi.resize(pairs.size());
+    rates.resize(pairs.size());
+    pairtypes.resize(pairs.size());
+    if (gradient_norms) gradient_norms->resize(pairs.size());
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        const auto& pair = pairs[i];
+        Eigen::Vector3d relative = direction.segment<3>(3 * pair.first);
+        if (pair.second < x.cols() / 3)
+            relative -= direction.segment<3>(3 * pair.second);
+        phi(i) = pair.value;
+        rates(i) = pair.gradient.dot(relative);
+        pairtypes[i] = static_cast<int>(pair.type);
+        if (gradient_norms)
+            (*gradient_norms)(i) =
+                pair.gradient.norm() *
+                (pair.second < x.cols() / 3 ? std::sqrt(2.0) : 1.0);
+    }
+}
+
+bool InverseDistanceDescriptor::pairtypeMotionScales(
+    const Coord& positions, const AtomsConfiguration& configuration,
+    Eigen::VectorXd& scales)
+{
+    if (configuration.n_pt <= 0 || positions.rows() <= 0 ||
+        positions.cols() <= 0)
+        return false;
+    scales = Eigen::VectorXd::Zero(configuration.n_pt);
+    if (configuration.pair_cutoff > 0.0) {
+        struct Moment {
+            Eigen::Index count = 0;
+            Eigen::Index type = 0;
+            double mean = 0.0;
+            double second = 0.0;
+            void zeros(Eigen::Index amount)
+            {
+                if (amount == 0) return;
+                const double ratio =
+                    static_cast<double>(count) / (count + amount);
+                second += mean * mean * ratio * amount;
+                mean *= ratio;
+                count += amount;
+            }
+            void append(double value)
+            {
+                const double delta = value - mean;
+                mean += delta / ++count;
+                second += delta * (value - mean);
+            }
+        };
+        std::map<std::pair<Eigen::Index, Eigen::Index>, Moment> moments;
+        const auto rows = cutoffPairFeatures(positions, configuration);
+        for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+            for (const auto& pair: rows[row]) {
+                auto& moment = moments[{pair.first, pair.second}];
+                moment.type = pair.type;
+                moment.zeros(row - moment.count);
+                moment.append(pair.value);
+            }
+        }
+        for (auto& [pair, moment]: moments) {
+            moment.zeros(positions.rows() - moment.count);
+            scales(moment.type) +=
+                std::max(0.0, moment.second / positions.rows());
+        }
+    } else {
+        const auto types = featurePairtypes(configuration);
+        Eigen::VectorXd mean = Eigen::VectorXd::Zero(types.size());
+        Eigen::VectorXd second = Eigen::VectorXd::Zero(types.size());
+        Eigen::VectorXd phi;
+        for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+            compute(positions.row(row), configuration, phi);
+            if (phi.size() != mean.size() || !phi.allFinite()) {
+                scales.resize(0);
+                return false;
+            }
+            const Eigen::VectorXd delta = phi - mean;
+            mean += delta / static_cast<double>(row + 1);
+            second.array() += delta.array() * (phi - mean).array();
+        }
+        for (std::size_t i = 0; i < types.size(); ++i)
+            scales(types[i]) += std::max(0.0, second(i) / positions.rows());
+    }
+    scales = scales.array().sqrt();
+    return scales.allFinite() && (scales.array() > 0.0).all();
+}
 
 int InverseDistanceDescriptor::featureDimension(
     const AtomsConfiguration& conf_info)
@@ -45,11 +231,8 @@ int InverseDistanceDescriptor::featureDimension(
 std::vector<int> InverseDistanceDescriptor::featurePairtypes(
     const AtomsConfiguration& conf_info)
 {
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
 
     std::vector<int> pt;
     pt.reserve(
@@ -80,13 +263,17 @@ void InverseDistanceDescriptor::compute(const Coord& x,
                                         const AtomsConfiguration& conf_info,
                                         Eigen::VectorXd& phi)
 {
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    if (conf_info.pair_cutoff > 0.0) {
+        fillDenseCutoffDescriptor(x, conf_info, &phi, nullptr, nullptr,
+                                  nullptr);
+        return;
+    }
+
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     int d_feat = featureDimension(conf_info);
     phi.resize(d_feat);
+    const geometry::PairBox box(conf_info.cell);
 
     int f = 0;
 
@@ -98,7 +285,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
                                     moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
-            double r = (xj - xi).norm();
+            double r = box.displacement(xi, xj).norm();
             phi(f++) = 1.0 / r;
         }
     }
@@ -113,7 +300,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
-            double r = (xj - fi).norm();
+            double r = box.displacement(fi, xj).norm();
             phi(f++) = 1.0 / r;
         }
     }
@@ -123,17 +310,20 @@ void InverseDistanceDescriptor::computeWithJacobian(
     const Coord& x, const AtomsConfiguration& conf_info, Eigen::VectorXd& phi,
     EigenMatrix& J_phi)
 {
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    if (conf_info.pair_cutoff > 0.0) {
+        fillDenseCutoffDescriptor(x, conf_info, &phi, &J_phi, nullptr, nullptr);
+        return;
+    }
+
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     Eigen::Index D = 3 * N_mov;
     int d_feat = featureDimension(conf_info);
 
     phi.resize(d_feat);
     J_phi.resize(d_feat, D);
     J_phi.setZero();
+    const geometry::PairBox box(conf_info.cell);
 
     int f = 0;
 
@@ -147,7 +337,7 @@ void InverseDistanceDescriptor::computeWithJacobian(
                                     moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
-            Eigen::Vector3d delta = xj - xi;
+            Eigen::Vector3d delta = box.displacement(xi, xj);
             double r = delta.norm();
             double inv_r = 1.0 / r;
             double inv_r3 = inv_r * inv_r * inv_r;
@@ -174,7 +364,7 @@ void InverseDistanceDescriptor::computeWithJacobian(
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
-            Eigen::Vector3d delta = xj - fi;
+            Eigen::Vector3d delta = box.displacement(fi, xj);
             double r = delta.norm();
             double inv_r = 1.0 / r;
             double inv_r3 = inv_r * inv_r * inv_r;
@@ -193,11 +383,14 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
     const Eigen::VectorXd& direction, Eigen::VectorXd& phi, EigenMatrix& J_phi,
     EigenMatrix& H_phi_direction)
 {
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    if (conf_info.pair_cutoff > 0.0) {
+        fillDenseCutoffDescriptor(x, conf_info, &phi, &J_phi, &H_phi_direction,
+                                  &direction);
+        return;
+    }
+
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     Eigen::Index D = 3 * N_mov;
     int d_feat = featureDimension(conf_info);
 
@@ -206,6 +399,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
     J_phi.setZero();
     H_phi_direction.resize(d_feat, D);
     H_phi_direction.setZero();
+    const geometry::PairBox box(conf_info.cell);
 
     auto direction_at = [&](Eigen::Index atom) {
         return Eigen::Vector3d(direction(3 * atom + 0), direction(3 * atom + 1),
@@ -223,7 +417,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
-            Eigen::Vector3d delta = xj - xi;
+            Eigen::Vector3d delta = box.displacement(xi, xj);
             Eigen::Vector3d delta_v = vj - vi;
             double r = delta.norm();
             double inv_r = 1.0 / r;
@@ -254,7 +448,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
-            Eigen::Vector3d delta = xj - fi;
+            Eigen::Vector3d delta = box.displacement(fi, xj);
             double r = delta.norm();
             double inv_r = 1.0 / r;
             double inv_r3 = inv_r * inv_r * inv_r;
@@ -277,16 +471,20 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
     const Coord& x, const AtomsConfiguration& conf_info,
     const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction)
 {
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro = static_cast<Eigen::Index>(
-                             conf_info.atoms_froz_active.positions.size()) /
-                         3;
+    if (conf_info.pair_cutoff > 0.0) {
+        fillDenseCutoffDescriptor(x, conf_info, nullptr, nullptr,
+                                  &H_phi_direction, &direction);
+        return;
+    }
+
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     Eigen::Index D = 3 * N_mov;
     int d_feat = featureDimension(conf_info);
 
     H_phi_direction.resize(d_feat, D);
     H_phi_direction.setZero();
+    const geometry::PairBox box(conf_info.cell);
 
     auto direction_at = [&](Eigen::Index atom) {
         return Eigen::Vector3d(direction(3 * atom + 0), direction(3 * atom + 1),
@@ -304,7 +502,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
-            Eigen::Vector3d delta = xj - xi;
+            Eigen::Vector3d delta = box.displacement(xi, xj);
             Eigen::Vector3d delta_v = vj - vi;
             double r = delta.norm();
             double inv_r = 1.0 / r;
@@ -331,7 +529,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
-            Eigen::Vector3d delta = xj - fi;
+            Eigen::Vector3d delta = box.displacement(fi, xj);
             double r = delta.norm();
             double inv_r = 1.0 / r;
             double inv_r3 = inv_r * inv_r * inv_r;

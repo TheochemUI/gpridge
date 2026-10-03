@@ -46,7 +46,7 @@ using cublasSideMode_t = int;
 // Constants
 static constexpr int CUSOLVER_STATUS_SUCCESS = 0;
 static constexpr int CUBLAS_STATUS_SUCCESS = 0;
-static constexpr int CUBLAS_FILL_MODE_LOWER = 1;
+static constexpr int CUBLAS_FILL_MODE_LOWER = 0;
 static constexpr int CUBLAS_OP_N = 0;
 static constexpr int CUBLAS_OP_T = 1;
 static constexpr int CUBLAS_DIAG_NON_UNIT = 0;
@@ -255,8 +255,9 @@ struct DevInt {
     int get() const
     {
         int val;
-        check_cuda(CUDART_INSTANCE.cudaMemcpy(&val, ptr, sizeof(int), 2),
-                   "cudaMemcpy(info)");  // 2 = cudaMemcpyDeviceToHost
+        check_cuda(CUDART_INSTANCE.cudaMemcpy(&val, ptr, sizeof(int),
+                                              cudaMemcpyDeviceToHost),
+                   "cudaMemcpy(info)");
         return val;
     }
     operator int*()
@@ -267,22 +268,21 @@ struct DevInt {
 
 inline void h2d(double* dst, const double* src, size_t n)
 {
-    check_cuda(
-        CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double), 1),  // HtoD
-        "h2d");
+    check_cuda(CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
+                                          cudaMemcpyHostToDevice),
+               "h2d");
 }
 inline void d2h(double* dst, const double* src, size_t n)
 {
-    check_cuda(
-        CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double), 2),  // DtoH
-        "d2h");
+    check_cuda(CUDART_INSTANCE.cudaMemcpy(dst, src, n * sizeof(double),
+                                          cudaMemcpyDeviceToHost),
+               "d2h");
 }
 
-// ---------- persistent device state ----------
+// Device storage is reusable; each solve takes its factor from the caller.
 struct DeviceState {
     DevBuf d_L;
     int cached_n = 0;
-    bool l_on_device = false;
 
     static DeviceState& instance()
     {
@@ -295,29 +295,32 @@ struct DeviceState {
         if (n != cached_n) {
             d_L = DevBuf(static_cast<size_t>(n) * n);
             cached_n = n;
-            l_on_device = false;
         }
     }
 
-    void invalidate()
-    {
-        l_on_device = false;
-    }
-
 private:
-    DeviceState() = default;
+    DeviceState()
+    {
+        // Device buffers must be freed before the runtime library is unloaded.
+        (void)CUDART_INSTANCE;
+    }
 };
 
 }  // namespace detail
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
+    if (C.rows() != C.cols()) return false;
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(C.diagonal())) return false;
     const int n = static_cast<int>(C.rows());
     auto& state = detail::DeviceState::instance();
     state.ensureCapacity(n);
     auto& csol = detail::CusolverLib::instance();
 
-    detail::h2d(state.d_L, C.data(), n * n);
+    EigenMatrix scaled = C;
+    scaling.scaleLower(scaled);
+    detail::h2d(state.d_L, scaled.data(), n * n);
 
     int lwork = 0;
     detail::check_cusolver(csol.cusolverDnDpotrf_bufferSize(
@@ -333,15 +336,11 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
         "potrf");
 
     int info = d_info.get();
-    if (info != 0) {
-        state.invalidate();
-        return false;
-    }
-
-    state.l_on_device = true;
+    if (info != 0) return false;
 
     L.resize(n, n);
     detail::d2h(L.data(), state.d_L, n * n);
+    scaling.restoreFactor(L);
     for (int j = 1; j < n; ++j)
         for (int i = 0; i < j; ++i)
             L(i, j) = 0.0;
@@ -355,15 +354,9 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
     auto& state = detail::DeviceState::instance();
     auto& cblas = detail::CublasLib::instance();
 
-    double* d_L_ptr;
-    detail::DevBuf d_L_tmp;
-    if (state.l_on_device && state.cached_n == n) {
-        d_L_ptr = state.d_L;
-    } else {
-        d_L_tmp = detail::DevBuf(n * n);
-        detail::h2d(d_L_tmp, L.data(), n * n);
-        d_L_ptr = d_L_tmp;
-    }
+    state.ensureCapacity(n);
+    detail::h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
+    double* d_L_ptr = state.d_L;
 
     detail::DevBuf d_x(n);
     detail::h2d(d_x, b.data(), n);
@@ -386,15 +379,9 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     auto& state = detail::DeviceState::instance();
     auto& cblas = detail::CublasLib::instance();
 
-    double* d_L_ptr;
-    detail::DevBuf d_L_tmp;
-    if (state.l_on_device && state.cached_n == n) {
-        d_L_ptr = state.d_L;
-    } else {
-        d_L_tmp = detail::DevBuf(n * n);
-        detail::h2d(d_L_tmp, L.data(), n * n);
-        d_L_ptr = d_L_tmp;
-    }
+    state.ensureCapacity(n);
+    detail::h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
+    double* d_L_ptr = state.d_L;
 
     detail::DevBuf d_x(n);
     detail::h2d(d_x, b.data(), n);
@@ -417,15 +404,9 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     auto& state = detail::DeviceState::instance();
     auto& cblas = detail::CublasLib::instance();
 
-    double* d_L_ptr;
-    detail::DevBuf d_L_tmp;
-    if (state.l_on_device && state.cached_n == m) {
-        d_L_ptr = state.d_L;
-    } else {
-        d_L_tmp = detail::DevBuf(m * m);
-        detail::h2d(d_L_tmp, L.data(), m * m);
-        d_L_ptr = d_L_tmp;
-    }
+    state.ensureCapacity(m);
+    detail::h2d(state.d_L, L.data(), static_cast<size_t>(m) * m);
+    double* d_L_ptr = state.d_L;
 
     detail::DevBuf d_X(m * n);
     detail::h2d(d_X, B.data(), m * n);
@@ -450,15 +431,9 @@ inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     auto& state = detail::DeviceState::instance();
     auto& cblas = detail::CublasLib::instance();
 
-    double* d_L_ptr;
-    detail::DevBuf d_L_tmp;
-    if (state.l_on_device && state.cached_n == m) {
-        d_L_ptr = state.d_L;
-    } else {
-        d_L_tmp = detail::DevBuf(m * m);
-        detail::h2d(d_L_tmp, L.data(), m * m);
-        d_L_ptr = d_L_tmp;
-    }
+    state.ensureCapacity(m);
+    detail::h2d(state.d_L, L.data(), static_cast<size_t>(m) * m);
+    double* d_L_ptr = state.d_L;
 
     detail::DevBuf d_X(m * n);
     detail::h2d(d_X, B.data(), m * n);
@@ -489,15 +464,7 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
     auto& csol = detail::CusolverLib::instance();
 
     detail::DevBuf d_A(n * n);
-    auto& state = detail::DeviceState::instance();
-    if (state.l_on_device && state.cached_n == n) {
-        check_cuda(
-            CUDART_INSTANCE.cudaMemcpy(
-                d_A, state.d_L, static_cast<size_t>(n) * n * sizeof(double), 3),
-            "d2d potri");  // 3 = cudaMemcpyDeviceToDevice
-    } else {
-        detail::h2d(d_A, L.data(), n * n);
-    }
+    detail::h2d(d_A, L.data(), static_cast<size_t>(n) * n);
 
     int lwork = 0;
     detail::check_cusolver(csol.cusolverDnDpotri_bufferSize(

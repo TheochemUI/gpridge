@@ -1,0 +1,20 @@
+prec = 300!;
+dieonerrormode = on!;
+threshold = round(0.4549364231195727, D, RN);
+limit = round(round(sqrt(threshold), D, RN) * (1 - 128 * 1b-52), D, RN);
+for scale in [|1b-400, 1b-100, 1, 1b100, 1b400|] do {
+    for fraction in [|1b-20, 0.5, 0.674489750196, limit, sqrt(threshold), 1, 2|] do {
+        a = round(fraction / scale, D, RN);
+        for tailfactor in [|0, 1b-40, 1, 100|] do {
+            diagonal = scale;
+            q = 1 / diagonal^2 + tailfactor / diagonal^2;
+            reciprocal = round(1 / diagonal, D, RN);
+            roundedq = round(round(reciprocal^2, D, RN) + round(tailfactor / diagonal^2, D, RN), D, RN);
+            exactscore = a^2 / q;
+            roundedscore = round(round(a^2, D, RN) / roundedq, D, RN);
+            accepted = round(abs(a) * diagonal, D, RN) < limit;
+            print("CHECK loo_calibration", !accepted || (exactscore < threshold && roundedscore < threshold));
+        };
+    };
+};
+quit;

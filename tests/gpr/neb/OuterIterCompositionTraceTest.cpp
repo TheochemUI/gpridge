@@ -306,7 +306,6 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     cfg.per_image_min_train = 5;
     cfg.per_image_knn = 13;
     cfg.disable_output_normalization = true;
-    cfg.gp_warm_start_max_iter = 1;
     cfg.record_composition_trace = true;
 
     const Eigen::VectorXd initial = initial_path.row(0).transpose();
@@ -318,6 +317,7 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     // Re-pinned 2026-07-24 with the regenerated golden: objective evolution
     // moved the harmonic GP-OIE to converge one outer earlier, so the run now
     // reports two outer iterations and two trace records (deterministic).
+    SCOPED_TRACE(gpr::neb::formatCompositionTrace(result.composition_trace));
     ASSERT_EQ(result.outer_iterations, 2);
     ASSERT_EQ(result.composition_trace.size(), 2u);
     // Theta must be present on the GP-OIE composition path.
@@ -392,7 +392,6 @@ gpr::neb::GPNEBConfig makeHarmonicOieConfig(
     cfg.per_image_min_train = 5;
     cfg.per_image_knn = 13;
     cfg.disable_output_normalization = true;
-    cfg.gp_warm_start_max_iter = 1;
     cfg.record_composition_trace = true;
     return cfg;
 }
@@ -412,7 +411,8 @@ gpr::EigenMatrix makeHarmonicBand(int n_images)
     return band;
 }
 
-gpr::neb::GPNEBResult runHarmonicOie(bool uncertainty_aware)
+gpr::neb::GPNEBResult runHarmonicOie(bool uncertainty_aware,
+                                     bool bent_band = false)
 {
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
@@ -421,7 +421,19 @@ gpr::neb::GPNEBResult runHarmonicOie(bool uncertainty_aware)
         atoms_config = makeTwoAtomGPConfig();
     };
     const int n_images = 5;
-    const gpr::EigenMatrix band = makeHarmonicBand(n_images);
+    gpr::EigenMatrix band = makeHarmonicBand(n_images);
+    if (bent_band) {
+        // Lift the interior images off the bond axis: on the straight band
+        // the tangent and the forces live on the z components of a symmetric
+        // diatomic, the Sigma^-1-weighted tangent is parallel to the plain
+        // one and the weighted projection collapses to the isotropic one. A
+        // y offset gives the tangent a component whose variance differs.
+        for (Eigen::Index r = 1; r + 1 < band.rows(); ++r) {
+            band(r, 1) += 0.05;
+            band(r, 4) -= 0.05;
+        }
+    }
+
     gpr::neb::GPNEBConfig cfg = makeHarmonicOieConfig(band, session);
     cfg.uncertainty_aware_projection = uncertainty_aware;
     const Eigen::VectorXd initial = band.row(0).transpose();
@@ -436,6 +448,7 @@ TEST(UncertaintyAwareBand, DefaultRunIsUnchangedAndTheFlagIsHonoured)
 {
     const gpr::neb::GPNEBResult off = runHarmonicOie(false);
     // The flag defaults to off, so this is the run the golden already pins.
+    SCOPED_TRACE(gpr::neb::formatCompositionTrace(off.composition_trace));
     ASSERT_EQ(off.outer_iterations, 2);
     ASSERT_EQ(off.composition_trace.size(), 2u);
     EXPECT_TRUE(std::isfinite(off.barrier_energy));
@@ -443,8 +456,8 @@ TEST(UncertaintyAwareBand, DefaultRunIsUnchangedAndTheFlagIsHonoured)
 
 TEST(UncertaintyAwareBand, ProjectionReachesTheRunAndStaysWellPosed)
 {
-    const gpr::neb::GPNEBResult off = runHarmonicOie(false);
-    const gpr::neb::GPNEBResult on = runHarmonicOie(true);
+    const gpr::neb::GPNEBResult off = runHarmonicOie(false, /*bent_band=*/true);
+    const gpr::neb::GPNEBResult on = runHarmonicOie(true, /*bent_band=*/true);
 
     // Whatever it does, it must not produce a broken band.
     EXPECT_TRUE(std::isfinite(on.barrier_energy));
@@ -486,4 +499,35 @@ TEST(UncertaintyAwareBand, RepeatedRunsAreDeterministic)
                   b.composition_trace[r].barrier_estimate)
             << "record " << r;
     }
+}
+
+TEST(OuterIterCompositionTraceGolden, FinalForceUsesTheMeasuredBand)
+{
+    auto result = runHarmonicOie(false);
+    ASSERT_NE(result.path, nullptr);
+    ASSERT_FALSE(result.composition_trace.empty());
+    auto& path = *result.path;
+    for (int i = 0; i < path.numImages(); ++i) {
+        auto& image = path.image(i);
+        const auto [energy, gradient] = harmonicOracle()(image.positions);
+        EXPECT_NEAR(image.energy, energy, 1e-10);
+        EXPECT_LT((image.gradient - gradient).norm(), 1e-10);
+        image.energy = energy;
+        image.gradient = gradient;
+        image.evaluated = true;
+    }
+    path.computeNEBForces();
+    double measured_max = 0.0;
+    double perpendicular_max = 0.0;
+    for (int i = 1; i + 1 < path.numImages(); ++i) {
+        measured_max = std::max(measured_max, path.nebForce(i).norm());
+        const auto& gradient = path.image(i).gradient;
+        const Eigen::VectorXd tangent = path.tangentAt(i);
+        const Eigen::VectorXd perpendicular =
+            -gradient + gradient.dot(tangent) * tangent;
+        perpendicular_max = std::max(perpendicular_max, perpendicular.norm());
+    }
+    EXPECT_GT(measured_max, perpendicular_max + 1e-4);
+    EXPECT_NEAR(result.composition_trace.back().max_oracle_force, measured_max,
+                1e-10);
 }

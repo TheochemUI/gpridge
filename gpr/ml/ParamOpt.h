@@ -10,8 +10,7 @@
 #include "MapLBFGS.h"
 #include "SCG.h"
 #ifdef USE_RGMIN
-// Same MAP penalty as SCG.inl with the loop in rgmin. Carried in the
-// variant so the mode can select it; the in-tree SCG stays the default.
+// Linked rgmin owns the SCG and L-BFGS loops on the shared GP objective.
 #include "RgminOpt.h"
 #include "RgminScg.h"
 #endif

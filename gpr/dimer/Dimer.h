@@ -40,6 +40,11 @@ namespace dimer {
  * @return The L2 norm of the rotational/translational component that was
  * removed.
  */
+/// Orthonormal Cartesian symmetry directions as contiguous columns.
+/// Periodic systems request translations only; linear molecules lose one
+/// rotation.
+Eigen::MatrixXd rigid_motion_basis(const gpr::Coord& R, bool rotations = true);
+
 double project_out_rot_trans_with_feedback(const gpr::Coord& R,
                                            Eigen::VectorXd& step);
 
@@ -49,6 +54,8 @@ double project_out_rot_trans_with_feedback(const gpr::Coord& R,
 class Dimer {
 public:
     using Image1Evaluator = std::function<bool(gpr::Observation&)>;
+    using HessianVectorEvaluator =
+        std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
 
     enum class RotationStepResult {
         Converged,
@@ -90,6 +97,12 @@ public:
                    const gpr::TransitionParameters& param_trans,
                    gpr::LBFGSInfo& transinfo, gpr::Coord& R_new);
 
+    /// Apply a caller-assembled dimer force through the same L-BFGS
+    /// translation.
+    void translateWithForce(const gpr::Coord& R, const gpr::Coord& force,
+                            const gpr::TransitionParameters& parameters,
+                            gpr::LBFGSInfo& history, gpr::Coord& output);
+
     /**
      * @brief Rotate dimer.
      *
@@ -130,16 +143,27 @@ public:
         const Image1Evaluator& image1_evaluator, gpr::LBFGSInfo& rotinfo,
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
 
+    /// Minimize the analytic curvature in the seed and Hessian-residual
+    /// plane, then query the resulting endpoint on the supplied potential.
+    RotationStepResult rotateWithHessian(
+        const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+        const bool estim_Curv, const Image1Evaluator& image1_evaluator,
+        gpr::Coord& orient_new, double& Curv, gpr::Observation& image1,
+        const HessianVectorEvaluator& hessian_evaluator);
+
 #ifdef USE_RGMIN
-    /// Jónsson dimer + Heyden in-plane Rayleigh-Ritz. H n is the
-    /// existing dimer pair; H θ is one finite-difference trial at
-    /// dimer_sep. Same 2x2 as dest RGMIN_EIGEN_DIMER, in process.
-    /// dest-first: rotateWithImage1Evaluator returns this result
-    /// with no Fourier fallback.
-    RotationStepResult rotateWithDestDimer(
+    /// Rotate through rgmin's dimer plane solve and query the resulting
+    /// endpoint. The Hessian action overload uses a fixed linear operator
+    /// at R; the image-only overload uses finite dimer differences.
+    RotationStepResult rotateWithRgminDimer(
         const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
         const bool estim_Curv, const Image1Evaluator& image1_evaluator,
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
+    RotationStepResult rotateWithRgminDimer(
+        const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+        const bool estim_Curv, const Image1Evaluator& image1_evaluator,
+        gpr::Coord& orient_new, double& Curv, gpr::Observation& image1,
+        const HessianVectorEvaluator& hessian_evaluator);
 #endif
 
     /**
@@ -198,12 +222,26 @@ public:
                                    const gpr::Coord& F_rot_oriented);
 
 public:
-    /// Take the translation step from a bounded rgmin session instead of
-    /// the in-tree two-loop. Off by default: the in-tree path is what
-    /// the published campaigns measured, and the two do not produce the
-    /// same trajectory. The session must outlive this Dimer: a stack
-    /// Dimer is built per translate call, and a session that dies with
-    /// it never keeps L-BFGS pairs.
+    /// A fixed periodic cell admits translations but not rigid rotations.
+    void setProjectRotations(bool enabled) noexcept
+    {
+        project_rotations_ = enabled;
+    }
+
+    /// Orthonormal columns span the allowed Cartesian rotation directions.
+    void setRotationBasis(Eigen::MatrixXd basis)
+    {
+        rotation_basis_ = std::move(basis);
+    }
+
+    /// The observed endpoint supplies the sphere objective's energy origin.
+    void setRotationObservation(const gpr::Observation* endpoint) noexcept
+    {
+        rotation_observation_ = endpoint;
+    }
+
+    /// Use rgmin for translation when linked. The owner supplies a session
+    /// that outlives each Dimer call so accepted L-BFGS pairs persist.
     void setUseRgminTranslation(bool on) noexcept
     {
         use_rgmin_translation_ = on;
@@ -221,9 +259,8 @@ public:
         return use_rgmin_translation_;
     }
 
-    /// Take the dest Jónsson/Heyden in-plane Rayleigh-Ritz instead of
-    /// the in-tree Fourier angle. On by default when dest is compiled.
-    /// Tests that lock the Fourier golden set this false.
+    /// Use rgmin's measured Rayleigh-Ritz initialization and persistent
+    /// sphere L-BFGS refinement. False selects the in-tree Fourier angle.
     void setUseRgminRotation(bool on) noexcept
     {
         use_rgmin_rotation_ = on;
@@ -235,8 +272,14 @@ public:
     }
 
 private:
+#ifdef USE_RGMIN
+    bool use_rgmin_translation_ = true;
+#else
     bool use_rgmin_translation_ = false;
+#endif
     bool use_rgmin_rotation_ = true;
+    Eigen::MatrixXd rotation_basis_;
+    const gpr::Observation* rotation_observation_ = nullptr;
 #ifdef USE_RGMIN
     gpr::optim::RgminStep* rgmin_trans_ = nullptr;
 #endif
@@ -300,8 +343,12 @@ private:
         const gpr::TransitionParameters& param_trans, const gpr::Coord& F_trans,
         Eigen::VectorXd& r, gpr::LBFGSInfo& transinfo);
 
+public:
     /**
      * @brief Calculate curvature of the energy along the dimer.
+     *
+     * Two-point estimate from the gradients at the midpoint and at image 1;
+     * also the index-1 witness a force-converged start must pass.
      *
      * @param G01 Gradient at the middle point and image 1 of the dimer.
      * @param orient Unit vector along the direction of the dimer.
@@ -309,7 +356,6 @@ private:
      */
     double calculateCurvature(const gpr::Coord& G01, const gpr::Coord& orient);
 
-public:
     /**
      * @brief Optimize rotation angle with modified Newton method.
      *
@@ -414,6 +460,7 @@ private:
      * Practically this is just a check for if frozen atoms exist
      */
     bool is_subsystem;
+    bool project_rotations_ = true;
 };
 
 } /* namespace dimer */

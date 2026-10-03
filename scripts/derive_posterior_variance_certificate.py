@@ -3,6 +3,11 @@
 # ///
 """Derive the closed posterior-variance certificate interval."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

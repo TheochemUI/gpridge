@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <tuple>
 #include <utility>
@@ -562,6 +563,8 @@ NB_MODULE(_core, m) {
               "Atom IDs, shape (1, N_atoms), dtype uint32")
       .def_rw("atomic_nrs", &gpr::AtomsConfiguration::atomicNrs,
               "Atomic numbers, shape (1, N_atoms), dtype int32")
+      .def_rw("atomic_masses", &gpr::AtomsConfiguration::atomic_masses,
+              "Input isotope masses, shape (N_atoms,); empty selects unit masses")
       .def_rw("evict_frozen", &gpr::AtomsConfiguration::evict_frozen,
               "Active-frozen-set policy: when true, active frozen atoms that "
               "leave actdist_fro are returned to inactive (non-monotonic "
@@ -997,6 +1000,110 @@ NB_MODULE(_core, m) {
       .def("get_cutlass_plugin_path",
            &gpr::GaussianProcessRegression::getCutlassPluginPath,
            "Return the CUTLASS GEMM plugin path.")
+      .def("set_hyperparameter_objective_mode",
+           &gpr::GaussianProcessRegression::setHyperparameterObjectiveMode,
+           "mode"_a, "Objective the hyperparameters are fitted on.")
+      .def("get_hyperparameter_objective_mode",
+           &gpr::GaussianProcessRegression::getHyperparameterObjectiveMode)
+      .def("set_model_profile",
+           &gpr::GaussianProcessRegression::setModelProfile, "profile"_a,
+           "Apply a kernel/prior profile (chemgp, gprd_zbl, extended).")
+      .def("set_use_zbl_prior_mean",
+           &gpr::GaussianProcessRegression::setUseZBLPriorMean, "use"_a,
+           "Subtract the ZBL repulsive prior mean from the targets.")
+      .def("set_use_ff_prior_mean",
+           &gpr::GaussianProcessRegression::setUseFFPriorMean, "use"_a,
+           "Subtract the Teng Morse force-field prior mean from the targets.")
+      .def("get_use_ff_prior_mean",
+           &gpr::GaussianProcessRegression::getUseFFPriorMean)
+      .def(
+          "refresh_full_data_posterior_if_objective_stationary",
+          [](gpr::GaussianProcessRegression &gp, const gpr::Observation &obs) {
+            double shift = std::numeric_limits<double>::quiet_NaN();
+            const bool held =
+                gp.refreshFullDataPosteriorIfObjectiveStationary(obs, &shift);
+            return std::make_pair(held, shift);
+          },
+          "observations"_a,
+          "Stationarity check of the fitted objective on new data; returns "
+          "(held_or_stepped, shift_norm).")
+      .def(
+          "set_optimize_noise",
+          [](gpr::GaussianProcessRegression &gp, bool enabled) {
+            gp.getLikGaussian().setOptimizeSigma2(enabled);
+          },
+          "enabled"_a,
+          "Let the optimizer move the likelihood noise variance (NLML only).")
+      .def(
+          "get_noise_sigma2",
+          [](const gpr::GaussianProcessRegression &gp) {
+            return gp.getLikGaussian().getSigma2();
+          },
+          "Fitted likelihood noise variance.")
+      .def(
+          "set_noise_sigma2",
+          [](gpr::GaussianProcessRegression &gp, double sigma2) {
+            gp.getLikGaussian().setSigma2(sigma2);
+          },
+          "sigma2"_a)
+      .def(
+          "set_magn_sigma2",
+          [](gpr::GaussianProcessRegression &gp, double magn_sigma2) {
+            gp.getSexpAtCovarianceFunction().setMagnSigma2(magn_sigma2);
+          },
+          "magn_sigma2"_a, "Seed the Sexpat signal variance.")
+      .def(
+          "get_magn_sigma2",
+          [](const gpr::GaussianProcessRegression &gp) {
+            return gp.getSexpAtCovarianceFunction().getMagnSigma2();
+          },
+          "Fitted signal variance of the Sexpat kernel.")
+      .def("set_use_ls_prior", &gpr::GaussianProcessRegression::setUseLsPrior,
+           "use"_a, "Karvonen length-scale prior on the fit (gprn --ls-prior).")
+      .def(
+          "set_length_scales",
+          [](gpr::GaussianProcessRegression &gp,
+             const std::vector<double> &ls) {
+            auto &ref = gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+            if (static_cast<Eigen::Index>(ls.size()) != ref.size())
+              throw std::invalid_argument("length scale count mismatch");
+            for (Eigen::Index i = 0; i < ref.size(); ++i)
+              ref(i) = ls[static_cast<std::size_t>(i)];
+          },
+          "length_scales"_a, "Set the Sexpat length scales, one per pair type.")
+      .def(
+          "get_length_scales",
+          [](const gpr::GaussianProcessRegression &gp) {
+            const auto &ls =
+                gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+            std::vector<double> out(static_cast<std::size_t>(ls.size()));
+            for (Eigen::Index i = 0; i < ls.size(); ++i)
+              out[static_cast<std::size_t>(i)] = ls(i);
+            return out;
+          },
+          "Fitted Sexpat length scales, one per pair type.")
+      .def("get_jitter", &gpr::GaussianProcessRegression::getJitterSigma2,
+           "Configured numerical diagonal jitter variance. This is the value "
+           "stored on the model: the constructor default until initialize() "
+           "copies parameters['jitter_sigma2'].")
+      .def(
+          "get_alpha",
+          [](const gpr::GaussianProcessRegression &gp) {
+            const Eigen::VectorXd &alpha = gp.getAlpha();
+            if (alpha.size() <= 0) {
+              throw nb::value_error(
+                  "posterior weights are unavailable until the model has "
+                  "been trained");
+            }
+            // Return by value so nanobind owns a copy. A direct binding of
+            // getAlpha() would alias the model's posterior vector.
+            return Eigen::VectorXd(alpha);
+          },
+          nb::rv_policy::copy,
+          "Copy of the posterior mean weights, length n_obs * (1 + n_coords). "
+          "The array owns its memory. Writing it does not change the model, "
+          "and deleting the model does not invalidate the array. Raises "
+          "ValueError when the weight vector is empty.")
       .def("set_hssvd_backend",
            &gpr::GaussianProcessRegression::setHssvdBackend, "enabled"_a,
            "Enable the HS-SVD stable-basis solver backend.")
@@ -1157,6 +1264,11 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::band_refinement_max)
       .def_rw("band_certificate_force_scale",
               &gpr::neb::GPNEBConfig::band_certificate_force_scale)
+      .def_rw("band_midpoint_certificate",
+              &gpr::neb::GPNEBConfig::band_midpoint_certificate)
+      .def_rw("ci_index_certificate",
+              &gpr::neb::GPNEBConfig::ci_index_certificate)
+      .def_rw("band_leak_bound", &gpr::neb::GPNEBConfig::band_leak_bound)
       .def_rw("first_attempt_wall_seconds",
               &gpr::neb::GPNEBConfig::first_attempt_wall_seconds)
       .def_rw("max_inner_iter", &gpr::neb::GPNEBConfig::max_inner_iter)
@@ -1232,8 +1344,6 @@ NB_MODULE(_core, m) {
               "Baker board uses GPRD_ZBL.")
       .def_rw("seed_full_chain", &gpr::neb::GPNEBConfig::seed_full_chain,
               "Seed the GP from the full initial chain (classic board option).")
-      .def_rw("gp_warm_start_max_iter",
-              &gpr::neb::GPNEBConfig::gp_warm_start_max_iter)
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
       .def_rw("oie_fixed_point_measured_step",
               &gpr::neb::GPNEBConfig::oie_fixed_point_measured_step)

@@ -9,9 +9,42 @@
 #include <cmath>
 #include <random>
 
+#include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/IterativeSolver.h"
 
 namespace {
+
+TEST(CompensatedSumTest, RetainsSmallTermsAcrossCancellation)
+{
+    gpr::linalg::CompensatedSum value;
+    value.add(1e16);
+    value.add(1.0);
+    value.add(-1e16);
+    EXPECT_EQ(value.value(), 1.0);
+}
+
+TEST(CompensatedSumTest, RetainsProductRoundingResidual)
+{
+    gpr::linalg::CompensatedSum value;
+    const double epsilon = std::ldexp(1.0, -27);
+    value.addProduct(1.0 + epsilon, 1.0 - epsilon);
+    value.add(-1.0);
+    EXPECT_EQ(value.value(), -std::ldexp(1.0, -54));
+}
+
+TEST(CompensatedSumTest, RankPartsRetainCorrectionsAcrossCancellation)
+{
+    gpr::linalg::CompensatedSum left, right, combined;
+    left.add(1e16);
+    left.add(1.0);
+    right.add(-1e16);
+    right.add(2.0);
+    combined.add(left.sum);
+    combined.add(right.sum);
+    combined.add(left.corr);
+    combined.add(right.corr);
+    EXPECT_EQ(combined.value(), 3.0);
+}
 
 gpr::EigenMatrix make_spd_3x3()
 {
@@ -158,6 +191,43 @@ TEST(IterativeSolverTest, ZeroRHSReturnsZero)
     EXPECT_EQ(result.iterations, 0);
     EXPECT_EQ(result.final_residual, 0.0);
     EXPECT_LE(result.x.norm(), 0.0);
+}
+
+TEST(IterativeSolverTest, RecurrenceDriftCannotCertifyConvergence)
+{
+    Eigen::Matrix2d matrix;
+    matrix << 1.0, 1.0, 1.0, 1.0 + 1e-10;
+    Eigen::Vector2d rhs(1.0, -0.123456789);
+    const auto apply = [&](const Eigen::VectorXd& vector) -> Eigen::VectorXd {
+        return matrix * vector;
+    };
+    const auto identity = [](const Eigen::VectorXd& vector) { return vector; };
+    gpr::linalg::PCGSettings settings;
+    settings.max_iterations = 80;
+    const auto result =
+        gpr::linalg::preconditioned_cg(apply, identity, rhs, settings);
+    const double measured = (rhs - matrix * result.x).stableNorm();
+    ASSERT_FALSE(result.converged);
+    EXPECT_GT(measured, settings.rtol * rhs.stableNorm());
+    EXPECT_DOUBLE_EQ(result.final_residual, measured);
+}
+
+TEST(IterativeSolverTest, IterationLimitReportsTheExplicitResidual)
+{
+    const gpr::EigenMatrix matrix = make_spd_3x3();
+    Eigen::Vector3d rhs(1.0, -2.0, 3.0);
+    const auto apply = [&](const Eigen::VectorXd& vector) -> Eigen::VectorXd {
+        return matrix * vector;
+    };
+    const auto identity = [](const Eigen::VectorXd& vector) { return vector; };
+    gpr::linalg::PCGSettings settings;
+    settings.max_iterations = 1;
+    const auto result =
+        gpr::linalg::preconditioned_cg(apply, identity, rhs, settings);
+    ASSERT_FALSE(result.converged);
+    EXPECT_EQ(result.iterations, 1);
+    EXPECT_DOUBLE_EQ(result.final_residual,
+                     (rhs - matrix * result.x).stableNorm());
 }
 
 }  // namespace

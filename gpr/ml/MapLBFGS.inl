@@ -68,7 +68,8 @@ inline double sufficientDecreaseTolerance(double trial, double reference,
     const double scale = std::max(
         1.0, std::max(std::abs(trial),
                       std::max(std::abs(reference), std::abs(linear_term))));
-    return std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
+    // Objective differences are resolved to rounding error in their values.
+    return 4.0 * std::numeric_limits<double>::epsilon() * scale;
 }
 
 inline bool satisfiesSufficientDecrease(double trial, double reference,
@@ -78,9 +79,9 @@ inline bool satisfiesSufficientDecrease(double trial, double reference,
         !std::isfinite(linear_term)) {
         return false;
     }
-    const double rhs = reference + linear_term;
-    return trial <=
-           rhs + sufficientDecreaseTolerance(trial, reference, linear_term);
+    return trial - reference <=
+           linear_term +
+               sufficientDecreaseTolerance(trial, reference, linear_term);
 }
 
 }  // namespace detail
@@ -150,7 +151,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                         const Eigen::VectorXd& y, Eigen::VectorXd& w,
                         FuncName func_to_min, ClassName& holder,
                         double current_barrier_strength,
-                        const Eigen::VectorXd& lengthscale_rho0)
+                        const Eigen::VectorXd& lengthscale_rho0,
+                        const MapObjectiveConfig* objective_config)
 {
     this->failedOptim = false;
     clearInverseHessianApproximation();
@@ -161,41 +163,33 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         return;
     }
 
-    const bool use_magn_ceiling = y.size() > 0;
-    double y_var = 0.0;
-    if (use_magn_ceiling) {
-        const double y_mean = y.mean();
-        y_var = (y.array() - y_mean).square().mean();
-    }
-    // See SCG.inl for the have_signal_variance rationale: the ceiling is
-    // 100*signal_variance with no absolute floor, switched off (not pinned
-    // to a unit-carrying constant) when the target has no real spread.
-    const bool have_signal_variance =
-        use_magn_ceiling && std::isfinite(y_var) && y_var > 0.0;
-    const double signal_variance =
-        use_magn_ceiling ? std::max(y_var, 1e-6) : 1.0;
-    const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
-    const double barrier_strength = std::min(current_barrier_strength, 0.5);
-    MapObjectiveConfig map_cfg;
-    map_cfg.signal_variance = signal_variance;
-    map_cfg.barrier_strength = barrier_strength;
-    map_cfg.use_magn_ceiling = have_signal_variance;
-    map_cfg.max_log_magnSigma2 = max_log_magnSigma2;
-    map_cfg.lengthscale_rho0 = lengthscale_rho0;
-    mapConfigFromSettings(settings, map_cfg);
+    const MapObjectiveConfig map_cfg =
+        objective_config != nullptr
+            ? *objective_config
+            : makeMapObjectiveConfig(x, y, w, current_barrier_strength,
+                                     lengthscale_rho0, settings, false);
 
     auto apply_map_penalty = [&](const Eigen::VectorXd& w_current,
                                  double& energy, Eigen::VectorXd* gradient) {
         applyMapPenalty(w_current, map_cfg, energy, gradient);
+        if (gradient != nullptr) projectMapGradient(map_cfg, *gradient);
     };
 
     auto apply_map_penalty_gradient = [&](const Eigen::VectorXd& w_current,
                                           Eigen::VectorXd& gradient) {
-        return applyMapPenaltyGradient(w_current, map_cfg, gradient);
+        const bool valid =
+            applyMapPenaltyGradient(w_current, map_cfg, gradient);
+        projectMapGradient(map_cfg, gradient);
+        return valid && gradient.allFinite();
     };
 
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
                                   double& energy, Eigen::VectorXd& gradient) {
+        if (!mapParametersInDomain(w_current, map_cfg)) {
+            energy = std::numeric_limits<double>::infinity();
+            gradient = Eigen::VectorXd::Zero(w_current.size());
+            return;
+        }
         gpr::EnergyAndGradient eg_wrapper(energy, gradient);
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
 
@@ -214,6 +208,10 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     auto evaluate_penalized_energy = [&](const Eigen::VectorXd& w_current,
                                          double& energy) {
+        if (!mapParametersInDomain(w_current, map_cfg)) {
+            energy = std::numeric_limits<double>::infinity();
+            return;
+        }
         if constexpr (detail::HasMapObjectiveValue<ClassName>::value) {
             energy = holder.evaluateEnergy(w_current, x, x_ind, y);
             if (!std::isfinite(energy)) {
@@ -230,10 +228,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         return !std::isfinite(energy) || gradient.size() == 0 ||
                !gradient.allFinite();
     };
-    auto gradient_stationary = [](double energy,
-                                  const Eigen::VectorXd& gradient) {
-        return gradient.lpNorm<Eigen::Infinity>() <=
-               std::sqrt(DBL_EPSILON) * (1.0 + std::fabs(energy));
+    auto gradient_stationary = [](const Eigen::VectorXd& gradient) {
+        return gradient.lpNorm<Eigen::Infinity>() <= std::sqrt(DBL_EPSILON);
     };
 
     double f = 0.0;
@@ -243,7 +239,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         this->failedOptim = true;
         return;
     }
-    if (gradient_stationary(f, grad)) {
+    if (gradient_stationary(grad)) {
         this->failedOptim = false;
         return;
     }
@@ -260,10 +256,14 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     bool accepted_any = false;
     Eigen::VectorXd best_w = w;
     double best_f = f;
+    double objective_min = f;
+    double objective_max = f;
     std::deque<double> f_ref_hist;
     f_ref_hist.push_back(f);
 
-    for (gpr::Index_t iter = 0; iter < settings.common.max_iter; ++iter) {
+    for (gpr::Index_t iter = 0;
+         settings.common.max_iter == 0 || iter < settings.common.max_iter;
+         ++iter) {
         if (settings.common.report_level >= 1) {
             log_man << " MAP-LBFGS iteration: " << iter << "\n";
         }
@@ -444,6 +444,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         w = accepted_w;
         grad = accepted_grad;
         f = accepted_f;
+        objective_min = std::min(objective_min, f);
+        objective_max = std::max(objective_max, f);
         f_ref_hist.push_back(f);
         while (f_ref_hist.size() > max_history) {
             f_ref_hist.pop_front();
@@ -455,10 +457,11 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         const double step_tol =
             settings.common.tolerance_sol * (1.0 + w.norm());
-        const double func_tol =
-            settings.common.tolerance_func * (1.0 + std::fabs(f_old));
+        // The observed objective range is independent of its additive zero.
+        const double func_tol = settings.common.tolerance_func *
+                                (1.0 + (objective_max - objective_min));
         if (step.norm() <= step_tol || std::fabs(f_old - f) <= func_tol ||
-            gradient_stationary(f, grad)) {
+            gradient_stationary(grad)) {
             this->failedOptim = false;
             cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
                                              nparams);

@@ -361,3 +361,68 @@ TEST(IRAAlignTest, MinDistRepairingThatAddsBondChangesKeepsIdentity)
         EXPECT_EQ(res.permutation[i], static_cast<int>(i));
     EXPECT_STREQ(res.method, "kabsch_identity");
 }
+
+// An acetate takes a hydrogen atom on one oxygen. The product file names
+// the protonated oxygen 1 and places it where the reactant's oxygen 2 sits.
+// The two oxygens are equivalent in the reactant, so exchanging them renames
+// the reactant and leaves the reaction unchanged: the re-pairing stands.
+TEST(IRAAlignTest, MinDistRepairingByAReactantSymmetryStands)
+{
+    const std::vector<int> types{6, 8, 8, 1, 6, 1, 1, 1};
+    Eigen::VectorXd reactant(24), product(24);
+    reactant << 0.0, 0.0, 0.0, 1.1, 0.6, 0.0, -1.1, 0.6, 0.0, 0.0, 1.6, 0.9,
+        0.0, -1.5, 0.0, 1.0, -1.9, 0.2, -0.6, -1.9, 0.8, -0.4, -1.9, -0.95;
+    product << 0.0, 0.0, 0.0, -1.1, 0.6, 0.0, 1.1, 0.6, 0.0, -1.6, 1.3, 0.3,
+        0.0, -1.5, 0.0, 1.0, -1.9, 0.2, -0.6, -1.9, 0.8, -0.4, -1.9, -0.95;
+    const auto res =
+        aux::alignProductToReactantMinDist(reactant, product, types, types);
+    ASSERT_TRUE(res.applied);
+    EXPECT_FALSE(res.bond_graph_kept_identity);
+    EXPECT_EQ(res.bond_changes_identity, 1);
+    EXPECT_EQ(res.bond_changes_assigned, 1);
+    const std::vector<int> expected{0, 2, 1, 3, 4, 5, 6, 7};
+    EXPECT_EQ(res.permutation, expected);
+}
+
+// Ester hydrolysis with two waters (Birkholz 14). The supplied ordering
+// encodes a proton relay: H13 leaves the attacking water for the second
+// water and H14 leaves the second water for the ether oxygen, six bond
+// changes. Exchanging the two hydrogens shortens the total displacement and
+// leaves four bond changes, the direct four-centre transfer: a different
+// reaction with a higher barrier. The supplied correspondence stands.
+TEST(IRAAlignTest, MinDistRepairingThatChangesTheReactionKeepsIdentity)
+{
+    const std::vector<int> types{6, 6, 6, 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8, 8, 8, 8};
+    Eigen::VectorXd reactant(60), product(60);
+    reactant <<
+        15.138821, 12.918003, 15.462921, 16.120519, 14.048811, 15.366718,
+        16.455137, 16.353250, 15.878379, 16.101686, 17.057993, 14.583884,
+        14.317144, 13.138238, 14.774022, 14.729721, 12.838018, 16.472070,
+        15.627967, 11.990499, 15.169638, 16.200888, 16.958561, 16.751735,
+        17.513892, 16.091546, 15.919726, 16.381947, 16.446590, 13.724229,
+        16.638792, 18.009501, 14.526630, 15.027887, 17.253952, 14.528054,
+        12.486108, 14.909491, 13.070151, 12.868049, 15.285659, 14.517083,
+        13.828634, 15.371248, 16.466424, 12.630437, 16.233576, 16.929849,
+        15.677000, 15.145672, 16.038343, 17.162564, 14.032418, 14.770378,
+        13.238319, 15.085949, 13.641098, 12.862076, 15.456166, 16.414602;
+    product <<
+        12.049238, 13.692487, 14.917442, 13.550611, 13.600333, 14.857156,
+        17.411312, 14.014715, 15.323723, 17.665558, 12.666891, 14.684985,
+        11.645052, 13.751912, 13.904051, 11.757389, 14.604840, 15.444096,
+        11.649368, 12.821021, 15.432493, 18.354948, 14.490728, 15.617253,
+        16.786213, 13.900510, 16.218096, 16.717655, 12.190349, 14.424162,
+        18.197495, 12.014613, 15.383468, 18.271498, 12.780555, 13.781904,
+        15.092289, 14.535749, 14.201949, 14.547394, 16.600334, 14.930724,
+        16.619405, 15.736726, 14.740905, 15.225636, 17.985387, 14.871275,
+        16.744017, 14.848458, 14.367007, 14.206914, 12.704018, 15.326300,
+        14.097827, 14.642746, 14.211069, 15.312173, 17.103469, 15.243836;
+    const auto res =
+        aux::alignProductToReactantMinDist(reactant, product, types, types);
+    ASSERT_TRUE(res.applied);
+    EXPECT_TRUE(res.bond_graph_kept_identity);
+    EXPECT_EQ(res.bond_changes_identity, 6);
+    EXPECT_EQ(res.bond_changes_assigned, 4);
+    ASSERT_EQ(res.permutation.size(), 20u);
+    for (size_t i = 0; i < res.permutation.size(); ++i)
+        EXPECT_EQ(res.permutation[i], static_cast<int>(i));
+}

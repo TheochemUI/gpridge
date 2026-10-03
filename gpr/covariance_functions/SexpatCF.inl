@@ -21,9 +21,10 @@ inline void SexpatCF::setMagnSigma2(double value)
 
 inline void SexpatCF::setLengthScale(double value)
 {
-    clearGeodesicHeatKernel();
-    if (lengthScale.size() == 0) lengthScale.resize(1, 1);
-    lengthScale.setConstant(value);
+    auto& lengths = getLengthScaleRef();
+    if (lengths.size() == 0) lengths.resize(1, 1);
+    lengths.setConstant(value);
+    clearDistanceCache();
 }
 
 inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
@@ -34,10 +35,11 @@ inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
 
 inline void SexpatCF::setParameters(const Eigen::VectorXd& w)
 {
-    clearGeodesicHeatKernel();
+    auto& lengths = getLengthScaleRef();
     magnSigma2 = std::exp(w(0));
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n)
-        *(lengthScale.data() + n) = std::exp(w(n + 1));
+    for (Eigen::Index n = 0; n < lengths.size(); ++n)
+        *(lengths.data() + n) = std::exp(w(n + 1));
+    clearDistanceCache();
 }
 
 inline double SexpatCF::getMagnSigma2()
@@ -47,12 +49,12 @@ inline double SexpatCF::getMagnSigma2()
 
 inline FieldMatrixd& SexpatCF::getLengthScaleRef()
 {
-    return lengthScale;
+    return usesManifoldChart() ? chart_length_scale_ : lengthScale;
 }
 
 inline const FieldMatrixd& SexpatCF::getLengthScaleRef() const
 {
-    return lengthScale;
+    return usesManifoldChart() ? chart_length_scale_ : lengthScale;
 }
 
 inline void SexpatCF::clear()
@@ -61,6 +63,7 @@ inline void SexpatCF::clear()
     initialized = false;
     magnSigma2 = 0.;
     lengthScale.setConstant(0.);
+    chart_length_scale_.setConstant(0.);
     conf_info.clearDistribution();
 }
 
@@ -90,11 +93,8 @@ inline void SexpatCF::setModelProfile(GPModelProfile profile)
     if (usesClassicJointEnergyForcePrior(profile)) {
         clearHierarchicalPrior();
         clearPcLengthScalePrior();
-        // Keep a live InternalCoordinateChart: classic CHEMGP / GPRD_ZBL
-        // assemble the global joint [E, F] tensor through
-        // ManifoldEnergyForceKernel when internals exist. Hierarchical,
-        // PC, and soft-geodesic overlays stay off.
-        clearGeodesicHeatKernel();
+        // Chart and heat components have independent configuration; choosing
+        // a hyperparameter prior preserves the assembled covariance.
     }
 }
 
@@ -103,7 +103,22 @@ inline void SexpatCF::setHierarchicalPrior(const Eigen::VectorXd& mu_log,
 {
     hierarchical_mu_log_ = mu_log;
     hierarchical_s2_log_ = s2_log;
+    hierarchical_s2_log_per_.resize(0);
     use_hierarchical_prior_ = (mu_log.size() > 0 && s2_log > 0.0);
+}
+
+inline void SexpatCF::setHierarchicalPrior(const Eigen::VectorXd& mu_log,
+                                           double s2_log,
+                                           const Eigen::VectorXd& s2_log_per)
+{
+    setHierarchicalPrior(mu_log, s2_log);
+    hierarchical_s2_log_per_ =
+        s2_log_per.size() == mu_log.size() ? s2_log_per : Eigen::VectorXd();
+    // A prior with no shared width still applies to the parameters that
+    // carry their own.
+    use_hierarchical_prior_ =
+        mu_log.size() > 0 &&
+        (s2_log > 0.0 || (hierarchical_s2_log_per_.array() > 0.0).any());
 }
 
 inline void SexpatCF::clearHierarchicalPrior()
@@ -111,6 +126,8 @@ inline void SexpatCF::clearHierarchicalPrior()
     use_hierarchical_prior_ = false;
     hierarchical_mu_log_.resize(0);
     hierarchical_s2_log_ = 0.0;
+    hierarchical_s2_log_per_.resize(0);
+    hierarchical_anchor_.clear();
 }
 
 inline void SexpatCF::setPcLengthScalePrior(const Eigen::VectorXd& lambda)
@@ -127,14 +144,15 @@ inline void SexpatCF::clearPcLengthScalePrior()
 
 inline Eigen::VectorXd SexpatCF::combineParameters()
 {
-    Eigen::VectorXd res(1 + lengthScale.size());
+    const auto& lengths = getLengthScaleRef();
+    Eigen::VectorXd res(1 + lengths.size());
 
     res(0) = log(magnSigma2);
 
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n)
-        res(n + 1) = log(*(lengthScale.data() + n));
+    for (Eigen::Index n = 0; n < lengths.size(); ++n)
+        res(n + 1) = log(*(lengths.data() + n));
 
-    // NOTE: Only magnSigma2 and lengthScale are packed, matching MATLAB
+    // NOTE: Only magnSigma2 and lengths are packed, matching MATLAB
     // gpcf_sexpat_pak. Prior parameters are not part of the optimization
     // vector.
     return res;

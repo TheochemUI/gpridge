@@ -28,7 +28,7 @@ namespace gpr {
 /// regular at linear molecular geometries.
 ///
 /// This class returns only the geodesic covariance component. Assembly
-/// adds it as Sum(Sexpat, GeodesicHeat) with a nonnegative weight.
+/// adds it to Sexpat or a chart pullback with a nonnegative weight.
 /// Energy and Cartesian gradients are derivatives of that one summed scalar
 /// kernel.
 class GeodesicHeatEnergyForceKernel {
@@ -38,6 +38,18 @@ public:
                                   const FieldMatrixd& atomistic_length_scale,
                                   double covariance_weight);
 
+    /// Reweight this component while retaining its reference geometry and
+    /// metric.
+    [[nodiscard]] GeodesicHeatEnergyForceKernel withCovarianceWeight(
+        double weight) const;
+
+    /// Analytic Cartesian Hessian action of a joint energy-gradient expansion.
+    [[nodiscard]] bool meanHessianVector(const Coord& training,
+                                         const Eigen::VectorXd& weights,
+                                         const Eigen::VectorXd& position,
+                                         const Eigen::VectorXd& direction,
+                                         Eigen::VectorXd& action) const;
+
     [[nodiscard]] double covarianceWeight() const noexcept
     {
         return covariance_weight_;
@@ -46,6 +58,15 @@ public:
     {
         return dimensions_;
     }
+    [[nodiscard]] const Coord& referencePath() const noexcept
+    {
+        return reference_positions_;
+    }
+    [[nodiscard]] const FieldMatrixd& atomisticLengthScales() const noexcept
+    {
+        return atomistic_length_scale_;
+    }
+
     /// Number of retained heat feature modes, i.e. the column count of the
     /// joint feature factor. The constant null mode is dropped, so this is one
     /// less than the retained reference-path size for a connected path.
@@ -59,6 +80,10 @@ public:
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Coord& left_positions, const Coord& right_positions,
         Eigen::Index left_channel, Eigen::Index right_channel) const;
+
+    /// Weighted heat feature norm at each geometry, without Cartesian
+    /// Jacobians or an all-pairs covariance matrix.
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(const Coord& positions) const;
 
     /// Feature factor in Observation order [E; G_col0; ...; G_colD-1].
     /// Its Gram matrix is the joint covariance, including the configured
@@ -84,7 +109,7 @@ private:
 
     void buildReferenceHeatFeatures(const Coord& reference_path);
     [[nodiscard]] FeatureEvaluation evaluateFeatures(
-        const Coord& positions) const;
+        const Coord& positions, bool with_jacobians = true) const;
     [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientFeatures(
         const FeatureEvaluation& evaluation) const;
     [[nodiscard]] Eigen::MatrixXd assembleJointEnergyGradientCovariance(

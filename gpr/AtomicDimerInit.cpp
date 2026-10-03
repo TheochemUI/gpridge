@@ -15,6 +15,7 @@
 
 #include "AtomicDimer.h"
 #include "gpr/Enums.h"
+#include "gpr/auxiliary/MinImage.h"
 
 namespace atmd {
 
@@ -25,11 +26,21 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
                              const gpr::AtomsConfiguration& init_atoms_config)
 {
     phase_history_.clear();
+    index_search_directions_.resize(0, 0);
+    last_certificate_hessian_.resize(0, 0);
+    last_certificate_positions_.resize(0, 0);
+    last_certificate_force_target_ = std::numeric_limits<double>::infinity();
+    curvature_requires_full_refit_ = false;
+#ifdef USE_RGMIN
+    rgmin_trans_.forget();
+#endif
+    preserve_seed_kernel_ = false;
 
     if (parameters.method_rot.value == "LBFGS_alg") method_rot = LBFGS_alg;
     if (parameters.method_trans.value == "LBFGS_alg") method_trans = LBFGS_alg;
 
     stop_citeria_dimer.force = parameters.T_dimer.value;
+    configured_force_criterion_ = parameters.T_dimer.value;
     stop_citeria_dimer.angle_rotation = parameters.T_anglerot_init.value;
 
     convergence_force_norm = static_cast<ConvergenceNormType>(
@@ -41,10 +52,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     max_iter_init_rot.outer = parameters.num_iter_initrot.value;
     max_iter_init_rot.inner = parameters.num_iter.value;
-    // The current implementation only supports GP-driven initial rotations.
-    // When the input explicitly disables GP here, skip the phase instead of
-    // silently running the GP path anyway.
-    if (parameters.initrot_nogp.value != 0) max_iter_init_rot.outer = 0;
+    use_gpr_initial_rotations_ = parameters.initrot_nogp.value == 0;
 
     max_iter_new_pairs.outer = parameters.num_bigiter.value;
     max_iter_new_pairs.inner = parameters.num_iter.value;
@@ -62,6 +70,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     ratio_at_limit = parameters.ratio_at_limit.value;
     actdist_fro = parameters.actdist_fro.value;
     num_bigiter_initloc = parameters.num_bigiter_initloc.value;
+    num_bigiter_initparam = parameters.num_bigiter_initparam.value;
 
     // ====================================================================== //
     // ====================================================================== //
@@ -81,10 +90,18 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     middle_point_init = init_middle_point;
     all_obs = init_observations;
+    refit_oracle_batch_.clear();
     N_obs_init = all_obs.R.rows();
     markObservedDataChanged();
 
     atoms_config = init_atoms_config;
+    if (parameters.gp_nonperiodic.value) {
+        std::fill(std::begin(atoms_config.cell), std::end(atoms_config.cell),
+                  0.0);
+    } else {
+        gpr::geometry::copyMicLattice(atoms_config.cell,
+                                      parameters.cell_dimensions.value);
+    }
 
     // Self-owned path: build the GP descriptor here. External-GP path
     // (~attachExternalGP~ was called before this): the caller has
@@ -101,6 +118,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
         gpr_model->initialize(parameters, atoms_config);
         gpr_model->setModelProfile(self_owned_model_profile_);
         gpr_model->setUseZBLPriorMean(self_owned_use_zbl_prior_mean_);
+        gpr_model->setUseFFPriorMean(self_owned_use_ff_prior_mean_);
     }
 
     transition_param.step_length = parameters.param_trans.value[0];

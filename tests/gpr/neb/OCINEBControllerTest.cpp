@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../../gpr/Enums.h"
 #include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -313,6 +314,39 @@ TEST(OCINEBControllerTest, MmfConvergenceUsesDimerForceBeforeBandShortcut)
 {
     EXPECT_FALSE(gpr::neb::detail::mmfForceCertifiedForConvergence(
         /*dimer_force=*/36.0, /*band_force=*/0.0, /*force_tolerance=*/0.05));
+}
+
+TEST(OCINEBControllerTest, MmfHandbackReportsMaximumAtomicForce)
+{
+    const auto atoms = makeTwoAtomGPConfig();
+    const Eigen::VectorXd positions = atoms.positions.row(0).transpose();
+    gpr::neb::NEBPath path(positions, positions, 1, 1.0);
+    Eigen::VectorXd gradient(6);
+    gradient << 0.03, 0.04, 0.0, -0.03, -0.04, 0.0;
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = gradient;
+        path.image(i).evaluated = true;
+    }
+    gpr::neb::ActiveLearningSession session;
+    session.atoms_config = atoms;
+    gpr::neb::GPNEBConfig neb_config;
+    neb_config.n_atoms = 2;
+    gpr::neb::OCINEBConfig config;
+    config.force_tolerance = 0.06;
+    gpr::neb::OCINEBController controller(config);
+    int calls = 0;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd&) {
+        ++calls;
+        return std::pair<double, Eigen::VectorXd>{0.0, gradient};
+    };
+    const auto result = controller.run(path, 1, oracle, neb_config, session);
+    EXPECT_EQ(result.status, gpr::neb::MMFStatus::Skipped);
+    EXPECT_EQ(calls, 0);
+    EXPECT_NEAR(result.previousForce, 0.05, 1e-14);
+    EXPECT_NEAR(result.newForce, 0.05, 1e-14);
+    EXPECT_LT(result.newForce, config.force_tolerance);
+    EXPECT_GT(gradient.norm(), config.force_tolerance);
 }
 
 TEST(OCINEBControllerTest, MmfConvergenceAcceptsFiniteDimerForceBelowTolerance)
@@ -2857,6 +2891,50 @@ TEST(OCINEBControllerTest, PosteriorActionGateIgnoresRevisionOnlyGrowth)
     EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
 }
 
+TEST(OCINEBControllerTest, PosteriorActionGateDistinguishesTrialGeometries)
+{
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+    using gpr::neb::detail::MmfInformationGate;
+    using gpr::neb::detail::mmfPosteriorActionChanged;
+
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    rejected.action.valid = true;
+    rejected.action.termination =
+        atmd::DimerSurrogateActionTermination::Continue;
+    rejected.action.proposal_action =
+        atmd::DimerProposalGlobalizationAction::AcceptTrustedTrial;
+    rejected.action.residual_action =
+        atmd::DimerResidualGlobalizationAction::AcceptTrial;
+    rejected.action.mode = gpr::Coord::Zero(1, 6);
+    rejected.action.mode(0, 0) = 1.0;
+    rejected.action.curvature = -2.0;
+    rejected.action.rotation_tolerance = 0.1;
+    rejected.action.trial_positions = gpr::Coord::Zero(1, 6);
+    rejected.action.trial_positions(0, 3) = 1.2;
+
+    gpr::neb::OCINEBController controller(gpr::neb::OCINEBConfig{});
+    controller.noteMmfRejectActionSnapshot(rejected);
+    Action current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    current.action.trial_positions(0, 4) = 1e-8;
+    EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
+    controller.noteMmfActionChange(current);
+    EXPECT_EQ(controller.diagnostics().info_gate,
+              MmfInformationGate::AwaitingActionChange);
+
+    current.action.trial_positions(0, 4) = 0.01;
+    EXPECT_TRUE(mmfPosteriorActionChanged(current, rejected));
+    controller.noteMmfActionChange(current);
+    EXPECT_EQ(controller.diagnostics().info_gate, MmfInformationGate::Open);
+
+    current = rejected;
+    current.action.trial_positions(0, 4) =
+        std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(mmfPosteriorActionChanged(current, rejected));
+}
+
 TEST(OCINEBControllerTest, PosteriorActionProbeUsesConfiguredSessionModel)
 {
     gpr::neb::ActiveLearningSession session;
@@ -2890,6 +2968,47 @@ TEST(OCINEBControllerTest, PosteriorActionProbeUsesConfiguredSessionModel)
         seed_gradient, seed_mode, neb_config, oci_config);
 
     EXPECT_TRUE(action.action.valid);
+    EXPECT_EQ(action.surrogate.owner, -1);
+    EXPECT_EQ(action.action.mode.size(), base.size());
+    EXPECT_TRUE(std::isfinite(action.action.curvature));
+}
+
+TEST(OCINEBControllerTest, PosteriorActionProbeRetainsPhysicalTrialGeometry)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int k = 0; k < 3; ++k) {
+        Eigen::VectorXd pos = base;
+        pos(2) += 0.05 * static_cast<double>(k + 1);
+        pos(5) -= 0.03 * static_cast<double>(k + 1);
+        session.appendObservation(1, pos, 0.5 * pos.squaredNorm(), 0.1 * pos);
+    }
+    session.refitGP(true);
+
+    gpr::neb::GPNEBConfig neb_config;
+    neb_config.gp_setup = session.gp_setup;
+    gpr::neb::OCINEBConfig oci_config;
+    oci_config.force_tolerance = 0.1;
+    Eigen::VectorXd seed_gradient = Eigen::VectorXd::Zero(base.size());
+    Eigen::VectorXd seed_mode = Eigen::VectorXd::Zero(base.size());
+    seed_mode(2) = -1.0;
+    seed_mode(5) = 1.0;
+    seed_mode.normalize();
+    const auto action = gpr::neb::detail::probeMmfPosteriorAction(
+        session, /*image_idx=*/1, /*dimer_use_global_gp=*/true, base,
+        seed_gradient, seed_mode, neb_config, oci_config);
+
+    ASSERT_TRUE(action.action.valid);
+    ASSERT_EQ(action.action.trial_positions.rows(), 1);
+    ASSERT_EQ(action.action.trial_positions.cols(), base.size());
+    EXPECT_TRUE(action.action.trial_positions.allFinite());
     EXPECT_EQ(action.surrogate.owner, -1);
     EXPECT_EQ(action.action.mode.size(), base.size());
     EXPECT_TRUE(std::isfinite(action.action.curvature));
@@ -5075,10 +5194,35 @@ TEST(OCINEBControllerTest, DimerParametersPreserveGpSetupControls)
     EXPECT_EQ(params.eval_image1.value, 0);
 }
 
-// The analytic HS-SVD curvature branch suppresses only the GP rotation
-// phases and eval_image1; the accurate initial-rotation phase passes
-// through from gp_setup so the min mode is corrected before the first
-// translation commits.
+// Analytic GP curvature replaces surrogate rotations. Accurate companion
+// observations constrain the surrogate Hessian independently of its evaluator.
+
+TEST(OCINEBControllerTest, AnalyticDimerCurvatureOverridesCovarianceSolver)
+{
+    gpr::neb::GPNEBConfig neb_cfg;
+    neb_cfg.use_hssvd_solver = false;
+    neb_cfg.dimer_analytic_curvature = true;
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(neb_cfg));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(
+        neb_cfg, /*has_spectral_posterior=*/false));
+    gpr::neb::OCINEBConfig cfg;
+    cfg.dimer_max_rot_iter = 11;
+    gpr::AtomsConfiguration atoms;
+    const auto analytic =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(analytic.num_iter_rot_gp.value, 0);
+
+    neb_cfg.use_hssvd_solver = true;
+    neb_cfg.dimer_analytic_curvature = false;
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(neb_cfg));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseHssvdAnalyticDimerCurvature(
+        neb_cfg, /*has_spectral_posterior=*/true));
+    const auto finite =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(finite.num_iter_rot_gp.value, cfg.dimer_max_rot_iter);
+}
 
 TEST(OCINEBControllerTest, HssvdAnalyticCurvatureKeepsAccurateInitialRotations)
 {
@@ -5104,7 +5248,37 @@ TEST(OCINEBControllerTest, HssvdAnalyticCurvatureKeepsAccurateInitialRotations)
     EXPECT_EQ(params.initrot_nogp.value, 0);
     EXPECT_EQ(params.num_iter_initrot.value, 7);
     EXPECT_EQ(params.num_iter_rot_gp.value, 0);
-    EXPECT_EQ(params.eval_image1.value, 0);
+    EXPECT_EQ(params.eval_image1.value, 1);
+
+    cfg.dimer_eval_image1 = false;
+    const auto without_companion =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(without_companion.eval_image1.value, 0);
+}
+
+TEST(OCINEBControllerTest, MolecularDimerSharesTheNebForceCriterion)
+{
+    gpr::neb::GPNEBConfig neb_cfg;
+    neb_cfg.n_atoms = 2;
+    neb_cfg.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration&) {
+        params.convergence_force_norm.value =
+            static_cast<int>(ConvergenceNormType::L2_NORM);
+    };
+    gpr::neb::OCINEBConfig cfg;
+    cfg.force_tolerance = 0.04;
+    gpr::AtomsConfiguration atoms;
+    const auto params =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(params.convergence_force_norm.value,
+              static_cast<int>(ConvergenceNormType::MAX_FORCE_ON_ATOM));
+    EXPECT_DOUBLE_EQ(params.T_dimer.value, cfg.force_tolerance);
+
+    neb_cfg.n_atoms = 0;
+    const auto non_atomistic =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+    EXPECT_EQ(non_atomistic.convergence_force_norm.value,
+              static_cast<int>(ConvergenceNormType::L2_NORM));
 }
 
 TEST(OCINEBControllerTest, FixedChartDimerParametersRetainFiniteRotation)
@@ -5189,6 +5363,51 @@ TEST(OCINEBControllerTest, HssvdDimerVarianceGateIsExplicit)
     neb_cfg.use_hssvd_solver = false;
     EXPECT_DOUBLE_EQ(
         gpr::neb::detail::resolveDimerVarianceTauRelative(neb_cfg, cfg), 0.0);
+}
+
+TEST(OCINEBControllerTest, MmfHarvestIncludesReplacedSeedRows)
+{
+    const auto initial = makeRows(2, 6);
+    auto measured = makeRows(3, 6);
+    measured.R(0, 2) = 0.125;
+    measured.E(0, 0) = -0.75;
+    measured.G(0, 1) = 7.0;
+    const auto staged = gpr::neb::detail::stageDimerObservationUpdates(
+        initial, measured.R, measured.E, measured.G, 0.0);
+    ASSERT_EQ(staged.size(), 2u);
+    EXPECT_TRUE(staged[0].positions.isApprox(measured.R.row(0).transpose()));
+    EXPECT_DOUBLE_EQ(staged[0].energy, -0.75);
+    EXPECT_TRUE(staged[0].gradient.isApprox(measured.G.row(0).transpose()));
+    EXPECT_TRUE(staged[1].positions.isApprox(measured.R.row(2).transpose()));
+}
+
+TEST(OCINEBControllerTest, MmfHarvestIncludesCorrectedForceAtRetainedGeometry)
+{
+    const auto initial = makeRows(2, 6);
+    auto measured = initial;
+    measured.G(1, 2) = -4.0;
+    const auto staged = gpr::neb::detail::stageDimerObservationUpdates(
+        initial, measured.R, measured.E, measured.G, 0.0);
+    ASSERT_EQ(staged.size(), 1u);
+    EXPECT_TRUE(staged[0].positions.isApprox(initial.R.row(1).transpose()));
+    EXPECT_TRUE(staged[0].gradient.isApprox(measured.G.row(1).transpose()));
+}
+
+TEST(OCINEBControllerTest, MmfHarvestPreservesAbsoluteEnergies)
+{
+    const auto initial = makeRows(2, 6);
+    auto measured = makeRows(3, 6);
+    measured.E.array() -= 5.0;
+    const auto staged = gpr::neb::detail::stageDimerObservationUpdates(
+        initial, measured.R, measured.E, measured.G, 5.0);
+    ASSERT_EQ(staged.size(), 1u);
+    EXPECT_TRUE(staged[0].positions.isApprox(measured.R.row(2).transpose()));
+    EXPECT_DOUBLE_EQ(staged[0].energy, 2.0);
+    EXPECT_TRUE(staged[0].gradient.isApprox(measured.G.row(2).transpose()));
+    EXPECT_TRUE(gpr::neb::detail::stageDimerObservationUpdates(
+                    initial, measured.R.topRows(2), measured.E.topRows(2),
+                    measured.G.topRows(2), 5.0)
+                    .empty());
 }
 
 TEST(OCINEBControllerTest, RetainsRejectedMmfObservationsInsideBurstCap)
@@ -5304,3 +5523,65 @@ TEST(OCINEBControllerTest, OracleCallLedgerRejectsRankLocalProviderSlice)
 // Training-energy MAD is the only amplitude ceiling: pure data scale.
 
 }  // namespace
+
+TEST(OCINEBControllerTest, ChangedPosteriorActionRetiresConsumedModeProbe)
+{
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    gpr::neb::OCINEBController controller(cfg);
+    controller.updateStabilityForOuter(13, 0);
+    controller.recordMmfHandoffForce(4.0, true);
+    Eigen::VectorXd position(2);
+    position << 1.0, 2.0;
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    rejected.action.valid = true;
+    rejected.action.termination =
+        atmd::DimerSurrogateActionTermination::Continue;
+    rejected.action.mode = gpr::Coord::Zero(1, 2);
+    rejected.action.mode(0, 0) = 1.0;
+    rejected.action.trial_positions = position.transpose();
+    rejected.action.curvature = -1.0;
+    rejected.action.rotation_tolerance = 0.1;
+    controller.noteMmfRejectCiPosition(position, 13);
+    controller.noteMmfRejectActionSnapshot(rejected);
+    controller.noteMmfMinModeProbeConsumed();
+    Action current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    controller.noteMmfActionChange(current);
+    EXPECT_FALSE(controller.shouldTrigger(2.0, true, 13, 18, true, true, 41,
+                                          true, true, true, true, true, true,
+                                          true));
+    current.action.trial_positions(0, 0) += 0.01;
+    controller.noteMmfActionChange(current);
+    ASSERT_FALSE(controller.rejectedMmfSeedReplay(position, current, 13));
+    EXPECT_TRUE(controller.shouldTrigger(2.0, true, 13, 18, true, true, 41,
+                                         true, true, true, false, true, true,
+                                         true));
+}
+
+TEST(OCINEBControllerTest, NoiseFloorOpeningPreservesRejectedActionEvidence)
+{
+    using Fingerprint = gpr::neb::ActiveLearningSession::SurrogateFingerprint;
+    using Action = gpr::neb::detail::MmfPosteriorActionFingerprint;
+    gpr::neb::OCINEBController controller(gpr::neb::OCINEBConfig{});
+    Eigen::VectorXd position(2);
+    position << 1.0, 2.0;
+    Action rejected;
+    rejected.surrogate = Fingerprint::global(40);
+    rejected.action.valid = true;
+    rejected.action.trial_positions = position.transpose();
+    controller.noteMmfRejectCiPosition(position, 13);
+    controller.noteMmfRejectActionSnapshot(rejected);
+    Action current = rejected;
+    current.surrogate = Fingerprint::global(41);
+    current.action.trial_positions(0, 0) += 0.01;
+    controller.noteMmfActionChange(current);
+    ASSERT_FALSE(controller.rejectedMmfSeedReplay(position, current, 13));
+    controller.openInformationGateAtNoiseFloor(position, current.surrogate, 13);
+    EXPECT_FALSE(controller.rejectedMmfSeedReplay(position, current, 13));
+    EXPECT_TRUE(controller.rejectedMmfSeedReplay(position, rejected, 13));
+}

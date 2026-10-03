@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -12,6 +13,11 @@
 #include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/auxiliary/MinImage.h"
+#ifdef USE_READCON
+#include "../../../managers/io/ReadConLoader.h"
+#include "readcon-core.h"
+#endif
 
 namespace {
 
@@ -167,14 +173,26 @@ TEST(InternalCoordinateTest, GabrielGraphUsesActiveAtomsWithoutDistanceCutoff)
 
 TEST(InternalCoordinateTest, GeometryTopologyExpandsGabrielGraph)
 {
+    // Zig-zag chain: three Gabriel bonds, two valence angles, one dihedral.
     Eigen::VectorXd x(12);
-    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.5, 0.9, 0.0, 2.5, 0.9, 0.3;
 
     const auto primitives = gpr::geometry::primitiveTopologyFromGeometry(4, x);
 
     EXPECT_EQ(gpr::geometry::countBonds(primitives), 3);
     EXPECT_EQ(gpr::geometry::countAngles(primitives), 2);
     EXPECT_EQ(gpr::geometry::countDihedrals(primitives), 1);
+
+    // On the exactly linear chain the angles are cones and the dihedral
+    // plane is undefined: the topology carries linear bends instead.
+    Eigen::VectorXd linear(12);
+    linear << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    const auto resolved =
+        gpr::geometry::primitiveTopologyFromGeometry(4, linear);
+    EXPECT_EQ(gpr::geometry::countBonds(resolved), 3);
+    EXPECT_EQ(gpr::geometry::countAngles(resolved), 0);
+    EXPECT_EQ(gpr::geometry::countDihedrals(resolved), 0);
+    EXPECT_EQ(static_cast<int>(resolved.size()), 3 + 4);
 }
 
 bool hasNormalizedBond(const std::vector<std::pair<int, int>>& bonds, int a,
@@ -261,6 +279,31 @@ TEST(InternalCoordinateTest, LinearizedRetractionPreservesFrozenAtoms)
 
     EXPECT_TRUE(moved.segment<3>(6).isApprox(x.segment<3>(6), 1.0e-14));
     EXPECT_TRUE(coords.values(moved).isApprox(target, 2.0e-7));
+}
+
+TEST(InternalCoordinateTest, RestrictedStepKeepsABondInsideSellaTrust)
+{
+    // Sella MaxInternalStep + retraction: a Cartesian clash along a 1.5 A
+    // bond is scaled to the 0.2 A bond radius and retracted, so the oracle
+    // never sees the 0.1 A contact the raw step would produce.
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    InternalCoordinateSet coords(2, {}, {PrimitiveInternal::bond(0, 1)});
+    Eigen::VectorXd x(6);
+    x << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0;
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(6);
+    step(3) = -1.4;
+    const Eigen::VectorXd naive = x + step;
+    const Eigen::VectorXd retracted =
+        gpr::geometry::retractRestrictedStep(coords, x, step);
+    const double naive_bond =
+        (naive.segment<3>(3) - naive.segment<3>(0)).norm();
+    const double retracted_bond =
+        (retracted.segment<3>(3) - retracted.segment<3>(0)).norm();
+    EXPECT_NEAR(naive_bond, 0.1, 1.0e-12);
+    EXPECT_GE(retracted_bond, 1.5 - 0.2 - 1.0e-9);
+    EXPECT_LE(retracted_bond, 1.5 + 1.0e-9);
+    EXPECT_TRUE(retracted.allFinite());
 }
 
 TEST(InternalCoordinateTest, LinearizedRetractionHandlesLinearTopology)
@@ -370,6 +413,30 @@ TEST(InternalCoordinateTest, RetractionContractsToLinearizedTarget)
     EXPECT_GT(res_naive, 1.0e-6);  // naive step carries real curvature error
     EXPECT_LT(res_ret, 1.0e-7);    // retraction reaches the target
     EXPECT_LT(res_ret, 0.05 * res_naive);  // and strictly contracts it
+}
+
+TEST(InternalCoordinateTest, PlanarRetractionPreservesNormalMotionToFirstOrder)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    std::vector<PrimitiveInternal> primitives;
+    for (int i = 0; i < 4; ++i)
+        for (int j = i + 1; j < 4; ++j)
+            primitives.push_back(PrimitiveInternal::bond(i, j));
+    const InternalCoordinateSet coordinates(4, {}, primitives);
+    Eigen::VectorXd anchor(12), normal = Eigen::VectorXd::Zero(12);
+    anchor << 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0;
+    normal(2) = normal(11) = 0.5;
+    normal(5) = normal(8) = -0.5;
+    ASSERT_LT((coordinates.jacobian(anchor) * normal).norm(), 1e-14);
+    for (const double step_size: {1e-2, 1e-3, 1e-4}) {
+        SCOPED_TRACE(step_size);
+        const Eigen::VectorXd step = step_size * normal;
+        const Eigen::VectorXd actual =
+            coordinates.retractLinearized(anchor, step) - anchor;
+        EXPECT_NEAR(actual.dot(normal), step_size, 2e-14);
+        EXPECT_LT((actual - step).norm(), 3 * step_size * step_size);
+    }
 }
 
 TEST(InternalCoordinateTest, RetractionIsStepFollowingNotMinimumNorm)
@@ -614,4 +681,416 @@ TEST(InternalCoordinateTest, SharedUnionChartRankIsStableAcrossPath)
     EXPECT_FALSE(primitiveHasBond(ci_only, 0, 3));
 }
 
+TEST(InternalCoordinateTest, CubicCellBondAtHalfPlusEpsWraps)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    const double L = 10.0;
+    const double eps = 0.1;
+    const std::array<double, 9> cell = {L, 0.0, 0.0, 0.0, L, 0.0, 0.0, 0.0, L};
+    InternalCoordinateSet coords(2, {}, {PrimitiveInternal::bond(0, 1)}, cell);
+
+    Eigen::VectorXd x(6);
+    x << 0.0, 0.0, 0.0, L / 2.0 + eps, 0.0, 0.0;
+    const Eigen::VectorXd q = coords.values(x);
+    ASSERT_EQ(q.size(), 1);
+    EXPECT_NEAR(q(0), L / 2.0 - eps, 1.0e-12);
+    EXPECT_GT(std::abs(q(0) - (L / 2.0 + eps)), 1.0e-6);
+}
+
+TEST(InternalCoordinateTest, ZeroCellBakerGeometryMatchesCartesian)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    const int n_atoms = 8;
+    Eigen::VectorXd x(3 * n_atoms);
+    x << 0.000, 0.000, 0.000, 1.180, 0.080, 0.030, 1.760, 1.030, -0.110, 0.820,
+        1.760, 0.210, -0.280, 1.240, -0.160, -0.560, 0.210, 0.180, 2.660, 1.420,
+        0.260, 0.320, 2.780, -0.240;
+    const std::vector<std::pair<int, int>> bonds = {
+        {0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5},
+        {5, 0}, {2, 6}, {3, 7}, {1, 5}, {2, 5},
+    };
+    const auto primitives =
+        gpr::geometry::primitiveTopologyFromBondGraph(n_atoms, bonds);
+    InternalCoordinateSet coords(n_atoms, {}, primitives);
+    const Eigen::VectorXd q = coords.values(x);
+
+    ASSERT_EQ(q.size(), static_cast<Eigen::Index>(primitives.size()));
+    int bond_row = 0;
+    for (const auto& primitive: primitives) {
+        if (primitive.kind != gpr::geometry::PrimitiveKind::Bond) continue;
+        const int a = primitive.atoms[0];
+        const int b = primitive.atoms[1];
+        const Eigen::Vector3d ra(x[3 * a], x[3 * a + 1], x[3 * a + 2]);
+        const Eigen::Vector3d rb(x[3 * b], x[3 * b + 1], x[3 * b + 2]);
+        EXPECT_EQ(q(bond_row), (rb - ra).norm()) << "bond " << a << "-" << b;
+        ++bond_row;
+    }
+}
+
+TEST(InternalCoordinateTest, VacuumBoxIsNotAMicLattice)
+{
+    const std::array<double, 9> vacuum = {25.0, 0.0, 0.0, 0.0, 25.0,
+                                          0.0,  0.0, 0.0, 25.0};
+    const std::array<double, 9> cubic = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                         0.0,  0.0, 0.0, 10.0};
+    EXPECT_TRUE(gpr::geometry::cellIsVacuumBox(vacuum));
+    EXPECT_FALSE(gpr::geometry::cellIsMicLattice(vacuum));
+    std::array<double, 9> leftover = vacuum;
+    leftover[3] = 1.5308084989341915e-15;
+    leftover[6] = 1.5308084989341915e-15;
+    leftover[7] = 1.5308084989341915e-15;
+    EXPECT_TRUE(gpr::geometry::cellIsVacuumBox(leftover));
+    EXPECT_FALSE(gpr::geometry::cellIsMicLattice(leftover));
+    EXPECT_TRUE(gpr::geometry::cellIsZero(gpr::geometry::micLattice(vacuum)));
+    EXPECT_TRUE(gpr::geometry::cellIsMicLattice(cubic));
+    EXPECT_EQ(gpr::geometry::micLattice(cubic)[0], 10.0);
+    EXPECT_TRUE(gpr::geometry::cellIsZero(std::array<double, 9>{}));
+    EXPECT_FALSE(gpr::geometry::cellIsMicLattice(std::array<double, 9>{}));
+}
+
+#ifdef USE_READCON
+TEST(InternalCoordinateTest, BakerConLoadStaysCartesian)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
+        "bench_data/baker/endpoints/01_hcn/reactant.con");
+    ASSERT_NE(frame, nullptr);
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    ASSERT_NE(cf, nullptr);
+    gpr::AtomsConfiguration atoms_config;
+    gpr::Coord R_init;
+    gpr::InputParameters parameters;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
+                                             parameters);
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[0], 25.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[4], 25.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[8], 25.0);
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_EQ(atoms_config.cell[i], 0.0) << "cell[" << i << "]";
+    }
+
+    const int n_atoms = static_cast<int>(R_init.cols() / 3);
+    ASSERT_EQ(n_atoms, 3);
+    Eigen::VectorXd x(R_init.cols());
+    for (Eigen::Index k = 0; k < R_init.cols(); ++k)
+        x[k] = R_init(0, k);
+    std::array<double, 9> cell{};
+    for (int i = 0; i < 9; ++i)
+        cell[i] = atoms_config.cell[i];
+    InternalCoordinateSet coords(
+        n_atoms, {},
+        {PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
+         PrimitiveInternal::bond(0, 2)},
+        cell);
+    const Eigen::VectorXd q = coords.values(x);
+    ASSERT_EQ(q.size(), 3);
+    for (int bond = 0; bond < 3; ++bond) {
+        const int a = bond == 2 ? 0 : bond;
+        const int b = bond == 2 ? 2 : bond + 1;
+        const Eigen::Vector3d ra(x[3 * a], x[3 * a + 1], x[3 * a + 2]);
+        const Eigen::Vector3d rb(x[3 * b], x[3 * b + 1], x[3 * b + 2]);
+        EXPECT_EQ(q(bond), (rb - ra).norm()) << "bond " << a << "-" << b;
+    }
+}
+#endif
+
+TEST(InternalCoordinateTest, LinearBendJacobianMatchesCentralDifference)
+{
+    // Slightly bent triple: the valence angle is defined here too, so the
+    // linear bend must reproduce its own central difference exactly.
+    Eigen::VectorXd x(9);
+    x << -1.1, 0.02, -0.01, 0.0, 0.0, 0.0, 1.05, 0.03, 0.02;
+    const Eigen::Vector3d n1(0.0, 1.0, 0.0);
+    const Eigen::Vector3d n2(0.0, 0.0, 1.0);
+    const gpr::geometry::InternalCoordinateSet set(
+        3, {},
+        {gpr::geometry::PrimitiveInternal::linearBend(0, 1, 2, n1),
+         gpr::geometry::PrimitiveInternal::linearBend(0, 1, 2, n2)});
+    const Eigen::MatrixXd J = set.jacobian(x);
+    ASSERT_EQ(J.rows(), 2);
+    constexpr double h = 1.0e-6;
+    for (Eigen::Index col = 0; col < x.size(); ++col) {
+        Eigen::VectorXd xp = x, xm = x;
+        xp(col) += h;
+        xm(col) -= h;
+        const Eigen::VectorXd fd =
+            (set.values(xp) - set.values(xm)) / (2.0 * h);
+        for (Eigen::Index row = 0; row < 2; ++row) {
+            EXPECT_NEAR(J(row, col), fd(row), 1.0e-8) << row << "," << col;
+        }
+    }
+}
+
+TEST(InternalCoordinateTest, CollinearAnglesResolveToLinearBendPairs)
+{
+    // Exactly linear H-C-C-H: both valence angles are collinear and the
+    // dihedral plane is undefined. The resolved topology carries two linear
+    // bends per angle and no dihedral, and its chart is valid with the
+    // 3N - 5 = 7 internal dimensions of a linear molecule.
+    Eigen::VectorXd x(12);
+    x << -1.06, 0.0, 0.0, 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 2.26, 0.0, 0.0;
+    const auto primitives = gpr::geometry::primitiveTopologyFromGeometry(4, x);
+    EXPECT_EQ(gpr::geometry::countBonds(primitives), 3);
+    EXPECT_EQ(gpr::geometry::countAngles(primitives), 0);
+    EXPECT_EQ(gpr::geometry::countDihedrals(primitives), 0);
+    int linear_bends = 0;
+    for (const auto& p: primitives) {
+        if (p.kind == gpr::geometry::PrimitiveKind::LinearBend) {
+            ++linear_bends;
+            EXPECT_NEAR(p.reference.norm(), 1.0, 1.0e-12);
+            EXPECT_NEAR(p.reference(0), 0.0, 1.0e-12);
+        }
+    }
+    EXPECT_EQ(linear_bends, 4);
+
+    // A topology built without positions (bond graph only) must be repaired
+    // by the chart at a collinear anchor instead of throwing.
+    auto raw = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, std::vector<char>{},
+        gpr::geometry::primitiveTopologyFromBondGraph(
+            4, gpr::geometry::gabrielBondGraph(4, x)));
+    EXPECT_THROW((void)raw->jacobian(x), std::invalid_argument);
+    const gpr::geometry::InternalCoordinateChart chart(raw, x);
+    ASSERT_TRUE(chart.valid());
+    EXPECT_EQ(chart.tangentBasis().cols(), 7);
+    EXPECT_EQ(
+        gpr::geometry::countDihedrals(chart.internalCoordinates().primitives()),
+        0);
+    // Bending the molecule out of line is a smooth chart move.
+    Eigen::VectorXd bent = x;
+    bent(1) += 0.05;
+    bent(10) -= 0.03;
+    const Eigen::VectorXd q = chart.coordinates(bent);
+    EXPECT_TRUE(q.allFinite());
+    EXPECT_GT(q.norm(), 0.0);
+}
+
+TEST(InternalCoordinateTest, CollinearityAnywhereOnAPathResolvesTheAngle)
+{
+    // Bent at the first geometry, exactly linear at the second: a chart
+    // built from the path topology is evaluated at both, so the valence
+    // angle must already be the bend pair even though the anchor is bent.
+    Eigen::VectorXd bent(9), linear(9);
+    bent << -1.0, 0.1, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.0;
+    linear << -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    const std::vector<gpr::geometry::PrimitiveInternal> raw = {
+        gpr::geometry::PrimitiveInternal::bond(0, 1),
+        gpr::geometry::PrimitiveInternal::bond(1, 2),
+        gpr::geometry::PrimitiveInternal::angle(0, 1, 2)};
+    const auto at_bent = gpr::geometry::resolveCollinearAngles(raw, bent);
+    EXPECT_EQ(gpr::geometry::countAngles(at_bent), 1);
+    const auto on_path = gpr::geometry::resolveCollinearAngles(
+        raw, std::vector<Eigen::VectorXd>{bent, linear});
+    EXPECT_EQ(gpr::geometry::countAngles(on_path), 0);
+    EXPECT_EQ(static_cast<int>(on_path.size()), 4);
+    auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        3, std::vector<char>{}, on_path);
+    const gpr::geometry::InternalCoordinateChart chart(set, bent);
+    ASSERT_TRUE(chart.valid());
+    EXPECT_TRUE(chart.coordinates(linear).allFinite());
+    EXPECT_TRUE(chart.coordinates(bent).allFinite());
+}
+
+TEST(InternalCoordinateTest, NearLinearTopologyPreservesCartesianMotion)
+{
+    // A nearly linear substitution axis must use the same regular chart
+    // whether its angle is tested during topology construction or evaluation.
+    Eigen::VectorXd x(18);
+    x << 15.087093001115081, 14.798682738157668, 14.928274571111626,
+        14.959415143144962, 14.142862412964737, 14.091014369962927,
+        14.962747231931592, 14.400186073671303, 15.91404264748112,
+        14.969114843047034, 15.853824619571149, 14.778028290911861,
+        17.195925151512423, 14.796562439097221, 14.92969269730613,
+        13.024330629248896, 14.800756716537922, 14.926887423226328;
+    const auto raw = std::vector<gpr::geometry::PrimitiveInternal>{
+        gpr::geometry::PrimitiveInternal::angle(4, 0, 5)};
+    for (const auto& resolved: {gpr::geometry::resolveCollinearAngles(raw, x),
+                                gpr::geometry::resolveCollinearAngles(
+                                    raw, std::vector<Eigen::VectorXd>{x})}) {
+        EXPECT_EQ(gpr::geometry::countAngles(resolved), 0);
+        EXPECT_EQ(resolved.size(), 2u);
+    }
+    const gpr::geometry::InternalCoordinateSet coordinates(
+        6, {}, gpr::geometry::primitiveTopologyFromGeometry(6, x));
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(x.size());
+    direction(1) = 1.0;
+    for (const double length: {1e-3, 1e-4}) {
+        const Eigen::VectorXd step = length * direction;
+        const Eigen::VectorXd actual =
+            gpr::geometry::retractRestrictedStep(coordinates, x, step) - x;
+        EXPECT_LT((actual - step).norm(), 10.0 * length * length);
+    }
+}
+
+TEST(InternalCoordinateTest, RetractionPreservesCartesianStepOutsideAngleChart)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    // Crossing a linear configuration is valid Cartesian motion. Its
+    // linearized valence-angle target lies outside the angle's image.
+    for (const double side: {-1.0, 1.0}) {
+        Eigen::VectorXd x(9), step = Eigen::VectorXd::Zero(9);
+        x << side, 0, 0, 0, 0, 0, 2, 1e-4, 0;
+        step(7) = -2e-4;
+        const InternalCoordinateSet coordinates(
+            3, {}, {PrimitiveInternal::angle(0, 1, 2)});
+        const double target =
+            (coordinates.values(x) + coordinates.jacobian(x) * step)(0);
+        ASSERT_TRUE(target < 0.0 || target > M_PI);
+        const Eigen::VectorXd moved =
+            gpr::geometry::retractRestrictedStep(coordinates, x, step);
+        EXPECT_EQ(moved, x + step);
+        const auto report = coordinates.retractLinearizedReport(x, step);
+        EXPECT_EQ(report.positions, moved);
+        EXPECT_TRUE(std::isinf(report.residual));
+    }
+}
+
+TEST(InternalCoordinateTest, CollinearQueryUsesTheLimitGradient)
+{
+    // An angle bent on the path but exactly linear at a later query: the
+    // Jacobian at the query is the finite one-sided limit in the recorded
+    // bending plane, matching the analytic gradient just off the cone.
+    Eigen::VectorXd bent(9), linear(9);
+    bent << -1.0, 0.1, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.0;
+    linear << -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    const std::vector<gpr::geometry::PrimitiveInternal> raw = {
+        gpr::geometry::PrimitiveInternal::angle(0, 1, 2)};
+    const auto kept = gpr::geometry::resolveCollinearAngles(raw, bent);
+    ASSERT_EQ(kept.size(), 1u);
+    EXPECT_NEAR(kept[0].reference.norm(), 1.0, 1e-12);
+    const gpr::geometry::InternalCoordinateSet set(3, {}, kept);
+    const Eigen::MatrixXd J_lin = set.jacobian(linear);
+    ASSERT_TRUE(J_lin.allFinite());
+    // Compare with the analytic gradient slightly off the cone on the bent
+    // side: the limit must be approached continuously.
+    Eigen::VectorXd almost = linear;
+    almost(1) += 1e-4;
+    almost(7) += 1e-4;
+    const Eigen::MatrixXd J_near = set.jacobian(almost);
+    EXPECT_LT((J_lin - J_near).norm(), 1e-3 * J_near.norm());
+    EXPECT_NEAR(set.values(linear)(0), M_PI, 1e-12);
+}
+
+TEST(InternalCoordinateTest, PeriodicGabrielGraphUsesMinimumImage)
+{
+    // Cubic box of edge 10: atoms at x = 0.5 and x = 9.5 are 1.0 apart under
+    // the minimum image and 9.0 apart in vacuum, where the atom at x = 5.0
+    // sits inside their diametric ball.
+    Eigen::VectorXd x(9);
+    x << 0.5, 0.0, 0.0, 9.5, 0.0, 0.0, 5.0, 0.0, 0.0;
+    const std::array<double, 9> cell = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                        0.0,  0.0, 0.0, 10.0};
+    const auto vacuum = gpr::geometry::gabrielBondGraph(3, x);
+    const auto periodic = gpr::geometry::gabrielBondGraph(3, x, {}, cell);
+    ASSERT_EQ(vacuum.size(), 2u);
+    EXPECT_EQ(vacuum[0], std::make_pair(0, 2));
+    EXPECT_EQ(vacuum[1], std::make_pair(1, 2));
+    ASSERT_EQ(periodic.size(), 3u);
+    EXPECT_EQ(periodic[0], std::make_pair(0, 1));
+    EXPECT_EQ(periodic[1], std::make_pair(0, 2));
+    EXPECT_EQ(periodic[2], std::make_pair(1, 2));
+}
+
+TEST(InternalCoordinateTest, SortedPrefixGraphsMatchBruteForce)
+{
+    // The sorted-prefix blocker scan must reproduce the all-atoms definition
+    // of both graphs, in vacuum and under a periodic cell.
+    constexpr int n = 14;
+    Eigen::VectorXd x(3 * n);
+    std::uint64_t state = 0x9E3779B97F4A7C15ull;
+    for (Eigen::Index i = 0; i < x.size(); ++i) {
+        state = state * 6364136223846793005ull + 1442695040888963407ull;
+        x(i) = 6.0 * static_cast<double>(state >> 11) /
+               static_cast<double>(1ull << 53);
+    }
+    const std::array<double, 9> vacuum_cell = {};
+    const std::array<double, 9> periodic_cell = {6.0, 0.0, 0.0, 0.0, 6.0,
+                                                 0.0, 0.0, 0.0, 6.0};
+    for (const auto& cell: {vacuum_cell, periodic_cell}) {
+        const gpr::geometry::PairBox box(cell);
+        std::vector<std::pair<int, int>> gabriel_ref, rng_ref;
+        for (int a = 0; a < n; ++a) {
+            const Eigen::Vector3d xa = x.segment<3>(3 * a);
+            for (int b = a + 1; b < n; ++b) {
+                const Eigen::Vector3d d =
+                    box.displacement(xa, x.segment<3>(3 * b));
+                const double dab2 = d.squaredNorm();
+                const Eigen::Vector3d mid = xa + 0.5 * d;
+                const Eigen::Vector3d xb = xa + d;
+                bool gabriel_blocked = false, rng_blocked = false;
+                for (int c = 0; c < n; ++c) {
+                    if (c == a || c == b) continue;
+                    const Eigen::Vector3d xc = x.segment<3>(3 * c);
+                    if (box.dist2(mid, xc) < 0.25 * dab2)
+                        gabriel_blocked = true;
+                    if (std::max(box.dist2(xa, xc), box.dist2(xb, xc)) < dab2)
+                        rng_blocked = true;
+                }
+                if (!gabriel_blocked) gabriel_ref.emplace_back(a, b);
+                if (!rng_blocked) rng_ref.emplace_back(a, b);
+            }
+        }
+        EXPECT_EQ(gpr::geometry::gabrielBondGraph(n, x, {}, cell), gabriel_ref);
+        EXPECT_EQ(gpr::geometry::relativeNeighborhoodBondGraph(n, x, {}, cell),
+                  rng_ref);
+    }
+}
+
 }  // namespace
+
+TEST(InternalCoordinatePrecisionTest, NearlyLinearChartKeepsThreeInternalModes)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    Eigen::VectorXd x(9);
+    x << 15.0, 15.000001, 15.037845, 15.0, 15.000027, 16.107822, 15.0,
+        14.999973, 13.892178;
+    const auto primitives = gpr::geometry::primitiveTopologyFromBondGraph(
+        3, {{0, 1}, {0, 2}, {1, 2}});
+    const auto coordinates = std::make_shared<InternalCoordinateSet>(
+        3, std::vector<char>{}, primitives);
+    const InternalCoordinateChart chart(coordinates, x);
+    ASSERT_TRUE(chart.valid());
+    EXPECT_EQ(chart.rank(), 3);
+}
+
+TEST(InternalCoordinatePrecisionTest, NearLinearAngleGradientHasUnitArcScale)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    Eigen::VectorXd x(9);
+    x << 15.0, 15.000001, 15.037845, 15.0, 15.000027, 16.107822, 15.0,
+        14.999973, 13.892178;
+    const InternalCoordinateSet coordinates(
+        3, {}, {PrimitiveInternal::angle(1, 0, 2)});
+    const Eigen::MatrixXd jacobian = coordinates.jacobian(x);
+    for (const int atom: {1, 2}) {
+        const double leg_length = (x.segment<3>(3 * atom) - x.head<3>()).norm();
+        EXPECT_NEAR((jacobian.block<1, 3>(0, 3 * atom).norm()),
+                    1.0 / leg_length, 1e-12);
+    }
+}
+
+TEST(InternalCoordinatePrecisionTest, AngleValueResolvesSmallBends)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    const InternalCoordinateSet coordinates(
+        3, {}, {PrimitiveInternal::angle(1, 0, 2)});
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1e-10, 0.0;
+    EXPECT_NEAR(coordinates.values(x)(0), 1e-10, 1e-20);
+    x(6) = -1.0;
+    x(7) = 1e-7;
+    EXPECT_NEAR(coordinates.values(x)(0), std::acos(-1.0) - 1e-7, 1e-14);
+}

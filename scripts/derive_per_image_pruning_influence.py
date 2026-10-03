@@ -28,6 +28,11 @@ Two claims the implementation rests on, both checked here:
 Run:  python scripts/derive_per_image_pruning_influence.py
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import numpy as np
 import sympy as sp
 

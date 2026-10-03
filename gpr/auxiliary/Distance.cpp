@@ -11,6 +11,9 @@
  */
 
 #include "Distance.h"
+
+#include "MinImage.h"
+#include "PairCutoff.h"
 #ifdef USE_HIGHWAY
 #include "DistanceHwy.h"
 #endif
@@ -325,16 +328,17 @@ Distance::~Distance() { }
 
 void Distance::inverseDistancesToPoint(const double* data, Eigen::Index cols,
                                        Eigen::Index off, double fx, double fy,
-                                       double fz, Eigen::Index n, double* out)
+                                       double fz, Eigen::Index n, double* out,
+                                       const gpr::geometry::PairBox& box)
 {
+    const double from[3] = {fx, fy, fz};
 #ifdef USE_HIGHWAY
     if (n >= kReciprocalSqrtVectorThreshold) {
         for (Eigen::Index i = 0; i < n; ++i) {
             const double* p = data + i * cols + off;
-            const double dx = p[0] - fx;
-            const double dy = p[1] - fy;
-            const double dz = p[2] - fz;
-            out[i] = dx * dx + dy * dy + dz * dz;
+            double dr[3];
+            box.displacement(from, p, dr);
+            out[i] = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
         }
         gpr::hwy_kernels::recip_sqrt_inplace(out, static_cast<int64_t>(n));
         return;
@@ -345,26 +349,25 @@ void Distance::inverseDistancesToPoint(const double* data, Eigen::Index cols,
     // extra traversal and the call are pure cost.
     for (Eigen::Index i = 0; i < n; ++i) {
         const double* p = data + i * cols + off;
-        const double dx = p[0] - fx;
-        const double dy = p[1] - fy;
-        const double dz = p[2] - fz;
-        out[i] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+        double dr[3];
+        box.displacement(from, p, dr);
+        out[i] = 1.0 / std::sqrt(dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]);
     }
 }
 
 void Distance::inverseDistancesBetween(const double* data, Eigen::Index cols,
                                        Eigen::Index off_a, Eigen::Index off_b,
-                                       Eigen::Index n, double* out)
+                                       Eigen::Index n, double* out,
+                                       const gpr::geometry::PairBox& box)
 {
 #ifdef USE_HIGHWAY
     if (n >= kReciprocalSqrtVectorThreshold) {
         for (Eigen::Index i = 0; i < n; ++i) {
             const double* pa = data + i * cols + off_a;
             const double* pb = data + i * cols + off_b;
-            const double dx = pa[0] - pb[0];
-            const double dy = pa[1] - pb[1];
-            const double dz = pa[2] - pb[2];
-            out[i] = dx * dx + dy * dy + dz * dz;
+            double dr[3];
+            box.displacement(pb, pa, dr);
+            out[i] = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
         }
         gpr::hwy_kernels::recip_sqrt_inplace(out, static_cast<int64_t>(n));
         return;
@@ -373,10 +376,9 @@ void Distance::inverseDistancesBetween(const double* data, Eigen::Index cols,
     for (Eigen::Index i = 0; i < n; ++i) {
         const double* pa = data + i * cols + off_a;
         const double* pb = data + i * cols + off_b;
-        const double dx = pa[0] - pb[0];
-        const double dy = pa[1] - pb[1];
-        const double dz = pa[2] - pb[2];
-        out[i] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+        double dr[3];
+        box.displacement(pb, pa, dr);
+        out[i] = 1.0 / std::sqrt(dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]);
     }
 }
 
@@ -488,19 +490,21 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
 
     dist.resize(n1, n2);
     dist.setZero();
+    const gpr::geometry::PairBox box(conf_info.cell);
 
     // Distances between moving atoms
     if (N_mov > 1) {
         for (Eigen::Index i = 0; i < N_mov - 1; ++i) {
             for (Eigen::Index j = i + 1; j < N_mov; ++j) {
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    double r_ij_1 =
-                        (gpr::coord::at(x1, n, j) - gpr::coord::at(x1, n, i))
-                            .norm();
+                    double r_ij_1 = box.displacement(gpr::coord::at(x1, n, i),
+                                                     gpr::coord::at(x1, n, j))
+                                        .norm();
                     for (Eigen::Index m = 0; m < n2; ++m) {
-                        double r_ij_2 = (gpr::coord::at(x2, m, j) -
-                                         gpr::coord::at(x2, m, i))
-                                            .norm();
+                        double r_ij_2 =
+                            box.displacement(gpr::coord::at(x2, m, i),
+                                             gpr::coord::at(x2, m, j))
+                                .norm();
                         // Coincident atoms make the ratio 0/0 or x/0. The
                         // resulting NaN loses the `tmp > dist` comparison
                         // silently and a wrong finite distance is kept, so
@@ -524,10 +528,12 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
                     gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i);
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     double r_ij_1 =
-                        (gpr::coord::at(x1, n, j) - froz_pos).norm();
+                        box.displacement(froz_pos, gpr::coord::at(x1, n, j))
+                            .norm();
                     for (Eigen::Index m = 0; m < n2; ++m) {
                         double r_ij_2 =
-                            (gpr::coord::at(x2, m, j) - froz_pos).norm();
+                            box.displacement(froz_pos, gpr::coord::at(x2, m, j))
+                                .norm();
                         // Coincident atoms make the ratio 0/0 or x/0. The
                         // resulting NaN loses the `tmp > dist` comparison
                         // silently and a wrong finite distance is kept, so
@@ -549,6 +555,16 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::FieldMatrixd& lengthscale,
                        gpr::FieldMatrixd& dist, bool take_sqrt)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        dist = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
+        for (const auto& part:
+             gpr::cutoffPairSquaredDistances(x1, x2, conf_info, lengthscale))
+            dist += part;
+        if (take_sqrt) dist = dist.array().sqrt().matrix();
+        return;
+    }
+    // Cell construction is shared by every pair in this distance batch.
+    const gpr::geometry::PairBox box(conf_info.cell);
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.size();
@@ -599,7 +615,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 // strided loads. Bit-identical: sqrt and divide are correctly
                 // rounded under IEEE-754.
                 inverseDistancesBetween(x2_data, x2_cols, x2_off_j, x2_off_i,
-                                        n2, invr2.data());
+                                        n2, invr2.data(), box);
                 const Eigen::Index x1_off_j = 3 * j;
                 const Eigen::Index x1_off_i = 3 * i;
                 // Same batching for x1: r^2 in a cheap strided pass, then one
@@ -607,7 +623,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 // only reads a value.
                 scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 inverseDistancesBetween(x1_data, x1_cols, x1_off_j, x1_off_i,
-                                        n1, scratch_invr1_.data());
+                                        n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
@@ -658,12 +674,12 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 // r^2 first, then one vectorised reciprocal-sqrt pass; see
                 // the moving-moving block above.
                 inverseDistancesToPoint(x2_data, x2_cols, x2_off_j, fx, fy, fz,
-                                        n2, invr2.data());
+                                        n2, invr2.data(), box);
                 const Eigen::Index x1_off_j = 3 * j;
                 // r^2 then one vectorised pass; see the moving-moving block.
                 scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 inverseDistancesToPoint(x1_data, x1_cols, x1_off_j, fx, fy, fz,
-                                        n1, scratch_invr1_.data());
+                                        n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
@@ -700,6 +716,13 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::FieldMatrixd& lengthscale,
                            std::vector<gpr::FieldMatrixd>& dist)
 {
+    if (conf_info.pair_cutoff > 0.0) {
+        dist = gpr::cutoffPairSquaredDistances(x1, x2, conf_info, lengthscale);
+        for (auto& part: dist)
+            part = -part;
+        return;
+    }
+    const gpr::geometry::PairBox box(conf_info.cell);
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.size();
@@ -743,7 +766,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 // strided loads. Bit-identical: sqrt and divide are correctly
                 // rounded under IEEE-754.
                 inverseDistancesBetween(x2_data, x2_cols, x2_off_j, x2_off_i,
-                                        n2, invr2.data());
+                                        n2, invr2.data(), box);
                 const Eigen::Index x1_off_j = 3 * j;
                 const Eigen::Index x1_off_i = 3 * i;
                 // Same batching for x1: r^2 in a cheap strided pass, then one
@@ -751,7 +774,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 // only reads a value.
                 scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 inverseDistancesBetween(x1_data, x1_cols, x1_off_j, x1_off_i,
-                                        n1, scratch_invr1_.data());
+                                        n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
@@ -799,12 +822,12 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 // r^2 first, then one vectorised reciprocal-sqrt pass; see
                 // the moving-moving block above.
                 inverseDistancesToPoint(x2_data, x2_cols, x2_off_j, fx, fy, fz,
-                                        n2, invr2.data());
+                                        n2, invr2.data(), box);
                 const Eigen::Index x1_off_j = 3 * j;
                 // r^2 then one vectorised pass; see the moving-moving block.
                 scratch_invr1_.resize(static_cast<std::size_t>(n1));
                 inverseDistancesToPoint(x1_data, x1_cols, x1_off_j, fx, fy, fz,
-                                        n1, scratch_invr1_.data());
+                                        n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
@@ -855,6 +878,7 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
 
     dist.resize(num_configs, num_moving_atoms);
     dist.setConstant(DBL_MAX);
+    const gpr::geometry::PairBox box(conf_info.cell);
 
     // Loop over configurations first to improve memory access patterns
     // (cache-friendlier)
@@ -864,7 +888,8 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
             for (Eigen::Index i = 0; i < num_moving_atoms - 1; ++i) {
                 for (Eigen::Index j = i + 1; j < num_moving_atoms; ++j) {
                     const double r_ij =
-                        (gpr::coord::at(x, n, j) - gpr::coord::at(x, n, i))
+                        box.displacement(gpr::coord::at(x, n, i),
+                                         gpr::coord::at(x, n, j))
                             .norm();
 
                     // Update the minimum distance for both atoms in the pair
@@ -881,9 +906,10 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
                  ++j) {  // For each moving atom
                 for (Eigen::Index i = 0; i < num_frozen_atoms;
                      ++i) {  // Check against each frozen atom
-                    const double r_ij = (gpr::coord::at(x, n, j) -
-                                         gpr::coord::at(frozen_pos, 0, i))
-                                            .norm();
+                    const double r_ij =
+                        box.displacement(gpr::coord::at(frozen_pos, 0, i),
+                                         gpr::coord::at(x, n, j))
+                            .norm();
 
                     // Update the minimum distance ONLY for the current moving
                     // atom 'j'
@@ -965,12 +991,16 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                                      const gpr::AtomsConfiguration& conf_info)
 {
     cache_.clear();
+    if (conf_info.pair_cutoff > 0.0) return;
     cache_.x1_cached = x1;
     cache_.x2_cached = x2;
+    for (int i = 0; i < 9; ++i)
+        cache_.cell_cached[i] = conf_info.cell[i];
     cache_.n1 = x1.rows();
     cache_.n2 = x2.rows();
     cache_.n_mov = conf_info.atoms_mov.type.size();
     cache_.n_fro = conf_info.atoms_froz_active.type.size();
+    const gpr::geometry::PairBox box(conf_info.cell);
 
     Eigen::Index N_mov = cache_.n_mov;
     Eigen::Index N_fro = cache_.n_fro;
@@ -991,13 +1021,13 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
 
                 std::vector<double> ir1(n1), ir2(n2);
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    ir1[n] = 1.0 / (gpr::coord::at(x1, n, j) -
-                                    gpr::coord::at(x1, n, i))
+                    ir1[n] = 1.0 / box.displacement(gpr::coord::at(x1, n, i),
+                                                    gpr::coord::at(x1, n, j))
                                        .norm();
                 }
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    ir2[m] = 1.0 / (gpr::coord::at(x2, m, j) -
-                                    gpr::coord::at(x2, m, i))
+                    ir2[m] = 1.0 / box.displacement(gpr::coord::at(x2, m, i),
+                                                    gpr::coord::at(x2, m, j))
                                        .norm();
                 }
                 cache_.invr_x1.push_back(std::move(ir1));
@@ -1022,10 +1052,14 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
 
                 std::vector<double> ir1(n1), ir2(n2);
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    ir1[n] = 1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
+                    ir1[n] = 1.0 / box.displacement(froz_pos,
+                                                    gpr::coord::at(x1, n, j))
+                                       .norm();
                 }
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    ir2[m] = 1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
+                    ir2[m] = 1.0 / box.displacement(froz_pos,
+                                                    gpr::coord::at(x2, m, j))
+                                       .norm();
                 }
                 cache_.invr_x1.push_back(std::move(ir1));
                 cache_.invr_x2.push_back(std::move(ir2));
@@ -1086,7 +1120,8 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                               const gpr::FieldMatrixd& lengthscale,
                               gpr::FieldMatrixd& dist)
 {
-    if (!cache_.matches(x1, x2)) {
+    if (conf_info.pair_cutoff > 0.0 ||
+        !cache_.matches(x1, x2, conf_info.cell)) {
         dist_at(x1, x2, conf_info, lengthscale, dist);
         return;
     }
@@ -1101,7 +1136,8 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                                  const gpr::FieldMatrixd& lengthscale,
                                  gpr::FieldMatrixd& dist_sq)
 {
-    if (!cache_.matches(x1, x2)) {
+    if (conf_info.pair_cutoff > 0.0 ||
+        !cache_.matches(x1, x2, conf_info.cell)) {
         dist_at(x1, x2, conf_info, lengthscale, dist_sq, /*take_sqrt=*/false);
         return;
     }

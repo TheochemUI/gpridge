@@ -1,0 +1,26 @@
+prec = 180!;
+dieonerrormode = on!;
+for magnitude in [|1b-20, 1b-10, 1, 1b10, 1b20|] do {
+    for coordinate in [|1b-10, 1b-5, 1b-2, 1|] do {
+        gradient = round(3 * magnitude * coordinate, D, RN);
+        step = round(-gradient / magnitude, D, RN);
+        trial = round(3 * magnitude * round(coordinate + step, D, RN), D, RN);
+        change = round(3 * magnitude * step, D, RN);
+        predicted = round(magnitude * step, D, RN);
+        forceerror = abs(round(change - predicted, D, RN));
+        spread = round(3 * abs(gradient), D, RN);
+        print("CHECK force_trust", forceerror < spread && forceerror > abs(gradient) && abs(trial) > abs(gradient));
+    };
+};
+for magnitude in [|1b-400, 1b-100, 1, 1b100, 1b400|] do {
+    reference = round(magnitude / 10, D, RN);
+    predicted = round(2 * magnitude / 25, D, RN);
+    measured = round(11 * magnitude / 100, D, RN);
+    common = max(reference, max(predicted, measured));
+    r = round(reference / common, D, RN);
+    p = round(predicted / common, D, RN);
+    m = round(measured / common, D, RN);
+    contradiction = round(r - p, D, RN) > 32 * 1b-52 && round(m - r, D, RN) > 32 * 1b-52;
+    print("CHECK descent_contradiction", contradiction && reference^2 > predicted^2 && reference^2 < measured^2);
+};
+quit;

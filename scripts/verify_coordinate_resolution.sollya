@@ -1,0 +1,14 @@
+prec = 256!;
+display = decimal!;
+/* Exact binary64 subtraction on the geometry-cycle regression inputs. */
+source = round(-2, D, RN);
+for step in [|2^(-20), 2^(-30)|] do {
+    target = round(source + step, D, RN);
+    measured = round(target - source, D, RN);
+    allowance = 8 * 2^(-52) * max(1, abs(source), abs(target));
+    print("STEP", step);
+    print("CHECK representable_motion", measured == step);
+    print("CHECK above_roundoff", abs(measured) > allowance);
+    print("CHECK below_squared_distance_cutoff", measured^2 < 1e-12);
+};
+quit;

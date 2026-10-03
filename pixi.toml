@@ -251,6 +251,9 @@ lean-build = { cmd = "bash scripts/build_lean_proofs.sh", depends-on = ["install
 [feature.scalapack]
 platforms = ["linux-64"]
 
+[feature.scalapack.activation]
+scripts = ["scripts/activate_bindgen.sh"]
+
 [feature.scalapack.tasks.build-slate-prefix]
 # Tagged SLATE release into ~/.cache/gpr_optim/slate/prefix-<tag>.
 cmd = "python scripts/build_slate_prefix.py"
@@ -344,6 +347,8 @@ zlib = ">=1.3,<2"
 scalapack = ">=2.2,<3"
 ninja = ">=1.13,<2"
 rust = ">=1.88"
+# HiGHS generates C bindings through libclang on compute nodes.
+libclang = ">=20,<22"
 xtb = ">=6.7,<7"
 python = ">=3.11,<3.13"
 curl = ">=8.14,<9"
@@ -376,6 +381,7 @@ gfortran_linux-64 = ">=14"
 # inner accumulate loop. Bench script passes -Duse_highway=true to
 # meson; libhwy.pc must be on PKG_CONFIG_PATH at meson setup time.
 libhwy = ">=1.3,<2"
+tbb-devel = ">=2023.1.0,<2024"
 
 [feature.scalapack.pypi-dependencies]
 torch = ">=2.7.1, <3"

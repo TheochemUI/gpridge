@@ -12,6 +12,7 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <string>
 
 #include "../data_types/Coord.h"
@@ -19,6 +20,10 @@
 #include "../gpr/Enums.h"
 #include "../managers/io/ErrorManager.h"
 #include "../managers/io/LogManager.h"
+
+namespace dimer {
+class SphereRotation;
+}
 
 namespace gpr {
 
@@ -169,20 +174,21 @@ enum class UncertaintyMode {
     LAPLACE_SLICE = 5
 };
 
-/// Coherent Gaussian-process model families.
+/// Gaussian-process model profiles.
 ///
 /// A profile bundles kernel-prior, fitting, and target-frame settings.
 /// CHEMGP and GPRD_ZBL use the same classic model path; their distinct
 /// values preserve configuration compatibility. Search algorithms and
 /// benchmark datasets are configured independently.
 ///
-/// CHEMGP: ChemGP-style joint energy-force inverse-distance GP (dense NLML,
-/// raw targets, Sexpat PriorSqrtt/PriorGaussian with log-space Jacobians).
+/// CHEMGP: joint energy-force inverse-distance GP with raw targets,
+/// NLML/SCG defaults and Sexpat priors including log-space Jacobians.
 /// GPRD_ZBL: the same classic settings, named for the dimer reference.
-/// Classic profiles preserve the factorization backend, an attached
-/// internal-coordinate chart, and the independent ZBL prior-mean flag.
-/// EXTENDED: solver, objective, normalization,
-/// and prior choices stay under their existing independent controls.
+/// Explicit CLI fitting choices take precedence over profile defaults.
+/// The ZBL prior mean is independent. Attached composite kernels stay
+/// active and use exact covariance factorization.
+/// EXTENDED: solver, objective, normalization and prior choices stay
+/// under their existing independent controls.
 enum class GPModelProfile : uint8_t { CHEMGP = 0, GPRD_ZBL = 1, EXTENDED = 2 };
 
 /// Classic joint [E, F] inverse-distance profiles share the original Sexpat
@@ -247,6 +253,13 @@ struct ScgOptimizationSettings {
     double map_lengthscale_prior_mu;
     double map_lengthscale_prior_s2;
     double map_lengthscale_prior_nu;
+    /// Empty selects every parameter; false entries remain fixed during
+    /// fitting.
+    /// Stop the fit when the step falls below tolerance_sol times one
+    /// plus the parameter norm, the stationarity scale of the refit-skip
+    /// test; set by the model when that test is in force.
+    bool stationarity_step_stop = false;
+    std::vector<bool> active_parameters;
 
     ScgOptimizationSettings()
     {
@@ -261,6 +274,7 @@ struct ScgOptimizationSettings {
         use_tail_lower_barrier = false;
         tail_lower_barrier = -std::numeric_limits<double>::infinity();
         curvature_mode = ScgCurvatureMode::EXACT;
+        stationarity_step_stop = false;
         model_profile = GPModelProfile::EXTENDED;
         map_prior_weight_mode = MapPriorWeightMode::Annealed;
         map_use_configured_magn_prior = false;
@@ -271,6 +285,7 @@ struct ScgOptimizationSettings {
         map_lengthscale_prior_mu = 0.;
         map_lengthscale_prior_s2 = 0.;
         map_lengthscale_prior_nu = 0.;
+        active_parameters.clear();
     }
 };
 
@@ -562,6 +577,8 @@ struct InputParameters {
     KeyValuePair<std::string*> conf_info = {"conf_info", nullptr};
     KeyValuePair<std::string*> conf_info_inactive = {"conf_info_inactive",
                                                      nullptr};
+    KeyValuePair<int> gp_nonperiodic = {"gp_nonperiodic", 0};
+
     KeyValuePair<double[9]> cell_dimensions = {
         "cell_dimensions", {0., 0., 0., 0., 0., 0., 0., 0., 0.}};
 
@@ -778,6 +795,7 @@ struct AtomsConfiguration {
     FieldMatrixU8 is_frozen;  //!< Indicates whether atom is frozen or not
     FieldMatrixIdx id;        //!< ID of each atom (we do not use it)
     FieldMatrixi atomicNrs;   //!< Atomic Number of each atom
+    Eigen::VectorXd atomic_masses;  //!< Per-atom input masses; empty selects unit masses
     FieldMatrixIdx type;      //!< Type of each atom
 
     AtomsPositionAndType atoms_froz_active;  //!< Info on active frozen atoms
@@ -790,6 +808,22 @@ struct AtomsConfiguration {
                    //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1.
                    //!< Inactive pairtypes are given index -1.
     Index_t n_pt = 0;  //!< Number of active pairtypes
+    //!< Base pair type of every pair type when the pair types refine a
+    //!< coarser typing (environment sub-types of the element-and-role
+    //!< types); empty when every pair type stands on its own.
+    std::vector<Index_t> pair_type_parent;
+    Index_t n_base_pt = 0;  //!< Number of base pair types (0: none)
+
+    //!< ASE-style 3x3 cell, row-major lattice vectors a, b, c. All
+    //!< zeros is an isolated molecule: Sexpat pair vectors stay on
+    //!< the Cartesian difference. A nonzero cell wraps through the
+    //!< LODE minimage mi_* ABI.
+    double cell[9] = {0., 0., 0., 0., 0., 0., 0., 0., 0.};
+
+    //!< Zero retains the unbounded inverse-distance kernel. Positive values
+    //!< use a C2 switching shell; zero width selects min(1 A, cutoff / 5).
+    double pair_cutoff = 0.0;
+    double pair_cutoff_width = 0.0;
 
     //!< Active-frozen-set policy (config options; default monotonic radius).
     //!< evict_frozen returns active atoms that leave actdist_fro to the
@@ -860,12 +894,17 @@ struct AtomsConfiguration {
         is_frozen.resize(0, 0);
         id.resize(0, 0);
         atomicNrs.resize(0, 0);
+        atomic_masses.resize(0);
         type.resize(0, 0);
         atoms_froz_active.clear();
         atoms_froz_inactive.clear();
         atoms_mov.clear();
         pairtype.resize(0, 0);
         n_pt = 0;
+        for (int i = 0; i < 9; ++i)
+            cell[i] = 0.0;
+        pair_cutoff = 0.0;
+        pair_cutoff_width = 0.0;
     }
 
     void clearDistribution()
@@ -879,16 +918,7 @@ struct AtomsConfiguration {
 
     void copy(const AtomsConfiguration& other)
     {
-        positions = other.positions;
-        is_frozen = other.is_frozen;
-        id = other.id;
-        atomicNrs = other.atomicNrs;
-        type = other.type;
-        atoms_froz_active = other.atoms_froz_active;
-        atoms_froz_inactive = other.atoms_froz_inactive;
-        atoms_mov = other.atoms_mov;
-        pairtype = other.pairtype;
-        n_pt = other.n_pt;
+        *this = other;
     }
 
     Index_t countMovingAtoms()
@@ -905,6 +935,8 @@ struct AtomsConfiguration {
  * @brief Structure with information for the LBFGS method.
  */
 struct LBFGSInfo {
+    /// A copied history starts an independent sphere solve when written.
+    std::shared_ptr<dimer::SphereRotation> sphere_rotation;
     FieldMatrixd deltaOrient;  //!< Change of orientation in m previous
                                //!< iterations
     FieldMatrixd deltaF;       //!< Change of rotational force in m
@@ -921,6 +953,7 @@ struct LBFGSInfo {
 
     void clear()
     {
+        sphere_rotation.reset();
         deltaOrient.resize(0, 0);
         deltaF.resize(0, 0);
         F_old.resize(0, 0);

@@ -4,11 +4,14 @@
 
 #include "SteinVariational.h"
 
+#include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
 #include <vector>
+
+#include "gpr/linalg/BackendContext.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -72,13 +75,23 @@ void SteinVariational::initFromCCD(const Eigen::VectorXd& theta_star,
         throw std::invalid_argument(
             "SteinVariational::initFromCCD: empty theta_star");
     }
-    if (L.rows() != p || L.cols() != p) {
+    const int q = static_cast<int>(L.cols());
+    if (L.rows() != p || q <= 0 || q > p || !L.allFinite()) {
         throw std::invalid_argument(
             "SteinVariational::initFromCCD: L dimension mismatch");
     }
-    if (f0 <= 0.0) f0 = ruesDefaultF0(p);
+    if (q < p) {
+        const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> factor(L);
+        if (factor.rank() != q) {
+            throw std::invalid_argument(
+                "SteinVariational::initFromCCD: dependent parameter directions");
+        }
+        parameter_basis_ =
+            factor.householderQ() * Eigen::MatrixXd::Identity(p, q);
+    }
+    if (f0 <= 0.0) f0 = ruesDefaultF0(q);
 
-    const auto z_pts = ccdSet(p, f0);
+    const auto z_pts = ccdSet(q, f0);
     particles_.clear();
     particles_.reserve(z_pts.size());
     for (const auto& z: z_pts) {
@@ -131,6 +144,14 @@ Eigen::MatrixXd SteinVariational::rbfKernel(double* h_out) const
 int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
                           double conv_tol)
 {
+    return fit(std::move(grad_oracle), T, eps, conv_tol,
+               linalg::BackendContext{}.mpi());
+}
+
+int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
+                          double conv_tol,
+                          const linalg::MpiContext& process_group)
+{
     if (particles_.empty()) {
         throw std::runtime_error(
             "SteinVariational::fit: call initFromCCD first");
@@ -143,25 +164,8 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
     const std::size_t K = particles_.size();
     const int p = static_cast<int>(particles_.front().size());
 
-#ifdef GPR_LINALG_SCALAPACK
-    // Distribute the K per-particle gradient oracle calls across MPI
-    // ranks (round-robin). Each oracle call assembles K(theta_k) and
-    // Cholesky-factors it; the K calls are fully independent, so the
-    // distributed cost is K / nprocs Choleskies per rank instead of K
-    // sequential. After the local pass an MPI_Allreduce on a stacked
-    // (K * p)-vector buffer collects every rank's owned gradients.
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    int mpi_rank = 0;
-    int mpi_size = 1;
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
-    }
-#else
-    constexpr int mpi_rank = 0;
-    constexpr int mpi_size = 1;
-#endif
+    const int mpi_rank = process_group.rank;
+    const int mpi_size = process_group.nprocs;
 
     // SVGD iteration loop. Convergence: max particle update norm
     // falls below conv_tol relative to median pairwise distance.
@@ -193,9 +197,13 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
                 any_nan = true;
                 break;
             }
+            if (parameter_basis_.cols() > 0) {
+                grads[k] = parameter_basis_ *
+                           (parameter_basis_.transpose() * grads[k]).eval();
+            }
         }
 #ifdef GPR_LINALG_SCALAPACK
-        if (mpi_up && mpi_size > 1) {
+        if (mpi_size > 1) {
             // Each rank owns a disjoint subset; sum-reduce the stacked
             // (K * p)-vector to broadcast the owner's gradient to all
             // ranks. Use a stacked buffer so a single Allreduce covers
@@ -211,11 +219,11 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
             }
             MPI_Allreduce(MPI_IN_PLACE, buf.data(),
                           static_cast<int>(buf.size()), MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+                          process_group.comm);
             int local_nan = any_nan ? 1 : 0;
             int global_nan = 0;
             MPI_Allreduce(&local_nan, &global_nan, 1, MPI_INT, MPI_MAX,
-                          MPI_COMM_WORLD);
+                          process_group.comm);
             any_nan = (global_nan != 0);
             for (std::size_t k = 0; k < K; ++k) {
                 grads[k] = Eigen::Map<Eigen::VectorXd>(

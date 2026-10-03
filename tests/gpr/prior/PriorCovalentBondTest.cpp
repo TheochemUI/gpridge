@@ -138,3 +138,34 @@ TEST(CovalentBondPrior, LengthScalePerPairtype_HCu_PartialResolution)
 
 }  // namespace tests
 }  // namespace gpr
+
+TEST(CovalentBondPrior, FullAtomMetadataPreservesFrozenAndMovingElements)
+{
+    gpr::AtomsConfiguration config;
+    config.type.resize(1, 2);
+    config.type << 1, 0;
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs << 29, 1;
+    config.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    config.atoms_froz_active.type = gpr::FieldMatrixIdx::Ones(1, 1);
+    config.pairtype.resize(2, 2);
+    config.pairtype << 0, 1, 1, 2;
+    config.n_pt = 3;
+    const auto lengths = gpr::priors::CovalentBondPrior(config).lengthScalePerPairtype();
+    EXPECT_NEAR(lengths(0), 0.62, 1e-14);
+    EXPECT_NEAR(lengths(1), 1.63, 1e-14);
+    EXPECT_NEAR(lengths(2), 2.64, 1e-14);
+}
+
+TEST(CovalentBondPrior, EnvironmentTypeNumbersAreNotLimitedToAnElementTable)
+{
+    gpr::AtomsConfiguration config;
+    config.type = gpr::FieldMatrixIdx::Constant(1, 2, 300);
+    config.atomicNrs = gpr::FieldMatrixi::Ones(1, 2);
+    config.atoms_mov.type = config.type;
+    config.pairtype = gpr::FieldMatrixi::Constant(301, 301, -1);
+    config.pairtype(300, 300) = 0;
+    config.n_pt = 1;
+    const auto lengths = gpr::priors::CovalentBondPrior(config).lengthScalePerPairtype();
+    EXPECT_NEAR(lengths(0), 0.62, 1e-14);
+}

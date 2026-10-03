@@ -23,6 +23,77 @@ where \(h(x)\) is a finite spectral feature built from the reference
 graph's heat kernel. Every theorem below is checked symbolically in
 =scripts/derive_soft_geodesic_energy_force_gp.py=.
 
+* Composition with a coordinate chart
+
+The base term can be either =Sexpat= or =Pullback(SE, chart)=.
+=Sum(Pullback(SE, chart), GeodesicHeat)= combines the chart with the heat
+features on the same Cartesian observation space. The chart and heat
+components do not require mutually exclusive dispatch.
+
+The pair-type inverse-distance lengths remain a separate vector from the
+chart's scalar length. The heat features retain their own reference path,
+pair metric, and nonnegative covariance weight. Fitting the chart length
+does not resize the pair vector or alter the heat weight. A chart's initial
+length matches the base force covariance; the independent heat term is
+excluded from this matching calculation.
+
+Training, prediction, posterior variance, and Hessian-vector products use
+the same assembled operator. Training uses =[E; G]= with Cartesian
+=G = grad(E)=; physical force output is =F = -G=. The energy-force cross
+blocks therefore change sign together when converting observation layouts.
+The heat-weight evidence uses the same prior-mean residuals, output scale,
+and diagonal regularization as the training likelihood. Base parameters
+are fitted with the retained heat term present; the conditional heat-weight
+fit holds that base fixed. An attached heat component keeps its own metric
+through amplitude fits and changes of reference path. Base length updates
+do not overwrite it. Parameter derivatives evaluate their owning component
+directly, avoiding cancellation against independently weighted summands.
+
+GP-OIE installs its selected components before the initial fit. A changed
+global chart requires another parameter fit, and its coordinate map stays
+fixed throughout a surrogate relaxation. Reattaching the identical chart
+preserves its fitted parameters and posterior. These consistency conditions
+do not establish that the composed kernel improves molecular convergence;
+that requires oracle-call and saddle validation comparisons.
+
+* Prediction support of the composition
+
+A summed covariance has a position-dependent diagonal. Its positive
+correlation support uses
+
+\[
+\rho(x,y) = \frac{k(x,y)}{\sqrt{k(x,x)}\sqrt{k(y,y)}}, \qquad
+s(x,y) = \sqrt{-2\log\rho(x,y)}.
+\]
+
+The NEB motion rule requires a training geometry with =s <= 1=, equivalent
+to =rho >= exp(-1/2)=. Nonpositive correlations and invalid variances have
+infinite score. This is a support score, with no triangle-inequality
+assumption. Using only the base component's length misses the heat
+component's changing variance and correlations.
+
+=KernelOperator::energyDiagonal= evaluates only the diagonal, and =Sum=
+adds its component diagonals. Heat energy queries omit Cartesian
+Jacobians. Separate square roots in the normalization avoid multiplying
+extreme variances; no query cache is required.
+
+Energy correlation alone does not bound Cartesian force uncertainty. For
+positive scalar coordinates, the valid summed kernel
+
+\[
+k(x,y)=\exp[-2(1/x-1/y)^2]+2
+\]
+
+has joint training covariance =diag(3, 4)= for exact energy and gradient
+observations at =x=1=. As =x= approaches zero, its energy correlation with
+that training point approaches =2/3 > exp(-1/2)=. Its conditional gradient
+variance nevertheless grows as =4/x^4=: the derivative cross covariance
+with the training point vanishes exponentially while the gradient prior
+variance diverges. A summed kernel can therefore satisfy the energy
+support rule with unresolved force channels. Force support requires a
+separate assessment of those channels. This counterexample does not
+establish the cause of a particular molecular trajectory.
+
 * Why not exponentiate the geodesic distance directly
 
 One way to build a "position along the path" kernel measures a
@@ -34,9 +105,13 @@ substitution is not sound in general. A squared-exponential form is
 PSD for every length scale only when the squared
 distance is conditionally negative definite, equivalently when the
 distance embeds isometrically into a Hilbert space (Schoenberg,
-1938). Euclidean distance and ordinary geodesic distance on a sphere
-satisfy that condition; shortest-path distance on a general weighted
-graph does not, and there is no guarantee that a reference path
+1938). Euclidean distance satisfies that condition. Ordinary geodesic
+distance on a sphere does not in general: four equally spaced points
+on a great circle give a Gaussian Gram matrix with a negative quadratic
+form at a suitable positive length scale. The exact witness is checked
+by =theorem_circle_geodesic_gaussian_can_be_indefinite=.
+Shortest-path distance on a general weighted graph also lacks the
+guarantee, so there is no assurance that a reference path
 graph built from NEB-image spacings and per-pairtype conductance
 values gives a metric that embeds that way. Exponentiating it
 directly can produce an indefinite kernel with no diagnostic to
@@ -134,7 +209,7 @@ Differentiation distributes over the sum \(k = k_{\text{atom}} +
 
 \[
 K_{EF} = \underbrace{-\nabla_y k_{\text{atom}}}_{\text{atomistic}}
-  \;+\; \gamma\, h(x)^\top J_h(y), \qquad
+  \;-\; \gamma\, h(x)^\top J_h(y), \qquad
 K_{FF} = \underbrace{\nabla_x\nabla_y^\top
   k_{\text{atom}}}_{\text{atomistic}} \;+\; \gamma\, J_h(x)^\top
   J_h(y),

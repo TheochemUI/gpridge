@@ -13,7 +13,6 @@
 #include <atomic>
 #include <cstdio>
 #include <exception>
-#include <mutex>
 #include <slate/slate.hh>
 
 #include "DistributedState.h"
@@ -31,27 +30,35 @@ struct DescriptorGrid {
 
 std::atomic<std::size_t> triangular_solve_calls{0};
 
-int descriptor_row_block_size(const int* desc)
+// Every caller must take the same branch before another distributed kernel.
+bool collective_success(bool success, const DistributedState& st)
 {
-    return desc != nullptr && desc[4] > 0
-               ? desc[4]
-               : DistributedState::instance().block_size();
+    int common = success ? 1 : 0;
+    if (st.nprocs() > 1 &&
+        MPI_Allreduce(MPI_IN_PLACE, &common, 1, MPI_INT, MPI_MIN,
+                      st.world_comm()) != MPI_SUCCESS)
+        return false;
+    return common != 0;
 }
 
-int descriptor_col_block_size(const int* desc)
+int descriptor_row_block_size(const int* desc, const DistributedState& st)
+{
+    return desc != nullptr && desc[4] > 0 ? desc[4] : st.block_size();
+}
+
+int descriptor_col_block_size(const int* desc, const DistributedState& st)
 {
     return desc != nullptr && desc[5] > 0 ? desc[5]
-                                          : descriptor_row_block_size(desc);
+                                          : descriptor_row_block_size(desc, st);
 }
 
-int descriptor_leading_dim(const int* desc, int n)
+int descriptor_leading_dim(const int* desc, int n, const DistributedState& st)
 {
-    return desc != nullptr && desc[8] > 0
-               ? desc[8]
-               : std::max(1, DistributedState::instance().local_rows(n));
+    return desc != nullptr && desc[8] > 0 ? desc[8]
+                                          : std::max(1, st.local_rows(n));
 }
 
-DescriptorGrid descriptor_grid(const int* desc)
+DescriptorGrid descriptor_grid(const int* desc, const DistributedState& st)
 {
     DescriptorGrid grid;
     if (desc != nullptr && desc[1] >= 0) {
@@ -61,7 +68,6 @@ DescriptorGrid descriptor_grid(const int* desc)
         if (grid.nprow > 0 && grid.npcol > 0) return grid;
     }
 
-    auto& st = DistributedState::instance();
     grid.nprow = st.nprow();
     grid.npcol = st.npcol();
     return grid;
@@ -85,80 +91,89 @@ slate::Options host_task_options()
 
 }  // namespace
 
-void configure_nested_blas_threading()
+const DistributedState& defaultDistributedState()
 {
-    static std::once_flag once;
-    std::call_once(once, [] {
-        omp_set_dynamic(0);
-        omp_set_num_threads(nested_blas_thread_team_size);
-
-        using SetThreads = void (*)(int);
-        auto* symbol = dlsym(RTLD_DEFAULT, "openblas_set_num_threads");
-        if (symbol != nullptr) {
-            auto set_threads = reinterpret_cast<SetThreads>(symbol);
-            set_threads(nested_blas_thread_team_size);
-        }
-    });
+    return DistributedState::instance();
 }
 
-bool potrf_lower(double* local_a, const int* desc, int n)
+void configure_nested_blas_threading()
 {
-    auto& st = DistributedState::instance();
+    // Thread controls are mutable process state. Each kernel establishes its
+    // nesting budget even when a preceding dense operation changes BLAS.
+    omp_set_dynamic(0);
+    omp_set_num_threads(nested_blas_thread_team_size);
+
+    using SetThreads = void (*)(int);
+    static const auto set_threads = reinterpret_cast<SetThreads>(
+        dlsym(RTLD_DEFAULT, "openblas_set_num_threads"));
+    if (set_threads != nullptr) set_threads(nested_blas_thread_team_size);
+}
+
+bool potrf_lower(double* local_a, const int* desc, int n,
+                 const DistributedState& st)
+{
+    if (!collective_success(desc != nullptr && n > 0, st)) return false;
+    bool success = false;
     try {
         configure_nested_blas_threading();
-        const DescriptorGrid grid = descriptor_grid(desc);
+        const DescriptorGrid grid = descriptor_grid(desc, st);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
-            slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
-            descriptor_row_block_size(desc), slate::GridOrder::Row, grid.nprow,
-            grid.npcol, st.world_comm());
+            slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n, st),
+            descriptor_row_block_size(desc, st), slate::GridOrder::Row,
+            grid.nprow, grid.npcol, st.world_comm());
         const int64_t info = slate::potrf(A, host_task_options());
-        return info == 0;
+        success = info == 0;
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_potrf] %s\n", e.what());
         }
-        return false;
     }
+    return collective_success(success, st);
 }
 
-bool potri_lower(double* local_a, const int* desc, int n)
+bool potri_lower(double* local_a, const int* desc, int n,
+                 const DistributedState& st)
 {
-    auto& st = DistributedState::instance();
+    if (!collective_success(desc != nullptr && n > 0, st)) return false;
+    bool success = false;
     try {
         configure_nested_blas_threading();
-        const DescriptorGrid grid = descriptor_grid(desc);
+        const DescriptorGrid grid = descriptor_grid(desc, st);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
-            slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
-            descriptor_row_block_size(desc), slate::GridOrder::Row, grid.nprow,
-            grid.npcol, st.world_comm());
+            slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n, st),
+            descriptor_row_block_size(desc, st), slate::GridOrder::Row,
+            grid.nprow, grid.npcol, st.world_comm());
         slate::potri(A, host_task_options());
-        return true;
+        success = true;
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_potri] %s\n", e.what());
         }
-        return false;
     }
+    return collective_success(success, st);
 }
 
 bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
                      double* local_b, const int* desc_b, int nrhs,
-                     bool transpose)
+                     bool transpose, const DistributedState& st)
 {
-    auto& st = DistributedState::instance();
+    if (!collective_success(
+            desc_l != nullptr && desc_b != nullptr && n > 0 && nrhs >= 0, st))
+        return false;
+    bool success = false;
     try {
         configure_nested_blas_threading();
-        const DescriptorGrid l_grid = descriptor_grid(desc_l);
-        const DescriptorGrid b_grid = descriptor_grid(desc_b);
+        const DescriptorGrid l_grid = descriptor_grid(desc_l, st);
+        const DescriptorGrid b_grid = descriptor_grid(desc_b, st);
         auto L = slate::TriangularMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, slate::Diag::NonUnit, n,
-            const_cast<double*>(local_l), descriptor_leading_dim(desc_l, n),
-            descriptor_row_block_size(desc_l), slate::GridOrder::Row,
+            const_cast<double*>(local_l), descriptor_leading_dim(desc_l, n, st),
+            descriptor_row_block_size(desc_l, st), slate::GridOrder::Row,
             l_grid.nprow, l_grid.npcol, st.world_comm());
         auto B = slate::Matrix<double>::fromScaLAPACK(
-            n, nrhs, local_b, descriptor_leading_dim(desc_b, n),
-            descriptor_row_block_size(desc_b),
-            descriptor_col_block_size(desc_b), slate::GridOrder::Row,
+            n, nrhs, local_b, descriptor_leading_dim(desc_b, n, st),
+            descriptor_row_block_size(desc_b, st),
+            descriptor_col_block_size(desc_b, st), slate::GridOrder::Row,
             b_grid.nprow, b_grid.npcol, st.world_comm());
         if (transpose) {
             auto Lt = slate::transpose(L);
@@ -167,59 +182,100 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
             slate::trsm(slate::Side::Left, 1.0, L, B, host_task_options());
         }
         ++triangular_solve_calls;
-        return true;
+        success = true;
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_trsm] %s\n", e.what());
         }
-        return false;
     }
+    return collective_success(success, st);
 }
 
 bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
-                const int* desc_z, std::vector<double>& eigenvalues)
+                const int* desc_z, std::vector<double>& eigenvalues,
+                const DistributedState& st)
 {
-    auto& st = DistributedState::instance();
+    if (!collective_success(desc_a != nullptr && desc_z != nullptr && n > 0,
+                            st)) {
+        eigenvalues.clear();
+        return false;
+    }
+    bool success = false;
     try {
         configure_nested_blas_threading();
-        const DescriptorGrid a_grid = descriptor_grid(desc_a);
-        const DescriptorGrid z_grid = descriptor_grid(desc_z);
+        const DescriptorGrid a_grid = descriptor_grid(desc_a, st);
+        const DescriptorGrid z_grid = descriptor_grid(desc_z, st);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
-            slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc_a, n),
-            descriptor_row_block_size(desc_a), slate::GridOrder::Row,
+            slate::Uplo::Lower, n, local_a,
+            descriptor_leading_dim(desc_a, n, st),
+            descriptor_row_block_size(desc_a, st), slate::GridOrder::Row,
             a_grid.nprow, a_grid.npcol, st.world_comm());
         auto Z = slate::Matrix<double>::fromScaLAPACK(
-            n, n, local_z, descriptor_leading_dim(desc_z, n),
-            descriptor_row_block_size(desc_z),
-            descriptor_col_block_size(desc_z), slate::GridOrder::Row,
+            n, n, local_z, descriptor_leading_dim(desc_z, n, st),
+            descriptor_row_block_size(desc_z, st),
+            descriptor_col_block_size(desc_z, st), slate::GridOrder::Row,
             z_grid.nprow, z_grid.npcol, st.world_comm());
         eigenvalues.clear();
         slate::heev(A, eigenvalues, Z, host_task_options());
-        return static_cast<int>(eigenvalues.size()) == n;
+        success = static_cast<int>(eigenvalues.size()) == n;
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_heev] %s\n", e.what());
         }
-        eigenvalues.clear();
-        return false;
     }
+    success = collective_success(success, st);
+    if (!success) eigenvalues.clear();
+    return success;
+}
+
+bool gram_lower(double* local_b, const int* desc_b, int rows, int columns,
+                double* local_product, const int* desc_product,
+                const DistributedState& st)
+{
+    if (!collective_success(desc_b != nullptr && desc_product != nullptr &&
+                                rows > 0 && columns > 0,
+                            st))
+        return false;
+    bool success = false;
+    try {
+        configure_nested_blas_threading();
+        const DescriptorGrid b_grid = descriptor_grid(desc_b, st);
+        const DescriptorGrid product_grid = descriptor_grid(desc_product, st);
+        auto B = slate::Matrix<double>::fromScaLAPACK(
+            rows, columns, local_b, descriptor_leading_dim(desc_b, rows, st),
+            descriptor_row_block_size(desc_b, st),
+            descriptor_col_block_size(desc_b, st), slate::GridOrder::Row,
+            b_grid.nprow, b_grid.npcol, st.world_comm());
+        auto product = slate::SymmetricMatrix<double>::fromScaLAPACK(
+            slate::Uplo::Lower, columns, local_product,
+            descriptor_leading_dim(desc_product, columns, st),
+            descriptor_row_block_size(desc_product, st), slate::GridOrder::Row,
+            product_grid.nprow, product_grid.npcol, st.world_comm());
+        auto transposed = slate::transpose(B);
+        slate::syrk(1.0, transposed, 0.0, product, host_task_options());
+        success = true;
+    } catch (const std::exception& e) {
+        if (st.is_root())
+            std::fprintf(stderr, "[gpr::linalg::slate_gram] %s\n", e.what());
+    }
+    return collective_success(success, st);
 }
 
 bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
-                                      int cached_n)
+                                      int cached_n, const DistributedState& st)
 {
-    auto& st = DistributedState::instance();
-    if (local_a == nullptr || desc == nullptr || cached_n <= 0 ||
-        cached_n >= n) {
+    if (!collective_success(local_a != nullptr && desc != nullptr &&
+                                cached_n > 0 && cached_n < n,
+                            st)) {
         return false;
     }
-
+    bool success = false;
     try {
         configure_nested_blas_threading();
-        const DescriptorGrid grid = descriptor_grid(desc);
-        const int64_t lda = descriptor_leading_dim(desc, n);
-        const int64_t row_nb = descriptor_row_block_size(desc);
-        const int64_t col_nb = descriptor_col_block_size(desc);
+        const DescriptorGrid grid = descriptor_grid(desc, st);
+        const int64_t lda = descriptor_leading_dim(desc, n, st);
+        const int64_t row_nb = descriptor_row_block_size(desc, st);
+        const int64_t col_nb = descriptor_col_block_size(desc, st);
         auto A_tri = slate::TriangularMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, slate::Diag::NonUnit, n, local_a, lda, row_nb,
             slate::GridOrder::Row, grid.nprow, grid.npcol, st.world_comm());
@@ -240,17 +296,17 @@ bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
         auto schur = A_herm.slice(cached_n, n - 1);
         slate::syrk(-1.0, Y_transpose, 1.0, schur, host_task_options());
         const int64_t info = slate::potrf(schur, host_task_options());
-        if (info != 0) return false;
-
-        auto top_right = A_full.slice(0, cached_n - 1, cached_n, n - 1);
-        slate::set(0.0, top_right, host_task_options());
-        return true;
+        if (info == 0) {
+            auto top_right = A_full.slice(0, cached_n - 1, cached_n, n - 1);
+            slate::set(0.0, top_right, host_task_options());
+            success = true;
+        }
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_append] %s\n", e.what());
         }
-        return false;
     }
+    return collective_success(success, st);
 }
 
 void resetTriangularSolveCallsForTesting()

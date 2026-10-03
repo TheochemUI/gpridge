@@ -40,7 +40,7 @@ double StudentTProcessRegression::evaluateEnergy(const EigenMatrix& x,
 
     // TP log marginal likelihood (Cholesky-based):
     //   L = log_det + 0.5*(2a + n)*log(1 + S/(2b))
-    double log_det = linalg::log_det_cholesky(L);
+    double log_det = backend().log_det_cholesky(L);
     double S = b.dot(b);  // = y^T C^{-1} y
 
     double edata =
@@ -89,7 +89,7 @@ void StudentTProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     if (std::abs(correction_factor) > 1e-30) {
         Eigen::VectorXd alpha;
-        alpha = linalg::back_solve(L, b);
+        alpha = backend().back_solve(L, b);
 
         Eigen::VectorXd uDdim;
         extractUniqueIndices(x_ind, uDdim);

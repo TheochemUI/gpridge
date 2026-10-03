@@ -152,7 +152,6 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
     config.imspe_refit_skip_relative_tol = neb.getImspeRefitSkipRelativeTol();
     config.theta_shift_skip_tol = neb.getThetaShiftSkipTol();
     config.theta_shift_skip_auto = neb.getThetaShiftSkipAuto();
-    config.gp_warm_start_max_iter = neb.getGpWarmStartMaxIter();
     config.scalefree_trust = neb.getScalefreeTrust();
     config.scalefree_tau = neb.getScalefreeTau();
     config.reparam_period = neb.getReparamPeriod();

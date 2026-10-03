@@ -3,10 +3,12 @@
 // See LICENSE for details.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <random>
@@ -19,14 +21,19 @@
 #include "gpr/AtomicDimerExitStatus.h"
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
+#include "gpr/auxiliary/MlflowFileStore.h"
+#include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/linalg/LinalgThreads.h"
+#include "gpr/linalg/LocalExecutor.h"
+#include "gpr/neb/OCINEBController.h"
+#include "gpr/neb/OracleStencil.h"
+#include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/PotentialWrapper.h"
+#include "managers/MpiLifetime.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/ReadConLoader.h"
-// rgpot's Fortran 2018 kernel carries the CuH2Pot name under
-// rgpot::fortranpots; older rgpot ships the legacy header. Support both,
-// with the same __has_include gate as the CuH2 tests.
+#include "managers/io/SeedKernel.h"
 #if __has_include("rgpot/CuH2/CuH2Pot.hpp")
 #define GPRD_HAS_RGPOT_CUH2 1
 #include "rgpot/CuH2/CuH2Pot.hpp"
@@ -54,6 +61,9 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #include <ATen/Parallel.h>
 #endif
 #include "rgpot/UmaPot/UmaPot.hpp"
+#endif
+#ifdef GPRN_HAS_MOPAC
+#include "rgpot/MOPACPot/MOPACPot.hpp"
 #endif
 
 #if defined(RGPOT_HAS_NWCHEM_FRONTEND) &&             \
@@ -184,7 +194,8 @@ void configureMetatomicTorchThreads()
 // ---------------------------------------------------------------------------
 
 #ifdef GPRD_HAS_RGPOT_CUH2
-void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
+void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer,
+                      bool gp_nonperiodic = false)
 {
     std::map<std::string, gpr::Coord*> dict_coord;
     std::map<std::string, gpr::FieldMatrixd*> dict_field;
@@ -210,6 +221,7 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
 #else
     fm.readInputFile("input/input.dat", parameters);
 #endif
+    parameters.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
 
     dict_coord["orient_init"] = &orient_init;
     dict_coord["orient_start"] = &orient_start;
@@ -266,13 +278,13 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
 // ---------------------------------------------------------------------------
 
 #ifdef USE_READCON
-void setUpProblemFromCon(const char* con_file, const char* config_file,
-                         const char* orient_file,
-                         atmd::AtomicDimer& atomic_dimer,
-                         gpr::InputParameters& parameters,
-                         std::vector<int>* z_out = nullptr,
-                         std::array<double, 9>* box_out = nullptr,
-                         const char* seed_archive_dir = nullptr)
+void setUpProblemFromCon(
+    const char* con_file, const char* config_file, const char* orient_file,
+    atmd::AtomicDimer& atomic_dimer, gpr::InputParameters& parameters,
+    std::vector<int>* z_out = nullptr, std::array<double, 9>* box_out = nullptr,
+    const char* seed_archive_dir = nullptr,
+    const char* environment_types_path = nullptr, bool check_gradient = false,
+    bool gp_nonperiodic = false)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -286,6 +298,8 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     }
     (void)config_file;
 #endif
+    if (check_gradient) parameters.check_derivative.value = "true";
+    parameters.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
 
     // Read geometry from .con file
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(con_file);
@@ -306,6 +320,21 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     // atoms_froz_inactive; keep the helper-based path.
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
                                              parameters);
+
+    if (environment_types_path) {
+        gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms_config,
+                                          parameters);
+        std::cout << "GP environment pair types: " << atoms_config.n_pt
+                  << " tied to " << atoms_config.n_base_pt
+                  << " base pair types\n";
+    } else if (seed_archive_dir && *seed_archive_dir) {
+        std::ifstream kernel(std::string(seed_archive_dir) + "/kernel.txt");
+        if (kernel && gpr::io::readSeedKernelAtomTypes(kernel, atoms_config,
+                                                       parameters)) {
+            std::cout << "GP archived pair types: " << atoms_config.n_pt
+                      << "\n";
+        }
+    }
 
     // Composition and cell for the observation archive: fixed for the
     // run, captured before the frame is freed.
@@ -381,6 +410,12 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
             init_observations.R.row(kept) = row.positions.transpose();
             init_observations.E(kept, 0) = row.energy;
             init_observations.G.row(kept) = row.gradient.transpose();
+            if ((row.positions.array() == R_init.row(0).transpose().array())
+                    .all()) {
+                init_middle_point.E =
+                    gpr::FieldMatrixd::Constant(1, 1, row.energy);
+                init_middle_point.G = row.gradient.transpose();
+            }
             ++kept;
         }
         init_observations.R.conservativeResize(kept, dof);
@@ -403,13 +438,39 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
 // ---------------------------------------------------------------------------
 
 struct CliArgs {
-    std::string pos_file;     // --pos pos.con
+    std::string pos_file;  // --pos pos.con
+    std::string oracle_stencil_output;
+    double oracle_stencil_step = 0.01;
     std::string config_file;  // --config params.bin
+    std::string gp_environment_types;
+    bool gp_active_posterior = false;
+    bool gp_environment_residuals = false;
+    bool gp_additive_pair_residuals = false;
+    bool gp_ls_seed_chemical_floor = true;
+    std::string gp_prior_mean_statistic = "mean";
+    double gp_pair_cutoff = 0.0;
+    double gp_pair_cutoff_width = 0.0;
     std::string orient_file;  // --orient direction.dat
     // --gp-observation-archive off|auto|<dir>. auto derives the
     // corpus directory from the --pos file's directory.
     std::string gp_observation_archive = "auto";
-    std::string gp_seed_archive;  // --gp-seed-archive <dir>
+    std::string gp_seed_archive;                // --gp-seed-archive <dir>
+    std::string gp_population_prior;            // --gp-population-prior <file>
+    std::string gp_seed_noise = "destination";  // --gp-seed-noise
+    std::string gp_fit_only;
+    bool gp_fit_warm_start = false;
+    bool gp_fit_full_data = false;
+    bool gp_fit_check_gradient = false;
+    bool gp_nonperiodic = false;
+    bool dimer_project_rotations = true;
+    // --dimer-index-recovery: measure the Hessian index at a force-converged
+    // point inside the search and leave a higher-index point. With false the
+    // search stops at force convergence and an independent validation of the
+    // returned point carries the index.
+    bool dimer_index_recovery = true;
+    // --dimer-index-frequency-resolution: wavenumber (cm^-1) below which the
+    // in-search index test treats a mode as flat.
+    double dimer_index_frequency_resolution = 0.0;
     // --gp-dimer-trace off|auto|<dir>. auto = <pos dir>/dimer-trace.
     // Distinct from the training observation archive.
     std::string gp_dimer_trace = "off";
@@ -421,6 +482,9 @@ struct CliArgs {
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
     int uma_spin = 1;                // --uma-spin (multiplicity)
+    int mopac_charge = 0;
+    int mopac_spin = 0;
+    int mopac_model = 4;
     std::string nwchem_basis = "sto-3g";  // --nwchem-basis
     std::string nwchem_theory = "scf";    // --nwchem-theory
     std::string nwchem_scf_type = "rhf";  // --nwchem-scf-type
@@ -436,13 +500,17 @@ struct CliArgs {
     int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
     bool nn_auto = true;     // --radius-only disables radius-seeded NN default
     int linalg_threads = 1;  // --linalg-threads
+    int kernel_threads = 1;  // --kernel-threads
+    std::string environment_gpu_library;
     std::string variance_convention = "latent";  // --gp-variance-convention
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
                                       // scg|inla|map_lbfgs|rgmin_scg
     std::string
-        hyperparameter_objective;  // --hyperparameter-objective nlml|loo
-    bool use_hssvd = true;         // --gp-hssvd: stable-basis GP solver
+        hyperparameter_objective;   // --hyperparameter-objective nlml|loo
+    bool use_hssvd = true;          // --gp-hssvd: stable-basis GP solver
+    bool principled_nugget = true;  // --principled-nugget: shared NEB default
+    double kappa_max = 0.0;         // --kappa-max: machine precision default
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
     // Spectrum-rank truncation: the fixture kernel carries 99.9
@@ -463,7 +531,9 @@ struct CliArgs {
         0;  // --gp-hssvd-local-posterior-active-set-size
     bool disable_output_norm = false;  // --gp-no-output-norm
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
+    bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
+    double robust_nu = 0.0;            // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
     // (GPNEB.h use_ls_prior, default true) while GaussianProcessRegression
     // itself defaults it off, so a dimer that never set it fitted without a
@@ -479,13 +549,22 @@ struct CliArgs {
         -1.0;                                 // --variance-accept-tau-relative
     double theta_shift_skip_tol = 0.0;        // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;       // --theta-shift-skip-auto
+    bool gp_anneal_stage = false;             // --gp-anneal-stage
+    int gp_anneal_budget = 0;                 // --gp-anneal-budget (0 = last fit's)
+    int gp_anneal_replicas = 4;               // --gp-anneal-replicas
+    int gp_anneal_every = 0;                  // --gp-anneal-every (0 = on evidence)
+    int gp_variance_subset = 0;               // --gp-variance-subset (-1 = footprint)
     int report_level = 2;                     // --report-level <N>
     double dimer_imspe_soft_threshold = 0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
     bool dimer_pre_oracle_emd_near_skip =
         false;  // --dimer-pre-oracle-emd-near-skip [true|false]
-    bool dimer_rgmin_translation = false;  // --dimer-rgmin-translation
+#ifdef USE_RGMIN
+    bool dimer_rgmin_translation = true;  // --dimer-rgmin-translation
+#else
+    bool dimer_rgmin_translation = false;
+#endif
     int dimer_hssvd_analytic_curvature =
         -1;  // --dimer-hssvd-analytic-curvature [true|false]
     // FPS-EMD is a hyperparameter subset (Goswami & Jonsson,
@@ -542,12 +621,20 @@ struct CliArgs {
     bool profile_dimer_times = false;  // --profile-dimer-times [true|false]
     // --uncertainty-aware-rotation: UA-Dimer rotational projection in the
     // surrogate's Sigma^-1 force-variance metric (arXiv 2605.24401).
+    double dimer_kappa_beta = 0.0;
     bool uncertainty_aware_rotation = false;
     bool profile_energy_split = false;  // --profile-energy-split [true|false]
     bool profile_gradient_split =
         false;                        // --profile-gradient-split [true|false]
     int eval_image1_each_phase = -1;  // --eval-image1-each-phase {true|false}
     std::string convergence_force_norm;  // --convergence-force-norm <norm>
+    // ---- Tracking (MLflow) ----
+    std::string mlflow_store;
+    std::string mlflow_tracking_uri;
+    std::string mlflow_experiment;
+    std::string mlflow_run_name;
+    std::vector<std::string> mlflow_tags;
+    double mlflow_timeout_seconds = 10.0;
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -589,12 +676,166 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.orient_file = value;
                    }));
+    parser.add(Option("--mlflow-store")
+                   .argName("DIR")
+                   .help("MLflow file store directory (mlruns) written "
+                         "directly by this process")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_store = value;
+                   }));
+    parser.add(Option("--mlflow-tracking-uri")
+                   .argName("URI")
+                   .help("running MLflow tracking server (http://host:port) "
+                         "the run is streamed to")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_tracking_uri = value;
+                   }));
+    parser.add(Option("--mlflow-experiment")
+                   .argName("NAME")
+                   .help("MLflow experiment name")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_experiment = value;
+                   }));
+    parser.add(Option("--mlflow-run-name")
+                   .argName("NAME")
+                   .help("MLflow run name")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_run_name = value;
+                   }));
+    parser.add(Option("--mlflow-tag")
+                   .argName("KEY=VALUE")
+                   .help("MLflow run tag (repeatable)")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_tags.emplace_back(value);
+                   }));
+    parser.add(Option("--mlflow-timeout-seconds")
+                   .argName("SECONDS")
+                   .help("timeout per MLflow REST request")
+                   .handler([&](std::string_view value) {
+                       args.mlflow_timeout_seconds =
+                           std::atof(std::string(value).c_str());
+                   }));
+    parser.add(Option("--gp-environment-types")
+                   .argName("FILE")
+                   .help("fixed environment types: atom index, atomic number, "
+                         "and type per row")
+                   .handler([&](std::string_view value) {
+                       args.gp_environment_types = value;
+                   }));
+    parser.add(Option("--gp-nonperiodic")
+                   .argName("BOOL")
+                   .help("use an isolated molecular GP and exclude rigid "
+                         "rotations independently of the CON vacuum box")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--gp-nonperiodic expects true or false");
+                       args.gp_nonperiodic = value == "true";
+                   }));
+    parser.add(Option("--dimer-project-rotations")
+                   .argName("BOOL")
+                   .help("exclude molecular rigid rotations from measured "
+                         "dimer orientation searches; default true")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--dimer-project-rotations expects true or false");
+                       args.dimer_project_rotations = value == "true";
+                   }));
+    parser.add(Option("--dimer-index-recovery")
+                   .argName("BOOL")
+                   .help("measure the Hessian index at a force-converged "
+                         "point inside the search and leave a higher-index "
+                         "point; false stops at force convergence; default "
+                         "true")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--dimer-index-recovery expects true or false");
+                       args.dimer_index_recovery = value == "true";
+                   }));
+    parser.add(Option("--dimer-index-frequency-resolution")
+                   .argName("CM-1")
+                   .help("wavenumber below which the in-search index test "
+                         "treats a mode as flat; default 0, the stencil error alone")
+                   .handler([&](std::string_view value) {
+                       const double parsed = std::stod(std::string(value));
+                       if (!std::isfinite(parsed) || parsed < 0.0)
+                           throw std::invalid_argument(
+                               "--dimer-index-frequency-resolution expects a "
+                               "nonnegative wavenumber");
+                       args.dimer_index_frequency_resolution = parsed;
+                   }));
+    parser.add(Option("--gp-active-posterior")
+                   .argName("BOOL")
+                   .help("fit active corrections to a retained full GP "
+                         "when minimum-mode predictions remain trusted")
+                   .handler([&](std::string_view value) {
+                       if (value != "true" && value != "false")
+                           throw std::invalid_argument(
+                               "--gp-active-posterior expects true or false");
+                       args.gp_active_posterior = value == "true";
+                   }));
+    parser.add(
+        Option("--gp-environment-residuals")
+            .argName("BOOL")
+            .help("compare pair, SOAP and pair+SOAP active corrections "
+                  "using conditional NLML and whole-geometry LOO")
+            .handler([&](std::string_view value) {
+                if (value != "true" && value != "false")
+                    throw std::invalid_argument(
+                        "--gp-environment-residuals expects true or false");
+                args.gp_environment_residuals = value == "true";
+            }));
+    parser.add(
+        Option("--gp-additive-pair-residuals")
+            .argName("BOOL")
+            .help("compare an additive two-body correction, one squared "
+                  "exponential per pair type on the inverse distance summed "
+                  "over pairs, alone and on top of the pair correction "
+                  "(default false)")
+            .handler([&](std::string_view value) {
+                if (value != "true" && value != "false")
+                    throw std::invalid_argument(
+                        "--gp-additive-pair-residuals expects true or false");
+                args.gp_additive_pair_residuals = value == "true";
+            }));
+    parser.add(
+        Option("--gp-ls-seed-chemical-floor")
+            .argName("BOOL")
+            .help("seed each pair-type length scale no shorter than the "
+                  "descriptor scale of its covalent radii; a supplied-seed "
+                  "cluster of rows spans far less than one length scale and "
+                  "its spread seeds a collapsed kernel (default true)")
+            .handler([&](std::string_view value) {
+                if (value != "true" && value != "false")
+                    throw std::invalid_argument(
+                        "--gp-ls-seed-chemical-floor expects true or false");
+                args.gp_ls_seed_chemical_floor = value == "true";
+            }));
+    parser.add(Option("--gp-prior-mean-statistic")
+                   .argName("mean|max")
+                   .help("statistic of the residual training energies the "
+                         "GP reverts to away from its data (default mean)")
+                   .handler([&](std::string_view value) {
+                       if (value != "mean" && value != "max")
+                           throw std::invalid_argument(
+                               "--gp-prior-mean-statistic expects mean or max");
+                       args.gp_prior_mean_statistic = std::string(value);
+                   }));
     parser.add(Option("--gp-observation-archive")
                    .argName("MODE")
                    .help("off|auto|<dir>: readcon-db archive of every "
                          "accurate observation (auto = <pos dir>/obs-archive)")
                    .handler([&](std::string_view value) {
                        args.gp_observation_archive = std::string(value);
+                   }));
+    parser.add(Option("--gp-population-prior")
+                   .argName("FILE")
+                   .help("population prior table of log length scales per "
+                         "element pair (gpr/prior/PopulationPrior.h)")
+                   .handler([&](std::string_view value) {
+                       args.gp_population_prior = std::string(value);
                    }));
     parser.add(Option("--gp-seed-archive")
                    .argName("DIR")
@@ -603,6 +844,33 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.gp_seed_archive = std::string(value);
                    }));
+    parser.add(
+        Option("--gp-seed-noise")
+            .argName("POLICY")
+            .help("destination|archive: likelihood noise for the seeded GP")
+            .handler([&](std::string_view value) {
+                if (value != "destination" && value != "archive")
+                    throw std::invalid_argument(
+                        "--gp-seed-noise expects destination or archive");
+                args.gp_seed_noise = std::string(value);
+            }));
+    parser.add(Option("--gp-fit-only")
+                   .argName("REPORT")
+                   .help("fit seeded observations without oracle calls and "
+                         "write a JSON report")
+                   .handler([&](std::string_view value) {
+                       args.gp_fit_only = std::string(value);
+                   }));
+    parser.add(Option("--gp-fit-warm-start")
+                   .help("fit-only: start from the checked archived kernel")
+                   .handler([&]() { args.gp_fit_warm_start = true; }));
+    parser.add(Option("--gp-fit-full-data")
+                   .help("fit-only: optimize on every archived observation")
+                   .handler([&]() { args.gp_fit_full_data = true; }));
+    parser.add(Option("--gp-fit-check-gradient")
+                   .help("fit-only: audit the fitted MAP gradient with bounded "
+                         "finite differences")
+                   .handler([&]() { args.gp_fit_check_gradient = true; }));
     parser.add(Option("--gp-dimer-trace")
                    .argName("MODE")
                    .help("off|auto|<dir>: readcon-db dimer trajectory corpus "
@@ -611,18 +879,38 @@ CliArgs parseCli(int argc, char** argv)
                        args.gp_dimer_trace = std::string(value);
                    }));
     parser.add(
+        Option("--oracle-stencil")
+            .argName("PATH")
+            .help("measure an independent Cartesian saddle stencil "
+                  "across MPI ranks and write raw energies and gradients")
+            .handler([&](std::string_view value) {
+                args.oracle_stencil_output = value;
+            }));
+    parser.add(
+        Option("--oracle-stencil-step")
+            .argName("ANGSTROM")
+            .help("finite positive Cartesian validation displacement")
+            .handler([&](std::string_view value) {
+                args.oracle_stencil_step = parseCliDouble(value);
+                if (!(args.oracle_stencil_step > 0.0) ||
+                    !std::isfinite(args.oracle_stencil_step))
+                    throw std::invalid_argument(
+                        "--oracle-stencil-step must be finite and positive");
+            }));
+    parser.add(
         Option("--model")
             .argName("PATH")
             .help("metatomic .pt or UMA/OMol AOTI .pt2 model path")
             .handler([&](std::string_view value) { args.model_path = value; }));
 
-    parser.add(Option("--potential")
-                   .argName("NAME")
-                   .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol")
-                   .handler([&](std::string_view value) {
-                       args.potential = std::string(value);
-                       args.potential_set = true;
-                   }));
+    parser.add(
+        Option("--potential")
+            .argName("NAME")
+            .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol|mopac")
+            .handler([&](std::string_view value) {
+                args.potential = std::string(value);
+                args.potential_set = true;
+            }));
     parser.add(
         Option("--device")
             .argName("DEV")
@@ -645,6 +933,25 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.uma_spin = parseCliInt(value);
                    }));
+    parser.add(Option("--mopac-charge")
+                   .argName("N")
+                   .help("OpenMOPAC net charge (default 0)")
+                   .handler([&](std::string_view value) {
+                       args.mopac_charge = parseCliInt(value);
+                   }));
+    parser.add(
+        Option("--mopac-spin")
+            .argName("N")
+            .help("OpenMOPAC spin excitations, not multiplicity (default 0)")
+            .handler([&](std::string_view value) {
+                args.mopac_spin = parseCliInt(value);
+            }));
+    parser.add(Option("--mopac-model")
+                   .argName("N")
+                   .help("OpenMOPAC model; 4 is AM1 (default 4)")
+                   .handler([&](std::string_view value) {
+                       args.mopac_model = parseCliInt(value);
+                   }));
     parser.add(Option("--gp-variance-convention")
                    .argName("NAME")
                    .help("reported posterior variance: latent (nugget-free, "
@@ -660,6 +967,21 @@ CliArgs parseCli(int argc, char** argv)
                   "(default 1)")
             .handler([&](std::string_view value) {
                 args.linalg_threads = parseCliInt(value);
+            }));
+    parser.add(
+        Option("--kernel-threads")
+            .argName("N")
+            .help("independent kernel-block threads per MPI rank (default 1)")
+            .handler([&](std::string_view value) {
+                args.kernel_threads = parseCliInt(value);
+            }));
+    parser.add(
+        Option("--environment-gpu-library")
+            .argName("PATH")
+            .help(
+                "stdpar GPU library for environment GP fitting and prediction")
+            .handler([&](std::string_view value) {
+                args.environment_gpu_library = value;
             }));
     parser.add(Option("--nwchem-basis")
                    .argName("NAME")
@@ -785,6 +1107,47 @@ CliArgs parseCli(int argc, char** argv)
                                args.theta_shift_skip_auto = false;
                        }
                    }));
+    parser.add(Option("--gp-anneal-stage")
+                   .argName("[BOOL]")
+                   .help("anneal box-ensemble stage before the local "
+                         "hyperparameter fit [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.gp_anneal_stage = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.gp_anneal_stage = false;
+                       }
+                   }));
+    parser.add(Option("--gp-anneal-budget")
+                   .argName("N")
+                   .help("work units of the anneal stage (0 = what the last "
+                         "local fit spent)")
+                   .handler([&](std::string_view value) {
+                       args.gp_anneal_budget = parseCliInt(value);
+                   }));
+    parser.add(Option("--gp-anneal-replicas")
+                   .argName("N")
+                   .help("chains of the anneal stage (4)")
+                   .handler([&](std::string_view value) {
+                       args.gp_anneal_replicas = parseCliInt(value);
+                   }));
+    parser.add(Option("--gp-anneal-every")
+                   .argName("N")
+                   .help("run the stage on every N-th full fit (0 = on the "
+                         "first and on evidence against the surrogate)")
+                   .handler([&](std::string_view value) {
+                       args.gp_anneal_every = parseCliInt(value);
+                   }));
+    parser.add(Option("--gp-variance-subset")
+                   .argName("N|auto")
+                   .help("posterior variances conditioned on the nearest N "
+                         "training configurations only, or on the search "
+                         "footprint (auto); 0 = the full solve")
+                   .handler([&](std::string_view value) {
+                       args.gp_variance_subset =
+                           value == "auto" ? -1 : parseCliInt(value);
+                   }));
     parser.add(Option("--report-level")
                    .argName("N")
                    .help("report-level")
@@ -816,14 +1179,14 @@ CliArgs parseCli(int argc, char** argv)
                         args.dimer_pre_oracle_emd_near_skip = false;
                 }
             }));
-    parser.add(
-        Option("--dimer-rgmin-translation")
-            .argName("BOOL")
-            .help("take the dimer translation step from a bounded rgmin "
-                  "session instead of the in-tree two-loop (default false)")
-            .handler([&](std::string_view value) {
-                args.dimer_rgmin_translation = value == "true" || value == "1";
-            }));
+    parser.add(Option("--dimer-rgmin-translation")
+                   .argName("BOOL")
+                   .help("take the dimer translation step from a bounded rgmin "
+                         "session (default true when rgmin is linked)")
+                   .handler([&](std::string_view value) {
+                       args.dimer_rgmin_translation =
+                           value == "true" || value == "1";
+                   }));
     parser.add(Option("--dimer-hssvd-analytic-curvature")
                    .argName("[BOOL]")
                    .help("dimer-hssvd-analytic-curvature [true|false] (bare=1)")
@@ -860,6 +1223,29 @@ CliArgs parseCli(int argc, char** argv)
                     if (s == "false" || s == "0") args.use_hssvd = false;
                 }
             }));
+    parser.add(Option("--principled-nugget")
+                   .argName("[BOOL]")
+                   .help("scale-aware kernel diagonal regularization; "
+                         "[true|false] (default=true)")
+                   .handler([&](std::optional<std::string_view> value) {
+                       if (!value || *value == "true" || *value == "1")
+                           args.principled_nugget = true;
+                       else if (*value == "false" || *value == "0")
+                           args.principled_nugget = false;
+                       else
+                           throw std::invalid_argument(
+                               "--principled-nugget requires true or false");
+                   }));
+    parser.add(Option("--kappa-max")
+                   .argName("K")
+                   .help("condition-number cap under --principled-nugget; "
+                         "<=1 selects the machine precision default")
+                   .handler([&](std::string_view value) {
+                       args.kappa_max = parseCliDouble(value);
+                       if (!std::isfinite(args.kappa_max))
+                           throw std::invalid_argument(
+                               "--kappa-max requires a finite value");
+                   }));
     parser.add(
         Option("--gp-hssvd-objective-contractions")
             .argName("[BOOL]")
@@ -930,6 +1316,30 @@ CliArgs parseCli(int argc, char** argv)
                                args.use_zbl_prior_mean = false;
                        }
                    }));
+    parser.add(Option("--gp-ff-prior-mean")
+                   .argName("[BOOL]")
+                   .help("gp-ff-prior-mean [true|false] (bare=true); Teng "
+                         "Morse force-field prior, default off")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.use_ff_prior_mean = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.use_ff_prior_mean = false;
+                       }
+                   }));
+    parser.add(Option("--gp-pair-cutoff")
+                   .argName("ANGSTROM")
+                   .help("Sexpat cutoff radius; zero keeps unbounded pairs")
+                   .handler([&](std::string_view value) {
+                       args.gp_pair_cutoff = parseCliDouble(value);
+                   }));
+    parser.add(Option("--gp-pair-cutoff-width")
+                   .argName("ANGSTROM")
+                   .help("C2 shell width; zero selects min(1 A, cutoff / 5)")
+                   .handler([&](std::string_view value) {
+                       args.gp_pair_cutoff_width = parseCliDouble(value);
+                   }));
     parser.add(Option("--gp-learn-noise")
                    .argName("[BOOL]")
                    .help("gp-learn-noise [true|false] (bare=true); learn the "
@@ -941,6 +1351,14 @@ CliArgs parseCli(int argc, char** argv)
                            if (s == "false" || s == "0")
                                args.learn_noise = false;
                        }
+                   }));
+    parser.add(Option("--gp-robust-nu")
+                   .argName("NU")
+                   .help("Student-t degrees of freedom of the robust row "
+                         "model (one EM sweep per full-data rebuild); 0 "
+                         "keeps the Gaussian likelihood")
+                   .handler([&](std::string_view value) {
+                       args.robust_nu = std::atof(std::string(value).c_str());
                    }));
     parser.add(Option("--ls-prior")
                    .argName("[BOOL]")
@@ -996,6 +1414,18 @@ CliArgs parseCli(int argc, char** argv)
                                args.profile_dimer_times = false;
                        }
                    }));
+    parser.add(
+        Option("--dimer-kappa-beta")
+            .argName("LENGTH")
+            .help("Basin constrained kappa dimer switching length (0 disables; "
+                  "paper uses 5 A)")
+            .handler([&](std::string_view value) {
+                args.dimer_kappa_beta = parseCliDouble(value);
+                if (!std::isfinite(args.dimer_kappa_beta) ||
+                    args.dimer_kappa_beta < 0.0)
+                    throw std::invalid_argument(
+                        "dimer-kappa-beta must be finite and nonnegative");
+            }));
     parser.add(Option("--uncertainty-aware-rotation")
                    .argName("[BOOL]")
                    .help("UA-Dimer: rotate against the surrogate's force"
@@ -1039,6 +1469,21 @@ CliArgs parseCli(int argc, char** argv)
         std::exit(1);
     }
 
+    if (!args.gp_environment_types.empty() && args.pos_file.empty())
+        throw std::invalid_argument("--gp-environment-types requires --pos");
+    if (!args.oracle_stencil_output.empty() && args.pos_file.empty())
+        throw std::invalid_argument("--oracle-stencil requires --pos");
+    if (args.gp_seed_noise == "archive" && args.gp_seed_archive.empty())
+        throw std::invalid_argument(
+            "--gp-seed-noise archive requires --gp-seed-archive");
+    if (!args.gp_fit_only.empty() &&
+        (args.pos_file.empty() || args.gp_seed_archive.empty()))
+        throw std::invalid_argument(
+            "--gp-fit-only requires --pos and --gp-seed-archive");
+    if ((args.gp_fit_warm_start || args.gp_fit_full_data ||
+         args.gp_fit_check_gradient) &&
+        args.gp_fit_only.empty())
+        throw std::invalid_argument("fit policy flags require --gp-fit-only");
     return args;
 }
 
@@ -1125,19 +1570,6 @@ static bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out)
 void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     if (cli.hyperparameter_mode.empty() || !dimer.getGPRModel()) return;
-    // Classic joint [E, F] profiles fix the published NLML/SCG fit in
-    // GaussianProcessRegression::setModelProfile; an explicit different mode
-    // would be overridden without notice, so the contradiction is refused.
-    const bool classic_profile =
-        cli.model_profile == "chemgp" || cli.model_profile == "gprd_zbl";
-    if (classic_profile && cli.hyperparameter_mode != "scg") {
-        std::cerr << "--hyperparameter-mode " << cli.hyperparameter_mode
-                  << " conflicts with --gp-model-profile " << cli.model_profile
-                  << ": classic profiles fix the NLML/SCG fit. Use scg, or "
-                     "the extended profile.\n";
-        std::exit(1);
-    }
-
     if (cli.hyperparameter_mode == "map_lbfgs" ||
         cli.hyperparameter_mode == "lbfgs" || cli.hyperparameter_mode == "bb") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
@@ -1205,6 +1637,14 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     auto* gp = dimer.getGPRModel();
     if (!gp) return;
+    const gpr::PairCutoff validate_cutoff(cli.gp_pair_cutoff,
+                                          cli.gp_pair_cutoff_width);
+    if (dimer.atoms_config.pair_cutoff != cli.gp_pair_cutoff ||
+        dimer.atoms_config.pair_cutoff_width != cli.gp_pair_cutoff_width) {
+        dimer.atoms_config.pair_cutoff = cli.gp_pair_cutoff;
+        dimer.atoms_config.pair_cutoff_width = cli.gp_pair_cutoff_width;
+        gp->updateConfiguration(dimer.atoms_config);
+    }
 
     // Runtime GP switches require the descriptor created by AtomicDimer
     // initialization on the self-owned path.
@@ -1237,14 +1677,6 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 
     const gpr::HyperparameterObjectiveMode hyperparameter_objective =
         parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
-    const bool objective_requires_hssvd =
-        hyperparameter_objective == gpr::HyperparameterObjectiveMode::LOO;
-    if (!cli.hyperparameter_objective.empty()) {
-        gp->setHyperparameterObjectiveMode(hyperparameter_objective);
-    }
-    if (cli.use_hssvd || objective_requires_hssvd) gp->setHssvdBackend(true);
-    gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
-                                      objective_requires_hssvd);
     if (cli.hssvd_dual_chop_tol > 0.0)
         gp->setHssvdDualChopTolerance(cli.hssvd_dual_chop_tol);
     if (cli.hssvd_dual_randomized_sketch > 0)
@@ -1257,22 +1689,59 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             cli.hssvd_local_posterior_active_set_size);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
+    gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
+    if (!cli.gp_population_prior.empty()) {
+        std::ifstream table(cli.gp_population_prior);
+        gpr::priors::PopulationPrior population;
+        if (!table || !population.read(table)) {
+            std::cerr << "Error: population prior table unreadable: "
+                      << cli.gp_population_prior << "\n";
+            std::exit(2);
+        }
+        gp->setPopulationPrior(std::move(population));
+    }
     if (cli.theta_shift_skip_tol > 0.0) {
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
     }
     gp->setObjectiveStationaritySkipAuto(cli.theta_shift_skip_auto);
+    gp->setVarianceSubsetConfigurations(std::max(0, cli.gp_variance_subset));
+    gp->setVarianceSubsetFootprint(cli.gp_variance_subset < 0);
+    gp->setAnnealStage(cli.gp_anneal_stage,
+                       static_cast<std::size_t>(std::max(0, cli.gp_anneal_budget)),
+                       static_cast<std::size_t>(std::max(1, cli.gp_anneal_replicas)),
+                       static_cast<std::size_t>(std::max(0, cli.gp_anneal_every)),
+                       0u);  // gprd has no seed flag: one deterministic stage
     if (cli.profile_energy_split) gp->setProfileEnergySplit(true);
     if (cli.profile_gradient_split) gp->setProfileGradientSplit(true);
 
-    // Apply last so classic profiles (CHEMGP, GPRD_ZBL) override independent
-    // knobs above as one indivisible GP configuration.
+    // The profile supplies defaults; explicit objective and factorization
+    // choices apply to the resulting model, as in the NEB entry point.
     gp->setModelProfile(parseModelProfile(cli.model_profile));
+    if (!cli.hyperparameter_objective.empty()) {
+        gp->setHyperparameterObjectiveMode(hyperparameter_objective);
+    }
+    const bool objective_requires_hssvd =
+        gp->getHyperparameterObjectiveMode() ==
+        gpr::HyperparameterObjectiveMode::LOO;
+    gp->setHssvdBackend(cli.use_hssvd || objective_requires_hssvd);
+    gp->setPrincipledNugget(cli.principled_nugget);
+    gp->setKappaMax(cli.kappa_max);
+    gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
+                                      objective_requires_hssvd);
+    gp->setActivePosteriorRefits(cli.gp_active_posterior);
+    gp->setEnvironmentResiduals(cli.gp_environment_residuals);
+    gp->setAdditivePairResiduals(cli.gp_additive_pair_residuals);
+    gp->setLengthScaleSeedChemicalFloor(cli.gp_ls_seed_chemical_floor);
+    gp->setPriorMeanStatistic(cli.gp_prior_mean_statistic == "max"
+                                  ? gpr::PriorMeanStatistic::Maximum
+                                  : gpr::PriorMeanStatistic::Mean);
     // Keyed on the effective objective after the profile: the
     // trailing-noise gradient lives in the NLML paths only.
     gp->getLikGaussian().setOptimizeSigma2(
         cli.learn_noise && gp->getHyperparameterObjectiveMode() ==
                                gpr::HyperparameterObjectiveMode::NLML);
+    gp->setRobustNu(cli.robust_nu);
     if (cli.variance_convention == "latent") {
         gp->setVarianceConvention(
             gpr::GaussianProcessRegression::VarianceConvention::Latent);
@@ -1291,51 +1760,33 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 /// Start the dimer's kernel from the band that placed the guess: the
 /// band writes kernel.txt beside its observation archive; a matching
 /// lengthscale vector (same atom types) is taken over together with the
-/// signal and constant variances. The likelihood noise stays the profile's.
-static void applySeedKernel(const char* seed_archive_dir,
-                            atmd::AtomicDimer& dimer)
+/// signal and constant variances. The noise policy selects the archive or
+/// the destination profile's physical likelihood variance.
+static bool applySeedKernel(const char* seed_archive_dir,
+                            atmd::AtomicDimer& dimer,
+                            bool require_identity = false,
+                            bool preserve_source_noise = false)
 {
-    if (!seed_archive_dir || !*seed_archive_dir) return;
+    if (!seed_archive_dir || !*seed_archive_dir) return false;
     gpr::GaussianProcessRegression* gp = dimer.getGPRModel();
-    if (!gp) return;
+    if (!gp) return false;
     std::ifstream in(std::string(seed_archive_dir) + "/kernel.txt");
-    if (!in) return;
-    double magn = -1.0, const_sigma2 = -1.0;
-    std::vector<double> ls;
-    std::string key;
-    while (in >> key) {
-        if (key == "magnSigma2") {
-            in >> magn;
-        } else if (key == "constSigma2") {
-            in >> const_sigma2;
-        } else if (key == "sigma2") {
-            double ignored;
-            in >> ignored;
-        } else if (key == "lengthScale") {
-            std::size_t n = 0;
-            in >> n;
-            ls.resize(n);
-            for (std::size_t k = 0; k < n; ++k)
-                in >> ls[k];
-        } else {
-            std::string rest;
-            std::getline(in, rest);
-        }
+    if (!in) return false;
+    if (!gpr::io::readSeedKernel(in, *gp, dimer.atoms_config, require_identity,
+                                 preserve_source_noise)) {
+        std::cerr << "Seed kernel is incompatible with the atomic model: "
+                  << seed_archive_dir << "/kernel.txt\n";
+        return false;
     }
-    auto& cov = gp->getSexpAtCovarianceFunction();
-    auto& ls_ref = cov.getLengthScaleRef();
-    if (static_cast<std::size_t>(ls_ref.size()) == ls.size() && !ls.empty()) {
-        for (std::size_t k = 0; k < ls.size(); ++k) {
-            if (std::isfinite(ls[k]) && ls[k] > 0.0)
-                *(ls_ref.data() + k) = ls[k];
-        }
-    }
-    if (std::isfinite(magn) && magn > 0.0) cov.setMagnSigma2(magn);
-    if (std::isfinite(const_sigma2) && const_sigma2 >= 0.0)
-        gp->getConstantCovarianceFunction().setConstSigma2(const_sigma2);
+    dimer.preserveSeedKernel();
+    const auto& cov = gp->getSexpAtCovarianceFunction();
     std::cerr << "Seed kernel from " << seed_archive_dir
-              << "/kernel.txt: magnSigma2=" << magn
-              << " lengthscales=" << ls.size() << std::endl;
+              << "/kernel.txt: magnSigma2=" << cov.getMagnSigma2()
+              << " lengthscales=" << cov.getLengthScaleRef().size()
+              << " physical_noise=" << gp->getSigma2() << " noise_policy="
+              << (preserve_source_noise ? "archive" : "destination")
+              << std::endl;
+    return true;
 }
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
@@ -1388,15 +1839,20 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setEvaluateImage1EachPhase(gpr::defaultDimerImage1EachPhase(
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
+    dimer.setRejectHigherIndexSurrogateConvergence(cli.dimer_index_recovery);
+    dimer.setIndexFrequencyResolution(cli.dimer_index_frequency_resolution);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
+    dimer.setKappaDimer(cli.dimer_kappa_beta);
     dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);
     dimer.setUseRgminTranslation(cli.dimer_rgmin_translation);
+    dimer.setProjectMeasuredRotations(cli.dimer_project_rotations);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }
 
 #ifdef USE_READCON_DB
 void attachDimerTraceCorpus(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
+    if (!shouldReportProcessStatus()) return;
     if (cli.gp_dimer_trace == "off" || cli.gp_dimer_trace.empty()) return;
     std::string dir = cli.gp_dimer_trace;
     if (dir == "auto") {
@@ -1483,15 +1939,266 @@ void applyNwchemSafeGpDefaults(CliArgs& cli)
     cli.hssvd_dual_lapack_rrr = false;
 }
 
-void finalizeMpiIfNeeded()
+int fitSeededObservations(atmd::AtomicDimer& dimer,
+                          const std::string& report_path, bool warm_start,
+                          bool full_data)
 {
-#ifdef GPR_LINALG_SCALAPACK
-    int finalized = 0;
-    MPI_Finalized(&finalized);
-    if (finalized == 0) {
-        MPI_Finalize();
+    gpr::Observation observations;
+    observations.R = dimer.getMidPointCoordForAllObservationPointsRef();
+    observations.E = dimer.getEnergyForAllObservationPointsRef();
+    observations.G = dimer.getGradientForAllObservationPointsRef();
+    if (observations.R.rows() == 0 ||
+        observations.E.rows() != observations.R.rows() ||
+        observations.G.rows() != observations.R.rows() ||
+        !observations.R.allFinite() || !observations.E.allFinite() ||
+        !observations.G.allFinite()) {
+        std::cerr
+            << "Error: fit-only mode requires finite archived observations.\n";
+        return 2;
     }
+    auto* gp = dimer.getGPRModel();
+    if (!warm_start)
+        gp->setHyperparameters(observations, dimer.atoms_config, true, true,
+                               true);
+    if (full_data) gp->setOptimizationSubsetHistory(0);
+    const Eigen::VectorXd initial_parameters =
+        gp->getSexpAtCovarianceFunction().combineParameters();
+    const auto start = std::chrono::steady_clock::now();
+    gp->optimize(observations);
+    const double fit_seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    const Eigen::VectorXd fitted_parameters =
+        gp->getSexpAtCovarianceFunction().combineParameters();
+    double energy_error2 = 0.0, force_error2 = 0.0;
+    for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
+        gpr::Observation query;
+        query.R = observations.R.row(row);
+        gp->calculatePotentialDispatched(query);
+        energy_error2 += std::pow(query.E(0, 0) - observations.E(row, 0), 2);
+        force_error2 +=
+            (query.G.row(0) - observations.G.row(row)).squaredNorm();
+    }
+    const double energy_rmse = std::sqrt(energy_error2 / observations.R.rows());
+    const double force_rmse = std::sqrt(force_error2 / observations.G.size());
+    const bool finite = fitted_parameters.allFinite() &&
+                        std::isfinite(energy_rmse) && std::isfinite(force_rmse);
+    if (shouldReportProcessStatus()) {
+        std::ofstream report(report_path);
+        if (!report)
+            throw std::runtime_error("cannot open GP fit report: " +
+                                     report_path);
+        report << std::setprecision(17);
+        const auto number = [&](double value) {
+            if (std::isfinite(value))
+                report << value;
+            else
+                report << "null";
+        };
+        const auto parameters = [&](const Eigen::VectorXd& values) {
+            report << '[';
+            for (Eigen::Index i = 0; i < values.size(); ++i) {
+                if (i) report << ',';
+                number(values(i));
+            }
+            report << ']';
+        };
+        report << "{\n  \"fit_kind\": \"" << (warm_start ? "warm" : "cold")
+               << "\",\n  \"configured_subset_history\": "
+               << gp->getOptimizationSubsetHistory()
+               << ",\n  \"full_data_requested\": "
+               << (full_data ? "true" : "false")
+               << ",\n  \"oracle_calls\": " << dimer.getTotalForceCalls()
+               << ",\n  \"observations\": " << observations.R.rows()
+               << ",\n  \"optimizer_failed\": "
+               << (gp->failedOptim() ? "true" : "false")
+               << ",\n  \"fit_seconds\": " << fit_seconds
+               << ",\n  \"training_energy_rmse\": ";
+        number(energy_rmse);
+        report << ",\n  \"training_force_component_rmse\": ";
+        number(force_rmse);
+        report << ",\n  \"initial_log_parameters\": ";
+        parameters(initial_parameters);
+        report << ",\n  \"fitted_log_parameters\": ";
+        parameters(fitted_parameters);
+        report << "\n}\n";
+    }
+    return finite && !gp->failedOptim() && dimer.getTotalForceCalls() == 0 ? 0
+                                                                           : 2;
+}
+
+void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
+                       long index_check_calls = 0)
+{
+    // Final saddle estimate in a parseable block so single-ended campaigns
+    // can align it against a reference geometry (IRA) without re-deriving
+    // it from the trajectory.
+    if (shouldReportProcessStatus()) {
+        const Eigen::VectorXd x_final = atomic_dimer.getFinalCoordOfMidPoint();
+        // Stencils that refused a midpoint, and the refinement of weak
+        // modes, are search cost; the last stencil is the validation's.
+        std::cout << "Oracle calls (dimer total): "
+                  << atomic_dimer.getTotalForceCalls() + index_check_calls
+                  << "\n";
+        std::cout << "Final midpoint energy (eV): " << std::setprecision(12)
+                  << atomic_dimer.getFinalEnergy() << "\n";
+        std::cout << "Final midpoint force norm: "
+                  << atomic_dimer.getFinalForceNormForConvergence() << "\n";
+        std::cout
+            << "Final midpoint curvature: " << atomic_dimer.getFinalCurvature()
+            << "  (dimer lowest mode; negative at a first-order saddle)\n";
+        std::cout << "Final midpoint coordinates (" << x_final.size() / 3
+                  << " atoms):\n";
+        for (Eigen::Index a = 0; a + 2 < x_final.size(); a += 3) {
+            std::cout << "  " << std::setprecision(17) << x_final(a) << " "
+                      << x_final(a + 1) << " " << x_final(a + 2) << "\n";
+        }
+        std::cout << "End of final midpoint coordinates\n";
+    }
+    std::cout << std::flush;
+}
+
+/// Outcome of the complete stencil at a converged midpoint, decided as the
+/// independent validation decides it.
+struct StencilVerdict {
+    bool complete = false;
+    bool higher_order = false;
+    Eigen::MatrixXd cartesian_hessian;
+    Eigen::VectorXd kick;
+    gpr::Observation refinement_rows;
+    int refinement_calls = 0;
+    int stencil_calls = 0;
+};
+
+bool measureDimerOracleStencil(const CliArgs& cli,
+                               const atmd::AtomicDimer& dimer,
+                               const std::array<double, 9>& cell,
+                               pot::PotentialWrapper& potential,
+                               StencilVerdict* verdict = nullptr)
+{
+    // Calls of the stencil alone: the validation reuses exactly these rows.
+    const auto& atoms = dimer.atoms_config;
+    gpr::Coord positions;
+    aux::ProblemSetUp setup;
+    setup.updateConf(dimer.getFinalCoordOfMidPoint().transpose(), atoms,
+                     positions);
+    std::vector<int> numbers(atoms.atomicNrs.data(),
+                             atoms.atomicNrs.data() + atoms.atomicNrs.size());
+    int local_calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        double energy = 0.0;
+        Eigen::VectorXd forces(point.size());
+        ++local_calls;
+        potential.force(numbers.size(), point.data(), numbers.data(),
+                        forces.data(), &energy, nullptr, cell.data());
+        return std::pair<double, Eigen::VectorXd>{energy, -forces};
+    };
+    const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
+        positions.row(0).transpose(), cli.oracle_stencil_step, oracle);
+    const int stencil_local_calls = local_calls;
+    if (verdict != nullptr && stencil.complete() &&
+        atoms.atomic_masses.size() * 3 == positions.cols()) {
+        // The index of the stencil as the validation reads it: a resolved
+        // second negative curvature, or one among the weak modes once
+        // they are refined, makes the midpoint a higher-order saddle.
+        const Eigen::Index dof = positions.cols();
+        const Eigen::VectorXd center = positions.row(0).transpose();
+        const double h = cli.oracle_stencil_step;
+        Eigen::MatrixXd columns(dof, dof);
+        for (Eigen::Index j = 0; j < dof; ++j)
+            columns.col(j) = (stencil.observations.gradient.row(2 * j + 1) -
+                              stencil.observations.gradient.row(2 * j + 2))
+                                 .transpose() /
+                             (2.0 * h);
+        const Eigen::VectorXd& masses = atoms.atomic_masses;
+        const auto index =
+            gpr::optim::analyzeStencilIndex(columns, center, masses);
+        if (index.valid && index.curvatures.size() >= 2 &&
+            index.curvatures(0) < -index.resolution) {
+            Eigen::MatrixXd mass_weighted = index.hessian;
+            Eigen::VectorXd negative;
+            if (index.curvatures(1) < -index.resolution) {
+                negative = index.modes.col(1);
+            } else {
+                std::vector<Eigen::Index> weak;
+                for (Eigen::Index k = 1; k < index.curvatures.size(); ++k)
+                    if (std::abs(index.curvatures(k)) <= index.resolution)
+                        weak.push_back(k);
+                if (!weak.empty()) {
+                    Eigen::MatrixXd weak_modes(dof, weak.size());
+                    for (std::size_t k = 0; k < weak.size(); ++k)
+                        weak_modes.col(k) = index.modes.col(weak[k]);
+                    gpr::Observation& rows = verdict->refinement_rows;
+                    // One distributed batch, owned and counted like the
+                    // stencil itself.
+                    const auto gradients = [&](const Eigen::MatrixXd& points) {
+                        const auto state =
+                            gpr::neb::detail::evaluateOwnedOraclePositions(
+                                points, oracle);
+                        rows.R = points.transpose();
+                        rows.E.resize(points.cols(), 1);
+                        for (Eigen::Index i = 0; i < points.cols(); ++i)
+                            rows.E(i, 0) = state.energy[static_cast<std::size_t>(i)];
+                        rows.G = state.gradient;
+                        for (char valid: state.valid)
+                            if (!valid)
+                                return Eigen::MatrixXd(Eigen::MatrixXd::Constant(
+                                    1, 1, std::numeric_limits<double>::quiet_NaN()));
+                        return Eigen::MatrixXd(state.gradient);
+                    };
+                    const auto refined = gpr::optim::refineWeakModes(
+                        center, masses, weak_modes, h, gradients);
+                    if (refined.valid &&
+                        refined.curvatures(0) < -refined.error) {
+                        negative = refined.modes.col(0);
+                        const Eigen::MatrixXd projector =
+                            weak_modes * weak_modes.transpose();
+                        Eigen::MatrixXd block = Eigen::MatrixXd::Zero(dof, dof);
+                        block = refined.modes *
+                                refined.curvatures.asDiagonal() *
+                                refined.modes.transpose();
+                        mass_weighted = mass_weighted -
+                                        projector * mass_weighted * projector +
+                                        block;
+                    }
+                }
+            }
+            if (negative.size() == dof) {
+                Eigen::VectorXd root(dof);
+                for (Eigen::Index k = 0; k < dof; ++k)
+                    root(k) = std::sqrt(masses(k / 3));
+                verdict->higher_order = true;
+                verdict->cartesian_hessian =
+                    root.asDiagonal() * mass_weighted * root.asDiagonal();
+                verdict->kick = negative.cwiseQuotient(root).normalized();
+            }
+        }
+    }
+    const int calls = gpr::neb::reduceOracleProviderCalls(stencil_local_calls);
+    if (verdict != nullptr) {
+        verdict->refinement_calls = gpr::neb::reduceOracleProviderCalls(
+            local_calls - stencil_local_calls);
+        verdict->stencil_calls = calls;
+    }
+    int written = 1;
+    if (shouldReportProcessStatus()) {
+        try {
+            gpr::neb::writeCartesianOracleStencil(
+                cli.oracle_stencil_output, stencil, numbers, cell, calls);
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n';
+            written = 0;
+        }
+        std::cout << "Cartesian validation stencil: calls=" << calls
+                  << " wall_s=" << std::setprecision(17) << stencil.wall_seconds
+                  << " complete=" << stencil.complete() << '\n';
+    }
+#ifdef GPR_HAVE_MPI
+    int mpi_active = 0;
+    MPI_Initialized(&mpi_active);
+    if (mpi_active) MPI_Bcast(&written, 1, MPI_INT, 0, MPI_COMM_WORLD);
 #endif
+    return written && stencil.complete();
 }
 
 // ---------------------------------------------------------------------------
@@ -1510,15 +2217,93 @@ int main(int argc, char** argv)
     setenv("MKL_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("OMP_NUM_THREADS", "1", /*overwrite=*/0);
 
-#ifdef GPR_LINALG_SCALAPACK
-    MPI_Init(&argc, &argv);
-#endif
+    gpr::MpiLifetime mpi_lifetime(argc, argv);
 
     auto cli = parseCli(argc, argv);
 
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
+    if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
+        throw std::invalid_argument(
+            "parallel kernel blocks require --linalg-threads 1");
+    gpr::linalg::configureKernelThreads(cli.kernel_threads);
+    gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
     applyNwchemSafeGpDefaults(cli);
     atmd::AtomicDimer atomic_dimer;
+    std::array<double, 9> validation_cell{};
+    bool oracle_stencil_ok = cli.oracle_stencil_output.empty();
+    const auto execute_search = [&](pot::PotentialWrapper& potential) {
+        atomic_dimer.execute(potential);
+        if (cli.oracle_stencil_output.empty()) {
+            reportDimerSearch(atomic_dimer);
+            return;
+        }
+        // The complete stencil is the acceptance measurement. A midpoint it
+        // shows to be a higher-order saddle is not a result: the search
+        // leaves it by an order-one search from that Hessian and runs
+        // again, and the stencil is measured at the new midpoint. The
+        // number of physical directions bounds the restarts. The search
+        // is reported once, for the midpoint the last stencil measured.
+        const Eigen::Index restarts =
+            cli.dimer_index_recovery ? atomic_dimer.getFinalCoordOfMidPoint().size()
+                                     : 0;
+        long index_check_calls = 0;
+        for (Eigen::Index round = 0;; ++round) {
+            if (!atomic_dimer.getConverged()) break;
+            StencilVerdict verdict;
+            oracle_stencil_ok = measureDimerOracleStencil(
+                cli, atomic_dimer, validation_cell, potential,
+                round < restarts ? &verdict : nullptr);
+            index_check_calls += verdict.refinement_calls;
+            if (!verdict.higher_order) break;
+            // This stencil refused the midpoint, so it was search cost.
+            index_check_calls += verdict.stencil_calls;
+            if (!atomic_dimer.restartFromHigherOrderPoint(
+                    verdict.cartesian_hessian, verdict.kick,
+                    verdict.refinement_rows, potential))
+                break;
+            atomic_dimer.execute(potential);
+        }
+        reportDimerSearch(atomic_dimer, index_check_calls);
+    };
+    std::unique_ptr<gpr::track::MlflowRun> tracking_run;
+    if (shouldReportProcessStatus()) {
+        gpr::track::MlflowRun::Options options;
+        options.store = cli.mlflow_store;
+        options.tracking_uri = cli.mlflow_tracking_uri;
+        options.experiment = cli.mlflow_experiment;
+        options.run_name = cli.mlflow_run_name;
+        options.timeout_seconds = cli.mlflow_timeout_seconds;
+        for (const auto& tag: cli.mlflow_tags) {
+            const std::size_t eq = tag.find('=');
+            if (eq == std::string::npos) continue;
+            options.tags[tag.substr(0, eq)] = tag.substr(eq + 1);
+        }
+        options.tags["stage"] = "search";
+        options.tags["binary"] = "gprd";
+        tracking_run = gpr::track::MlflowRun::start(options);
+        if (tracking_run) {
+            std::string argv_line;
+            for (int i = 1; i < argc; ++i)
+                argv_line += (i > 1 ? " " : "") + std::string(argv[i]);
+            tracking_run->logParam("argv", argv_line);
+            tracking_run->logParam("pos_file", cli.pos_file);
+            tracking_run->logParam("config_file", cli.config_file);
+            tracking_run->logParam("orient_file", cli.orient_file);
+            tracking_run->logParam("linalg_threads",
+                                   static_cast<long>(cli.linalg_threads));
+            tracking_run->logParam("kernel_threads",
+                                   static_cast<long>(cli.kernel_threads));
+            tracking_run->logParam("environment_gpu_library",
+                                   cli.environment_gpu_library);
+            tracking_run->flush();
+            const std::filesystem::path pos = cli.pos_file;
+            std::ofstream((pos.has_parent_path() ? pos.parent_path()
+                                                 : std::filesystem::path(".")) /
+                          "mlflow.run.json")
+                << tracking_run->identityJson() << "\n";
+            gpr::track::setActiveRun(tracking_run.get());
+        }
+    }
 
     if (!cli.pos_file.empty()) {
 #ifdef USE_READCON
@@ -1566,16 +2351,42 @@ int main(int argc, char** argv)
         setUpProblemFromCon(cli.pos_file.c_str(), nullableCStr(cli.config_file),
                             nullableCStr(cli.orient_file), atomic_dimer,
                             parameters, &archive_z, &archive_box,
-                            nullableCStr(cli.gp_seed_archive));
+                            nullableCStr(cli.gp_seed_archive),
+                            nullableCStr(cli.gp_environment_types),
+                            cli.gp_fit_check_gradient, cli.gp_nonperiodic);
+        std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
+                    validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
-        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer);
+        const bool has_seed_kernel = applySeedKernel(
+            nullableCStr(cli.gp_seed_archive), atomic_dimer,
+            !cli.gp_environment_types.empty(), cli.gp_seed_noise == "archive");
+        if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
+            std::cerr << "Error: archive noise requires a compatible seed "
+                         "kernel with a positive recorded variance.\n";
+            mpi_lifetime.finalize();
+            return 1;
+        }
+        if (!cli.gp_fit_only.empty()) {
+            if (cli.gp_fit_warm_start && !has_seed_kernel) {
+                std::cerr
+                    << "Error: a warm fit requires a compatible seed kernel.\n";
+                mpi_lifetime.finalize();
+                return 2;
+            }
+            const int status = fitSeededObservations(
+                atomic_dimer, cli.gp_fit_only, cli.gp_fit_warm_start,
+                cli.gp_fit_full_data);
+            mpi_lifetime.finalize();
+            return status;
+        }
 #ifdef USE_READCON_DB
         // Every accurate acquisition outlives the active training set:
         // the corpus records what the oracle paid for, so FPS subsets
         // and restarts stay non-destructive. Same contract as gprn.
         std::unique_ptr<gpr::neb::ObservationArchive> observation_archive;
-        if (cli.gp_observation_archive != "off" && !archive_z.empty()) {
+        if (shouldReportProcessStatus() &&
+            cli.gp_observation_archive != "off" && !archive_z.empty()) {
             std::string archive_dir = cli.gp_observation_archive;
             if (archive_dir == "auto") {
                 const auto slash = cli.pos_file.find_last_of('/');
@@ -1600,28 +2411,28 @@ int main(int argc, char** argv)
         if (cli.potential == "lj") {
             rgpot::LJPot lj;
             auto potential = pot::PotentialWrapper::from_rgpot(lj);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
         } else if (cli.potential == "cuh2") {
 #ifdef GPRD_HAS_RGPOT_CUH2
             gprd::detail::CuH2Pot cuh2;
             auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
 #else
             std::cerr << "Error: --potential cuh2 requires rgpot CuH2Pot.hpp\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
 #endif
 #ifdef RGPOT_HAS_XTB
         } else if (cli.potential == "xtb" || cli.potential == "gfn2") {
             rgpot::XTBPot xtb;
             auto potential = pot::PotentialWrapper::from_rgpot(xtb);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
         } else if (cli.potential == "gfnff") {
             rgpot::XTBConfig cfg;
             cfg.method = rgpot::GFNMethod::GFNFF;
             rgpot::XTBPot xtb(cfg);
             auto potential = pot::PotentialWrapper::from_rgpot(xtb);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
 #endif
 #ifdef RGPOT_HAS_METATOMIC
         } else if (cli.potential == "metatomic") {
@@ -1636,13 +2447,13 @@ int main(int argc, char** argv)
             mcfg.device = cli.device;
             rgpot::MetatomicPot mpot(mcfg);
             auto potential = pot::PotentialWrapper::from_rgpot(mpot);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
 #endif
         } else if (cli.potential == "uma" || cli.potential == "omol") {
 #ifdef RGPOT_HAS_UMA
             if (cli.model_path.empty()) {
                 std::cerr << "Error: --model required for uma/omol potential\n";
-                finalizeMpiIfNeeded();
+                mpi_lifetime.finalize();
                 return 1;
             }
             // Same reduction-order drift as the metatomic path: without
@@ -1659,11 +2470,11 @@ int main(int argc, char** argv)
             ucfg.spin = cli.uma_spin;
             rgpot::UmaPot upot(ucfg);
             auto potential = pot::PotentialWrapper::from_rgpot(upot);
-            atomic_dimer.execute(potential);
+            execute_search(potential);
 #else
             std::cerr << "Error: --potential uma/omol requires rgpot UmaPot "
                          "(-DRGPOT_HAS_UMA)\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
 #endif
 #ifdef GPRD_HAS_RGPOT_NWCHEM
@@ -1671,7 +2482,7 @@ int main(int argc, char** argv)
 #ifndef USE_CAPNP
             std::cerr
                 << "Error: --potential nwchem requires -Duse_capnp=true\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
 #else
             const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
@@ -1692,23 +2503,47 @@ int main(int argc, char** argv)
                 std::cerr
                     << "Error: NWChemPot unavailable; set NWCHEMC_LIBRARY "
                        "(or RGPOT_NWCHEMC_ENGINE) to libnwchemc.so\n";
-                finalizeMpiIfNeeded();
+                mpi_lifetime.finalize();
                 return 1;
             }
             auto potential = pot::PotentialWrapper::from_rgpot(nwp);
             try {
-                atomic_dimer.execute(potential);
+                execute_search(potential);
             } catch (const std::exception& ex) {
                 std::cerr << "Error: NWChem potential evaluation failed: "
                           << ex.what() << '\n';
-                finalizeMpiIfNeeded();
+                mpi_lifetime.finalize();
                 return 2;
             }
 #endif
 #endif
+#ifdef GPRN_HAS_MOPAC
+        } else if (cli.potential == "mopac") {
+            rgpot::MOPACPot::Config mcfg;
+            mcfg.charge = cli.mopac_charge;
+            mcfg.spin = cli.mopac_spin;
+            mcfg.model = cli.mopac_model;
+            try {
+                rgpot::MOPACPot mpot(mcfg);
+                if (!mpot.available()) {
+                    std::cerr << "Error: MOPACPot unavailable; set "
+                                 "MOPACC_LIBRARY (or RGPOT_MOPACC_ENGINE) to "
+                                 "libmopacc.so\n";
+                    mpi_lifetime.finalize();
+                    return 1;
+                }
+                auto potential = pot::PotentialWrapper::from_rgpot(mpot);
+                execute_search(potential);
+            } catch (const std::exception& ex) {
+                std::cerr << "Error: MOPAC potential failed: " << ex.what()
+                          << '\n';
+                mpi_lifetime.finalize();
+                return 2;
+            }
+#endif
         } else {
             std::cerr << "Unknown potential: " << cli.potential << "\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
         }
 #else
@@ -1718,44 +2553,70 @@ int main(int argc, char** argv)
     } else {
         if (cli.potential_set) {
             std::cerr << "Error: --potential requires --pos\n";
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 1;
         }
         // Legacy CuH2 path (no --pos)
 #ifdef GPRD_HAS_RGPOT_CUH2
-        setUpProblemCuH2(atomic_dimer);
+        setUpProblemCuH2(atomic_dimer, cli.gp_nonperiodic);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
-        applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer);
+        const bool has_seed_kernel =
+            applySeedKernel(nullableCStr(cli.gp_seed_archive), atomic_dimer,
+                            false, cli.gp_seed_noise == "archive");
+        if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
+            std::cerr << "Error: archive noise requires a compatible seed "
+                         "kernel with a positive recorded variance.\n";
+            mpi_lifetime.finalize();
+            return 1;
+        }
 #ifdef USE_READCON_DB
         attachDimerTraceCorpus(cli, atomic_dimer);
 #endif
         gprd::detail::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         try {
-            atomic_dimer.execute(potential);
+            execute_search(potential);
         } catch (const std::exception& ex) {
             std::cerr << "Error: potential evaluation failed: " << ex.what()
                       << '\n';
-            finalizeMpiIfNeeded();
+            mpi_lifetime.finalize();
             return 2;
         }
 #else
         std::cerr << "Error: legacy CuH2 path requires rgpot CuH2Pot.hpp; "
                      "pass --pos for other potentials\n";
-        finalizeMpiIfNeeded();
+        mpi_lifetime.finalize();
         return 1;
 #endif
     }
 
-    const int exit_code = atmd::convergenceExitCode(atomic_dimer);
-    if (exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
+    const int search_exit_code = atmd::convergenceExitCode(atomic_dimer);
+    const int exit_code = search_exit_code == EXIT_SUCCESS && !oracle_stencil_ok
+                              ? 2
+                              : search_exit_code;
+    if (tracking_run) {
+        auto& t = *tracking_run;
+        t.logMetric("search.oracle_total", atomic_dimer.getTotalForceCalls());
+        t.logMetric("search.outer_iterations", atomic_dimer.getIterations());
+        t.logMetric("search.converged",
+                    search_exit_code == EXIT_SUCCESS ? 1.0 : 0.0);
+        t.logMetric("search.final_energy_ev", atomic_dimer.getFinalEnergy());
+        t.logMetric("search.final_force",
+                    atomic_dimer.getFinalForceNormForConvergence());
+        t.logMetric("search.final_curvature", atomic_dimer.getFinalCurvature());
+        t.setTag("search.converged",
+                 search_exit_code == EXIT_SUCCESS ? "yes" : "no");
+        t.finish(gpr::track::MlflowRun::Status::Finished);
+        gpr::track::setActiveRun(nullptr);
+    }
+    if (search_exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
         std::cerr << "Error: dimer search did not converge after "
                   << atomic_dimer.getIterations()
                   << " relaxation phases; final convergence force = "
                   << atomic_dimer.getFinalForceNormForConvergence() << '\n';
     }
 
-    finalizeMpiIfNeeded();
+    mpi_lifetime.finalize();
     return exit_code;
 }

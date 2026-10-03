@@ -14,31 +14,27 @@
 #include <vector>
 
 #include "../../../backend/Macros.h"
+#include "../../auxiliary/MatrixComparison.h"
 #include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
 
 namespace gpr {
-
-namespace detail {
-
-template <typename Lhs, typename Rhs>
-inline bool matrixExactlyEqual(const Lhs& lhs, const Rhs& rhs)
-{
-    if (lhs.rows() != rhs.rows() || lhs.cols() != rhs.cols()) return false;
-    if (lhs.size() == 0) return true;
-    return (lhs.array() == rhs.array()).all();
-}
-
-}  // namespace detail
 
 struct GaussianProcessRegression::LaplacePosteriorStamp {
     std::uint64_t model_revision = 0;
     int mpi_rank = 0;
     int mpi_size = 1;
     bool theta_includes_likelihood_noise = false;
+    GPModelProfile model_profile = GPModelProfile::EXTENDED;
+    bool zbl_mean = false;
+    bool ff_mean = false;
+    std::shared_ptr<const geometry::InternalCoordinateChart> chart;
+    std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat;
     double sigma2_value = 0.0;
     double likelihood_sigma2 = 0.0;
     double jitter_sigma2_value = 0.0;
+    double sexpat_pair_cutoff = 0.0;
+    double sexpat_pair_cutoff_width = 0.0;
     Index_t atom_n_pt = 0;
     Eigen::Index R_rows = 0;
     Eigen::Index R_cols = 0;
@@ -63,9 +59,14 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
                mpi_rank == other.mpi_rank && mpi_size == other.mpi_size &&
                theta_includes_likelihood_noise ==
                    other.theta_includes_likelihood_noise &&
+               model_profile == other.model_profile &&
+               zbl_mean == other.zbl_mean && ff_mean == other.ff_mean &&
+               chart == other.chart && heat == other.heat &&
                sigma2_value == other.sigma2_value &&
                likelihood_sigma2 == other.likelihood_sigma2 &&
                jitter_sigma2_value == other.jitter_sigma2_value &&
+               sexpat_pair_cutoff == other.sexpat_pair_cutoff &&
+               sexpat_pair_cutoff_width == other.sexpat_pair_cutoff_width &&
                atom_n_pt == other.atom_n_pt && R_rows == other.R_rows &&
                R_cols == other.R_cols &&
                R_indices_size == other.R_indices_size &&

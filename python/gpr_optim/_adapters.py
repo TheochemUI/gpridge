@@ -94,6 +94,7 @@ def atoms_config_from_ase(atoms, frozen_indices=None):
     cfg = AtomsConfiguration()
     cfg.positions = atoms.get_positions().flatten().reshape(1, -1).astype(np.float64)
     cfg.atomic_nrs = np.array(atoms.get_atomic_numbers(), dtype=np.int32).reshape(1, -1)
+    cfg.atomic_masses = np.asarray(atoms.get_masses(), dtype=np.float64)
     cfg.id = np.arange(n, dtype=np.uint32).reshape(1, -1)
 
     frozen = np.zeros((1, n), dtype=np.uint8)

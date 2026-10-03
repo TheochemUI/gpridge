@@ -1,5 +1,13 @@
 import GprOptim.Kernel
 import GprOptim.Posterior
+import GprOptim.ActivePosterior
+import GprOptim.ObservationEquilibration
+import GprOptim.VarianceSubset
+import GprOptim.ObservationReduction
+import GprOptim.CholeskyBorder
+import GprOptim.ForceGlobalization
+import GprOptim.ForceProjection
+import GprOptim.CubicStationarity
 import GprOptim.DuplicateMerge
 import GprOptim.AcquisitionTermination
 import GprOptim.DimerConvergence
@@ -15,3 +23,19 @@ import GprOptim.OcinebLease
 import GprOptim.BandRecovery
 import GprOptim.FixedPointGrant
 import GprOptim.TwoStageReduction
+
+import GprOptim.BandLeak
+import GprOptim.KrylovIndex
+import GprOptim.BandRtr
+import GprOptim.RichardsonCurvature
+import GprOptim.RobustRowWeight
+import GprOptim.RectangularCovariance
+import GprOptim.MeasuredLocalModel
+
+import GprOptim.AppendedPrecision
+import GprOptim.MeasuredForceTrust
+import GprOptim.ConditionedForceResolution
+import GprOptim.MeasuredEscape
+import GprOptim.FactoredChartContraction
+import GprOptim.DimerPlaneCovariance
+import GprOptim.GroupedPairContraction

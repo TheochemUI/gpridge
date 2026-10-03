@@ -68,3 +68,20 @@ before-all = "dnf install -y dnf-plugins-core && dnf config-manager --set-enable
 # compiler at them. delocate vendors both into the wheel.
 before-all = "brew install openblas libomp"
 environment = { PKG_CONFIG_PATH = "$(brew --prefix openblas)/lib/pkgconfig", CPPFLAGS = "-I$(brew --prefix libomp)/include", LDFLAGS = "-L$(brew --prefix libomp)/lib", MACOSX_DEPLOYMENT_TARGET = "14.0" }
+
+[dependency-groups]
+# Kept in the environment by `uv sync` so the meson-python editable loader
+# (which rebuilds on import) finds its meson and ninja; the build itself runs
+# without isolation so those tools persist.
+dev = [
+    "meson-python>=0.17",
+    "meson>=1.4",
+    "ninja",
+    "nanobind>=2.0",
+    "h5py",
+    "featomic>=0.6.7",
+    "ase>=3.29.0",
+]
+
+[tool.uv]
+no-build-isolation-package = ["gpr_optim"]

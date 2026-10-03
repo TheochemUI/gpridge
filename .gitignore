@@ -246,9 +246,8 @@ proofs/*.vok
 proofs/*.vos
 proofs/*.glob
 
-# Claude config
-CLAUDE.md
-.claude/
+.agents/
+.grok/
 
 # Visual Companion / superpowers brainstorming sessions (generated)
 .superpowers/
