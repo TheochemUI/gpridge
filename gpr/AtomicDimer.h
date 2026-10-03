@@ -39,6 +39,7 @@
 #include "ml/ScaleFreeTrustRegion.h"
 #include "ml/TrustRadius.h"
 #include "neb/DestRgsaddleClient.h"
+#include "neb/DestSellaSaddle.h"
 #include "neb/ObservationArchive.h"
 #include "optimization/CoordinateResolution.h"
 #ifdef USE_RGMIN
@@ -567,6 +568,16 @@ public:
      * @brief Return final coordinates of the middle point.
      */
     [[nodiscard]] inline Eigen::VectorXd getFinalCoordOfMidPoint() const;
+    /// From a converged midpoint the complete stencil shows to be a
+    /// higher-order saddle: retain the measured rows along its weak
+    /// negative mode, refit, and run the order-one search on the surrogate
+    /// from the stencil Hessian (Cartesian, eV/A^2), started one stencil
+    /// separation along `kick` on the side the surrogate ranks lower. The
+    /// returned point is measured, and the next execute starts from it.
+    bool restartFromHigherOrderPoint(const Eigen::MatrixXd& cartesian_hessian,
+                                     const Eigen::VectorXd& kick,
+                                     const gpr::Observation& measured_rows,
+                                     pot::PotentialWrapper& potential);
 
     /**
      * @brief Return the total number of force calls
@@ -1166,8 +1177,8 @@ private:
     /// Measured curvature or rotation rejection requires a full posterior
     /// refit.
     bool curvature_requires_full_refit_ = false;
-    /// Further oracle calls along an accepted escape. The escape takes one
-    /// downhill trial, so the count stays zero.
+    /// Oracle calls the last second-mode escape spent following the
+    /// measured descent beyond its first accepted displacement.
     std::size_t last_escape_descent_calls_ = 0;
     /// Oracle calls of the last index certificate's stencils; these are
     /// not training rows.
@@ -1405,6 +1416,19 @@ private:
     /// two-dimensional subspace requests a measured escape and a full refit.
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
+    /// Order-one partitioned rational-function search on the true surface
+    /// from a measured higher-order saddle; true when it reaches a
+    /// force-converged point distinct from the midpoint.
+    bool escapeByOrderOneSaddleSession(const gpr::Observation& midpoint,
+                                       pot::PotentialWrapper& potential,
+                                       gpr::Observation& recovery);
+    static int orderOneSurface(void* user,
+                               gpr_rgsaddle_surface_request_t* request);
+    /// Cartesian Hessian of the last refused midpoint: measured columns
+    /// completed by the scaled model. Consumed by the order-one escape.
+    Eigen::MatrixXd escape_hessian_;
+    /// See setIndexFrequencyResolution.
+    double index_frequency_resolution_ = 0.0;
     Eigen::Index last_negative_mode_count_ = -1;
     // Negative eigenpairs of the last surrogate spectrum other than the
     // selected mode: the rank-k correction of the nearest index-one matrix.
@@ -1710,6 +1734,19 @@ public:
     void setAbortOnDegenerateProbes(bool enabled) noexcept
     {
         abort_on_degenerate_probes_ = enabled;
+    }
+    /// Wavenumber (cm^-1) below which a mode counts as flat in the
+    /// in-search index test: a measured curvature softer than this
+    /// displacement's curvature at that wavenumber neither refuses the
+    /// midpoint nor is followed. The independent validation reports such
+    /// modes as unresolved at the same value.
+    void setIndexFrequencyResolution(double wavenumber) noexcept
+    {
+        index_frequency_resolution_ = wavenumber;
+    }
+    [[nodiscard]] double indexFrequencyResolution() const noexcept
+    {
+        return index_frequency_resolution_;
     }
     /// See want_second_negative_mode_.
     void setRejectHigherIndexSurrogateConvergence(bool enabled) noexcept

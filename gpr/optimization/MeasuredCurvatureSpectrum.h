@@ -285,6 +285,70 @@ inline Eigen::MatrixXd completeMeasuredHessian(const Eigen::MatrixXd& prior,
     return completed.allFinite() ? completed : Eigen::MatrixXd{};
 }
 
+/// Cartesian curvature of a displacement whose harmonic wavenumber is
+/// `wavenumber` (cm^-1): (2 pi c nu)^2 u^T M u / u^T u, in eV/A^2 for masses
+/// in amu. A softer direction is below that frequency resolution whatever
+/// its sign. Zero when no masses are given or the sizes disagree.
+inline double curvatureAtWavenumber(double wavenumber,
+                                    const Eigen::VectorXd& direction,
+                                    const Eigen::VectorXd& atomic_masses)
+{
+    if (!(wavenumber > 0.0) || atomic_masses.size() == 0 ||
+        direction.size() != 3 * atomic_masses.size())
+        return 0.0;
+    const double norm = direction.squaredNorm();
+    if (!(norm > 0.0) || !std::isfinite(norm)) return 0.0;
+    double mass = 0.0;
+    for (Eigen::Index atom = 0; atom < atomic_masses.size(); ++atom)
+        mass += atomic_masses(atom) * direction.segment<3>(3 * atom).squaredNorm();
+    // (2 pi c)^2 amu in eV/A^2 per cm^-2.
+    constexpr double units = 3.6773913171220107e-06;
+    return units * wavenumber * wavenumber * mass / norm;
+}
+
+/// One mode of a measured completion: where a curvature model that
+/// reproduces every measured column places that curvature.
+struct CompletedSecondMode {
+    bool valid = false;
+    /// The k-th lowest eigenvalue of the completion.
+    double curvature = std::numeric_limits<double>::infinity();
+    /// Its eigenvector.
+    Eigen::VectorXd mode;
+    /// Normalized part of the eigenvector outside the measured span; empty
+    /// when the mode lies in the span, where the measured Ritz values
+    /// already carry its sign.
+    Eigen::VectorXd unmeasured;
+};
+
+/// The direction a completion proposes for measurement: its k-th lowest
+/// mode (the second by default). `completed` is a symmetric completion of
+/// the columns measured along the orthonormal `basis`. This supplies a
+/// proposal, not a sign.
+inline CompletedSecondMode completedSecondMode(const Eigen::MatrixXd& completed,
+                                               const Eigen::MatrixXd& basis,
+                                               Eigen::Index k = 1)
+{
+    CompletedSecondMode out;
+    if (k < 0 || completed.rows() <= k || completed.rows() != completed.cols() ||
+        basis.rows() != completed.rows() || !completed.allFinite() ||
+        !basis.allFinite())
+        return out;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(completed);
+    if (solver.info() != Eigen::Success || !solver.eigenvalues().allFinite())
+        return out;
+    out.curvature = solver.eigenvalues()(k);
+    out.mode = solver.eigenvectors().col(k);
+    Eigen::VectorXd residual = out.mode;
+    for (int pass = 0; pass < 2; ++pass)
+        residual -= basis * (basis.transpose() * residual).eval();
+    const double norm = residual.norm();
+    if (norm > std::sqrt(std::numeric_limits<double>::epsilon() *
+                         static_cast<double>(residual.size())))
+        out.unmeasured = residual / norm;
+    out.valid = true;
+    return out;
+}
+
 /// Expand toward the second mode of a measured completion when a prior is
 /// available, then the second Ritz residual. An invariant subspace needs an
 /// independent seed; the physical basis guarantees complement coverage.

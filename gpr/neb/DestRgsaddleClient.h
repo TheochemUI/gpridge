@@ -62,6 +62,19 @@ public:
                         void* user, gpr_rgsaddle_report_t* out);
     int sellaSaddlePosition(SellaSaddle sess, double* out);
     void sellaSaddleFree(SellaSaddle sess);
+    using Index1 = void*;
+    Index1 index1Create(const gpr_rgsaddle_index1_config_t* cfg,
+                        int64_t n_atoms, const double* position,
+                        const double* hessian, const double* masses);
+    int index1Step(Index1 sess, gpr_rgsaddle_surface_fn surface, void* user,
+                   gpr_rgsaddle_report_t* out);
+    int index1Position(Index1 sess, double* out);
+    void index1Free(Index1 sess);
+    [[nodiscard]] bool hasIndex1() const noexcept
+    {
+        return idx1_create_ != nullptr && idx1_step_ != nullptr &&
+               idx1_pos_ != nullptr && idx1_free_ != nullptr;
+    }
     [[nodiscard]] bool hasSellaSaddle() const noexcept
     {
         return ssad_create_ != nullptr;
@@ -129,6 +142,13 @@ private:
                                  gpr_rgsaddle_report_t*);
     using ssad_pos_fn = int (*)(const void*, double*);
     using ssad_free_fn = void (*)(void*);
+    using idx1_create_fn = void* (*)(const gpr_rgsaddle_index1_config_t*,
+                                     int64_t, const double*, const double*,
+                                     const double*);
+    using idx1_step_fn = int (*)(void*, gpr_rgsaddle_surface_fn, void*,
+                                 gpr_rgsaddle_report_t*);
+    using idx1_pos_fn = int (*)(const void*, double*);
+    using idx1_free_fn = void (*)(void*);
     using mmode_create_fn = void* (*)(const gpr_rgsaddle_minmode_config_t*,
                                       int64_t, const double*, const double*);
     using mmode_step_fn = int (*)(void*, gpr_rgsaddle_surface_fn, void*,
@@ -150,6 +170,10 @@ private:
     ssad_step_fn ssad_step_ = nullptr;
     ssad_pos_fn ssad_pos_ = nullptr;
     ssad_free_fn ssad_free_ = nullptr;
+    idx1_create_fn idx1_create_ = nullptr;
+    idx1_step_fn idx1_step_ = nullptr;
+    idx1_pos_fn idx1_pos_ = nullptr;
+    idx1_free_fn idx1_free_ = nullptr;
     mmode_create_fn mmode_create_ = nullptr;
     mmode_step_fn mmode_step_ = nullptr;
     mmode_pos_fn mmode_pos_ = nullptr;
