@@ -90,6 +90,7 @@ struct RgminNlmlCtx {
         Eigen::VectorXd gradient;
         double energy = 0.0;
         std::size_t objective_work = 0;
+        bool holder_called = false;
         bool valid = false;
 
         [[nodiscard]] bool retainable() const
@@ -118,6 +119,14 @@ struct RgminNlmlCtx {
     {
         if (func == nullptr)
             throw std::invalid_argument("rgmin requires an objective function");
+        if constexpr (holder_caches_samples_) {
+            if (retain_samples_) {
+                if (const auto* point = holder.cachedObjectiveParameters()) {
+                    holder_request_w_ = *point;
+                    holder_request_ok_ = point->allFinite();
+                }
+            }
+        }
     }
 
     rgmin_status_t captureCallbackError(const char* callback) noexcept
@@ -125,6 +134,7 @@ struct RgminNlmlCtx {
         trial_.valid = false;
         retained_.valid = false;
         request_ok_ = false;
+        holder_request_ok_ = false;
         physical_ok_ = false;
         seed_retained_ = false;
         return failure.capture(callback);
@@ -163,6 +173,11 @@ struct RgminNlmlCtx {
             request_ok_ = false;
             request_w_ = w;
         }
+        bool charge_work = logical_miss;
+        if constexpr (holder_caches_samples_) {
+            if (holder_request_ok_ && sameRequestPoint(holder_request_w_, w))
+                charge_work = false;
+        }
         const Sample* sample = nullptr;
         if (trial_.valid &&
             (retain_samples_ ? sameRepresentedPoint(trial_.w, w)
@@ -173,11 +188,20 @@ struct RgminNlmlCtx {
             sample = &retained_;
         }
         if (sample != nullptr) {
-            if (logical_miss) logical_work_ += sample->objective_work;
+            if (charge_work) logical_work_ += replayWork(*sample);
         } else {
-            sample = &evaluate(w, logical_miss);
+            sample = &evaluate(w, charge_work);
         }
-        if (logical_miss) request_ok_ = true;
+        if (logical_miss) {
+            request_ok_ = true;
+            if constexpr (holder_caches_samples_) {
+                // A domain rejection never enters the holder's own cache.
+                if (sample->holder_called) {
+                    holder_request_ok_ = sample->retainable();
+                    if (holder_request_ok_) holder_request_w_ = w;
+                }
+            }
+        }
         if (seed_retained_ && sample->retainable()) {
             retained_ = *sample;
             seed_retained_ = false;
@@ -202,13 +226,24 @@ struct RgminNlmlCtx {
     }
 
 private:
+    // A holder with its own one-entry cache exposes its initial key and its
+    // uncached timer weight. A physical cache hit cannot measure that weight.
+    static constexpr bool holder_caches_samples_ =
+        requires(const ClassName& model) {
+            { model.cachedObjectiveParameters() }
+                -> std::same_as<const Eigen::VectorXd*>;
+            { ClassName::objective_cache_miss_work }
+                -> std::convertible_to<std::size_t>;
+        };
     const bool retain_samples_;
     bool seed_retained_;
     Sample trial_;
     Sample retained_;
     Eigen::VectorXd request_w_;
+    Eigen::VectorXd holder_request_w_;
     Eigen::VectorXd physical_w_;
     bool request_ok_ = false;
+    bool holder_request_ok_ = false;
     bool physical_ok_ = false;
     std::size_t logical_work_ = 0;
     std::size_t physical_work_ = 0;
@@ -230,12 +265,22 @@ private:
                                 sizeof(double)) == 0);
     }
 
-    const Sample& evaluate(const Eigen::VectorXd& w, bool logical_miss)
+    static std::size_t replayWork(const Sample& sample)
+    {
+        if constexpr (holder_caches_samples_) {
+            if (sample.holder_called && sample.objective_work == 0)
+                return ClassName::objective_cache_miss_work;
+        }
+        return sample.objective_work;
+    }
+
+    const Sample& evaluate(const Eigen::VectorXd& w, bool charge_work)
     {
         trial_.valid = false;
         trial_.w = w;
         trial_.gradient.resize(w.size());
         trial_.objective_work = 0;
+        trial_.holder_called = false;
         if (!mapParametersInDomain(w, map_cfg)) {
             trial_.energy = std::numeric_limits<double>::infinity();
             trial_.gradient.setConstant(
@@ -246,21 +291,24 @@ private:
         trial_.energy = 0.0;
         gpr::EnergyAndGradient eg(trial_.energy, trial_.gradient);
         const int work_before = gpr::PhaseTimers::objective_count;
-        const auto record_work = [&] {
+        const auto record_work = [&](bool completed) {
             const int delta = gpr::PhaseTimers::objective_count - work_before;
             trial_.objective_work =
                 static_cast<std::size_t>(delta > 0 ? delta : 0);
             physical_work_ += trial_.objective_work;
-            if (logical_miss) logical_work_ += trial_.objective_work;
+            if (charge_work)
+                logical_work_ += completed ? replayWork(trial_)
+                                           : trial_.objective_work;
         };
         physical_ok_ = false;
+        trial_.holder_called = true;
         try {
             (holder.*func)(w, x, x_ind, y, eg);
         } catch (...) {
-            record_work();
+            record_work(false);
             throw;
         }
-        record_work();
+        record_work(true);
         trial_.valid = true;
         if (retain_samples_) {
             physical_w_ = w;
