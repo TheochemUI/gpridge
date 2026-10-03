@@ -904,6 +904,156 @@ TEST_F(SCGTest, ObjectiveDomainRejectsTrialsBeforeCovarianceWork)
     checkScgRespectsObjectiveDomain(scg);
 }
 
+struct MapDomainObjective {
+    double lower = -std::numeric_limits<double>::infinity();
+    double upper = std::numeric_limits<double>::infinity();
+    double target = 0.0;
+    int outside_evaluations = 0;
+    int combined_evaluations = 0;
+    int energy_evaluations = 0;
+    int reused_gradients = 0;
+
+    void observe(const Eigen::VectorXd& w)
+    {
+        if (!w.allFinite() || w(0) < lower || w(0) > upper)
+            ++outside_evaluations;
+    }
+
+    double value(const Eigen::VectorXd& w) const
+    {
+        return 0.5 * (w(0) - target) * (w(0) - target);
+    }
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& result)
+    {
+        observe(w);
+        ++combined_evaluations;
+        result.energy = value(w);
+        result.gradient = Eigen::VectorXd::Constant(1, w(0) - target);
+    }
+};
+
+struct MapDomainValueObjective : MapDomainObjective {
+    double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                          const Eigen::VectorXd&, const Eigen::VectorXd&)
+    {
+        observe(w);
+        ++energy_evaluations;
+        return value(w);
+    }
+};
+
+struct MapDomainReuseObjective : MapDomainValueObjective {
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const gpr::EigenMatrix&,
+                                     const Eigen::VectorXd&,
+                                     const Eigen::VectorXd&,
+                                     Eigen::VectorXd& gradient)
+    {
+        observe(w);
+        ++reused_gradients;
+        gradient = Eigen::VectorXd::Constant(1, w(0) - target);
+        return true;
+    }
+};
+
+template <typename Objective>
+void checkMapLbfgsDomainCallbacks()
+{
+    for (const double direction: {-1.0, 1.0}) {
+        SCOPED_TRACE(direction);
+        Objective objective;
+        objective.target = direction;
+        if (direction < 0.0)
+            objective.lower = 0.0;
+        else
+            objective.upper = 0.0;
+        funcmin::MapObjectiveConfig domain;
+        domain.parameter_lower = Eigen::VectorXd::Constant(1, objective.lower);
+        domain.parameter_upper = Eigen::VectorXd::Constant(1, objective.upper);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 8;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 0.0;
+        settings.common.tolerance_sol = 0.0;
+        funcmin::MapLBFGS optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, -0.25 * direction);
+        const double initial_energy = objective.value(w);
+        const gpr::EigenMatrix x(0, 0);
+        const Eigen::VectorXd empty(0);
+        optimizer.optimize(x, empty, empty, w,
+                           &Objective::evaluateEnergyAndGradient, objective,
+                           0.0, empty, &domain);
+        EXPECT_EQ(objective.outside_evaluations, 0);
+        EXPECT_GE(w(0), objective.lower);
+        EXPECT_LE(w(0), objective.upper);
+        EXPECT_LT(objective.value(w), initial_energy);
+        EXPECT_FALSE(optimizer.failedOptim);
+        EXPECT_GT(objective.combined_evaluations, 0);
+        if constexpr (std::is_base_of_v<MapDomainValueObjective, Objective>)
+            EXPECT_GT(objective.energy_evaluations, 0);
+        if constexpr (std::is_base_of_v<MapDomainReuseObjective, Objective>)
+            EXPECT_GT(objective.reused_gradients, 0);
+    }
+}
+
+TEST_F(SCGTest, mapLbfgsDomainGuardsCombinedCallbacks)
+{
+    checkMapLbfgsDomainCallbacks<MapDomainObjective>();
+}
+
+TEST_F(SCGTest, mapLbfgsDomainGuardsEnergyOnlyCallbacks)
+{
+    checkMapLbfgsDomainCallbacks<MapDomainValueObjective>();
+}
+
+TEST_F(SCGTest, mapLbfgsDomainGuardsReusedGradientCallbacks)
+{
+    checkMapLbfgsDomainCallbacks<MapDomainReuseObjective>();
+}
+
+TEST_F(SCGTest, mapLbfgsInvalidInitialDomainNeverInvokesTheObjective)
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const int scenario: {0, 1, 2, 3, 4, 5}) {
+        SCOPED_TRACE(scenario);
+        MapDomainReuseObjective objective;
+        funcmin::MapObjectiveConfig domain;
+        domain.parameter_lower = Eigen::VectorXd::Constant(1, -infinity);
+        domain.parameter_upper = Eigen::VectorXd::Constant(1, infinity);
+        Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
+        switch (scenario) {
+            case 0: domain.parameter_lower(0) = 1.0; break;
+            case 1: domain.parameter_upper(0) = -1.0; break;
+            case 2: domain.parameter_lower(0) = nan; break;
+            case 3: domain.parameter_upper(0) = nan; break;
+            case 4: domain.parameter_lower = Eigen::VectorXd::Zero(2); break;
+            case 5: domain.parameter_upper = Eigen::VectorXd::Zero(2); break;
+        }
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 1;
+        settings.common.report_level = 0;
+        funcmin::MapLBFGS optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        const gpr::EigenMatrix x(0, 0);
+        const Eigen::VectorXd empty(0);
+        optimizer.optimize(x, empty, empty, w,
+                           &MapDomainReuseObjective::evaluateEnergyAndGradient,
+                           objective, 0.0, empty, &domain);
+        EXPECT_TRUE(optimizer.failedOptim);
+        EXPECT_EQ(w(0), 0.0);
+        EXPECT_EQ(objective.combined_evaluations, 0);
+        EXPECT_EQ(objective.energy_evaluations, 0);
+        EXPECT_EQ(objective.reused_gradients, 0);
+    }
+}
+
 #ifdef USE_RGMIN
 TEST_F(SCGTest, RgminObjectiveDomainRejectsTrialsBeforeCovarianceWork)
 {
