@@ -145,6 +145,7 @@ public:
         double min_escape_length = 0.0);
     void verifyCenteredMeasuredSpectrum();
     void verifyRefinedPositiveComplement();
+    void verifyWeakNegativeModelComplement(double hidden_curvature);
     void verifyRefinedTransportedNegativePair();
     void verifyMeasuredEscapeWithUnresolvedStationaryCubic();
     void verifyFiniteForceMassMetric();
