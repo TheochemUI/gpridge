@@ -887,9 +887,9 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     if (sexpat_cov_func && (sexpat_cov_func->usesManifoldChart() ||
                             sexpat_cov_func->usesGeodesicHeatKernel()))
         configureExactCompositeKernel();
-    // Refits are gated by the objective stationarity test (Newton
-    // decrement under SCG's own solution tolerance): theta holds while
-    // the optimum has not moved and re-optimizes the moment it has.
+    // Refits use the objective stationarity test (Newton decrement under
+    // SCG's solution tolerance), and fits stop at that same step scale.
+    setFitStepStop(true);
     setObjectiveStationaritySkipAuto(true);
 
     // Residual ZBL prior mean stays an independent CLI/config flag: the
