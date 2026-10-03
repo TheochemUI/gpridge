@@ -39,8 +39,8 @@ Session* createSession(std::int64_t n_atoms, const double* positions, int kind)
     return session.release();
 }
 
-rgsaddle_status_t takeStep(EscapeSession* session, rgsaddle_surface_fn surface, void* user,
-             rgsaddle_report_t* report)
+rgsaddle_status_t takeStep(EscapeSession* session, rgsaddle_surface_fn surface,
+                           void* user, rgsaddle_report_t* report)
 {
     if (session == nullptr) return RGSADDLE_NULL_SESSION;
     if (surface == nullptr) return RGSADDLE_NULL_SURFACE;
@@ -122,7 +122,7 @@ RgsaddleBand* rgsaddle_band_create(const rgsaddle_band_config_t*, std::int64_t,
     return nullptr;
 }
 rgsaddle_status_t rgsaddle_band_step(RgsaddleBand*, rgsaddle_surface_fn, void*,
-                       rgsaddle_report_t*)
+                                     rgsaddle_report_t*)
 {
     return RGSADDLE_NULL_BAND;
 }
@@ -138,7 +138,8 @@ rgsaddle_status_t rgsaddle_band_reset(RgsaddleBand*)
 {
     return RGSADDLE_NULL_BAND;
 }
-rgsaddle_status_t rgsaddle_band_set_force_gate(RgsaddleBand*, rgsaddle_force_gate_t)
+rgsaddle_status_t rgsaddle_band_set_force_gate(RgsaddleBand*,
+                                               rgsaddle_force_gate_t)
 {
     return RGSADDLE_NULL_BAND;
 }
@@ -149,8 +150,9 @@ RgsaddleSellaMin* rgsaddle_sella_min_create(const rgsaddle_sella_min_config_t*,
 {
     return nullptr;
 }
-rgsaddle_status_t rgsaddle_sella_min_step(RgsaddleSellaMin*, rgsaddle_surface_fn, void*,
-                            rgsaddle_report_t*)
+rgsaddle_status_t rgsaddle_sella_min_step(RgsaddleSellaMin*,
+                                          rgsaddle_surface_fn, void*,
+                                          rgsaddle_report_t*)
 {
     return RGSADDLE_NULL_SESSION;
 }
@@ -169,13 +171,14 @@ RgsaddleSellaSaddle* rgsaddle_sella_saddle_create(
     return createSession<RgsaddleSellaSaddle>(n_atoms, positions, 1);
 }
 rgsaddle_status_t rgsaddle_sella_saddle_step(RgsaddleSellaSaddle* session,
-                               rgsaddle_surface_fn surface, void* user,
-                               rgsaddle_report_t* report)
+                                             rgsaddle_surface_fn surface,
+                                             void* user,
+                                             rgsaddle_report_t* report)
 {
     return takeStep(session, surface, user, report);
 }
-rgsaddle_status_t rgsaddle_sella_saddle_position(const RgsaddleSellaSaddle* session,
-                                   double* output)
+rgsaddle_status_t rgsaddle_sella_saddle_position(
+    const RgsaddleSellaSaddle* session, double* output)
 {
     return copyPosition(session, output);
 }
@@ -193,12 +196,14 @@ RgsaddleIndex1* rgsaddle_index1_create(const rgsaddle_index1_config_t* config,
         return nullptr;
     return createSession<RgsaddleIndex1>(n_atoms, positions, 2);
 }
-rgsaddle_status_t rgsaddle_index1_step(RgsaddleIndex1* session, rgsaddle_surface_fn surface,
-                         void* user, rgsaddle_report_t* report)
+rgsaddle_status_t rgsaddle_index1_step(RgsaddleIndex1* session,
+                                       rgsaddle_surface_fn surface, void* user,
+                                       rgsaddle_report_t* report)
 {
     return takeStep(session, surface, user, report);
 }
-rgsaddle_status_t rgsaddle_index1_position(const RgsaddleIndex1* session, double* output)
+rgsaddle_status_t rgsaddle_index1_position(const RgsaddleIndex1* session,
+                                           double* output)
 {
     return copyPosition(session, output);
 }

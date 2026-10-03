@@ -2071,8 +2071,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     return false;
 }
 
-rgsaddle_status_t AtomicDimer::orderOneSurface(void* user,
-                                 gpr_rgsaddle_surface_request_t* request)
+rgsaddle_status_t AtomicDimer::orderOneSurface(
+    void* user, gpr_rgsaddle_surface_request_t* request)
 {
     auto* dimer = static_cast<AtomicDimer*>(user);
     if (dimer == nullptr || request == nullptr || request->n_images != 1)
