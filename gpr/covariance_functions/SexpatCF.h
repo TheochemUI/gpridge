@@ -732,7 +732,8 @@ public:
     {
         length_prior_weight_ = weights;
     }
-    [[nodiscard]] const Eigen::VectorXd& lengthScalePriorWeights() const noexcept
+    [[nodiscard]] const Eigen::VectorXd& lengthScalePriorWeights()
+        const noexcept
     {
         return length_prior_weight_;
     }
@@ -763,7 +764,8 @@ public:
                hierarchical_anchor_[static_cast<std::size_t>(n)] != 0;
     }
     /// Variance of packed parameter ~n~ under the hierarchical prior.
-    [[nodiscard]] double hierarchicalPriorVariance(Eigen::Index n) const noexcept
+    [[nodiscard]] double hierarchicalPriorVariance(
+        Eigen::Index n) const noexcept
     {
         if (n >= 0 && n < hierarchical_s2_log_per_.size() &&
             hierarchical_s2_log_per_(n) > 0.0)

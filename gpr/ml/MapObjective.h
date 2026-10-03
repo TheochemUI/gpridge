@@ -493,11 +493,11 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
             const double weight =
                 bayes_prior_weight * mapPriorWeight(cfg, i, w.size());
             if (denom_ls > 0.0) {
-                energy += weight *
-                          (kMapStudentTNorm *
-                               std::log1p(r_sq / (kMapStudentTNu *
-                                                  kMapStudentTSigmaSq)) -
-                           w(i) + std::log(rho0));
+                energy +=
+                    weight * (kMapStudentTNorm *
+                                  std::log1p(r_sq / (kMapStudentTNu *
+                                                     kMapStudentTSigmaSq)) -
+                              w(i) + std::log(rho0));
                 if (gradient != nullptr) {
                     (*gradient)(i) +=
                         weight *

@@ -54,11 +54,11 @@
 #ifdef USE_RGMIN
 #include "gpr/ml/RgminOpt.h"
 #endif
+#include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/DestMinMode.h"
 #include "gpr/neb/DestRgsaddleClient.h"
 #include "gpr/neb/DestSellaMin.h"
 #include "gpr/neb/DestSellaSaddle.h"
-#include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/NEBPath.h"
@@ -243,8 +243,8 @@ void configureMetatomicTorchThreads()
 struct CliArgs {
     const char* gp_environment_types = nullptr;
     const char* gp_population_prior = nullptr;  // --gp-population-prior <file>
-    const char* reactant_file = nullptr;  // --reactant r.con
-    const char* product_file = nullptr;   // --product p.con
+    const char* reactant_file = nullptr;        // --reactant r.con
+    const char* product_file = nullptr;         // --product p.con
     const char* oracle_stencil_output = nullptr;
     double oracle_stencil_step = 0.01;
     // Unified-schema (params.capnp) binary config. When set, its NebParams +
@@ -354,12 +354,12 @@ struct CliArgs {
                                         // cadence; GP-transparent, see
                                         // gpr/auxiliary/ChainRealign.h)
     bool use_idpp = false;              // --idpp
-    bool use_sidpp = true;        // --sidpp (sequential IDPP; eOn default)
-    double sidpp_alpha = 0.33;    // --sidpp-alpha
+    bool use_sidpp = true;             // --sidpp (sequential IDPP; eOn default)
+    double sidpp_alpha = 0.33;         // --sidpp-alpha
     bool geodesic_retraction = false;  // --geodesic-retraction <bool>
-    bool sidpp_geodesic = false;  // --sidpp-geodesic (inverse-
-                                  // distance interp, Zhu-
-                                  // Thompson-Martinez 2019)
+    bool sidpp_geodesic = false;       // --sidpp-geodesic (inverse-
+                                       // distance interp, Zhu-
+                                       // Thompson-Martinez 2019)
     bool use_relative_neighborhood_graph =
         false;                              // --relative-neighborhood-graph
     bool use_geodesic_image_prior = false;  // --gp-geodesic-image-prior
@@ -543,15 +543,15 @@ struct CliArgs {
     double unc_convergence = -1.0;    // --unc-convergence (<0 keeps
                                       // the engine default)
     bool restricted_variance_acquisition =
-        false;                       // --restricted-variance-acquisition (qog0)
-    double ucb_kappa = -1.0;         // --ucb-kappa (<0 default)
-    int use_triplet = -1;            // --use-triplet (-1 default)
-    int dimer_use_global_gp = -1;    // --dimer-use-global-gp
+        false;                     // --restricted-variance-acquisition (qog0)
+    double ucb_kappa = -1.0;       // --ucb-kappa (<0 default)
+    int use_triplet = -1;          // --use-triplet (-1 default)
+    int dimer_use_global_gp = -1;  // --dimer-use-global-gp
     int dimer_analytic_curvature = -1;  // --dimer-analytic-curvature
-    int hutch_num_probes = -1;       // --gp-hutch-probes (<0 default)
-    double inner_conv_tol = -1.0;    // --inner-conv-tol (<0 default)
-    double gp_tol_divisor = -1.0;    // --gp-tol-divisor (<0 default)
-    int num_bigiter_initparam = -1;  // --num-bigiter-initparam
+    int hutch_num_probes = -1;          // --gp-hutch-probes (<0 default)
+    double inner_conv_tol = -1.0;       // --inner-conv-tol (<0 default)
+    double gp_tol_divisor = -1.0;       // --gp-tol-divisor (<0 default)
+    int num_bigiter_initparam = -1;     // --num-bigiter-initparam
     double trust_delta_explore = 0.35;  // --trust-delta-explore
     int trust_half_life = 50;           // --trust-half-life
     double trust_ratio_at_limit = 0.4;  // --trust-ratio-at-limit
@@ -1680,20 +1680,19 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--mopac-spin", a.mopac_spin);
     intOpt("--mopac-model", a.mopac_model);
     longOpt("--metatomic-rotations", a.metatomic_rotations);
-    parser.add(Option("--metatomic-lebedev")
-                   .argName("N")
-                   .handler([&a, toStr](std::string_view v) {
-                       a.metatomic_lebedev =
-                           static_cast<int>(std::atol(toStr(v).c_str()));
-                       if (a.metatomic_lebedev != 0 &&
-                           a.metatomic_lebedev != 6 &&
-                           a.metatomic_lebedev != 14 &&
-                           a.metatomic_lebedev != 26) {
-                           std::cerr << "invalid --metatomic-lebedev: " << v
-                                     << " (expected 0, 6, 14, or 26)\n";
-                           std::exit(1);
-                       }
-                   }));
+    parser.add(
+        Option("--metatomic-lebedev")
+            .argName("N")
+            .handler([&a, toStr](std::string_view v) {
+                a.metatomic_lebedev =
+                    static_cast<int>(std::atol(toStr(v).c_str()));
+                if (a.metatomic_lebedev != 0 && a.metatomic_lebedev != 6 &&
+                    a.metatomic_lebedev != 14 && a.metatomic_lebedev != 26) {
+                    std::cerr << "invalid --metatomic-lebedev: " << v
+                              << " (expected 0, 6, 14, or 26)\n";
+                    std::exit(1);
+                }
+            }));
     boolOpt("--oracle-ira-align", a.oracle_ira_align);
     boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
     boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
@@ -2312,8 +2311,7 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
             gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms,
                                               params);
             std::cout << "GP environment pair types: " << atoms.n_pt
-                      << " tied to " << atoms.n_base_pt
-                      << " base pair types\n";
+                      << " tied to " << atoms.n_base_pt << " base pair types\n";
         }
 
         gpr::CanonicalDimerDefaultOptions dimer_defaults;
@@ -3004,14 +3002,16 @@ struct OracleSurfaceUser {
     long calls = 0;
 };
 
-rgsaddle_status_t oracleRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
+rgsaddle_status_t oracleRgsaddleSurface(void* user,
+                                        gpr_rgsaddle_surface_request_t* req)
 {
     if (user == nullptr || req == nullptr || req->positions == nullptr ||
         req->energies == nullptr || req->gradients == nullptr ||
         req->n_images <= 0 || req->n_atoms <= 0) {
         return RGSADDLE_NULL_SESSION;
     }
-    if (req->version.major != GPR_RGSADDLE_ABI_MAJOR) return RGSADDLE_NULL_SESSION;
+    if (req->version.major != GPR_RGSADDLE_ABI_MAJOR)
+        return RGSADDLE_NULL_SESSION;
     auto* ctx = static_cast<OracleSurfaceUser*>(user);
     if (ctx->oracle == nullptr || !*ctx->oracle) return RGSADDLE_NULL_SESSION;
     const long n_atoms = static_cast<long>(req->n_atoms);
@@ -3264,13 +3264,15 @@ int main(int argc, char** argv)
         potential_name == "metatomic" && metatomic_rotations > 0 &&
         metatomic_so3_policy == MetatomicSO3Policy::Adaptive &&
         !metatomic_so3_probe;
-    auto base_potential_factory = [potential_name, model_path, device, task_name,
-                              uma_charge, uma_spin, mopac_charge, mopac_spin,
-                              mopac_model, metatomic_rotations,
-                              metatomic_so3_policy, metatomic_so3_probe,
-                              metatomic_uncertainty, metatomic_deterministic,
-                              adaptive_so3_session,
-                              adaptive_so3_transition_enabled, nwchem_config] {
+    auto base_potential_factory = [potential_name, model_path, device,
+                                   task_name, uma_charge, uma_spin,
+                                   mopac_charge, mopac_spin, mopac_model,
+                                   metatomic_rotations, metatomic_so3_policy,
+                                   metatomic_so3_probe, metatomic_uncertainty,
+                                   metatomic_deterministic,
+                                   adaptive_so3_session,
+                                   adaptive_so3_transition_enabled,
+                                   nwchem_config] {
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
@@ -3477,14 +3479,11 @@ int main(int argc, char** argv)
                 double* U, double* energy_noise_rms, double* force_noise_rms,
                 const double* box) mutable {
                 Eigen::Map<const Eigen::VectorXd> given(R, 3 * N);
-                aux::OracleOrientation oriented =
-                    aux::orientGeometryForOracle(given, oracle_align_reference,
-                                                 oracle_align_types,
-                                                 oracle_ira_align,
-                                                 oracle_align_kmax);
-                const double* eval = oriented.passthrough
-                                         ? R
-                                         : oriented.positions.data();
+                aux::OracleOrientation oriented = aux::orientGeometryForOracle(
+                    given, oracle_align_reference, oracle_align_types,
+                    oracle_ira_align, oracle_align_kmax);
+                const double* eval =
+                    oriented.passthrough ? R : oriented.positions.data();
                 auto evaluate = [&](const double* pos, double* forces,
                                     double* energy, double* energy_noise,
                                     double* force_noise) {
@@ -4043,21 +4042,23 @@ int main(int argc, char** argv)
         // hyperparameter objective (one covariance assembly and factor
         // per evaluation), the factorizations of the conditioned model,
         // the mean and variance predictions, and the residual model.
-        std::cout << "GP phase times: objective " << gpr::PhaseTimers::objective_seconds
-                  << "s across " << gpr::PhaseTimers::objective_count
-                  << " evaluations (assembly " << gpr::PhaseTimers::assembly_seconds
-                  << "s, gradient " << gpr::PhaseTimers::gradient_seconds
-                  << "s); factorization " << gpr::PhaseTimers::factorization_seconds
-                  << "s across " << gpr::PhaseTimers::factorization_count
-                  << " (cholesky " << gpr::PhaseTimers::cholesky_seconds
-                  << "s); predict " << gpr::PhaseTimers::predict_seconds
-                  << "s across " << gpr::PhaseTimers::predict_count
-                  << " (variance " << gpr::PhaseTimers::variance_seconds
-                  << "s across " << gpr::PhaseTimers::variance_count
-                  << "); residual " << gpr::PhaseTimers::residual_seconds
-                  << "s, correction " << gpr::PhaseTimers::correction_seconds
-                  << "s, conditioning " << gpr::PhaseTimers::condition_seconds
-                  << "s, subset " << gpr::PhaseTimers::subset_seconds << "s\n";
+        std::cout << "GP phase times: objective "
+                  << gpr::PhaseTimers::objective_seconds << "s across "
+                  << gpr::PhaseTimers::objective_count
+                  << " evaluations (assembly "
+                  << gpr::PhaseTimers::assembly_seconds << "s, gradient "
+                  << gpr::PhaseTimers::gradient_seconds << "s); factorization "
+                  << gpr::PhaseTimers::factorization_seconds << "s across "
+                  << gpr::PhaseTimers::factorization_count << " (cholesky "
+                  << gpr::PhaseTimers::cholesky_seconds << "s); predict "
+                  << gpr::PhaseTimers::predict_seconds << "s across "
+                  << gpr::PhaseTimers::predict_count << " (variance "
+                  << gpr::PhaseTimers::variance_seconds << "s across "
+                  << gpr::PhaseTimers::variance_count << "); residual "
+                  << gpr::PhaseTimers::residual_seconds << "s, correction "
+                  << gpr::PhaseTimers::correction_seconds << "s, conditioning "
+                  << gpr::PhaseTimers::condition_seconds << "s, subset "
+                  << gpr::PhaseTimers::subset_seconds << "s\n";
         std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
                   << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
         std::cout << "Outer relaxation iterations: "

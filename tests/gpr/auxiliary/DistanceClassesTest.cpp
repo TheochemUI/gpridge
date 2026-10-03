@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#include <cmath>
-
 #include <gtest/gtest.h>
+
+#include <cmath>
 
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/Distance.h"
