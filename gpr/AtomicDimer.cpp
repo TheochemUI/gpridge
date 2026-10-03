@@ -1788,10 +1788,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 completed, measured_basis, lowest_negative ? 1 : 0);
             const double second_flat =
                 second.valid ? flat_curvature(physical * second.mode) : 0.0;
-            const double completed_resolution =
-                std::max(measured.resolution,
-                         std::numeric_limits<double>::epsilon() * dimension *
-                             completed.norm());
+            const double completed_resolution = std::max(
+                measured.resolution, std::numeric_limits<double>::epsilon() *
+                                         dimension * completed.norm());
             log_man << "Measured dimer spectrum: " << measured_count
                     << " measured columns of " << dimension
                     << ", measured curvatures " << measured.curvatures(0) << " "
@@ -2808,11 +2807,9 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         gpr::Observation trial_observed{middle_point};
         gpr::Coord trial_orient = orient;
         double trial_curv = 0.0;
-        const dimer::Dimer::RotationStepResult result =
-            dimer.rotateWithHessian(middle_point.R, orient_old, approx_obs.G,
-                                     false, image1_evaluator, trial_orient,
-                                     trial_curv, trial_observed,
-                                     apply_hssvd_hvp);
+        const dimer::Dimer::RotationStepResult result = dimer.rotateWithHessian(
+            middle_point.R, orient_old, approx_obs.G, false, image1_evaluator,
+            trial_orient, trial_curv, trial_observed, apply_hssvd_hvp);
         if (result != dimer::Dimer::RotationStepResult::EvaluationFailed) {
             observed = trial_observed;
             orient = trial_orient;

@@ -281,13 +281,13 @@ Dimer::RotationStepResult Dimer::rotateWithHessian(
         return RotationStepResult::EvaluationFailed;
     seed /= seed_norm;
     const auto action = [&](const Eigen::VectorXd& direction,
-                             Eigen::VectorXd& value) {
+                            Eigen::VectorXd& value) {
         if (!hessian_evaluator(direction, value) || value.size() != n ||
             !value.allFinite())
             return false;
         if (rotation_basis_.rows() > 0)
-            value =
-                (rotation_basis_ * (rotation_basis_.transpose() * value)).eval();
+            value = (rotation_basis_ * (rotation_basis_.transpose() * value))
+                        .eval();
         return value.allFinite();
     };
     Eigen::VectorXd hseed;
@@ -296,8 +296,8 @@ Dimer::RotationStepResult Dimer::rotateWithHessian(
     Eigen::VectorXd tangent = hseed - curvature * seed;
     tangent -= seed * seed.dot(tangent);
     const double tangent_norm = tangent.stableNorm();
-    const double roundoff = 8.0 * std::numeric_limits<double>::epsilon() * n *
-                            hseed.stableNorm();
+    const double roundoff =
+        8.0 * std::numeric_limits<double>::epsilon() * n * hseed.stableNorm();
     Eigen::VectorXd mode = seed;
     if (tangent_norm > roundoff) {
         tangent /= tangent_norm;
