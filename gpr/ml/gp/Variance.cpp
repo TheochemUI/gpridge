@@ -87,7 +87,9 @@ bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
                                                  const EigenMatrix& prior,
                                                  const double likelihood_sigma2,
                                                  EigenMatrix& K_post,
-                                                 bool contracted_mean = false)
+                                                 bool contracted_mean = false,
+                                                 Eigen::Index left_queries = 1,
+                                                 Eigen::Index right_queries = 1)
 {
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
     const Eigen::VectorXd& singular_values = basis.singularValues();
@@ -132,18 +134,39 @@ bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
     // and w_c ~ 1/sigma2 would turn that rounding into negative variances.
     using WideMatrix =
         Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
-    // The projection retains the same precision as a weighted functional.
-    // Rounding its columns separately loses the contrast between nearby
-    // derivative queries before the posterior can be contracted.
-    const WideMatrix Z =
-        psi.transpose().cast<long double>() * Kstar.cast<long double>();
-    const WideMatrix R = Kstar.cast<long double>() - psi.cast<long double>() * Z;
+    // Channel-major query columns share a reference column. Project their
+    // contrasts directly: subtracting two independently rounded projections
+    // loses the small signal in a nearby-point derivative functional. The
+    // large matrix products remain in double precision; extended precision
+    // only reconstructs the reference plus each projected contrast.
+    const auto project = [&](const EigenMatrix& cross, Eigen::Index queries) {
+        EigenMatrix contrasts = cross;
+        const bool centered = queries > 1 && cross.cols() % queries == 0;
+        if (centered)
+            for (Eigen::Index first = 0; first < cross.cols(); first += queries)
+                contrasts.middleCols(first + 1, queries - 1).colwise() -=
+                    cross.col(first);
+        const EigenMatrix projected = psi.transpose() * contrasts;
+        const EigenMatrix residual = contrasts - psi * projected;
+        WideMatrix wide_projected = projected.cast<long double>();
+        WideMatrix wide_residual = residual.cast<long double>();
+        if (centered)
+            for (Eigen::Index first = 0; first < cross.cols(); first += queries) {
+                wide_projected.middleCols(first + 1, queries - 1).colwise() +=
+                    projected.col(first).cast<long double>();
+                wide_residual.middleCols(first + 1, queries - 1).colwise() +=
+                    residual.col(first).cast<long double>();
+            }
+        return std::make_pair(std::move(wide_projected),
+                              std::move(wide_residual));
+    };
+    const auto [Z, R] = project(Kstar, left_queries);
     WideMatrix right_Z, right_R;
     const bool same_operand = &Kstar == &Kright;
     if (!same_operand) {
-        right_Z =
-            psi.transpose().cast<long double>() * Kright.cast<long double>();
-        right_R = Kright.cast<long double>() - psi.cast<long double>() * right_Z;
+        auto projected = project(Kright, right_queries);
+        right_Z = std::move(projected.first);
+        right_R = std::move(projected.second);
     }
     const WideMatrix& Z_other = same_operand ? Z : right_Z;
     const WideMatrix& R_other = same_operand ? R : right_R;
@@ -166,10 +189,12 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
                                             const EigenMatrix& Kstar,
                                             const EigenMatrix& K_qq,
                                             const double likelihood_sigma2,
-                                            EigenMatrix& K_post)
+                                            EigenMatrix& K_post,
+                                            Eigen::Index query_count)
 {
-    if (!subtractStableBasisProjectedCrossCovariance(basis, Kstar, Kstar, K_qq,
-                                                     likelihood_sigma2, K_post))
+    if (!subtractStableBasisProjectedCrossCovariance(
+            basis, Kstar, Kstar, K_qq, likelihood_sigma2, K_post, false,
+            query_count, query_count))
         return false;
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
@@ -684,7 +709,7 @@ void GaussianProcessRegression::
         const double noise = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
         if (subtractStableBasisProjectedCrossCovariance(
                 hssvd_basis_, left_cross, right_cross, prior, noise, covariance,
-                contract)) {
+                contract, left.rows(), right.rows())) {
             if (!contract)
                 applyHssvdTrainingRowLatentCrossCovariance(left, right,
                                                            covariance, noise);
@@ -893,7 +918,7 @@ void GaussianProcessRegression::
                                       prior.col(0), likelihood_sigma2, K_post)
                                 : subtractStableBasisProjectedCovariance(
                                       hssvd_basis_, cross_covariance, prior,
-                                      likelihood_sigma2, K_post))) {
+                                      likelihood_sigma2, K_post, n_query))) {
                 K_post = prior;
             } else {
                 used_global_hssvd = true;
@@ -1273,9 +1298,9 @@ bool GaussianProcessRegression::
         lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     if (cross_covariance.rows() != local_model.basis.numObs() ||
         cross_covariance.cols() != query_rows.rows() ||
-        !subtractStableBasisProjectedCovariance(local_model.basis,
-                                                cross_covariance, prior,
-                                                likelihood_sigma2, K_post)) {
+        !subtractStableBasisProjectedCovariance(
+            local_model.basis, cross_covariance, prior, likelihood_sigma2,
+            K_post, positions.rows())) {
         return false;
     }
 
