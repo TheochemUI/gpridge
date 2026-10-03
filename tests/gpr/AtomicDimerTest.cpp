@@ -7114,7 +7114,9 @@ void AtomicDimerTest::verifyProgressiveMeasuredSpectrum(
     dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
     gpr::Observation recovery;
     const bool clean = cross_stencil_error == 0.0 && !stiff_column_error;
-    const bool expect_escape = clean && negative_complement;
+    // The analytic fixture has two negative modes even when its stencil
+    // carries a cross term.
+    const bool expect_escape = negative_complement;
     const bool expect_index_one = clean && !negative_complement;
     const bool index_one = dimer.resolveAdditionalNegativeMode(
         midpoint, orientation, oracle, recovery);
