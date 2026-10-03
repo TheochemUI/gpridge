@@ -383,9 +383,8 @@ struct ChartFitObjective {
 
     const Eigen::VectorXd* cachedObjectiveParameters() const
     {
-        return std::isfinite(cached_energy) && posterior.valid()
-                   ? &cached_theta
-                   : nullptr;
+        return std::isfinite(cached_energy) && posterior.valid() ? &cached_theta
+                                                                 : nullptr;
     }
 
     void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
