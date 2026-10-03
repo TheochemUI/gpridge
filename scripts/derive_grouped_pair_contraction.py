@@ -42,8 +42,12 @@ def statistics(weights, delta, left, right, pair_type, type_group):
     groups = max(type_group) + 1
     dimensions = left.cols
     buckets = [
-        [sp.S.Zero, sp.zeros(dimensions, 1), sp.zeros(dimensions, 1),
-         sp.zeros(dimensions)]
+        [
+            sp.S.Zero,
+            sp.zeros(dimensions, 1),
+            sp.zeros(dimensions, 1),
+            sp.zeros(dimensions),
+        ]
         for _ in range(groups)
     ]
     for feature, fine_type in enumerate(pair_type):
@@ -59,8 +63,12 @@ def statistics(weights, delta, left, right, pair_type, type_group):
 
 def total(buckets):
     dimensions = buckets[0][1].rows
-    result = [sp.S.Zero, sp.zeros(dimensions, 1), sp.zeros(dimensions, 1),
-              sp.zeros(dimensions)]
+    result = [
+        sp.S.Zero,
+        sp.zeros(dimensions, 1),
+        sp.zeros(dimensions, 1),
+        sp.zeros(dimensions),
+    ]
     for bucket in buckets:
         result = [a + b for a, b in zip(result, bucket, strict=True)]
     return result
@@ -77,9 +85,7 @@ def length_derivative(kernel, value, g, h, bucket):
     distance, group_g, group_h, mixed = bucket
     correction = sp.Matrix.vstack(
         sp.Matrix([[0]]).row_join(-2 * group_h.T),
-        (2 * group_g).row_join(
-            2 * group_g * h.T + 2 * g * group_h.T - 4 * mixed
-        ),
+        (2 * group_g).row_join(2 * group_g * h.T + 2 * g * group_h.T - 4 * mixed),
     )
     return 2 * distance * value + kernel * correction
 
@@ -98,13 +104,12 @@ def verify_spatial_blocks():
     weights, delta, left, right, pair_type, _ = fixture()
     x, y = matrix("x", 2, 1), matrix("y", 2, 1)
     varying_delta = delta + left * x - right * y
-    distance = sum(weights[t] * varying_delta[f] ** 2
-                   for f, t in enumerate(pair_type))
+    distance = sum(weights[t] * varying_delta[f] ** 2 for f, t in enumerate(pair_type))
     kernel = sp.exp(-distance)
     point = dict.fromkeys([*x, *y], 0)
-    _, g, h, mixed = total(statistics(
-        weights, delta, left, right, pair_type, (0, 1, 2)
-    ))
+    _, g, h, mixed = total(
+        statistics(weights, delta, left, right, pair_type, (0, 1, 2))
+    )
     expected = tile(1, g, h, mixed)
     for a in range(3):
         for b in range(3):
@@ -113,8 +118,10 @@ def verify_spatial_blocks():
                 actual = actual.diff(x[a - 1])
             if b:
                 actual = actual.diff(y[b - 1])
-            require_zero("spatial derivative block",
-                         (actual / kernel).subs(point) - expected[a, b])
+            require_zero(
+                "spatial derivative block",
+                (actual / kernel).subs(point) - expected[a, b],
+            )
     print("PASS: energy, gradient and mixed blocks differentiate the kernel")
 
 
@@ -126,9 +133,10 @@ def verify_length_differentials():
     normalized = tile(1, g, h, mixed)
     for fine_type, weight in enumerate(weights):
         # d/d log(length_t) = -2 w_t d/dw_t, with w_t = length_t^-2.
-        actual = -2 * weight * normalized.diff(weight) + (
-            -2 * weight * kernel.diff(weight) / kernel
-        ) * normalized
+        actual = (
+            -2 * weight * normalized.diff(weight)
+            + (-2 * weight * kernel.diff(weight) / kernel) * normalized
+        )
         expected = length_derivative(1, normalized, g, h, fine[fine_type])
         require_zero("fine log-length differential", actual - expected)
     print("PASS: every log-length derivative retains its mixed pair product")
@@ -157,31 +165,35 @@ def verify_grouping_and_contractions():
             require_zero("group derivative sum", derivative - fine_sum)
             s, gb, hb, mb = bucket
             p, q = weight[1:, 1:] * h, weight[1:, 1:].T * g
-            contraction = (
-                2 * s * frobenius(weight, value)
-                + kernel * (
-                    -2 * (weight[0, 1:] * hb)[0]
-                    + 2 * (weight[1:, 0].T * gb)[0]
-                    + 2 * gb.dot(p) + 2 * q.dot(hb)
-                    - 4 * frobenius(weight[1:, 1:], mb)
-                )
+            contraction = 2 * s * frobenius(weight, value) + kernel * (
+                -2 * (weight[0, 1:] * hb)[0]
+                + 2 * (weight[1:, 0].T * gb)[0]
+                + 2 * gb.dot(p)
+                + 2 * q.dot(hb)
+                - 4 * frobenius(weight[1:, 1:], mb)
             )
-            require_zero("Frobenius derivative contraction",
-                         frobenius(weight, derivative) - contraction)
-            left_factor, right_factor = ai[0] - g.dot(ai[1:, :]), aj[0] + h.dot(aj[1:, :])
-            quadratic = (
-                2 * s * (ai.T * value * aj)[0]
-                + kernel * (
-                    2 * gb.dot(ai[1:, :]) * right_factor
-                    - 2 * left_factor * hb.dot(aj[1:, :])
-                    - 4 * (ai[1:, :].T * mb * aj[1:, :])[0]
-                )
+            require_zero(
+                "Frobenius derivative contraction",
+                frobenius(weight, derivative) - contraction,
             )
-            require_zero("quadratic derivative contraction",
-                         (ai.T * derivative * aj)[0] - quadratic)
+            left_factor, right_factor = (
+                ai[0] - g.dot(ai[1:, :]),
+                aj[0] + h.dot(aj[1:, :]),
+            )
+            quadratic = 2 * s * (ai.T * value * aj)[0] + kernel * (
+                2 * gb.dot(ai[1:, :]) * right_factor
+                - 2 * left_factor * hb.dot(aj[1:, :])
+                - 4 * (ai[1:, :].T * mb * aj[1:, :])[0]
+            )
+            require_zero(
+                "quadratic derivative contraction",
+                (ai.T * derivative * aj)[0] - quadratic,
+            )
             for channel in range(3):
-                require_zero("diagonal group derivative",
-                             derivative[channel, channel] - fine_sum[channel, channel])
+                require_zero(
+                    "diagonal group derivative",
+                    derivative[channel, channel] - fine_sum[channel, channel],
+                )
     print("PASS: four group maps preserve buckets and all derivative contractions")
 
 
@@ -196,26 +208,38 @@ def verify_tied_chain_rule():
     grouped = statistics(weights, delta, left, right, pair_type, groups)
     tied_distance = distance.subs(substitutions)
     tied_value = value.subs(substitutions)
-    membership = sp.Matrix([[int(owner == group) for group in range(2)] for owner in groups])
-    fine_entries = sp.Matrix([
-        length_derivative(1, value, g, h, bucket)[1, 2] for bucket in fine
-    ])
+    membership = sp.Matrix(
+        [[int(owner == group) for group in range(2)] for owner in groups]
+    )
+    fine_entries = sp.Matrix(
+        [length_derivative(1, value, g, h, bucket)[1, 2] for bucket in fine]
+    )
     for group, weight in enumerate(positive_weights):
         # Differentiation is performed after substituting tied positive weights.
-        actual = -2 * weight * (tied_value.diff(weight) - tied_distance.diff(weight) * tied_value)
+        actual = (
+            -2
+            * weight
+            * (tied_value.diff(weight) - tied_distance.diff(weight) * tied_value)
+        )
         expected = length_derivative(1, value, g, h, grouped[group]).subs(substitutions)
         require_zero("tied kernel chain rule", actual - expected)
-        require_zero("membership transpose action", expected[1, 2] - (membership.T * fine_entries)[group].subs(substitutions))
+        require_zero(
+            "membership transpose action",
+            expected[1, 2] - (membership.T * fine_entries)[group].subs(substitutions),
+        )
     direction = sp.Matrix(theta)
     fine_direction = membership * direction
-    require_zero("directional chain rule", (fine_entries.T * fine_direction)[0] - ((membership.T * fine_entries).T * direction)[0])
+    require_zero(
+        "directional chain rule",
+        (fine_entries.T * fine_direction)[0]
+        - ((membership.T * fine_entries).T * direction)[0],
+    )
     # Group sums lose the member contrasts used by a release decision.
     contrast = sp.Matrix([1, 0, -1])
     require_zero("unobservable member contrast", membership.T * contrast)
     if contrast == sp.zeros(3, 1):
         raise AssertionError("release contrast must be nonzero")
     print("PASS: tied derivatives use J^T and cannot replace fine release gradients")
-
 
 
 def verify_masked_scatter():
@@ -234,8 +258,12 @@ def verify_masked_scatter():
             members = [t for t in range(3) if owners[t] == group and selected[t]]
             if members:
                 scattered[members[0]] = grouped_trace[group]
-        require_zero("scatter uses a selected representative", mask * scattered - scattered)
-        require_zero("scatter is reduced exactly once", membership.T * scattered - grouped_trace)
+        require_zero(
+            "scatter uses a selected representative", mask * scattered - scattered
+        )
+        require_zero(
+            "scatter is reduced exactly once", membership.T * scattered - grouped_trace
+        )
         actual = membership.T * (scattered - mask * quadratic) / 2
         expected = membership.T * mask * (trace - quadratic) / 2
         require_zero("grouped trace and fine quadratic", actual - expected)
