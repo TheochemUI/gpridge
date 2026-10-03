@@ -112,7 +112,9 @@ def verify_projection_error():
     retained_error = 2 * (z.T * inverse * e)[0] + (e.T * inverse * e)[0]
     residual_error = -2 * (r.T * pe)[0] + (pe.T * pe)[0]
     residual_error += 2 * ((r - pe).T * f)[0] + (f.T * f)[0]
-    assert sp.expand(computed - exact - retained_error - complement * residual_error) == 0
+    assert (
+        sp.expand(computed - exact - retained_error - complement * residual_error) == 0
+    )
     # Zero residual makes the range-complement cross term vanish, while
     # the retained error still contains a term linear in the projection error.
     scale = sp.symbols("t", real=True)
