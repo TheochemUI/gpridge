@@ -167,10 +167,13 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
 {
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index size = dof + 1;
-    out.setZero(size, size);
     const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
-    // The covariance tile.
-    Eigen::MatrixXd value(size, size);
+    // The four channel blocks cover every covariance entry. A covariance
+    // request writes directly into the caller's reusable tile storage.
+    Eigen::MatrixXd value_storage;
+    Eigen::MatrixXd& value = parameter == 0 ? out : value_storage;
+    value.resize(size, size);
+    if (parameter != 0) out.setZero(size, size);
     value(0, 0) = kernel_;
     value.block(0, 1, 1, dof) = kernel_ * h_.transpose();
     value.block(1, 0, dof, 1) = -kernel_ * g_;
@@ -198,10 +201,7 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
         }
     };
     add_pair_products(value, 2.0 * kernel_, -1);
-    if (parameter == 0) {
-        out = value;
-        return;
-    }
+    if (parameter == 0) return;
     const auto add_length = [&](const Eigen::Index t) {
         out += (2.0 * s_t_(t)) * value;
         out.block(0, 1, 1, dof) += (-2.0 * kernel_) * ht_.row(t);
