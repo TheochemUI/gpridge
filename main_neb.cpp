@@ -2957,16 +2957,16 @@ struct OracleSurfaceUser {
     long calls = 0;
 };
 
-int oracleRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
+rgsaddle_status_t oracleRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
 {
     if (user == nullptr || req == nullptr || req->positions == nullptr ||
         req->energies == nullptr || req->gradients == nullptr ||
         req->n_images <= 0 || req->n_atoms <= 0) {
-        return -1;
+        return RGSADDLE_NULL_SESSION;
     }
-    if (req->version.major != GPR_RGSADDLE_ABI_MAJOR) return -1;
+    if (req->version.major != GPR_RGSADDLE_ABI_MAJOR) return RGSADDLE_NULL_SESSION;
     auto* ctx = static_cast<OracleSurfaceUser*>(user);
-    if (ctx->oracle == nullptr || !*ctx->oracle) return -1;
+    if (ctx->oracle == nullptr || !*ctx->oracle) return RGSADDLE_NULL_SESSION;
     const long n_atoms = static_cast<long>(req->n_atoms);
     const long dof = 3 * n_atoms;
     for (long im = 0; im < static_cast<long>(req->n_images); ++im) {
@@ -2974,13 +2974,13 @@ int oracleRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
         std::memcpy(x.data(), req->positions + im * dof,
                     static_cast<std::size_t>(dof) * sizeof(double));
         const auto [energy, gradient] = (*ctx->oracle)(x);
-        if (gradient.size() != dof) return -1;
+        if (gradient.size() != dof) return RGSADDLE_NULL_SESSION;
         req->energies[im] = energy;
         std::memcpy(req->gradients + im * dof, gradient.data(),
                     static_cast<std::size_t>(dof) * sizeof(double));
         ++ctx->calls;
     }
-    return 0;
+    return RGSADDLE_OK;
 }
 
 }  // namespace

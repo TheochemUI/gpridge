@@ -7,6 +7,10 @@
 
 #include <rgsaddle.h>
 
+#if RGSADDLE_ABI_MAJOR != 1 || RGSADDLE_ABI_MINOR < 15
+#error "gpr_optim requires the main rgsaddle C header from ABI 1.15 or later"
+#endif
+
 // Compatibility names share the runtime's public types and declarations.
 #define GPR_RGSADDLE_ABI_MAJOR RGSADDLE_ABI_MAJOR
 

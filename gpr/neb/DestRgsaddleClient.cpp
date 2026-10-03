@@ -17,23 +17,11 @@ namespace neb {
 
 DestRgsaddleClient::~DestRgsaddleClient()
 {
-    if (lib_ != nullptr) {
-        dlclose(lib_);
-        lib_ = nullptr;
-    }
+    unload();
 }
 
-bool DestRgsaddleClient::load(const std::string& path)
+void DestRgsaddleClient::unload() noexcept
 {
-    std::string resolved = path;
-    if (resolved.empty()) {
-        const char* env = std::getenv("RGSADDLE_LIBRARY");
-        if (env != nullptr) resolved = env;
-    }
-    if (resolved.empty()) {
-        message_ = "no dest path: pass one or set RGSADDLE_LIBRARY";
-        return false;
-    }
     if (lib_ != nullptr) {
         dlclose(lib_);
         lib_ = nullptr;
@@ -43,6 +31,7 @@ bool DestRgsaddleClient::load(const std::string& path)
     band_pos_ = nullptr;
     band_set_ = nullptr;
     band_reset_ = nullptr;
+    band_force_gate_ = nullptr;
     band_free_ = nullptr;
     smin_create_ = nullptr;
     smin_step_ = nullptr;
@@ -60,7 +49,24 @@ bool DestRgsaddleClient::load(const std::string& path)
     mmode_step_ = nullptr;
     mmode_pos_ = nullptr;
     mmode_free_ = nullptr;
+    mmode_force_gate_ = nullptr;
     kappa_force_ = nullptr;
+    major_ = 0;
+    minor_ = 0;
+}
+
+bool DestRgsaddleClient::load(const std::string& path)
+{
+    unload();
+    std::string resolved = path;
+    if (resolved.empty()) {
+        const char* env = std::getenv("RGSADDLE_LIBRARY");
+        if (env != nullptr) resolved = env;
+    }
+    if (resolved.empty()) {
+        message_ = "no dest path: pass one or set RGSADDLE_LIBRARY";
+        return false;
+    }
     lib_ = dlopen(resolved.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (lib_ == nullptr) {
         const char* err = dlerror();
@@ -68,6 +74,13 @@ bool DestRgsaddleClient::load(const std::string& path)
         return false;
     }
     auto* stamp = reinterpret_cast<stamp_fn>(dlsym(lib_, "rgsaddle_abi_stamp"));
+    rgsaddle_version_t ver{0, 0};
+    if (stamp == nullptr || stamp(&ver) != RGSADDLE_OK ||
+        ver.major != RGSADDLE_ABI_MAJOR || ver.minor < kMinimumAbiMinor) {
+        message_ = "rgsaddle requires ABI major 1 and minor 15 or later";
+        unload();
+        return false;
+    }
     band_create_ =
         reinterpret_cast<band_create_fn>(dlsym(lib_, "rgsaddle_band_create"));
     band_step_ =
@@ -78,6 +91,8 @@ bool DestRgsaddleClient::load(const std::string& path)
         dlsym(lib_, "rgsaddle_band_set_positions"));
     band_reset_ =
         reinterpret_cast<band_reset_fn>(dlsym(lib_, "rgsaddle_band_reset"));
+    band_force_gate_ = reinterpret_cast<band_force_gate_fn>(
+        dlsym(lib_, "rgsaddle_band_set_force_gate"));
     band_free_ =
         reinterpret_cast<band_free_fn>(dlsym(lib_, "rgsaddle_band_free"));
     smin_create_ = reinterpret_cast<smin_create_fn>(
@@ -112,33 +127,18 @@ bool DestRgsaddleClient::load(const std::string& path)
         dlsym(lib_, "rgsaddle_minmode_position"));
     mmode_free_ =
         reinterpret_cast<mmode_free_fn>(dlsym(lib_, "rgsaddle_minmode_free"));
+    mmode_force_gate_ = reinterpret_cast<mmode_force_gate_fn>(
+        dlsym(lib_, "rgsaddle_minmode_set_force_gate"));
     kappa_force_ = reinterpret_cast<kappa_force_fn>(
         dlsym(lib_, "rgsaddle_kappa_dimer_force"));
-    if (stamp == nullptr || band_create_ == nullptr || band_step_ == nullptr ||
+    if (band_create_ == nullptr || band_step_ == nullptr ||
         band_pos_ == nullptr || band_set_ == nullptr ||
         band_reset_ == nullptr || band_free_ == nullptr ||
+        band_force_gate_ == nullptr ||
         smin_create_ == nullptr || smin_step_ == nullptr ||
         smin_pos_ == nullptr || smin_free_ == nullptr) {
         message_ = "mandatory rgsaddle symbols missing";
-        dlclose(lib_);
-        lib_ = nullptr;
-        band_create_ = nullptr;
-        ssad_create_ = nullptr;
-        idx1_create_ = nullptr;
-        mmode_create_ = nullptr;
-        kappa_force_ = nullptr;
-        return false;
-    }
-    rgsaddle_version_t ver{0, 0};
-    if (stamp(&ver) != 0 || ver.major != RGSADDLE_ABI_MAJOR) {
-        message_ = "rgsaddle ABI major mismatch";
-        dlclose(lib_);
-        lib_ = nullptr;
-        band_create_ = nullptr;
-        ssad_create_ = nullptr;
-        idx1_create_ = nullptr;
-        mmode_create_ = nullptr;
-        kappa_force_ = nullptr;
+        unload();
         return false;
     }
     major_ = ver.major;
@@ -191,6 +191,12 @@ int DestRgsaddleClient::bandReset(Band band)
 {
     if (!loaded() || band == nullptr) return -1;
     return band_reset_(band);
+}
+
+int DestRgsaddleClient::bandSetForceGate(Band band, rgsaddle_force_gate_t gate)
+{
+    if (!loaded() || band == nullptr) return RGSADDLE_NULL_BAND;
+    return band_force_gate_(band, gate);
 }
 
 void DestRgsaddleClient::bandFree(Band band)
@@ -298,21 +304,28 @@ int DestRgsaddleClient::minModePosition(MinMode sess, double* out)
     return mmode_pos_(sess, out);
 }
 
+int DestRgsaddleClient::minModeSetForceGate(MinMode sess,
+                                           rgsaddle_force_gate_t gate)
+{
+    if (!hasMinMode() || sess == nullptr) return RGSADDLE_NULL_SESSION;
+    return mmode_force_gate_(sess, gate);
+}
+
 void DestRgsaddleClient::minModeFree(MinMode sess)
 {
     if (hasMinMode() && sess != nullptr) mmode_free_(sess);
 }
 
-int activeGpRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
+rgsaddle_status_t activeGpRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
 {
     if (user == nullptr || req == nullptr || req->positions == nullptr ||
         req->energies == nullptr || req->gradients == nullptr ||
         req->n_images <= 0 || req->n_atoms <= 0) {
-        return -1;
+        return RGSADDLE_NULL_SESSION;
     }
-    if (req->version.major != RGSADDLE_ABI_MAJOR) return -1;
+    if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_NULL_SESSION;
     auto* ctx = static_cast<ActiveGpRgsaddleUser*>(user);
-    if (ctx->gp == nullptr || ctx->atomic_nrs == nullptr) return -1;
+    if (ctx->gp == nullptr || ctx->atomic_nrs == nullptr) return RGSADDLE_NULL_SESSION;
     const long n_images = static_cast<long>(req->n_images);
     const long n_atoms = static_cast<long>(req->n_atoms);
     const long dof = 3 * n_atoms;
@@ -324,24 +337,24 @@ int activeGpRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
         double var = 0.0;
         const int rc = ctx->gp->force(n_atoms, p, ctx->atomic_nrs,
                                       forces.data(), &e, &var, ctx->box);
-        if (rc != 0) return rc;
+        if (rc != 0) return RGSADDLE_SURFACE_FAILED;
         req->energies[im] = e;
         for (long k = 0; k < dof; ++k)
             g[k] = -forces[static_cast<std::size_t>(k)];
     }
-    return 0;
+    return RGSADDLE_OK;
 }
 
-int gprRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
+rgsaddle_status_t gprRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
 {
     if (user == nullptr || req == nullptr || req->positions == nullptr ||
         req->energies == nullptr || req->gradients == nullptr ||
         req->n_images <= 0 || req->n_atoms <= 0) {
-        return -1;
+        return RGSADDLE_NULL_SESSION;
     }
-    if (req->version.major != RGSADDLE_ABI_MAJOR) return -1;
+    if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_NULL_SESSION;
     auto* ctx = static_cast<GprRgsaddleUser*>(user);
-    if (ctx->gp == nullptr) return -1;
+    if (ctx->gp == nullptr) return RGSADDLE_NULL_SESSION;
     const long n_images = static_cast<long>(req->n_images);
     const long n_atoms = static_cast<long>(req->n_atoms);
     const long dof = 3 * n_atoms;
@@ -352,13 +365,13 @@ int gprRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
         for (long k = 0; k < dof; ++k)
             probe.R(0, k) = p[k];
         ctx->gp->calculatePotentialDispatched(probe);
-        if (probe.E.size() < 1 || probe.G.cols() < dof) return -1;
+        if (probe.E.size() < 1 || probe.G.cols() < dof) return RGSADDLE_NULL_SESSION;
         req->energies[im] = probe.E(0, 0);
         double* g = req->gradients + im * dof;
         for (long k = 0; k < dof; ++k)
             g[k] = probe.G(0, k);
     }
-    return 0;
+    return RGSADDLE_OK;
 }
 
 }  // namespace neb
