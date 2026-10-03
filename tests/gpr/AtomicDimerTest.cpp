@@ -8783,7 +8783,8 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
     const auto fits = dimer.gp_optimize_calls_;
     const auto measured_calls = dimer.getTotalForceCalls();
     gpr::Observation recovery;
-    ASSERT_TRUE(dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    ASSERT_TRUE(
+        dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
     gpr::Coord expected = reference;
     expected(0, 0) += 0.01;
     EXPECT_EQ(recovery.R, expected);
@@ -8800,8 +8801,7 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
     const Eigen::VectorXd fitted_theta =
         model->getSexpAtCovarianceFunction().combineParameters();
     const auto refreshes = dimer.fixed_theta_refresh_calls_;
-    dimer.refitGPRModel(false, recovery,
-                        gpr::Coord::Zero(1, reference.cols()));
+    dimer.refitGPRModel(false, recovery, gpr::Coord::Zero(1, reference.cols()));
     EXPECT_EQ(dimer.gp_optimize_calls_, fits + 1)
         << "A successful escape consumes its curvature prefit; the consistent "
            "measured endpoint must condition that model without another fit";
