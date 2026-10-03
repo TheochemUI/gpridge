@@ -21,6 +21,7 @@ option(GPR_OPTIM_USE_HIGHWAY "Use Highway SIMD" OFF)
 option(GPR_OPTIM_USE_OPENMP "Use OpenMP" OFF)
 option(GPR_OPTIM_USE_FEATOMIC "Enable native SOAP descriptors with featomic 0.6.5" OFF)
 option(GPR_OPTIM_USE_READCON "Use readcon-core for .con file I/O in gprd" OFF)
+option(GPR_OPTIM_USE_RGMIN "Use rgmin for GP fitting and dimer steps" OFF)
 set(GPR_OPTIM_INSTALL ${GPR_OPTIM_MAIN_PROJECT} CACHE BOOL "Install headers and library")
 set(GPR_OPTIM_READCON_SOURCE_DIR "" CACHE PATH
     "Local readcon-core source directory")
@@ -87,6 +88,22 @@ endif()
 if(GPR_OPTIM_USE_HIGHWAY)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(HWY REQUIRED IMPORTED_TARGET libhwy)
+endif()
+
+if(GPR_OPTIM_USE_RGMIN OR GPR_OPTIM_BUILD_TESTS)
+    find_path(GPR_OPTIM_RGMIN_INCLUDE_DIR rgmin.h)
+    find_library(GPR_OPTIM_RGMIN_LIBRARY NAMES rgmin)
+    if(NOT GPR_OPTIM_RGMIN_INCLUDE_DIR OR NOT GPR_OPTIM_RGMIN_LIBRARY)
+        message(FATAL_ERROR
+            "rgmin and its C headers are required for rgmin support and adapter tests. "
+            "Set GPR_OPTIM_RGMIN_INCLUDE_DIR and GPR_OPTIM_RGMIN_LIBRARY to the "
+            "dependency pinned in subprojects/rgmin.wrap.")
+    endif()
+    add_library(gpr_rgmin UNKNOWN IMPORTED)
+    set_target_properties(gpr_rgmin PROPERTIES
+        IMPORTED_LOCATION "${GPR_OPTIM_RGMIN_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${GPR_OPTIM_RGMIN_INCLUDE_DIR}"
+    )
 endif()
 
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
@@ -305,6 +322,10 @@ target_include_directories(gpr_optim PUBLIC
 )
 
 target_link_libraries(gpr_optim PUBLIC Eigen3::Eigen)
+if(GPR_OPTIM_USE_RGMIN)
+    target_link_libraries(gpr_optim PUBLIC gpr_rgmin)
+    target_compile_definitions(gpr_optim PUBLIC USE_RGMIN)
+endif()
 target_link_libraries(gpr_optim PRIVATE ${CMAKE_DL_LIBS})
 # Cutoff lists use the same Vesin source and ABI as the potential frontends.
 if(TARGET rgpot::vesin)
@@ -408,6 +429,12 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_gpr tests/gpr/ml/GaussianProcessRegressionTest.cpp)
     gpr_add_test(test_scg tests/gpr/ml/SCGTest.cpp)
     gpr_add_test(test_rgmin_objective tests/gpr/ml/RgminObjectiveTest.cpp)
+    if(NOT GPR_OPTIM_USE_RGMIN)
+        # Exercise the adapter even when the library uses built-in solvers.
+        target_sources(test_rgmin_objective PRIVATE gpr/ml/RgminObjective.cpp)
+        target_compile_definitions(test_rgmin_objective PRIVATE USE_RGMIN)
+        target_link_libraries(test_rgmin_objective PRIVATE gpr_rgmin)
+    endif()
     gpr_add_test(test_likgauss tests/gpr/observation_models/LikGaussianTest.cpp)
     gpr_add_test(test_cuh2pot tests/gpr/potentials/CuH2PotTest.cpp)
     gpr_add_test(test_potentialwrapper tests/gpr/potentials/PotentialWrapperTest.cpp)
@@ -452,6 +479,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_tersoff_potential tests/gpr/potentials/TersoffPotentialTest.cpp)
     gpr_add_test(test_parameter_search tests/gpr/bo/ParameterSearchTest.cpp)
     gpr_add_test(test_radial_derivative tests/gpr/bo/RadialDerivativeTest.cpp)
+    gpr_add_test(test_radial_expression tests/gpr/bo/RadialExpressionTest.cpp)
     gpr_add_test(test_factorized tests/gpr/ml/FactorizedLikelihoodTest.cpp)
     gpr_add_test(test_tp tests/gpr/ml/StudentTProcessRegressionTest.cpp)
     gpr_add_test(test_bma tests/gpr/ml/BayesianModelAveragingTest.cpp)
