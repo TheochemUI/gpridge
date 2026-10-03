@@ -1100,7 +1100,8 @@ TEST(ManifoldEnergyForceKernelTest,
     EXPECT_DOUBLE_EQ(result(1), 0.0);
 }
 
-TEST(ManifoldEnergyForceKernelTest, FactoredWeightsCompensateMixedAndGradientChannels)
+TEST(ManifoldEnergyForceKernelTest,
+     FactoredWeightsCompensateMixedAndGradientChannels)
 {
     using Kernel = gpr::ManifoldEnergyForceKernel;
     Eigen::MatrixXd positions(2, 1);
@@ -1142,15 +1143,20 @@ TEST(ManifoldEnergyForceKernelTest, FactoredWeightsCompensateMixedAndGradientCha
         };
         const auto result = kernel.contractJointLogHyperparameterDerivatives(
             positions,
-            [&](Eigen::Index first, Eigen::Index count) { return select(left, first, count); },
-            [&](Eigen::Index first, Eigen::Index count) { return select(right, first, count); },
+            [&](Eigen::Index first, Eigen::Index count) {
+                return select(left, first, count);
+            },
+            [&](Eigen::Index first, Eigen::Index count) {
+                return select(right, first, count);
+            },
             context, gpr::linalg::LocalExecutor(1));
         EXPECT_DOUBLE_EQ(result(0), gradient_only ? 0.0 : k);
         EXPECT_DOUBLE_EQ(result(1), gradient_only ? 2.0 * k : k);
     }
 }
 
-TEST(ManifoldEnergyForceKernelTest, FactoredWeightsRetainUnderflowRescuedDirectionalTerm)
+TEST(ManifoldEnergyForceKernelTest,
+     FactoredWeightsRetainUnderflowRescuedDirectionalTerm)
 {
     using Kernel = gpr::ManifoldEnergyForceKernel;
     Eigen::MatrixXd positions(2, 2);
@@ -1168,8 +1174,8 @@ TEST(ManifoldEnergyForceKernelTest, FactoredWeightsRetainUnderflowRescuedDirecti
     // The metric contraction vanishes. The directional factor product is
     // 2^600, so its weighted contribution is -2^-600 even though a^2 alone
     // is unrepresentable. Inward scaling retains both log derivatives.
-    const auto select = [&](const Eigen::MatrixXd& factor,
-                            Eigen::Index first, Eigen::Index count) {
+    const auto select = [&](const Eigen::MatrixXd& factor, Eigen::Index first,
+                            Eigen::Index count) {
         Eigen::MatrixXd block(3 * count, 1);
         for (Eigen::Index channel = 0; channel < 3; ++channel)
             block.middleRows(channel * count, count) =
@@ -1184,8 +1190,12 @@ TEST(ManifoldEnergyForceKernelTest, FactoredWeightsRetainUnderflowRescuedDirecti
 #endif
     const auto result = kernel.contractJointLogHyperparameterDerivatives(
         positions,
-        [&](Eigen::Index first, Eigen::Index count) { return select(left, first, count); },
-        [&](Eigen::Index first, Eigen::Index count) { return select(right, first, count); },
+        [&](Eigen::Index first, Eigen::Index count) {
+            return select(left, first, count);
+        },
+        [&](Eigen::Index first, Eigen::Index count) {
+            return select(right, first, count);
+        },
         context, gpr::linalg::LocalExecutor(1));
     EXPECT_DOUBLE_EQ(result(0), -a);
     EXPECT_DOUBLE_EQ(result(1), 4.0 * a);
