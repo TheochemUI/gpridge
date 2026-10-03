@@ -1,3 +1,4 @@
+dieonerrormode = on!;
 prec = 256!;
 display = decimal!;
 /* A force block below the atom threshold can exceed the two-tolerance
