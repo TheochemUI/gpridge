@@ -8758,7 +8758,8 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
     gpr::Coord expected = reference;
     expected(0, 0) += 0.01;
     gpr::Index_t outside = 0;
-    ASSERT_FALSE(dimer.isInterAtomicDistanceTooBig(expected, training.R, outside));
+    ASSERT_FALSE(
+        dimer.isInterAtomicDistanceTooBig(expected, training.R, outside));
     dimer.kappa_dimer_client_ =
         std::make_unique<gpr::neb::DestRgsaddleClient>();
     ASSERT_TRUE(dimer.kappa_dimer_client_->load(runtime_path))
@@ -8837,7 +8838,8 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
     const auto close_runtime = [](void* handle) {
         if (handle != nullptr) dlclose(handle);
     };
-    std::unique_ptr<void, decltype(close_runtime)> runtime(nullptr, close_runtime);
+    std::unique_ptr<void, decltype(close_runtime)> runtime(nullptr,
+                                                           close_runtime);
     using SetStationary = int (*)(int);
     struct StationaryLease {
         SetStationary set = nullptr;
@@ -8873,9 +8875,9 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
     model->setActivePosteriorRefits(true);
     const gpr::Observation training = surface.stencilTraining(reference);
     setObservedDataAndFitGPR(training);
-    ASSERT_EQ(model->setLikelihoodNoiseVariance(1e-4, training),
-              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                  Rebuilt);
+    ASSERT_EQ(
+        model->setLikelihoodNoiseVariance(1e-4, training),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
     model->markHyperparametersFitted();
     dimer.preserveSeedKernel();
     dimer.markGPRModelOptimizedForObservedData();
@@ -8897,15 +8899,15 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
         ASSERT_FALSE(dimer.kappa_dimer_client_->hasSellaSaddle());
     }
 
-    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(reference.cols(),
-                                                    reference.cols());
+    Eigen::MatrixXd hessian =
+        Eigen::MatrixXd::Zero(reference.cols(), reference.cols());
     for (std::size_t pair = 0; pair < surface.pairs.size(); ++pair) {
         const auto [left, right] = surface.pairs[pair];
         Eigen::VectorXd bond = Eigen::VectorXd::Zero(reference.cols());
-        bond.segment<3>(3 * left) =
-            (reference.row(0).segment<3>(3 * left) -
-             reference.row(0).segment<3>(3 * right)).transpose() /
-            surface.lengths[pair];
+        bond.segment<3>(3 * left) = (reference.row(0).segment<3>(3 * left) -
+                                     reference.row(0).segment<3>(3 * right))
+                                        .transpose() /
+                                    surface.lengths[pair];
         bond.segment<3>(3 * right) = -bond.segment<3>(3 * left);
         hessian.noalias() +=
             2.0 * surface.stiffness[pair] * bond * bond.transpose();
@@ -8934,8 +8936,8 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
         const Eigen::VectorXd delta = x - reference.row(0).transpose();
         const double squared_distance = delta.squaredNorm();
         const auto [pair_energy, pair_gradient] = surface(x);
-        *energy = pair_energy +
-                  0.25 * quartic * squared_distance * squared_distance;
+        *energy =
+            pair_energy + 0.25 * quartic * squared_distance * squared_distance;
         Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
             -pair_gradient - quartic * squared_distance * delta;
     });
@@ -8953,8 +8955,8 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
     } else {
         dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
         dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
-        ASSERT_FALSE(dimer.resolveAdditionalNegativeMode(
-            midpoint, orientation, oracle, recovery));
+        ASSERT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                         oracle, recovery));
     }
     ASSERT_GT((recovery.R - reference).norm(), 0.0);
     ASSERT_LT(recovery.E(0), midpoint.E(0));
