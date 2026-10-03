@@ -49,7 +49,9 @@ def main():
     )
     result = subprocess.run(
         ["sollya", "--flush", str(scripts / "verify_grouped_pair_contraction.sollya")],
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if result.stderr:
         sys.stderr.write(result.stderr)
