@@ -76,6 +76,31 @@ meson compile -C builddir
 meson test -C builddir
 #+end_src
 
+** CMake with rgmin
+
+CMake can select rgmin with =GPR_OPTIM_USE_RGMIN=ON=. Use the library and
+headers from the revision in =subprojects/rgmin.wrap=. The header directory
+contains =rgmin.h= and its tensor declarations; the library supplies the
+matching C interface.
+
+The following example uses dependencies built by Meson in =builddir=:
+
+#+begin_src bash
+cmake -S . -B build/cmake \
+  -DGPR_OPTIM_USE_RGMIN=ON \
+  -DGPR_OPTIM_BUILD_TESTS=ON \
+  -DGPR_OPTIM_RGMIN_INCLUDE_DIR="$PWD/subprojects/rgmin/include" \
+  -DGPR_OPTIM_RGMIN_LIBRARY="$PWD/builddir/subprojects/rgmin/librgmin.so"
+cmake --build build/cmake --target test_rgmin_objective test_scg
+ctest --test-dir build/cmake --output-on-failure \
+  -R '^(test_rgmin_objective|test_scg)$'
+#+end_src
+
+The objective adapter executable runs 13 tests. With
+=GPR_OPTIM_USE_RGMIN=OFF=, the library uses its built-in solvers. The test
+suite still needs rgmin to exercise the adapter independently, so both
+configurations run those 13 tests.
+
 ** EESSI overlay build
 
 On hosts with =/cvmfs/software.eessi.io= available (native or through
