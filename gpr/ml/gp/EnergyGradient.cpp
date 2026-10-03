@@ -1466,8 +1466,15 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
     const double inverse_seconds = 0.0;
 #else
-    if (!use_hssvd_gradient) invC = backend().cholesky_inverse(L);
-    const double inverse_seconds = 0.0;
+    double inverse_seconds = 0.0;
+    if (!use_hssvd_gradient) {
+        const auto inverse_start =
+            profile_gradient_split ? std::chrono::steady_clock::now()
+                                   : std::chrono::steady_clock::time_point{};
+        invC = backend().cholesky_inverse(L);
+        if (profile_gradient_split)
+            inverse_seconds = elapsed_seconds(inverse_start);
+    }
 #endif
 
     if (!use_hssvd_gradient && hasTrainingPermutation()) {
