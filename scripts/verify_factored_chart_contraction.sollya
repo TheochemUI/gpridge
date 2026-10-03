@@ -1,0 +1,88 @@
+dieonerrormode = on!;
+prec = 512!;
+display = decimal!;
+
+/* Independent relative errors in a chain of normal binary64 operations
+   lie between (1-u)^n and (1+u)^n. Gamma bounds their absolute multiplier.
+   Kernel values are inputs: this certificate assumes no accuracy for exp. */
+u = 2^(-53);
+for n in [|1, 2, 3, 4, 5, 108, 111, 112, 234, 560, 1170, 60480|] do {
+    gamma = n*u/(1-n*u);
+    lower = evaluate((1-u)^n - 1, [0; 0]);
+    upper = evaluate((1+u)^n - 1, [0; 0]);
+    print("CHECK normal_path_lower", inf(lower) >= -gamma);
+    print("CHECK normal_path_upper", sup(upper) <= gamma);
+};
+
+/* For a TwoSum pair, unrounded sum+correction has error at most
+   gamma_n^2 times the sum of absolute input values, assuming exact
+   TwoSum residuals and no overflow. Rounded products add u to this
+   budget; a final sum+correction rounding adds another u. */
+for n in [|560, 1170, 60480|] do {
+    gamma = n*u/(1-n*u);
+    pair_error = u + (1+u)*gamma^2;
+    final_error = u + (1+u)*pair_error;
+    print("CHECK product_pair_budget", pair_error < 2*u);
+    print("CHECK product_final_budget", final_error < 3*u);
+};
+
+/* Every round below uses the IEEE binary64 format, including subnormals.
+   It follows CompensatedSum::add in the C++ contraction. */
+procedure accumulate(s, c, v) {
+    var next, recovered, error;
+    next = round(s+v, D, RN);
+    recovered = round(next-s, D, RN);
+    error = round(round(s-round(next-recovered, D, RN), D, RN)
+                  + round(v-recovered, D, RN), D, RN);
+    return [|next, round(c+error, D, RN)|];
+};
+
+for large in [|2^53, 10^16, 2^100|] do {
+    state = [|0, 0|];
+    for v in [|large, 1, -large|] do
+        state = accumulate(state[0], state[1], v);
+    print("CHECK compensated_unit", round(state[0]+state[1], D, RN) == 1);
+};
+
+/* The five scalar blocks are EE, EG, GE, metric and directional.
+   Their errors are absolute; a zero exact derivative is permitted. */
+k = round(exp(-0.5), D, RN);
+large = round(k*10^16, D, RN);
+state = [|0, 0|];
+for v in [|k, large, -large|] do
+    state = accumulate(state[0], state[1], v);
+print("CHECK mixed_cancellation", round(state[0]+state[1], D, RN) == k);
+state = accumulate(0, 0, k);
+state = accumulate(state[0], state[1], -k);
+print("CHECK metric_direction_cancellation", round(state[0]+state[1], D, RN) == 0);
+state = accumulate(0, 0, -k);
+state = accumulate(state[0], state[1], round(3*k, D, RN));
+length_value = round(state[0]+state[1], D, RN);
+print("CHECK gradient_length_absolute_error", abs(length_value-2*k) <= 4*u*k);
+
+/* Inward scaling preserves a weighted directional term even when a^2
+   alone underflows. These powers match the C++ analytic fixture. */
+for exponent in [|300, 400, 500, 511|] do {
+    length = 2^exponent;
+    a = round(1/round(length*length, D, RN), D, RN);
+    weight = round(length*length, D, RN);
+    inner = round(a*weight, D, RN);
+    magnitude = -round(a*inner, D, RN);
+    scaled_weight = round(-4*weight, D, RN);
+    /* At exponent511, -4*weight overflows. Use the magnitude channel
+       for that domain; the length certificate uses a finite weight. */
+    print("CHECK square_underflows", round(a*a, D, RN) == 0);
+    print("CHECK directional_rescue", magnitude == -a);
+};
+for exponent in [|300, 400, 500|] do {
+    a = 2^(-2*exponent);
+    weight = 2^(2*exponent);
+    value = -round(a*round(a*round(-4*weight, D, RN), D, RN), D, RN);
+    print("CHECK length_directional_rescue", value == 4*a);
+};
+a = 2^(-1022);
+weight = 2^1000;
+value = round(a*round(a*weight, D, RN), D, RN);
+print("CHECK subnormal_directional_rescue", value == 2^(-1044));
+print("CHECK subnormal_is_nonzero", value > 0 && value < 2^(-1022));
+quit;
