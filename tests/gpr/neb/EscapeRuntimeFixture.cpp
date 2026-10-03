@@ -100,7 +100,7 @@ int rgsaddle_abi_stamp(rgsaddle_version_t* output)
 // The loader requires band and minimum symbols. Refusing those operations
 // keeps this fixture confined to the successful saddle escape contract.
 RgsaddleBand* rgsaddle_band_create(const rgsaddle_band_config_t*, std::int64_t,
-                                  std::int64_t, const double*)
+                                   std::int64_t, const double*)
 {
     return nullptr;
 }
@@ -117,11 +117,14 @@ int rgsaddle_band_set_positions(RgsaddleBand*, const double*)
 {
     return RGSADDLE_NULL_BAND;
 }
-int rgsaddle_band_reset(RgsaddleBand*) { return RGSADDLE_NULL_BAND; }
+int rgsaddle_band_reset(RgsaddleBand*)
+{
+    return RGSADDLE_NULL_BAND;
+}
 void rgsaddle_band_free(RgsaddleBand*) { }
 RgsaddleSellaMin* rgsaddle_sella_min_create(const rgsaddle_sella_min_config_t*,
-                                          std::int64_t, const double*,
-                                          const double*)
+                                            std::int64_t, const double*,
+                                            const double*)
 {
     return nullptr;
 }
@@ -155,12 +158,15 @@ int rgsaddle_sella_saddle_position(const RgsaddleSellaSaddle* session,
 {
     return copyPosition(session, output);
 }
-void rgsaddle_sella_saddle_free(RgsaddleSellaSaddle* session) { delete session; }
+void rgsaddle_sella_saddle_free(RgsaddleSellaSaddle* session)
+{
+    delete session;
+}
 
 RgsaddleIndex1* rgsaddle_index1_create(const rgsaddle_index1_config_t* config,
-                                      std::int64_t n_atoms,
-                                      const double* positions, const double*,
-                                      const double*)
+                                       std::int64_t n_atoms,
+                                       const double* positions, const double*,
+                                       const double*)
 {
     if (config == nullptr || config->version.major != RGSADDLE_ABI_MAJOR)
         return nullptr;
@@ -175,6 +181,9 @@ int rgsaddle_index1_position(const RgsaddleIndex1* session, double* output)
 {
     return copyPosition(session, output);
 }
-void rgsaddle_index1_free(RgsaddleIndex1* session) { delete session; }
+void rgsaddle_index1_free(RgsaddleIndex1* session)
+{
+    delete session;
+}
 
 }  // extern "C"

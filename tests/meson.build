@@ -39,11 +39,7 @@ fortran_posterior_test = executable(
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
-test(
-    'test_fortran_posterior_accessors',
-    fortran_posterior_test,
-    env: test_env,
-)
+test('test_fortran_posterior_accessors', fortran_posterior_test, env: test_env)
 
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
@@ -175,15 +171,15 @@ test_array = [  #
     [
         'test_gpneb',
         files(
-            'gpr/neb/GPNEBConfigTest.cpp',
-            'gpr/neb/GPNEBDiagnosticsTest.cpp',
-            'gpr/neb/ParameterDefaultsTest.cpp',
             'gpr/neb/GPNEBAcquisitionTest.cpp',
+            'gpr/neb/GPNEBConfigTest.cpp',
             'gpr/neb/GPNEBCoreTest.cpp',
+            'gpr/neb/GPNEBDiagnosticsTest.cpp',
             'gpr/neb/GPNEBIntegrationTest.cpp',
             'gpr/neb/GPNEBOieTest.cpp',
             'gpr/neb/GPNEBSessionTest.cpp',
             'gpr/neb/OCINEBControllerTest.cpp',
+            'gpr/neb/ParameterDefaultsTest.cpp',
         ),
     ],
     [
@@ -248,14 +244,8 @@ test_array = [  #
         'test_analytical_potentials',
         files('gpr/potentials/AnalyticalPotentialsTest.cpp'),
     ],
-    [
-        'test_tersoff_potential',
-        files('gpr/potentials/TersoffPotentialTest.cpp'),
-    ],
-    [
-        'test_parameter_search',
-        files('gpr/bo/ParameterSearchTest.cpp'),
-    ],
+    ['test_tersoff_potential', files('gpr/potentials/TersoffPotentialTest.cpp')],
+    ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
@@ -275,7 +265,10 @@ test_array = [  #
     ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
-    ['test_covariance_equilibration', files('gpr/linalg/CovarianceEquilibrationTest.cpp')],
+    [
+        'test_covariance_equilibration',
+        files('gpr/linalg/CovarianceEquilibrationTest.cpp'),
+    ],
     ['test_cutlass_gemm', files('gpr/linalg/CutlassGemmTest.cpp')],
     ['test_iterative_solver', files('gpr/linalg/IterativeSolverTest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
@@ -333,12 +326,23 @@ if linalg_backend in ['scalapack', 'slate']
         'gpr/linalg/MpiThreadSupportTest.cpp',
         dependencies: gpr_optim_dep,
     )
-    foreach mode : ['native', 'distributed', 'borrowed-native', 'borrowed-distributed']
+    foreach mode : [
+        'native',
+        'distributed',
+        'borrowed-native',
+        'borrowed-distributed',
+    ]
         foreach ranks : ['1', '4']
             test(
                 'test_mpi_thread_support_' + mode + '_np' + ranks,
                 mpiexec,
-                args: ['-np', ranks, '--oversubscribe', mpi_thread_support_test, mode],
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    mpi_thread_support_test,
+                    mode,
+                ],
                 env: test_env,
                 timeout: 60,
             )
@@ -589,10 +593,7 @@ foreach test : test_array
         env: test_env,
         depends: runtime_dependencies,
     )
-    if test.get(0) == 'test_gpneb' and linalg_backend in [
-        'scalapack',
-        'slate',
-    ]
+    if test.get(0) == 'test_gpneb' and linalg_backend in ['scalapack', 'slate']
         test(
             'test_gpneb_model_lease_np4',
             mpiexec,
@@ -741,7 +742,10 @@ foreach slow_test : [
             'test_objective_validity_np4',
             mpiexec,
             args: [
-                '-np', '4', '--oversubscribe', slow_executable,
+                '-np',
+                '4',
+                '--oversubscribe',
+                slow_executable,
                 '--gtest_filter=GaussianProcessRegressionTest.GeometryObjectiveRejectsRankLocalNonFiniteEnergyCollectively',
             ],
             workdir: meson.project_source_root(),
@@ -752,7 +756,10 @@ foreach slow_test : [
             'test_directional_geometry_np4',
             mpiexec,
             args: [
-                '-np', '4', '--oversubscribe', slow_executable,
+                '-np',
+                '4',
+                '--oversubscribe',
+                slow_executable,
                 '--gtest_filter=GaussianProcessRegressionTest.StreamedDirectionalGeometryBuildsOnlyOwnedBlocks:GaussianProcessRegressionTest.DirectionalGeometryFailureIsCollectiveAndRecoverable',
             ],
             workdir: meson.project_source_root(),
