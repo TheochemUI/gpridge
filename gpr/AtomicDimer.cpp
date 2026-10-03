@@ -837,6 +837,12 @@ bool AtomicDimer::retainFittedKernelForConsistentRows()
     if (gpr_model == nullptr || all_obs.R.rows() == 0 ||
         !gpr_model->hasBeenOptimized())
         return false;
+    // A repeated observation can leave the fitted evidence unchanged.
+    // With no pending rows, the conditioned model needs no further fit.
+    if (refit_oracle_batch_.R.rows() == 0 &&
+        hasOptimizedCurrentObservedData() &&
+        gpr_model->isDecomposedSuccessfully())
+        return true;
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
     double force_error = 0.0, force_sd = 0.0;
     const Verdict verdict = gpr_model->measuredRowsAgreeWithPosterior(
