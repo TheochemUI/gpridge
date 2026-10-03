@@ -93,16 +93,22 @@ endif()
 if(GPR_OPTIM_USE_RGMIN OR GPR_OPTIM_BUILD_TESTS)
     find_path(GPR_OPTIM_RGMIN_INCLUDE_DIR rgmin.h)
     find_library(GPR_OPTIM_RGMIN_LIBRARY NAMES rgmin)
-    if(NOT GPR_OPTIM_RGMIN_INCLUDE_DIR OR NOT GPR_OPTIM_RGMIN_LIBRARY)
+    find_path(GPR_OPTIM_DLPACK_INCLUDE_DIR dlpack/dlpack.h
+        HINTS "${GPR_OPTIM_RGMIN_INCLUDE_DIR}"
+              "${GPR_OPTIM_RGMIN_INCLUDE_DIR}/../tests/support"
+    )
+    if(NOT GPR_OPTIM_RGMIN_INCLUDE_DIR OR NOT GPR_OPTIM_RGMIN_LIBRARY OR
+       NOT GPR_OPTIM_DLPACK_INCLUDE_DIR)
         message(FATAL_ERROR
-            "rgmin and its C headers are required for rgmin support and adapter tests. "
-            "Set GPR_OPTIM_RGMIN_INCLUDE_DIR and GPR_OPTIM_RGMIN_LIBRARY to the "
+            "rgmin, its C headers, and DLPack are required for rgmin support and adapter tests. "
+            "Set GPR_OPTIM_RGMIN_INCLUDE_DIR, GPR_OPTIM_RGMIN_LIBRARY, and "
+            "GPR_OPTIM_DLPACK_INCLUDE_DIR to the "
             "dependency pinned in subprojects/rgmin.wrap.")
     endif()
     add_library(gpr_rgmin UNKNOWN IMPORTED)
     set_target_properties(gpr_rgmin PROPERTIES
         IMPORTED_LOCATION "${GPR_OPTIM_RGMIN_LIBRARY}"
-        INTERFACE_INCLUDE_DIRECTORIES "${GPR_OPTIM_RGMIN_INCLUDE_DIR}"
+        INTERFACE_INCLUDE_DIRECTORIES "${GPR_OPTIM_RGMIN_INCLUDE_DIR};${GPR_OPTIM_DLPACK_INCLUDE_DIR}"
     )
 endif()
 
