@@ -125,7 +125,9 @@ print("Both un-normalization routes for the gradient agree.")
 # ---------------------------------------------------------------------------
 # 4. Dependence on the empirical statistics.
 # ---------------------------------------------------------------------------
-banner("4. No explicit image-count factor; empirical statistics still depend on samples")
+banner(
+    "4. No explicit image-count factor; empirical statistics still depend on samples"
+)
 
 free = set().union(
     l_star.free_symbols,
@@ -174,6 +176,8 @@ KEg_operator = (sE / sG) * sp.diff(KEE_s, xp)
 assert sp.simplify(KEg_s - KEg_operator) == 0
 print("The scaled gradient operator is (sigma_E/sigma_G)*d/dx on E/sigma_E.")
 print("With that operator, independent row scaling and the congruent covariance agree.")
-print("Physical gradients remain derivatives of the same latent energy after unscaling.")
+print(
+    "Physical gradients remain derivatives of the same latent energy after unscaling."
+)
 print("Noise and jitter transform with the covariance; their relative physical values")
 print("are a statistical choice rather than a consequence of the 1-to-3N row count.")

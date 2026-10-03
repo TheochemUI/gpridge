@@ -44,11 +44,15 @@ complete = expanded.row_join(identity[:, 3])
 assert complete.T * complete == identity
 assert sp.expand((complete.T * hessian * complete).det() - hessian.det()) == 0
 
-print(json.dumps({
-    "orthonormal_block": True,
-    "independent_centered_columns": True,
-    "quadratic_form_preserved": True,
-    "complete_space_congruence": True,
-    "scope": "Exact quadratic surface; numerical sign and complete-space checks remain required.",
-    "oracle_calls": 0,
-}))
+print(
+    json.dumps(
+        {
+            "orthonormal_block": True,
+            "independent_centered_columns": True,
+            "quadratic_form_preserved": True,
+            "complete_space_congruence": True,
+            "scope": "Exact quadratic surface; numerical sign and complete-space checks remain required.",
+            "oracle_calls": 0,
+        }
+    )
+)

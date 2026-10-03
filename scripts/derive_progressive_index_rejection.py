@@ -36,11 +36,15 @@ assert (expanded.T * coupled * expanded).eigenvals() == {-2: 1, -1: 1, 3: 1}
 witness = sp.eye(6)[:, 0].row_join(second - residual / 2)
 assert witness.T * coupled * witness == sp.diag(-2, -2)
 
-print(json.dumps({
-    "status": "proved",
-    "negative_witness_dimension": 2,
-    "measured_dimension": 3,
-    "physical_dimension": 6,
-    "quadratic_form": "-a*x^2-b*y^2",
-    "scope": "Exact symmetric Hessian; numerical stencils retain their resolution checks.",
-}))
+print(
+    json.dumps(
+        {
+            "status": "proved",
+            "negative_witness_dimension": 2,
+            "measured_dimension": 3,
+            "physical_dimension": 6,
+            "quadratic_form": "-a*x^2-b*y^2",
+            "scope": "Exact symmetric Hessian; numerical stencils retain their resolution checks.",
+        }
+    )
+)

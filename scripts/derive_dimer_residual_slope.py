@@ -22,24 +22,33 @@ def main():
     reflection = sp.diag(-1, 1)
     residual = reflection * (gradient + a * hessian * step)
     merit = residual.dot(residual) / 2
-    assert sp.expand(sp.diff(merit, a).subs(a, 0)
-                     - gradient.dot(hessian * step)) == 0
+    assert sp.expand(sp.diff(merit, a).subs(a, 0) - gradient.dot(hessian * step)) == 0
 
     # Transverse descent at a higher-index point increases the force norm
     # for every positive step length, including every backtracking trial.
     hessian = sp.diag(-2, -1)
     gradient = sp.Matrix([sp.Rational(1, 10), 1])
     step = -reflection * gradient
-    change = sp.expand(((gradient + a * hessian * step).dot(
-        gradient + a * hessian * step) - gradient.dot(gradient)) / 2)
+    change = sp.expand(
+        (
+            (gradient + a * hessian * step).dot(gradient + a * hessian * step)
+            - gradient.dot(gradient)
+        )
+        / 2
+    )
     assert change == sp.Rational(49, 50) * a + sp.Rational(13, 25) * a**2
     assert gradient.dot(step) == -sp.Rational(99, 100)
 
     # At an index-one quadratic the same dimer direction has negative
     # initial slope. A large step can overshoot but contraction finds descent.
     hessian = sp.diag(-2, 1)
-    change = sp.expand(((gradient + a * hessian * step).dot(
-        gradient + a * hessian * step) - gradient.dot(gradient)) / 2)
+    change = sp.expand(
+        (
+            (gradient + a * hessian * step).dot(gradient + a * hessian * step)
+            - gradient.dot(gradient)
+        )
+        / 2
+    )
     assert sp.diff(change, a).subs(a, 0) == -sp.Rational(51, 50)
     assert change.subs(a, 4) > 0
     assert change.subs(a, 1) < 0

@@ -31,9 +31,9 @@ assert sp.simplify(congruence.T * hessian * congruence) == sp.diag(
 diagonal, error, coupling = sp.symbols("diagonal error coupling", positive=True)
 worst = sp.Matrix([[diagonal - error, -coupling], [-coupling, c]])
 quadratic = sp.Matrix([x, y]).dot(worst * sp.Matrix([x, y]))
-completed = c * (y - coupling * x / c) ** 2 + (
-    diagonal - error - coupling**2 / c
-) * x**2
+completed = (
+    c * (y - coupling * x / c) ** 2 + (diagonal - error - coupling**2 / c) * x**2
+)
 assert sp.expand(quadratic - completed) == 0
 
 # Each uncertain cross term is bounded below at absolute coordinates.
@@ -45,7 +45,10 @@ for sign_value in (-1, 1):
             for sign_right in (-1, 1):
                 difference = sp.expand(
                     (sign_value * coupling + sign_error * error)
-                    * sign_left * sign_right + coupling + error
+                    * sign_left
+                    * sign_right
+                    + coupling
+                    + error
                 )
                 assert difference.is_nonnegative
                 edge_checks += 1
@@ -60,7 +63,7 @@ for sign_error in (-1, 1):
 entries = sp.Matrix(sp.symbols("e0:9", nonnegative=True)).reshape(3, 3)
 vector = sp.Matrix(sp.symbols("z0:3", nonnegative=True))
 outer = vector * vector.T
-assert sp.expand(sum(entry**2 for entry in outer) - vector.dot(vector)**2) == 0
+assert sp.expand(sum(entry**2 for entry in outer) - vector.dot(vector) ** 2) == 0
 
 # A positive triangle of off-diagonal entries cannot attain three negative
 # cross terms simultaneously. Its magnitude comparison loses that fact.
@@ -80,25 +83,32 @@ mode = sp.Matrix(sp.symbols("v1 v2 v3", real=True))
 cartesian = inverse_root * mode
 cartesian_norm = sp.sqrt(cartesian.dot(cartesian))
 measured_action = hessian * cartesian / cartesian_norm
-assert sp.simplify(inverse_root * measured_action * cartesian_norm -
-                   inverse_root * hessian * inverse_root * mode) == sp.zeros(3, 1)
+assert sp.simplify(
+    inverse_root * measured_action * cartesian_norm
+    - inverse_root * hessian * inverse_root * mode
+) == sp.zeros(3, 1)
 
-print(json.dumps({
-    "status": "proved",
-    "sympy_version": sp.__version__,
-    "congruence_errors": ["zero", "zero"],
-    "comparison_quadratic_error": "zero",
-    "entrywise_comparison_cases": edge_checks,
-    "signed_positive_triangle_minimum": "1/10",
-    "magnitude_comparison_minimum": "-4/5",
-    "signed_bound_with_entrywise_error_1_over_100": "7/100",
-    "outer_product_norm_identity_error": "zero",
-    "mass_weighted_action_error": "zero",
-    "assumptions": [
-        "The measured basis spans the entire physical tangent space.",
-        "The Hessian is symmetric and the supplied error envelopes hold.",
-        "The coarse complement is bounded below in the Loewner order.",
-        "Every unresolved positive direction and its coupling to that complement is refined.",
-        "Finite-difference error estimates remain empirical on a general smooth potential.",
-    ],
-}, indent=2))
+print(
+    json.dumps(
+        {
+            "status": "proved",
+            "sympy_version": sp.__version__,
+            "congruence_errors": ["zero", "zero"],
+            "comparison_quadratic_error": "zero",
+            "entrywise_comparison_cases": edge_checks,
+            "signed_positive_triangle_minimum": "1/10",
+            "magnitude_comparison_minimum": "-4/5",
+            "signed_bound_with_entrywise_error_1_over_100": "7/100",
+            "outer_product_norm_identity_error": "zero",
+            "mass_weighted_action_error": "zero",
+            "assumptions": [
+                "The measured basis spans the entire physical tangent space.",
+                "The Hessian is symmetric and the supplied error envelopes hold.",
+                "The coarse complement is bounded below in the Loewner order.",
+                "Every unresolved positive direction and its coupling to that complement is refined.",
+                "Finite-difference error estimates remain empirical on a general smooth potential.",
+            ],
+        },
+        indent=2,
+    )
+)

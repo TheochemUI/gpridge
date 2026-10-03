@@ -23,31 +23,40 @@ assert pivoted * pivoted.T == ordered * ordered.T
 
 h, s = sp.symbols("h s", positive=True)
 c, b, d = sp.symbols("c b d", real=True)
-gradient = c*s + b*s**2 + d*s**3
+gradient = c * s + b * s**2 + d * s**3
+
+
 def central(step):
-    return sp.expand((gradient.subs(s, step)-gradient.subs(s, -step))/(2*step))
-assert sp.expand((4*central(h/2)-central(h))/3) == c
-assert sp.expand((central(h)-central(h/2))/3) == d*h**2/4
+    return sp.expand((gradient.subs(s, step) - gradient.subs(s, -step)) / (2 * step))
+
+
+assert sp.expand((4 * central(h / 2) - central(h)) / 3) == c
+assert sp.expand((central(h) - central(h / 2)) / 3) == d * h**2 / 4
 
 # The stiff direction's truncation cannot be assigned to the weak Ritz value.
 exact = sp.diag(-14, -sp.Rational(1, 1000))
 errors = sp.diag(sp.Rational(3, 1000), sp.Rational(1, 1000000))
 assert max(exact.eigenvals()) + errors[0, 0] > 0
 for ordering in (sp.eye(2), permutation):
-    upper = ordering.T * (exact+errors) * ordering
+    upper = ordering.T * (exact + errors) * ordering
     assert max(upper.eigenvals()) == -sp.Rational(999, 1000000)
 
-print(json.dumps({
-    "sympy_version": sp.__version__,
-    "ordered_transport_first_direction_preserved": True,
-    "pivoted_transport_first_direction_overlap": 0,
-    "projected_subspaces_equal": True,
-    "richardson_curvature_error": "0",
-    "coarse_truncation_at_half_step": "d*h**2/4",
-    "negative_pair_upper_bound_in_both_orders": "-999/1000000",
-    "assumptions": [
-        "The physical basis is orthonormal and projected directions are independent.",
-        "The supplied componentwise errors bound the symmetric restriction.",
-        "Richardson truncation remains an empirical estimate on a general potential.",
-    ],
-}, indent=2))
+print(
+    json.dumps(
+        {
+            "sympy_version": sp.__version__,
+            "ordered_transport_first_direction_preserved": True,
+            "pivoted_transport_first_direction_overlap": 0,
+            "projected_subspaces_equal": True,
+            "richardson_curvature_error": "0",
+            "coarse_truncation_at_half_step": "d*h**2/4",
+            "negative_pair_upper_bound_in_both_orders": "-999/1000000",
+            "assumptions": [
+                "The physical basis is orthonormal and projected directions are independent.",
+                "The supplied componentwise errors bound the symmetric restriction.",
+                "Richardson truncation remains an empirical estimate on a general potential.",
+            ],
+        },
+        indent=2,
+    )
+)

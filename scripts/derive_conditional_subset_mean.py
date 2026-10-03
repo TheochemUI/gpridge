@@ -33,13 +33,14 @@ def main():
     residual = 2 - (covariance[2:3, :2] * alpha)[0]
     variance = 1 - (covariance[2:3, :1] * subset.inv() * covariance[:1, 2:3])[0]
     weight = residual / (variance + noise)
-    cross = covariance[3, 2] - (
-        covariance[3:4, :1] * subset.inv() * covariance[:1, 2:3]
-    )[0]
+    cross = (
+        covariance[3, 2] - (covariance[3:4, :1] * subset.inv() * covariance[:1, 2:3])[0]
+    )
     correct = prior_mean + cross * weight
-    full_cross = covariance[3, 2] - (
-        covariance[3:4, :2] * background.inv() * covariance[:2, 2:3]
-    )[0]
+    full_cross = (
+        covariance[3, 2]
+        - (covariance[3:4, :2] * background.inv() * covariance[:2, 2:3])[0]
+    )
     mismatched = prior_mean + full_cross * weight
     assert abs(correct - mismatched) > sp.Rational(1, 10)
     print(f"Selected mean: {correct}; mixed-projection mean: {mismatched}")

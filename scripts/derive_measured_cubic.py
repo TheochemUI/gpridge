@@ -36,8 +36,9 @@ def contraction(axes, direction):
 
 
 expected = sp.expand(6 * energy.subs({x: mode[0], y: mode[1]}, simultaneous=True))
-rotated = sp.Matrix([[sp.Rational(3, 5), -sp.Rational(4, 5)],
-                     [sp.Rational(4, 5), sp.Rational(3, 5)]])
+rotated = sp.Matrix(
+    [[sp.Rational(3, 5), -sp.Rational(4, 5)], [sp.Rational(4, 5), sp.Rational(3, 5)]]
+)
 for axes in (sp.eye(2), rotated, rotated * sp.diag(-1, 1)):
     assert sp.simplify(contraction(axes, mode) - expected) == 0
     assert sp.simplify(contraction(axes, -mode) + expected) == 0
@@ -58,18 +59,35 @@ assert sp.expand(discriminant.subs({f: -f, cubic: -cubic}) - discriminant) == 0
 # contribution from the fifth energy derivative. Two radii remove that term.
 q = sp.symbols("q", real=True)
 third, fourth, fifth = sp.symbols("third fourth fifth", real=True)
-line_energy = (f * q + curvature * q**2 / 2 + third * q**3 / 6
-               + fourth * q**4 / 24 + fifth * q**5 / 120)
+line_energy = (
+    f * q
+    + curvature * q**2 / 2
+    + third * q**3 / 6
+    + fourth * q**4 / 24
+    + fifth * q**5 / 120
+)
 line_gradient = sp.diff(line_energy, q)
-coarse = (line_gradient.subs(q, h) + line_gradient.subs(q, -h) - 2*f) / h**2
-fine = (line_gradient.subs(q, h/2) + line_gradient.subs(q, -h/2) - 2*f) / (h/2)**2
+coarse = (line_gradient.subs(q, h) + line_gradient.subs(q, -h) - 2 * f) / h**2
+fine = (line_gradient.subs(q, h / 2) + line_gradient.subs(q, -h / 2) - 2 * f) / (
+    h / 2
+) ** 2
 assert sp.simplify((4 * fine - coarse) / 3 - third) == 0
-print(json.dumps({
-    "status": "proved",
-    "sympy_version": sp.__version__,
-    "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-    "bivariate_contraction": str(expected),
-    "checks": ["axis signs", "mode sign", "orthogonal basis",
-               "stationary discriminant", "two-radius cubic extrapolation"],
-    "limitation": "Three-distinct-axis cubic coefficients are not identified by axis stencils.",
-}, indent=2))
+print(
+    json.dumps(
+        {
+            "status": "proved",
+            "sympy_version": sp.__version__,
+            "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "bivariate_contraction": str(expected),
+            "checks": [
+                "axis signs",
+                "mode sign",
+                "orthogonal basis",
+                "stationary discriminant",
+                "two-radius cubic extrapolation",
+            ],
+            "limitation": "Three-distinct-axis cubic coefficients are not identified by axis stencils.",
+        },
+        indent=2,
+    )
+)
