@@ -1,7 +1,8 @@
-"""Exact identities for analytic dimer rotation and centered GP projection.
+"""Exact identities for dimer rotation, covariance and complement acquisition.
 
 Source: gpr/dimer/Dimer.cpp, Dimer::rotateWithHessian.
 Source: gpr/ml/gp/Variance.cpp, subtractStableBasisProjectedCrossCovariance.
+Source: gpr/AtomicDimer.cpp, AtomicDimer::resolveAdditionalNegativeMode.
 The checks certify algebra over exact inputs, not compiled floating point
 execution, eigensolver accuracy, or global saddle-search convergence.
 """
@@ -123,11 +124,74 @@ def verify_projection_error():
     print("PASS covariance error: retained and complement contributions are explicit")
 
 
+
+def verify_unmeasured_curvature():
+    hessian = symbolic_matrix("h", 3, 3)
+    hessian = (hessian + hessian.T) / 2
+    # A rotated rational basis checks the identity without coordinate axes.
+    direction = sp.Matrix([sp.Rational(3, 5), sp.Rational(4, 5), 0])
+    basis = sp.Matrix([[sp.Rational(-4, 5), 0], [sp.Rational(3, 5), 0], [0, 1]])
+    assert basis.T * basis == sp.eye(2)
+    assert basis.T * direction == sp.zeros(2, 1)
+    assert direction.dot(direction) == 1
+    shift = sp.symbols("shift", real=True)
+    perturbed = hessian + shift * direction * direction.T
+    assert sp.expand(perturbed * basis - hessian * basis) == sp.zeros(3, 2)
+    assert perturbed == perturbed.T
+    assert sp.expand(direction.dot((perturbed - hessian) * direction) - shift) == 0
+    target = sp.symbols("target", real=True)
+    selected = perturbed.subs(shift, target - direction.dot(hessian * direction))
+    assert sp.expand(selected * basis - hessian * basis) == sp.zeros(3, 2)
+    assert sp.expand(direction.dot(selected * direction) - target) == 0
+    print("PASS complement: measured actions permit either curvature sign")
+
+
+def verify_complement_acquisition():
+    basis = sp.eye(3)[:, :2]
+    skew = sp.Rational(1, 100)
+    hint = -sp.Rational(1, 1000)
+    prior = sp.diag(-4, 1, hint)
+    error = sp.Matrix([[0, skew], [-skew, 0], [0, 0]])
+    actions = prior * basis + error
+    residual = actions - prior * basis
+    projected = basis.T * residual
+    completed = prior + residual * basis.T + basis * residual.T
+    completed -= basis * ((projected + projected.T) / 2) * basis.T
+    completed = (completed + completed.T) / 2
+    assert completed == prior
+    projected = basis.T * actions
+    symmetric = (projected + projected.T) / 2
+    resolution = ((projected - projected.T) / 2).norm()
+    assert symmetric == sp.diag(-4, 1)
+    assert resolution == sp.sqrt(2) / 100
+    second_ritz_residual = (actions[:, 1] - basis[:, 1]).norm()
+    assert second_ritz_residual == skew
+    assert second_ritz_residual < resolution
+    # This is the source-defined acquisition floor, not an eigensolver bound.
+    roundoff = sp.Rational(1, 2**52) * 3 * completed.norm()
+    assert 0 < roundoff < -hint < resolution
+    for flat in [0, -hint / 2]:
+        assert not (hint < -sp.Max(resolution, roundoff, flat))
+        assert hint < -sp.Max(roundoff, flat)
+    assert not (hint < -sp.Max(roundoff, -hint))
+    assert not (-roundoff < -sp.Max(roundoff, 0))
+    # Both Hessians produce the same measured columns and the same skew error.
+    # Only a measurement outside the span distinguishes their transverse signs.
+    positive_truth = sp.diag(-4, 1, -hint)
+    negative_truth = sp.diag(-4, 1, hint)
+    assert positive_truth * basis + error == actions
+    assert negative_truth * basis + error == actions
+    assert positive_truth[2, 2] > 0 and negative_truth[2, 2] < 0
+    print("PASS acquisition: weak model hint requests a probe, not a sign verdict")
+
+
 def main():
     verify_plane()
     verify_endpoint()
     verify_centered_projection()
     verify_projection_error()
+    verify_unmeasured_curvature()
+    verify_complement_acquisition()
 
 
 if __name__ == "__main__":
