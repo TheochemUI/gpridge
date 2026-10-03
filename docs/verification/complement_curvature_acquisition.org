@@ -1,0 +1,99 @@
+#+TITLE: Measuring curvature outside the sampled subspace
+
+* What measured actions determine
+
+Let Q contain the measured directions and let Y = H Q contain their exact
+Hessian actions. For any unit vector q with q^T Q = 0, define
+
+#+begin_example
+H_c = H + c q q^T.
+H_c Q = H Q,
+q^T H_c q = q^T H q + c.
+#+end_example
+
+The update preserves symmetry. Choosing c permits either curvature sign along
+q, while every measured action remains identical. The identity also holds with
+a fixed measurement error Y = H Q + E shared by both matrices. It does not
+require the measured span to be invariant under H.
+
+A residual can show that a measured Ritz pair has converged within its span.
+That residual does not bound an unconstrained Hessian block outside the span.
+A negative model completion can supply a direction for another measurement.
+Its sign alone cannot certify the measured Hessian index.
+
+* Acquisition floor
+
+The terminal index check is =AtomicDimer::resolveAdditionalNegativeMode= in
+=gpr/AtomicDimer.cpp=. Its final complement probe uses three scalars:
+
+- lambda is the second eigenvalue of the completed Hessian C.
+- a = epsilon d ||C||_F is the arithmetic floor, with physical dimension d.
+- f is the configured flatness floor for the proposed mode.
+
+The probe requires lambda < -max(a, f). A floor that also includes measured
+resolution r requires lambda < -max(r, a, f). Every proposal satisfying the
+latter condition also satisfies the former. When r >= max(a, f), their
+additional proposals lie exactly in [-r, -max(a, f)).
+
+The arithmetic floor is a source-defined acquisition threshold. These proofs
+do not establish that it bounds Eigen's eigenvalue error. The guard changes
+which direction receives a true-surface stencil. The measured negative-pair
+check and final saddle validation retain their own acceptance conditions.
+
+* Explicit counterexample
+
+Consider Q = [e1,e2], the completion C = diag(-4,1,-1/1000), and measured actions
+
+#+begin_example
+Y = [-4,   1/100;
+     -1/100,   1;
+          0,   0].
+#+end_example
+
+The symmetric measured block is diag(-4,1). Its skew part gives resolution
+sqrt(2)/100, and the second Ritz residual has norm 1/100. That residual lies
+within the measured resolution, while the completed second eigenvalue is
+-1/1000. The model acquisition floor is about 2.75e-15 in binary64 arithmetic.
+With f = 0, the complement probe proceeds; a guard including r suppresses it.
+
+Both H_minus = diag(-4,1,-1/1000) and H_plus = diag(-4,1,1/1000) yield these
+measured actions with the same skew error. Their Hessian indices differ.
+Measuring the third direction distinguishes them.
+
+* Proof assets and source correspondence
+
+The exact matrix checks are in =scripts/derive_dimer_plane_covariance.py=.
+They verify a rotated rational basis and reproduce the counterexample using
+exact arithmetic. Its completion follows =completeMeasuredHessian=, and its
+resolution follows =analyzeMeasuredCurvature=. Both functions are in
+=gpr/optimization/MeasuredCurvatureSpectrum.h=.
+
+The finite-dimensional Lean statements are in
+=proofs/lean/GprOptim/KrylovIndex.lean=. They prove unchanged measured columns,
+preserved symmetry, arbitrary complementary curvature, and the two acquisition
+guard implications. Their assumptions appear in each theorem statement.
+
+The Sollya checks are in =scripts/verify_dimer_plane_covariance.sollya=. They
+round scalar evaluations at three binary scales and two flatness settings.
+They check predicate margins and refusal at the configured floors. They do
+not simulate Eigen's reduction order or eigensolver.
+
+The entrypoint =scripts/check_dimer_plane_covariance.py= runs SymPy and Sollya.
+It rejects false, missing, repeated, unknown or malformed certificates and any
+other nonempty output. Both Python entrypoints refuse optimized execution,
+which disables assertions.
+
+On a build host with SymPy, Sollya and the pinned Lean dependencies available,
+run the checks from the repository root:
+
+#+begin_src sh
+python scripts/check_dimer_plane_covariance.py
+cd proofs/lean
+lake build GprOptim
+lake env lean Audit.lean
+#+end_src
+
+A successful first command reports 82 dimer algebra certificates verified.
+The Lean audit checks the project theorems for unsupported axioms. Compilation
+and runtime tests separately check the C++ implementation. These identities
+do not prove global convergence or predict production walltime and force calls.

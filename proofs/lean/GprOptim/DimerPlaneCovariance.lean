@@ -111,8 +111,8 @@ arithmetic error. The identity does not assume an exact stored basis. -/
 theorem complement_projection_error (res projected_error arithmetic_error : n → ℝ) :
     (∑ i, (res i - projected_error i + arithmetic_error i) ^ 2) -
         (∑ i, res i ^ 2) =
-      ∑ i, -2 * res i * projected_error i + projected_error i ^ 2 +
-        2 * (res i - projected_error i) * arithmetic_error i + arithmetic_error i ^ 2 := by
+      ∑ i, (-2 * res i * projected_error i + projected_error i ^ 2 +
+        2 * (res i - projected_error i) * arithmetic_error i + arithmetic_error i ^ 2) := by
   rw [← Finset.sum_sub_distrib]
   apply Finset.sum_congr rfl
   intro i _
