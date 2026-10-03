@@ -62,12 +62,16 @@ def verify_pair_targets() -> None:
     lower_gap = a * gap * theta / denominator
     upper_gap = gap * (a + gap) / denominator
     require("harmonic_lower_gap_identity", sp.simplify(ordered - a - lower_gap) == 0)
-    require("harmonic_upper_gap_identity", sp.simplify(a + gap - ordered - upper_gap) == 0)
+    require(
+        "harmonic_upper_gap_identity", sp.simplify(a + gap - ordered - upper_gap) == 0
+    )
     require("harmonic_lower_gap_nonnegative", lower_gap.is_nonnegative)
     require("harmonic_upper_gap_nonnegative", upper_gap.is_nonnegative)
     require("harmonic_target_positive", sp.factor(ordered).is_positive)
     reversed_target = r_id.subs({rR: rP, rP: rR, t: 1 - t}, simultaneous=True)
-    require("harmonic_endpoint_order_symmetric", sp.simplify(reversed_target - r_id) == 0)
+    require(
+        "harmonic_endpoint_order_symmetric", sp.simplify(reversed_target - r_id) == 0
+    )
 
     rid_num = r_id.subs({rR: 2, rP: 3})
     samples = [rid_num.subs(t, sp.Rational(k, 10)) for k in range(11)]
@@ -81,7 +85,9 @@ def verify_pair_targets() -> None:
         sp.simplify(r_cart.subs(t, 0) - 2) == 0
         and sp.simplify(r_cart.subs(t, 1) - 2) == 0,
     )
-    require("cart_midpoint_collapses", sp.simplify(r_cart.subs(t, sp.Rational(1, 2))) == 0)
+    require(
+        "cart_midpoint_collapses", sp.simplify(r_cart.subs(t, sp.Rational(1, 2))) == 0
+    )
     eps = sp.Symbol("eps", positive=True)
     require(
         "invdist_arc_diverges_on_collapse",
@@ -99,13 +105,21 @@ def verify_harmonic_targets_need_not_be_realizable() -> None:
     distances_final = [sp.Abs(final[i] - final[j]) for i, j in pairs]
     require("initial_endpoint_distances", distances_initial == [1, 9, 10])
     require("final_endpoint_distances", distances_final == [9, 1, 10])
-    targets = [2 * left * right / (left + right) for left, right in zip(distances_initial, distances_final)]
-    require("harmonic_midpoint_targets", targets == [sp.Rational(9, 5), sp.Rational(9, 5), 10])
+    targets = [
+        2 * left * right / (left + right)
+        for left, right in zip(distances_initial, distances_final)
+    ]
+    require(
+        "harmonic_midpoint_targets",
+        targets == [sp.Rational(9, 5), sp.Rational(9, 5), 10],
+    )
     require("every_pair_target_is_positive", all(value > 0 for value in targets))
     require(
         "every_pair_target_is_endpoint_bounded",
-        all(min(left, right) <= value <= max(left, right)
-            for left, right, value in zip(distances_initial, distances_final, targets)),
+        all(
+            min(left, right) <= value <= max(left, right)
+            for left, right, value in zip(distances_initial, distances_final, targets)
+        ),
     )
     triangle_deficit = targets[2] - targets[0] - targets[1]
     require("harmonic_targets_violate_triangle", triangle_deficit == sp.Rational(32, 5))
@@ -131,16 +145,24 @@ def verify_coincident_pair_is_stationary_in_clipped_force() -> None:
     weighted_gradient = sp.Matrix.vstack(weighted_pair, -weighted_pair)
     unweighted_gradient = sp.Matrix.vstack(unweighted_pair, -unweighted_pair)
     require("clipped_weighted_gradient_is_zero", weighted_gradient == sp.zeros(6, 1))
-    require("clipped_unweighted_gradient_is_zero", unweighted_gradient == sp.zeros(6, 1))
+    require(
+        "clipped_unweighted_gradient_is_zero", unweighted_gradient == sp.zeros(6, 1)
+    )
     clipped_energy = difference**2 / (2 * floor**4)
     require("clipped_collision_energy_is_finite", clipped_energy.is_finite)
     require("clipped_collision_energy_is_positive", clipped_energy > 0)
     tangent = (final - initial) / (final - initial).norm()
     spring = ((final - midpoint).norm() - (midpoint - initial).norm()) * tangent
     projected_force = -weighted_gradient + weighted_gradient.dot(tangent) * tangent
-    require("collective_collision_force_is_zero", projected_force + spring == sp.zeros(6, 1))
-    require("full_target_collision_force_is_zero", -unweighted_gradient == sp.zeros(6, 1))
-    require("collision_target_residual_is_nonzero", target - pair_displacement.norm() == 2)
+    require(
+        "collective_collision_force_is_zero", projected_force + spring == sp.zeros(6, 1)
+    )
+    require(
+        "full_target_collision_force_is_zero", -unweighted_gradient == sp.zeros(6, 1)
+    )
+    require(
+        "collision_target_residual_is_nonzero", target - pair_displacement.norm() == 2
+    )
 
 
 def main() -> None:

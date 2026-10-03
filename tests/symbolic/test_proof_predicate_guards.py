@@ -24,7 +24,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @lru_cache
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name.removesuffix(".py"), ROOT / "scripts" / name)
+    spec = importlib.util.spec_from_file_location(
+        name.removesuffix(".py"), ROOT / "scripts" / name
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -39,7 +41,16 @@ def test_predicate_accepts_only_proved_true(script, condition):
 @pytest.mark.parametrize("script", SCRIPTS)
 @pytest.mark.parametrize(
     "condition",
-    [False, sp.false, 0, sp.Integer(0), 1, sp.Integer(1), None, sp.Symbol("x", real=True) > 0],
+    [
+        False,
+        sp.false,
+        0,
+        sp.Integer(0),
+        1,
+        sp.Integer(1),
+        None,
+        sp.Symbol("x", real=True) > 0,
+    ],
 )
 def test_predicate_rejects_false_unknown_and_nonboolean(script, condition):
     with pytest.raises(AssertionError, match="unproved FAILED"):
@@ -67,7 +78,9 @@ def test_derivation_refuses_a_false_predicate_mutation(script, monkeypatch, caps
 
 
 @pytest.mark.parametrize("script", SCRIPTS)
-@pytest.mark.parametrize("flag,level", [("-O", None), ("-OO", None), (None, "1"), (None, "2")])
+@pytest.mark.parametrize(
+    "flag,level", [("-O", None), ("-OO", None), (None, "1"), (None, "2")]
+)
 def test_optimized_derivation_refuses(script, flag, level):
     env = os.environ.copy()
     env.pop("PYTHONOPTIMIZE", None)
@@ -84,5 +97,8 @@ def test_optimized_derivation_refuses(script, flag, level):
         check=False,
     )
     assert result.returncode == 1
-    assert "RuntimeError: symbolic verification requires assertions; omit -O" in result.stderr
+    assert (
+        "RuntimeError: symbolic verification requires assertions; omit -O"
+        in result.stderr
+    )
     assert "ALL_CHECKS_PASS" not in result.stdout
