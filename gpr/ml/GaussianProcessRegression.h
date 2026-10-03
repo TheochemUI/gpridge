@@ -1437,10 +1437,10 @@ public:
     }
     /// Tied length scales. Pair types that refine a base type (environment
     /// sub-types of the element-and-role types) share the base type's
-    /// length scale until the marginal likelihood releases them: a fine
-    /// type is released when the quadratic gain of its own scale exceeds
-    /// the Occam cost of one parameter, half the log of the row count, and
-    /// refrozen when its deviation no longer pays that cost.
+    /// length scale until likelihood evidence releases them. The quadratic
+    /// gain screens a trial fit; accumulated realized gains must pay the
+    /// Occam cost of one parameter, half the log of the row count. Accepted
+    /// releases retain their independent scale within the pair-type layout.
     struct LengthScaleTies {
         std::vector<Index_t> parent;  ///< fine pair type -> base pair type
         std::vector<Index_t> leader;  ///< fine pair type -> leading member
