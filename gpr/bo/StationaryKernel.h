@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file StationaryKernel.h
+ * @brief Stationary scalar covariance: a radial function of a squared distance.
+ *
+ * The distance chooses how two parameter vectors are compared. The radial
+ * function chooses the shape along that distance. A squared exponential on
+ * one Euclidean metric is one pair, not the kernel type.
+ */
+
+#ifndef GPR_BO_STATIONARY_KERNEL_H_
+#define GPR_BO_STATIONARY_KERNEL_H_
+
+#include <Eigen/Dense>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <utility>
+
+namespace gpr {
+namespace bo {
+
+/// Squared Euclidean distance with one length scale, or one per coordinate.
+class ScaledEuclideanDistance {
+public:
+    explicit ScaledEuclideanDistance(Eigen::VectorXd length_scales)
+        : length_scales_(std::move(length_scales))
+    {
+        if (length_scales_.size() == 0) {
+            throw std::invalid_argument("length scales are empty");
+        }
+        for (Eigen::Index i = 0; i < length_scales_.size(); ++i) {
+            if (!(length_scales_[i] > 0.0) ||
+                !std::isfinite(length_scales_[i])) {
+                throw std::invalid_argument("length scale must be positive");
+            }
+        }
+    }
+
+    /// One stored scale applies to every coordinate. Otherwise the count
+    /// matches the vector.
+    template <typename Left, typename Right>
+    double squared(const Left& left, const Right& right) const
+    {
+        const Eigen::Index count = left.size();
+        if (right.size() != count) {
+            throw std::invalid_argument("distance operands differ");
+        }
+        if (length_scales_.size() != 1 && length_scales_.size() != count) {
+            throw std::invalid_argument(
+                "length scales do not match the vector");
+        }
+        double radius = 0.0;
+        for (Eigen::Index dim = 0; dim < count; ++dim) {
+            const double scale = length_scales_.size() == 1
+                                     ? length_scales_[0]
+                                     : length_scales_[dim];
+            const double scaled = (left.coeff(dim) - right.coeff(dim)) / scale;
+            radius += scaled * scaled;
+        }
+        return radius;
+    }
+
+private:
+    Eigen::VectorXd length_scales_;
+};
+
+/// k(r^2) = variance * exp(-r^2 / 2). The value at zero is the variance.
+class SquaredExponential {
+public:
+    explicit SquaredExponential(double variance = 1.0) : variance_(variance)
+    {
+        if (!(variance_ > 0.0) || !std::isfinite(variance_)) {
+            throw std::invalid_argument("signal variance must be positive");
+        }
+    }
+
+    double operator()(double squared_distance) const
+    {
+        return variance_ * std::exp(-0.5 * squared_distance);
+    }
+
+    [[nodiscard]] double variance() const noexcept
+    {
+        return variance_;
+    }
+
+private:
+    double variance_;
+};
+
+/// Matern 5/2 of the Euclidean radius, k(0) = variance.
+class Matern52 {
+public:
+    explicit Matern52(double variance = 1.0) : variance_(variance)
+    {
+        if (!(variance_ > 0.0) || !std::isfinite(variance_)) {
+            throw std::invalid_argument("signal variance must be positive");
+        }
+    }
+
+    double operator()(double squared_distance) const
+    {
+        const double radius = std::sqrt(std::max(0.0, squared_distance));
+        const double root_five = std::sqrt(5.0);
+        const double polynomial =
+            1.0 + root_five * radius + (5.0 / 3.0) * squared_distance;
+        return variance_ * polynomial * std::exp(-root_five * radius);
+    }
+
+    [[nodiscard]] double variance() const noexcept
+    {
+        return variance_;
+    }
+
+private:
+    double variance_;
+};
+
+/// Covariance k(d(x, x')). Distance::squared and Radial::operator()(double).
+template <typename Distance, typename Radial>
+class StationaryKernel {
+public:
+    StationaryKernel(Distance distance, Radial radial)
+        : distance_(std::move(distance)), radial_(std::move(radial))
+    {
+    }
+
+    template <typename Left, typename Right>
+    double covariance(const Left& left, const Right& right) const
+    {
+        return radial_(distance_.squared(left, right));
+    }
+
+private:
+    Distance distance_;
+    Radial radial_;
+};
+
+template <typename Distance, typename Radial>
+StationaryKernel<Distance, Radial> stationaryKernel(Distance distance,
+                                                    Radial radial)
+{
+    return StationaryKernel<Distance, Radial>(std::move(distance),
+                                              std::move(radial));
+}
+
+}  // namespace bo
+}  // namespace gpr
+
+#endif  // GPR_BO_STATIONARY_KERNEL_H_

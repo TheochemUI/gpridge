@@ -27,6 +27,7 @@
 
 #include "gpr/bo/ExpectedImprovement.h"
 #include "gpr/bo/ScalarGaussianProcess.h"
+#include "gpr/bo/StationaryKernel.h"
 
 namespace gpr {
 namespace bo {
@@ -47,7 +48,8 @@ struct ParameterSearchConfig {
     int initial_evaluations = 0;
     int acquisition_evaluations = 20;
     int candidate_count = 256;
-    /// ARD length scales in the unit cube. One value is used on every axis.
+    /// Length scale of the default scaled-Euclidean kernel, on every axis.
+    /// A kernel passed to minimize keeps its own distance.
     double length_scale = 0.35;
     double noise_variance = 1e-8;
     /// Stop once the best loss is at or below this value. Negative disables.
@@ -287,17 +289,17 @@ void nelderMead(Evaluate&& evaluate, const Eigen::VectorXd& start,
 
 }  // namespace detail
 
-template <typename Objective>
+template <typename Objective, typename Kernel>
 ParameterSearchResult minimize(Objective&& objective,
                                const std::vector<ParameterBound>& bounds,
-                               const ParameterSearchConfig& config)
+                               const ParameterSearchConfig& config,
+                               const Kernel& kernel)
 {
     const int dimension = static_cast<int>(bounds.size());
     if (dimension <= 0) {
         throw std::invalid_argument("parameter search needs a bound");
     }
-    if (!(config.length_scale > 0.0) || config.candidate_count <= 0 ||
-        config.acquisition_evaluations < 0) {
+    if (config.candidate_count <= 0 || config.acquisition_evaluations < 0) {
         throw std::invalid_argument("parameter search config is invalid");
     }
     for (const ParameterBound& bound: bounds) {
@@ -350,10 +352,7 @@ ParameterSearchResult minimize(Objective&& objective,
         initial_lo >= 0.0 &&
         initial_hi > std::pow(10.0, 2.5) * std::max(initial_lo, 1e-12);
 
-    ScalarGaussianProcess gp;
-    gp.setLengthScales(
-        Eigen::VectorXd::Constant(dimension, config.length_scale));
-    gp.setSignalVariance(1.0);
+    ScalarGaussianProcess<Kernel> gp(kernel);
     gp.setNoiseVariance(config.noise_variance);
 
     for (int step = 0; step < config.acquisition_evaluations; ++step) {
@@ -465,6 +464,26 @@ ParameterSearchResult minimize(Objective&& objective,
     result.loss = losses[static_cast<std::size_t>(best)];
     result.evaluations = static_cast<int>(losses.size());
     return result;
+}
+
+/// Default kernel: one length scale on every unit-cube axis, squared
+/// exponential.
+template <typename Objective>
+ParameterSearchResult minimize(Objective&& objective,
+                               const std::vector<ParameterBound>& bounds,
+                               const ParameterSearchConfig& config)
+{
+    if (bounds.empty()) {
+        throw std::invalid_argument("parameter search needs a bound");
+    }
+    if (!(config.length_scale > 0.0) || !std::isfinite(config.length_scale)) {
+        throw std::invalid_argument("parameter search config is invalid");
+    }
+    const auto kernel = stationaryKernel(
+        ScaledEuclideanDistance(Eigen::VectorXd::Constant(
+            static_cast<Eigen::Index>(bounds.size()), config.length_scale)),
+        SquaredExponential(1.0));
+    return minimize(std::forward<Objective>(objective), bounds, config, kernel);
 }
 
 }  // namespace bo
