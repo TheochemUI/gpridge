@@ -46,7 +46,7 @@ def verify_plane():
 
 def verify_endpoint():
     x, y, h, beta = sp.symbols("x y h beta", real=True)
-    energy = -x**2 + y**2 + beta * x**3
+    energy = -(x**2) + y**2 + beta * x**3
     gradient = sp.Matrix([sp.diff(energy, x), sp.diff(energy, y)])
     hessian = sp.hessian(energy, (x, y)).subs({x: 0, y: 0})
     linear_endpoint = hessian * sp.Matrix([h, 0])
@@ -81,7 +81,9 @@ def verify_centered_projection():
     complement = sp.symbols("wc", real=True)
     direct_z = project * cross
     direct_r = cross - lift * direct_z
-    direct = prior - direct_z.T * inverse * direct_z - complement * direct_r.T * direct_r
+    direct = (
+        prior - direct_z.T * inverse * direct_z - complement * direct_r.T * direct_r
+    )
     centered = prior - z.T * inverse * z - complement * r.T * r
     assert sp.simplify(centered - direct) == sp.zeros(count, count)
 
@@ -92,7 +94,9 @@ def verify_centered_projection():
     contracted -= ((z * weights).T * inverse * (z * weights))[0]
     contracted -= complement * ((r * weights).T * (r * weights))[0]
     assert sp.expand((weights.T * centered * weights)[0] - contracted) == 0
-    print("PASS covariance: centered projection, complement, and joint functional agree")
+    print(
+        "PASS covariance: centered projection, complement, and joint functional agree"
+    )
 
 
 def main():
