@@ -359,13 +359,8 @@ endif()
 target_compile_features(gpr_optim PUBLIC cxx_std_20)
 
 if(TARGET rgpot)
-    # rgpot provides CuH2Pot and the ForceInput/ForceOut interface.
-    # Use PRIVATE to avoid exporting rgpot in the install target set.
-    get_target_property(_rgpot_incs rgpot INTERFACE_INCLUDE_DIRECTORIES)
-    if(_rgpot_incs)
-        target_include_directories(gpr_optim PUBLIC ${_rgpot_incs})
-    endif()
-    target_link_libraries(gpr_optim PRIVATE rgpot)
+    # Public potential adapters instantiate rgpot types in consumer code.
+    target_link_libraries(gpr_optim PUBLIC rgpot)
 endif()
 
 # --- Optional features ---
