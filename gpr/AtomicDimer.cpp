@@ -4886,19 +4886,23 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     // attached models, and physical prior means retain absolute energies.
     E_zero_level = middle_point.E;
     if (keepsAbsoluteEnergies()) E_zero_level.setZero();
+    bool observations_changed = (E_zero_level.array() != 0.0).any();
     problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
     problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
-    if (gpr_model->activePosteriorRefitsEnabled())
-        refit_oracle_batch_.append(middle_point);
 
     bool retained_seed = false;
-    if (supplied_measurement && all_obs.R.cols() == middle_point.R.cols() &&
+    if (all_obs.R.cols() == middle_point.R.cols() &&
         all_obs.E.rows() == all_obs.R.rows() && all_obs.E.cols() == 1 &&
         all_obs.G.rows() == all_obs.R.rows() &&
         all_obs.G.cols() == middle_point.G.cols()) {
         for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row) {
             if ((all_obs.R.row(row).array() == middle_point.R.row(0).array())
                     .all()) {
+                observations_changed |=
+                    (all_obs.E.row(row).array() != middle_point.E.row(0).array())
+                        .any() ||
+                    (all_obs.G.row(row).array() != middle_point.G.row(0).array())
+                        .any();
                 all_obs.E.row(row) = middle_point.E.row(0);
                 all_obs.G.row(row) = middle_point.G.row(0);
                 retained_seed = true;
@@ -4907,8 +4911,15 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     }
     if (!retained_seed) {
         all_obs.append(middle_point);
+        observations_changed = true;
     }
-    markObservedDataChanged();
+    // An identical measurement at an owned geometry preserves its fitted
+    // posterior. Changed values and changes of energy origin require a refit.
+    if (observations_changed) {
+        if (gpr_model->activePosteriorRefitsEnabled())
+            refit_oracle_batch_.append(middle_point);
+        markObservedDataChanged();
+    }
 }
 
 void AtomicDimer::recordImspeQueryHistory(const gpr::Coord& R_query)
