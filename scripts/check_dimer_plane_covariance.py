@@ -48,19 +48,30 @@ def verify_certificates(output: str) -> int:
     return seen.total()
 
 
+def verify_sollya(script: Path) -> int:
+    result = subprocess.run(
+        ["sollya", "--flush", str(script)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.stderr:
+        sys.stderr.write(result.stderr)
+    try:
+        result.check_returncode()
+        return verify_certificates(result.stdout)
+    except (subprocess.CalledProcessError, ValueError):
+        sys.stderr.write(result.stdout)
+        raise
+
+
 def main() -> None:
     scripts = Path(__file__).resolve().parent
     subprocess.run(
         [sys.executable, str(scripts / "derive_dimer_plane_covariance.py")],
         check=True,
     )
-    result = subprocess.run(
-        ["sollya", "--flush", str(scripts / "verify_dimer_plane_covariance.sollya")],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    count = verify_certificates(result.stdout)
+    count = verify_sollya(scripts / "verify_dimer_plane_covariance.sollya")
     print(f"{count} dimer algebra certificates verified")
 
 
