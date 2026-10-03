@@ -21,6 +21,7 @@
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
+#include "../MapLBFGS.h"
 #include "../PhaseTimers.h"
 #include "../RgminOpt.h"
 #include "LaplacePosteriorTypes.h"
@@ -335,6 +336,7 @@ bool improveMapStart(Eigen::VectorXd warm,
     evaluate(theta, value, gradient);
     return false;
 }
+#endif
 
 /// The optimizer's first step under the Barzilai-Borwein scale of the
 /// secant between the fit's start and its warm point, against the
@@ -363,6 +365,7 @@ bool warmStartStationary(const Eigen::VectorXd& start,
     return std::isfinite(step) && threshold > 0.0 && step < threshold;
 }
 
+#ifdef USE_RGMIN
 struct ChartFitObjective {
     ConditionalPosterior& posterior;
     const ResidualFitConditioning& conditioning;
@@ -475,6 +478,8 @@ struct ChartFitObjective {
         }
     }
 };
+
+#endif
 
 struct ActiveFitObjective {
     GaussianProcessRegression& model;
@@ -678,7 +683,7 @@ struct AdditivePairFitObjective {
 };
 #endif
 
-#ifdef GPR_USE_FEATOMIC
+#if defined(GPR_USE_FEATOMIC) && defined(USE_RGMIN)
 struct EnvironmentFitObjective {
     ConditionalPosterior& posterior;
     const ResidualFitConditioning& conditioning;
@@ -800,7 +805,6 @@ SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
     }
     return scales;
 }
-#endif
 #endif
 
 }  // namespace
@@ -1161,13 +1165,6 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     // rows, then fitted to the added observations with the background fixed.
     ScopedPhaseTimer correction_timer(PhaseTimers::correction_seconds);
     active_kernel_evidence_.clear();
-#ifndef USE_RGMIN
-    (void)full_observation;
-    (void)active_lengths;
-    (void)compare_cartesian_residual;
-    (void)select_components;
-    return false;
-#else
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
         active_lengths.size() !=
             static_cast<std::size_t>(
@@ -1346,10 +1343,14 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         log_man << "Active correction: warm start stationary (secant step "
                 << secant_step << "); conditioning without a fit.\n";
 
+#ifdef USE_RGMIN
     funcmin::RgminOpt optimizer;
-    optimizer.setAlgorithmSettings(settings);
     optimizer.setBox(lower, upper);
     optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
+#else
+    funcmin::MapLBFGS optimizer;
+#endif
+    optimizer.setAlgorithmSettings(settings);
     const Eigen::VectorXd initial_reduced = reduced;
     if (!stationary_warm_start)
         optimizer.optimize(rows, indices, targets, reduced,
@@ -1492,7 +1493,6 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                 << " -> " << value << ", gradient norm " << gradient.norm()
                 << "\n";
     return true;
-#endif
 }
 
 void GaussianProcessRegression::selectCartesianResidual(
