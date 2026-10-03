@@ -818,7 +818,7 @@ TEST(GPNEBTest, ActiveSetBudgetRetainsAcquiredCorrectionsAndBandAnchors)
             if (session.training_obs.R.row(row).transpose().isApprox(
                     positions[i])) {
                 found = true;
-                EXPECT_DOUBLE_EQ(session.training_obs.E(0, row), i);
+                EXPECT_DOUBLE_EQ(session.training_obs.E(row, 0), i);
                 EXPECT_TRUE(
                     session.training_obs.G.row(row).transpose().isApprox(
                         positions[i]));
