@@ -3,8 +3,10 @@
 // See LICENSE for details.
 #include "PairLocalKernel.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 #include "../../../backend/Macros.h"
 #include "../../auxiliary/MinImage.h"
@@ -122,15 +124,48 @@ TileEvaluator::TileEvaluator(const Geometry& geometry, const Weights& weights)
 
 TileEvaluator::TileEvaluator(const Geometry& left, const Geometry& right,
                              const Weights& weights)
-    : geometry_(left), right_(right), weights_(weights)
+    : TileEvaluator(left, right, weights, {})
 {
-    length_count_ = weights.scalar_length ? 1 : left.n_pt;
-    s_t_.setZero(left.n_pt);
+}
+
+TileEvaluator::TileEvaluator(
+    const Geometry& geometry, const Weights& weights,
+    const std::vector<Eigen::Index>& derivative_groups)
+    : TileEvaluator(geometry, geometry, weights, derivative_groups)
+{
+}
+
+TileEvaluator::TileEvaluator(
+    const Geometry& left, const Geometry& right, const Weights& weights,
+    const std::vector<Eigen::Index>& derivative_groups)
+    : geometry_(left), right_(right), weights_(weights),
+      derivative_groups_(derivative_groups)
+{
+    Eigen::Index group_count = left.n_pt;
+    if (!derivative_groups_.empty()) {
+        if (derivative_groups_.size() != static_cast<std::size_t>(left.n_pt))
+            throw std::invalid_argument("Pair derivative group count mismatch");
+        std::vector<bool> seen(static_cast<std::size_t>(left.n_pt), false);
+        group_count = 0;
+        for (const Eigen::Index group: derivative_groups_) {
+            if (group < 0 || group >= left.n_pt)
+                throw std::invalid_argument("Invalid pair derivative group");
+            seen[static_cast<std::size_t>(group)] = true;
+            group_count = std::max(group_count, group + 1);
+        }
+        if (std::find(seen.begin(), seen.begin() + group_count, false) !=
+            seen.begin() + group_count)
+            throw std::invalid_argument("Pair derivative groups are not compact");
+        if (weights.scalar_length && group_count != 1)
+            throw std::invalid_argument("A shared length requires one group");
+    }
+    length_count_ = weights.scalar_length ? 1 : group_count;
+    s_t_.setZero(group_count);
     coef_.setZero(static_cast<Eigen::Index>(left.pairs.size()));
     g_.setZero(left.dof);
     h_.setZero(left.dof);
-    gt_.setZero(left.n_pt, left.dof);
-    ht_.setZero(left.n_pt, left.dof);
+    gt_.setZero(group_count, left.dof);
+    ht_.setZero(group_count, left.dof);
 }
 
 void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
@@ -145,17 +180,17 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
         const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
         const double w = weights_.inverse_square(pair.type);
         const double d = geometry_.q(i, f) - right_.q(j, f);
-        s_t_(pair.type) += w * d * d;
+        s_t_(groupIndex(pair.type)) += w * d * d;
         const double coef = 2.0 * w * d;
         coef_(f) = coef;
         if (coef == 0.0) continue;
         const auto gi = geometry_.grad.block(i, 3 * f, 1, 3);
         const auto gj = right_.grad.block(j, 3 * f, 1, 3);
-        gt_.block(pair.type, 3 * pair.first, 1, 3) += coef * gi;
-        ht_.block(pair.type, 3 * pair.first, 1, 3) += coef * gj;
+        gt_.block(groupIndex(pair.type), 3 * pair.first, 1, 3) += coef * gi;
+        ht_.block(groupIndex(pair.type), 3 * pair.first, 1, 3) += coef * gj;
         if (pair.second >= 0) {
-            gt_.block(pair.type, 3 * pair.second, 1, 3) -= coef * gi;
-            ht_.block(pair.type, 3 * pair.second, 1, 3) -= coef * gj;
+            gt_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -= coef * gi;
+            ht_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -= coef * gj;
         }
     }
     g_ = gt_.colwise().sum().transpose();
@@ -183,7 +218,7 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
                                        const Eigen::Index only_type) {
         for (Eigen::Index f = 0; f < n_pairs; ++f) {
             const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
-            if (only_type >= 0 && pair.type != only_type) continue;
+            if (only_type >= 0 && groupIndex(pair.type) != only_type) continue;
             const double w = weights_.inverse_square(pair.type);
             if (w == 0.0) continue;
             const Eigen::Matrix3d product =
@@ -213,7 +248,7 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
         add_pair_products(out, -4.0 * kernel_, t);
     };
     if (weights_.scalar_length) {
-        for (Eigen::Index t = 0; t < geometry_.n_pt; ++t) add_length(t);
+        for (Eigen::Index t = 0; t < s_t_.size(); ++t) add_length(t);
     } else {
         add_length(parameter - 1);
     }
@@ -224,7 +259,7 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
                              Eigen::VectorXd& out) const
 {
     const Eigen::Index dof = geometry_.dof;
-    const Eigen::Index n_pt = geometry_.n_pt;
+    const Eigen::Index n_pt = s_t_.size();
     const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
     out.setZero(parameterCount());
     const auto entry = [&](Eigen::Index c, Eigen::Index cc) {
@@ -253,7 +288,7 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
                 sigma += weight * gi(d) * gj(e);
             }
         }
-        sigma_t(pair.type) += w * sigma;
+        sigma_t(groupIndex(pair.type)) += w * sigma;
     }
     const double sigma_sum = sigma_t.sum();
     if (lower_only) {
@@ -297,7 +332,7 @@ void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
                               Eigen::VectorXd& out) const
 {
     const Eigen::Index dof = geometry_.dof;
-    const Eigen::Index n_pt = geometry_.n_pt;
+    const Eigen::Index n_pt = s_t_.size();
     const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
     out.setZero(parameterCount());
     const Eigen::Map<const Eigen::VectorXd> ai(alpha_i + 1, dof);
@@ -317,7 +352,7 @@ void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
             ri -= ai.segment<3>(3 * pair.second);
             rj -= aj.segment<3>(3 * pair.second);
         }
-        mixed_t(pair.type) += w * gi.dot(ri) * gj.dot(rj);
+        mixed_t(groupIndex(pair.type)) += w * gi.dot(ri) * gj.dot(rj);
     }
     const double left = alpha_i[0] - g_.dot(ai);
     const double right = alpha_j[0] + h_.dot(aj);
@@ -335,7 +370,7 @@ void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
 void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
 {
     const Eigen::Index dof = geometry_.dof;
-    const Eigen::Index n_pt = geometry_.n_pt;
+    const Eigen::Index n_pt = s_t_.size();
     const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
     out.setZero(parameterCount(), dof + 1);
     // Per channel and type: sum_{f in t} w_f J_if,n J_jf,n.
@@ -347,10 +382,10 @@ void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
         const Eigen::Array3d product =
             w * geometry_.grad.block(i_, 3 * f, 1, 3).transpose().array() *
             right_.grad.block(j_, 3 * f, 1, 3).transpose().array();
-        pair_diag.block(pair.type, 3 * pair.first, 1, 3) +=
+        pair_diag.block(groupIndex(pair.type), 3 * pair.first, 1, 3) +=
             product.matrix().transpose();
         if (pair.second >= 0)
-            pair_diag.block(pair.type, 3 * pair.second, 1, 3) +=
+            pair_diag.block(groupIndex(pair.type), 3 * pair.second, 1, 3) +=
                 product.matrix().transpose();
     }
     const Eigen::RowVectorXd pair_diag_sum = pair_diag.colwise().sum();
