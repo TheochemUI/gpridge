@@ -1416,9 +1416,9 @@ private:
     /// two-dimensional subspace requests a measured escape and a full refit.
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
-    /// Order-one partitioned rational-function search on the true surface
-    /// from a measured higher-order saddle; true when it reaches a
-    /// force-converged point distinct from the midpoint.
+    /// Order-one search on the fitted surrogate from a measured higher-order
+    /// point. Measures and retains a distinct endpoint inside the trust
+    /// region; the caller checks physical convergence and saddle index.
     bool escapeByOrderOneSaddleSession(const gpr::Observation& midpoint,
                                        pot::PotentialWrapper& potential,
                                        gpr::Observation& recovery);
