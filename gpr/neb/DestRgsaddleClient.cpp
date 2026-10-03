@@ -52,6 +52,10 @@ bool DestRgsaddleClient::load(const std::string& path)
     ssad_step_ = nullptr;
     ssad_pos_ = nullptr;
     ssad_free_ = nullptr;
+    idx1_create_ = nullptr;
+    idx1_step_ = nullptr;
+    idx1_pos_ = nullptr;
+    idx1_free_ = nullptr;
     mmode_create_ = nullptr;
     mmode_step_ = nullptr;
     mmode_pos_ = nullptr;
@@ -92,6 +96,14 @@ bool DestRgsaddleClient::load(const std::string& path)
         dlsym(lib_, "rgsaddle_sella_saddle_position"));
     ssad_free_ = reinterpret_cast<ssad_free_fn>(
         dlsym(lib_, "rgsaddle_sella_saddle_free"));
+    idx1_create_ = reinterpret_cast<idx1_create_fn>(
+        dlsym(lib_, "rgsaddle_index1_create"));
+    idx1_step_ = reinterpret_cast<idx1_step_fn>(
+        dlsym(lib_, "rgsaddle_index1_step"));
+    idx1_pos_ = reinterpret_cast<idx1_pos_fn>(
+        dlsym(lib_, "rgsaddle_index1_position"));
+    idx1_free_ = reinterpret_cast<idx1_free_fn>(
+        dlsym(lib_, "rgsaddle_index1_free"));
     mmode_create_ = reinterpret_cast<mmode_create_fn>(
         dlsym(lib_, "rgsaddle_minmode_create"));
     mmode_step_ =
@@ -112,6 +124,7 @@ bool DestRgsaddleClient::load(const std::string& path)
         lib_ = nullptr;
         band_create_ = nullptr;
         ssad_create_ = nullptr;
+        idx1_create_ = nullptr;
         mmode_create_ = nullptr;
         kappa_force_ = nullptr;
         return false;
@@ -123,6 +136,7 @@ bool DestRgsaddleClient::load(const std::string& path)
         lib_ = nullptr;
         band_create_ = nullptr;
         ssad_create_ = nullptr;
+        idx1_create_ = nullptr;
         mmode_create_ = nullptr;
         kappa_force_ = nullptr;
         return false;
@@ -229,6 +243,33 @@ int DestRgsaddleClient::sellaSaddlePosition(SellaSaddle sess, double* out)
 {
     if (!hasSellaSaddle() || sess == nullptr) return -1;
     return ssad_pos_(sess, out);
+}
+
+DestRgsaddleClient::Index1 DestRgsaddleClient::index1Create(
+    const gpr_rgsaddle_index1_config_t* cfg, int64_t n_atoms,
+    const double* position, const double* hessian, const double* masses)
+{
+    if (!hasIndex1() || cfg == nullptr) return nullptr;
+    return idx1_create_(cfg, n_atoms, position, hessian, masses);
+}
+
+int DestRgsaddleClient::index1Step(Index1 sess,
+                                   gpr_rgsaddle_surface_fn surface,
+                                   void* user, gpr_rgsaddle_report_t* out)
+{
+    if (!hasIndex1() || sess == nullptr) return -1;
+    return idx1_step_(sess, surface, user, out);
+}
+
+int DestRgsaddleClient::index1Position(Index1 sess, double* out)
+{
+    if (!hasIndex1() || sess == nullptr) return -1;
+    return idx1_pos_(sess, out);
+}
+
+void DestRgsaddleClient::index1Free(Index1 sess)
+{
+    if (hasIndex1() && sess != nullptr) idx1_free_(sess);
 }
 
 void DestRgsaddleClient::sellaSaddleFree(SellaSaddle sess)
