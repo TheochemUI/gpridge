@@ -81,15 +81,12 @@ Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
     return action;
 }
 
-bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
-                                                 const EigenMatrix& Kstar,
-                                                 const EigenMatrix& Kright,
-                                                 const EigenMatrix& prior,
-                                                 const double likelihood_sigma2,
-                                                 EigenMatrix& K_post,
-                                                 bool contracted_mean = false,
-                                                 Eigen::Index left_queries = 1,
-                                                 Eigen::Index right_queries = 1)
+bool subtractStableBasisProjectedCrossCovariance(
+    const StableBasisND& basis, const EigenMatrix& Kstar,
+    const EigenMatrix& Kright, const EigenMatrix& prior,
+    const double likelihood_sigma2, EigenMatrix& K_post,
+    bool contracted_mean = false, Eigen::Index left_queries = 1,
+    Eigen::Index right_queries = 1)
 {
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
     const Eigen::VectorXd& singular_values = basis.singularValues();
@@ -151,7 +148,8 @@ bool subtractStableBasisProjectedCrossCovariance(const StableBasisND& basis,
         WideMatrix wide_projected = projected.cast<long double>();
         WideMatrix wide_residual = residual.cast<long double>();
         if (centered)
-            for (Eigen::Index first = 0; first < cross.cols(); first += queries) {
+            for (Eigen::Index first = 0; first < cross.cols();
+                 first += queries) {
                 wide_projected.middleCols(first + 1, queries - 1).colwise() +=
                     projected.col(first).cast<long double>();
                 wide_residual.middleCols(first + 1, queries - 1).colwise() +=
