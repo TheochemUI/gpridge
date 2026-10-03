@@ -185,6 +185,11 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
                                   double& energy, Eigen::VectorXd& gradient) {
+        if (!mapParametersInDomain(w_current, map_cfg)) {
+            energy = std::numeric_limits<double>::infinity();
+            gradient = Eigen::VectorXd::Zero(w_current.size());
+            return;
+        }
         gpr::EnergyAndGradient eg_wrapper(energy, gradient);
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
 
@@ -203,6 +208,10 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     auto evaluate_penalized_energy = [&](const Eigen::VectorXd& w_current,
                                          double& energy) {
+        if (!mapParametersInDomain(w_current, map_cfg)) {
+            energy = std::numeric_limits<double>::infinity();
+            return;
+        }
         if constexpr (detail::HasMapObjectiveValue<ClassName>::value) {
             energy = holder.evaluateEnergy(w_current, x, x_ind, y);
             if (!std::isfinite(energy)) {
