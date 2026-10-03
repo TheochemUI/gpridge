@@ -1,0 +1,59 @@
+dieonerrormode = on!;
+prec = 512!;
+display = decimal!;
+
+/* Source: Dimer::rotateWithHessian in gpr/dimer/Dimer.cpp.
+   These explicit binary64 plane examples check a supplied exact eigenpair,
+   not Eigen's eigenvalue algorithm. All intermediates are normal. */
+u = 2^(-53);
+co = round(3/5, D, RN);
+si = round(4/5, D, RN);
+for scale in [|2^(-100), 1, 2^100|] do {
+    a = round(-2/25*scale, D, RN);
+    b = round(-36/25*scale, D, RN);
+    c = round(-23/25*scale, D, RN);
+    hx = round(round(a*co, D, RN) + round(b*si, D, RN), D, RN);
+    hy = round(round(b*co, D, RN) + round(c*si, D, RN), D, RN);
+    curvature = round(round(co*hx, D, RN) + round(si*hy, D, RN), D, RN);
+    print("CHECK plane_unit", abs(co*co + si*si - 1) <= 4*u);
+    print("CHECK plane_eigen_residual", abs(hx+2*scale*co) <= 16*u*scale
+                                      && abs(hy+2*scale*si) <= 16*u*scale);
+    print("CHECK plane_curvature", abs(curvature+2*scale) <= 16*u*scale);
+    for t in [|0, 1/2, 1, 2|] do {
+        vx = (1-t^2)/(1+t^2);
+        vy = 2*t/(1+t^2);
+        rayleigh = a*vx^2 + 2*b*vx*vy + c*vy^2;
+        enclosure = evaluate(rayleigh + 2*scale, [0; 0]);
+        print("CHECK plane_lower_bound", inf(enclosure) >= -16*u*scale);
+    };
+};
+
+/* Source: the centered projection in gpr/ml/gp/Variance.cpp.
+   Binary64 contrast projection retains a term lost by independently
+   rounded columns. Reconstruction uses a 64-bit significand, matching an
+   extended-precision target; this does not assert every long double format
+   has 64 bits or provide a full covariance-matrix error bound. */
+p = 1 + 2^(-27);
+for power in [|26, 27, 30, 35|] do {
+    delta = 2^(-power);
+    k0 = 1;
+    k1 = round(1+delta, D, RN);
+    z0 = round(p*k0, D, RN);
+    z1 = round(p*k1, D, RN);
+    difference = round(k1-k0, D, RN);
+    contrast = round(p*difference, D, RN);
+    restored = round(z0+contrast, 64, RN);
+    print("CHECK exact_input_contrast", difference == delta);
+    print("CHECK projected_contrast", contrast == p*delta);
+    print("CHECK independent_projection_loss", abs((z1-z0)-p*delta) > 0);
+    print("CHECK wide_reconstruction", round(restored-z0, 64, RN) == p*delta);
+};
+
+/* A cubic term contributes to the measured endpoint gradient even when
+   the analytic Hessian and its negative eigenvector are exact. */
+for h in [|2^(-4), 2^(-8), 2^(-12)|] do {
+    linear = -2*h;
+    endpoint = round(linear+3*h^2, D, RN);
+    print("CHECK endpoint_cubic_correction", round(endpoint-linear, D, RN) == 3*h^2);
+};
+quit;
