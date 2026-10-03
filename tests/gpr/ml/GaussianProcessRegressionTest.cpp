@@ -1510,6 +1510,139 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       GroupedPairDerivativesMatchIndependentGeometry)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const Eigen::VectorXd theta = pairLocalTheta();
+    configurePairLocalModel(*this, cfg, theta);
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 3, 47);
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(set.x, set.x_ind, geom));
+    ASSERT_TRUE(geom.pair_local.valid);
+    const auto weights =
+        gpr::pairlocal::weightsFromLogParameters(theta, cfg.n_pt);
+    ASSERT_TRUE(weights.valid);
+
+    // The reference walks Cartesian channel geometry, independently of
+    // both the fine and grouped pair-local derivative implementations.
+    gpr::TrainingKernelGeometry walked = geom;
+    walked.pair_local = {};
+    gpr::EigenMatrix covariance;
+    std::vector<gpr::EigenMatrix> derivatives;
+    const std::vector<bool> active(static_cast<std::size_t>(cfg.n_pt), true);
+    ASSERT_TRUE(this->evaluateActiveCovarianceFromGeometry(
+        walked, set.x_ind, theta, active, covariance, true, &derivatives));
+    ASSERT_EQ(derivatives.size(), static_cast<std::size_t>(cfg.n_pt + 1));
+
+    const std::vector<std::vector<Eigen::Index>> maps{
+        {0, 1, 2, 0, 1, 2},  // tied groups with nonadjacent members
+        {0, 1, 2, 3, 4, 2},  // independently released members
+        {1, 0, 1, 2, 0, 2},  // group order need not follow fine-type order
+        {0, 0, 0, 0, 0, 0}};
+    for (const auto& groups: maps) {
+        gpr::pairlocal::TileEvaluator evaluator(geom.pair_local, weights,
+                                                groups);
+        const Eigen::Index group_count =
+            *std::max_element(groups.begin(), groups.end()) + 1;
+        ASSERT_EQ(evaluator.parameterCount(), group_count + 1);
+        const Eigen::Index tile_size = evaluator.tileSize();
+        Eigen::MatrixXd weight(tile_size, tile_size);
+        Eigen::VectorXd left(tile_size), right(tile_size);
+        for (Eigen::Index a = 0; a < tile_size; ++a) {
+            left(a) = std::sin(0.31 * (a + 1));
+            right(a) = std::cos(0.47 * (a + 2));
+            for (Eigen::Index b = 0; b < tile_size; ++b)
+                weight(a, b) = std::sin(0.19 * (a + 2 * b + 1));
+        }
+        // A padded, row-major view exercises both independent strides.
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+            padded = Eigen::MatrixXd::Constant(tile_size + 2, tile_size + 3,
+                                               std::numeric_limits<double>::quiet_NaN());
+        padded.block(1, 1, tile_size, tile_size) = weight;
+        const double* strided_weight = padded.data() + padded.cols() + 1;
+        for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+            for (Eigen::Index j = 0; j < set.n_conf; ++j) {
+                evaluator.prepare(i, j);
+                Eigen::VectorXd contracted, strided, quadratic;
+                Eigen::MatrixXd diagonal;
+                evaluator.contract(weight.data(), 1, weight.rows(), false,
+                                     contracted);
+                evaluator.contract(strided_weight, padded.cols(), 1, false,
+                                     strided);
+                evaluator.quadratic(left.data(), right.data(), quadratic);
+                evaluator.diagonals(diagonal);
+                for (Eigen::Index p = 0; p <= group_count; ++p) {
+                    Eigen::MatrixXd expected =
+                        Eigen::MatrixXd::Zero(tile_size, tile_size);
+                    for (Eigen::Index a = 0; a < tile_size; ++a) {
+                        for (Eigen::Index b = 0; b < tile_size; ++b) {
+                            const Eigen::Index row = a * set.n_conf + i;
+                            const Eigen::Index col = b * set.n_conf + j;
+                            if (p == 0) {
+                                expected(a, b) = derivatives[0](row, col);
+                            } else {
+                                for (Eigen::Index t = 0; t < cfg.n_pt; ++t)
+                                    if (groups[static_cast<std::size_t>(t)] ==
+                                        p - 1)
+                                        expected(a, b) +=
+                                            derivatives[1 + t](row, col);
+                            }
+                        }
+                    }
+                    Eigen::MatrixXd actual;
+                    evaluator.tile(p, actual);
+                    const double scale =
+                        std::max(1.0, expected.cwiseAbs().maxCoeff());
+                    EXPECT_LE((actual - expected).cwiseAbs().maxCoeff(),
+                              1e-10 * scale)
+                        << "tile " << i << ',' << j << " parameter " << p;
+                    const double trace = weight.cwiseProduct(expected).sum();
+                    const double quad = left.dot(expected * right);
+                    EXPECT_NEAR(contracted(p), trace,
+                                1e-10 * std::max(1.0, std::abs(trace)));
+                    EXPECT_NEAR(strided(p), trace,
+                                1e-10 * std::max(1.0, std::abs(trace)));
+                    EXPECT_NEAR(quadratic(p), quad,
+                                1e-10 * std::max(1.0, std::abs(quad)));
+                    EXPECT_LE((diagonal.row(p).transpose() -
+                               expected.diagonal()).cwiseAbs().maxCoeff(),
+                              1e-10 * scale);
+                    if (i == j) {
+                        Eigen::MatrixXd symmetric = weight + weight.transpose();
+                        const double lower_trace =
+                            symmetric.cwiseProduct(expected).sum();
+                        symmetric.triangularView<Eigen::StrictlyUpper>()
+                            .setConstant(std::numeric_limits<double>::quiet_NaN());
+                        Eigen::VectorXd lower;
+                        evaluator.contract(symmetric.data(), 1, symmetric.rows(),
+                                             true, lower);
+                        EXPECT_NEAR(lower(p), lower_trace,
+                                    1e-10 * std::max(1.0, std::abs(lower_trace)));
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest, PairDerivativeGroupsRejectAmbiguousMaps)
+{
+    const auto cfg = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(cfg, 2, 53);
+    gpr::pairlocal::Geometry geometry;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(cfg, set.x.topRows(set.n_conf),
+                                             geometry));
+    const auto weights =
+        gpr::pairlocal::weightsFromLogParameters(pairLocalTheta(), cfg.n_pt);
+    const std::vector<std::vector<Eigen::Index>> invalid{
+        {0, 1}, {0, 1, 2, 0, 1, -1}, {0, 1, 2, 0, 1, 6},
+        {0, 2, 2, 0, 2, 2}};
+    for (const auto& groups: invalid)
+        EXPECT_THROW((gpr::pairlocal::TileEvaluator(geometry, weights, groups)),
+                     std::invalid_argument);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        PairLocalTilesReproduceTheHyperparameterGradient)
 {
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
