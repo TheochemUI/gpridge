@@ -293,6 +293,7 @@ add_library(gpr_optim
     gpr/prior/PriorUnif.cpp
     managers/io/FileManager.cpp
     managers/io/ReadConLoader.cpp
+    managers/io/SeedKernel.cpp
 )
 add_library(gpr_optim::gpr_optim ALIAS gpr_optim)
 
