@@ -38,3 +38,4 @@ import GprOptim.ConditionedForceResolution
 import GprOptim.MeasuredEscape
 import GprOptim.FactoredChartContraction
 import GprOptim.DimerPlaneCovariance
+import GprOptim.GroupedPairContraction
