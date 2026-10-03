@@ -981,4 +981,108 @@ TEST(ManifoldEnergyForceKernelTest,
         std::exception);
 }
 
+TEST(ManifoldEnergyForceKernelTest, FactoredWeightsMatchIndependentChannelBlocks)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    constexpr Eigen::Index rows = 19, channels = 10, columns = 7;
+    Eigen::MatrixXd positions = anchorPositions().transpose().replicate(rows, 1);
+    for (Eigen::Index i = 0; i < rows; ++i) {
+        positions(i, 3) += 0.021 * i;
+        positions(i, 7) -= 0.013 * i;
+    }
+    Eigen::MatrixXd constraints = Eigen::MatrixXd::Zero(3, channels - 1);
+    for (Eigen::Index atom = 0; atom < 3; ++atom)
+        constraints.middleCols(3 * atom, 3).setIdentity();
+    auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        anchorPositions(), constraints);
+    Eigen::MatrixXd left(rows * channels, columns), right(left.rows(), columns);
+    for (Eigen::Index j = 0; j < columns; ++j)
+        for (Eigen::Index i = 0; i < left.rows(); ++i) {
+            left(i, j) = std::sin(0.17 * i + 0.23 * j);
+            right(i, j) = std::cos(0.13 * i - 0.31 * j);
+        }
+    const Eigen::MatrixXd weight = left * right.transpose();
+    const auto select = [&](const Eigen::MatrixXd& factor, Eigen::Index first, Eigen::Index count) {
+        Eigen::MatrixXd block(count * channels, columns);
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            block.middleRows(channel * count, count) =
+                factor.middleRows(channel * rows + first, count);
+        return block;
+    };
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+#endif
+    for (const double length: {0.8, 1e80}) {
+        Kernel kernel(chart, 1.3, length);
+        Eigen::VectorXd visits = Eigen::VectorXd::Zero(rows);
+        const auto result = kernel.contractJointLogHyperparameterDerivatives(
+            positions,
+            [&](Eigen::Index first, Eigen::Index count) {
+                EXPECT_EQ(count, 1);
+                visits.segment(first, count).array() += 1.0;
+                return select(left, first, count);
+            },
+            [&](Eigen::Index first, Eigen::Index count) {
+                EXPECT_EQ(count, 1);
+                return select(right, first, count);
+            }, context, gpr::linalg::LocalExecutor(1));
+        gpr::linalg::ordered_sum_bcast(visits.data(), visits.size(), context);
+        EXPECT_EQ(visits, Eigen::VectorXd::Ones(rows));
+        for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
+            Kernel reference(chart, 1.3, length);
+            reference.setDerivative(parameter == 0 ? Kernel::Derivative::LogMagnitudeVariance
+                                                    : Kernel::Derivative::LogLengthScale);
+            long double expected = 0.0L;
+            for (Eigen::Index a = -1; a < channels - 1; ++a)
+                for (Eigen::Index b = -1; b < channels - 1; ++b) {
+                    const auto block = reference.covarianceBlock(positions, positions, a, b);
+                    for (Eigen::Index j = 0; j < rows; ++j)
+                        for (Eigen::Index i = 0; i < rows; ++i)
+                            expected += static_cast<long double>(block(i, j)) *
+                                        weight((a + 1) * rows + i, (b + 1) * rows + j);
+                }
+            EXPECT_NEAR(result(parameter), static_cast<double>(expected),
+                        5e-11 * (1.0 + std::abs(static_cast<double>(expected))));
+        }
+    }
+}
+
+TEST(ManifoldEnergyForceKernelTest, FactoredWeightsPreserveCompensatedCancellation)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    constexpr Eigen::Index rows = 35, channels = 10;
+    const Eigen::MatrixXd positions = anchorPositions().transpose().replicate(rows, 1);
+    const auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        anchorPositions(), Eigen::MatrixXd(0, channels - 1));
+    Kernel kernel(chart, 1.0, 0.8);
+    Eigen::MatrixXd left = Eigen::MatrixXd::Zero(rows * channels, 3);
+    Eigen::MatrixXd right = left;
+    left.row(0) << 1e16, 1.0, -1e16;
+    left.row(1) << 1e16, 2.0, -1e16;
+    right.row(0).setOnes();
+    const auto select = [&](const Eigen::MatrixXd& factor, Eigen::Index first, Eigen::Index count) {
+        Eigen::MatrixXd block(count * channels, factor.cols());
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            block.middleRows(channel * count, count) =
+                factor.middleRows(channel * rows + first, count);
+        return block;
+    };
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+#endif
+    const auto result = kernel.contractJointLogHyperparameterDerivatives(
+        positions,
+        [&](Eigen::Index first, Eigen::Index count) { return select(left, first, count); },
+        [&](Eigen::Index first, Eigen::Index count) { return select(right, first, count); },
+        context, gpr::linalg::LocalExecutor(1));
+    EXPECT_DOUBLE_EQ(result(0), 3.0);
+    EXPECT_DOUBLE_EQ(result(1), 0.0);
+}
+
 }  // namespace

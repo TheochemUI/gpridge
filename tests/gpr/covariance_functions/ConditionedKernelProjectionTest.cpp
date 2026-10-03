@@ -526,3 +526,116 @@ TEST(ConditionedKernelProjection, BoundedAdjointRowsMatchDenseTransport)
     EXPECT_THROW(projection.adjointRows(Eigen::MatrixXd::Zero(2, 2), 0, 1),
                  std::invalid_argument);
 }
+
+TEST(ConditionedKernelProjection, ObservationLiftMatchesIndependentTransport)
+{
+    GaussianKernel kernel;
+    gpr::Coord positions(3, 2);
+    positions << -0.7, 0.2, 0.1, -0.4, 0.8, 0.6;
+    const Eigen::MatrixXd joint = kernel.jointEnergyGradientCovariance(positions);
+    const std::vector<Eigen::Index> anchors{0, 1, 3, 4, 6, 7};
+    const std::vector<Eigen::Index> query{2, 5, 8};
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(6, 0.02, 0.05);
+    Eigen::MatrixXd aa = joint(anchors, anchors);
+    aa.diagonal() += noise;
+    Eigen::MatrixXd expected = Eigen::MatrixXd::Zero(9, 3);
+    expected(anchors, Eigen::all) = -aa.llt().solve(joint(anchors, query));
+    expected(query, Eigen::all).setIdentity();
+    std::shared_ptr<gpr::linalg::DistributedState> execution;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    execution = std::make_shared<gpr::linalg::DistributedState>(runtime.communication());
+    execution->configure(2, 0);
+#endif
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd covariance;
+    ASSERT_TRUE(projection.prepare(joint, 2, 1, 2, noise, covariance, execution));
+    for (Eigen::Index first = 0; first <= 3; ++first)
+        for (Eigen::Index count = 0; count <= 3 - first; ++count) {
+            const auto actual = projection.observationLiftRows(first, count);
+            ASSERT_EQ(actual.rows(), 3 * count);
+            ASSERT_EQ(actual.cols(), 3);
+            for (Eigen::Index channel = 0; channel < 3; ++channel)
+                EXPECT_LT((actual.middleRows(channel * count, count) -
+                           expected.middleRows(channel * 3 + first, count)).norm(),
+                          1e-12);
+        }
+    EXPECT_EQ(projection.observationLiftRows(2, 1), Eigen::Matrix3d::Identity());
+    EXPECT_THROW(projection.observationLiftRows(-1, 1), std::invalid_argument);
+    EXPECT_THROW(projection.observationLiftRows(2, 2), std::invalid_argument);
+    EXPECT_THROW(projection.observationLiftRows(0, -1), std::invalid_argument);
+    gpr::ConditionalKernelProjection invalid;
+    EXPECT_THROW(invalid.observationLiftRows(0, 0), std::invalid_argument);
+}
+
+TEST(ConditionedKernelProjection, FactoredChartGradientMatchesConditionalDifferences)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    gpr::Coord positions(5, 2);
+    positions << -0.7, 0.2, 0.1, -0.4, 0.8, 0.6, -0.3, 0.7, 0.6, -0.2;
+    Eigen::Matrix<double, 1, 2> constraint;
+    constraint << 1.0, 1.0;
+    auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        Eigen::Vector2d::Zero(), constraint);
+    Kernel kernel(chart, 1.3, 0.8);
+    const Eigen::MatrixXd joint = kernel.jointEnergyGradientCovariance(positions);
+    Eigen::MatrixXd fixed = 0.2 * joint;
+    fixed.diagonal().array() += 0.03;
+    const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(9, 0.02, 0.05);
+    const std::vector<Eigen::Index> anchors{0, 1, 2, 5, 6, 7, 10, 11, 12};
+    const std::vector<Eigen::Index> query{3, 4, 8, 9, 13, 14};
+    Eigen::MatrixXd weight(6, 6);
+    for (Eigen::Index j = 0; j < weight.cols(); ++j)
+        for (Eigen::Index i = 0; i < weight.rows(); ++i)
+            weight(i, j) = std::sin(0.17 * (i + j)) - 0.2 * (i == j);
+    auto context = gpr::linalg::MpiContext::local();
+    std::shared_ptr<gpr::linalg::DistributedState> execution;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+    execution = std::make_shared<gpr::linalg::DistributedState>(runtime.communication());
+    execution->configure(2, 0);
+#endif
+    gpr::ConditionalKernelProjection projection;
+    Eigen::MatrixXd covariance;
+    ASSERT_TRUE(projection.prepare(joint, fixed, 3, 2, 2, noise, covariance, execution));
+    const auto result = kernel.contractJointLogHyperparameterDerivatives(
+        positions,
+        [&](Eigen::Index first, Eigen::Index count) -> Eigen::MatrixXd {
+            return projection.observationLiftRows(first, count) * weight;
+        },
+        [&](Eigen::Index first, Eigen::Index count) {
+            return projection.observationLiftRows(first, count);
+        }, context, gpr::linalg::LocalExecutor(1));
+    const auto conditioned = [&](const Kernel& candidate) -> Eigen::MatrixXd {
+        const Eigen::MatrixXd full =
+            candidate.jointEnergyGradientCovariance(positions) + fixed;
+        Eigen::MatrixXd aa = full(anchors, anchors);
+        aa.diagonal() += noise;
+        const Eigen::MatrixXd aq = full(anchors, query);
+        return full(query, query) - aq.transpose() * aa.llt().solve(aq);
+    };
+    constexpr double h = 1e-5;
+    for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
+        Kernel derivative(chart, 1.3, 0.8), plus(chart, 1.3, 0.8), minus(chart, 1.3, 0.8);
+        derivative.setDerivative(parameter == 0 ? Kernel::Derivative::LogMagnitudeVariance
+                                                : Kernel::Derivative::LogLengthScale);
+        const Eigen::MatrixXd differential = projection.derivative(
+            derivative.jointEnergyGradientCovariance(positions));
+        const double analytic = (weight.array() * differential.array()).sum();
+        EXPECT_NEAR(result(parameter), analytic, 5e-12 * (1.0 + std::abs(analytic)));
+        if (parameter == 0) {
+            plus.setMagnitudeVariance(1.3 * std::exp(h));
+            minus.setMagnitudeVariance(1.3 * std::exp(-h));
+        } else {
+            plus.setLengthScale(0.8 * std::exp(h));
+            minus.setLengthScale(0.8 * std::exp(-h));
+        }
+        const Eigen::MatrixXd difference = (conditioned(plus) - conditioned(minus)) / (2 * h);
+        const double finite_difference = (weight.array() * difference.array()).sum();
+        EXPECT_NEAR(result(parameter), finite_difference,
+                    2e-7 * (1.0 + std::abs(finite_difference)));
+    }
+}
