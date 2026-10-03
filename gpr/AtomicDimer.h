@@ -568,6 +568,16 @@ public:
      * @brief Return final coordinates of the middle point.
      */
     [[nodiscard]] inline Eigen::VectorXd getFinalCoordOfMidPoint() const;
+    /// From a converged midpoint the complete stencil shows to be a
+    /// higher-order saddle: retain the measured rows along its weak
+    /// negative mode, refit, and run the order-one search on the surrogate
+    /// from the stencil Hessian (Cartesian, eV/A^2), started one stencil
+    /// separation along `kick` on the side the surrogate ranks lower. The
+    /// returned point is measured, and the next execute starts from it.
+    bool restartFromHigherOrderPoint(const Eigen::MatrixXd& cartesian_hessian,
+                                     const Eigen::VectorXd& kick,
+                                     const gpr::Observation& measured_rows,
+                                     pot::PotentialWrapper& potential);
 
     /**
      * @brief Return the total number of force calls

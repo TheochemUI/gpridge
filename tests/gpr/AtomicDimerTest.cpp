@@ -6818,11 +6818,13 @@ void AtomicDimerTest::verifyRefinedPositiveComplement()
     EXPECT_EQ(recovery.R, reference);
     const auto total_measured = totalRecoveryCalls(measured);
     // The cross term leaves a Ritz residual outside the two measured
-    // columns, so the third direction is measured once (two rows) and the
-    // positive complement is then a measurement. Image 1 and the three-row
-    // initial stencil complete the certificate.
-    EXPECT_EQ(total_measured, 6u);
-    EXPECT_EQ(dimer.last_certificate_probe_calls_, 5u);
+    // columns, so the third direction is measured once (two rows). The
+    // second Ritz value, 0.01, lies inside the coarse stencil's error, so
+    // the pair is refined (eight rows) before the index-one verdict; the
+    // refined value is positive. Image 1 and the three-row initial
+    // stencil complete the certificate.
+    EXPECT_EQ(total_measured, 14u);
+    EXPECT_EQ(dimer.last_certificate_probe_calls_, 13u);
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured -
                                           dimer.last_certificate_probe_calls_);
