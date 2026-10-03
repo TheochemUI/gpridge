@@ -17,6 +17,7 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <stdexcept>
 #include <utility>
 
@@ -273,8 +274,23 @@ ProductRadial<Left, Right> productRadial(Left left, Right right)
     return ProductRadial<Left, Right>(std::move(left), std::move(right));
 }
 
+/// squared(left, right) is the squared separation of two parameter rows.
+template <typename Distance>
+concept SquaredDistance =
+    requires(const Distance& distance, const Eigen::VectorXd& left,
+             const Eigen::VectorXd& right) {
+        { distance.squared(left, right) } -> std::convertible_to<double>;
+    };
+
+/// operator()(double) is the covariance of one squared distance.
+template <typename Radial>
+concept RadialFunction = requires(const Radial& radial, double squared) {
+    { radial(squared) } -> std::convertible_to<double>;
+};
+
 /// Covariance k(d(x, x')). Distance::squared and Radial::operator()(double).
 template <typename Distance, typename Radial>
+    requires SquaredDistance<Distance> && RadialFunction<Radial>
 class StationaryKernel {
 public:
     StationaryKernel(Distance distance, Radial radial)
@@ -294,6 +310,7 @@ private:
 };
 
 template <typename Distance, typename Radial>
+    requires SquaredDistance<Distance> && RadialFunction<Radial>
 StationaryKernel<Distance, Radial> stationaryKernel(Distance distance,
                                                     Radial radial)
 {
