@@ -11,6 +11,7 @@
 #include "gpr/bo/ExpectedImprovement.h"
 #include "gpr/bo/ParameterSearch.h"
 #include "gpr/bo/ScalarGaussianProcess.h"
+#include "gpr/bo/StationaryKernel.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/potentials/TersoffPotential.h"
 
@@ -55,9 +56,9 @@ TEST(ScalarGaussianProcess, InterpolatesNoiselessObservations)
     inputs << 0.0, 1.0;
     Eigen::VectorXd outputs(2);
     outputs << 0.0, 1.0;
-    gpr::bo::ScalarGaussianProcess process;
-    process.setLengthScales(Eigen::VectorXd::Constant(1, 1.0));
-    process.setSignalVariance(1.0);
+    gpr::bo::ScalarGaussianProcess process(gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 1.0)),
+        gpr::bo::SquaredExponential(1.0)));
     process.setNoiseVariance(1e-12);
     process.setObservations(inputs, outputs);
     ASSERT_TRUE(process.fit());
@@ -70,6 +71,70 @@ TEST(ScalarGaussianProcess, InterpolatesNoiselessObservations)
     EXPECT_NEAR(mean, 0.0, 1e-6);
     EXPECT_LT(deviation, 1e-4);
     query << 1.0;
+    process.predict(query, mean, deviation);
+    EXPECT_NEAR(mean, 1.0, 1e-6);
+}
+
+TEST(StationaryKernel, SplitsLengthScalesFromTheRadialShape)
+{
+    Eigen::VectorXd left(2);
+    Eigen::VectorXd right(2);
+    left << 0.0, 0.0;
+    right << 3.0, 4.0;
+    const gpr::bo::ScaledEuclideanDistance isotropic(
+        Eigen::VectorXd::Constant(1, 1.0));
+    Eigen::VectorXd scales(2);
+    scales << 1.0, 2.0;
+    const gpr::bo::ScaledEuclideanDistance anisotropic(scales);
+    EXPECT_DOUBLE_EQ(isotropic.squared(left, right), 25.0);
+    EXPECT_DOUBLE_EQ(anisotropic.squared(left, right), 13.0);
+
+    const gpr::bo::SquaredExponential squared_exponential(2.0);
+    EXPECT_DOUBLE_EQ(squared_exponential(0.0), 2.0);
+    const gpr::bo::Matern52 matern(2.0);
+    EXPECT_DOUBLE_EQ(matern(0.0), 2.0);
+    const double squared_exponential_value = squared_exponential(1.0);
+    const double matern_value = matern(1.0);
+    EXPECT_NEAR(squared_exponential_value, 2.0 * std::exp(-0.5), 1e-12);
+    EXPECT_NEAR(matern_value, 1.0479882176636406, 1e-12);
+    EXPECT_GT(std::abs(squared_exponential_value - matern_value), 1e-3);
+
+    const auto kernel =
+        gpr::bo::stationaryKernel(anisotropic, squared_exponential);
+    EXPECT_DOUBLE_EQ(kernel.covariance(left, right),
+                     2.0 * std::exp(-0.5 * 13.0));
+}
+
+struct FirstCoordinateDistance {
+    template <typename Left, typename Right>
+    double squared(const Left& left, const Right& right) const
+    {
+        const double delta = left.coeff(0) - right.coeff(0);
+        return delta * delta;
+    }
+};
+
+TEST(ScalarGaussianProcess, UsesTheDistanceTheKernelSupplies)
+{
+    Eigen::MatrixXd inputs(2, 2);
+    inputs << 0.0, 5.0, 1.0, -7.0;
+    Eigen::VectorXd outputs(2);
+    outputs << 0.0, 1.0;
+    const auto kernel = gpr::bo::stationaryKernel(
+        FirstCoordinateDistance{}, gpr::bo::SquaredExponential(1.0));
+    gpr::bo::ScalarGaussianProcess process(kernel);
+    process.setNoiseVariance(1e-12);
+    process.setObservations(inputs, outputs);
+    ASSERT_TRUE(process.fit());
+
+    double mean = 0.0;
+    double deviation = 0.0;
+    Eigen::VectorXd query(2);
+    query << 0.0, 40.0;
+    process.predict(query, mean, deviation);
+    EXPECT_NEAR(mean, 0.0, 1e-6);
+    EXPECT_LT(deviation, 1e-4);
+    query << 1.0, 40.0;
     process.predict(query, mean, deviation);
     EXPECT_NEAR(mean, 1.0, 1e-6);
 }

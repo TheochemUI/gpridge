@@ -4,11 +4,11 @@
 
 /**
  * @file ScalarGaussianProcess.h
- * @brief Scalar ARD squared-exponential GP on a Euclidean parameter vector.
+ * @brief Scalar GP on a parameter vector, for a caller-supplied kernel.
  *
  * This is not the joint energy-force model. Observations are pairs
- * (parameter vector, scalar loss). The covariance is factorized with
- * gpr::linalg.
+ * (parameter vector, scalar loss). The kernel owns the distance and the
+ * radial shape. The covariance is factorized with gpr::linalg.
  */
 
 #ifndef GPR_BO_SCALAR_GAUSSIAN_PROCESS_H_
@@ -17,35 +17,19 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "gpr/linalg/Backend.h"
 
 namespace gpr {
 namespace bo {
 
+/// Kernel::covariance(left, right) is the prior covariance of two rows.
+template <typename Kernel>
 class ScalarGaussianProcess {
 public:
-    void setLengthScales(const Eigen::VectorXd& length_scales)
+    explicit ScalarGaussianProcess(Kernel kernel) : kernel_(std::move(kernel))
     {
-        if (length_scales.size() == 0) {
-            throw std::invalid_argument("length scales are empty");
-        }
-        for (Eigen::Index i = 0; i < length_scales.size(); ++i) {
-            if (!(length_scales[i] > 0.0) || !std::isfinite(length_scales[i])) {
-                throw std::invalid_argument("length scale must be positive");
-            }
-        }
-        length_scales_ = length_scales;
-        fitted_ = false;
-    }
-
-    void setSignalVariance(double signal_variance)
-    {
-        if (!(signal_variance > 0.0) || !std::isfinite(signal_variance)) {
-            throw std::invalid_argument("signal variance must be positive");
-        }
-        signal_variance_ = signal_variance;
-        fitted_ = false;
     }
 
     void setNoiseVariance(double noise_variance)
@@ -65,13 +49,6 @@ public:
         }
         if (x.rows() == 0 || x.cols() == 0) {
             throw std::invalid_argument("observations are empty");
-        }
-        if (length_scales_.size() == 1 && x.cols() != 1) {
-            length_scales_ =
-                Eigen::VectorXd::Constant(x.cols(), length_scales_[0]);
-        }
-        if (length_scales_.size() != x.cols()) {
-            throw std::invalid_argument("length scales do not match x");
         }
         x_ = x;
         y_ = y;
@@ -145,7 +122,8 @@ public:
             gpr::linalg::forward_solve_mat_colwise_squared_norm(factor_, cross);
         standard_deviation.resize(m);
         for (Eigen::Index j = 0; j < m; ++j) {
-            const double variance = signal_variance_ - explained[j];
+            const double prior = covariance(queries.row(j), queries.row(j));
+            const double variance = prior - explained[j];
             standard_deviation[j] = std::sqrt(std::max(0.0, variance));
         }
     }
@@ -154,13 +132,7 @@ private:
     template <typename Left, typename Right>
     double covariance(const Left& left, const Right& right) const
     {
-        double radius = 0.0;
-        for (Eigen::Index dim = 0; dim < x_.cols(); ++dim) {
-            const double scaled =
-                (left.coeff(dim) - right.coeff(dim)) / length_scales_[dim];
-            radius += scaled * scaled;
-        }
-        return signal_variance_ * std::exp(-0.5 * radius);
+        return kernel_.covariance(left, right);
     }
 
     void fillKernel(EigenMatrix& kernel, double noise) const
@@ -176,8 +148,7 @@ private:
         }
     }
 
-    Eigen::VectorXd length_scales_ = Eigen::VectorXd::Constant(1, 1.0);
-    double signal_variance_ = 1.0;
+    Kernel kernel_;
     double noise_variance_ = 1e-8;
     Eigen::MatrixXd x_;
     Eigen::VectorXd y_;
