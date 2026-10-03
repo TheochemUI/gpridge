@@ -13,7 +13,7 @@ noncomputable section
 
 variable {f t g c d : Type*}
 variable [Fintype f] [Fintype t] [Fintype g] [Fintype c] [Fintype d]
-variable [DecidableEq t] [DecidableEq g]
+variable [DecidableEq g]
 
 /-- A total ownership map assigns each fine contribution to one group. -/
 def bucket (owner : t → g) (value : t → ℝ) (group : g) : ℝ :=
@@ -43,17 +43,21 @@ theorem bucket_scale (owner : t → g) (a : t → ℝ) (scale : ℝ) (group : g)
   split_ifs <;> simp
 
 /-- Bucketing by fine type and then by group equals direct group accumulation. -/
-theorem bucket_compose (fine : f → t) (owner : t → g) (value : f → ℝ)
+theorem bucket_compose [DecidableEq t] (fine : f → t) (owner : t → g) (value : f → ℝ)
     (group : g) :
     bucket owner (bucket fine value) group = bucket (owner ∘ fine) value group := by
   unfold bucket
-  simp_rw [Finset.sum_ite_irrel, Finset.sum_const_zero]
+  have move_indicator (i : t) :
+      (if owner i = group then ∑ feature, if fine feature = i then value feature else 0
+       else 0) =
+      ∑ feature, if fine feature = i then
+        (if owner i = group then value feature else 0) else 0 := by
+    by_cases h : owner i = group <;> simp [h]
+  simp_rw [move_indicator]
   rw [Finset.sum_comm]
   apply Finset.sum_congr rfl
   intro feature _
-  by_cases h : owner (fine feature) = group
-  · simp [Function.comp_apply, h]
-  · simp [Function.comp_apply, h]
+  simp [Function.comp_apply]
 
 /-- Positive tied lengths produce positive inverse-square weights. -/
 theorem inverse_square_positive (length : ℝ) (h : 0 < length) :
@@ -154,11 +158,21 @@ theorem grouped_frobenius (owner : t → g) (derivative : t → Matrix c d ℝ)
         weight row col * derivative i row col) group := by
   unfold bucket
   simp_rw [Finset.mul_sum]
-  rw [Finset.sum_comm]
-  apply Finset.sum_congr rfl
-  intro i _
-  rw [Finset.sum_comm]
-  by_cases h : owner i = group <;> simp [h]
+  calc
+    (∑ row, ∑ col, ∑ i, weight row col *
+      (if owner i = group then derivative i row col else 0)) =
+      ∑ row, ∑ i, ∑ col, weight row col *
+        (if owner i = group then derivative i row col else 0) := by
+          apply Finset.sum_congr rfl
+          intro row _
+          exact Finset.sum_comm
+    _ = ∑ i, ∑ row, ∑ col, weight row col *
+        (if owner i = group then derivative i row col else 0) := Finset.sum_comm
+    _ = ∑ i, if owner i = group then
+        ∑ row, ∑ col, weight row col * derivative i row col else 0 := by
+          apply Finset.sum_congr rfl
+          intro i _
+          by_cases h : owner i = group <;> simp [h]
 
 /-- A quadratic contraction is the Frobenius product with an outer weight. -/
 theorem grouped_quadratic (owner : t → g) (derivative : t → Matrix c d ℝ)
