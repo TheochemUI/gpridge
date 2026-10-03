@@ -26,6 +26,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 {
     failedOptim = false;
     exhaustedIterationBudget = false;
+    logical_objective_work = 0;
+    physical_objective_work = 0;
 
     const MapObjectiveConfig map_cfg =
         objective_config != nullptr
@@ -68,7 +70,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         lower.array().isFinite().any() || upper.array().isFinite().any();
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
-    Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg, false);
+    Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg, false, true);
+    const auto record_work = [&] {
+        logical_objective_work = ctx.logicalObjectiveWork();
+        physical_objective_work = ctx.physicalObjectiveWork();
+    };
     ctx.trace_evaluations = settings.common.report_level >= 3;
 
     std::vector<double> wbuf(static_cast<std::size_t>(w.size()));
@@ -170,9 +176,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
              ctrl.max_iterations == 0 || iteration < ctrl.max_iterations;
              ++iteration) {
             const std::vector<double> previous = wbuf;
+            ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             report = session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx,
                                    xt.get());
             if (ctx.failure.failed()) break;
+            ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             if (settings.common.report_level >= 2) {
                 std::fprintf(stderr,
                              "[map-rgmin] step=%zu value=%.17g "
@@ -208,7 +216,12 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 }
             }
         }
+        if (!ctx.failure.failed() &&
+            ctx.restoreHolderAt(Eigen::Map<const Eigen::VectorXd>(
+                wbuf.data(), w.size())) != RGMIN_SUCCESS)
+            throw std::runtime_error("rgmin cannot restore final objective state");
     } catch (const std::exception& error) {
+        record_work();
         if (settings.common.report_level >= 1) {
             if (ctx.failure.failed())
                 ctx.failure.report();
@@ -220,6 +233,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         failedOptim = true;
         return;
     }
+    record_work();
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
         session.reset();
