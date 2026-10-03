@@ -417,6 +417,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_constantcf tests/gpr/covariance_functions/ConstantCFTest.cpp)
     gpr_add_test(test_conditioned_kernel_projection tests/gpr/covariance_functions/ConditionedKernelProjectionTest.cpp)
     gpr_add_test(test_manifold_energy_force_kernel tests/gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp)
+    gpr_add_test(test_stationary_chart_kernel tests/gpr/covariance_functions/StationaryChartKernelTest.cpp)
     add_executable(test_fortran_ownership
         fortran/gpr_optim.f90 tests/fortran/HandleOwnershipTest.f90)
     target_link_libraries(test_fortran_ownership PRIVATE gpr_optim)
