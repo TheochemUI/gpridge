@@ -6676,10 +6676,10 @@ void AtomicDimerTest::verifyWeakNegativeModelComplement(double hidden_curvature)
         // columns disagree by 0.02 inside their span. Their symmetric Ritz
         // block stays diag(-4, 1), while the unmeasured model mode is -0.001.
         Eigen::Vector3d gradient = true_curvatures.cwiseProduct(q);
-        gradient(0) += cross_quartic *
-                       (std::pow(q(1), 3) - 3.0 * q(0) * q(0) * q(1));
-        gradient(1) += cross_quartic *
-                       (3.0 * q(0) * q(1) * q(1) - std::pow(q(0), 3));
+        gradient(0) +=
+            cross_quartic * (std::pow(q(1), 3) - 3.0 * q(0) * q(0) * q(1));
+        gradient(1) +=
+            cross_quartic * (3.0 * q(0) * q(1) * q(1) - std::pow(q(0), 3));
         gradient(2) += std::pow(q(2), 3);
         *energy = 0.5 * q.dot(true_curvatures.cwiseProduct(q)) +
                   cross_quartic *
