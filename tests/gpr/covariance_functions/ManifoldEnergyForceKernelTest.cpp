@@ -1100,4 +1100,95 @@ TEST(ManifoldEnergyForceKernelTest,
     EXPECT_DOUBLE_EQ(result(1), 0.0);
 }
 
+TEST(ManifoldEnergyForceKernelTest, FactoredWeightsCompensateMixedAndGradientChannels)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    Eigen::MatrixXd positions(2, 1);
+    positions << 1.0, 0.0;
+    const auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        Eigen::VectorXd::Zero(1), Eigen::MatrixXd(0, 1));
+    Kernel kernel(chart, 1.0, 1.0);
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+#endif
+    const double k = std::exp(-0.5);
+    for (const bool gradient_only: {false, true}) {
+        const Eigen::Index columns = gradient_only ? 3 : 2;
+        Eigen::MatrixXd left = Eigen::MatrixXd::Zero(4, columns);
+        Eigen::MatrixXd right = left;
+        if (gradient_only) {
+            // GG's metric and directional factors each contain the unit
+            // between opposite large terms. At delta=1 the magnitude
+            // derivative cancels, and the log-length derivative is 2*k.
+            left.row(2) << 1e16, 1.0, -1e16;
+            right.row(3).setOnes();
+        } else {
+            // EE contributes one unit; opposite EG and GE terms of size
+            // 1e16 cancel in both parameter derivatives.
+            left.row(0) << 1.0, 1e16;
+            left.row(2) << 1e16, 0.0;
+            right.row(1) << 1.0, 0.0;
+            right.row(3) << 0.0, 1.0;
+        }
+        const auto select = [&](const Eigen::MatrixXd& factor,
+                                Eigen::Index first, Eigen::Index count) {
+            Eigen::MatrixXd block(2 * count, columns);
+            block.topRows(count) = factor.middleRows(first, count);
+            block.bottomRows(count) = factor.middleRows(2 + first, count);
+            return block;
+        };
+        const auto result = kernel.contractJointLogHyperparameterDerivatives(
+            positions,
+            [&](Eigen::Index first, Eigen::Index count) { return select(left, first, count); },
+            [&](Eigen::Index first, Eigen::Index count) { return select(right, first, count); },
+            context, gpr::linalg::LocalExecutor(1));
+        EXPECT_DOUBLE_EQ(result(0), gradient_only ? 0.0 : k);
+        EXPECT_DOUBLE_EQ(result(1), gradient_only ? 2.0 * k : k);
+    }
+}
+
+TEST(ManifoldEnergyForceKernelTest, FactoredWeightsRetainUnderflowRescuedDirectionalTerm)
+{
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    Eigen::MatrixXd positions(2, 2);
+    positions << 1.0, 1.0, 0.0, 0.0;
+    const auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        Eigen::Vector2d::Zero(), Eigen::MatrixXd(0, 2));
+    const double length = std::ldexp(1.0, 300);
+    const double a = std::ldexp(1.0, -600);
+    EXPECT_EQ(a * a, 0.0);
+    Kernel kernel(chart, 1.0, length);
+    Eigen::MatrixXd left = Eigen::MatrixXd::Zero(6, 1);
+    Eigen::MatrixXd right = left;
+    left(2, 0) = length;
+    right(5, 0) = length;
+    // The metric contraction vanishes. The directional factor product is
+    // 2^600, so its weighted contribution is -2^-600 even though a^2 alone
+    // is unrepresentable. Inward scaling retains both log derivatives.
+    const auto select = [&](const Eigen::MatrixXd& factor,
+                            Eigen::Index first, Eigen::Index count) {
+        Eigen::MatrixXd block(3 * count, 1);
+        for (Eigen::Index channel = 0; channel < 3; ++channel)
+            block.middleRows(channel * count, count) =
+                factor.middleRows(2 * channel + first, count);
+        return block;
+    };
+    auto context = gpr::linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    auto& runtime = gpr::linalg::DistributedState::instance();
+    runtime.initialize();
+    context = runtime.communication()->view();
+#endif
+    const auto result = kernel.contractJointLogHyperparameterDerivatives(
+        positions,
+        [&](Eigen::Index first, Eigen::Index count) { return select(left, first, count); },
+        [&](Eigen::Index first, Eigen::Index count) { return select(right, first, count); },
+        context, gpr::linalg::LocalExecutor(1));
+    EXPECT_DOUBLE_EQ(result(0), -a);
+    EXPECT_DOUBLE_EQ(result(1), 4.0 * a);
+}
+
 }  // namespace
