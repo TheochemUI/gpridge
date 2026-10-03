@@ -386,7 +386,7 @@ endif()
 
 if(GPR_OPTIM_USE_READCON)
     target_compile_definitions(gpr_optim PUBLIC USE_READCON)
-    target_link_libraries(gpr_optim PRIVATE ${_gpr_readcon_target})
+    target_link_libraries(gpr_optim PUBLIC ${_gpr_readcon_target})
 endif()
 
 # --- Tests ---
