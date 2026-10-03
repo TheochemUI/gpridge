@@ -8,12 +8,14 @@
 
 #include "AtomicDimerTest.h"
 
+#include <dlfcn.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -8715,6 +8717,108 @@ TEST_F(AtomicDimerTest, RefitConsistencyUsesTheActivePosterior)
 TEST_F(AtomicDimerTest, CurvatureContradictionOverridesConsistentForces)
 {
     verifyRefitChecksCurrentPosterior(true);
+}
+
+void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
+    bool use_index1)
+{
+    initializeRecoveryCommunicator();
+    const char* runtime_path = std::getenv("GPR_TEST_RGSADDLE_LIBRARY");
+    ASSERT_NE(runtime_path, nullptr);
+    const auto close_runtime = [](void* handle) { dlclose(handle); };
+    std::unique_ptr<void, decltype(close_runtime)> runtime(
+        dlopen(runtime_path, RTLD_NOW | RTLD_LOCAL), close_runtime);
+    ASSERT_NE(runtime.get(), nullptr) << dlerror();
+    using Prediction = int (*)(std::int64_t, const double*, double*, double*);
+    const auto prediction = reinterpret_cast<Prediction>(
+        dlsym(runtime.get(), "gpr_test_escape_prediction"));
+    ASSERT_NE(prediction, nullptr) << dlerror();
+
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(false);
+    model->setDisableOutputNormalization(true);
+    model->setActivePosteriorRefits(true);
+    const gpr::Observation training = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.profile_phase_timing_ = true;
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.kappa_dimer_client_ =
+        std::make_unique<gpr::neb::DestRgsaddleClient>();
+    ASSERT_TRUE(dimer.kappa_dimer_client_->load(runtime_path))
+        << dimer.kappa_dimer_client_->lastMessage();
+    ASSERT_TRUE(dimer.kappa_dimer_client_->hasSellaSaddle());
+    ASSERT_TRUE(dimer.kappa_dimer_client_->hasIndex1());
+    if (use_index1) {
+        dimer.escape_hessian_ =
+            Eigen::MatrixXd::Identity(reference.cols(), reference.cols());
+        dimer.escape_hessian_(0, 0) = -2.0;
+        dimer.escape_hessian_(1, 1) = -0.1;
+    }
+
+    // The runtime evaluates the actual surrogate at its endpoint on every
+    // rank. Its captured prediction is the oracle for this one observation,
+    // so consistency is exact without a collective in the oracle callback.
+    std::size_t oracle_calls = 0;
+    pot::PotentialWrapper oracle;
+    oracle.attachCppCallback(
+        [prediction, &oracle_calls](long n, const double* positions, const int*,
+                                    double* forces, double* energy, double*,
+                                    const double*) {
+            std::vector<double> gradient(static_cast<std::size_t>(3 * n));
+            if (prediction(n, positions, energy, gradient.data()) != 0)
+                throw std::runtime_error("unexpected escape oracle position");
+            std::transform(gradient.begin(), gradient.end(), forces,
+                           [](double value) { return -value; });
+            ++oracle_calls;
+        });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    model->calculatePotentialDispatched(midpoint);
+    const auto fits = dimer.gp_optimize_calls_;
+    const auto measured_calls = dimer.getTotalForceCalls();
+    gpr::Observation recovery;
+    ASSERT_TRUE(dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    gpr::Coord expected = reference;
+    expected(0, 0) += 0.01;
+    EXPECT_EQ(recovery.R, expected);
+    EXPECT_EQ(totalRecoveryCalls(oracle_calls), 1u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured_calls + 1);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + 1);
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits + 1);
+    EXPECT_FALSE(dimer.hasOptimizedCurrentObservedData());
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    ASSERT_EQ(model->measuredRowsAgreeWithPosterior(
+                  recovery, dimer.convergence_force_norm),
+              Verdict::Consistent);
+
+    const Eigen::VectorXd fitted_theta =
+        model->getSexpAtCovarianceFunction().combineParameters();
+    const auto refreshes = dimer.fixed_theta_refresh_calls_;
+    dimer.refitGPRModel(false, recovery,
+                        gpr::Coord::Zero(1, reference.cols()));
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits + 1)
+        << "A successful escape consumes its curvature prefit; the consistent "
+           "measured endpoint must condition that model without another fit";
+    EXPECT_EQ(dimer.fixed_theta_refresh_calls_, refreshes + 1);
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+    EXPECT_EQ(model->getSexpAtCovarianceFunction().combineParameters(),
+              fitted_theta);
+}
+
+TEST_F(AtomicDimerTest, SuccessfulSurrogateEscapeConditionsEndpoint)
+{
+    verifySuccessfulSurrogateEscapeConditionsEndpoint(false);
+}
+
+TEST_F(AtomicDimerTest, SuccessfulIndexOneEscapeConditionsEndpoint)
+{
+    verifySuccessfulSurrogateEscapeConditionsEndpoint(true);
 }
 
 void AtomicDimerTest::verifyConsistentForcesAvoidCorrectionFit()
