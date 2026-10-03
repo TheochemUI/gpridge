@@ -1272,13 +1272,10 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     }
 #endif
 
-    // Round-robin partition of geometries across ranks: rank r owns every
-    // i with i % nprocs == rank. Each rank sums only its own terms; the
-    // Allreduce below is order-independent per rank COUNT (every rank
-    // contributes the SAME fixed-order partial sum for a given nprocs),
-    // and ordered_sum_bcast gathers to rank 0 in rank order and sums in
-    // long double before broadcasting, so the total is bit-identical
-    // across process counts (task requirement: determinism across np).
+    // Rank r owns geometries with i % nprocs == r. The ordered reduction
+    // fixes the order of these partial sums for one process partition.
+    // Changing the rank count changes the locally rounded partial sums;
+    // the reduction cannot guarantee identical results across rank counts.
     double local_sum = 0.0;
     for (Eigen::Index i = 0; i < n_geom; ++i) {
         if (static_cast<int>(i % nprocs) != rank) continue;
