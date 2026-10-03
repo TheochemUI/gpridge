@@ -23,17 +23,26 @@ EXPECTED = Counter(
     weighted_error_identity=3,
     retained_linear_error=3,
     orthogonal_error_nonzero=3,
+    model_floor_is_normal=3,
+    measured_span_stops=3,
+    weak_hint_is_acquired=6,
+    measured_guard_suppresses_hint=6,
+    complement_acquisition_margin=6,
+    flatness_floor_blocks_hint=3,
+    roundoff_floor_blocks_hint=3,
+    positive_measurement_rejects_escape=3,
 )
 
 
 def verify_certificates(output: str) -> int:
     seen = Counter()
     for line in output.splitlines():
-        if line.startswith("CHECK "):
-            fields = line.split()
-            if len(fields) != 3 or fields[2] != "true":
-                raise ValueError(f"Invalid dimer algebra certificate: {line}")
-            seen[fields[1]] += 1
+        if not line.strip():
+            continue
+        fields = line.split()
+        if len(fields) != 3 or fields[0] != "CHECK" or fields[2] != "true":
+            raise ValueError(f"Invalid dimer algebra certificate: {line}")
+        seen[fields[1]] += 1
     if seen != EXPECTED:
         raise ValueError(f"Dimer algebra certificate counts differ: {seen}")
     return seen.total()
