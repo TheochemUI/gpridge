@@ -43,6 +43,31 @@ message(STATUS "gpr_optim rgpot revision: ${GPR_OPTIM_RGPOT_REVISION}")
 message(STATUS "gpr_optim readcon-core revision: ${GPR_OPTIM_READCON_REVISION}")
 
 # --- Dependencies ---
+# Dynamic clients share the runtime's public declarations without linking it.
+set(GPR_OPTIM_RGSADDLE_INCLUDE_DIR "" CACHE PATH
+    "Directory containing the production rgsaddle C header")
+if(GPR_OPTIM_RGSADDLE_INCLUDE_DIR)
+    get_filename_component(_gpr_rgsaddle_include
+        "${GPR_OPTIM_RGSADDLE_INCLUDE_DIR}" ABSOLUTE
+        BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgsaddle-headers/include/rgsaddle.h")
+    set(_gpr_rgsaddle_include
+        "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgsaddle-headers/include")
+else()
+    include(FetchContent)
+    # Populate only: no upstream build system or Rust target is configured.
+    FetchContent_Populate(gpr_rgsaddle_headers
+        GIT_REPOSITORY https://github.com/OmniPotentRPC/rgsaddle.git
+        GIT_TAG ad595aa1dc84907a13dc6494504f8b42b0280ddf
+        GIT_SUBMODULES ""
+    )
+    set(_gpr_rgsaddle_include "${gpr_rgsaddle_headers_SOURCE_DIR}/include")
+endif()
+if(NOT EXISTS "${_gpr_rgsaddle_include}/rgsaddle.h")
+    message(FATAL_ERROR
+        "GPR_OPTIM_RGSADDLE_INCLUDE_DIR must contain the production rgsaddle.h")
+endif()
+
 find_package(Eigen3 3.3 QUIET)
 if(NOT Eigen3_FOUND)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/eigen-3.4.0/CMakeLists.txt")
@@ -263,6 +288,7 @@ add_library(gpr_optim::gpr_optim ALIAS gpr_optim)
 target_include_directories(gpr_optim PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    $<BUILD_INTERFACE:${_gpr_rgsaddle_include}>
     $<INSTALL_INTERFACE:include>
 )
 
@@ -422,6 +448,10 @@ if(GPR_OPTIM_INSTALL)
     install(TARGETS gpr_optim
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+
+    install(FILES "${_gpr_rgsaddle_include}/rgsaddle.h"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     )
 
     # Public API forwarding headers
