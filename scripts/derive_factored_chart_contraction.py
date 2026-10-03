@@ -7,7 +7,9 @@ the scalar audit differentiates the contracted covariance in log length.
 """
 
 if not __debug__:
-    raise RuntimeError("symbolic verification requires assertions; disable Python optimization")
+    raise RuntimeError(
+        "symbolic verification requires assertions; disable Python optimization"
+    )
 
 import sympy as sp
 
@@ -61,9 +63,7 @@ def verify_log_derivative():
     kernel = magnitude * sp.exp(-a * r2 / 2)
     value = kernel * (ee + a * (eg - ge + gg) - a**2 * outer)
     length = kernel * (
-        a * r2 * ee
-        + a * (a * r2 - 2) * (eg - ge + gg)
-        - a**2 * (a * r2 - 4) * outer
+        a * r2 * ee + a * (a * r2 - 2) * (eg - ge + gg) - a**2 * (a * r2 - 4) * outer
     )
     assert sp.simplify(-2 * a * sp.diff(value, a) - length) == 0
     assert sp.simplify(magnitude * sp.diff(value, magnitude) - value) == 0
@@ -82,7 +82,8 @@ def verify_schur_differential():
     query_derivative = symbolic_matrix("dquery", 2, 2)
     varied_cross = cross + t * cross_derivative
     conditional = (
-        query + t * query_derivative
+        query
+        + t * query_derivative
         - varied_cross.T * (anchor + t * anchor_derivative).inv() * varied_cross
     )
     lift = (-anchor.inv() * cross).col_join(sp.eye(2))
@@ -95,9 +96,10 @@ def verify_schur_differential():
     q0, q1, q2 = sp.symbols("q0 q1 q2", real=True)
     weight = sp.Matrix([[q0, q1], [q1, q2]])
     adjoint = lift * weight * lift.T
-    assert sp.cancel(
-        frobenius(weight, expected) - frobenius(adjoint, joint_derivative)
-    ) == 0
+    assert (
+        sp.cancel(frobenius(weight, expected) - frobenius(adjoint, joint_derivative))
+        == 0
+    )
     print("PASS: Schur differential and thin-factor likelihood adjoint agree")
 
 
