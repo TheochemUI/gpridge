@@ -361,8 +361,8 @@ if(GPR_OPTIM_BUILD_TESTS)
     # (matches the meson pattern where -I builddir/tests is on the path).
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)
 
-    macro(gpr_add_test name source)
-        add_executable(${name} ${source})
+    macro(gpr_add_test name)
+        add_executable(${name} ${ARGN})
         target_link_libraries(${name} PRIVATE gpr_optim GTest::gtest_main)
         target_include_directories(${name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}
@@ -384,6 +384,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_sexpatcf tests/gpr/covariance_functions/SexpatCFTest.cpp)
     gpr_add_test(test_constantcf tests/gpr/covariance_functions/ConstantCFTest.cpp)
     gpr_add_test(test_conditioned_kernel_projection tests/gpr/covariance_functions/ConditionedKernelProjectionTest.cpp)
+    gpr_add_test(test_manifold_energy_force_kernel tests/gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp)
     add_executable(test_fortran_ownership
         fortran/gpr_optim.f90 tests/fortran/HandleOwnershipTest.f90)
     target_link_libraries(test_fortran_ownership PRIVATE gpr_optim)
@@ -417,7 +418,16 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_covariance_equilibration tests/gpr/linalg/CovarianceEquilibrationTest.cpp)
     gpr_add_test(test_rgpot_wrapper tests/gpr/potentials/RgpotWrapperTest.cpp)
     gpr_add_test(test_neb tests/gpr/neb/NEBPathTest.cpp)
-    gpr_add_test(test_gpneb tests/gpr/neb/GPNEBTest.cpp)
+    gpr_add_test(test_gpneb
+        tests/gpr/neb/GPNEBConfigTest.cpp
+        tests/gpr/neb/GPNEBDiagnosticsTest.cpp
+        tests/gpr/neb/ParameterDefaultsTest.cpp
+        tests/gpr/neb/GPNEBAcquisitionTest.cpp
+        tests/gpr/neb/GPNEBCoreTest.cpp
+        tests/gpr/neb/GPNEBIntegrationTest.cpp
+        tests/gpr/neb/GPNEBOieTest.cpp
+        tests/gpr/neb/GPNEBSessionTest.cpp
+        tests/gpr/neb/OCINEBControllerTest.cpp)
     gpr_add_test(test_analytical_potentials tests/gpr/potentials/AnalyticalPotentialsTest.cpp)
     gpr_add_test(test_tersoff_potential tests/gpr/potentials/TersoffPotentialTest.cpp)
     gpr_add_test(test_parameter_search tests/gpr/bo/ParameterSearchTest.cpp)
