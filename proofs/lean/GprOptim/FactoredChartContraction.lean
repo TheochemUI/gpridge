@@ -56,14 +56,30 @@ theorem conditional_adjoint (T : Matrix n q ℝ) (Q : Matrix q q ℝ)
   rw [frobenius_mul_right, Matrix.transpose_transpose, frobenius_mul_left,
     Matrix.mul_assoc]
 
-variable [DecidableEq q]
+theorem frobenius_add (A B C : Matrix n m ℝ) :
+    frobenius (A + B) C = frobenius A C + frobenius B C := by
+  simp [frobenius, add_mul, Finset.sum_add_distrib]
 
-def observationLift (W : Matrix a q ℝ) : Matrix (a ⊕ q) q ℝ :=
+theorem frobenius_smul (s : ℝ) (A B : Matrix n m ℝ) :
+    frobenius (s • A) B = s * frobenius A B := by
+  simp [frobenius, Finset.mul_sum, mul_assoc]
+
+/-- Symmetrizing the likelihood weight preserves its contraction with a
+symmetric covariance derivative, without assuming positive definiteness. -/
+theorem symmetrized_weight (Q D : Matrix q q ℝ) (hD : Dᵀ = D) :
+    frobenius ((1 / 2 : ℝ) • (Q + Qᵀ)) D = frobenius Q D := by
+  have h : frobenius Qᵀ D = frobenius Q D := by
+    nth_rw 1 [← hD]
+    exact frobenius_transpose Q D
+  rw [frobenius_smul, frobenius_add, h]
+  ring
+
+def observationLift [DecidableEq q] (W : Matrix a q ℝ) : Matrix (a ⊕ q) q ℝ :=
   Matrix.fromRows (-W) 1
 
 /-- W is the solved anchor-query covariance. This is the differential of
 the Schur covariance when the fixed anchor noise has zero derivative. -/
-theorem schur_differential (W dB : Matrix a q ℝ)
+theorem schur_differential [DecidableEq q] (W dB : Matrix a q ℝ)
     (dA : Matrix a a ℝ) (dD : Matrix q q ℝ) :
     (observationLift W)ᵀ * Matrix.fromBlocks dA dB dBᵀ dD * observationLift W =
       dD - dBᵀ * W - Wᵀ * dB + Wᵀ * dA * W := by
