@@ -1772,7 +1772,7 @@ TEST_F(GaussianProcessRegressionTest,
     one_member[5] = true;
     const std::vector<std::vector<bool>> masks{{}, partial, one_member};
     for (const auto& mask: masks) {
-        this->scg_opt_settings.active_parameters = mask;
+        this->setHyperparameterActiveMaskForTesting(mask);
         double fine_energy = 0.0;
         Eigen::VectorXd fine_gradient;
         gpr::EnergyAndGradient fine(fine_energy, fine_gradient);
