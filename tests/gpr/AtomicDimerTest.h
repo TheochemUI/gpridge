@@ -158,6 +158,8 @@ public:
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
     void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
+    void verifyMeasuredFallbackConsumesFittedCurvature(bool restart,
+                                                       bool runtime_available);
     void verifyIdenticalMidpointRetainsFittedModel(bool supplied);
     void verifyConsistentForcesAvoidCorrectionFit();
     void verifyRejectedConsistentForceTrialRefits();

@@ -26,6 +26,7 @@ struct CapturedPrediction {
 };
 
 CapturedPrediction captured;
+bool stationary_escape = false;
 
 template <class Session>
 Session* createSession(std::int64_t n_atoms, const double* positions, int kind)
@@ -45,7 +46,7 @@ int takeStep(EscapeSession* session, rgsaddle_surface_fn surface, void* user,
     if (surface == nullptr) return RGSADDLE_NULL_SURFACE;
     if (report == nullptr) return RGSADDLE_NULL_REPORT;
     if (!session->stepped) {
-        session->positions.front() += 0.01;
+        if (!stationary_escape) session->positions.front() += 0.01;
         session->stepped = true;
     }
     CapturedPrediction endpoint;
@@ -79,6 +80,13 @@ int copyPosition(const EscapeSession* session, double* output)
 }  // namespace
 
 extern "C" {
+
+int gpr_test_escape_set_stationary(int enabled)
+{
+    const bool previous = stationary_escape;
+    stationary_escape = enabled != 0;
+    return previous ? 1 : 0;
+}
 
 int gpr_test_escape_session_kind()
 {
