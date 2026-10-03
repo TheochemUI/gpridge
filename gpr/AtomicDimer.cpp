@@ -1788,6 +1788,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 completed, measured_basis, lowest_negative ? 1 : 0);
             const double second_flat =
                 second.valid ? flat_curvature(physical * second.mode) : 0.0;
+            const double completed_resolution =
+                std::max(measured.resolution,
+                         std::numeric_limits<double>::epsilon() * dimension *
+                             completed.norm());
             log_man << "Measured dimer spectrum: " << measured_count
                     << " measured columns of " << dimension
                     << ", measured curvatures " << measured.curvatures(0) << " "
@@ -1798,7 +1802,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     << last_certificate_probe_calls_ << ".\n";
             if (second.valid &&
                 second.curvature <
-                    -std::max(measured.resolution, second_flat) &&
+                    -std::max(completed_resolution, second_flat) &&
                 second.unmeasured.size() == dimension) {
                 if (!measure_column(second.unmeasured)) return false;
                 continue;
@@ -1868,7 +1872,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             }
             // A negative eigenvalue can lie outside a converged measured
             // span, and only measuring the complement settles it. While
-            // the completed Hessian places a second eigenvalue below zero,
+            // the completed Hessian resolves a second negative eigenvalue,
             // the softest unmeasured direction of the completion is
             // measured next, until the span is complete or the completion
             // holds one negative eigenvalue.
@@ -1876,7 +1880,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> whole(
                     completed, Eigen::EigenvaluesOnly);
                 if (whole.info() == Eigen::Success &&
-                    whole.eigenvalues()(1) < 0.0) {
+                    whole.eigenvalues()(1) <
+                        -std::max(completed_resolution, second_flat)) {
                     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(
                         measured_basis);
                     const Eigen::MatrixXd full =
