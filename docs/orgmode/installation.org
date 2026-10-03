@@ -80,8 +80,11 @@ meson test -C builddir
 
 CMake can select rgmin with =GPR_OPTIM_USE_RGMIN=ON=. Use the library and
 headers from the revision in =subprojects/rgmin.wrap=. The header directory
-contains =rgmin.h= and its tensor declarations; the library supplies the
-matching C interface.
+contains =rgmin.h=; the library supplies the matching C interface. Its tensor
+declarations also require =dlpack/dlpack.h=. CMake searches the rgmin include
+directory and its bundled =tests/support= directory. For a separate DLPack
+installation, set =GPR_OPTIM_DLPACK_INCLUDE_DIR= to the directory containing
+=dlpack/=.
 
 The following example uses dependencies built by Meson in =builddir=:
 
