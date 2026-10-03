@@ -238,7 +238,8 @@ public:
                     in.push_back(rgpot::ForceInput{static_cast<std::size_t>(N),
                                                    R + b * 3 * N, atomicNrs,
                                                    box});
-                    out.push_back(rgpot::ForceOut{F + b * 3 * N, 0.0, 0.0});
+                    out.emplace_back();
+                    out.back().F = F + b * 3 * N;
                 }
                 rgpot::ForceBatch batch{B, in.data(), out.data()};
                 pot->forceBatch(batch);
