@@ -124,7 +124,6 @@ def verify_projection_error():
     print("PASS covariance error: retained and complement contributions are explicit")
 
 
-
 def verify_unmeasured_curvature():
     hessian = symbolic_matrix("h", 3, 3)
     hessian = (hessian + hessian.T) / 2
