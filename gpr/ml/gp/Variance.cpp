@@ -131,32 +131,27 @@ bool subtractStableBasisProjectedCrossCovariance(
     // and w_c ~ 1/sigma2 would turn that rounding into negative variances.
     using WideMatrix =
         Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
-    // Channel-major query columns share a reference column. Project their
-    // contrasts directly: subtracting two independently rounded projections
-    // loses the small signal in a nearby-point derivative functional. The
-    // large matrix products remain in double precision; extended precision
-    // only reconstructs the reference plus each projected contrast.
+    // Channel-major query columns share a reference column. Their
+    // contrasts and spectral projections retain extended precision: both
+    // small retained singular values and the complement weight amplify
+    // errors rounded independently in nearby derivative columns.
     const auto project = [&](const EigenMatrix& cross, Eigen::Index queries) {
-        EigenMatrix contrasts = cross;
+        WideMatrix contrasts = cross.cast<long double>();
         const bool centered = queries > 1 && cross.cols() % queries == 0;
         if (centered)
             for (Eigen::Index first = 0; first < cross.cols(); first += queries)
                 contrasts.middleCols(first + 1, queries - 1).colwise() -=
-                    cross.col(first);
-        const EigenMatrix projected = psi.transpose() * contrasts;
-        const EigenMatrix residual = contrasts - psi * projected;
-        WideMatrix wide_projected = projected.cast<long double>();
-        WideMatrix wide_residual = residual.cast<long double>();
+                    contrasts.col(first);
+        WideMatrix projected = psi.transpose().cast<long double>() * contrasts;
+        WideMatrix residual = contrasts - psi.cast<long double>() * projected;
         if (centered)
-            for (Eigen::Index first = 0; first < cross.cols();
-                 first += queries) {
-                wide_projected.middleCols(first + 1, queries - 1).colwise() +=
-                    projected.col(first).cast<long double>();
-                wide_residual.middleCols(first + 1, queries - 1).colwise() +=
-                    residual.col(first).cast<long double>();
+            for (Eigen::Index first = 0; first < cross.cols(); first += queries) {
+                projected.middleCols(first + 1, queries - 1).colwise() +=
+                    projected.col(first);
+                residual.middleCols(first + 1, queries - 1).colwise() +=
+                    residual.col(first);
             }
-        return std::make_pair(std::move(wide_projected),
-                              std::move(wide_residual));
+        return std::make_pair(std::move(projected), std::move(residual));
     };
     const auto [Z, R] = project(Kstar, left_queries);
     WideMatrix right_Z, right_R;
