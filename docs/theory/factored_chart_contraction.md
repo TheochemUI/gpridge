@@ -42,7 +42,8 @@ including \(k(a(ax))\), so forming \(a^2\) alone cannot erase a representable te
 Rows accumulate in geometry order. Each row belongs to one Message Passing Interface (MPI) rank,
 including executions with idle ranks or split communicators.
 
-For normal operations with no overflow, let \(u=2^{-53}\) and
+Each row's arithmetic obeys these bounds for normal operations without overflow.
+Let \(u=2^{-53}\) and
 \(\gamma_n=nu/(1-nu)\). A product chain has relative error bounded by
 \(\gamma_n\). An entry's error bound uses its sum of product magnitudes.
 This permits cancellation of the exact entry.
@@ -57,8 +58,11 @@ binary64 certificates cover the documented subnormal examples.
 The certificates treat the computed kernel value as an input; they do not
 certify the platform exponential, linear solve, or nonlinear optimizer.
 
-For \(N\) geometries, \(D\) Cartesian coordinates, chart rank \(r\),
-\(q\) query channels and \(P\) ranks, the contraction uses
+### Storage
+
+The contraction uses \(N\) geometries and \(D\) Cartesian coordinates.
+Let \(r\) denote the chart rank, \(q\) the query channels, and \(P\) the ranks.
+The arithmetic cost is
 \(O(N^2rq/P+N(D+1)q^2/P)\) arithmetic.
 Projected factor buffers use \(O((N/P+B)(r+1)q)\) storage with batch size
 \(B=16\), plus temporary factors. The anchor solve, stored projection weights,
