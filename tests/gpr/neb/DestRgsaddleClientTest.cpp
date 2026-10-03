@@ -151,8 +151,8 @@ TEST(DestRgsaddleClientTest, LoadRefusesANonPlugin)
 
 TEST(DestRgsaddleClientTest, RejectsIncompatibleConfigLayoutsBeforeSymbols)
 {
-    for (const char* variable : {"GPR_TEST_RGSADDLE_ABI_13",
-                                 "GPR_TEST_RGSADDLE_ABI_14"}) {
+    for (const char* variable:
+         {"GPR_TEST_RGSADDLE_ABI_13", "GPR_TEST_RGSADDLE_ABI_14"}) {
         const char* library = std::getenv(variable);
         ASSERT_NE(library, nullptr) << variable;
         gpr::neb::DestRgsaddleClient client;
@@ -543,7 +543,8 @@ TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
     double pos[9] = {0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.6, 0.0, 0.0};
     gpr::neb::detail::DestRgsaddleBandEngine engine;
     ASSERT_TRUE(engine.bind(client, n_images, n_atoms, pos));
-    auto surface = [](void*, rgsaddle_surface_request_t* req) -> rgsaddle_status_t {
+    auto surface = [](void*,
+                      rgsaddle_surface_request_t* req) -> rgsaddle_status_t {
         if (req == nullptr || req->positions == nullptr ||
             req->energies == nullptr || req->gradients == nullptr) {
             return RGSADDLE_NULL_SESSION;
