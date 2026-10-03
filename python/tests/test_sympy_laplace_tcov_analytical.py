@@ -118,7 +118,7 @@ def _dK_analytical(theta, X, d_idx):
         return np.block(
             [
                 [K * y, K * a * (y - 2.0)],
-                [-K * a * (y - 2.0), K * (-y**2 + 5.0 * y - 2.0) / ls**2],
+                [-K * a * (y - 2.0), K * (-(y**2) + 5.0 * y - 2.0) / ls**2],
             ]
         )
     if d_idx == 2:  # d / d log_sn
@@ -143,7 +143,7 @@ def _d2K_analytical(theta, X, i, j):
                 [K * y * (y - 2.0), K * a * (y**2 - 6.0 * y + 4.0)],
                 [
                     -K * a * (y**2 - 6.0 * y + 4.0),
-                    K * (-y**3 + 11.0 * y**2 - 22.0 * y + 4.0) / ls**2,
+                    K * (-(y**3) + 11.0 * y**2 - 22.0 * y + 4.0) / ls**2,
                 ],
             ]
         )
@@ -189,9 +189,7 @@ def _d2k_cross_analytical(X, x_q, theta, i, j):
     if {i, j} == {0, 1}:
         return _dk_cross_analytical(X, x_q, theta, 1)
     if (i, j) == (1, 1):
-        return np.concatenate(
-            [k * y * (y - 2.0), k * a * (y**2 - 6.0 * y + 4.0)]
-        )
+        return np.concatenate([k * y * (y - 2.0), k * a * (y**2 - 6.0 * y + 4.0)])
     raise ValueError((i, j))
 
 
@@ -359,8 +357,7 @@ def test_A6_analytical_2nd_order_matches_FD_and_mixture():
     y = np.concatenate(
         [
             0.5 * np.sin(X) + np.cos(2 * X) + 0.02 * np.random.randn(n),
-            0.5 * np.cos(X) - 2.0 * np.sin(2 * X)
-            + 0.02 * np.random.randn(n),
+            0.5 * np.cos(X) - 2.0 * np.sin(2 * X) + 0.02 * np.random.randn(n),
         ]
     )
 

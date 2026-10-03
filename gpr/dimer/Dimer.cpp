@@ -12,8 +12,6 @@
 
 #include "Dimer.h"
 
-#include "gpr/ml/UncertaintyAwareSaddle.h"
-
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -22,6 +20,7 @@
 #include "../../managers/io/ErrorManager.h"
 #include "../../managers/io/LogManager.h"
 #include "../optimization/LBFGS.h"
+#include "gpr/ml/UncertaintyAwareSaddle.h"
 
 namespace dimer {
 using gpr::Index_t;
@@ -154,9 +153,8 @@ void Dimer::translateDimerForNegCurv(
 #endif
     if (!have_step) {
         if (m > 0) {
-            gpr::field::appendRows(transinfo.deltaF,
-                                   gpr::FieldMatrixd(F_trans -
-                                                     transinfo.F_old));
+            gpr::field::appendRows(
+                transinfo.deltaF, gpr::FieldMatrixd(F_trans - transinfo.F_old));
         }
         lbfgs.execute(F_trans, transinfo, r_raw);
     }
@@ -249,8 +247,7 @@ Dimer::RotationStepResult Dimer::rotateWithDestDimer(
     // dimer pair, H θ from one trial, 2x2 Rayleigh-Ritz. The dest C
     // ABI does the same 2x2 and lost the Fourier one-step on tensor
     // traffic. n_new lives in span(n, θ), so H n_new is free.
-    Eigen::VectorXd hn =
-        (G01.row(1) - G01.row(0)).transpose() / dimer_sep;
+    Eigen::VectorXd hn = (G01.row(1) - G01.row(0)).transpose() / dimer_sep;
     Eigen::VectorXd hn_new = hn;
     double curv = nvec.dot(hn);
     Eigen::VectorXd frot = hn - curv * nvec;
@@ -324,9 +321,9 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
     // angle step.
     lbfgs.execute(F_rot, rotinfo, r);
 
-    const RotationStepResult result = optimizeRotationAngle(
-        R, orient, G01, T_anglerot, estim_Curv, r, F_rot,
-        image1_evaluator, orient_new, Curv, image1);
+    const RotationStepResult result =
+        optimizeRotationAngle(R, orient, G01, T_anglerot, estim_Curv, r, F_rot,
+                              image1_evaluator, orient_new, Curv, image1);
 
     if (result != RotationStepResult::EvaluationFailed)
         updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
@@ -385,10 +382,9 @@ void Dimer::updateLBFGSInfoStructTrans(
 
 Dimer::RotationStepResult Dimer::optimizeRotationAngle(
     const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
-    const double T_anglerot, const bool estim_Curv,
-    const Eigen::VectorXd& r, const gpr::Coord& F_rot,
-    const Image1Evaluator& image1_evaluator, gpr::Coord& orient_new,
-    double& Curv, gpr::Observation& image1)
+    const double T_anglerot, const bool estim_Curv, const Eigen::VectorXd& r,
+    const gpr::Coord& F_rot, const Image1Evaluator& image1_evaluator,
+    gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
 {
     gpr::Coord F_rot_oriented;
     gpr::Coord orient_rot_new;
@@ -517,8 +513,8 @@ void Dimer::translateForce(const gpr::Coord& F, const gpr::Coord& orient,
 double Dimer::calculateCurvature(const gpr::Coord& G01,
                                  const gpr::Coord& orient)
 {
-    if (G01.rows() < 2 || G01.cols() != orient.cols() ||
-        !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
+    if (G01.rows() < 2 || G01.cols() != orient.cols() || !(dimer_sep > 0.0) ||
+        !std::isfinite(dimer_sep)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
 

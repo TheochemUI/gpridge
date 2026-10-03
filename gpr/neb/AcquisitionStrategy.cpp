@@ -45,8 +45,7 @@ double perpendicularSigma(const Eigen::VectorXd& gradient_variance,
     double sum = 0.0;
     for (Eigen::Index d = 0; d < gradient_variance.size(); ++d) {
         double tau_d = (d < tangent.size()) ? tangent(d) : 0.0;
-        const double perpendicular_weight =
-            std::max(0.0, 1.0 - tau_d * tau_d);
+        const double perpendicular_weight = std::max(0.0, 1.0 - tau_d * tau_d);
         sum += nonNegativeFinite(gradient_variance(d)) * perpendicular_weight;
     }
     return std::sqrt(std::max(0.0, sum));

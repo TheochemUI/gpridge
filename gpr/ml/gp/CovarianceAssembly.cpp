@@ -9,9 +9,9 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../covariance_functions/KernelOperator.h"
-#include "../PhaseTimers.h"
 #include "../BlockOwnership.h"
 #include "../GaussianProcessRegression.h"
+#include "../PhaseTimers.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -141,9 +141,9 @@ namespace {
     return true;
 }
 
-[[nodiscard]] Coord extractJointPositions(
-    const EigenMatrix& rows, const Eigen::VectorXd& indices,
-    Eigen::Index dimensions)
+[[nodiscard]] Coord extractJointPositions(const EigenMatrix& rows,
+                                          const Eigen::VectorXd& indices,
+                                          Eigen::Index dimensions)
 {
     if (rows.rows() != indices.rows() || dimensions <= 0 ||
         rows.cols() < dimensions || indices.size() == 0 || indices(0) != 0.0) {
@@ -152,8 +152,7 @@ namespace {
     }
 
     Eigen::Index geometry_count = 0;
-    while (geometry_count < indices.size() &&
-           indices(geometry_count) == 0.0) {
+    while (geometry_count < indices.size() && indices(geometry_count) == 0.0) {
         ++geometry_count;
     }
     if (geometry_count <= 0 ||
@@ -186,22 +185,22 @@ namespace {
 }  // namespace
 
 bool GaussianProcessRegression::assembleCompositeJointCovariance(
-    const EigenMatrix& x, const Eigen::VectorXd& indices,
-    SexpatCF& covariance, EigenMatrix& result) const
+    const EigenMatrix& x, const Eigen::VectorXd& indices, SexpatCF& covariance,
+    EigenMatrix& result) const
 {
     if (covariance.usesManifoldChart() && covariance.usesGeodesicHeatKernel()) {
         throw std::logic_error(
             "fixed manifold and soft geodesic kernels are an assembly error");
     }
     if (covariance.usesManifoldChart()) {
-        const Coord positions = extractJointPositions(
-            x, indices, covariance.manifoldDimensions());
-        const Pullback pullback(
-            covariance.manifoldChart(), covariance.getMagnSigma2(),
-            covariance.getLengthScaleRef()(0, 0));
+        const Coord positions =
+            extractJointPositions(x, indices, covariance.manifoldDimensions());
+        const Pullback pullback(covariance.manifoldChart(),
+                                covariance.getMagnSigma2(),
+                                covariance.getLengthScaleRef()(0, 0));
         result = pullback.jointEnergyGradientCovariance(positions);
         covariance.addManifoldGeometryRowsEvaluatedForTesting(positions.rows(),
-                                                             0);
+                                                              0);
         return true;
     }
     // Geodesic add is Sum(Sexpat, GeodesicHeat). Ordinary Sexpat block
@@ -211,9 +210,8 @@ bool GaussianProcessRegression::assembleCompositeJointCovariance(
 
 bool GaussianProcessRegression::assembleCompositeJointCrossCovariance(
     const EigenMatrix& left, const EigenMatrix& right,
-    const Eigen::VectorXd& left_indices,
-    const Eigen::VectorXd& right_indices, SexpatCF& covariance,
-    EigenMatrix& result) const
+    const Eigen::VectorXd& left_indices, const Eigen::VectorXd& right_indices,
+    SexpatCF& covariance, EigenMatrix& result) const
 {
     if (covariance.usesManifoldChart() && covariance.usesGeodesicHeatKernel()) {
         throw std::logic_error(

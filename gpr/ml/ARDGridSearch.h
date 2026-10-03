@@ -20,8 +20,8 @@
 #define GPR_ML_ARDGRIDSEARCH_H_
 
 #include <Eigen/Dense>
-#include <functional>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <vector>
 

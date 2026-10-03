@@ -40,8 +40,8 @@ struct LazyPotentialOracleState {
     std::vector<double> force_noise_samples;
 };
 
-inline void updateMedianNoiseSample(std::vector<double>& samples,
-                                    double sample, double* median_out)
+inline void updateMedianNoiseSample(std::vector<double>& samples, double sample,
+                                    double* median_out)
 {
     if (!median_out || !std::isfinite(sample) || sample <= 0.0) return;
     samples.push_back(sample);
@@ -50,9 +50,8 @@ inline void updateMedianNoiseSample(std::vector<double>& samples,
                      sorted.end());
     double median = sorted[sorted.size() / 2];
     if (sorted.size() % 2 == 0) {
-        const double lo =
-            *std::max_element(sorted.begin(),
-                              sorted.begin() + sorted.size() / 2);
+        const double lo = *std::max_element(sorted.begin(),
+                                            sorted.begin() + sorted.size() / 2);
         median = 0.5 * (lo + median);
     }
     *median_out = median;
@@ -74,8 +73,9 @@ inline NEBOracle makeLazyPotentialOracle(
     if (state_out) *state_out = state;
     return [state, atomic_numbers = std::move(atomic_numbers), box,
             &oracle_call_counter, oracle_seconds, oracle_energy_noise_rms,
-            oracle_variance_updates_enabled, oracle_force_noise_rms](
-            const Eigen::VectorXd& positions) -> std::pair<double, Eigen::VectorXd> {
+            oracle_variance_updates_enabled,
+            oracle_force_noise_rms](const Eigen::VectorXd& positions)
+               -> std::pair<double, Eigen::VectorXd> {
         const long n_atoms = static_cast<long>(atomic_numbers.size());
         if (positions.size() != 3 * n_atoms) {
             throw std::runtime_error(
@@ -137,8 +137,8 @@ inline NEBBatchOracle makeLazyPotentialBatchOracle(
 {
     return [state = std::move(state),
             atomic_numbers = std::move(atomic_numbers), box,
-            &oracle_call_counter, oracle_seconds](
-               const std::vector<Eigen::VectorXd>& points)
+            &oracle_call_counter,
+            oracle_seconds](const std::vector<Eigen::VectorXd>& points)
                -> std::vector<std::pair<double, Eigen::VectorXd>> {
         const long n_atoms = static_cast<long>(atomic_numbers.size());
         const std::size_t B = points.size();
@@ -183,8 +183,7 @@ inline NEBBatchOracle makeLazyPotentialBatchOracle(
         }
         if (oracle_seconds) {
             *oracle_seconds += std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now() -
-                                   oracle_t0)
+                                   std::chrono::steady_clock::now() - oracle_t0)
                                    .count();
         }
         oracle_call_counter += static_cast<int>(B);

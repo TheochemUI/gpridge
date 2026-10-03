@@ -30,8 +30,7 @@ Eigen::MatrixXd jointBlock(const Eigen::VectorXd& a, const Eigen::VectorXd& b,
     for (Eigen::Index p = 0; p < d; ++p) {
         for (Eigen::Index q = 0; q < d; ++q) {
             const double kron = (p == q) ? 1.0 / l2 : 0.0;
-            block(1 + p, 1 + q) =
-                (kron - diff(p) * diff(q) / (l2 * l2)) * k;
+            block(1 + p, 1 + q) = (kron - diff(p) * diff(q) / (l2 * l2)) * k;
         }
     }
     return block;
@@ -90,12 +89,14 @@ std::vector<std::vector<int>> nearestPredecessors(const Eigen::MatrixXd& points,
         }
         const std::size_t keep =
             std::min(static_cast<std::size_t>(cap), candidates.size());
-        std::partial_sort(candidates.begin(),
-                          candidates.begin() + static_cast<std::ptrdiff_t>(keep),
-                          candidates.end());
+        std::partial_sort(
+            candidates.begin(),
+            candidates.begin() + static_cast<std::ptrdiff_t>(keep),
+            candidates.end());
         std::vector<int> nb;
         nb.reserve(keep);
-        for (std::size_t k = 0; k < keep; ++k) nb.push_back(candidates[k].second);
+        for (std::size_t k = 0; k < keep; ++k)
+            nb.push_back(candidates[k].second);
         out[static_cast<std::size_t>(i)] = std::move(nb);
     }
     return out;
@@ -110,7 +111,8 @@ VecchiaResult evaluate(const Eigen::MatrixXd& points, const Eigen::VectorXd& y,
     const Eigen::Index bs = 1 + d;
     if (n == 0 || d == 0) return result;
     if (y.size() != n * bs) {
-        throw std::invalid_argument("Vecchia: observation vector size mismatch");
+        throw std::invalid_argument(
+            "Vecchia: observation vector size mismatch");
     }
     if (!(lengthscale > 0.0)) {
         throw std::invalid_argument("Vecchia: lengthscale must be positive");
@@ -128,7 +130,8 @@ VecchiaResult evaluate(const Eigen::MatrixXd& points, const Eigen::VectorXd& y,
         Eigen::VectorXd mean = Eigen::VectorXd::Zero(bs);
 
         if (!nb.empty()) {
-            const Eigen::MatrixXd Knn = assemble(points, nb, lengthscale, noise);
+            const Eigen::MatrixXd Knn =
+                assemble(points, nb, lengthscale, noise);
             const Eigen::Index m = static_cast<Eigen::Index>(nb.size()) * bs;
             Eigen::MatrixXd Kin(bs, m);
             for (std::size_t j = 0; j < nb.size(); ++j) {
@@ -144,9 +147,8 @@ VecchiaResult evaluate(const Eigen::MatrixXd& points, const Eigen::VectorXd& y,
                 result.largest_local_solve, static_cast<std::size_t>(m + bs));
             result.total_local_rows += static_cast<std::size_t>(m + bs);
         } else {
-            result.largest_local_solve =
-                std::max<std::size_t>(result.largest_local_solve,
-                                      static_cast<std::size_t>(bs));
+            result.largest_local_solve = std::max<std::size_t>(
+                result.largest_local_solve, static_cast<std::size_t>(bs));
             result.total_local_rows += static_cast<std::size_t>(bs);
         }
 
@@ -160,7 +162,8 @@ VecchiaResult evaluate(const Eigen::MatrixXd& points, const Eigen::VectorXd& y,
         result.quadratic_form += residual.dot(w);
         // log det from the Cholesky diagonal, doubled.
         result.log_determinant +=
-            2.0 * cllt.matrixL().nestedExpression().diagonal().array().log().sum();
+            2.0 *
+            cllt.matrixL().nestedExpression().diagonal().array().log().sum();
     }
     result.valid = true;
     return result;

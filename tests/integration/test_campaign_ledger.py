@@ -31,11 +31,15 @@ def test_ledger_preserves_every_baker_attempt_regardless_of_run_prefix(tmp_path)
         json.dumps(summary) + "\n", encoding="utf-8"
     )
     (completed / "summary.txt").write_text("13_hf_abstraction TO\n", encoding="utf-8")
-    (completed / "run.log").write_text("[oie-pick] arm=accepted_drift\n", encoding="utf-8")
+    (completed / "run.log").write_text(
+        "[oie-pick] arm=accepted_drift\n", encoding="utf-8"
+    )
 
     incomplete = tmp_path / "b24q_failed_start_08_formyloxyethyl"
     incomplete.mkdir()
-    (incomplete / "run.log").write_text("provider initialization failed\n", encoding="utf-8")
+    (incomplete / "run.log").write_text(
+        "provider initialization failed\n", encoding="utf-8"
+    )
 
     legacy = tmp_path / "passH_01_hcn"
     legacy.mkdir()

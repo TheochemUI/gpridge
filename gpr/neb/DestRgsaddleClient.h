@@ -28,7 +28,10 @@ public:
     DestRgsaddleClient& operator=(const DestRgsaddleClient&) = delete;
 
     bool load(const std::string& path = {});
-    [[nodiscard]] bool loaded() const noexcept { return band_create_ != nullptr; }
+    [[nodiscard]] bool loaded() const noexcept
+    {
+        return band_create_ != nullptr;
+    }
 
     using Band = void*;
     using SellaMin = void*;
@@ -47,8 +50,8 @@ public:
     SellaMin sellaMinCreate(const gpr_rgsaddle_sella_min_config_t* cfg,
                             int64_t n_atoms, const double* position,
                             const double* masses);
-    int sellaMinStep(SellaMin sess, gpr_rgsaddle_surface_fn surface,
-                     void* user, gpr_rgsaddle_report_t* out);
+    int sellaMinStep(SellaMin sess, gpr_rgsaddle_surface_fn surface, void* user,
+                     gpr_rgsaddle_report_t* out);
     int sellaMinPosition(SellaMin sess, double* out);
     void sellaMinFree(SellaMin sess);
 
@@ -80,8 +83,14 @@ public:
     {
         return message_;
     }
-    [[nodiscard]] uint32_t abiMajor() const noexcept { return major_; }
-    [[nodiscard]] uint32_t abiMinor() const noexcept { return minor_; }
+    [[nodiscard]] uint32_t abiMajor() const noexcept
+    {
+        return major_;
+    }
+    [[nodiscard]] uint32_t abiMinor() const noexcept
+    {
+        return minor_;
+    }
 
 private:
     void* lib_ = nullptr;
@@ -90,8 +99,8 @@ private:
     uint32_t minor_ = 0;
 
     using stamp_fn = int (*)(gpr_rgsaddle_version_t*);
-    using band_create_fn = void* (*)(const gpr_rgsaddle_band_config_t*,
-                                     int64_t, int64_t, const double*);
+    using band_create_fn = void* (*)(const gpr_rgsaddle_band_config_t*, int64_t,
+                                     int64_t, const double*);
     using band_step_fn = int (*)(void*, gpr_rgsaddle_surface_fn, void*,
                                  gpr_rgsaddle_report_t*);
     using band_vec_fn = int (*)(void*, double*);

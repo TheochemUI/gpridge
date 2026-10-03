@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, List, Optional, Sequence
 
 import numpy as np
 
@@ -319,9 +319,7 @@ class GPNEBSession:
 
         n_atoms = len(self.images[0])
         template = self.images[0].copy()
-        oracle_fn = neb_oracle_from_calculator(
-            template, self.oracle, gp=self.gp
-        )
+        oracle_fn = neb_oracle_from_calculator(template, self.oracle, gp=self.gp)
 
         cfg = GPNEBConfig()
         cfg.mode = NEBMode.GP_OIE
@@ -404,8 +402,10 @@ class GPNEBSession:
         """
         from gpr_optim._core import gp_neb, run_ocineb
 
-        prep = prepared if prepared is not None else self.prepare(
-            fmax, steps, **prepare_kw
+        prep = (
+            prepared
+            if prepared is not None
+            else self.prepare(fmax, steps, **prepare_kw)
         )
         t0 = time.time()
         oci = None
@@ -447,9 +447,7 @@ class GPNEBSession:
             oracle_calls_endpoints=int(
                 getattr(neb_result, "oracle_calls_endpoints", 0)
             ),
-            oracle_calls_initial=int(
-                getattr(neb_result, "oracle_calls_initial", 0)
-            ),
+            oracle_calls_initial=int(getattr(neb_result, "oracle_calls_initial", 0)),
             oracle_calls_outer=int(getattr(neb_result, "oracle_calls_outer", 0)),
             oracle_calls_validation=int(
                 getattr(neb_result, "oracle_calls_validation", 0)

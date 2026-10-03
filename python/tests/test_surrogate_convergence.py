@@ -267,9 +267,7 @@ class TestSurrogateConvergenceToTrueSaddle:
             y = self._joint_targets(x_train, true_E, true_G)
             K = self._build_joint_kernel(x_arr, lengthscale, s2, noise)
             alpha = np.linalg.solve(K, y)
-            mu = self._predict_energy(
-                true_saddle, x_arr, alpha, lengthscale, s2
-            )
+            mu = self._predict_energy(true_saddle, x_arr, alpha, lengthscale, s2)
             errors_targeted.append(abs(mu - 0.0))
 
             # Add observation NEAR the saddle (targeted)
@@ -359,9 +357,7 @@ class TestSurrogateConvergenceToTrueSaddle:
         for outer in range(8):
             x_arr = np.array(x_train)
             K = self._build_joint_kernel(x_arr, lengthscale, s2, noise)
-            k_star = self._energy_cross_covariance(
-                true_saddle, x_arr, lengthscale, s2
-            )
+            k_star = self._energy_cross_covariance(true_saddle, x_arr, lengthscale, s2)
             var_saddle = s2 - k_star @ np.linalg.solve(K, k_star)
             variances.append(var_saddle)
 
@@ -409,9 +405,7 @@ class TestSurrogateConvergenceToTrueSaddle:
             y_train = self._joint_targets(x_train, true_E, true_G)
             K = self._build_joint_kernel(x_arr, lengthscale, s2, noise)
             alpha = np.linalg.solve(K, y_train)
-            mu = self._predict_energy(
-                true_saddle, x_arr, alpha, lengthscale, s2
-            )
+            mu = self._predict_energy(true_saddle, x_arr, alpha, lengthscale, s2)
 
             energy_errors.append(abs(mu - true_E_at_saddle))
 

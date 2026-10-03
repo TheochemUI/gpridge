@@ -121,13 +121,15 @@ def test_image_posterior_variance_field():
 
 def test_gpneb_interpolate_uses_cpp_path(monkeypatch):
     """High-level driver path init goes through nanobind helpers."""
-    ase = pytest.importorskip("ase")
+    pytest.importorskip("ase")
     from ase import Atoms
     from gpr_optim.neb import GPNEB
 
     # Minimal fake gp/oracle so GPNEB constructs
     class _FakeGP:
-        chain = type("C", (), {"label": "test", "_apply_to_neb_config": lambda *a, **k: None})()
+        chain = type(
+            "C", (), {"label": "test", "_apply_to_neb_config": lambda *a, **k: None}
+        )()
 
         def add_evaluated_observation(self, *a, **k):
             pass

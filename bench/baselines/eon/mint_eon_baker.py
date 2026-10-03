@@ -31,12 +31,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from relax_baker_endpoints_uma import BAKER_CHARGE_SPIN, DEFAULT_CHARGE_SPIN
 
 BAKER_LABELS = [
-    "01_hcn", "02_hcch", "03_h2co", "04_ch3o", "05_cyclopropyl",
-    "06_bicyclobutane", "08_formyloxyethyl", "09_parentdielsalder",
-    "10_tetrazine", "11_trans_butadiene", "12_ethane_h2_abstraction",
-    "13_hf_abstraction", "14_vinyl_alcohol", "15_hocl", "16_h2po4_anion",
-    "17_claisen", "18_silylene_insertion", "19_hnccs", "20_hconh3_cation",
-    "21_acrolein_rot", "22_hconhoh", "23_hcn_h2", "24_h2cnh", "25_hcnh2",
+    "01_hcn",
+    "02_hcch",
+    "03_h2co",
+    "04_ch3o",
+    "05_cyclopropyl",
+    "06_bicyclobutane",
+    "08_formyloxyethyl",
+    "09_parentdielsalder",
+    "10_tetrazine",
+    "11_trans_butadiene",
+    "12_ethane_h2_abstraction",
+    "13_hf_abstraction",
+    "14_vinyl_alcohol",
+    "15_hocl",
+    "16_h2po4_anion",
+    "17_claisen",
+    "18_silylene_insertion",
+    "19_hnccs",
+    "20_hconh3_cation",
+    "21_acrolein_rot",
+    "22_hconhoh",
+    "23_hcn_h2",
+    "24_h2cnh",
+    "25_hcnh2",
 ]
 
 # Only HCN keeps its historical package name (see materialize_systems.py).
@@ -49,9 +67,17 @@ PACKAGE_LABEL = {"01_hcn": "hcn"}
 # initializer, converged-only climbing image, pinned seed. Only the
 # potential block and the force tolerance differ (rgpot/uma AOTI at
 # the campaign tolerance).
-def config_ini(job: str, charge: int, spin: int, model_path: str,
-               engine_path: str, images: int, fmax: float,
-               max_iterations: int, ci_mmf: bool = True) -> str:
+def config_ini(
+    job: str,
+    charge: int,
+    spin: int,
+    model_path: str,
+    engine_path: str,
+    images: int,
+    fmax: float,
+    max_iterations: int,
+    ci_mmf: bool = True,
+) -> str:
     common = f"""[Main]
 job = {job}
 random_seed = 706253457
@@ -101,11 +127,14 @@ ci_mmf_nsteps = 1000
 ci_mmf_ci_stability_count = 5
 """
         return common + neb
-    return common + f"""[Saddle Search]
+    return (
+        common
+        + f"""[Saddle Search]
 min_mode_method = dimer
 client_displace_type = load
 converged_force = {fmax}
 """
+    )
 
 
 BOX_A = 25.0  # gprn's cell-less .con fallback; both drivers share it.
@@ -149,8 +178,9 @@ def mint(args: argparse.Namespace) -> None:
         reactant_con = endpoints / label / "reactant.con"
         product_con = endpoints / label / "product.con"
         if not reactant_con.exists() or not product_con.exists():
-            raise SystemExit(f"{label}: endpoint con files missing under "
-                             f"{endpoints / label}")
+            raise SystemExit(
+                f"{label}: endpoint con files missing under {endpoints / label}"
+            )
 
         reactant = with_box(read(reactant_con, format="eon"))
         product = with_box(read(product_con, format="eon"))
@@ -160,33 +190,53 @@ def mint(args: argparse.Namespace) -> None:
         write(ocineb / "reactant.con", reactant, format="eon")
         write(ocineb / "product.con", product, format="eon")
         (ocineb / "config.ini").write_text(
-            config_ini("nudged_elastic_band", charge, spin, model,
-                       args.engine_path, args.images, args.converged_force,
-                       args.max_iterations))
+            config_ini(
+                "nudged_elastic_band",
+                charge,
+                spin,
+                model,
+                args.engine_path,
+                args.images,
+                args.converged_force,
+                args.max_iterations,
+            )
+        )
 
         idimer = out_root / label / "eon_idimer"
         idimer.mkdir(parents=True, exist_ok=True)
-        midpoint, tangent = idpp_midpoint_and_tangent(
-            reactant, product, args.images)
+        midpoint, tangent = idpp_midpoint_and_tangent(reactant, product, args.images)
         write(idimer / "pos.con", reactant, format="eon")
         write(idimer / "displacement.con", with_box(midpoint), format="eon")
         np.savetxt(idimer / "mode.dat", tangent)
         (idimer / "config.ini").write_text(
-            config_ini("saddle_search", charge, spin, model,
-                       args.engine_path, args.images, args.converged_force,
-                       args.max_iterations))
-        print(f"minted {label}: ocineb + idimer (charge={charge} spin={spin})",
-              flush=True)
+            config_ini(
+                "saddle_search",
+                charge,
+                spin,
+                model,
+                args.engine_path,
+                args.images,
+                args.converged_force,
+                args.max_iterations,
+            )
+        )
+        print(
+            f"minted {label}: ocineb + idimer (charge={charge} spin={spin})", flush=True
+        )
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--endpoints-dir", required=True)
     ap.add_argument("--out-root", required=True)
-    ap.add_argument("--model-template", required=True,
-                    help="AOTI .pt2 path with <label> placeholder")
-    ap.add_argument("--engine-path", required=True,
-                    help="absolute path to libuma_engine.so")
+    ap.add_argument(
+        "--model-template",
+        required=True,
+        help="AOTI .pt2 path with <label> placeholder",
+    )
+    ap.add_argument(
+        "--engine-path", required=True, help="absolute path to libuma_engine.so"
+    )
     ap.add_argument("--labels", nargs="*", default=None)
     ap.add_argument("--images", type=int, default=8)
     ap.add_argument("--converged-force", type=float, default=0.0514221)

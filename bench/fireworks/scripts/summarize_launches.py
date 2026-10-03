@@ -54,15 +54,10 @@ def default_baker_baseline() -> Path:
 def default_marks_baseline() -> Path:
     """Locate the versioned Marks--Gomes Baker Table 4 transcription."""
     for parent in Path(__file__).resolve().parents:
-        candidate = (
-            parent
-            / "bench/elja/baselines/marks_gomes_baker_table4.csv"
-        )
+        candidate = parent / "bench/elja/baselines/marks_gomes_baker_table4.csv"
         if candidate.is_file():
             return candidate
-    raise FileNotFoundError(
-        "bench/elja/baselines/marks_gomes_baker_table4.csv"
-    )
+    raise FileNotFoundError("bench/elja/baselines/marks_gomes_baker_table4.csv")
 
 
 def load_petmad_barrier_references(
@@ -208,9 +203,7 @@ def score_result(
     calls_delta = None if oracle is None else int(oracle) - calls_target
     converged = conv == "yes"
     time_ok = converged and wall is not None and float(wall) < time_target
-    calls_ok = (
-        converged and oracle is not None and int(oracle) < calls_target
-    )
+    calls_ok = converged and oracle is not None and int(oracle) < calls_target
     return {
         "barrier_class": barrier_class,
         "barrier_error": barrier_error,
@@ -282,11 +275,7 @@ def normalize_campaign_argv(argv: list[str]) -> list[str]:
 def _artifact_identity(record: dict | None) -> dict | None:
     if record is None:
         return None
-    return {
-        key: record[key]
-        for key in ("sha256", "md5", "size")
-        if key in record
-    }
+    return {key: record[key] for key in ("sha256", "md5", "size") if key in record}
 
 
 def _campaign_configuration(summary: dict) -> dict:
@@ -320,9 +309,7 @@ def _require_homogeneous(
             for key in set(expected) | set(actual)
             if expected.get(key) != actual.get(key)
         )
-        raise ValueError(
-            f"mixed campaign {kind} for {label}: " + ", ".join(differing)
-        )
+        raise ValueError(f"mixed campaign {kind} for {label}: " + ", ".join(differing))
 
 
 def build_campaign_manifest(
@@ -429,9 +416,7 @@ def main() -> int:
     ap.add_argument("--json-output", type=Path, default=None)
     args = ap.parse_args()
 
-    references = load_baker_acceptance_references(
-        args.baseline, args.marks_baseline
-    )
+    references = load_baker_acceptance_references(args.baseline, args.marks_baseline)
     lines: list[str] = []
     summaries: list[dict] = []
     accepted = 0
@@ -475,14 +460,10 @@ def main() -> int:
             else "?"
         )
         barrier_error = score["barrier_error"]
-        error_text = (
-            "?" if barrier_error is None else f"{float(barrier_error):+.6f}"
-        )
+        error_text = "?" if barrier_error is None else f"{float(barrier_error):+.6f}"
         time_delta = score["time_delta"]
         calls_delta = score["calls_delta"]
-        time_delta_text = (
-            "?" if time_delta is None else f"{float(time_delta):+.6f}"
-        )
+        time_delta_text = "?" if time_delta is None else f"{float(time_delta):+.6f}"
         lines.append(
             f"{label:28s} conv={conv:4s} "
             f"bar={bar if bar is not None else '?':12} "

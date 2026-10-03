@@ -26,13 +26,14 @@ Eigen::MatrixXd anisotropicCovariance(Eigen::Index n, double condition,
     std::normal_distribution<double> g(0.0, 1.0);
     Eigen::MatrixXd A(n, n);
     for (Eigen::Index i = 0; i < n; ++i)
-        for (Eigen::Index j = 0; j < n; ++j) A(i, j) = g(rng);
+        for (Eigen::Index j = 0; j < n; ++j)
+            A(i, j) = g(rng);
     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(A);
     const Eigen::MatrixXd Q = qr.householderQ();
     Eigen::VectorXd d(n);
     for (Eigen::Index i = 0; i < n; ++i) {
-        d(i) = std::pow(condition, -static_cast<double>(i) /
-                                       static_cast<double>(n - 1));
+        d(i) = std::pow(condition,
+                        -static_cast<double>(i) / static_cast<double>(n - 1));
     }
     return Q * d.asDiagonal() * Q.transpose();
 }
@@ -42,7 +43,8 @@ Eigen::VectorXd randomVector(Eigen::Index n, unsigned seed)
     std::mt19937_64 rng(seed);
     std::normal_distribution<double> g(0.0, 1.0);
     Eigen::VectorXd v(n);
-    for (Eigen::Index i = 0; i < n; ++i) v(i) = g(rng);
+    for (Eigen::Index i = 0; i < n; ++i)
+        v(i) = g(rng);
     return v;
 }
 
@@ -179,8 +181,8 @@ TEST(UncertaintyAwareSaddle, DirectionalUncertaintyTracksTheSpectrum)
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(cov);
     ASSERT_EQ(es.info(), Eigen::Success);
     for (Eigen::Index k = 0; k < n; ++k) {
-        const double got =
-            gpr::uasaddle::directionalUncertainty(es.eigenvectors().col(k), cov);
+        const double got = gpr::uasaddle::directionalUncertainty(
+            es.eigenvectors().col(k), cov);
         EXPECT_NEAR(got, std::sqrt(es.eigenvalues()(k)), 1e-10) << "mode " << k;
     }
 }

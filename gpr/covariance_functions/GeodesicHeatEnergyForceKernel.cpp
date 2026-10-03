@@ -24,8 +24,8 @@ double atomisticDistance(const Coord& left, const Coord& right,
     aux::Distance distance;
     FieldMatrixd value;
     distance.dist_at(left, right, atoms_configuration, length_scale, value);
-    if (value.rows() != 1 || value.cols() != 1 ||
-        !std::isfinite(value(0, 0)) || value(0, 0) < 0.0) {
+    if (value.rows() != 1 || value.cols() != 1 || !std::isfinite(value(0, 0)) ||
+        value(0, 0) < 0.0) {
         throw std::invalid_argument(
             "geodesic reference path has an invalid atomistic distance");
     }
@@ -35,8 +35,7 @@ double atomisticDistance(const Coord& left, const Coord& right,
 }  // namespace
 
 GeodesicHeatEnergyForceKernel::GeodesicHeatEnergyForceKernel(
-    const Coord& reference_path,
-    const AtomsConfiguration& atoms_configuration,
+    const Coord& reference_path, const AtomsConfiguration& atoms_configuration,
     const FieldMatrixd& atomistic_length_scale, double covariance_weight)
     : atoms_configuration_(atoms_configuration),
       atomistic_length_scale_(atomistic_length_scale),
@@ -55,8 +54,7 @@ GeodesicHeatEnergyForceKernel::GeodesicHeatEnergyForceKernel(
         throw std::invalid_argument(
             "geodesic heat kernel requires positive atomistic length scales");
     }
-    if (!(covariance_weight_ >= 0.0) ||
-        !std::isfinite(covariance_weight_)) {
+    if (!(covariance_weight_ >= 0.0) || !std::isfinite(covariance_weight_)) {
         throw std::invalid_argument(
             "geodesic heat covariance weight must be finite and nonnegative");
     }
@@ -69,17 +67,14 @@ void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
     std::vector<Eigen::Index> retained;
     std::vector<double> edge_lengths;
     retained.reserve(static_cast<std::size_t>(reference_path.rows()));
-    edge_lengths.reserve(
-        static_cast<std::size_t>(std::max<Eigen::Index>(
-            0, reference_path.rows() - 1)));
+    edge_lengths.reserve(static_cast<std::size_t>(
+        std::max<Eigen::Index>(0, reference_path.rows() - 1)));
     retained.push_back(0);
     for (Eigen::Index row = 1; row < reference_path.rows(); ++row) {
-        const Coord left =
-            reference_path.middleRows(retained.back(), 1);
+        const Coord left = reference_path.middleRows(retained.back(), 1);
         const Coord right = reference_path.middleRows(row, 1);
-        const double distance =
-            atomisticDistance(left, right, atoms_configuration_,
-                              atomistic_length_scale_);
+        const double distance = atomisticDistance(
+            left, right, atoms_configuration_, atomistic_length_scale_);
         if (distance == 0.0) continue;
         edge_lengths.push_back(distance);
         retained.push_back(row);
@@ -87,8 +82,8 @@ void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
 
     reference_positions_.resize(static_cast<Eigen::Index>(retained.size()),
                                 dimensions_);
-    for (Eigen::Index row = 0;
-         row < static_cast<Eigen::Index>(retained.size()); ++row) {
+    for (Eigen::Index row = 0; row < static_cast<Eigen::Index>(retained.size());
+         ++row) {
         reference_positions_.row(row) =
             reference_path.row(retained[static_cast<std::size_t>(row)]);
     }
@@ -102,8 +97,7 @@ void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
     Eigen::VectorXd mass = Eigen::VectorXd::Zero(n);
     Eigen::MatrixXd stiffness = Eigen::MatrixXd::Zero(n, n);
     for (Eigen::Index edge = 0; edge < n - 1; ++edge) {
-        const double length =
-            edge_lengths[static_cast<std::size_t>(edge)];
+        const double length = edge_lengths[static_cast<std::size_t>(edge)];
         const double conductance = 1.0 / length;
         stiffness(edge, edge) += conductance;
         stiffness(edge + 1, edge + 1) += conductance;
@@ -119,9 +113,9 @@ void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
 
     const Eigen::VectorXd inverse_sqrt_mass =
         mass.array().sqrt().inverse().matrix();
-    const Eigen::MatrixXd laplacian =
-        inverse_sqrt_mass.asDiagonal() * stiffness *
-        inverse_sqrt_mass.asDiagonal();
+    const Eigen::MatrixXd laplacian = inverse_sqrt_mass.asDiagonal() *
+                                      stiffness *
+                                      inverse_sqrt_mass.asDiagonal();
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(laplacian);
     if (eigensolver.info() != Eigen::Success) {
         throw std::runtime_error(
@@ -154,10 +148,9 @@ void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
             std::max(0.0, eigensolver.eigenvalues()(mode + 1));
         heat_half(mode) = std::exp(-0.5 * lambda / fiedler_eigenvalue);
     }
-    reference_heat_features_ =
-        inverse_sqrt_mass.asDiagonal() *
-        eigensolver.eigenvectors().rightCols(n - 1) *
-        heat_half.asDiagonal();
+    reference_heat_features_ = inverse_sqrt_mass.asDiagonal() *
+                               eigensolver.eigenvectors().rightCols(n - 1) *
+                               heat_half.asDiagonal();
 }
 
 void GeodesicHeatEnergyForceKernel::validatePositions(
@@ -169,8 +162,7 @@ void GeodesicHeatEnergyForceKernel::validatePositions(
     }
 }
 
-void GeodesicHeatEnergyForceKernel::validateChannel(
-    Eigen::Index channel) const
+void GeodesicHeatEnergyForceKernel::validateChannel(Eigen::Index channel) const
 {
     if (channel < -1 || channel >= dimensions_) {
         throw std::invalid_argument(
@@ -180,13 +172,12 @@ void GeodesicHeatEnergyForceKernel::validateChannel(
 }
 
 GeodesicHeatEnergyForceKernel::FeatureEvaluation
-GeodesicHeatEnergyForceKernel::evaluateFeatures(
-    const Coord& positions) const
+GeodesicHeatEnergyForceKernel::evaluateFeatures(const Coord& positions) const
 {
     validatePositions(positions);
     FeatureEvaluation evaluation;
-    evaluation.values =
-        Eigen::MatrixXd::Zero(positions.rows(), reference_heat_features_.cols());
+    evaluation.values = Eigen::MatrixXd::Zero(positions.rows(),
+                                              reference_heat_features_.cols());
     evaluation.jacobians.assign(
         static_cast<std::size_t>(dimensions_),
         Eigen::MatrixXd::Zero(positions.rows(),
@@ -205,8 +196,7 @@ GeodesicHeatEnergyForceKernel::evaluateFeatures(
         const double min_distance_squared =
             distance_squared.row(row).minCoeff();
         probabilities.row(row) =
-            (-0.5 *
-             (distance_squared.row(row).array() - min_distance_squared))
+            (-0.5 * (distance_squared.row(row).array() - min_distance_squared))
                 .exp()
                 .matrix();
         const double normalizer = probabilities.row(row).sum();
@@ -216,8 +206,7 @@ GeodesicHeatEnergyForceKernel::evaluateFeatures(
         }
         probabilities.row(row) /= normalizer;
     }
-    evaluation.values.noalias() =
-        probabilities * reference_heat_features_;
+    evaluation.values.noalias() = probabilities * reference_heat_features_;
 
     aux::Gradient gradient;
     for (Eigen::Index channel = 0; channel < dimensions_; ++channel) {
@@ -240,8 +229,7 @@ GeodesicHeatEnergyForceKernel::evaluateFeatures(
         Eigen::MatrixXd probability_gradient = probabilities;
         for (Eigen::Index row = 0; row < positions.rows(); ++row) {
             const double weighted_mean =
-                probabilities.row(row).dot(
-                    log_affinity_gradient.row(row));
+                probabilities.row(row).dot(log_affinity_gradient.row(row));
             probability_gradient.row(row).array() *=
                 log_affinity_gradient.row(row).array() - weighted_mean;
         }
@@ -275,9 +263,8 @@ GeodesicHeatEnergyForceKernel::assembleJointEnergyGradientFeatures(
     const FeatureEvaluation& evaluation) const
 {
     const Eigen::Index n = evaluation.values.rows();
-    Eigen::MatrixXd result =
-        Eigen::MatrixXd::Zero(n * (dimensions_ + 1),
-                              reference_heat_features_.cols());
+    Eigen::MatrixXd result = Eigen::MatrixXd::Zero(
+        n * (dimensions_ + 1), reference_heat_features_.cols());
     const auto channelOffset = [](Eigen::Index channel, Eigen::Index n) {
         return channel < 0 ? Eigen::Index{0} : n + channel * n;
     };
@@ -304,8 +291,7 @@ Eigen::MatrixXd GeodesicHeatEnergyForceKernel::jointEnergyGradientFeatures(
     return assembleJointEnergyGradientFeatures(evaluateFeatures(positions));
 }
 
-Eigen::MatrixXd
-GeodesicHeatEnergyForceKernel::jointEnergyGradientCovariance(
+Eigen::MatrixXd GeodesicHeatEnergyForceKernel::jointEnergyGradientCovariance(
     const Coord& positions) const
 {
     const FeatureEvaluation features = evaluateFeatures(positions);

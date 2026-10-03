@@ -52,8 +52,8 @@ bool EonRelaxClient::load(const std::string& path)
         message_ = err != nullptr ? err : "dlopen failed";
         return false;
     }
-    auto* stamp = reinterpret_cast<abi_stamp_fn>(
-        dlsym(lib_, "eon_relax_abi_stamp"));
+    auto* stamp =
+        reinterpret_cast<abi_stamp_fn>(dlsym(lib_, "eon_relax_abi_stamp"));
     auto* available =
         reinterpret_cast<available_fn>(dlsym(lib_, "eon_relax_available"));
     create_ = reinterpret_cast<create_fn>(dlsym(lib_, "eon_relax_create"));
@@ -62,8 +62,8 @@ bool EonRelaxClient::load(const std::string& path)
     reset_ = reinterpret_cast<reset_fn>(dlsym(lib_, "eon_relax_reset"));
     set_epoch_ = reinterpret_cast<set_epoch_fn>(
         dlsym(lib_, "eon_relax_set_surface_epoch"));
-    last_error_ = reinterpret_cast<last_error_fn>(
-        dlsym(lib_, "eon_relax_last_error"));
+    last_error_ =
+        reinterpret_cast<last_error_fn>(dlsym(lib_, "eon_relax_last_error"));
     destroy_ = reinterpret_cast<destroy_fn>(dlsym(lib_, "eon_relax_destroy"));
     if (stamp == nullptr || available == nullptr || create_ == nullptr ||
         run_ == nullptr || step_ == nullptr || reset_ == nullptr ||

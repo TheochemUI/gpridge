@@ -36,7 +36,8 @@ struct MorseOracle {
         const double ex = std::exp(-a * (r - re));
         *energy = De * (1.0 - ex) * (1.0 - ex);
         const double dEdr = 2.0 * De * a * ex * (1.0 - ex);
-        for (long i = 0; i < 3 * n_atoms; ++i) forces[i] = 0.0;
+        for (long i = 0; i < 3 * n_atoms; ++i)
+            forces[i] = 0.0;
         if (r > 1e-12) {
             for (int c = 0; c < 3; ++c) {
                 const double u = (R[3 + c] - R[c]) / r;
@@ -155,8 +156,8 @@ TEST(ActiveGPTest, CertifyBelowForceCallsTheOracleUnconditionally)
     auto session = makeSession();
     MorseOracle oracle;
     pot::ActiveGP::Config config;
-    config.sigma_lo_factor = 1e6;         // never delegate on variance
-    config.certify_below_force = 1e3;     // always trip the certificate
+    config.sigma_lo_factor = 1e6;      // never delegate on variance
+    config.certify_below_force = 1e3;  // always trip the certificate
     pot::ActiveGP surrogate(
         session,
         [&oracle](long n, const double* R, const int* Z, const double* box,
@@ -204,7 +205,8 @@ TEST(ActiveGPTest, BatchAcquiresTheLeastResolvedSystem)
     // not a request for four true evaluations.
     EXPECT_EQ(oracle.calls, 1);
     EXPECT_EQ(surrogate.trainingSize(), 1);
-    for (long s = 0; s < n_systems; ++s) EXPECT_GE(var[s], 0.0);
+    for (long s = 0; s < n_systems; ++s)
+        EXPECT_GE(var[s], 0.0);
 
     // The batch call is an incorporation boundary: the epoch moves.
     const std::uint64_t epoch = surrogate.modelState();
@@ -217,9 +219,9 @@ TEST(ActiveGPTest, BatchAcquiresTheLeastResolvedSystem)
 TEST(ActiveGPTest, OracleFailurePropagates)
 {
     auto session = makeSession();
-    pot::ActiveGP surrogate(session,
-                            [](long, const double*, const int*, const double*,
-                               double*, double*) { return 7; });
+    pot::ActiveGP surrogate(
+        session, [](long, const double*, const int*, const double*, double*,
+                    double*) { return 7; });
     auto R = geometry(0.74);
     double U = 0.0, var = 0.0;
     std::vector<double> F(6, 0.0);

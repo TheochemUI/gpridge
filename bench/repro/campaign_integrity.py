@@ -21,9 +21,7 @@ HERMES_ADMISSION_SELECTION_SCHEMA = "gpr-optim-hermes-admission-selection-v1"
 HERMES_SERVING_SELECTION_SCHEMA = "gpr-optim-hermes-serving-selection-v1"
 HERMES_CLAIM_SELECTION_SCHEMA = "gpr-optim-hermes-claim-selection-v1"
 HERMES_CALIBRATION_SELECTION_SCHEMA = "gpr-optim-hermes-calibration-selection-v2"
-HERMES_APPROXIMATION_SELECTION_SCHEMA = (
-    "gpr-optim-hermes-approximation-selection-v1"
-)
+HERMES_APPROXIMATION_SELECTION_SCHEMA = "gpr-optim-hermes-approximation-selection-v1"
 HERMES_SPIN_COUNTS = (("singlet", 265), ("doublet", 235))
 HERMES_FIXTURE_FILES = ("pos.con", "direction.dat", "params.bin")
 HERMES_FINAL5_ALLOCATION_CPUS = 128
@@ -307,9 +305,7 @@ def hermes_final5_argv(
                 "enabled"
             ]
         elif option == "--gp-variance-calibration-policy":
-            value = HERMES_VARIANCE_CALIBRATION_POLICIES[variance_calibration][
-                "policy"
-            ]
+            value = HERMES_VARIANCE_CALIBRATION_POLICIES[variance_calibration]["policy"]
         elif option == "--dimer-surrogate-claim-gate":
             value = HERMES_SURROGATE_CLAIM_POLICIES[claim_policy]
         elif option == "--rff-features":
@@ -1954,9 +1950,7 @@ def select_hermes_approximation(
     for approximation in HERMES_APPROXIMATION_LEVELS:
         manifest, rows = arms[approximation]
         if manifest.get("approximation") != approximation:
-            raise ValueError(
-                f"approximation record mismatch for arm {approximation}"
-            )
+            raise ValueError(f"approximation record mismatch for arm {approximation}")
         controller = str(manifest.get("controller", ""))
         _validate_selection_manifest(
             manifest,
@@ -1986,9 +1980,7 @@ def select_hermes_approximation(
         "benchmark": HERMES_FINAL5_BENCHMARK,
         "selection_cells": list(HERMES_CONTROLLER_SELECTION_LABELS),
         "arms": summaries,
-        "contrast": _paired_validity_contrast(
-            "exact", exact, "rff-measured-1500", rff
-        ),
+        "contrast": _paired_validity_contrast("exact", exact, "rff-measured-1500", rff),
         "winner": winner,
         "decision": decision,
     }

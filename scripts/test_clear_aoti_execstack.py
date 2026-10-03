@@ -65,13 +65,18 @@ def main() -> int:
             return 1
         with zipfile.ZipFile(pt2) as z:
             blob = z.read("model/foo.wrapper.so")
-        if elf_needs_gnu_stack_clear(blob) or struct.unpack_from("<I", blob, 68)[0] != 6:
+        if (
+            elf_needs_gnu_stack_clear(blob)
+            or struct.unpack_from("<I", blob, 68)[0] != 6
+        ):
             print("rewritten wrapper.so still has PF_X", file=sys.stderr)
             return 1
     wrap = Path(__file__).resolve().parents[1] / "subprojects" / "rgpot.wrap"
     text = wrap.read_text()
     if "fee28f4b93df8eb67f9ba569a9c89ac5176756eb" not in text:
-        print("rgpot.wrap is not pinned to dest UmaPot execstack clearer", file=sys.stderr)
+        print(
+            "rgpot.wrap is not pinned to dest UmaPot execstack clearer", file=sys.stderr
+        )
         return 1
     print("test_clear_aoti_execstack: ok")
     return 0

@@ -43,12 +43,10 @@ double cubicConvolutionWeightDerivative(double s) noexcept
     // d|s|/ds is the sign; at s == 0 the weight is smooth with zero slope.
     const double sign = (s > 0.0) ? 1.0 : ((s < 0.0) ? -1.0 : 0.0);
     if (a < 1.0) {
-        return sign * (3.0 * (kKeysA + 2.0) * a * a -
-                       2.0 * (kKeysA + 3.0) * a);
+        return sign * (3.0 * (kKeysA + 2.0) * a * a - 2.0 * (kKeysA + 3.0) * a);
     }
     if (a < 2.0) {
-        return sign * (3.0 * kKeysA * a * a - 10.0 * kKeysA * a +
-                       8.0 * kKeysA);
+        return sign * (3.0 * kKeysA * a * a - 10.0 * kKeysA * a + 8.0 * kKeysA);
     }
     return 0.0;
 }
@@ -253,12 +251,12 @@ DSkipReport dskipProduct(const Eigen::MatrixXd& x,
     }
 
     const double denom = exact.norm();
-    report.relative_error = (denom > 0.0) ? (running - exact).norm() / denom : 0.0;
+    report.relative_error =
+        (denom > 0.0) ? (running - exact).norm() / denom : 0.0;
     const Eigen::MatrixXd Fe = lanczosLowRank(exact, tol, 0);
     report.exact_rank = Fe.cols();
-    report.rank_bounded =
-        !report.rank_after_product.empty() &&
-        report.rank_after_product.back() < n;
+    report.rank_bounded = !report.rank_after_product.empty() &&
+                          report.rank_after_product.back() < n;
     return report;
 }
 

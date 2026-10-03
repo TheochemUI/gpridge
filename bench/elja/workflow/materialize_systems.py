@@ -222,9 +222,9 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
     # Endpoint set selection: the pinned Materials Cloud endpoints by
     # default; endpoints-irc (both ends derived by IRC from the pinned
     # reference saddles on the evaluated surface) for the UMA campaign.
-    endpoints_dir = str(
-        spec.get("endpoints_dir", "bench_data/baker/endpoints")
-    ).rstrip("/")
+    endpoints_dir = str(spec.get("endpoints_dir", "bench_data/baker/endpoints")).rstrip(
+        "/"
+    )
     variants = _baker_variants(spec)
     baseline_parity = _load_baker_baseline_parity(spec)
     generated: list[str] = []
