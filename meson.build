@@ -1379,6 +1379,7 @@ if get_option('do_install')
             'SexpatCF.h',
             'SexpatCF.inl',
             'SpeciesEnvironmentKernel.h',
+            'StationaryChartKernel.h',
             'EnvironmentGpuApi.h',
             'EnvironmentKernelWork.h',
             'GaussianEnvironmentWeights.h',
