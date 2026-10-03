@@ -243,6 +243,11 @@ struct ScgOptimizationSettings {
     /// When true, MAP objective uses configured PriorSqrtt params on magnSigma2
     /// instead of the half-Cauchy default (from setPriorParametersSqrtt).
     bool map_use_configured_magn_prior;
+    /// When true, MAP objective uses a log-normal prior on the positive
+    /// signal variance magnSigma2 (PriorLogNormal; mu and s2 from
+    /// map_magn_prior_*). Default false. Takes precedence over the
+    /// half-Cauchy and the configured half-Student-t magnitude priors.
+    bool map_use_lognormal_magn_prior;
     double map_magn_prior_mu;
     double map_magn_prior_s2;
     double map_magn_prior_nu;
@@ -278,6 +283,7 @@ struct ScgOptimizationSettings {
         model_profile = GPModelProfile::EXTENDED;
         map_prior_weight_mode = MapPriorWeightMode::Annealed;
         map_use_configured_magn_prior = false;
+        map_use_lognormal_magn_prior = false;
         map_magn_prior_mu = 0.;
         map_magn_prior_s2 = 0.;
         map_magn_prior_nu = 0.;

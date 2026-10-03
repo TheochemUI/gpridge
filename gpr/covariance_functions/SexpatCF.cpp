@@ -38,6 +38,7 @@ thread_local bool sexpat_local_oracle_active = false;
 }  // namespace gpr
 
 #include <cfloat>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -46,6 +47,7 @@ thread_local bool sexpat_local_oracle_active = false;
 #include "../../managers/io/ErrorManager.h"
 #include "../auxiliary/Gradient.h"
 #include "../prior/PriorGaussian.h"
+#include "../prior/PriorLogNormal.h"
 #include "../prior/PriorSqrtt.h"
 
 namespace gpr {
@@ -259,8 +261,21 @@ double SexpatCF::calculateLogPrior()
         prior_gaussian.setParameters(prior_parameters_gaussian);
         prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
-        double lp = prior_sqrtt.calculateLogPrior(magn_sigma2) +
-                    std::log(magnSigma2);
+        double lp = 0.0;
+        if (use_lognormal_magn_prior_ &&
+            prior_parameters_lognormal.getS2() > 0.0) {
+            // Log-normal support is the positive reals. A non-positive
+            // amplitude is rejected; a huge finite one stays finite.
+            if (!(magnSigma2 > 0.0) || !std::isfinite(magnSigma2))
+                return -std::numeric_limits<double>::infinity();
+            PriorLogNormal prior_lognormal;
+            prior_lognormal.setParameters(prior_parameters_lognormal);
+            lp = prior_lognormal.calculateLogPrior(magn_sigma2) +
+                 std::log(magnSigma2);
+        } else {
+            lp = prior_sqrtt.calculateLogPrior(magn_sigma2) +
+                 std::log(magnSigma2);
+        }
         FieldMatrixd one(1, 1);
         const bool anchors_ready =
             use_hierarchical_prior_ &&
@@ -339,6 +354,8 @@ double SexpatCF::calculateLogPrior()
         return lp;
     }
     // Otherwise flat; regularisation stays in the SCG barrier terms.
+    // The opt-in log-normal magnitude prior is applied by the MAP
+    // objective on this path, so it is not added a second time here.
     return 0.0;
 }
 
@@ -357,9 +374,20 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
         lpg.resize(1, 1 + num_length_scales);
-        const FieldMatrixd magn_gradient =
-            prior_sqrtt.calculateLogPriorGradient(magn_sigma2);
-        lpg(0, 0) = magn_gradient(0, 0) * magnSigma2 + 1.0;
+        if (use_lognormal_magn_prior_ &&
+            prior_parameters_lognormal.getS2() > 0.0) {
+            if (!(magnSigma2 > 0.0) || !std::isfinite(magnSigma2)) {
+                lpg(0, 0) = std::numeric_limits<double>::quiet_NaN();
+            } else {
+                const double log_m = std::log(magnSigma2);
+                lpg(0, 0) = -(log_m - prior_parameters_lognormal.getMu()) /
+                            prior_parameters_lognormal.getS2();
+            }
+        } else {
+            const FieldMatrixd magn_gradient =
+                prior_sqrtt.calculateLogPriorGradient(magn_sigma2);
+            lpg(0, 0) = magn_gradient(0, 0) * magnSigma2 + 1.0;
+        }
         const FieldMatrixd length_gradient =
             prior_gaussian.calculateLogPriorGradient(active_lengths);
         const bool anchors_ready =
@@ -2447,8 +2475,13 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
-    if (magnSigma2 > 0.0 && prior_sqrtt.getNu() > 0.0 &&
-        prior_sqrtt.getS2() > 0.0) {
+    if (use_lognormal_magn_prior_ &&
+        prior_parameters_lognormal.getS2() > 0.0 && magnSigma2 > 0.0 &&
+        std::isfinite(magnSigma2)) {
+        curvature -= dirs.sigma_dir * dirs.sigma_dir /
+                     prior_parameters_lognormal.getS2();
+    } else if (magnSigma2 > 0.0 && prior_sqrtt.getNu() > 0.0 &&
+               prior_sqrtt.getS2() > 0.0) {
         Dual2 sigma = direction_dual(magnSigma2, dirs.sigma_dir);
         Dual2 sqrt_sigma = sqrt_dual(sigma);
         const double nu = prior_sqrtt.getNu();

@@ -2272,6 +2272,8 @@ OieClimbingArmEvidence oieClimbingArmEvidence(
 
 double oieSelectorSwitchTolerance(double lhs, double rhs)
 {
+    if (!std::isfinite(lhs) || !std::isfinite(rhs))
+        return std::numeric_limits<double>::infinity();
     const double scale = std::max({1.0, std::abs(lhs), std::abs(rhs)});
     return std::numeric_limits<double>::epsilon() * scale;
 }
@@ -7582,6 +7584,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
+    gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);
     if (!config.gp_population_prior.empty()) {
         std::ifstream table(config.gp_population_prior);
         gpr::priors::PopulationPrior population;

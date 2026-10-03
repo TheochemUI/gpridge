@@ -112,6 +112,26 @@ inline bool symmetrizeObservedInformation(Eigen::MatrixXd& H)
     return H.allFinite();
 }
 
+// When the triangles disagree, replace the matrix by 0.5*(C+C^T) and
+// factor that copy. The product is evaluated first: assigning the
+// expression over the same matrix reads entries that the write has
+// already replaced. A symmetric matrix is factored as stored. No jitter.
+// A symmetric part that will not factor fails, and a symmetric input
+// stays unchanged.
+template <typename Factor>
+inline bool factorCovarianceOrSymmetricPart(EigenMatrix& covariance,
+                                            Factor&& factor)
+{
+    if (covariance.rows() != covariance.cols() || !covariance.allFinite())
+        return false;
+    if ((covariance - covariance.transpose()).lpNorm<Eigen::Infinity>() >
+        0.0) {
+        covariance = (0.5 * (covariance + covariance.transpose())).eval();
+        if (!covariance.allFinite()) return false;
+    }
+    return static_cast<bool>(factor(covariance));
+}
+
 inline Eigen::VectorXd inlaClipToLogBox(const Eigen::VectorXd& theta,
                                         const Eigen::VectorXd& lower,
                                         const Eigen::VectorXd& upper)

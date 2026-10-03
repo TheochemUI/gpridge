@@ -233,6 +233,7 @@ add_library(gpr_optim
     gpr/covariance_functions/KernelOperator.cpp
     gpr/covariance_functions/ConditionedKernel.cpp
     gpr/covariance_functions/ManifoldEnergyForceKernel.cpp
+    gpr/covariance_functions/Matern52.cpp
     gpr/covariance_functions/SpeciesEnvironmentKernel.cpp
     gpr/covariance_functions/SexpatCF.cpp
     gpr/covariance_functions/SexpatOperator.cpp
@@ -411,6 +412,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_field tests/data_types/FieldTest.cpp)
     gpr_add_test(test_observation tests/data_types/ObservationTest.cpp)
     gpr_add_test(test_distance tests/gpr/auxiliary/DistanceTest.cpp)
+    gpr_add_test(test_distance_classes tests/gpr/auxiliary/DistanceClassesTest.cpp)
     gpr_add_test(test_pair_cutoff tests/gpr/auxiliary/PairCutoffTest.cpp)
     gpr_add_test(test_gradient tests/gpr/auxiliary/GradientTest.cpp)
     gpr_add_test(test_problemsetup tests/gpr/auxiliary/ProblemSetUpTest.cpp)
@@ -419,6 +421,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_conditioned_kernel_projection tests/gpr/covariance_functions/ConditionedKernelProjectionTest.cpp)
     gpr_add_test(test_manifold_energy_force_kernel tests/gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp)
     gpr_add_test(test_stationary_chart_kernel tests/gpr/covariance_functions/StationaryChartKernelTest.cpp)
+    gpr_add_test(test_matern52 tests/gpr/covariance_functions/Matern52Test.cpp)
     add_executable(test_fortran_ownership
         fortran/gpr_optim.f90 tests/fortran/HandleOwnershipTest.f90)
     target_link_libraries(test_fortran_ownership PRIVATE gpr_optim)
@@ -476,6 +479,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_lbfgs tests/gpr/optimization/LBFGSTest.cpp)
     gpr_add_test(test_irc_driver tests/gpr/irc/IRCDriverTest.cpp)
     gpr_add_test(test_eigenbackend tests/gpr/linalg/EigenBackendTest.cpp)
+    gpr_add_test(test_symmetric_covariance_cholesky tests/gpr/ml/gp/SymmetricCovarianceCholeskyTest.cpp)
     gpr_add_test(test_covariance_equilibration tests/gpr/linalg/CovarianceEquilibrationTest.cpp)
     gpr_add_test(test_rgpot_wrapper tests/gpr/potentials/RgpotWrapperTest.cpp)
     gpr_add_test(test_neb tests/gpr/neb/NEBPathTest.cpp)

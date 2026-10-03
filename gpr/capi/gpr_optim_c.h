@@ -486,9 +486,10 @@ typedef struct {
                             Default: 0 */
 
     /* Global L-BFGS band-optimizer controls (mirror gprn CLI --neb-lbfgs-*). */
-    double lbfgs_max_move;          /**< Per-atom L-BFGS cap, A. Default: 0.1
-                                         (eOn nebmmf; matches GPNEBConfig) */
-    int lbfgs_memory;               /**< History size m. Default: 20 */
+    double lbfgs_max_move; /**< Unweighted per-atom Cartesian cap, A.
+                                Not a mass-weighted Matter displacement.
+                                Default: 0.1 (matches GPNEBConfig) */
+    int lbfgs_memory;      /**< History size m. Default: 20 */
     double lbfgs_inverse_curvature; /**< Default H0 scaling. Default: 0.01 */
     double
         lbfgs_finite_difference; /**< FD probe for first step. Default: 1e-6 */

@@ -1571,4 +1571,39 @@ TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
     EXPECT_TRUE(limited.isApprox(step * 0.2, 1e-12));
 }
 
+TEST(GPNEBTest, LimitBandMotionClipsCartesianNormNotMass)
+{
+    // One image, two atoms. The heavy atom's Cartesian step is larger
+    // than max_move. A Matter-weighted cap would divide that
+    // displacement by mass (or by sqrt(mass)) before the comparison;
+    // limitBandMotion must scale the raw Cartesian norm only.
+    constexpr double kMaxMove = 0.1;
+    constexpr double kHeavyMass = 12.0;
+    constexpr double kLightMass = 1.0;
+    Eigen::VectorXd step(6);
+    step << 0.40, 0.0, 0.0, 0.05, 0.0, 0.0;
+
+    const Eigen::VectorXd limited =
+        gpr::neb::detail::limitBandMotion(step, /*image_dof=*/6, kMaxMove);
+
+    const double cartesian_scale = kMaxMove / 0.40;
+    EXPECT_TRUE(limited.isApprox(step * cartesian_scale, 1e-12));
+    EXPECT_NEAR(limited.segment<3>(0).norm(), kMaxMove, 1e-12);
+    EXPECT_NEAR(limited.segment<3>(3).norm(), 0.05 * cartesian_scale, 1e-12);
+
+    Eigen::VectorXd divided_by_mass = step;
+    divided_by_mass.segment<3>(0) /= kHeavyMass;
+    divided_by_mass.segment<3>(3) /= kLightMass;
+    EXPECT_FALSE(limited.isApprox(divided_by_mass, 1e-8));
+
+    Eigen::VectorXd divided_by_sqrt_mass = step;
+    divided_by_sqrt_mass.segment<3>(0) /= std::sqrt(kHeavyMass);
+    divided_by_sqrt_mass.segment<3>(3) /= std::sqrt(kLightMass);
+    const Eigen::VectorXd mass_weighted =
+        gpr::neb::detail::limitBandMotion(divided_by_sqrt_mass,
+                                          /*image_dof=*/6, kMaxMove);
+    EXPECT_FALSE(limited.isApprox(mass_weighted, 1e-8));
+    EXPECT_GT(std::abs(limited(0) - step(0) / kHeavyMass), 1e-3);
+}
+
 }  // namespace

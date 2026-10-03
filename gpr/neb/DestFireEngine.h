@@ -154,6 +154,7 @@ private:
 
     /// dest scale_step_atom: scale the whole step so the largest
     /// per-atom (or leftover) displacement is at most cap.
+    /// Unweighted Cartesian Angstrom; the step is not divided by mass.
     /// Non-positive or non-finite cap is host-zero, matching
     /// limitBandMotion.
     static Eigen::VectorXd clipAtomMaxmove(const Eigen::VectorXd& step,

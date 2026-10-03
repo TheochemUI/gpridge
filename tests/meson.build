@@ -103,6 +103,7 @@ test_array = [  #
     ['test_observation', files('data_types/ObservationTest.cpp')],
     ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
+    ['test_distance_classes', files('gpr/auxiliary/DistanceClassesTest.cpp')],
     ['test_mlflow_store', files('gpr/auxiliary/MlflowFileStoreTest.cpp')],
     ['test_pair_cutoff', files('gpr/auxiliary/PairCutoffTest.cpp')],
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
@@ -145,6 +146,7 @@ test_array = [  #
         'test_manifold_energy_force_kernel',
         files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
     ],
+    ['test_matern52', files('gpr/covariance_functions/Matern52Test.cpp')],
     [
         'test_stationary_chart_kernel',
         files('gpr/covariance_functions/StationaryChartKernelTest.cpp'),
@@ -275,6 +277,10 @@ test_array = [  #
     [
         'test_covariance_equilibration',
         files('gpr/linalg/CovarianceEquilibrationTest.cpp'),
+    ],
+    [
+        'test_symmetric_covariance_cholesky',
+        files('gpr/ml/gp/SymmetricCovarianceCholeskyTest.cpp'),
     ],
     ['test_cutlass_gemm', files('gpr/linalg/CutlassGemmTest.cpp')],
     ['test_iterative_solver', files('gpr/linalg/IterativeSolverTest.cpp')],
