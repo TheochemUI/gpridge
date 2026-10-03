@@ -54,6 +54,13 @@ if _single_tree.returncode() != 0
     error(_single_tree.stderr().strip())
 endif
 
+# Dynamic clients compile against the runtime's published C declarations.
+# The fallback exposes headers only; RGSADDLE_LIBRARY selects the runtime.
+gpr_optim_deps += dependency(
+    'rgsaddle-headers',
+    fallback: ['rgsaddle-headers', 'rgsaddle_headers_dep'],
+)
+
 # Pixi/conda gcc does not list /usr/lib as a system library dir, so meson
 # embeds any later absolute /usr/lib/*.so (system HDF5 when pkg-config
 # misses the env copy, or find_library('dl') hitting the host) in
