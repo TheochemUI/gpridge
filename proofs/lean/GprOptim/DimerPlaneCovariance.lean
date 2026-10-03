@@ -96,5 +96,27 @@ theorem shared_projection_error_cancels (base contrast error : ℝ) :
     (base + error + contrast) - (base + error) = contrast := by
   ring
 
+/-- A projection error contributes a linear term in the retained weighted
+square, regardless of orthogonality of the complement residual. -/
+theorem retained_projection_error (d z e : r → ℝ) :
+    (∑ i, d i * (z i + e i) ^ 2) - (∑ i, d i * z i ^ 2) =
+      ∑ i, d i * (2 * z i * e i + e i ^ 2) := by
+  rw [← Finset.sum_sub_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  ring
+
+/-- The complement receives the projected range error and its own
+arithmetic error. The identity does not assume an exact stored basis. -/
+theorem complement_projection_error (res projected_error arithmetic_error : n → ℝ) :
+    (∑ i, (res i - projected_error i + arithmetic_error i) ^ 2) -
+        (∑ i, res i ^ 2) =
+      ∑ i, -2 * res i * projected_error i + projected_error i ^ 2 +
+        2 * (res i - projected_error i) * arithmetic_error i + arithmetic_error i ^ 2 := by
+  rw [← Finset.sum_sub_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  ring
+
 end
 end GprOptim.DimerPlaneCovariance
