@@ -1992,9 +1992,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     }
     // Preserve unconsumed curvature. Active refits check every new descent
     // row; a policy using one witness requires a full fit of the escape.
-    curvature_requires_full_refit_ =
-        curvature_requires_full_refit_ ||
-        !gpr_model->activePosteriorRefitsEnabled();
+    curvature_requires_full_refit_ = curvature_requires_full_refit_ ||
+                                     !gpr_model->activePosteriorRefitsEnabled();
     // Negative curvature supplies an escape direction; the measured energy
     // sets its length. Halving finds the first downhill trial down to
     // coordinate resolution, and the displacement then doubles while the
