@@ -103,8 +103,9 @@ inline void ordered_sum_bcast(
  * (ownsBlock gating writes each block and its transpose partner
  * from exactly one rank via assignBlockToMatrix assignment, never
  * accumulation). Overlapping partial sums (per-rank training-slice
- * means, trace terms, scalar log-marginal contributions) MUST keep
- * ordered_sum_bcast for cross-rank-count determinism.
+ * means, trace terms, scalar log-marginal contributions) require
+ * ordered_sum_bcast to fix their reduction order for a given partition.
+ * Different partitions can produce different rounded local sums.
  */
 inline void disjoint_sum_bcast(
     double* data, int count,
