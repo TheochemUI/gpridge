@@ -143,6 +143,14 @@ public:
         const Image1Evaluator& image1_evaluator, gpr::LBFGSInfo& rotinfo,
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
 
+    /// Minimize the analytic curvature in the seed and Hessian-residual
+    /// plane, then query the resulting endpoint on the supplied potential.
+    RotationStepResult rotateWithHessian(
+        const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+        const bool estim_Curv, const Image1Evaluator& image1_evaluator,
+        gpr::Coord& orient_new, double& Curv, gpr::Observation& image1,
+        const HessianVectorEvaluator& hessian_evaluator);
+
 #ifdef USE_RGMIN
     /// Rotate through rgmin's dimer plane solve and query the resulting
     /// endpoint. The Hessian action overload uses a fixed linear operator
