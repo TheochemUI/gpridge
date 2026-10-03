@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Verify why a rotated finite dimer requires the gradient at its endpoint."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

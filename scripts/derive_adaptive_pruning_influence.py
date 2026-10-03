@@ -50,6 +50,11 @@ Two identities the implementation rests on.
 Run:  python scripts/derive_adaptive_pruning_influence.py
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import numpy as np
 import sympy as sp
 

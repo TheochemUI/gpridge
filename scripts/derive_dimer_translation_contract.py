@@ -1,5 +1,10 @@
 """Check that transverse sign clipping can destroy the dimer direction."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as sp

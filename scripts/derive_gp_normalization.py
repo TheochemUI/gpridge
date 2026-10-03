@@ -19,6 +19,11 @@ Run: python3 scripts/derive_gp_normalization.py
 
 from __future__ import annotations
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

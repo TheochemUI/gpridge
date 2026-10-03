@@ -15,6 +15,11 @@ A second check verifies conditioning through a latent system of order d,
 without factoring the full covariance of d(d+1)/2 matrix entries.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

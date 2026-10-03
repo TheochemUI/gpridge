@@ -20,6 +20,11 @@ Claims (all checked below).
      every C, so the old rule admitted spikes of any size.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 h, k, kp, lam, tol, L, C = sp.symbols("h kappa kappa_p lambda_1 tol L C", positive=True)

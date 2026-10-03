@@ -5,6 +5,11 @@ This is an information-gain identity, not a convergence theorem for NEB.
 The scalar channels can represent individual force components.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

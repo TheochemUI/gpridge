@@ -1,5 +1,10 @@
 """Exact witnesses for ordered mode transport and anisotropic Ritz errors."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as sp

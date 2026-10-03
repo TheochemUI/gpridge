@@ -1,5 +1,10 @@
 """Derive the physical error bound for an anchored force model."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as s

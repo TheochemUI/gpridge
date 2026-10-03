@@ -1,5 +1,10 @@
 """Verify the triangular-inverse formula used by posterior calibration."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as sp

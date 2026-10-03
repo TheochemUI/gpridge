@@ -30,6 +30,11 @@ The model here has two moving atoms in one dimension and two pair types
 structure of J_f without loss of generality in the algebra.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

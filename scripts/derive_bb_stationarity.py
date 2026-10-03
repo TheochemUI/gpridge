@@ -12,6 +12,11 @@ scale. The stationarity predictor alpha * ||g_new|| is therefore the Newton
 shift norm in those local models.
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

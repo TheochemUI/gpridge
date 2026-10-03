@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Exact witness for a trust frontier that CI-only sampling cannot release."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

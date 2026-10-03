@@ -1,5 +1,10 @@
 """Derive the measured discrepancy used to schedule a repeated Ritz probe."""
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import json
 
 import sympy as s
