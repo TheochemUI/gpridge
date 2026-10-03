@@ -9,6 +9,7 @@
 
 struct EscapeSession {
     std::vector<double> positions;
+    int kind = 0;
     bool stepped = false;
 };
 
@@ -21,15 +22,17 @@ struct CapturedPrediction {
     std::vector<double> positions;
     std::vector<double> gradients;
     double energy = 0.0;
+    int session_kind = 0;
 };
 
 CapturedPrediction captured;
 
 template <class Session>
-Session* createSession(std::int64_t n_atoms, const double* positions)
+Session* createSession(std::int64_t n_atoms, const double* positions, int kind)
 {
     if (n_atoms <= 0 || positions == nullptr) return nullptr;
     auto session = std::make_unique<Session>();
+    session->kind = kind;
     session->positions.assign(positions, positions + 3 * n_atoms);
     captured = {};
     return session.release();
@@ -46,6 +49,7 @@ int takeStep(EscapeSession* session, rgsaddle_surface_fn surface, void* user,
         session->stepped = true;
     }
     CapturedPrediction endpoint;
+    endpoint.session_kind = session->kind;
     endpoint.positions = session->positions;
     endpoint.gradients.resize(endpoint.positions.size());
     rgsaddle_surface_request_t request{};
@@ -75,6 +79,11 @@ int copyPosition(const EscapeSession* session, double* output)
 }  // namespace
 
 extern "C" {
+
+int gpr_test_escape_session_kind()
+{
+    return captured.session_kind;
+}
 
 int gpr_test_escape_prediction(std::int64_t n_atoms, const double* positions,
                                double* energy, double* gradients)
@@ -145,7 +154,7 @@ RgsaddleSellaSaddle* rgsaddle_sella_saddle_create(
 {
     if (config == nullptr || config->version.major != RGSADDLE_ABI_MAJOR)
         return nullptr;
-    return createSession<RgsaddleSellaSaddle>(n_atoms, positions);
+    return createSession<RgsaddleSellaSaddle>(n_atoms, positions, 1);
 }
 int rgsaddle_sella_saddle_step(RgsaddleSellaSaddle* session,
                                rgsaddle_surface_fn surface, void* user,
@@ -170,7 +179,7 @@ RgsaddleIndex1* rgsaddle_index1_create(const rgsaddle_index1_config_t* config,
 {
     if (config == nullptr || config->version.major != RGSADDLE_ABI_MAJOR)
         return nullptr;
-    return createSession<RgsaddleIndex1>(n_atoms, positions);
+    return createSession<RgsaddleIndex1>(n_atoms, positions, 2);
 }
 int rgsaddle_index1_step(RgsaddleIndex1* session, rgsaddle_surface_fn surface,
                          void* user, rgsaddle_report_t* report)

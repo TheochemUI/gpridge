@@ -158,6 +158,7 @@ public:
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
     void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
+    void verifyIdenticalMidpointRetainsFittedModel(bool supplied);
     void verifyConsistentForcesAvoidCorrectionFit();
     void verifyRejectedConsistentForceTrialRefits();
     void verifyFixedThetaRefreshRetainsActiveCorrection();

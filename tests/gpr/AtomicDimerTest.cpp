@@ -8733,6 +8733,10 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
     const auto prediction = reinterpret_cast<Prediction>(
         dlsym(runtime.get(), "gpr_test_escape_prediction"));
     ASSERT_NE(prediction, nullptr) << dlerror();
+    using SessionKind = int (*)();
+    const auto session_kind = reinterpret_cast<SessionKind>(
+        dlsym(runtime.get(), "gpr_test_escape_session_kind"));
+    ASSERT_NE(session_kind, nullptr) << dlerror();
 
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
@@ -8784,6 +8788,7 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
     gpr::Observation recovery;
     ASSERT_TRUE(
         dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    EXPECT_EQ(session_kind(), use_index1 ? 2 : 1);
     gpr::Coord expected = reference;
     expected(0, 0) += 0.01;
     EXPECT_EQ(recovery.R, expected);
@@ -8818,6 +8823,60 @@ TEST_F(AtomicDimerTest, SuccessfulSurrogateEscapeConditionsEndpoint)
 TEST_F(AtomicDimerTest, SuccessfulIndexOneEscapeConditionsEndpoint)
 {
     verifySuccessfulSurrogateEscapeConditionsEndpoint(true);
+}
+
+void AtomicDimerTest::verifyIdenticalMidpointRetainsFittedModel(bool supplied)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(false);
+    model->setDisableOutputNormalization(true);
+    model->setActivePosteriorRefits(true);
+    const auto training = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.profile_phase_timing_ = true;
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.middle_point_init.R = reference;
+    if (supplied) {
+        const auto [energy, gradient] = surface(reference.row(0).transpose());
+        dimer.middle_point_init.E = gpr::FieldMatrixd::Constant(1, 1, energy);
+        dimer.middle_point_init.G = gradient.transpose();
+    } else {
+        dimer.middle_point_init.E.resize(0, 0);
+    }
+    const auto fits = dimer.gp_optimize_calls_;
+    const auto rebuilds = model->fullDataRebuildsForTesting();
+    const Eigen::VectorXd theta =
+        model->getSexpAtCovarianceFunction().combineParameters();
+    std::size_t calls = 0;
+    auto oracle = surface.oracle(calls);
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    dimer.evaluateAccurateEnergyAndForceAtMidPoint(midpoint, oracle);
+    EXPECT_EQ(totalRecoveryCalls(calls), supplied ? 0u : 1u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), supplied ? 0u : 1u);
+    EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows());
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+    dimer.refitGPRModel(false, midpoint, gpr::Coord::Zero(1, reference.cols()));
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits);
+    EXPECT_EQ(model->fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ(model->getSexpAtCovarianceFunction().combineParameters(), theta);
+}
+
+TEST_F(AtomicDimerTest, IdenticalSuppliedMidpointRetainsFittedModel)
+{
+    verifyIdenticalMidpointRetainsFittedModel(true);
+}
+
+TEST_F(AtomicDimerTest, IdenticalOracleMidpointRetainsFittedModel)
+{
+    verifyIdenticalMidpointRetainsFittedModel(false);
 }
 
 void AtomicDimerTest::verifyConsistentForcesAvoidCorrectionFit()
