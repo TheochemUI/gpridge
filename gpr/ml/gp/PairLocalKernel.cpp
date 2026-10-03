@@ -35,13 +35,13 @@ bool buildGeometry(const AtomsConfiguration& configuration,
         configuration.n_pt <= 0)
         return false;
     std::vector<Pair> pairs;
-    pairs.reserve(static_cast<std::size_t>(n_mov * (n_mov - 1) / 2 +
-                                           n_mov * n_fro));
+    pairs.reserve(
+        static_cast<std::size_t>(n_mov * (n_mov - 1) / 2 + n_mov * n_fro));
     for (Eigen::Index j = 0; j + 1 < n_mov; ++j) {
         for (Eigen::Index i = j + 1; i < n_mov; ++i) {
-            const Index_t pt = configuration.pairtype(
-                configuration.atoms_mov.type(0, i),
-                configuration.atoms_mov.type(0, j));
+            const Index_t pt =
+                configuration.pairtype(configuration.atoms_mov.type(0, i),
+                                       configuration.atoms_mov.type(0, j));
             if (!activePairtype(configuration, pt)) continue;
             pairs.push_back(Pair{i, j, static_cast<Eigen::Index>(pt)});
         }
@@ -128,17 +128,18 @@ TileEvaluator::TileEvaluator(const Geometry& left, const Geometry& right,
 {
 }
 
-TileEvaluator::TileEvaluator(
-    const Geometry& geometry, const Weights& weights,
-    const std::vector<Eigen::Index>& derivative_groups)
+TileEvaluator::TileEvaluator(const Geometry& geometry, const Weights& weights,
+                             const std::vector<Eigen::Index>& derivative_groups)
     : TileEvaluator(geometry, geometry, weights, derivative_groups)
 {
 }
 
-TileEvaluator::TileEvaluator(
-    const Geometry& left, const Geometry& right, const Weights& weights,
-    const std::vector<Eigen::Index>& derivative_groups)
-    : geometry_(left), right_(right), weights_(weights),
+TileEvaluator::TileEvaluator(const Geometry& left, const Geometry& right,
+                             const Weights& weights,
+                             const std::vector<Eigen::Index>& derivative_groups)
+    : geometry_(left),
+      right_(right),
+      weights_(weights),
       derivative_groups_(derivative_groups)
 {
     Eigen::Index group_count = left.n_pt;
@@ -155,7 +156,8 @@ TileEvaluator::TileEvaluator(
         }
         if (std::find(seen.begin(), seen.begin() + group_count, false) !=
             seen.begin() + group_count)
-            throw std::invalid_argument("Pair derivative groups are not compact");
+            throw std::invalid_argument(
+                "Pair derivative groups are not compact");
         if (weights.scalar_length && group_count != 1)
             throw std::invalid_argument("A shared length requires one group");
     }
@@ -175,7 +177,8 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
     s_t_.setZero();
     gt_.setZero();
     ht_.setZero();
-    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    const Eigen::Index n_pairs =
+        static_cast<Eigen::Index>(geometry_.pairs.size());
     for (Eigen::Index f = 0; f < n_pairs; ++f) {
         const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
         const double w = weights_.inverse_square(pair.type);
@@ -189,8 +192,10 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
         gt_.block(groupIndex(pair.type), 3 * pair.first, 1, 3) += coef * gi;
         ht_.block(groupIndex(pair.type), 3 * pair.first, 1, 3) += coef * gj;
         if (pair.second >= 0) {
-            gt_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -= coef * gi;
-            ht_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -= coef * gj;
+            gt_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -=
+                coef * gi;
+            ht_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -=
+                coef * gj;
         }
     }
     g_ = gt_.colwise().sum().transpose();
@@ -202,7 +207,8 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
 {
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index size = dof + 1;
-    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    const Eigen::Index n_pairs =
+        static_cast<Eigen::Index>(geometry_.pairs.size());
     // The four channel blocks cover every covariance entry. A covariance
     // request writes directly into the caller's reusable tile storage.
     Eigen::MatrixXd value_storage;
@@ -248,7 +254,8 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
         add_pair_products(out, -4.0 * kernel_, t);
     };
     if (weights_.scalar_length) {
-        for (Eigen::Index t = 0; t < s_t_.size(); ++t) add_length(t);
+        for (Eigen::Index t = 0; t < s_t_.size(); ++t)
+            add_length(t);
     } else {
         add_length(parameter - 1);
     }
@@ -260,7 +267,8 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
 {
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index n_pt = s_t_.size();
-    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    const Eigen::Index n_pairs =
+        static_cast<Eigen::Index>(geometry_.pairs.size());
     out.setZero(parameterCount());
     const auto entry = [&](Eigen::Index c, Eigen::Index cc) {
         if (lower_only && c < cc) std::swap(c, cc);
@@ -314,12 +322,12 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
     const double row_h = (energy_row * h_)(0, 0);
     const double col_g = (energy_col.transpose() * g_)(0, 0);
     const double value =
-        kernel_ *
-        (entry(0, 0) + row_h - col_g - g_.dot(p) + 2.0 * sigma_sum);
+        kernel_ * (entry(0, 0) + row_h - col_g - g_.dot(p) + 2.0 * sigma_sum);
     out(0) = value;
     for (Eigen::Index t = 0; t < n_pt; ++t) {
         const double row_ht = (energy_row * ht_.row(t).transpose())(0, 0);
-        const double col_gt = (energy_col.transpose() * gt_.row(t).transpose())(0, 0);
+        const double col_gt =
+            (energy_col.transpose() * gt_.row(t).transpose())(0, 0);
         const double derivative =
             2.0 * s_t_(t) * value +
             kernel_ * (-2.0 * row_ht + 2.0 * col_gt + 2.0 * gt_.row(t).dot(p) +
@@ -333,7 +341,8 @@ void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
 {
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index n_pt = s_t_.size();
-    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    const Eigen::Index n_pairs =
+        static_cast<Eigen::Index>(geometry_.pairs.size());
     out.setZero(parameterCount());
     const Eigen::Map<const Eigen::VectorXd> ai(alpha_i + 1, dof);
     const Eigen::Map<const Eigen::VectorXd> aj(alpha_j + 1, dof);
@@ -371,7 +380,8 @@ void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
 {
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index n_pt = s_t_.size();
-    const Eigen::Index n_pairs = static_cast<Eigen::Index>(geometry_.pairs.size());
+    const Eigen::Index n_pairs =
+        static_cast<Eigen::Index>(geometry_.pairs.size());
     out.setZero(parameterCount(), dof + 1);
     // Per channel and type: sum_{f in t} w_f J_if,n J_jf,n.
     Eigen::MatrixXd pair_diag = Eigen::MatrixXd::Zero(n_pt, dof);
@@ -396,9 +406,9 @@ void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
         const Eigen::Index p = 1 + lengthIndex(t);
         out.row(p) += (2.0 * s_t_(t)) * out.row(0);
         for (Eigen::Index n = 0; n < dof; ++n)
-            out(p, 1 + n) += kernel_ * (2.0 * gt_(t, n) * h_(n) +
-                                        2.0 * g_(n) * ht_(t, n) -
-                                        4.0 * pair_diag(t, n));
+            out(p, 1 + n) +=
+                kernel_ * (2.0 * gt_(t, n) * h_(n) + 2.0 * g_(n) * ht_(t, n) -
+                           4.0 * pair_diag(t, n));
     }
 }
 
@@ -444,14 +454,11 @@ bool TiledLayoutSource::prepare(const AtomsConfiguration& configuration,
                    tile_size, tile_ind);
 }
 
-bool TiledLayoutSource::prepare(const AtomsConfiguration& configuration,
-                                const Eigen::VectorXd& theta,
-                                const Eigen::MatrixXd& left,
-                                Eigen::Index left_tile,
-                                const Eigen::VectorXd& left_ind,
-                                const Eigen::MatrixXd& right,
-                                Eigen::Index right_tile,
-                                const Eigen::VectorXd& right_ind)
+bool TiledLayoutSource::prepare(
+    const AtomsConfiguration& configuration, const Eigen::VectorXd& theta,
+    const Eigen::MatrixXd& left, Eigen::Index left_tile,
+    const Eigen::VectorXd& left_ind, const Eigen::MatrixXd& right,
+    Eigen::Index right_tile, const Eigen::VectorXd& right_ind)
 {
     evaluator_.reset();
     const Eigen::Index dof = 3 * configuration.atoms_mov.type.size();
