@@ -502,8 +502,6 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
     const JointWeightRows& right_factors, const linalg::MpiContext& context,
     const linalg::LocalExecutor& execution) const
 {
-    if (affine_metric_.size() == 0)
-        throw std::invalid_argument("factored contraction requires an affine chart");
     struct ProjectedFactor {
         Eigen::VectorXd energy;
         Eigen::MatrixXd gradient;
@@ -511,6 +509,8 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
     Eigen::MatrixXd contributions;
     std::array<Eigen::MatrixXd, 0> no_tensors;
     linalg::assembleCollectively(context, no_tensors, [&] {
+        if (affine_metric_.size() == 0)
+            throw std::invalid_argument("factored contraction requires an affine chart");
         if (!left_factors || !right_factors || context.nprocs <= 0 ||
             context.rank < 0 || context.rank >= context.nprocs)
             throw std::invalid_argument("invalid factored contraction ownership");
@@ -526,8 +526,9 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
         const auto project = [&](const JointWeightRows& factors,
                                  Eigen::Index row) {
             const Eigen::MatrixXd factor = factors(row, 1);
-            if (factor.rows() != dimensions + 1 || !factor.allFinite() ||
-                (factor_columns >= 0 && factor.cols() != factor_columns))
+            if (factor.rows() != dimensions + 1 ||
+                (factor_columns >= 0 && factor.cols() != factor_columns) ||
+                !factor.allFinite())
                 throw std::invalid_argument("invalid joint weight factor rows");
             factor_columns = factor.cols();
             ProjectedFactor result;
@@ -567,8 +568,9 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
                     const Eigen::VectorXd delta =
                         points[static_cast<std::size_t>(i)].coordinates -
                         points[static_cast<std::size_t>(j)].coordinates;
-                    const double s = a * delta.squaredNorm();
-                    const double kernel = magnitude_variance_ * std::exp(-0.5 * s);
+                    const double r2 = delta.squaredNorm();
+                    const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
+                    const double s = a * r2;
                     p.noalias() = l.gradient.transpose() * delta;
                     z.noalias() = r.gradient.transpose() * delta;
                     const auto ee = compensatedProductSum(l.energy, r.energy);
