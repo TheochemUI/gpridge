@@ -493,7 +493,8 @@ TEST(MpiCommunicatorTest, FactoredChartTypeFailuresAreCollective)
     using Kernel = gpr::ManifoldEnergyForceKernel;
     const auto world = gpr::linalg::MpiContext::world();
     MPI_Comm split = MPI_COMM_NULL;
-    ASSERT_EQ(MPI_Comm_split(world.comm, world.rank % 2, -world.rank, &split), MPI_SUCCESS);
+    ASSERT_EQ(MPI_Comm_split(world.comm, world.rank % 2, -world.rank, &split),
+              MPI_SUCCESS);
     gpr::linalg::MpiCommunicator group(split);
     ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
     const auto context = group.view();
@@ -507,7 +508,8 @@ TEST(MpiCommunicatorTest, FactoredChartTypeFailuresAreCollective)
             2, std::vector<char>{},
             std::vector<gpr::geometry::PrimitiveInternal>{
                 gpr::geometry::PrimitiveInternal::bond(0, 1)});
-        chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(internals, anchor);
+        chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+            internals, anchor);
     }
     Kernel kernel(chart, 1.3, 0.8);
     const auto factors = [](Eigen::Index, Eigen::Index count) {
