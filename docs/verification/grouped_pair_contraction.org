@@ -110,6 +110,5 @@ operation counts and the absence of overflow or underflow.
 Grouping can change rounding even with identical inputs. For signed
 contributions (2^53, 1, -2^53, 1), fine buckets containing the first and
 third terms and the second and fourth terms sum to 2, while accumulation
-in feature order gives 1 in binary64. The exact sum is 2. Consequently,
-the proofs do not assert identical optimizer trajectories, fewer force
+in feature order gives 1 in binary64. The exact sum is 2. The proofs do not assert identical optimizer trajectories, fewer force
 calls, or shorter walltime. Those claims require production measurements.
