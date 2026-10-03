@@ -793,8 +793,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             const Eigen::Index length_count = grad_geom_theta.size() - 1;
             if (tied_length_scale_gradient_ && grad_geom_active &&
                 lengthScaleTiesActive(length_count)) {
-                std::vector<bool> selected(static_cast<std::size_t>(length_count),
-                                           false);
+                std::vector<bool> selected(
+                    static_cast<std::size_t>(length_count), false);
                 for (const Eigen::Index p: pair_parameter_indices)
                     if (p > 0) selected[static_cast<std::size_t>(p - 1)] = true;
                 std::vector<Eigen::Index> leader_groups(
@@ -807,10 +807,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     const auto index = static_cast<std::size_t>(t);
                     // A masked member still contributes to K, but cannot
                     // contribute to a selected group's derivative sum.
-                    Eigen::Index& group = selected[index]
-                        ? leader_groups[static_cast<std::size_t>(
-                              length_scale_ties_.leader[index])]
-                        : held_group;
+                    Eigen::Index& group =
+                        selected[index]
+                            ? leader_groups[static_cast<std::size_t>(
+                                  length_scale_ties_.leader[index])]
+                            : held_group;
                     if (group < 0) group = group_count++;
                     pair_derivative_groups[index] = group;
                 }
@@ -819,8 +820,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         static_cast<std::size_t>(group_count), false);
                     for (Eigen::Index& p: pair_parameter_indices) {
                         if (p == 0) continue;
-                        const Eigen::Index group = pair_derivative_groups[
-                            static_cast<std::size_t>(p - 1)];
+                        const Eigen::Index group =
+                            pair_derivative_groups[static_cast<std::size_t>(p -
+                                                                            1)];
                         const auto index = static_cast<std::size_t>(group);
                         p = represented[index] ? -1 : 1 + group;
                         represented[index] = true;
@@ -1208,8 +1210,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         if (!pair_derivative_groups.empty())
                             ++pair_local_grouped_gradients_for_testing_;
                         const auto parameter_of = [&](Index_t elt) {
-                            return pair_parameter_indices[
-                                static_cast<std::size_t>(elt)];
+                            return pair_parameter_indices
+                                [static_cast<std::size_t>(elt)];
                         };
                         Eigen::VectorXd part;
                         EigenMatrix diag;
@@ -1227,10 +1229,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 const double* W = _mpi_st.cached_inv_block(
                                     global_row, global_col, lld);
                                 evaluator.prepare(obs_i, obs_j);
-                                evaluator.contract(W, 1, lld,
-                                                   /*lower_only=*/obs_i == obs_j,
-                                                   part);
-                                const double weight = obs_i == obs_j ? 1.0 : 2.0;
+                                evaluator.contract(
+                                    W, 1, lld,
+                                    /*lower_only=*/obs_i == obs_j, part);
+                                const double weight =
+                                    obs_i == obs_j ? 1.0 : 2.0;
                                 for (Index_t elt = 0; elt < n_hp; ++elt) {
                                     const Eigen::Index p = parameter_of(elt);
                                     if (p >= 0)
@@ -1240,13 +1243,16 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 if (obs_i == obs_j && diagonal_nugget > 0.0) {
                                     evaluator.diagonals(diag);
                                     for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                        const Eigen::Index p = parameter_of(elt);
+                                        const Eigen::Index p =
+                                            parameter_of(elt);
                                         if (p < 0) continue;
-                                        for (Index_t c = 0; c < tile_size; ++c) {
+                                        for (Index_t c = 0; c < tile_size;
+                                             ++c) {
                                             const double value =
                                                 diagonal_nugget * diag(p, c);
-                                            cached_inverse_trace[elt].addProduct(
-                                                W[c + c * lld], value);
+                                            cached_inverse_trace[elt]
+                                                .addProduct(W[c + c * lld],
+                                                            value);
                                             if (!alpha_k_quadratic.empty()) {
                                                 const double bc =
                                                     b(global_row + c);
@@ -1803,8 +1809,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             ++pair_local_grouped_gradients_for_testing_;
                         const Index_t tile = evaluator.tileSize();
                         const auto parameter_of = [&](Index_t elt) {
-                            return pair_parameter_indices[
-                                static_cast<std::size_t>(elt)];
+                            return pair_parameter_indices
+                                [static_cast<std::size_t>(elt)];
                         };
                         std::vector<linalg::CompensatedSum> trace(
                             static_cast<std::size_t>(n_hp));
@@ -1841,19 +1847,23 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                         alpha_j.data(),
                                                         quad_part);
                                     for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                        const Eigen::Index p = parameter_of(elt);
+                                        const Eigen::Index p =
+                                            parameter_of(elt);
                                         if (p >= 0)
                                             quad[static_cast<std::size_t>(elt)]
-                                                .addProduct(weight, quad_part(p));
+                                                .addProduct(weight,
+                                                            quad_part(p));
                                     }
                                 }
                                 if (obs_i == obs_j && diagonal_nugget > 0.0) {
                                     evaluator.diagonals(diag);
                                     for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                        const Eigen::Index p = parameter_of(elt);
+                                        const Eigen::Index p =
+                                            parameter_of(elt);
                                         if (p < 0) continue;
                                         for (Index_t c = 0; c < tile; ++c) {
-                                            const Index_t row = c * num_rep + obs_i;
+                                            const Index_t row =
+                                                c * num_rep + obs_i;
                                             const double value =
                                                 diagonal_nugget * diag(p, c);
                                             trace[static_cast<std::size_t>(elt)]
@@ -1871,22 +1881,25 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                         for (Index_t elt = 0; elt < n_hp; ++elt) {
-                            Cdl[elt] += trace[static_cast<std::size_t>(elt)].value();
-                            Bdl[elt] += quad[static_cast<std::size_t>(elt)].value();
+                            Cdl[elt] +=
+                                trace[static_cast<std::size_t>(elt)].value();
+                            Bdl[elt] +=
+                                quad[static_cast<std::size_t>(elt)].value();
                         }
                         dense_pair_local_done = true;
                     }
                 }
             }
             if (!dense_pair_local_done)
-            // Diagonal n=0 contribution: single-shot, no useful parallelism.
-            for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                accumulateBlockContribution(
-                    ind_Ddim, ind_Ddim, 0, 0, DKffa[elt], invC, b, Cdl[elt],
-                    Bdl[elt],
-                    /*transpose_field=*/false, accumulate_quad_blocks,
-                    diagonal_nugget);
-            }
+                // Diagonal n=0 contribution: single-shot, no useful
+                // parallelism.
+                for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
+                    accumulateBlockContribution(
+                        ind_Ddim, ind_Ddim, 0, 0, DKffa[elt], invC, b, Cdl[elt],
+                        Bdl[elt],
+                        /*transpose_field=*/false, accumulate_quad_blocks,
+                        diagonal_nugget);
+                }
 
             // OpenMP carve-out for the serial_per_rank=true gradient path.
             // Per-thread Cdl_thread / Bdl_thread length-n_hp accumulators are
@@ -1905,148 +1918,155 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     shared(Cdl, Bdl, cov_func, invC, b, x, ind_Ddim, uDdim, x_loc_0, DKffa, \
                n_hp)
 #endif
-            {
-                std::vector<double> Cdl_thread(static_cast<size_t>(n_hp), 0.0);
-                std::vector<double> Bdl_thread(static_cast<size_t>(n_hp), 0.0);
-                std::vector<FieldMatrixd> Kdf;
-                std::vector<FieldMatrixd> Kdf2;
-                std::vector<FieldMatrixd> D;
+                {
+                    std::vector<double> Cdl_thread(static_cast<size_t>(n_hp),
+                                                   0.0);
+                    std::vector<double> Bdl_thread(static_cast<size_t>(n_hp),
+                                                   0.0);
+                    std::vector<FieldMatrixd> Kdf;
+                    std::vector<FieldMatrixd> Kdf2;
+                    std::vector<FieldMatrixd> D;
 
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
 #pragma omp for schedule(dynamic) nowait
 #endif
-                for (Index_t n = 0; n < uDdim.size(); ++n) {
-                    dims1(0, 0) = uDdim[n];
-                    extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
+                    for (Index_t n = 0; n < uDdim.size(); ++n) {
+                        dims1(0, 0) = uDdim[n];
+                        extractCoordinatesByIndex(x, ind_Ddim, uDdim[n],
+                                                  x_loc_1);
 
-                    bool kdf_geom = false, d_geom = false;
-                    if constexpr (std::is_same_v<std::decay_t<CovFunc>,
-                                                 SexpatCF>) {
-                        if (grad_geom_active) {
-                            SexpatCF::CrossBlockGeometry kdf_block_scratch;
-                            const auto* kdf_block = resolve_gradient_geometry(
-                                static_cast<Index_t>(uDdim[n]), 0,
-                                kdf_block_scratch);
-                            if (kdf_block != nullptr) {
-                                kdf_geom =
-                                    cov_func
-                                        .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                            *kdf_block, grad_geom_shared_kernel,
-                                            grad_geom_handle
-                                                ->shared_distance_neg_per_pt,
-                                            grad_geom_theta, Kdf,
-                                            parameter_indices);
-                            }
-                            SexpatCF::CrossBlockGeometry d_block_scratch;
-                            const auto* d_block = resolve_gradient_geometry(
-                                static_cast<Index_t>(uDdim[n]),
-                                static_cast<Index_t>(uDdim[n]),
-                                d_block_scratch);
-                            if (d_block != nullptr) {
-                                d_geom =
-                                    cov_func
-                                        .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                            *d_block, grad_geom_shared_kernel,
-                                            grad_geom_handle
-                                                ->shared_distance_neg_per_pt,
-                                            grad_geom_theta, D,
-                                            parameter_indices);
-                            }
-                        }
-                    }
-                    if (!kdf_geom) {
-                        Kdf.clear();
-                        record_live_gradient_geometry();
-                        cov_func.calculateGradOfCovMatrixWithDerivatives(
-                            x_loc_1, x_loc_0, dims1, Kdf);
-                        select_live_gradient_blocks(Kdf);
-                    }
-                    if (!d_geom) {
-                        D.clear();
-                        record_live_gradient_geometry();
-                        cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                            x_loc_1, x_loc_1, dims1, dims1, D);
-                        select_live_gradient_blocks(D);
-                    }
-
-                    for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                        accumulateBlockContribution(
-                            ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC, b,
-                            Cdl_thread[elt], Bdl_thread[elt],
-                            /*transpose_field=*/false, accumulate_quad_blocks,
-                            diagonal_nugget);
-                        accumulateBlockContribution(
-                            ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC, b,
-                            Cdl_thread[elt], Bdl_thread[elt],
-                            /*transpose_field=*/true, accumulate_quad_blocks,
-                            diagonal_nugget);
-                        accumulateBlockContribution(
-                            ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[elt],
-                            invC, b, Cdl_thread[elt], Bdl_thread[elt],
-                            /*transpose_field=*/false, accumulate_quad_blocks,
-                            diagonal_nugget);
-                    }
-
-                    for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                        dims2(0, 0) = uDdim[m];
-                        extractCoordinatesByIndex(x, ind_Ddim, uDdim[m],
-                                                  x_loc_2);
-                        bool kdf2_geom = false;
+                        bool kdf_geom = false, d_geom = false;
                         if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                      SexpatCF>) {
                             if (grad_geom_active) {
-                                SexpatCF::CrossBlockGeometry kdf2_block_scratch;
-                                const auto* kdf2_block =
+                                SexpatCF::CrossBlockGeometry kdf_block_scratch;
+                                const auto* kdf_block =
                                     resolve_gradient_geometry(
-                                        static_cast<Index_t>(uDdim[n]),
-                                        static_cast<Index_t>(uDdim[m]),
-                                        kdf2_block_scratch);
-                                if (kdf2_block != nullptr) {
-                                    kdf2_geom =
+                                        static_cast<Index_t>(uDdim[n]), 0,
+                                        kdf_block_scratch);
+                                if (kdf_block != nullptr) {
+                                    kdf_geom =
+                                        cov_func
+                                            .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                                                *kdf_block,
+                                                grad_geom_shared_kernel,
+                                                grad_geom_handle
+                                                    ->shared_distance_neg_per_pt,
+                                                grad_geom_theta, Kdf,
+                                                parameter_indices);
+                                }
+                                SexpatCF::CrossBlockGeometry d_block_scratch;
+                                const auto* d_block = resolve_gradient_geometry(
+                                    static_cast<Index_t>(uDdim[n]),
+                                    static_cast<Index_t>(uDdim[n]),
+                                    d_block_scratch);
+                                if (d_block != nullptr) {
+                                    d_geom =
                                         cov_func
                                             .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                                                *d_block,
+                                                grad_geom_shared_kernel,
+                                                grad_geom_handle
+                                                    ->shared_distance_neg_per_pt,
+                                                grad_geom_theta, D,
+                                                parameter_indices);
+                                }
+                            }
+                        }
+                        if (!kdf_geom) {
+                            Kdf.clear();
+                            record_live_gradient_geometry();
+                            cov_func.calculateGradOfCovMatrixWithDerivatives(
+                                x_loc_1, x_loc_0, dims1, Kdf);
+                            select_live_gradient_blocks(Kdf);
+                        }
+                        if (!d_geom) {
+                            D.clear();
+                            record_live_gradient_geometry();
+                            cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                                x_loc_1, x_loc_1, dims1, dims1, D);
+                            select_live_gradient_blocks(D);
+                        }
+
+                        for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
+                            accumulateBlockContribution(
+                                ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC,
+                                b, Cdl_thread[elt], Bdl_thread[elt],
+                                /*transpose_field=*/false,
+                                accumulate_quad_blocks, diagonal_nugget);
+                            accumulateBlockContribution(
+                                ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC,
+                                b, Cdl_thread[elt], Bdl_thread[elt],
+                                /*transpose_field=*/true,
+                                accumulate_quad_blocks, diagonal_nugget);
+                            accumulateBlockContribution(
+                                ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[elt],
+                                invC, b, Cdl_thread[elt], Bdl_thread[elt],
+                                /*transpose_field=*/false,
+                                accumulate_quad_blocks, diagonal_nugget);
+                        }
+
+                        for (Index_t m = n + 1; m < uDdim.size(); ++m) {
+                            dims2(0, 0) = uDdim[m];
+                            extractCoordinatesByIndex(x, ind_Ddim, uDdim[m],
+                                                      x_loc_2);
+                            bool kdf2_geom = false;
+                            if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                         SexpatCF>) {
+                                if (grad_geom_active) {
+                                    SexpatCF::CrossBlockGeometry
+                                        kdf2_block_scratch;
+                                    const auto* kdf2_block =
+                                        resolve_gradient_geometry(
+                                            static_cast<Index_t>(uDdim[n]),
+                                            static_cast<Index_t>(uDdim[m]),
+                                            kdf2_block_scratch);
+                                    if (kdf2_block != nullptr) {
+                                        kdf2_geom =
+                                            cov_func.calculateGradOfCovMatrixWithDerivatives2FromGeometry(
                                                 *kdf2_block,
                                                 grad_geom_shared_kernel,
                                                 grad_geom_handle
                                                     ->shared_distance_neg_per_pt,
                                                 grad_geom_theta, Kdf2,
                                                 parameter_indices);
+                                    }
                                 }
                             }
-                        }
-                        if (!kdf2_geom) {
-                            Kdf2.clear();
-                            record_live_gradient_geometry();
-                            cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                                x_loc_1, x_loc_2, dims1, dims2, Kdf2);
-                            select_live_gradient_blocks(Kdf2);
-                        }
+                            if (!kdf2_geom) {
+                                Kdf2.clear();
+                                record_live_gradient_geometry();
+                                cov_func
+                                    .calculateGradOfCovMatrixWithDerivatives2(
+                                        x_loc_1, x_loc_2, dims1, dims2, Kdf2);
+                                select_live_gradient_blocks(Kdf2);
+                            }
 
-                        for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                            accumulateBlockContribution(
-                                ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
-                                Kdf2[elt], invC, b, Cdl_thread[elt],
-                                Bdl_thread[elt], /*transpose_field=*/false,
-                                accumulate_quad_blocks, diagonal_nugget);
-                            accumulateBlockContribution(
-                                ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
-                                Kdf2[elt], invC, b, Cdl_thread[elt],
-                                Bdl_thread[elt], /*transpose_field=*/true,
-                                accumulate_quad_blocks, diagonal_nugget);
+                            for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
+                                accumulateBlockContribution(
+                                    ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
+                                    Kdf2[elt], invC, b, Cdl_thread[elt],
+                                    Bdl_thread[elt], /*transpose_field=*/false,
+                                    accumulate_quad_blocks, diagonal_nugget);
+                                accumulateBlockContribution(
+                                    ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
+                                    Kdf2[elt], invC, b, Cdl_thread[elt],
+                                    Bdl_thread[elt], /*transpose_field=*/true,
+                                    accumulate_quad_blocks, diagonal_nugget);
+                            }
                         }
                     }
-                }
 
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
 #pragma omp critical
 #endif
-                {
-                    for (Index_t elt = 0; elt < n_hp; ++elt) {
-                        Cdl[elt] += Cdl_thread[elt];
-                        Bdl[elt] += Bdl_thread[elt];
+                    {
+                        for (Index_t elt = 0; elt < n_hp; ++elt) {
+                            Cdl[elt] += Cdl_thread[elt];
+                            Bdl[elt] += Bdl_thread[elt];
+                        }
                     }
                 }
-            }
             }
         }
 
@@ -2333,9 +2353,10 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
             if (block.derivative_options == 0) {
                 ok = sexpat_cov_func
                          ->calculateDirectionalCovarianceMatrixFromGeometry(
-                             shared_kernel, geom.shared_distance_neg_per_pt, theta,
-                             direction, block_first, block_second);
-            } else if (block.derivative_options == OptionsForGradCalculation::D1) {
+                             shared_kernel, geom.shared_distance_neg_per_pt,
+                             theta, direction, block_first, block_second);
+            } else if (block.derivative_options ==
+                       OptionsForGradCalculation::D1) {
                 ok =
                     sexpat_cov_func
                         ->calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
@@ -2369,7 +2390,8 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
                 assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n, 0,
                                     block_first, first);
                 assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, block.block_n,
-                                    block_first, first, /*transpose_field=*/true);
+                                    block_first, first,
+                                    /*transpose_field=*/true);
                 assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n, 0,
                                     block_second, second);
                 assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, block.block_n,
