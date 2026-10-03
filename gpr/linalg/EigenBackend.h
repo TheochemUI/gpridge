@@ -6,13 +6,11 @@
  * @file EigenBackend.h
  * @brief Default linalg backend — header-only Eigen implementations.
  *
- * Each function wraps the Eigen expression-template code that was previously
- * inline in GaussianProcessRegression.cpp.  When @c use_openblas is enabled,
- * Eigen internally delegates the heavy operations to BLAS/LAPACK, so this
- * backend composes transparently with OpenBLAS/MKL.
+ * Eigen evaluates dense operations and delegates supported kernels to
+ * BLAS/LAPACK when @c use_openblas is enabled. Cholesky factorization uses
+ * power-of-two row units and returns the factor in physical covariance units.
  *
- * All functions are @c inline — the compiler produces identical code to what
- * existed before the abstraction layer was introduced.
+ * All functions are @c inline so callers can compose Eigen expressions.
  */
 
 #ifndef GPR_LINALG_EIGENBACKEND_H_
@@ -20,20 +18,26 @@
 
 #include <Eigen/Cholesky>
 
+#include "CovarianceEquilibration.h"
+
 namespace gpr {
 namespace linalg {
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
+    if (C.rows() != C.cols()) return false;
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(C.diagonal())) return false;
     Eigen::LLT<EigenMatrix> llt;
-    llt.compute(C);
-    // Only Success means a usable factor. Testing != NumericalIssue also
-    // accepted NoConvergence and InvalidInput, and the other backends all
-    // test their LAPACK/cuSOLVER info against 0. Leave L untouched on
-    // failure so a caller that ignores the result cannot pick up a partial
-    // factor.
+    llt.compute(EigenMatrix::NullaryExpr(
+        C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
+            return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
+        }));
+    // Only Success means a usable factor. Leave L untouched on failure
+    // so the output cannot expose a partial factor.
     if (llt.info() != Eigen::Success) return false;
     L = llt.matrixL();
+    scaling.restoreFactor(L);
     return true;
 }
 

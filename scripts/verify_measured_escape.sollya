@@ -1,0 +1,42 @@
+prec = 200!;
+dieonerrormode = on!;
+for scale in [|1b-20, 1b-10, 1, 1b10, 1b20|] do {
+    f = scale * 7 / 1000;
+    c = -scale / 100;
+    b = scale / 5;
+    a = scale * 10;
+    for t in [|1b-3, 1b-4, 1b-5, 1b-6, 1b-7, 1b-8, 1b-9|] do {
+        exactenergy = -f * t + c * t^2 / 2 - b * t^3 / 6 + a * t^4 / 4;
+        rf = round(f, D, RN);
+        rc = round(c, D, RN);
+        rb = round(b, D, RN);
+        ra = round(a, D, RN);
+        roundedenergy = round(round(round(-rf * t, D, RN) + round(rc * t^2 / 2, D, RN), D, RN) + round(round(-rb * t^3 / 6, D, RN) + round(ra * t^4 / 4, D, RN), D, RN), D, RN);
+        print("CHECK measured_escape", c^2 - 2 * b * f < 0 && exactenergy < 0 && roundedenergy < 0 && abs(roundedenergy - exactenergy) <= 1b-49 * abs(exactenergy));
+    };
+};
+for shift in [|0, 1, -7, 1024|] do {
+    for direction in [|1/10, -3/10, 1|] do {
+        for requested in [|1, 2, 4, 16, 256|] do {
+            limit = round(1/5, D, RN);
+            v = round(direction, D, RN);
+            first = round(shift + round(round(limit / requested, D, RN) * round(requested * v, D, RN), D, RN), D, RN);
+            second = round(shift + round(round(limit / (2 * requested), D, RN) * round((2 * requested) * v, D, RN), D, RN), D, RN);
+            print("CHECK saturated_escape", abs(first-second) <= 1b-49 * max(1, abs(first), abs(second)));
+        };
+    };
+};
+for scale in [|1b-20, 1b-10, 1, 1b10, 1b20|] do {
+    for step in [|19/100, 39/200, 199/1000|] do {
+        t = round(step, D, RN);
+        twice = round(2*t, D, RN);
+        tolerance = round(scale * 15/1000, D, RN);
+        firstenergy = round(scale * (-t^2/20 + t^4/4), D, RN);
+        secondenergy = round(scale * (-twice^2/20 + twice^4/4), D, RN);
+        firstforce = abs(round(scale * (-t/10 + t^3), D, RN));
+        secondforce = abs(round(scale * (-twice/10 + twice^3), D, RN));
+        transverse = round(scale * (-1/10 + 3*t^2), D, RN);
+        print("CHECK force_feasible_escape", secondenergy < firstenergy && firstenergy < 0 && firstforce < tolerance && tolerance < secondforce && transverse > 0);
+    };
+};
+quit;

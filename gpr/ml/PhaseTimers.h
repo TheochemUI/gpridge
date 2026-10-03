@@ -1,7 +1,11 @@
 #ifndef GPR_ML_PHASE_TIMERS_H_
 #define GPR_ML_PHASE_TIMERS_H_
 
+#include <unistd.h>
+
+#include <atomic>
 #include <chrono>
+#include <fstream>
 
 namespace gpr {
 
@@ -15,22 +19,136 @@ struct PhaseTimers {
     static inline double factorization_seconds = 0.0;
     static inline double objective_seconds = 0.0;
     static inline int objective_count = 0;
+    static inline long objective_rows = 0;      // sum of rows per objective
+    static inline long objective_channels = 0;  // sum of targets per objective
+    static inline int gradient_count = 0;
+    static inline int geometry_builds = 0;
+    /// Configuration pairs contracted by this process, excluding transposes.
+    static inline std::atomic_size_t pair_contraction_tiles = 0;
+    static inline std::atomic_size_t chart_assembly_tiles = 0;
     static inline double gradient_seconds = 0.0;
+    static inline double gradient_inverse_seconds = 0.0;  // cached inverse
+    static inline double gradient_blocks_seconds = 0.0;   // derivative blocks
+    static inline double gradient_accumulate_seconds = 0.0;  // trace/quadratic
+    /// Stable-basis factorizations since the last reset and the rows they
+    /// factorized in total: which of a refit's factorizations are the
+    /// objective's subset and which the full-data rebuild.
+    static inline int factorization_count = 0;
+    static inline long factorization_rows = 0;
+    /// Residual-kernel candidate fits of the active correction.
+    static inline double residual_seconds = 0.0;
+    static inline double correction_seconds = 0.0;
+    /// Candidate fits and support expansion have separate scopes. A selected
+    /// chart can be refitted against a larger support inside the expansion.
+    static inline double pair_objective_seconds = 0.0;
+    static inline double pair_covariance_seconds = 0.0;
+    static inline double pair_contraction_seconds = 0.0;
+    static inline int pair_objective_count = 0;
+    static inline long pair_max_joint_rows = 0;
+    static inline double chart_objective_seconds = 0.0;
+    static inline int chart_objective_count = 0;
+    static inline long chart_max_joint_rows = 0;
+    static inline double support_seconds = 0.0;
+    static inline double support_refit_seconds = 0.0;
+    static inline int support_expansions = 0;
+    static inline int support_refit_count = 0;
+    static inline double projection_assembly_seconds = 0.0;
+    static inline double projection_factor_seconds = 0.0;
+    static inline double projection_cross_seconds = 0.0;
+    static inline double projection_solve_seconds = 0.0;
+    static inline double projection_schur_seconds = 0.0;
+    static inline int projection_count = 0;
+    static inline long projection_max_anchor_rows = 0;
+    static inline double subset_seconds = 0.0;     // FPS subset selection
+    static inline double condition_seconds = 0.0;  // full-data conditioning
+    static inline double cholesky_seconds = 0.0;   // dense/ScaLAPACK factor
+    static inline double predict_seconds = 0.0;    // surrogate predictions
+    static inline int predict_count = 0;
+    static inline double variance_seconds = 0.0;  // posterior variances
+    static inline int variance_count = 0;
+    static inline double oracle_seconds = 0.0;  // oracle evaluations
+    /// Peak resident size seen at the end of any timed phase since the last
+    /// reset (MB), and the phase that set it: where an outer iteration's
+    /// memory goes (a refit's dense temporaries are freed before the outer
+    /// line is printed, so the per-outer resident size alone hides them).
+    static inline double rss_peak_mb = 0.0;
+    static inline const char* rss_peak_phase = "";
+    static double residentMegabytes() noexcept
+    {
+        std::ifstream statm("/proc/self/statm");
+        long pages = 0, resident = 0;
+        if (!(statm >> pages >> resident)) return 0.0;
+        return static_cast<double>(resident) *
+               static_cast<double>(sysconf(_SC_PAGESIZE)) / (1024.0 * 1024.0);
+    }
+    static void notePeak(const char* phase) noexcept
+    {
+        const double mb = residentMegabytes();
+        if (mb > rss_peak_mb) {
+            rss_peak_mb = mb;
+            rss_peak_phase = phase;
+        }
+    }
     static void reset() noexcept
     {
         assembly_seconds = 0.0;
         factorization_seconds = 0.0;
         objective_seconds = 0.0;
         objective_count = 0;
+        objective_rows = 0;
+        objective_channels = 0;
+        gradient_count = 0;
+        geometry_builds = 0;
+        pair_contraction_tiles.store(0, std::memory_order_relaxed);
+        chart_assembly_tiles.store(0, std::memory_order_relaxed);
         gradient_seconds = 0.0;
+        gradient_inverse_seconds = 0.0;
+        gradient_blocks_seconds = 0.0;
+        gradient_accumulate_seconds = 0.0;
+        factorization_count = 0;
+        factorization_rows = 0;
+        residual_seconds = 0.0;
+        correction_seconds = 0.0;
+        pair_objective_seconds = 0.0;
+        pair_covariance_seconds = 0.0;
+        pair_contraction_seconds = 0.0;
+        pair_objective_count = 0;
+        pair_max_joint_rows = 0;
+        chart_objective_seconds = 0.0;
+        chart_objective_count = 0;
+        chart_max_joint_rows = 0;
+        support_seconds = 0.0;
+        support_refit_seconds = 0.0;
+        support_expansions = 0;
+        support_refit_count = 0;
+        projection_assembly_seconds = 0.0;
+        projection_factor_seconds = 0.0;
+        projection_cross_seconds = 0.0;
+        projection_solve_seconds = 0.0;
+        projection_schur_seconds = 0.0;
+        projection_count = 0;
+        projection_max_anchor_rows = 0;
+        subset_seconds = 0.0;
+        condition_seconds = 0.0;
+        cholesky_seconds = 0.0;
+        predict_seconds = 0.0;
+        predict_count = 0;
+        oracle_seconds = 0.0;
+        variance_seconds = 0.0;
+        variance_count = 0;
+        rss_peak_mb = 0.0;
+        rss_peak_phase = "";
     }
 };
 
 /// Adds the enclosing scope's wall time to one accumulator.
 class ScopedPhaseTimer {
 public:
-    explicit ScopedPhaseTimer(double& accumulator) noexcept
-        : accumulator_(accumulator), start_(std::chrono::steady_clock::now())
+    explicit ScopedPhaseTimer(double& accumulator,
+                              const char* label = nullptr) noexcept
+        : accumulator_(accumulator),
+          start_(std::chrono::steady_clock::now()),
+          label_(label)
     {
     }
     ~ScopedPhaseTimer()
@@ -38,12 +156,50 @@ public:
         accumulator_ += std::chrono::duration<double>(
                             std::chrono::steady_clock::now() - start_)
                             .count();
+        PhaseTimers::notePeak(
+            label_ != nullptr                                 ? label_
+            : &accumulator_ == &PhaseTimers::assembly_seconds ? "assembly"
+            : &accumulator_ == &PhaseTimers::factorization_seconds
+                ? "factorization"
+            : &accumulator_ == &PhaseTimers::objective_seconds ? "objective"
+            : &accumulator_ == &PhaseTimers::gradient_seconds  ? "gradient"
+            : &accumulator_ == &PhaseTimers::residual_seconds  ? "residual"
+                                                               : "phase");
     }
     ScopedPhaseTimer(const ScopedPhaseTimer&) = delete;
     ScopedPhaseTimer& operator=(const ScopedPhaseTimer&) = delete;
 
 private:
     double& accumulator_;
+    std::chrono::steady_clock::time_point start_;
+    const char* label_;
+};
+
+/// Times the outermost posterior-variance evaluation on the stack: the
+/// dispatch, the marginal, the gate and the active posterior nest, and
+/// only the outermost frame accumulates.
+class ScopedVarianceTimer {
+public:
+    ScopedVarianceTimer() noexcept
+        : outermost_(depth_++ == 0), start_(std::chrono::steady_clock::now())
+    {
+        if (outermost_) ++PhaseTimers::variance_count;
+    }
+    ~ScopedVarianceTimer()
+    {
+        --depth_;
+        if (outermost_)
+            PhaseTimers::variance_seconds +=
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              start_)
+                    .count();
+    }
+    ScopedVarianceTimer(const ScopedVarianceTimer&) = delete;
+    ScopedVarianceTimer& operator=(const ScopedVarianceTimer&) = delete;
+
+private:
+    static inline int depth_ = 0;
+    bool outermost_ = false;
     std::chrono::steady_clock::time_point start_;
 };
 

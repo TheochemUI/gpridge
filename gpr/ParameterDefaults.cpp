@@ -66,9 +66,11 @@ void applyCanonicalReadconDimerDefaults(
 }
 
 bool defaultDimerImage1EachPhase(
-    const bool use_hssvd, const bool use_hssvd_analytic_curvature) noexcept
+    const bool use_hssvd, const bool /*use_hssvd_analytic_curvature*/) noexcept
 {
-    return use_hssvd && !use_hssvd_analytic_curvature;
+    // A companion force observation constrains the learned curvature even
+    // when the GP Hessian itself is evaluated analytically.
+    return use_hssvd;
 }
 
 }  // namespace gpr

@@ -54,6 +54,13 @@ if _single_tree.returncode() != 0
     error(_single_tree.stderr().strip())
 endif
 
+# Dynamic clients compile against the runtime's published C declarations.
+# The fallback exposes headers only; RGSADDLE_LIBRARY selects the runtime.
+gpr_optim_deps += dependency(
+    'rgsaddle-headers',
+    fallback: ['rgsaddle-headers', 'rgsaddle_headers_dep'],
+)
+
 # Pixi/conda gcc does not list /usr/lib as a system library dir, so meson
 # embeds any later absolute /usr/lib/*.so (system HDF5 when pkg-config
 # misses the env copy, or find_library('dl') hitting the host) in
@@ -72,17 +79,11 @@ if conda_prefix != '' and fs.is_dir(conda_prefix / 'lib')
     )
 endif
 
-# Build-to-build FP reproducibility. GCC and Clang default to
-# -ffp-contract=fast for C++, which fuses a*b+c into a single FMA whenever
-# the target ISA exposes one. Whether a given expression gets contracted
-# then depends on the -march level (FMA absent on e.g. -march=nocona,
-# present on AVX2+ targets) and on inlining decisions, so two builds of
-# identical source can round differently. The GP kernel solve here is
-# ill-conditioned, so an FMA-level rounding change (~1e-15) amplifies into
-# percent-level posterior-variance shifts and flips the convergence verdict
-# on borderline NEB systems. Pinning contraction off makes every build
-# evaluate a*b+c with two roundings regardless of -march or inlining, so
-# any two builds of the same source produce bit-identical trajectories.
+# Keep compiler-generated multiply/add contraction explicit in GP algebra.
+# This flag does not disable Eigen's SIMD FMA intrinsics or BLAS reductions;
+# their rounding and summation order can still depend on the implementation.
+# Symmetry-sensitive kernel actions therefore require stable contractions
+# independently of this compiler setting.
 if cpp_compiler.has_argument('-ffp-contract=off')
     gpr_optim_args += ['-ffp-contract=off']
 endif
@@ -91,9 +92,8 @@ endif
 # and the x86-64 default is plain SSE2, so every dense kernel runs 2-wide
 # doubles on hardware that offers four or eight. The assembly and solve
 # paths are where this code spends its time, so the baseline is raised
-# here rather than left to each caller's command line. Contraction stays
-# pinned off above, which is what makes the level free of reproducibility
-# consequences; see that comment.
+# here rather than left to each caller's command line. Packet widths and
+# explicit vector instructions can change floating-point reduction results.
 simd_baseline = get_option('simd_baseline')
 if simd_baseline != ''
     simd_arg = '-march=' + simd_baseline
@@ -143,6 +143,24 @@ endif
 
 gpr_optim_deps += eigen_dep
 
+featomic_dep = dependency(
+    'featomic',
+    method: 'cmake',
+    modules: ['featomic::shared'],
+    version: ['>=0.6.5', '<0.7'],
+    required: get_option('use_featomic'),
+)
+if featomic_dep.found()
+    gpr_optim_deps += featomic_dep
+    gpr_optim_args += ['-DGPR_USE_FEATOMIC']
+endif
+
+# LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
+# bonds wrap through it when the 3x3 cell is nonzero. A zero cell never
+# calls mi_* and stays on the Cartesian difference.
+minimage_dep = dependency('minimage', fallback: ['minimage', 'minimage_dep'])
+gpr_optim_deps += minimage_dep
+
 # Version-script path for UMA+OpenBLAS. Empty unless that pair is on.
 # link_depends so a map edit relinks libgpr_optim / gprn / gprd.
 openblas_uma_link_depends = []
@@ -159,11 +177,7 @@ if get_option('use_openblas')
     # leaves DT_NEEDED libopenblas.so.0 and still interposes. UMA
     # builds therefore static-include the archive by path and hide
     # cblas_* from .dynsym so libtorch_cpu keeps its own batch GEMM.
-    add_project_arguments(
-        '-DEIGEN_USE_BLAS',
-        '-DEIGEN_USE_LAPACKE',
-        language: 'cpp',
-    )
+    gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         _ob_search_dirs = []
         if env_libdir != ''
@@ -379,17 +393,25 @@ gpr_optim_sources = files(
     'gpr/potentials/NestedEngineOracle.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
     'gpr/auxiliary/Distance.cpp',
+    'gpr/auxiliary/MlflowFileStore.cpp',
+    'gpr/auxiliary/CutoffNeighbors.cpp',
+    'gpr/auxiliary/PairCutoff.cpp',
     'gpr/auxiliary/Gradient.cpp',
     'gpr/auxiliary/InverseDistanceDescriptor.cpp',
     'gpr/auxiliary/InternalCoordinates.cpp',
+    'gpr/auxiliary/ReactiveAtomTypes.cpp',
     'gpr/auxiliary/ProblemSetUp.cpp',
     'gpr/covariance_functions/ConstantCF.cpp',
     'gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp',
     'gpr/covariance_functions/GeodesicCovarianceEvidence.cpp',
     'gpr/covariance_functions/ConstrainedChartCovariance.cpp',
     'gpr/covariance_functions/KernelOperator.cpp',
+    'gpr/covariance_functions/ConditionedKernel.cpp',
     'gpr/covariance_functions/ManifoldEnergyForceKernel.cpp',
+    'gpr/covariance_functions/SpeciesEnvironmentKernel.cpp',
+    'gpr/covariance_functions/AdditivePairKernel.cpp',
     'gpr/covariance_functions/SexpatCF.cpp',
+    'gpr/covariance_functions/SexpatOperator.cpp',
     'gpr/dimer/Dimer.cpp',
     'gpr/irc/IRCDriver.cpp',
     'gpr/linalg/DenseLLTInverse.cpp',
@@ -398,10 +420,16 @@ gpr_optim_sources = files(
     'gpr/linalg/CusolverInverse.cpp',
     'gpr/linalg/CusolverEigh.cpp',
     'gpr/linalg/ProbeExecutor.cpp',
+    'gpr/linalg/MpiCommunicator.cpp',
+    'gpr/linalg/BackendContext.cpp',
+    'gpr/linalg/LocalExecutor.cpp',
+    'gpr/linalg/LinalgThreads.cpp',
+    'gpr/linalg/EnvironmentGpuExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
     'gpr/neb/oie/AcquisitionPolicy.cpp',
     'gpr/neb/GPNEB.cpp',
+    'gpr/neb/BandTrace.cpp',
     'gpr/neb/EonRelaxClient.cpp',
     'gpr/neb/DestRgsaddleClient.cpp',
     'gpr/neb/IDPP.cpp',
@@ -409,20 +437,26 @@ gpr_optim_sources = files(
     'gpr/neb/OCINEBController.cpp',
     'gpr/neb/OuterIterCompositionTrace.cpp',
     'gpr/neb/TrustGuard.cpp',
+    'gpr/neb/SaddlePolish.cpp',
     'gpr/ml/ARDGridSearch.cpp',
     'gpr/ml/FactorizedLikelihood.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',
     'gpr/ml/ObservationAcquisition.cpp',
+    'gpr/ml/RgminObjective.cpp',
     'gpr/ml/gp/BMA.cpp',
     'gpr/ml/gp/CovarianceAssembly.cpp',
     'gpr/ml/gp/Decompose.cpp',
     'gpr/ml/gp/EnergyGradient.cpp',
     'gpr/ml/gp/Hessian.cpp',
     'gpr/ml/gp/INLA.cpp',
+    'gpr/ml/gp/PairLocalKernel.cpp',
     'gpr/ml/gp/LaplacePosterior.cpp',
+    'gpr/ml/gp/HyperparameterPosterior.cpp',
     'gpr/ml/gp/LaplaceSlice.cpp',
     'gpr/ml/gp/Optimize.cpp',
     'gpr/ml/gp/Predict.cpp',
+    'gpr/ml/gp/ActivePosterior.cpp',
+    'gpr/ml/gp/RobustRows.cpp',
     'gpr/ml/gp/RFF.cpp',
     'gpr/ml/gp/StableBasis.cpp',
     'gpr/ml/gp/LowRankSolve.cpp',
@@ -458,6 +492,7 @@ gpr_optim_sources = files(
     'gpr/prior/PriorUnif.cpp',
     'managers/io/FileManager.cpp',
     'managers/io/ReadConLoader.cpp',
+    'managers/io/SeedKernel.cpp',
 )
 gpr_optim_sources += gpr_optim_extra_sources
 
@@ -491,6 +526,63 @@ if hwy_dep.found()
         'gpr/auxiliary/DistanceHwy.cpp',
         'gpr/auxiliary/GradientHwy.cpp',
         'gpr/covariance_functions/SexpatCFHwy.cpp',
+    )
+endif
+
+stdpar_feature = get_option('use_stdpar')
+stdpar_dep = dependency('tbb', required: stdpar_feature)
+if stdpar_dep.found()
+    gpr_optim_args += ['-DGPR_USE_STDPAR']
+    gpr_optim_deps += stdpar_dep
+endif
+
+# Optional runtime hooks stay null unless the device library defines them.
+# Driver instrumentation shares the application's ordinary ELF namespace.
+environment_runtime_link_args = [
+    '-Wl,-z,nodynamic-undefined-weak',
+    # The device runtime requires libc lifecycle, TLS and environment support.
+    # Required imports stay strong; absent accelerator hooks bind to null.
+    '-Wl,-u,__cxa_finalize',
+    '-Wl,-u,__pthread_key_create',
+    '-Wl,-u,_environ',
+]
+stdpar_gpu_compiler = find_program(
+    'nvc++',
+    required: get_option('use_stdpar_gpu'),
+)
+if stdpar_gpu_compiler.found()
+    custom_target(
+        'stdpar_environment_gpu',
+        input: 'gpr/covariance_functions/EnvironmentStdparGpu.cpp',
+        output: 'libgpr_stdpar_environment.so',
+        depend_files: files(
+            'gpr/covariance_functions/EnvironmentGpuApi.h',
+            'gpr/covariance_functions/EnvironmentKernelWork.h',
+            'gpr/covariance_functions/GaussianEnvironmentWeights.h',
+            'scripts/stdpar-environment.map',
+        ),
+        command: [
+            stdpar_gpu_compiler,
+            '-std=c++20',
+            '-stdpar=gpu',
+            '-gpu=' + get_option('stdpar_gpu_arch') + ',managed,nofma',
+            '-cudalib=cublas',
+            '-O3',
+            '-shared',
+            '-fpic',
+            '-static-nvidia',
+            # Managed allocations beyond the runtime pool call weak hooks.
+            # Require their archive members inside the isolated device library.
+            '-Wl,-u,__pgi_uacc_cudaMemAllocManaged',
+            '-Wl,-u,__pgi_uacc_cudaMemFree',
+            '-Wl,--version-script=' + meson.project_source_root() / 'scripts/stdpar-environment.map',
+            '@INPUT@',
+            '-o',
+            '@OUTPUT@',
+        ] + environment_runtime_link_args,
+        build_by_default: true,
+        install: get_option('do_install'),
+        install_dir: get_option('libdir'),
     )
 endif
 
@@ -636,7 +728,7 @@ endif
 if get_option('use_mkl')
     message('Be warned, MKL has not been tested extensively!')
     mkldep = dependency('mkl-dynamic-ilp64-iomp', required: true)
-    add_project_arguments('-DEIGEN_USE_MKL_ALL', language: 'cpp')
+    gpr_optim_args += ['-DEIGEN_USE_MKL_ALL']
     add_project_link_arguments(
         '-lmkl_intel_lp64',
         '-lmkl_core',
@@ -731,6 +823,26 @@ if not rgmin_opt.disabled()
     endif
 endif
 
+# The global stage before the local MAP fit: anneal's box ensemble over
+# the hyperparameter box, driven through the rgmin callbacks.
+anneal_opt = get_option('use_anneal')
+if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
+    anneal_dep = dependency(
+        'anneal-core',
+        required: anneal_opt.enabled(),
+        default_options: [
+            'with_tests=false',
+            'with_examples=false',
+            'with_cpp=false',
+        ],
+    )
+    if anneal_dep.found()
+        gpr_optim_args += ['-DUSE_ANNEAL']
+        gpr_optim_deps += anneal_dep
+    endif
+elif anneal_opt.enabled()
+    error('use_anneal=enabled needs use_rgmin')
+endif
 _rgpot_opts = [
     'pure_lib=true',
     'with_eigen=true',
@@ -739,6 +851,10 @@ _rgpot_opts = [
 ]
 if get_option('use_rgpot_xtb')
     _rgpot_opts += ['with_xtb=true']
+endif
+if get_option('use_rgpot_mopac')
+    # Frontend is rgpot::MOPACPot (dlopen libmopacc.so). No in-tree engine.
+    gpr_optim_args += ['-DGPRN_HAS_MOPAC']
 endif
 if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
     # potlib emits -DRGPOT_HAS_UMA from inside its metatomic branch, so UmaPot
@@ -774,24 +890,11 @@ if get_option('use_rgpot_nwchem')
     endif
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
+rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
-if get_option('use_rgpot_uma') or get_option('use_rgpot_nwchem') or get_option(
-    'use_rgpot_skala',
-)
-    # rgpot's convenience-archive export leaves the generated capnp
-    # schema TU to final binaries ("only final binaries take the
-    # objects through ptlrpc_dep"); with the rpc stack on, nwchempot
-    # and cpmdpot in _linkto reference those symbols, so the consumer
-    # must fold them in exactly once.
-    gpr_optim_deps += rgpot_proj.get_variable('ptlrpc_dep')
-endif
-if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
-    # MetatomicPot is compiled against rgpot's vendored vesin (>=0.6)
-    # headers. The pixi wheel is vesin 0.5 with a different VesinOptions
-    # / VesinDevice layout; linking that .so segfaults in vesin_neighbors.
-    gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
-endif
+# GP cutoff lists and potential frontends share rgpot's Vesin ABI.
+gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
 
 libgpr_optim = library(
     'gpr_optim',
@@ -809,15 +912,15 @@ libgpr_optim = library(
 gpr_optim_dep = declare_dependency(
     link_with: libgpr_optim,
     include_directories: gpr_optim_incdirs,
+    # Public templates and Eigen objects share the library's configuration.
+    compile_args: gpr_optim_args,
+    dependencies: gpr_optim_deps,
 )
 
 # libgpr_engine.so: the learning GP behind the generic rgpot engine C
 # ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
 # the surrogate as an ordinary potential (gpr_optim-trg7).
-# The engine's PotentialSpec capnp path needs rgpot's ptlrpc schema.
-# That variable exists only when rgpot is configured with_rpc (the
-# nwchem/skala arms above already fold ptlrpc_dep into gpr_optim_deps).
-# Requesting it when the rpc stack is off aborts meson setup.
+# The engine's PotentialSpec schema is carried by rgpot's dependency.
 gpr_engine_deps = gpr_optim_deps
 
 libgpr_engine = shared_library(
@@ -913,6 +1016,38 @@ if get_option('with_tests')
                     )
                 endif
                 ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_build'
+                add_languages('fortran', required: true)
+                ira_fortran = meson.get_compiler('fortran')
+                ira_c = meson.get_compiler('c')
+                ira_toolchain_key = run_command(
+                    'python3',
+                    '-c',
+                    'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])',
+                    ' '.join(ira_fortran.cmd_array()) + ':' + ira_fortran.version() + ':' + ' '.join(
+                        ira_c.cmd_array(),
+                    ) + ':' + ira_c.version(),
+                    check: true,
+                ).stdout().strip()
+                ira_cmake_options = [
+                    '-DCMAKE_Fortran_COMPILER=' + ira_fortran.cmd_array()[-1],
+                    '-DCMAKE_C_COMPILER=' + ira_c.cmd_array()[-1],
+                ]
+                if get_option('use_rgpot_uma') or get_option(
+                    'use_rgpot_metatomic',
+                )
+                    # Keep IRA's BLAS symbols private so Torch resolves its
+                    # batched CBLAS calls against its own implementation.
+                    ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_static_build'
+                    ira_cmake_options += ['-DBLA_STATIC=ON']
+                    if host_machine.system() == 'linux'
+                        ira_cmake_options += [
+                            '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--exclude-libs,ALL',
+                        ]
+                    endif
+                endif
+                # CMake clears command-line cache options when a cached
+                # compiler changes. Each toolchain owns its build cache.
+                ira_bld += '_' + ira_toolchain_key
                 message(
                     'IRA: building subproject via cmake (meson Fortran scanner workaround)',
                 )
@@ -923,6 +1058,7 @@ if get_option('with_tests')
                     '-B',
                     ira_bld,
                     '-DCMAKE_BUILD_TYPE=Release',
+                    ira_cmake_options,
                     check: true,
                 )
                 run_command(
@@ -1002,6 +1138,7 @@ if get_option('with_tests')
                 meson.project_source_root() / 'scripts' / 'strip_openblas_needed.py',
                 _ira_so,
                 _ira_patch_so,
+                env_libdir,
                 check: false,
             )
             if _ira_strip.returncode() != 0
@@ -1046,6 +1183,13 @@ if get_option('with_tests')
 
     gprd_extra_deps = []
     gprd_link_with = []
+    if rgpot_proj.get_variable('has_metatomic')
+        gprd_extra_deps += [
+            rgpot_proj.get_variable('torch_dep'),
+            rgpot_proj.get_variable('mts_dep'),
+            rgpot_proj.get_variable('mta_dep'),
+        ]
+    endif
     if get_option('use_capnp')
         gprd_extra_deps += [capnp_rpc_dep]
         gprd_link_with += [capnp_fileloader]
@@ -1203,37 +1347,67 @@ if get_option('do_install')
         'gpr/auxiliary': [
             'AdditionalFunctionality.h',
             'AdditionalFunctionality.inl',
+            'CutoffNeighbors.h',
+            'ElementPairContactFloor.h',
             'Distance.h',
             'Gradient.h',
             'InternalCoordinates.h',
+            'InverseDistanceDescriptor.h',
+            'MatrixComparison.h',
+            'MinImage.h',
+            'PairCutoff.h',
             'ProblemSetUp.h',
             'ProblemSetUp.inl',
+        ],
+        'gpr/bo': [
+            'ExpectedImprovement.h',
+            'ParameterSearch.h',
+            'ScalarGaussianProcess.h',
+            'StationaryKernel.h',
         ],
         'gpr/capi': [
             'gpr_optim_c.h',
         ],
         'gpr/covariance_functions': [
+            'AdditivePairKernel.h',
             'ConstantCF.h',
             'ConstantCF.inl',
             'ConstrainedChartCovariance.h',
+            'FeatomicEnvironmentDescriptor.h',
             'GeodesicHeatEnergyForceKernel.h',
             'KernelOperator.h',
             'ManifoldEnergyForceKernel.h',
             'SexpatCF.h',
             'SexpatCF.inl',
+            'SpeciesEnvironmentKernel.h',
+            'StationaryChartKernel.h',
+            'EnvironmentGpuApi.h',
+            'EnvironmentKernelWork.h',
+            'GaussianEnvironmentWeights.h',
         ],
         'gpr/dimer': [
             'Dimer.h',
         ],
         'gpr/linalg': [
             'Backend.h',
+            'BackendContext.h',
+            'LocalExecutor.h',
+            'LinalgThreads.h',
+            'EnvironmentGpuExecutor.h',
+            'CholeskyUpdate.h',
+            'CholeskyPanels.h',
+            'CompensatedSum.h',
+            'CovarianceEquilibration.h',
             'CusolverBackend.h',
             'DenseLLTInverse.h',
             'DistributedState.h',
             'EigenBackend.h',
             'KernelInverse.h',
             'KokkosBackend.h',
+            'MpiCollectives.h',
             'MpiContext.h',
+            'MpiCommunicator.h',
+            'MpiThreading.h',
             'ProbeExecutor.h',
             'ScalapackBackend.h',
             'ScalapackLib.h',
@@ -1248,9 +1422,13 @@ if get_option('do_install')
             'Ceres.inl',
             'GaussianProcessRegression.h',
             'GaussianProcessRegression.inl',
+            'ObservationAcquisition.h',
+            'ScaleFreeTrustRegion.h',
+            'TrustRadius.h',
             'MapLBFGS.h',
             'MapLBFGS.inl',
             'MapObjective.h',
+            'ModeRefitPolicy.h',
             'MapPriorBarrier.h',
             'ParamOpt.h',
             'PermutationUtils.h',
@@ -1263,8 +1441,15 @@ if get_option('do_install')
             'SCG.h',
             'SCG.inl',
             'StudentTProcessRegression.h',
+            'PhaseTimers.h',
+            'RgminObjective.h',
+            'RgminOpt.h',
+            'RgminScg.h',
+            'RgminOpt.inl',
+            'RgminScg.inl',
         ],
         'gpr/ml/gp': [
+            'PairLocalKernel.h',
             'StableBasis.h',
         ],
         'gpr/ml/laplace': [
@@ -1273,14 +1458,18 @@ if get_option('do_install')
             'SteinVariational.h',
         ],
         'gpr/neb': [
+            'DestRgsaddleClient.h',
+            'DestSellaSaddle.h',
             'NEBPath.h',
             'ObservationArchive.h',
+            'rgsaddle_c_abi.h',
         ],
         'gpr/observation_models': [
             'LikGaussian.h',
             'LikGaussian.inl',
         ],
         'gpr/optimization': [
+            'CoordinateResolution.h',
             'GPMinimizer.h',
             'LBFGS.h',
             'RgminStep.h',
@@ -1291,15 +1480,20 @@ if get_option('do_install')
             'AnalyticalPotentials.h',
             'GprMeanPotential.h',
             'PotentialWrapper.h',
+            'TersoffPotential.h',
         ],
         'gpr/prior': [
+            'CovalentBondPrior.h',
+            'MorsePriorMean.h',
             'PriorBase.h',
             'PriorGaussian.h',
             'PriorLogNormal.h',
             'PriorLogUnif.h',
+            'PriorMeanHessian.h',
             'PriorSqrtt.h',
             'PriorT.h',
             'PriorUnif.h',
+            'PopulationPrior.h',
             'ZBLPriorMean.h',
         ],
         'managers/io': [
@@ -1307,6 +1501,7 @@ if get_option('do_install')
             'FileManager.h',
             'FileManager.inl',
             'LogManager.h',
+            'SeedKernel.h',
         ],
         'structures': [
             'Structures.h',

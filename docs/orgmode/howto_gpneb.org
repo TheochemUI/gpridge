@@ -165,29 +165,29 @@ a search algorithm. =extended= exposes independent model settings.
 | CLI value | Profile | Behavior |
 |-------------------+----------+-----------------------------------------------|
 | =extended= (default) | =EXTENDED= | Solver, objective, normalization, and prior stay under their existing independent flags; per-image local-expert GPs run alongside the global GP |
-| =chemgp= | =CHEMGP= | Classic joint energy-force inverse-distance GP: NLML, SCG, raw targets |
+| =chemgp= | =CHEMGP= | Classic joint energy-force inverse-distance GP: NLML and SCG defaults, raw targets |
 | =gprd_zbl= / =zbl= | =GPRD_ZBL= | The same classic model settings as =chemgp=; retains the dimer reference name |
 
-=chemgp= and =gprd_zbl= share the same classic Sexpat prior (=PriorSqrtt=
-on the signal variance, =PriorGaussian= on the length scales) and force
-=NLML= over =SCG= regardless of =--hyperparameter-mode= /
-=--hyperparameter-objective=. Selecting either one also:
+=chemgp= and =gprd_zbl= share the classic Sexpat prior (=PriorSqrtt=
+on the signal variance, =PriorGaussian= on the length scales). They
+select =NLML= and =SCG= as defaults. In =gprn=, explicit
+=--hyperparameter-mode= and =--hyperparameter-objective= choices take
+precedence over those defaults. Selecting either profile also:
 
 - runs a single global posterior: the per-image local-expert tier and its
   neighbourhood-refit maintenance turn off, so predictions, variances,
   band gradients, and trust envelopes all condition on the same model;
-- clears the RFF, hierarchical-prior, and geodesic-heat-kernel overlays,
-  and the local/local-posterior HS-SVD active-set sizes;
+- clears the RFF and hierarchical/PC-prior overlays, and the
+  local/local-posterior HS-SVD active-set sizes;
 - disables output normalization;
-- keeps the HS-SVD dual-factor solver when =--gp-hssvd= (default =true=)
-  requests it (HS-SVD is a numerically stable solve of the classic
-  prior, not part of what the profile pins).
+- keeps the requested HS-SVD factorization for the inverse-distance
+  kernel. An attached internal-coordinate chart or geodesic-heat kernel
+  stays active and uses the exact composite covariance factorization.
 
-=--gp-zbl-prior-mean= (residual ZBL prior mean) stays an independent flag
-under either classic profile. The name =gprd_zbl= alone does not enable
-that mean. The factorization backend, likelihood-noise controls, and
-length-scale regularization also retain their own settings. An attached
-internal-coordinate chart remains active under either classic profile.
+=--gp-zbl-prior-mean= stays an independent flag under either classic
+profile. The name =gprd_zbl= alone does not enable that mean.
+Likelihood-noise controls and length-scale regularization retain their
+own settings.
 
 Choose the search separately: =--nebmode= controls the NEB acquisition
 schedule, while =gprd= runs a dimer search. Image counts, band-to-dimer
@@ -220,14 +220,76 @@ bld-gprn/gprn \
     --first-attempt-wall-seconds 180
 #+END_SRC
 
-=--band-refinements 1= drives the board to 24/24 on reference on both CPU and
-CUDA. The climbing-image criterion certifies the climbing image alone, so at 8
-images a band kinked at the ridge can settle on a first-order saddle off the
-minimum energy path. After convergence the CI-adjacent perpendicular true
-force is checked against the =--band-certificate-force-scale= tier (1.0 eV/A);
-a band that fails it is retried at 16 images, and
-=--first-attempt-wall-seconds 180= lets a non-converging coarse band yield to
-that refinement.
+For isolated molecules stored in CON vacuum boxes, pass
+=--gp-nonperiodic true= to both =gprn= and =gprd=. This selects Cartesian
+pair distances without lattice wrapping and excludes molecular rigid
+rotations in the dimer independently of the box length. The input box
+remains available to the oracle and observation archive. The C++ equivalent
+is =InputParameters::gp_nonperiodic.value = 1=. The CLI default is false,
+which retains the input-cell convention.
+
+For measured dimer orientation searches, =gprd= accepts
+=--dimer-project-rotations true|false= (default =true=). Setting it to
+=false= retains rigid rotational directions while preserving translation
+removal and the molecular GP geometry. Frozen systems retain their anchored
+coordinates. The independent physical saddle-index certificate is unchanged.
+The C++ selector is =AtomicDimer::setProjectMeasuredRotations(bool)=.
+
+=gprd= measures the Hessian index at a force-converged point inside the
+search and leaves a higher-index point. =--dimer-index-recovery false=
+(default =true=) stops the search at force convergence, so an independent
+validation of the returned geometry carries the index and the search does not
+measure the same stencil a second time. The C++ selector is
+=AtomicDimer::setRejectHigherIndexSurrogateConvergence(bool)=.
+
+The in-search index test decides on measured Hessian columns only. Two
+negative Ritz values of the measured span are two negative curvatures of the
+Hessian, so a refined negative pair refuses the midpoint and supplies the
+escape. The curvature model, completed with every measured column, proposes
+where a further negative mode would be, and that direction is measured before
+it counts; a Lanczos step on the two lowest Ritz pairs extends the span until
+their residuals fall within the stencil error. A mode whose curvature is softer
+than a harmonic wavenumber of =--dimer-index-frequency-resolution= (cm^-1) for
+its mass-weighted displacement is flat: it neither refuses the midpoint nor is
+followed. The default is 0, so the stencil error alone resolves the sign, as in
+the independent validation. An escape doubles its measured displacement along
+the negative mode while the measured energy keeps falling.
+
+With =--oracle-stencil=, =gprd= reads the complete Cartesian stencil it
+measures at a converged midpoint as the validation reads it: the mass-weighted
+Hessian on the vibrational complement, signed against the norm of its
+antisymmetric part, with every weak mode refined by four more gradients. A
+midpoint that stencil shows to be a higher-order saddle is not reported. The
+refinement rows are retained, an order-one partitioned RFO search on the
+surrogate (or a measured walk when the surrogate pulls it back) leaves the
+point along the negative mode, and the dimer runs again from there. Refused
+stencils and refinements count as search calls; the last stencil is the one the
+validation reuses.
+
+Measured orientations retain finite-difference Hessian actions in an
+orthonormal Krylov subspace at a fixed midpoint. The lowest Rayleigh--Ritz
+vector proposes an orientation; an actual endpoint force supplies its
+curvature and rotation-angle certificate. The subspace is reset when the
+midpoint, its gradient, the separation, or the allowed physical space changes.
+When a saddle-index check is requested, its measured stencil is evaluated
+before terminal rotation. A resolved higher-index point supplies a measured
+escape. An index-one spectrum supplies a lowest-mode proposal, projected into
+the dimer's rotation coordinates and checked with an actual endpoint force.
+The index certificate is reused only at the identical measured midpoint
+within that search; the configured rotation tolerance still applies.
+
+Exact rigid rotations preserve molecular energy; straight Cartesian
+tangent displacements coincide with those rotations only to first order.
+At a stationary point the rotational zero modes lie above a negative saddle
+mode. Retaining them therefore provides a direct comparison of the numerical
+search without changing the target physical saddle.
+
+The climbing-image convergence mode requires the climbing image to meet the
+force tolerance. Neighbouring images can retain larger forces. A positive
+=--band-certificate-force-scale= explicitly adds a measured path-force
+threshold in eV/A; its default is zero. =--band-refinements 1= permits one
+refinement when the coarse search or a requested certificate fails, and
+=--first-attempt-wall-seconds 180= limits the coarse attempt.
 
 =--nimages 8=, =--climbing-image true=, and =--converged-force 0.05= are
 the =gprn= defaults and match the values recorded in
@@ -284,8 +346,10 @@ task also enables the explicit rgpot provider options =use_rgpot_xtb= and
 =NWCHEMC_LIBRARY= / =RGPOT_NWCHEMC_ENGINE= at =libnwchemc.so= at runtime:
 
 The environment name is historical: use it for dependencies, then select
-=linalg_backend= explicitly. The paper benchmark build uses =slate=; ScaLAPACK
-is retained as a legacy control backend.
+=linalg_backend= explicitly to choose =slate= or =scalapack=. The
+=jcim-method-c555918f7= reference runtime uses ScaLAPACK. Reproducing its
+measurements requires the recorded runtime and protocol; the environment
+name alone does not select a backend.
 
 #+BEGIN_SRC bash
 pixi install -e scalapack

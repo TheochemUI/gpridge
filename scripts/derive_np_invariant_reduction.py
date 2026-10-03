@@ -19,16 +19,22 @@ This script proves the algebra behind a deterministic reduction policy:
   (3) partition invariance of a canonical left fold over a fixed key order; and
   (4) trajectory invariance when the optimizer map consumes equal assembled
       inputs.
+
+These checks concern an algebraic relative-error model with fixed inputs and
+rounding sites. They do not certify a particular MPI reduction implementation.
 """
 
 from __future__ import annotations
+
+if not __debug__:
+    raise RuntimeError("symbolic verification requires assertions; omit -O")
 
 import sympy as sp
 
 
 def require(name: str, cond) -> None:
-    if cond is not True and cond != 0 and not bool(cond):
-        raise AssertionError(f"{name} FAILED ({cond})")
+    if cond is not True and cond is not sp.true:
+        raise AssertionError(f"{name} FAILED ({cond!r})")
     print(f"{name}: ok")
 
 
@@ -56,12 +62,17 @@ def main() -> None:
     t34 = (x3 + x4) * (1 + d2)
     tree = (t12 + t34) * (1 + d3)
     diff = sp.expand(seq - tree)
-    # The two orders are not identical. The first-order d2 term is generically
-    # nonzero.
+    require(
+        "fp_order_difference_factorization",
+        sp.simplify(diff - d2 * (s12 - x4) * (1 + d3)) == 0,
+    )
+    require("shared_third_operand_cancels", sp.diff(diff, x3) == 0)
+    # Both sums include x3 in the d2-rounded addition, so its contribution
+    # cancels. The first-order difference depends on x1+x2 and x4.
     first_order = sp.expand(diff.subs({d1: 0, d3: 0}))  # isolate the d2 term
     require(
         "fp_orders_differ_at_first_order",
-        sp.simplify(first_order - d2 * ((x1 + x2) - (x3 + x4))) == 0,
+        sp.simplify(first_order - d2 * ((x1 + x2) - x4)) == 0,
     )
     require(
         "fp_difference_generically_nonzero",

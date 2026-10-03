@@ -1,0 +1,10 @@
+[wrap-git]
+directory = rgsaddle-headers
+url = https://github.com/OmniPotentRPC/rgsaddle.git
+# Production runtime API with restricted-step index-one declarations.
+revision = ad595aa1dc84907a13dc6494504f8b42b0280ddf
+depth = 1
+patch_directory = rgsaddle-headers
+
+[provide]
+dependency_names = rgsaddle-headers

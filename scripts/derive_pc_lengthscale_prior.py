@@ -28,6 +28,11 @@ Claims proved here (so the C++ in SexpatCF.cpp matches the math exactly):
       least-penalised (the PC base model; objective gradient -> +1 there).
 """
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import sympy as sp
 
 

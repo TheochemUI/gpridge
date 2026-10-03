@@ -13,6 +13,7 @@
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
+#include "../HyperparameterDomain.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
@@ -22,6 +23,7 @@
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -53,6 +55,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     if (hyperparameter_objective_mode_ ==
         HyperparameterObjectiveMode::LOCAL_LOO) {
         // Neighborhood LOO needs neither the full-training geometry cache
@@ -67,11 +70,16 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     }
     ++PhaseTimers::objective_count;
     ScopedPhaseTimer objective_timer(PhaseTimers::objective_seconds);
+    PhaseTimers::objective_rows += x.rows();
+    PhaseTimers::objective_channels += y.size();
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
-        TrainingKernelGeometry geom;
-        if (prepareTrainingKernelGeometry(x, x_ind, geom)) {
-            evaluateEnergyAndGradientFromGeometry(w, geom, x, x_ind, y,
+        // The block geometry does not depend on theta: one build serves
+        // every evaluation of the fit (16_oxirane: 31 evaluations per
+        // refit each rebuilt and streamed the 3403 blocks of the same ten
+        // configurations, 0.5 s each).
+        if (const TrainingKernelGeometry* geom = fitGeometryFor(x, x_ind)) {
+            evaluateEnergyAndGradientFromGeometry(w, *geom, x, x_ind, y,
                                                   energy_and_gradient);
             return;
         }
@@ -107,6 +115,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     // Local-only NLML + gradient evaluator. Uses Eigen LLT on a stack-
     // local copy of the training kernel; never enters the ScaLAPACK
     // collective Cholesky path. Required by the SVGD particle oracle
@@ -124,13 +133,17 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     // a collective would deadlock on mismatched matrices).
     EigenMatrix C_local;
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
-                                     /*serial_per_rank=*/true);
+                                     /*serial_per_rank=*/true,
+                                     /*include_constant=*/false);
     prepareTrainingPermutationLocal(x_ind);
+    Eigen::VectorXd constant_update =
+        detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind);
     EigenMatrix C_factor = C_local;
     Eigen::VectorXd y_factor = y;
     if (hasTrainingPermutation()) {
         C_factor = gpr::permuteSymmetricMatrix(C_factor, training_permutation_);
         y_factor = permuteTrainingVector(y_factor);
+        constant_update = permuteTrainingVector(constant_update);
     }
     if (jitter_sigma2 > 0.0) C_factor.diagonal().array() += jitter_sigma2;
     Eigen::VectorXd uDdim_local;
@@ -145,10 +158,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     bool factorise_ok = true;
 
     Eigen::LLT<EigenMatrix> llt(C_factor);
-    if (llt.info() != Eigen::Success) {
-        factorise_ok = false;
-    } else {
-        const auto& matrix_llt = llt.matrixLLT();
+    EigenMatrix matrix_llt;
+    if (llt.info() == Eigen::Success) matrix_llt = llt.matrixL();
+    factorise_ok = llt.info() == Eigen::Success &&
+                   linalg::rank_one_update_lower(matrix_llt, constant_update);
+    if (factorise_ok) {
         const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
         b_local = lower.solve(y_factor);
         alpha_factor = lower.adjoint().solve(b_local);
@@ -256,15 +270,17 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
 {
+    if (!detail::logParametersAreRepresentable(w)) {
+        return std::numeric_limits<double>::infinity();
+    }
     if (hyperparameter_objective_mode_ ==
         HyperparameterObjectiveMode::LOCAL_LOO) {
         return evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
     }
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
-        TrainingKernelGeometry geom;
-        if (prepareTrainingKernelGeometry(x, x_ind, geom)) {
-            return evaluateEnergyFromGeometry(w, geom, x, x_ind, y);
+        if (const TrainingKernelGeometry* geom = fitGeometryFor(x, x_ind)) {
+            return evaluateEnergyFromGeometry(w, *geom, x, x_ind, y);
         }
     }
 
@@ -296,13 +312,13 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         if (!mpi_up) return local_seconds;
 
         int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        MPI_Comm_size(mpiContext().comm, &nprocs);
         if (nprocs == 1) return local_seconds;
 
         const double send_seconds = local_seconds;
         double global_seconds = 0.0;
         MPI_Allreduce(&send_seconds, &global_seconds, 1, MPI_DOUBLE, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         return global_seconds;
 #else
         return local_seconds;
@@ -336,7 +352,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         const auto posterior_start = std::chrono::steady_clock::now();
         calculateMeanPrediction(y);
 
-        zc = linalg::log_det_cholesky(L);
+        zc = backend().log_det_cholesky(L);
         edata = 0.5 * n * log(2 * M_PI) + zc +
                 0.5 * b.dot(b);  // Line 7, zc should be negative
 
@@ -373,13 +389,65 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     return energy;
 }
 
+bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
+{
+    if (!hssvdObjectiveStampMatches()) return false;
+    if (hssvd_objective_trace_basis_.size() > 0) return true;
+    const Eigen::Index n_obs = hssvd_objective_alpha_.size();
+    if (n_obs == 0 || hssvd_objective_pending_covariance_.rows() != n_obs ||
+        hssvd_objective_pending_covariance_.cols() != n_obs ||
+        !(hssvd_objective_pending_noise_ > 0.0)) {
+        return false;
+    }
+    StableBasisND basis(backend_context_);
+    if (!hssvd_objective_pending_lapack_rrr_ ||
+        !basis.factorizeNoisyKernelLapackRrr(
+            hssvd_objective_pending_covariance_,
+            hssvd_objective_pending_noise_)) {
+        basis.factorizeNoisyKernel(hssvd_objective_pending_covariance_,
+                                   hssvd_objective_pending_noise_);
+    }
+    const EigenMatrix& Q = basis.leftSingularVectors();
+    const Eigen::ArrayXd mu = basis.noisyEigenvalues().array();
+    if (basis.numObs() != n_obs || Q.cols() != mu.size() || !Q.allFinite() ||
+        !mu.isFinite().all() || !(mu > 0.0).all()) {
+        return false;
+    }
+    const Eigen::VectorXd shrink =
+        (1.0 - hssvd_objective_pending_noise_ / mu).matrix();
+    const EigenMatrix weighted = Q * shrink.asDiagonal();
+    const bool permuted =
+        static_cast<Eigen::Index>(
+            hssvd_objective_pending_permutation_.perm.size()) == n_obs;
+    hssvd_objective_trace_basis_ =
+        permuted
+            ? gpr::unpermuteMatrixRows(Q, hssvd_objective_pending_permutation_)
+            : Q;
+    hssvd_objective_trace_weighted_basis_ =
+        permuted ? gpr::unpermuteMatrixRows(
+                       weighted, hssvd_objective_pending_permutation_)
+                 : weighted;
+    hssvd_objective_pending_covariance_.resize(0, 0);
+    return true;
+}
+
 double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y)
 {
+    if (!detail::logParametersAreRepresentable(w)) {
+        return std::numeric_limits<double>::infinity();
+    }
+    // Objective evaluations replace the cached factor independently of the
+    // fitted posterior. Its append signature cannot describe that factor.
+#ifdef GPR_LINALG_SCALAPACK
+    distributed_factor_signature_.valid = false;
+#endif
+    serial_factor_signature_.valid = false;
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
+    hssvd_objective_pending_covariance_.resize(0, 0);
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
@@ -398,13 +466,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         if (!mpi_up) return local_seconds;
 
         int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        MPI_Comm_size(mpiContext().comm, &nprocs);
         if (nprocs == 1) return local_seconds;
 
         const double send_seconds = local_seconds;
         double global_seconds = 0.0;
         MPI_Allreduce(&send_seconds, &global_seconds, 1, MPI_DOUBLE, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         return global_seconds;
 #else
         return local_seconds;
@@ -423,8 +491,11 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     // prepareTrainingKernelGeometry and is just elementwise-applied here.
     const auto covariance_start = std::chrono::steady_clock::now();
     prepareTrainingPermutation(x_ind);
+    const Eigen::VectorXd constant_update = permuteTrainingVector(
+        detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
     if (!evaluateTrainingCovarianceMatrixFromGeometry(
-            geom, x, x_ind, C, /*serial_per_rank=*/false)) {
+            geom, x, x_ind, C, /*serial_per_rank=*/false,
+            /*include_constant=*/false)) {
         if (profile_energy_split) {
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));
@@ -436,7 +507,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         C = gpr::permuteSymmetricMatrix(C, training_permutation_);
     if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
     if (use_correction_) {
-        const double K_sum = C.diagonal().sum();
+        const double K_sum = C.diagonal().sum() + constant_update.squaredNorm();
         const Eigen::Index n_ind = C.rows();
         const double denom =
             1.0 / correction_eps_ - static_cast<double>(n_ind * n_ind);
@@ -457,55 +528,19 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         if (total_sigma2 > 0.0) {
             const auto hssvd_start = std::chrono::steady_clock::now();
 
-            StableBasisND objective_basis;
-            // The objective keeps the orthonormal eigensystem C = Q diag(mu)
-            // Q^T (mu_i = lambda_i + sigma2) for the gradient trace contraction
-            // tr((K+sigma2 I)^{-1} dK), which the Q-form evaluates in O(N^2 r)
-            // without forming the dense inverse. factorizeNoisyKernel retains
-            // the full noisy spectrum mu_i so shrink_i = 1 - sigma2/mu_i is
-            // cancellation-free. The scalar marginal-likelihood (logdet, the
-            // quadratic, and alpha) is computed below from the SPD Cholesky
-            // factor of the SAME C: at finite precision the eigen-contraction
-            // and the triangular-solve reduction of an ill-conditioned C
-            // diverge by O(cond * eps), so the energy/alpha must come from the
-            // Cholesky reduction to stay bit-consistent with the Cholesky
-            // backend (the marginal-likelihood reference). Both factorizations
-            // run every evaluation -- this is a uniform path, not a fallback.
-            if (!hssvd_dual_lapack_rrr_ ||
-                !objective_basis.factorizeNoisyKernelLapackRrr(C,
-                                                               total_sigma2)) {
-                objective_basis.factorizeNoisyKernel(C, total_sigma2);
-            }
-            // The SPD Cholesky of the SAME C drives the scalar objective AND
-            // the hyperparameter gradient through the canonical distributed
-            // factor, so the marginal likelihood and its gradient are
-            // bit-consistent with the Cholesky backend (the reference). The
-            // orthonormal eigenbasis Q + shrink is retained as the objective
-            // trace state and validity marker, but the gradient trace runs on
-            // the cached Cholesky factor (hssvd_objective_trace_via_cholesky_)
-            // because the eigen-contraction and the Cholesky-solve reduction of
-            // an ill-conditioned C diverge by O(cond * eps); matching the
-            // reference requires the same reduction.
-            const Eigen::Index n_obs = objective_basis.numObs();
-            bool chol_ok = false;
-            if (n_obs == y.size()) {
+            // The objective and gradient share the Cholesky reduction of C.
+            // The diagnostic eigenbasis is materialized only on request.
 #ifdef GPR_LINALG_SCALAPACK
-                auto& st_obj = linalg::DistributedState::instance();
-                st_obj.invalidate_L();
-                st_obj.invalidate_inv();
-                training_cholesky_is_distributed_ = false;
+            auto& st_obj = backend().distributed();
+            st_obj.invalidate_L();
+            st_obj.invalidate_inv();
+            training_cholesky_is_distributed_ = false;
 #endif
-                chol_ok = linalg::cholesky(C, L);
-            }
+            const bool chol_ok =
+                backend().cholesky(C, L) &&
+                backend().cholesky_rank_update(L, constant_update);
             const double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
             if (chol_ok) {
-                const EigenMatrix& Q = objective_basis.leftSingularVectors();
-                // shrink_i = lambda_i/(lambda_i+sigma2) = 1 - sigma2/mu_i,
-                // computed from mu_i directly (no cancellation).
-                const Eigen::ArrayXd mu =
-                    objective_basis.noisyEigenvalues().array();
-                const Eigen::VectorXd shrink =
-                    (1.0 - total_sigma2 / mu).matrix();
                 const bool permuted_factor_layout =
                     hasTrainingPermutation() &&
                     static_cast<Eigen::Index>(
@@ -515,28 +550,27 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 // b = L^{-1} y, alpha = L^{-T} b, logdet = 2 sum log diag(L);
                 // identical reduction to the Cholesky-backend objective.
                 const Eigen::VectorXd b_obj =
-                    linalg::forward_solve(L, y_factor);
+                    backend().forward_solve(L, y_factor);
                 const Eigen::VectorXd alpha_factor =
-                    linalg::back_solve(L, b_obj);
+                    backend().back_solve(L, b_obj);
                 const Eigen::VectorXd alpha =
                     permuted_factor_layout
                         ? gpr::unpermuteVector(alpha_factor,
                                                training_permutation_)
                         : alpha_factor;
                 const double quad = b_obj.dot(b_obj);
-                const double logdet = 2.0 * linalg::log_det_cholesky(L);
+                const double logdet = 2.0 * backend().log_det_cholesky(L);
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
-                    const EigenMatrix Qshrink = Q * shrink.asDiagonal();
-                    hssvd_objective_trace_basis_ =
-                        permuted_factor_layout
-                            ? gpr::unpermuteMatrixRows(Q, training_permutation_)
-                            : Q;
-                    hssvd_objective_trace_weighted_basis_ =
-                        permuted_factor_layout
-                            ? gpr::unpermuteMatrixRows(Qshrink,
-                                                       training_permutation_)
-                            : Qshrink;
+                    C.noalias() +=
+                        constant_update * constant_update.transpose();
+                    hssvd_objective_pending_covariance_ = std::move(C);
+                    hssvd_objective_pending_permutation_ =
+                        permuted_factor_layout ? training_permutation_
+                                               : StructuredPermutation{};
+                    hssvd_objective_pending_noise_ = total_sigma2;
+                    hssvd_objective_pending_lapack_rrr_ =
+                        hssvd_dual_lapack_rrr_;
                     hssvd_objective_alpha_ = alpha;
                     hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
                     hssvd_objective_trace_direct_inverse_ = false;
@@ -549,6 +583,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
                     if (chol_ok) {
                         C.resize(0, 0);
+                        st_obj.claim_cached_L(this);
                         training_cholesky_is_distributed_ = true;
                     }
 #else
@@ -566,8 +601,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                             int mpi_initialized = 0;
                             MPI_Initialized(&mpi_initialized);
                             if (mpi_initialized) {
-                                MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-                                MPI_Comm_size(MPI_COMM_WORLD, &np);
+                                MPI_Comm_rank(mpiContext().comm, &rk);
+                                MPI_Comm_size(mpiContext().comm, &np);
                             }
 #endif
                             if (rk == 0)
@@ -605,15 +640,20 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
     const auto cholesky_start = std::chrono::steady_clock::now();
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::DistributedState::instance();
+    auto& st = backend().distributed();
     st.invalidate_L();
     st.invalidate_inv();
     training_cholesky_is_distributed_ = false;
 #endif
-    is_decomposed_succesfully = linalg::cholesky(C, L);
+    is_decomposed_succesfully =
+        backend().cholesky(C, L) &&
+        backend().cholesky_rank_update(L, constant_update);
+    if (is_decomposed_succesfully)
+        C.noalias() += constant_update * constant_update.transpose();
 #ifdef GPR_LINALG_SCALAPACK
     if (is_decomposed_succesfully) {
         C.resize(0, 0);
+        st.claim_cached_L(this);
         training_cholesky_is_distributed_ = true;
     }
 #endif
@@ -637,7 +677,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     calculateMeanPrediction(y);
 
     const Index_t n = static_cast<Index_t>(x.rows());
-    const double zc = linalg::log_det_cholesky(L);
+    const double zc = backend().log_det_cholesky(L);
     double edata = 0.5 * n * std::log(2.0 * M_PI) + zc + 0.5 * b.dot(b);
     double eprior = 0.0;
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
@@ -658,8 +698,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     ++PhaseTimers::objective_count;
     ScopedPhaseTimer objective_timer(PhaseTimers::objective_seconds);
+    PhaseTimers::objective_rows += x.rows();
+    PhaseTimers::objective_channels += y.size();
     // Route the scalar energy through the virtual evaluateEnergy so a subclass
     // that overrides it (e.g. forcing a non-finite energy to exercise the
     // optimizer rollback) intercepts the geometry fast path. setParameters is
@@ -671,6 +714,19 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     energy_and_gradient.energy = evaluateEnergy(x, x_ind, y);
     active_training_geom_ = nullptr;
     active_training_w_ = nullptr;
+#ifdef GPR_LINALG_SCALAPACK
+    // Every rank must make the same decision before the gradient's solves.
+    // A rank-local non-finite energy invalidates the collective objective.
+    const auto process_group = mpiContext();
+    if (process_group.is_distributed()) {
+        int finite_energy = std::isfinite(energy_and_gradient.energy) ? 1 : 0;
+        MPI_Allreduce(MPI_IN_PLACE, &finite_energy, 1, MPI_INT, MPI_MIN,
+                      process_group.comm);
+        if (finite_energy == 0)
+            energy_and_gradient.energy =
+                std::numeric_limits<double>::quiet_NaN();
+    }
+#endif
     if (!std::isfinite(energy_and_gradient.energy)) {
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
@@ -704,6 +760,7 @@ void GaussianProcessRegression::
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     ++leave_one_out_objective_evaluations_for_testing_;
 
     auto fail = [&]() {
@@ -714,6 +771,7 @@ void GaussianProcessRegression::
 
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
+    hssvd_objective_pending_covariance_.resize(0, 0);
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
@@ -760,7 +818,7 @@ void GaussianProcessRegression::
     kernel.diagonal().array() -= total_sigma2;
     kernel = 0.5 * (kernel + kernel.transpose().eval());
 
-    StableBasisND loo_basis;
+    StableBasisND loo_basis(backend_context_);
     // sqrt(eps) relative cutoff (NOT 0.0): a zero cutoff keeps singular modes
     // down to the float64 noise floor whose 1/S reinjection makes the LOO
     // objective depend on BLAS blocking (thread count), drifting the SCG theta
@@ -1028,6 +1086,9 @@ GaussianProcessRegression::evaluateLocalNeighborhoodLooGeometryTermForTesting(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     Eigen::Index geometry_index)
 {
+    if (!detail::logParametersAreRepresentable(w)) {
+        return std::numeric_limits<double>::infinity();
+    }
     setParameters(w);
     if (sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
         x.rows() == 0 || x_ind.size() != x.rows() || y.size() != x.rows()) {
@@ -1101,10 +1162,11 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     // this matters: the degenerate-guard widening above can pull in two
     // near-duplicate geometries, and a handful of rows gives the LLT much
     // less slack against near-singularity than the full training kernel.
-    applyPrincipledDiagonalNugget(K_JJ,
-                                  static_cast<Eigen::Index>(neighbors.size()),
-                                  n_blocks - 1, principledKappaMaxDefault(),
-                                  /*gradient_enhanced=*/true);
+    if (!principled_nugget_)
+        applyPrincipledDiagonalNugget(
+            K_JJ, static_cast<Eigen::Index>(neighbors.size()), n_blocks - 1,
+            principledKappaMaxDefault(),
+            /*gradient_enhanced=*/true);
 
     const Eigen::LLT<EigenMatrix> llt(K_JJ);
     if (llt.info() != Eigen::Success) {
@@ -1149,6 +1211,9 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
 {
+    if (!detail::logParametersAreRepresentable(w)) {
+        return std::numeric_limits<double>::infinity();
+    }
     setParameters(w);
     if (sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
         x.rows() == 0 || x_ind.size() != x.rows() || y.size() != x.rows()) {
@@ -1200,20 +1265,17 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     int nprocs = 1;
 #ifdef GPR_LINALG_SCALAPACK
     {
-        auto& st = linalg::DistributedState::instance();
+        auto& st = backend().distributed();
         st.initialize();
         rank = st.myrank();
         nprocs = st.nprocs();
     }
 #endif
 
-    // Round-robin partition of geometries across ranks: rank r owns every
-    // i with i % nprocs == rank. Each rank sums only its own terms; the
-    // Allreduce below is order-independent per rank COUNT (every rank
-    // contributes the SAME fixed-order partial sum for a given nprocs),
-    // and ordered_sum_bcast gathers to rank 0 in rank order and sums in
-    // long double before broadcasting, so the total is bit-identical
-    // across process counts (task requirement: determinism across np).
+    // Rank r owns geometries with i % nprocs == r. The ordered reduction
+    // fixes the order of these partial sums for one process partition.
+    // Changing the rank count changes the locally rounded partial sums;
+    // the reduction cannot guarantee identical results across rank counts.
     double local_sum = 0.0;
     for (Eigen::Index i = 0; i < n_geom; ++i) {
         if (static_cast<int>(i % nprocs) != rank) continue;
@@ -1223,7 +1285,7 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (nprocs > 1) {
-        linalg::ordered_sum_bcast(&local_sum, 1);
+        backend().ordered_sum_bcast(&local_sum, 1);
     }
 #endif
 
@@ -1240,6 +1302,7 @@ void GaussianProcessRegression::
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     ++local_loo_objective_evaluations_for_testing_;
 
     energy_and_gradient.energy =
@@ -1290,7 +1353,14 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
-    evaluateGradientWithGeometry(x, x_ind, y, gradient, nullptr);
+    // Both objective entry points use the same derivative assembly. A local
+    // handle follows the current atom configuration and observation indices.
+    TrainingKernelGeometry geometry;
+    const bool geometry_ready =
+        use_training_geometry_handle_ &&
+        prepareTrainingKernelGeometry(x, x_ind, geometry, /*reused=*/true);
+    evaluateGradientWithGeometry(x, x_ind, y, gradient,
+                                 geometry_ready ? &geometry : nullptr);
 }
 
 void GaussianProcessRegression::evaluateGradientWithGeometry(
@@ -1306,13 +1376,13 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         if (!mpi_up) return local_seconds;
 
         int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        MPI_Comm_size(mpiContext().comm, &nprocs);
         if (nprocs == 1) return local_seconds;
 
         const double send_seconds = local_seconds;
         double global_seconds = 0.0;
         MPI_Allreduce(&send_seconds, &global_seconds, 1, MPI_DOUBLE, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         return global_seconds;
 #else
         return local_seconds;
@@ -1379,7 +1449,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     } else {
         // Keep the SCG algebra in terms of the Cholesky factor and solves:
         // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
-        alpha = linalg::back_solve(L, b);
+        alpha = backend().back_solve(L, b);
     }
     const double alpha_seconds =
         profile_gradient_split
@@ -1387,7 +1457,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::DistributedState::instance();
+    auto& st = backend().distributed();
     if (!use_hssvd_gradient) {
         gpr::assertMsg(
             st.has_cached_L() && st.cached_n() == static_cast<int>(x.rows()),
@@ -1396,8 +1466,15 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
     const double inverse_seconds = 0.0;
 #else
-    if (!use_hssvd_gradient) invC = linalg::cholesky_inverse(L);
-    const double inverse_seconds = 0.0;
+    double inverse_seconds = 0.0;
+    if (!use_hssvd_gradient) {
+        const auto inverse_start =
+            profile_gradient_split ? std::chrono::steady_clock::now()
+                                   : std::chrono::steady_clock::time_point{};
+        invC = backend().cholesky_inverse(L);
+        if (profile_gradient_split)
+            inverse_seconds = elapsed_seconds(inverse_start);
+    }
 #endif
 
     if (!use_hssvd_gradient && hasTrainingPermutation()) {

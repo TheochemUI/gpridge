@@ -1,0 +1,17 @@
+prec = 200!;
+h = [0.009999999999999999; 0.010000000000000001];
+coarse = evaluate(0.1 - 3000*x^2, h);
+fine = evaluate(0.1 - 750*x^2, h);
+refined = (4*fine - coarse)/3;
+truncation = abs((coarse-fine)/3);
+upper = refined + truncation;
+threshold = coarse - upper;
+print("CHECK misleading_coarse_negative", sup(coarse) < -0.19);
+print("CHECK refined_positive", inf(refined) > 0.09);
+print("CHECK upper_rejects_pair", inf(upper) > 0.17);
+print("CHECK unchanged_pair_not_retried", inf(coarse) > sup(threshold));
+print("CHECK new_negative_pair_retried", -0.5 < inf(threshold));
+for scale in [|1e-6, 1, 1e6|] do {
+    print("CHECK units_preserve_retry", -0.5*scale < inf(scale*threshold));
+};
+quit;

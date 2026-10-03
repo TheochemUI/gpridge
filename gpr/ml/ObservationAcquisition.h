@@ -16,6 +16,14 @@ struct JointObservationVarianceReduction {
     double target_variance = 0.0;
 };
 
+/// Integrated reduction from the candidate block, target cross block, and
+/// target diagonal sum. No covariance between distinct targets is needed.
+[[nodiscard]] std::optional<JointObservationVarianceReduction>
+jointObservationVarianceReduction(
+    Eigen::MatrixXd candidate_covariance,
+    const Eigen::MatrixXd& target_candidate_covariance, double target_variance,
+    double noise_variance);
+
 /**
  * @brief Integrated variance reduction from one joint energy-force query.
  *

@@ -11,6 +11,36 @@ if conda_prefix != ''
     test_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
 
+public_dependency_consumer = executable(
+    'test_public_dependency_consumer',
+    'gpr/linalg/PublicDependencyConsumer.cpp',
+    dependencies: gpr_optim_dep,
+)
+test(
+    'test_public_dependency_consumer',
+    public_dependency_consumer,
+    env: test_env,
+)
+
+add_languages('fortran', required: true)
+fortran_ownership_test = executable(
+    'test_fortran_ownership',
+    files('../fortran/gpr_optim.f90', 'fortran/HandleOwnershipTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_ownership', fortran_ownership_test, env: test_env)
+
+fortran_posterior_test = executable(
+    'test_fortran_posterior_accessors',
+    files('../fortran/gpr_optim.f90', 'fortran/PosteriorAccessorTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_posterior_accessors', fortran_posterior_test, env: test_env)
+
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
 if gtest.found()
@@ -22,16 +52,82 @@ else
     test_deps += gtest_proj.get_variable('gtest_main')
 endif
 
+if host_machine.system() == 'linux'
+    likelihood_storage_test = executable(
+        'test_likelihood_storage',
+        'gpr/observation_models/LikelihoodStorageTest.cpp',
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_likelihood_storage', likelihood_storage_test, env: test_env)
+    environment_runtime_fixture = shared_library(
+        'environment_runtime_fixture',
+        'gpr/linalg/EnvironmentRuntimeFixture.cpp',
+        include_directories: gpr_optim_incdirs,
+        link_args: environment_runtime_link_args,
+        install: false,
+    )
+    environment_runtime_test = executable(
+        'test_environment_gpu_executor',
+        'gpr/linalg/EnvironmentGpuExecutorTest.cpp',
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        export_dynamic: true,
+    )
+    environment_runtime_env = environment()
+    environment_runtime_env.set(
+        'GPR_TEST_ENVIRONMENT_LIBRARY',
+        environment_runtime_fixture.full_path(),
+    )
+    if conda_prefix != ''
+        environment_runtime_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+    endif
+    test(
+        'test_environment_gpu_executor',
+        environment_runtime_test,
+        env: environment_runtime_env,
+        depends: environment_runtime_fixture,
+    )
+endif
+
 test_array = [  #
+    [
+        'test_conditioned_kernel_projection',
+        files('gpr/covariance_functions/ConditionedKernelProjectionTest.cpp'),
+    ],
     ['test_field', files('data_types/FieldTest.cpp')],
     ['test_observation', files('data_types/ObservationTest.cpp')],
+    ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
+    ['test_mlflow_store', files('gpr/auxiliary/MlflowFileStoreTest.cpp')],
+    ['test_pair_cutoff', files('gpr/auxiliary/PairCutoffTest.cpp')],
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
     [
         'test_internal_coordinates',
         files('gpr/auxiliary/InternalCoordinateTest.cpp'),
     ],
+    [
+        'test_reactive_atom_types',
+        files('gpr/auxiliary/ReactiveAtomTypesTest.cpp'),
+    ],
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
+    [
+        'test_potential_collective_failure',
+        'gpr/auxiliary/PotentialCollectiveFailureTest.cpp',
+    ],
+    ['test_force_norm', 'gpr/auxiliary/ForceNormTest.cpp'],
+    [
+        'test_measured_curvature',
+        files('gpr/optimization/MeasuredCurvatureSpectrumTest.cpp'),
+    ],
+    [
+        'test_measured_cubic',
+        files('gpr/optimization/MeasuredCubicStencilTest.cpp'),
+    ],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
     [
         'test_constrained_chart_covariance',
@@ -42,8 +138,16 @@ test_array = [  #
         files('gpr/covariance_functions/KernelOperatorTest.cpp'),
     ],
     [
+        'test_additive_pair_kernel',
+        files('gpr/covariance_functions/AdditivePairKernelTest.cpp'),
+    ],
+    [
         'test_manifold_energy_force_kernel',
         files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
+    ],
+    [
+        'test_stationary_chart_kernel',
+        files('gpr/covariance_functions/StationaryChartKernelTest.cpp'),
     ],
     [
         'test_geodesic_heat_energy_force_kernel',
@@ -71,15 +175,15 @@ test_array = [  #
     [
         'test_gpneb',
         files(
-            'gpr/neb/GPNEBConfigTest.cpp',
-            'gpr/neb/GPNEBDiagnosticsTest.cpp',
-            'gpr/neb/ParameterDefaultsTest.cpp',
             'gpr/neb/GPNEBAcquisitionTest.cpp',
+            'gpr/neb/GPNEBConfigTest.cpp',
             'gpr/neb/GPNEBCoreTest.cpp',
+            'gpr/neb/GPNEBDiagnosticsTest.cpp',
             'gpr/neb/GPNEBIntegrationTest.cpp',
             'gpr/neb/GPNEBOieTest.cpp',
             'gpr/neb/GPNEBSessionTest.cpp',
             'gpr/neb/OCINEBControllerTest.cpp',
+            'gpr/neb/ParameterDefaultsTest.cpp',
         ),
     ],
     [
@@ -117,6 +221,7 @@ test_array = [  #
     ['test_block_ownership', files('gpr/ml/BlockOwnershipTest.cpp')],
     ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
     ['test_rgmin_lbfgs', files('gpr/ml/RgminLbfgsTest.cpp')],
+    ['test_rgmin_objective', files('gpr/ml/RgminObjectiveTest.cpp')],
     ['test_dest_lbfgs_engine', files('gpr/neb/DestLbfgsEngineTest.cpp')],
     ['test_dest_dimer_rotation', files('gpr/dimer/DestDimerRotationTest.cpp')],
     ['test_rgmin_step', files('gpr/optimization/RgminStepTest.cpp')],
@@ -133,7 +238,6 @@ test_array = [  #
         'test_gpr_engine_loader_contract',
         files('gpr/potentials/GprEngineLoaderContractTest.cpp'),
     ],
-    ['test_gpr_params_oracle', files('gpr/potentials/GprParamsOracleTest.cpp')],
     ['test_derivative_ski', files('gpr/ml/gp/DerivativeSKITest.cpp')],
     ['test_itergp', files('gpr/ml/gp/IterGPTest.cpp')],
     ['test_ua_saddle', files('gpr/ml/UncertaintyAwareSaddleTest.cpp')],
@@ -145,11 +249,17 @@ test_array = [  #
         'test_analytical_potentials',
         files('gpr/potentials/AnalyticalPotentialsTest.cpp'),
     ],
+    ['test_tersoff_potential', files('gpr/potentials/TersoffPotentialTest.cpp')],
+    ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
+    ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
+    ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
+    ['test_prior_morse_mean', files('gpr/prior/MorsePriorMeanTest.cpp')],
+    ['test_prior_teng_baker', files('gpr/prior/TengPriorMeanBakerTest.cpp')],
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
     ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
@@ -162,12 +272,22 @@ test_array = [  #
     ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
+    [
+        'test_covariance_equilibration',
+        files('gpr/linalg/CovarianceEquilibrationTest.cpp'),
+    ],
     ['test_cutlass_gemm', files('gpr/linalg/CutlassGemmTest.cpp')],
     ['test_iterative_solver', files('gpr/linalg/IterativeSolverTest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
+    ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
+    ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
+    [
+        'test_environment_kernel_work',
+        files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp'),
+    ],
     ['test_cusolver_eigh', files('gpr/linalg/CusolverEighTest.cpp')],
     ['test_two_stage_eigen', files('gpr/linalg/TwoStageEigenTest.cpp')],
     ['test_arrowhead_eigen', files('gpr/linalg/ArrowheadEigenTest.cpp')],
@@ -182,6 +302,14 @@ test_array = [  #
     ],
     ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
 ]
+if rgpot_rpc_enabled
+    test_array += [
+        [
+            'test_gpr_params_oracle',
+            files('gpr/potentials/GprParamsOracleTest.cpp'),
+        ],
+    ]
+endif
 
 # KernelInverseTest.cpp under a distributed backend gates four tests on
 # GPR_LINALG_SCALAPACK and routes through distributed factor / solve /
@@ -200,6 +328,33 @@ endif
 
 if linalg_backend in ['scalapack', 'slate']
     mpiexec = find_program('mpiexec', 'mpirun', required: true)
+    mpi_thread_support_test = executable(
+        'test_mpi_thread_support',
+        'gpr/linalg/MpiThreadSupportTest.cpp',
+        dependencies: gpr_optim_dep,
+    )
+    foreach mode : [
+        'native',
+        'distributed',
+        'borrowed-native',
+        'borrowed-distributed',
+    ]
+        foreach ranks : ['1', '4']
+            test(
+                'test_mpi_thread_support_' + mode + '_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    mpi_thread_support_test,
+                    mode,
+                ],
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endforeach
     scalapack_test_exe = executable(
         'test_scalapackbackend',
         sources: files('gpr/linalg/ScalapackBackendTest.cpp'),
@@ -347,6 +502,24 @@ if linalg_backend in ['scalapack', 'slate']
         timeout: 60,
     )
 
+    mpi_communicator_test_exe = executable(
+        'test_mpi_communicator_np4',
+        sources: files('gpr/linalg/MpiCommunicatorTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    test(
+        'test_mpi_communicator_np4',
+        mpiexec,
+        args: ['-np', '4', '--oversubscribe', mpi_communicator_test_exe],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
+
     gpneb_oie_consensus_test_exe = executable(
         'test_gpneb_oie_consensus',
         sources: files('gpr/neb/OieOracleConsensusTest.cpp'),
@@ -364,6 +537,26 @@ if linalg_backend in ['scalapack', 'slate']
         env: test_env,
         timeout: 60,
     )
+
+    distributed_index_test_exe = executable(
+        'test_distributed_index_certificate',
+        sources: files('gpr/neb/DistributedIndexCertificateTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    foreach ranks : ['1', '2', '4', '8']
+        test(
+            'test_distributed_index_certificate_np' + ranks,
+            mpiexec,
+            args: ['-np', ranks, '--oversubscribe', distributed_index_test_exe],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 180,
+        )
+    endforeach
 endif
 
 executable(
@@ -376,46 +569,256 @@ executable(
     link_language: 'cpp',
 )
 
+escape_runtime_fixture = shared_library(
+    'escape_runtime_fixture',
+    'gpr/neb/EscapeRuntimeFixture.cpp',
+    dependencies: gpr_optim_dep.partial_dependency(includes: true),
+    install: false,
+)
+test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
+test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
 foreach test : test_array
+    runtime_dependencies = []
+    if test.get(0) == 'test_gpr_params_oracle'
+        runtime_dependencies += libgpr_engine
+    elif test.get(0) == 'test_atomic_dimer'
+        runtime_dependencies += escape_runtime_fixture
+    endif
+    test_executable = executable(
+        test.get(0),
+        sources: [test.get(1)],
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
     test(
         test.get(0),
-        executable(
-            test.get(0),
-            sources: [test.get(1)],
-            dependencies: test_deps,
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
-            cpp_args: test_args,
-            link_language: 'cpp',
-        ),
+        test_executable,
         workdir: meson.project_source_root(),
         env: test_env,
+        depends: runtime_dependencies,
     )
+    if test.get(0) == 'test_gpneb' and linalg_backend in ['scalapack', 'slate']
+        test(
+            'test_gpneb_model_lease_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                test_executable,
+                '--gtest_filter=GPNEBTest.IntegratedLeaseConditionsCanonicalGlobalRows:GPNEBTest.ImageLeaseSharesHyperparameterWeightsAcrossDimerHandback:GPNEBTest.ModelLeaseRestoresPhysicalPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRebuildsHyperparameterPosteriorAfterBurstRefit:GPNEBTest.ModelLeaseRestoresActiveCorrectionAfterBurstRefit:GPNEBTest.ModelLeaseRestoresLengthScaleGroups:GPNEBTest.ImageLeaseInheritsLengthScalePolicyWithoutThetaChange:GPNEBTest.ImageLeaseInheritsPhysicalFrameWithoutThetaChange:GPNEBTest.HssvdImageLeaseRetainsActivePosteriorAcrossOwnerSwitches:GPNEBTest.ImageLeaseResynchronizesGlobalParametersChangedDuringBurst:OCINEBControllerTest.MmfHandbackReportsMaximumAtomicForce:OCINEBControllerTest.MmfHarvestIncludesReplacedSeedRows:OCINEBControllerTest.MmfHarvestIncludesCorrectedForceAtRetainedGeometry:OCINEBControllerTest.MmfHarvestPreservesAbsoluteEnergies:GPNEBTest.RepeatedImageMeasurementUpdatesEverySelectedPosterior:GPNEBTest.RepeatedGlobalMeasurementUpdatesSelectedImageTargets',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+    endif
+    if test.get(0) == 'test_potential_collective_failure' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_potential_collective_failure_np4',
+            mpiexec,
+            args: ['-np', '4', '--oversubscribe', test_executable],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 30,
+        )
+    endif
+    if test.get(0) == 'test_hssvd_cholesky_agreement' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_hssvd_posterior_np4',
+            mpiexec,
+            args: ['-np', '4', '--oversubscribe', test_executable],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+    endif
+    if test.get(0) == 'test_atomic_dimer' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_dimer_curvature_covariance_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                test_executable,
+                '--gtest_filter=AtomicDimerTest.CurvatureUncertaintyUsesJointCovariance',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            depends: escape_runtime_fixture,
+            timeout: 60,
+        )
+        test(
+            'test_dimer_recovery_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                test_executable,
+                '--gtest_filter=AtomicDimerTest.AnalyticCholeskyRefinementOmitsContourVariance:AtomicDimerTest.AnalyticActiveRefinementOmitsContourVariance:AtomicDimerTest.AnalyticCholeskySpectrumSurvivesAlignedStencil:AtomicDimerTest.AnalyticActiveSpectrumSurvivesAlignedStencil:AtomicDimerTest.FlatResidualCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.PhaseCurvatureContradictionRefitsTheFullModel:AtomicDimerTest.SuccessfulSurrogateEscapeConditionsEndpoint:AtomicDimerTest.SuccessfulIndexOneEscapeConditionsEndpoint:AtomicDimerTest.MeasuredFallbackConditionsCompletedSurrogatePrefit:AtomicDimerTest.HigherOrderFallbackConditionsCompletedSurrogatePrefit:AtomicDimerTest.UnavailableSurrogateEscapeRetainsUnconsumedCurvature:AtomicDimerTest.HigherOrderFallbackWithoutRuntimeConditionsPrefit:AtomicDimerTest.IdenticalSuppliedMidpointRetainsFittedModel:AtomicDimerTest.IdenticalOracleMidpointRetainsFittedModel:AtomicDimerTest.ObservationBroadcastRetainsFittedRows:AtomicDimerTest.HigherIndexCannotConvergeAfterOneRecoveryStep:AtomicDimerTest.ForceQuietStartCannotBypassHigherIndexRecovery:AtomicDimerTest.PositiveGpSecondModeDoesNotSkipMeasuredCurvature:AtomicDimerTest.PositiveRitzPairCannotHideNegativeComplement:AtomicDimerTest.ResolvedNegativeRitzPairEscapesAnUnresolvedFullStencil:AtomicDimerTest.UnresolvedComplementCannotRequestAnEscape:AtomicDimerTest.MeasuredIndexEscapeReanchorsItsTrustRegion:AtomicDimerTest.MeasuredNegativeModeEscapeUsesOracleAcceptance:AtomicDimerTest.WeakNegativeModelComplement*:AtomicDimerTest.TransportedRitzPairKeepsItsComponentwiseError:AtomicDimerTest.CenteredIndexSpectrumResolvesCubicAxisCoupling:AtomicDimerTest.HigherIndexEscapeBacktracksUntilMeasuredEnergyDecreases:AtomicDimerTest.MeasuredNegativeSubspaceStopsComplementAcquisition:AtomicDimerTest.MeasuredPositiveSubspaceStillAcquiresWholeComplement:AtomicDimerTest.MeasuredRitzResidualFindsCoupledNegativeComplement:AtomicDimerTest.RefinedPositiveComplementResolvesAnisotropicError:AtomicDimerTest.FiniteForceIndexUsesTheInputMassMetric:AtomicDimerTest.UnstableDirectionsAreRemeasuredBeforeRepeatingAnEscape:AtomicDimerTest.TransportedDirectionsCannotCertifyTheUnmeasuredComplement',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            depends: escape_runtime_fixture,
+            timeout: 60,
+        )
+    endif
+    if test.get(0) == 'test_conditioned_kernel_projection' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_conditioned_kernel_projection_np4',
+            mpiexec,
+            args: ['-np', '4', '--oversubscribe', test_executable],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+    endif
+    if test.get(0) == 'test_geodesic_heat_energy_force_kernel' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        foreach ranks : ['1', '4']
+            test(
+                'test_composed_kernel_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endif
 endforeach
 
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
 foreach slow_test : [
-    ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
+    [
+        'test_gpr',
+        files(
+            'gpr/ml/GaussianProcessRegressionTest.cpp',
+            'gpr/ml/QuadraticEvidenceTest.cpp',
+        ),
+    ],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
+    [
+        'test_ci_index_certificate',
+        files('gpr/neb/ClimbingImageIndexCertificateTest.cpp'),
+    ],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
 ]
+    slow_executable = executable(
+        slow_test.get(0),
+        sources: [slow_test.get(1)],
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
     test(
         slow_test.get(0),
-        executable(
-            slow_test.get(0),
-            sources: [slow_test.get(1)],
-            dependencies: test_deps,
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
-            cpp_args: test_args,
-            link_language: 'cpp',
-        ),
+        slow_executable,
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 600,
     )
+    if slow_test.get(0) == 'test_gpr' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        test(
+            'test_objective_validity_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                slow_executable,
+                '--gtest_filter=GaussianProcessRegressionTest.GeometryObjectiveRejectsRankLocalNonFiniteEnergyCollectively',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+        test(
+            'test_directional_geometry_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                slow_executable,
+                '--gtest_filter=GaussianProcessRegressionTest.StreamedDirectionalGeometryBuildsOnlyOwnedBlocks:GaussianProcessRegressionTest.DirectionalGeometryFailureIsCollectiveAndRecoverable',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+        foreach ranks : ['1', '2', '4', '8']
+            test(
+                'test_active_posterior_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
+                    '--gtest_filter=ActivePosteriorTest.*',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+            test(
+                'test_training_quadratic_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
+                    '--gtest_filter=SexpatTrainingQuadraticTest.*:GaussianProcessRegressionTest.TrainingGradientAlphaK*',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+            test(
+                'test_gp_covariance_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
+                    '--gtest_filter=GaussianProcessRegressionTest.ConfiguredNugget*:GaussianProcessRegressionTest.DirectionalCurvature*',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
+    endif
+
 endforeach
 
 if get_option('use_highway').allowed() and hwy_dep.found()
@@ -645,4 +1048,16 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+endif
+
+if featomic_dep.found()
+    featomic_test = executable(
+        'test_featomic_environment',
+        'gpr/covariance_functions/FeatomicEnvironmentTest.cpp',
+        dependencies: test_deps,
+        cpp_args: test_args,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+    )
+    test('test_featomic_environment', featomic_test, env: test_env)
 endif

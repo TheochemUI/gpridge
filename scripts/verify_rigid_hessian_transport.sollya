@@ -1,0 +1,19 @@
+prec = 256!;
+display = decimal!;
+/* H = k I + 2 r r^T, r = scale * (1, 2, 3), k = |r|^2 - 4 scale^2.
+   A z rotation has tangent (-2 scale, scale, 0); its Hessian action is
+   (-2 k scale, k scale, 0), including for nonzero gradient. */
+for scale in [|0.001, 1, 1000|] do {
+    s = round(scale, D, RN);
+    k = round(10 * s^2, D, RN);
+    h00 = round(k + round(2 * s^2, D, RN), D, RN);
+    h01 = round(4 * s^2, D, RN);
+    h11 = round(k + round(8 * s^2, D, RN), D, RN);
+    actual0 = round(round(h00 * (-2 * s), D, RN) + round(h01 * s, D, RN), D, RN);
+    actual1 = round(round(h01 * (-2 * s), D, RN) + round(h11 * s, D, RN), D, RN);
+    allowance = 64 * 2^(-52) * k * s;
+    print("CHECK rotational_action_x", abs(actual0 + 2 * k * s) <= allowance);
+    print("CHECK rotational_action_y", abs(actual1 - k * s) <= allowance);
+    print("CHECK nonstationary_action_is_nonzero", actual0 < 0 && actual1 > 0);
+};
+quit;

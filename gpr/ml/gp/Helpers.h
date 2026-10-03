@@ -82,12 +82,33 @@ inline void addConstantCovarianceBlock(ConstantCF* const_cov_fun,
     matrix.topLeftCorner(row_block, col_block).array() += const_sigma2;
 }
 
+inline Eigen::VectorXd constantCovarianceUpdate(ConstantCF* constant,
+                                                const Eigen::VectorXd& indices)
+{
+    Eigen::VectorXd update = Eigen::VectorXd::Zero(indices.size());
+    if (constant != nullptr) {
+        const double amplitude = std::sqrt(constant->getConstSigma2());
+        for (Eigen::Index row = 0; row < indices.size(); ++row)
+            if (indices(row) == 0.0) update(row) = amplitude;
+    }
+    return update;
+}
+
+inline void addSeparatedConstantNugget(ConstantCF* constant,
+                                       const Eigen::VectorXd& indices,
+                                       const double eta, EigenMatrix& matrix)
+{
+    if (constant == nullptr || eta == 0.0) return;
+    const Eigen::Index count = leadingDerivativeBlockSize(indices, 0.0);
+    matrix.diagonal().head(count).array() += eta * constant->getConstSigma2();
+}
+
 inline bool symmetrizeObservedInformation(Eigen::MatrixXd& H)
 {
     if (H.rows() == 0 || H.rows() != H.cols() || !H.allFinite()) {
         return false;
     }
-    H = 0.5 * (H + H.transpose());
+    H = (0.5 * (H + H.transpose())).eval();
     return H.allFinite();
 }
 
@@ -154,7 +175,7 @@ inline void writeBMAOutput(const Eigen::VectorXd& flat, Index_t N_im, Index_t D,
 
 template <typename EigenObject>
 inline bool reduce_laplace_factor_vectors_in_grid_order(
-    std::vector<EigenObject>& factor_values)
+    std::vector<EigenObject>& factor_values, linalg::BackendContext& context)
 {
     if (factor_values.empty()) return true;
 
@@ -168,7 +189,7 @@ inline bool reduce_laplace_factor_vectors_in_grid_order(
     if (n_total > std::numeric_limits<int>::max()) return false;
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (gpr::linalg::DistributedState::instance().nprocs() > 1 && n_total > 0) {
+    if (context.mpi().nprocs > 1 && n_total > 0) {
         std::vector<double> buffer(static_cast<std::size_t>(n_total), 0.0);
         for (Eigen::Index k = 0; k < n_factors; ++k) {
             std::copy_n(factor_values[static_cast<std::size_t>(k)].data(),
@@ -176,8 +197,7 @@ inline bool reduce_laplace_factor_vectors_in_grid_order(
                         buffer.data() + static_cast<std::size_t>(k * n_values));
         }
 
-        gpr::linalg::ordered_sum_bcast(buffer.data(),
-                                       static_cast<int>(n_total));
+        context.ordered_sum_bcast(buffer.data(), static_cast<int>(n_total));
 
         for (Eigen::Index k = 0; k < n_factors; ++k) {
             std::copy_n(buffer.data() + static_cast<std::size_t>(k * n_values),

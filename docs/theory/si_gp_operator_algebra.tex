@@ -1,0 +1,267 @@
+% SI section: operator algebra of the charted covariance, its hyperparameter
+% derivatives, the noise-aware stable-basis truncation, linear-bend charts and
+% the minimum-image proximity graph. Companion code: gpr/covariance_functions/
+% {KernelOperator,ManifoldEnergyForceKernel}.*, gpr/ml/gp/CovarianceAssembly.cpp,
+% gpr/ml/gp/StableBasis.cpp, gpr/auxiliary/InternalCoordinates.cpp.
+
+\section{Covariance operator algebra on an internal-coordinate chart}
+\label{si:operator-algebra}
+
+\subsection{Chart}
+
+Let $\xi:\mathbb{R}^{3N}\to\mathbb{R}^{p}$ collect the primitive internal
+coordinates of a topology (bond lengths, valence angles, dihedrals and the
+linear bends of Sec.~\ref{si:linear-bends}), and let $B(x)=\partial\xi/\partial x$
+be its Wilson $B$-matrix. At the anchor $x_0$ the thin singular value
+decomposition $B(x_0)=U\Sigma V^{\mathsf T}$ with numerical rank $m$ defines
+\begin{equation}
+  q(x) \;=\; \mathsf N\,\bigl(\xi(x)-\xi(x_0)\bigr),\qquad
+  \mathsf N=\Sigma_m^{-1}U_m^{\mathsf T}\in\mathbb{R}^{m\times p},
+  \label{eq:chart}
+\end{equation}
+so that $J(x)=\partial q/\partial x=\mathsf N B(x)$ and $J(x_0)=V_m^{\mathsf T}$
+has orthonormal rows spanning the internal tangent space (rigid translations
+and rotations lie in its null space). Dihedral differences in
+$\xi(x)-\xi(x_0)$ are taken modulo $2\pi$. $q$ is a local chart of the
+$m$-dimensional internal manifold; $m=3N-6$ for a non-linear molecule and
+$3N-5$ for a linear one.
+
+\subsection{Pull-back and the joint energy--gradient tensor}
+
+The primitive covariance is the squared exponential on chart coordinates,
+\begin{equation}
+  k(q,q')=s^{2}\exp\!\Bigl(-\tfrac{|q-q'|^{2}}{2\ell^{2}}\Bigr),
+  \qquad a\equiv \ell^{-2},\quad d\equiv q-q',\quad r^{2}\equiv |d|^{2}.
+\end{equation}
+The pull-back operator $\mathcal P$ composes it with the chart,
+$(\mathcal P k)(x,x')=k(q(x),q(x'))$. Energy and Cartesian gradient are
+observed jointly, so the covariance of the observation vector
+$[E(x);\nabla_x E(x)]$ is obtained by applying the linear differential
+operator $\mathcal D_x=[\,1;\,J(x)^{\mathsf T}\nabla_q\,]$ on both arguments:
+\begin{equation}
+  \mathcal D_x\,\mathcal D_{x'}^{\mathsf T}\,(\mathcal P k)
+  =\begin{pmatrix}
+     k & \bigl(J(x')^{\mathsf T}\nabla_{q'}k\bigr)^{\mathsf T}\\[2pt]
+     J(x)^{\mathsf T}\nabla_{q}k & J(x)^{\mathsf T}\bigl(\nabla_q\nabla_{q'}^{\mathsf T}k\bigr)J(x')
+   \end{pmatrix},
+  \label{eq:joint}
+\end{equation}
+with the squared-exponential closed forms
+\begin{equation}
+  \nabla_q k=-k\,a\,d,\qquad
+  \nabla_{q'}k=+k\,a\,d,\qquad
+  \nabla_q\nabla_{q'}^{\mathsf T}k=k\bigl(a\,I-a^{2}\,d\,d^{\mathsf T}\bigr).
+  \label{eq:se-derivs}
+\end{equation}
+Eq.~\eqref{eq:joint} is what \texttt{Pullback::jointEnergyGradientCovariance}
+assembles; the other operators of the algebra (\texttt{Sum},
+\texttt{Project}, Kronecker) act on such joint blocks by linearity, and the
+composite kernel of a charted run is the pull-back alone. Because the
+observation model contains forces, every block of \eqref{eq:joint} enters the
+Gram matrix; an energy-only assembly is never formed.
+
+\subsection{Hyperparameter derivative tensors}
+
+Hyperparameter derivatives commute with $\mathcal D_x\mathcal D_{x'}^{\mathsf T}$,
+which does not depend on $\theta=(\log s^{2},\log\ell)$:
+\begin{equation}
+  \partial_{\theta}\bigl(\mathcal D_x\mathcal D_{x'}^{\mathsf T}\mathcal P k\bigr)
+  =\mathcal D_x\mathcal D_{x'}^{\mathsf T}\mathcal P\,(\partial_{\theta}k).
+\end{equation}
+The block is linear in $s^{2}$, so $\partial_{\log s^{2}}$ of the joint
+tensor is the tensor itself. For the length scale, using
+$\partial_{\log\ell}k=k\,a\,r^{2}$ and $\partial_{\log\ell}a=-2a$,
+\begin{align}
+  \partial_{\log\ell}\,k &= k\,a\,r^{2},\\
+  \partial_{\log\ell}\,\nabla_q k &= -\,k\,a\,d\,\bigl(a r^{2}-2\bigr),\\
+  \partial_{\log\ell}\,\nabla_q\nabla_{q'}^{\mathsf T}k
+     &= k\Bigl[a\,I\,\bigl(a r^{2}-2\bigr)-a^{2}\,d\,d^{\mathsf T}\bigl(a r^{2}-4\bigr)\Bigr],
+  \label{eq:dlogl}
+\end{align}
+sandwiched by the same Jacobians as in \eqref{eq:joint}. These are the
+\texttt{Derivative::LogMagnitudeVariance} and \texttt{Derivative::LogLengthScale}
+modes of \texttt{ManifoldEnergyForceKernel}; the test
+\texttt{CompositeChartDerivativeTensorsMatchFiniteDifference} pins them to
+central differences of the assembled block.
+
+\subsection{Marginal-likelihood gradient}
+
+With $C(\theta)=K(\theta)+\Sigma_{\text{noise}}$ the Gram matrix of the joint
+observations $y$ and $\alpha=C^{-1}y$, the negative log marginal likelihood
+$\mathcal L=\tfrac12 y^{\mathsf T}C^{-1}y+\tfrac12\log|C|+\tfrac n2\log 2\pi$
+has
+\begin{equation}
+  \frac{\partial\mathcal L}{\partial\theta_j}
+  =\tfrac12\operatorname{tr}\!\bigl(C^{-1}\partial_{\theta_j}C\bigr)
+   -\tfrac12\,\alpha^{\mathsf T}\bigl(\partial_{\theta_j}C\bigr)\alpha .
+  \label{eq:nlml-grad}
+\end{equation}
+Under a chart the stable-basis (HS-SVD) representation is not used, so
+\eqref{eq:nlml-grad} is evaluated on the dense whole-rank factor with the
+derivative tensors of the previous subsection. This closes the gap that
+previously left charted runs on their inherited scalar length: the
+length scale and magnitude are fitted by the same scaled conjugate-gradient
+driver as the ambient kernel. Leave-one-out objectives, which are evaluated
+from the pair-distance geometry of the ambient kernel, are not defined for a
+composite kernel and are refused with a diagnostic rather than silently
+substituted. \texttt{CompositeChartMarginalLikelihoodGradientMatchesFiniteDifference}
+pins \eqref{eq:nlml-grad} to central differences of $\mathcal L$ through the
+same entry point.
+
+\section{Noise floor and truncation of the stable basis}
+\label{si:chop}
+
+The stable basis diagonalises the (noise-free) Gram matrix,
+$K=\Phi\,\mathrm{diag}(s_i^{2})\,\Phi^{\mathsf T}$ with orthonormal $\Phi$, and
+every posterior formula uses
+\begin{equation}
+  (K+\sigma^{2}I)^{-1}
+  =\Phi\,\mathrm{diag}\Bigl(\tfrac{1}{s_i^{2}+\sigma^{2}}\Bigr)\Phi^{\mathsf T}
+   +\frac{1}{\sigma^{2}}\bigl(I-\Phi\Phi^{\mathsf T}\bigr).
+  \label{eq:dual-inverse}
+\end{equation}
+Two things can make this differ from the dense factor.
+
+\paragraph{Noise floor.} The retained eigenvalues carry the backward error
+of a symmetric eigensolver, $|\delta s_i^{2}|\le c\,n\varepsilon\,\|K\|_2$,
+so $s_i^{2}+\sigma^{2}$ is resolvable only when $\sigma^{2}$ (or $s_i^{2}$)
+exceeds $n\varepsilon\,s^{2}_{\max}$. The backend therefore evaluates
+\eqref{eq:dual-inverse} with
+$\sigma^{2}_{\text{eff}}=\max(\sigma^{2},f)$, $f$ the floor at which the
+squared spectrum has condition $1/(n\varepsilon)$,
+$(s^{2}_{\max}+f)/(s^{2}_{\min}+f)\le 1/(n\varepsilon)$, i.e.\
+$f\approx n\varepsilon\,s^{2}_{\max}$. The previous implementation used the
+singular-value bound $1/\sqrt{\varepsilon}$ on the eigenvalues, which floors
+$\sigma^{2}$ at $\sqrt{\varepsilon}\,s^{2}_{\max}\approx 1.5\times10^{-8}\,s^{2}_{\max}$
+whenever the kernel has a near-null direction, i.e.\ at the level of the
+likelihood variance itself in a typical run. On the two-geometry CuH$_2$
+fixture ($\sigma^{2}=10^{-8}$) this put the training-row latent variance at
+$1.66\times$ the explicit posterior $k(x,x)-k_*^{\mathsf T}(K+\Sigma)^{-1}k_*$
+with the resolution floor both backends reproduce the explicit posterior
+to $10^{-6}$ relative, and the leave-one-out calibration factor (median
+$z^{2}$ over the $\chi^{2}_{1}$ median) computed from the stable basis and
+from the dense factor agree to the same tolerance.
+
+\paragraph{Truncation.} Dropping component $i$ moves its direction into the
+complement term of \eqref{eq:dual-inverse}. Its exact weight
+$1/(s_i^{2}+\sigma^{2})$ lies in $[\,1/(s^{2}_{\mathrm{drop}}+\sigma^{2}),\,1/\sigma^{2}]$
+with $s^{2}_{\mathrm{drop}}$ the largest discarded eigenvalue, which the
+basis records; the posterior formulas use the lower end, which never
+overshoots the explicit posterior and is exact to
+$s^{2}_{\mathrm{drop}}/\sigma^{2}$ relative
+($\varepsilon\,s^{2}_{\max}/\sigma^{2}$ for the resolution cutoff
+$s_i\le\sqrt{\varepsilon}\,s_{\max}$). The plateau test that also truncates
+the spectrum (Chebfun's \texttt{standardChop}) inspects the shape of the $s_i$
+sequence alone, so it is allowed to drop a component only when
+$s_i^{2}\le\tau\sigma^{2}$ for the target tolerance $\tau$. The complement is
+formed from residual vectors $r=k_*-\Psi\Psi^{\mathsf T}k_*$, never from
+$|k_*|^{2}-|\Psi^{\mathsf T}k_*|^{2}$: when $k_*$ lies in the retained range
+that difference is rounding, and multiplied by $1/\sigma^{2}$ it produced
+negative local-posterior variances; $|r|^{2}$ enters as $\varepsilon^{2}$
+instead. The same weight is used in the posterior subtraction, the weights
+and the inverse diagonal, so a truncated basis represents the same inverse
+as the dense factor; the observation noise of the targets lives in the null
+directions of $K$ and the weights carry $y_{\mathrm{null}}/\sigma^{2}$ exactly
+as the dense factor does.
+
+\section{Linear-bend chart for collinear triples}
+\label{si:linear-bends}
+
+The valence angle $\theta$ of a triple $a$--$b$--$c$ with $u=x_a-x_b$,
+$v=x_c-x_b$ has $\partial\theta/\partial x\propto 1/\sin\theta$: at
+collinearity the angle is a cone, not a smooth coordinate, and its Jacobian
+row is undefined. The smooth chart of the same two-dimensional bending
+manifold is the pair of linear bends
+\begin{equation}
+  \beta_n(x)=n\cdot\bigl(\hat u+\hat v\bigr),\qquad n\in\{n_1,n_2\},
+  \quad n_1\perp n_2\perp \hat u,
+\end{equation}
+with exact gradient
+$\partial\beta_n/\partial x_a=(I-\hat u\hat u^{\mathsf T})\,n/|u|$,
+$\partial\beta_n/\partial x_c=(I-\hat v\hat v^{\mathsf T})\,n/|v|$ and
+$\partial\beta_n/\partial x_b=-(\partial_a+\partial_c)\beta_n$, smooth for
+every non-degenerate leg. The references are $n_1=\hat u\times e_{\min}$
+(normalised, $e_{\min}$ the Cartesian axis least aligned with $\hat u$) and
+$n_2=\hat u\times n_1$.
+
+Which angles are collinear is decided by the conditioning bound the chart
+already applies to its $B$-matrix, not by a tuned threshold: the angle row
+carries $1/\sin\theta$, and the chart's singular-value cutoff is
+$\sqrt{\varepsilon}$ relative, so the angle is a resolvable coordinate iff
+$1/\sin\theta\le 1/\sqrt{\varepsilon}$, i.e.\ $\sin^{2}\theta\ge\varepsilon$.
+Such angles are replaced by their bend pair and dihedrals whose inner triple
+is collinear (undefined plane) are dropped, both when the topology is built
+from positions and, for a topology built from a bond graph alone, at the
+chart anchor; a path topology resolves collinearity across every geometry
+of the path, because the charts built from it are evaluated at all of them.
+An angle that stays bent on the path can still be met exactly collinear at
+a query (a symmetric interpolation gives an exactly linear F--H--C
+geometry); the topology records the bending-plane normal $n_0$ of the first
+bent geometry and the Jacobian at the cone point is the finite one-sided
+limit in that plane, $\partial\theta/\partial x_a=-p/|u|$,
+$\partial\theta/\partial x_c=-p/|v|$ with $p=n_0\times\hat u$, continuous
+with the analytic gradient on the bent side. For linear HCCH the resulting chart has $3N-5=7$ tangent
+dimensions.
+
+\section{Climbing-image index certificate}
+\label{si:ci-index}
+
+The climbing image moves under the reflected force
+$F_{\mathrm{CI}}=F-2(F\cdot\hat\tau)\hat\tau$, which vanishes at every
+stationary point of the surface whatever its index; the band certificate
+bounds the perpendicular residual at the climbing image and therefore
+accepts a second-order saddle as readily as a first-order one. On the
+Baker set this happened twice on PET-MAD: the band for 24\_h2cnh converged
+to a stationary point with Hessian eigenvalues $-29.3$ and $-4.3$
+eV\,\AA$^{-2}$ (index 2), 97 meV above the index-1 saddle
+($-15.3$ eV\,\AA$^{-2}$) that the plain NEB reaches 0.14 \AA\ away, and
+10\_tetrazine to an index-3 point 13 meV above the index-1 saddle.
+
+The certificate takes the two lowest eigenpairs of the surrogate Hessian
+on the rigid-body complement, $PH_sP$ with $P=I-BB^{\mathsf T}$, only as
+starting vectors. Verifying an eigenpair on the true surface does not verify
+its rank: on 24\_h2cnh the surrogate's second mode was a true eigenvector at
+$+2.6$ eV\,\AA$^{-2}$ while the true second eigenvalue is $-4.3$ along a
+direction the surrogate had never sampled. The lowest eigenpair is therefore
+found by Lanczos on measured Hessian--vector products,
+\begin{equation}
+  Hq \approx P\,\frac{\nabla E(x+hq)-\nabla E(x-hq)}{2h},
+\end{equation}
+two oracle evaluations per step that all enter the training set, with full
+reorthogonalisation, and the second by the same iteration in the complement
+$P_1=P-v_1v_1^{\mathsf T}$; a Ritz pair $(\theta,y)$ is accepted when its
+residual bound $\beta_j|s_j|\,h$ is below the force tolerance of the run,
+and the iteration is exact once the space is exhausted, so the step count is
+bounded by the dimension. With both pairs accepted the image is a
+first-order saddle iff $c_1<0\le c_2$. When the test fails, the image is a
+fixed point that learning alone cannot move (the surrogate force there is
+zero), so it is displaced by the band trust radius along the offending mode
+toward the lower surrogate energy and the band is warm-started from the
+converged path; each attempt can remove at most one negative direction, so
+$3N$ attempts bound that loop. No threshold enters beyond the force
+tolerance: every decision is the sign or the residual of a measured
+quantity.
+
+\section{Minimum-image proximity graph}
+\label{si:mic-graph}
+
+The chart topology comes from a cutoff-free proximity graph, Gabriel
+(edge $ab$ iff no third atom lies in the open ball with diameter $ab$) or
+relative neighbourhood (no third atom $c$ with $\max(|c-a|,|c-b|)<|a-b|$).
+Under periodic boundaries every displacement, including the ball centre and
+the lune test, is the minimum-image displacement of the cell (minimage).
+
+\paragraph{Prefix blockers.} Let $d$ be the minimum-image displacement
+from $a$ to $b$ and $m=x_a+d/2$. Any atom $c$ that blocks $ab$ satisfies
+$|c-a|<|d|$: for Gabriel, $|c-a|\le|c-m|+|m-a|<|d|/2+|d|/2$; for the
+relative neighbourhood graph the condition contains $|c-a|<|d|$ directly.
+
+Hence with the neighbours of $a$ sorted by minimum-image distance, the
+blockers of the candidate at rank $r$ are exactly the strictly closer prefix,
+and the scan terminates at the first candidate at distance $\ge|d|$. The
+graph is the same exact, cutoff-free graph as the all-atoms definition (the
+test \texttt{SortedPrefixGraphsMatchBruteForce} compares both in vacuum and in
+a periodic cell); no neighbour count or radius enters. A cutoff pair list
+(vesin) or a $k$-nearest walk (linkcell) would only bound the candidate set
+by a $k$ or $r_c$ that the exact graph does not admit, so neither is used for
+the topology.

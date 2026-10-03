@@ -6,31 +6,17 @@
  * @file ScaleFreeTrustRegion.h
  * @brief Dimensionless, self-tuning trust region for GP-accelerated NEB.
  *
- * Replaces the fixed EMD trust radius with a scale-free one:
- *   radius = tau * median_pairwise_distance(training_set),
- * tau a dimensionless O(1) constant. The pairwise distance is positively
- * homogeneous of degree 1 (every entry is a coordinate-difference norm), so the
- * median pairwise distance scales linearly with system size; the radius
- * auto-rescales per system and tau is invariant. This transposes the
- * TuRBO/LABCAT "fraction of the data spread" trust idea (arXiv:1910.01739,
- * arXiv:2311.11328) onto the band metric. The GPNEB integration anchors this to
- * the same EMD metric the drift guard uses (positions -> Coord there); this
- * module computes the metric-agnostic Euclidean median, which has the identical
- * degree-1 homogeneity the scale-free property relies on.
+ * The initial radius is tau times the median training-set distance.
+ * Under uniform coordinate scaling a degree-one homogeneous metric gives
+ * the same scaling of this radius. This is a change of physical units,
+ * not a statement about increasing the number of atoms.
  *
- * The radius self-tunes by the classical/TREGO rho-ratio: grow when the
- * true-PES change exceeds 0.75x the GP-predicted change, shrink below 0.25x.
- * This carries the Shukla-2020 GP-in-classical-TR global-convergence
- * certificate (arXiv:2010.01120); TREGO 10.1007/s10898-022-01245-w.
+ * The caller supplies a model-agreement ratio for radius adaptation.
+ * Sharing update constants with a trust-region method does not establish
+ * that method's global-convergence assumptions for a NEB or dimer search.
  *
- * A restricted-variance floor (Fdez-Galvan et al.,
- * JCTC 10.1021/acs.jctc.0c01163) rejects steps whose predicted posterior sigma
- * exceeds a fraction of the largest gradient component, bounding extrapolation
- * without a hand-set distance.
- *
- * certifyFinalSaddle is a SEPARATE certificate (true-PES force + Garrido-Torres
- * all-image GP-variance envelope, PRL 122 156001). The radius gates surrogate
- * exploration only; it never certifies the saddle.
+ * The optional variance check bounds exploratory proposals. The separate
+ * force and Hessian-index checks determine molecular saddle acceptance.
  */
 
 #ifndef GPR_ML_SCALEFREETRUSTREGION_H_
@@ -124,11 +110,10 @@ struct SaddleCertificate {
 };
 
 /**
- * @brief Certify the converged saddle on observable quantities only: the
- * true-PES climbing-image force below conv_tol AND every per-image posterior
- * variance under the envelope (Garrido-Torres ML-NEB stop, PRL 122 156001). The
- * trust radius does NOT appear here -- a low force at one image with high
- * variance elsewhere is an un-converged band, not a saddle.
+ * @brief Combined force and variance criterion for callers that request it.
+ * The variance envelope is an optional exploration condition. A physical
+ * saddle additionally requires an independent assessment of its Hessian
+ * index; neither this helper nor a trust radius establishes that index.
  */
 SaddleCertificate certifyFinalSaddle(
     double true_pes_saddle_force, double conv_tol,

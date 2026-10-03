@@ -1,0 +1,15 @@
+/* Binary64 coordinates of the measured negative-curvature boundary step. */
+prec = 200!;
+xstep = round(-1/5, D, RN);
+ystep = round(sqrt(23/25), D, RN);
+zstep = round(1/5, D, RN);
+normsq = xstep^2 + ystep^2 + zstep^2;
+modelvalue = 3/5*xstep - zstep + xstep^2 - ystep^2/2 + 2*zstep^2;
+print("CHECK boundary_norm", abs(normsq - 1) < 1b-48);
+print("CHECK model_minimum", abs(modelvalue + 33/50) < 1b-48);
+print("CHECK improves_interior", modelvalue < -1/5);
+print("CHECK shifted_stationarity", abs(3*xstep + 3/5) + abs(5*zstep - 1) < 1b-48);
+for scale in [|1e-6, 1, 1e6|] do {
+    print("CHECK units_preserve_minimum", abs(scale*modelvalue + scale*33/50) < scale*1b-48);
+};
+quit;

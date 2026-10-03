@@ -28,9 +28,11 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <type_traits>
 #include <vector>
 
 #include "../../structures/Structures.h"
+#include "PriorMeanHessian.h"
 
 namespace gpr {
 namespace priors {
@@ -42,6 +44,8 @@ struct ZBLPriorMeanEvaluation {
 
 class ZBLPriorMean {
 public:
+    using HessianPair = PriorHessianPair;
+
     explicit ZBLPriorMean(const AtomsConfiguration& atoms_config)
     {
         atomic_numbers_.reserve(static_cast<std::size_t>(
@@ -57,6 +61,26 @@ public:
         return active_;
     }
 
+    /// Cordero single-bond covalent radius (Angstrom) of atomic number Z.
+    [[nodiscard]] static double covalentRadius(int Z) noexcept
+    {
+        return (Z > 0 && Z < static_cast<int>(kCovalentRadius.size()))
+                   ? kCovalentRadius[static_cast<std::size_t>(Z)]
+                   : kDefaultCovalentRadius;
+    }
+
+    /// Pair distance below which the switched repulsion is nonzero: the
+    /// outer edge of the quintic switch, 0.75 of the covalent-radii sum.
+    /// Above it the prior mean is exactly inert, so the residual process
+    /// carries the whole surface; below it the delta-learning premise ends
+    /// and every measured row becomes a Pauli-wall target. The band and the
+    /// dimer use it as the per-element-pair contact floor of their domain.
+    [[nodiscard]] static double repulsionOnsetRadius(int Zi, int Zj) noexcept
+    {
+        if (Zi <= 0 || Zj <= 0) return 0.0;
+        return kSwitchOffFactor * (covalentRadius(Zi) + covalentRadius(Zj));
+    }
+
     template <typename Derived>
     [[nodiscard]] double energy(
         const Eigen::MatrixBase<Derived>& positions) const
@@ -65,7 +89,7 @@ public:
         double out = 0.0;
         visitPairs(
             positions, [&](double pair_energy) { out += pair_energy; },
-            [](Eigen::Index, double) {});
+            [](Eigen::Index, double) { });
         return out;
     }
 
@@ -82,6 +106,31 @@ public:
                 out.gradient(component) += value;
             });
         return out;
+    }
+
+    /// Cartesian pair blocks retain only interactions inside the cutoff.
+    template <typename Derived>
+    [[nodiscard]] std::vector<HessianPair> hessianPairs(
+        const Eigen::MatrixBase<Derived>& positions) const
+    {
+        std::vector<HessianPair> pairs;
+        if (!dimensionMatches(positions.size())) return pairs;
+        visitPairs(
+            positions, [](double) { }, [](Eigen::Index, double) { },
+            [&](Eigen::Index first, Eigen::Index second,
+                const Eigen::Matrix3d& block) {
+                pairs.push_back({first, second, block});
+            });
+        return pairs;
+    }
+
+    /// Apply physical prior curvature without forming a dense Hessian.
+    template <typename Derived>
+    [[nodiscard]] static Eigen::MatrixXd applyHessianPairs(
+        const std::vector<HessianPair>& pairs,
+        const Eigen::MatrixBase<Derived>& directions)
+    {
+        return applyPriorHessianPairs(pairs, directions);
     }
 
     void subtractFromTargets(const Coord& positions, Eigen::Index energy_count,
@@ -150,13 +199,6 @@ private:
         1.22, 1.22, 1.20, 1.19, 1.20, 1.20, 1.16};
     static constexpr double kDefaultCovalentRadius = 1.50;
 
-    [[nodiscard]] static double covalentRadius(int Z) noexcept
-    {
-        return (Z > 0 && Z < static_cast<int>(kCovalentRadius.size()))
-                   ? kCovalentRadius[static_cast<std::size_t>(Z)]
-                   : kDefaultCovalentRadius;
-    }
-
     [[nodiscard]] bool hasActivePair() const noexcept
     {
         for (std::size_t i = 0; i < atomic_numbers_.size(); ++i) {
@@ -182,11 +224,15 @@ private:
     }
 
     template <typename Positions, typename EnergyConsumer,
-              typename GradientConsumer>
+              typename GradientConsumer,
+              typename HessianConsumer = std::nullptr_t>
     void visitPairs(const Positions& positions,
                     EnergyConsumer&& energy_consumer,
-                    GradientConsumer&& gradient_consumer) const
+                    GradientConsumer&& gradient_consumer,
+                    HessianConsumer&& hessian_consumer = nullptr) const
     {
+        constexpr bool need_hessian =
+            !std::is_same_v<std::decay_t<HessianConsumer>, std::nullptr_t>;
         const std::size_t n_atoms = atomic_numbers_.size();
         for (std::size_t i = 0; i < n_atoms; ++i) {
             const int Zi = atomic_numbers_[i];
@@ -203,6 +249,11 @@ private:
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (!(r2 > 0.0)) {
                     energy_consumer(std::numeric_limits<double>::infinity());
+                    if constexpr (need_hessian)
+                        hessian_consumer(
+                            ix, jx,
+                            Eigen::Matrix3d::Constant(
+                                std::numeric_limits<double>::quiet_NaN()));
                     continue;
                 }
                 const double r = std::sqrt(r2);
@@ -212,21 +263,29 @@ private:
                 const double r_on = kSwitchOnFactor * r_cov;
                 double sw = 1.0;
                 double dsw_dr = 0.0;
+                double d2sw_dr2 = 0.0;
                 if (r > r_on) {
                     const double t = (r - r_on) / (r_off - r_on);
                     const double u = 1.0 - t;
-                    sw = 1.0 - t * t * t * (10.0 - 15.0 * t + 6.0 * t * t);
+                    sw = u * u * u * (1.0 + 3.0 * t + 6.0 * t * t);
                     dsw_dr = -30.0 * t * t * u * u / (r_off - r_on);
+                    if constexpr (need_hessian)
+                        d2sw_dr2 = -60.0 * t * u * (1.0 - 2.0 * t) /
+                                   ((r_off - r_on) * (r_off - r_on));
                 }
                 const double a = screeningLength(Zi, Zj);
                 const double x = r / a;
                 double phi = 0.0;
                 double dphi_dx = 0.0;
+                double d2phi_dx2 = 0.0;
                 for (std::size_t k = 0; k < kScreeningWeights.size(); ++k) {
                     const double term = kScreeningWeights[k] *
                                         std::exp(-kScreeningExponents[k] * x);
                     phi += term;
                     dphi_dx -= kScreeningExponents[k] * term;
+                    if constexpr (need_hessian)
+                        d2phi_dx2 += kScreeningExponents[k] *
+                                     kScreeningExponents[k] * term;
                 }
                 const double prefactor = kCoulombEvAngstrom *
                                          static_cast<double>(Zi) *
@@ -246,6 +305,21 @@ private:
                 gradient_consumer(jx, -gx);
                 gradient_consumer(jx + 1, -gy);
                 gradient_consumer(jx + 2, -gz);
+                if constexpr (need_hessian) {
+                    const double d2V_dr2 =
+                        prefactor *
+                        (d2phi_dx2 / (a * a * r) - 2.0 * dphi_dx / (a * r2) +
+                         2.0 * phi / (r2 * r));
+                    const double radial_curvature = sw * d2V_dr2 +
+                                                    2.0 * dsw_dr * dV_dr +
+                                                    d2sw_dr2 * pair_energy;
+                    const Eigen::Vector3d direction(dx / r, dy / r, dz / r);
+                    const Eigen::Matrix3d block =
+                        scale * Eigen::Matrix3d::Identity() +
+                        (radial_curvature - scale) * direction *
+                            direction.transpose();
+                    hessian_consumer(ix, jx, block);
+                }
             }
         }
     }

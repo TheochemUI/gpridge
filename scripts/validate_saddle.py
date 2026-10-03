@@ -3,14 +3,14 @@
 validate_saddle.py -- decide whether a geometry is a first-order saddle.
 
 Computes the mass-weighted Hessian via central finite differences against a
-metatomic potential, projects out the 5 (linear) or 6 (non-linear) rigid
+metatomic or native UMA potential, projects out the 5 (linear) or 6 (non-linear) rigid
 translation+rotation modes that sit at zero frequency for a free molecule
 (Wilson F G construction + Eckart axes), diagonalizes, and reports the
 surviving mode spectrum + the imaginary-frequency count.
 
 A proper transition state has exactly one imaginary mode after projection.
-Zero modes indicate the geometry is a minimum (or higher-order saddle if
->1 imaginary).
+No imaginary modes indicate a minimum; more than one indicates a higher-order
+saddle. Soft physical modes remain part of the vibrational spectrum.
 
 The optional --irc-step branch performs a minimum-mode-displaced
 relaxation rather than a true Page-McIver IRC: it perturbs by +/- the
@@ -44,11 +44,14 @@ References (all DOIs validated via ookcite, 2026-05-25):
       main_driver_irc.cpp implements Morokuma + extended Morokuma.
 
 Inputs:
+    --oracle-stencil native Cartesian measurements; supplies geometry, species,
+                    cell, energies, and forces without loading a model
     --geometry      ASE-readable file (.con, .xyz, .traj, ...)
-    --model         metatomic .pt model path
+    --model         metatomic .pt model or UMA .pt2 package path
+    --uma-engine    rgpot libuma_engine shared library; selects the UMA oracle
     --displacement  per-atom Cartesian step for FD Hessian (default 0.01 A)
-    --freq-tol      threshold below which a frequency is treated as zero
-                    (default 50 cm^-1, generous for free-molecule rigid modes)
+    --freq-tol      diagnostic threshold for soft physical frequencies
+                    (default 50 cm^-1); does not change the saddle index
     --json          write a JSON report to this path (in addition to stdout)
     --irc-step      if > 0, follow the imaginary mode +/- this displacement
                     (Angstrom) and minimize, then print the resulting basin
@@ -57,6 +60,7 @@ Inputs:
 Usage:
     python scripts/validate_saddle.py --geometry sp.con --model pet-mad-s.pt
     python scripts/validate_saddle.py --geometry h5:gpr.h5:7 --model ...
+    python scripts/validate_saddle.py --oracle-stencil oracle-stencil.json
 
 The h5: scheme reads a single image from an HDF5 chain dump:
     h5:<path>:<image_index>   where the path layout exposes
@@ -67,6 +71,7 @@ The h5: scheme reads a single image from an HDF5 chain dump:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -124,8 +129,14 @@ def attach_metatomic(atoms: Atoms, model_path: str) -> Atoms:
     return atoms
 
 
-def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
-    """Mass-weighted Hessian in eV/(A^2 * amu) via central FD on forces."""
+def central_difference_stencil(atoms: Atoms, h: float) -> tuple[np.ndarray, float]:
+    """Mass-weighted Hessian in eV/(A^2 * amu) via central FD on forces.
+
+    Returns the symmetrized Hessian and an empirical resolution diagnostic:
+    the spectral norm of the antisymmetric part of the measured matrix.
+    This detects asymmetric measurement or truncation error; it does not
+    bound symmetric error. Eigenvalues inside this scale remain unresolved.
+    """
     n = len(atoms)
     pos0 = atoms.get_positions().copy()
     H = np.zeros((3 * n, 3 * n))
@@ -137,19 +148,21 @@ def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
             f_minus = -atoms.get_forces().ravel()
             H[:, i * 3 + k] = (f_plus - f_minus) / (2.0 * h)
     atoms.set_positions(pos0)
-    H = 0.5 * (H + H.T)  # symmetrize against FD noise
     masses = np.repeat(atoms.get_masses(), 3)
     M_inv_sqrt = 1.0 / np.sqrt(masses)
-    return np.outer(M_inv_sqrt, M_inv_sqrt) * H
+    weight = np.outer(M_inv_sqrt, M_inv_sqrt)
+    antisymmetric = 0.5 * (H - H.T) * weight
+    resolution = float(np.linalg.norm(antisymmetric, 2)) if H.size else 0.0
+    return 0.5 * (H + H.T) * weight, resolution
 
 
-def projector_rigid(atoms: Atoms) -> np.ndarray:
-    """Wilson projector P that annihilates the rigid trans+rot subspace.
+def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
+    """Mass-weighted Hessian in eV/(A^2 * amu) via central FD on forces."""
+    return central_difference_stencil(atoms, h)[0]
 
-    Builds the 6 (non-linear) or 5 (linear) basis vectors of trans+rot in
-    mass-weighted coordinates and returns I - VV^T, the projector onto the
-    vibrational subspace.
-    """
+
+def rigid_motion_basis(atoms: Atoms) -> np.ndarray:
+    """Mass-weighted translations and rotations as six row vectors."""
     n = len(atoms)
     masses = atoms.get_masses()
     sqrt_m = np.sqrt(masses)
@@ -169,19 +182,240 @@ def projector_rigid(atoms: Atoms) -> np.ndarray:
         for i in range(n):
             basis[3 + k, 3 * i : 3 * i + 3] = sqrt_m[i] * cross[i]
 
-    # Orthonormalize; drop near-zero (linear molecules have only 5 rigid modes).
-    Q, S, _ = np.linalg.svd(basis.T, full_matrices=False)
-    keep = S > 1e-8
-    Q = Q[:, keep]
-    P = np.eye(3 * n) - Q @ Q.T
-    return P
+    return basis
+
+
+def vibrational_basis(atoms: Atoms) -> np.ndarray:
+    """Orthonormal complement of mass-weighted rigid translations and rotations.
+
+    The complement has 3N-6 columns for a nonlinear molecule, 3N-5 for a
+    linear molecule, and no columns for an isolated atom. Its dimension
+    depends on geometry, independently of the Hessian spectrum.
+    """
+    # Full U supplies the orthogonal complement even when 3N exceeds six.
+    Q, S, _ = np.linalg.svd(rigid_motion_basis(atoms).T, full_matrices=True)
+    rank = int(np.count_nonzero(S > 1e-8))
+    return Q[:, rank:]
+
+
+def projector_rigid(atoms: Atoms) -> np.ndarray:
+    """Wilson projector onto the mass-weighted vibrational subspace."""
+    Q, S, _ = np.linalg.svd(rigid_motion_basis(atoms).T, full_matrices=False)
+    Q = Q[:, S > 1e-8]
+    return np.eye(3 * len(atoms)) - Q @ Q.T
+
+
+def refined_positive_complement(atoms, curvatures, modes, resolution, step, evaluate):
+    """Bound one negative direction and the complete positive restriction.
+
+    The bound is conditional on empirical finite-difference error envelopes.
+    Every unresolved mode is refined; the remaining complete measured block
+    retains its common Loewner lower bound. No surrogate action is used.
+    """
+    dimension = len(curvatures)
+    weak = int(np.count_nonzero(curvatures[1:] <= resolution))
+    if dimension == 0:
+        return None
+    refine_lowest = abs(curvatures[0]) <= resolution
+    if (weak == 0 and not refine_lowest) or curvatures[0] > resolution:
+        return None
+    root_mass = np.sqrt(np.repeat(atoms.get_masses(), 3))
+    positive_modes = modes[:, 1:weak + 1]
+    indices = np.arange(0 if refine_lowest else 1, weak + 1)
+    cartesian = modes[:, indices] / root_mass[:, None]
+    norms = np.linalg.norm(cartesian, axis=0)
+    directions = cartesian / norms
+    center = atoms.positions.ravel()
+    offsets = step * directions.T[:, None, :] * np.array([1, -1, 0.5, -0.5])[None, :, None]
+    positions = center + offsets.reshape(-1, center.size)
+    gradients = np.asarray(evaluate(positions), dtype=float)
+    if gradients.shape != positions.shape or not np.isfinite(gradients).all():
+        raise ValueError("invalid measured gradients in index refinement")
+    coarse = ((gradients[::4] - gradients[1::4]) / (2 * step)).T
+    fine = ((gradients[2::4] - gradients[3::4]) / step).T
+    all_action = ((4 * fine - coarse) / 3) * norms / root_mass[:, None]
+    all_truncation = ((coarse - fine) / 3) * norms / root_mass[:, None]
+    action = all_action[:, int(refine_lowest):]
+    truncation = all_truncation[:, int(refine_lowest):]
+    projected = positive_modes.T @ action
+    symmetric = 0.5 * (projected + projected.T)
+    projected_error = positive_modes.T @ truncation
+    errors = (0.5 * (np.abs(projected_error) + np.abs(projected_error.T))
+              + np.abs(0.5 * (projected - projected.T)))
+    comparison = np.zeros((dimension - 1, dimension - 1))
+    comparison[:weak, :weak] = -np.abs(symmetric) - errors
+    comparison[np.arange(weak), np.arange(weak)] = np.diag(symmetric) - np.diag(errors)
+    tail_modes = modes[:, weak + 1:]
+    coupling = np.abs(tail_modes.T @ action) + np.abs(tail_modes.T @ truncation)
+    comparison[weak:, :weak] = -coupling
+    comparison[:weak, weak:] = -coupling.T
+    tail = np.arange(weak, dimension - 1)
+    comparison[tail, tail] = curvatures[weak + 1:] - resolution
+    orthogonality = np.linalg.norm(modes.T @ modes - np.eye(dimension))
+    allowance = (orthogonality + 64 * np.finfo(float).eps * dimension) * (
+        np.linalg.norm(comparison) + np.linalg.norm(all_action)
+        + np.linalg.norm(all_truncation) + np.linalg.norm(curvatures))
+    lower = (float(np.linalg.eigvalsh(comparison)[0] - allowance)
+             if dimension > 1 else float("inf"))
+    negative_upper = float(curvatures[0] + resolution)
+    if refine_lowest:
+        negative_upper = float(modes[:, 0] @ all_action[:, 0]
+                               + abs(modes[:, 0] @ all_truncation[:, 0]) + allowance)
+    # Symmetric completion supplies the reported frequencies and directions.
+    # The separate measured bounds determine whether its index is resolved.
+    nominal = np.diag(curvatures)
+    projected_actions = modes.T @ all_action
+    nominal[:, indices] = projected_actions
+    nominal[indices, :] = projected_actions.T
+    nominal[np.ix_(indices, indices)] = 0.5 * (
+        projected_actions[indices, :] + projected_actions[indices, :].T)
+    refined_curvatures, refined_rotation = np.linalg.eigh(nominal)
+    return {
+        "physical_dimension": dimension,
+        "refined_directions": len(indices),
+        "measurements": len(positions),
+        "positive_lower_bound": lower,
+        "negative_upper_bound": negative_upper,
+        "roundoff_allowance": float(allowance),
+        "coarse_curvatures": curvatures.tolist(),
+        "coarse_resolution": float(resolution),
+        "directions_cartesian": directions.T.tolist(),
+        "refined_positive_block": symmetric.tolist(),
+        "refined_error_envelope": errors.tolist(),
+        "complement_coupling_envelope": coupling.tolist(),
+        "comparison_matrix": comparison.tolist(),
+        "refined_curvatures": refined_curvatures.tolist(),
+        "refined_rotation": refined_rotation.tolist(),
+    }
+
+
+def analyze_saddle(
+    atoms: Atoms,
+    displacement: float = 0.01,
+    frequency_tolerance: float = 50.0,
+    irc_step: float = 0.0,
+    irc_force: float = 0.005,
+    refinement_evaluator=None,
+) -> dict:
+    """Evaluate force, projected Cartesian frequencies, and optional basin descents."""
+    saddle_energy = float(atoms.get_potential_energy())
+    forces = atoms.get_forces()
+    max_force = float(np.max(np.linalg.norm(forces, axis=1)))
+    force_l2 = float(np.linalg.norm(forces))
+
+    Hmw, stencil_resolution = central_difference_stencil(atoms, displacement)
+    basis = vibrational_basis(atoms)
+    Hproj = basis.T @ Hmw @ basis
+    eigvals, eigvecs = np.linalg.eigh(0.5 * (Hproj + Hproj.T))
+    n_dof = basis.shape[1]
+    rigid_rank = 3 * len(atoms) - n_dof
+
+    # Roundoff and stencil asymmetry provide an empirical sign-resolution
+    # threshold, independent of the diagnostic soft-frequency cutoff.
+    # Symmetric discretization error requires a separate accuracy assessment.
+    eigenvalue_tolerance = max(
+        np.finfo(float).eps * max(1, n_dof) * np.max(np.abs(eigvals), initial=0.0),
+        stencil_resolution,
+    )
+    imag = eigvals < -eigenvalue_tolerance
+    unresolved = np.abs(eigvals) <= eigenvalue_tolerance
+    n_imag = int(imag.sum())
+    first_order = n_imag == 1 and not np.any(unresolved)
+    refinement = None
+    if (not first_order and n_imag <= 1 and np.any(unresolved)
+            and refinement_evaluator is not None):
+        refinement = refined_positive_complement(
+            atoms, eigvals, basis @ eigvecs, eigenvalue_tolerance,
+            displacement, refinement_evaluator)
+        if (refinement is not None and refinement["positive_lower_bound"] > 0
+                and refinement["negative_upper_bound"] < 0):
+            first_order = True
+            unresolved[:] = False
+            eigvals = np.asarray(refinement["refined_curvatures"])
+            eigvecs = eigvecs @ np.asarray(refinement["refined_rotation"])
+            Hproj = (eigvecs * eigvals) @ eigvecs.T
+            imag[:] = False
+            imag[0] = True
+            n_imag = 1
+    vibration_freqs = (
+        np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
+    )
+    # The full projected spectrum exposes rigid-mode roundoff for diagnostics.
+    # Classification and physical modes use only the reduced eigenproblem.
+    full_eigvals = np.linalg.eigvalsh(basis @ Hproj @ basis.T)
+    freqs = (
+        np.sign(full_eigvals)
+        * np.sqrt(np.abs(full_eigvals))
+        * EV_PER_ANG2_AMU_TO_INV_CM
+    )
+    modes = (basis @ eigvecs[:, imag]) / np.sqrt(np.repeat(atoms.get_masses(), 3))[
+        :, None
+    ]
+    modes /= np.linalg.norm(modes, axis=0)
+    for column in range(n_imag):
+        # The largest Cartesian component defines a reproducible mode sign.
+        pivot = np.argmax(np.abs(modes[:, column]))
+        if modes[pivot, column] < 0:
+            modes[:, column] *= -1
+
+    report = {
+        "n_atoms": len(atoms),
+        "energy_eV": saddle_energy,
+        "max_force_eV_per_A": max_force,
+        "force_l2_eV_per_A": force_l2,
+        "n_dof": n_dof,
+        "n_zero_modes_filtered_out": rigid_rank,
+        "n_unresolved_vibrational_modes": int(unresolved.sum()),
+        "eigenvalue_tolerance_eV_per_A2_amu": float(eigenvalue_tolerance),
+        "stencil_resolution_eV_per_A2_amu": float(stencil_resolution),
+        "n_soft_vibrational_modes": int(
+            (np.abs(vibration_freqs) <= frequency_tolerance).sum()
+        ),
+        "n_imaginary_above_frequency_tolerance": int(
+            (vibration_freqs < -frequency_tolerance).sum()
+        ),
+        "n_imaginary": n_imag,
+        "is_first_order_saddle": bool(first_order),
+        "frequencies_cm_inv": [float(x) for x in freqs],
+        "smallest_5": [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
+        "vibrational_frequencies_cm_inv": [float(x) for x in vibration_freqs],
+        "imaginary_frequencies_cm_inv": [float(x) for x in vibration_freqs[imag]],
+        "imaginary_modes_cartesian": modes.T.reshape(n_imag, len(atoms), 3).tolist(),
+    }
+    if refinement is not None:
+        report["index_refinement"] = refinement
+
+    if irc_step > 0.0 and first_order:
+        from ase.optimize import LBFGS
+
+        ts_pos = atoms.get_positions().copy()
+        ts_mode = modes[:, 0].reshape(-1, 3)
+        for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
+            atoms.set_positions(ts_pos + direction * irc_step * ts_mode)
+            opt = LBFGS(atoms, logfile=None)
+            converged = opt.run(fmax=irc_force, steps=200)
+            e = float(atoms.get_potential_energy())
+            report.setdefault("irc", {})[label] = {
+                "energy_eV": e,
+                "delta_eV": e - saddle_energy,
+                "max_force_eV_per_A": float(
+                    np.max(np.linalg.norm(atoms.get_forces(), axis=1))
+                ),
+                "steps": int(opt.get_number_of_steps()),
+                "converged": bool(converged),
+                "force_tolerance_eV_per_A": irc_force,
+                "positions_A": atoms.get_positions().tolist(),
+                "atomic_numbers": atoms.get_atomic_numbers().tolist(),
+            }
+        atoms.set_positions(ts_pos)
+
+    return report
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--geometry",
-        required=True,
         help="ASE-readable file, or h5:<path>:<image_idx>[:<group>]",
     )
     p.add_argument(
@@ -190,7 +424,24 @@ def main() -> int:
         help="reference geometry for h5: species + cell"
         " (typically reactant_minimized.con)",
     )
-    p.add_argument("--model", required=True, help="metatomic .pt model path")
+    p.add_argument("--model", help="metatomic .pt or UMA .pt2 path")
+    p.add_argument(
+        "--oracle-stencil",
+        type=Path,
+        help="native Cartesian measurements; analyze without loading the model",
+    )
+    p.add_argument("--uma-engine", help="rgpot libuma_engine shared library")
+    p.add_argument(
+        "--uma-schema",
+        default=str(
+            Path(__file__).resolve().parents[1]
+            / "subprojects/rgpot/CppCore/rgpot/rpc/Potentials.capnp"
+        ),
+        help="Cap'n Proto schema containing UmaParams",
+    )
+    p.add_argument("--uma-charge", type=int, default=0)
+    p.add_argument("--uma-spin", type=int, default=1, help="spin multiplicity")
+    p.add_argument("--uma-task", default="omol")
     p.add_argument(
         "--displacement",
         type=float,
@@ -201,7 +452,8 @@ def main() -> int:
         "--freq-tol",
         type=float,
         default=50.0,
-        help="treat |omega| <= tol as zero, cm^-1 (default 50)",
+        help="diagnose soft physical modes below this cm^-1 value (default 50); "
+        "the saddle index includes them",
     )
     p.add_argument("--json", default=None, help="write JSON report to this path")
     p.add_argument(
@@ -211,61 +463,91 @@ def main() -> int:
         help="if > 0, displace +/- along imaginary mode and "
         "minimize to trace the MEP basins (Angstrom)",
     )
+    p.add_argument(
+        "--irc-force",
+        type=float,
+        default=0.005,
+        help="maximum atomic force for basin relaxation (eV/Angstrom)",
+    )
     args = p.parse_args()
 
-    atoms = load_geometry(args.geometry, args.reference)
-    attach_metatomic(atoms, args.model)
+    if args.oracle_stencil:
+        if args.model or args.uma_engine:
+            p.error("--oracle-stencil supplies the measured energies and forces")
+        if args.irc_step > 0:
+            p.error(
+                "--irc-step requires a live model for measurements beyond the stencil"
+            )
+        from oracle_stencil import OracleStencilCalculator
 
-    saddle_energy = float(atoms.get_potential_energy())
-    max_force = float(np.max(np.linalg.norm(atoms.get_forces(), axis=1)))
+        calculator = OracleStencilCalculator(args.oracle_stencil)
+        if calculator.displacement != args.displacement:
+            p.error("--displacement must match the measured oracle stencil")
+        atoms = (
+            load_geometry(args.geometry, args.reference)
+            if args.geometry
+            else Atoms(
+                numbers=calculator.numbers,
+                positions=calculator.positions[0].reshape(-1, 3),
+                cell=calculator.cell,
+            )
+        )
+        calculator.attach(atoms)
+    elif not args.geometry or not args.model:
+        p.error("provide --geometry and --model, or --oracle-stencil")
+    else:
+        atoms = load_geometry(args.geometry, args.reference)
 
-    Hmw = central_difference_hessian(atoms, args.displacement)
-    P = projector_rigid(atoms)
-    Hproj = P @ Hmw @ P
-    eigvals, eigvecs = np.linalg.eigh(Hproj)
+    if args.uma_engine:
+        from rgpot_uma_calculator import UmaEngineCalculator
 
-    # Frequencies in cm^-1 (imaginary -> negative sign on the cm^-1 value).
-    freqs = np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
-    real = np.abs(freqs) > args.freq_tol
-    imag = freqs < -args.freq_tol
-    n_imag = int(imag.sum())
+        atoms.calc = UmaEngineCalculator(
+            args.model,
+            args.uma_engine,
+            args.uma_schema,
+            charge=args.uma_charge,
+            spin=args.uma_spin,
+            task=args.uma_task,
+        )
+    elif not args.oracle_stencil:
+        attach_metatomic(atoms, args.model)
 
-    report = {
-        "geometry": args.geometry,
-        "model": args.model,
-        "n_atoms": len(atoms),
-        "energy_eV": saddle_energy,
-        "max_force_eV_per_A": max_force,
-        "n_dof": int(real.sum()),
-        "n_zero_modes_filtered_out": int(3 * len(atoms) - real.sum()),
-        "n_imaginary": n_imag,
-        "is_first_order_saddle": n_imag == 1,
-        "frequencies_cm_inv": [float(x) for x in freqs],
-        "smallest_5": [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
-        "imaginary_frequencies_cm_inv": [float(x) for x in freqs[imag]],
-    }
+    report = analyze_saddle(
+        atoms, args.displacement, args.freq_tol, args.irc_step, args.irc_force
+    )
+    report.update(
+        geometry=args.geometry or str(args.oracle_stencil),
+        model=args.model,
+        potential_backend=(
+            "oracle_stencil"
+            if args.oracle_stencil
+            else "uma"
+            if args.uma_engine
+            else "metatomic"
+        ),
+    )
 
-    if args.irc_step > 0.0 and n_imag == 1:
-        from ase.optimize import LBFGS
+    if args.oracle_stencil:
+        with args.oracle_stencil.open("rb") as stream:
+            checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+        report["oracle_stencil"] = {
+            "path": str(args.oracle_stencil),
+            "sha256": checksum,
+            "oracle_calls": atoms.calc.recorded_oracle_calls,
+            "additional_oracle_calls": atoms.calc.oracle_calls,
+            "measurements_used": atoms.calc.measurements_used,
+            "measurement_wall_s": atoms.calc.wall_s,
+        }
 
-        ts_pos = atoms.get_positions().copy()
-        ts_mode = eigvecs[:, imag][:, 0].reshape(-1, 3)
-        ts_mode = ts_mode / np.linalg.norm(ts_mode)
-        for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
-            atoms.set_positions(ts_pos + direction * args.irc_step * ts_mode)
-            opt = LBFGS(atoms, logfile=None)
-            opt.run(fmax=0.05, steps=200)
-            e = float(atoms.get_potential_energy())
-            report.setdefault("irc", {})[label] = {
-                "energy_eV": e,
-                "delta_eV": e - saddle_energy,
-                "max_force_eV_per_A": float(
-                    np.max(np.linalg.norm(atoms.get_forces(), axis=1))
-                ),
-                "steps": int(opt.get_number_of_steps()),
-            }
-        atoms.set_positions(ts_pos)
-
+    if args.uma_engine:
+        report["uma"] = {
+            "engine": atoms.calc.engine,
+            "charge": args.uma_charge,
+            "spin": args.uma_spin,
+            "task": args.uma_task,
+            "oracle_calls": atoms.calc.oracle_calls,
+        }
+        atoms.calc.close()
     out = json.dumps(report, indent=2)
     print(out)
     if args.json:

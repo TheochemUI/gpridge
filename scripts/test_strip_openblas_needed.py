@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
+import shutil
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "strip_openblas_needed.py"
@@ -22,6 +24,32 @@ def main() -> int:
     )
     assert proc.returncode == 1, proc
     assert "not a file" in proc.stderr
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source, target = root / "source.so", root / "target.so"
+        shutil.copy2(Path(sys.executable).resolve(), source)
+        foreign, runtime = root / "foreign", root / "runtime"
+        subprocess.run(
+            ["patchelf", "--force-rpath", "--set-rpath", str(foreign), str(source)],
+            check=True,
+        )
+        original = source.read_bytes()
+        for needed in (False, True):
+            if needed:
+                subprocess.run(
+                    ["patchelf", "--add-needed", "libopenblas.so.fixture", str(source)],
+                    check=True,
+                )
+                original = source.read_bytes()
+            proc = _run([sys.executable, str(SCRIPT), str(source), str(target), str(runtime)])
+            assert proc.returncode == 0, proc
+            assert source.read_bytes() == original
+            search = _run(["patchelf", "--print-rpath", str(target)])
+            assert search.returncode == 0, search
+            assert search.stdout.strip() == f"$ORIGIN:{runtime}", search.stdout
+            dependencies = _run(["patchelf", "--print-needed", str(target)])
+            assert dependencies.returncode == 0, dependencies
+            assert "libopenblas" not in dependencies.stdout, dependencies.stdout
     print("test_strip_openblas_needed: ok")
     return 0
 

@@ -3,9 +3,555 @@
 #include <array>
 #include <string>
 
+#include "../../gpr/dimer/Dimer.h"
+
 #define main gprd_main_for_test
 #include "../../main.cpp"
 #undef main
+
+namespace {
+
+struct SeedKernelFile {
+    std::filesystem::path directory =
+        std::filesystem::temp_directory_path() /
+        ("gprd-seed-" + std::to_string(std::random_device{}()) + "-" +
+         std::to_string(std::random_device{}()));
+
+    explicit SeedKernelFile(const std::string& contents)
+    {
+        if (!std::filesystem::create_directory(directory))
+            throw std::runtime_error("could not create seed fixture directory");
+        std::ofstream(directory / "kernel.txt") << contents;
+    }
+
+    ~SeedKernelFile()
+    {
+        std::filesystem::remove_all(directory);
+    }
+};
+
+void configureSeedKernelDimer(atmd::AtomicDimer& dimer)
+{
+    auto& atoms = dimer.atoms_config;
+    atoms.positions.resize(1, 9);
+    atoms.positions << 0, 0, 0, 1, 0, 0, 3, 0, 0;
+    atoms.atomicNrs.resize(1, 3);
+    atoms.atomicNrs << 6, 1, 8;
+    atoms.type.resize(1, 3);
+    atoms.type << 0, 1, 2;
+    atoms.is_frozen.resize(1, 3);
+    atoms.is_frozen << MOVING_ATOM, MOVING_ATOM, FROZEN_ATOM;
+    atoms.atoms_mov.positions = atoms.positions.leftCols(6);
+    atoms.atoms_mov.type = atoms.type.leftCols(2);
+    atoms.atoms_froz_active.positions = atoms.positions.rightCols(3);
+    atoms.atoms_froz_active.type = atoms.type.rightCols(1);
+    atoms.pairtype.resize(3, 3);
+    atoms.pairtype << EMPTY, 0, 1, 0, EMPTY, 2, 1, 2, EMPTY;
+    atoms.n_pt = 3;
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 2.0;
+    parameters.constSigma2.value = 0.3;
+    parameters.sigma2.value = 0.1;
+    parameters.gp_sigma2.value = 0.1;
+    auto* gp = dimer.getGPRModel();
+    gp->initialize(parameters, atoms);
+    gp->getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.4);
+}
+
+}  // namespace
+
+TEST(GprdCliTest, SeedKernelRoundTripPreservesOutputUnitsAndDestinationNoise)
+{
+    atmd::AtomicDimer source, destination;
+    configureSeedKernelDimer(source);
+    configureSeedKernelDimer(destination);
+    auto* source_gp = source.getGPRModel();
+    source_gp->restoreOutputTransform(-3.0, 2.0, true);
+    source_gp->getSexpAtCovarianceFunction().setMagnSigma2(5.0);
+    source_gp->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.2, 0.4,
+        0.8;
+    std::ostringstream contents;
+    gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+    SeedKernelFile file(contents.str());
+    // A handoff changes the moving geometry without changing the descriptor.
+    destination.atoms_config.atoms_mov.positions(0, 0) = 0.5;
+    applySeedKernel(file.directory.c_str(), destination, true);
+    const auto* gp = destination.getGPRModel();
+    EXPECT_DOUBLE_EQ(gp->outputMean(), -3.0);
+    EXPECT_DOUBLE_EQ(gp->outputScale(), 2.0);
+    EXPECT_TRUE(gp->outputMeanFrozen());
+    EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(), 5.0);
+    EXPECT_TRUE(gp->getSexpAtCovarianceFunction().getLengthScaleRef().isApprox(
+        source_gp->getSexpAtCovarianceFunction().getLengthScaleRef(), 0.0));
+    EXPECT_DOUBLE_EQ(gp->getLikGaussian().getSigma2(), 0.025);
+    EXPECT_DOUBLE_EQ(gp->getSigma2(), 0.1);
+}
+
+TEST(GprdCliTest, SeedArchivePreservesChartAndHeatComponents)
+{
+    for (const bool charted: {false, true}) {
+        SCOPED_TRACE(::testing::Message() << "charted=" << charted);
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        configureSeedKernelDimer(destination);
+        auto* source_gp = source.getGPRModel();
+        auto& covariance = source_gp->getSexpAtCovarianceFunction();
+        covariance.getAtomisticLengthScaleRef() << 0.2, 0.4, 0.8;
+        source_gp->restoreOutputTransform(-3.0, 2.0, true);
+        ASSERT_EQ(source_gp->setLikelihoodNoiseVariance(0.004),
+                  gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Updated);
+        gpr::Coord reference(4, 6);
+        reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0, 0.0, 0.1, 0.0, 1.2, 0.1, 0.0,
+            0.0, 0.1, 0.0, 1.3, 0.0, 0.1, 0.0, 0.1, 0.0, 1.4, 0.1, 0.1;
+        if (charted) {
+            auto internals =
+                std::make_shared<gpr::geometry::InternalCoordinateSet>(
+                    2, std::vector<char>{},
+                    std::vector<gpr::geometry::PrimitiveInternal>{
+                        gpr::geometry::PrimitiveInternal::bond(0, 1)});
+            auto chart =
+                std::make_shared<gpr::geometry::InternalCoordinateChart>(
+                    internals, reference.row(1).transpose());
+            source_gp->setInternalCoordinateChart(chart, 0.37);
+        }
+        covariance.setGeodesicHeatReferencePath(reference, 0.7);
+        source_gp->setGeodesicHeatPrior(covariance.geodesicHeatKernel());
+        covariance.getAtomisticLengthScaleRef() *= 1.5;
+        const auto expected =
+            covariance.assembledOperator()->jointEnergyGradientCovariance(
+                reference);
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+        SeedKernelFile file(contents.str());
+        ASSERT_TRUE(
+            applySeedKernel(file.directory.c_str(), destination, true, true));
+        const auto& restored =
+            destination.getGPRModel()->getSexpAtCovarianceFunction();
+        EXPECT_EQ(restored.usesManifoldChart(), charted);
+        ASSERT_TRUE(restored.usesGeodesicHeatKernel());
+        EXPECT_TRUE(restored.getAtomisticLengthScaleRef().isApprox(
+            covariance.getAtomisticLengthScaleRef(), 0.0));
+        EXPECT_TRUE(restored.getLengthScaleRef().isApprox(
+            covariance.getLengthScaleRef(), 0.0));
+        EXPECT_TRUE(restored.assembledOperator()
+                        ->jointEnergyGradientCovariance(reference)
+                        .isApprox(expected, 1e-12));
+
+        gpr::Observation training;
+        training.R = reference;
+        training.E.resize(reference.rows(), 1);
+        training.G.resize(reference.rows(), reference.cols());
+        for (Eigen::Index row = 0; row < reference.rows(); ++row) {
+            const Eigen::Vector3d bond =
+                reference.row(row).segment<3>(3).transpose() -
+                reference.row(row).head<3>().transpose();
+            const double stretch = bond.norm() - 1.2;
+            training.E(row, 0) = -3.0 + 0.05 * stretch * stretch;
+            const Eigen::Vector3d gradient = 0.1 * stretch * bond.normalized();
+            training.G.row(row).head<3>() = -gradient.transpose();
+            training.G.row(row).tail<3>() = gradient.transpose();
+        }
+        auto* destination_gp = destination.getGPRModel();
+        source_gp->updateModelWithFullData(training);
+        destination_gp->updateModelWithFullData(training);
+        gpr::Observation source_query, destination_query;
+        source_query.R = 0.5 * (reference.row(1) + reference.row(2));
+        destination_query.R = source_query.R;
+        source_gp->calculatePotentialDispatched(source_query);
+        destination_gp->calculatePotentialDispatched(destination_query);
+        EXPECT_TRUE(destination_query.E.isApprox(source_query.E, 1e-12));
+        EXPECT_TRUE(destination_query.G.isApprox(source_query.G, 1e-12));
+        source_gp->calculateVarianceDispatched(source_query);
+        destination_gp->calculateVarianceDispatched(destination_query);
+        EXPECT_TRUE(destination_query.E.isApprox(source_query.E, 1e-12));
+        EXPECT_TRUE(destination_query.G.isApprox(source_query.G, 1e-12));
+        Eigen::VectorXd source_action, destination_action;
+        const Eigen::VectorXd direction = Eigen::VectorXd::Unit(6, 4);
+        ASSERT_TRUE(source_gp->calculateMeanHessianVectorDispatched(
+            source_query.R, direction, source_action));
+        ASSERT_TRUE(destination_gp->calculateMeanHessianVectorDispatched(
+            destination_query.R, direction, destination_action));
+        EXPECT_TRUE(destination_action.isApprox(source_action, 1e-11));
+    }
+}
+
+TEST(GprdCliTest, InvalidComposedSeedLeavesTheDestinationIntact)
+{
+    atmd::AtomicDimer source;
+    configureSeedKernelDimer(source);
+    auto* source_gp = source.getGPRModel();
+    gpr::Coord reference(2, 6);
+    reference << 0.0, 0.1, 0.0, 1.1, 0.0, 0.0, 0.0, 0.1, 0.0, 1.2, 0.1, 0.0;
+    source_gp->getSexpAtCovarianceFunction().setGeodesicHeatReferencePath(
+        reference, 0.7);
+    source_gp->restoreOutputTransform(-3.0, 2.0, true);
+    std::ostringstream contents;
+    gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+    for (const std::string record: {"components", "heat", "identity"}) {
+        SCOPED_TRACE(record);
+        std::string truncated = contents.str();
+        const auto begin = truncated.find(record + " ");
+        ASSERT_NE(begin, std::string::npos);
+        truncated.erase(begin, truncated.find('\n', begin) - begin + 1);
+        SeedKernelFile file(truncated);
+        atmd::AtomicDimer destination;
+        configureSeedKernelDimer(destination);
+        ASSERT_FALSE(
+            applySeedKernel(file.directory.c_str(), destination, false, true));
+        const auto* gp = destination.getGPRModel();
+        EXPECT_DOUBLE_EQ(gp->outputMean(), 0.0);
+        EXPECT_DOUBLE_EQ(gp->outputScale(), 1.0);
+        EXPECT_DOUBLE_EQ(gp->getSigma2(), 0.1);
+        EXPECT_FALSE(
+            gp->getSexpAtCovarianceFunction().usesGeodesicHeatKernel());
+        EXPECT_FALSE(gp->getSexpAtCovarianceFunction().usesManifoldChart());
+        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(),
+                         2.0);
+    }
+}
+
+TEST(GprdCliTest, ArchiveNoiseHandoffPreservesThePhysicalPosterior)
+{
+    atmd::AtomicDimer source, destination;
+    configureSeedKernelDimer(source);
+    configureSeedKernelDimer(destination);
+    auto* source_gp = source.getGPRModel();
+    auto* destination_gp = destination.getGPRModel();
+    source_gp->restoreOutputTransform(-3.0, 2.0, true);
+    ASSERT_EQ(
+        source_gp->setLikelihoodNoiseVariance(0.004),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    source_gp->getSexpAtCovarianceFunction().setMagnSigma2(5.0);
+    std::ostringstream contents;
+    gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+    SeedKernelFile file(contents.str());
+    std::string directory = file.directory.string();
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-seed-archive"),
+        directory.data(),
+        const_cast<char*>("--gp-seed-noise"),
+        const_cast<char*>("archive"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    ASSERT_TRUE(applySeedKernel(cli.gp_seed_archive.c_str(), destination, true,
+                                cli.gp_seed_noise == "archive"));
+    EXPECT_DOUBLE_EQ(destination_gp->getLikGaussian().getSigma2(), 0.001);
+    EXPECT_DOUBLE_EQ(destination_gp->getSigma2(), 0.004);
+    EXPECT_DOUBLE_EQ(destination_gp->outputScale(), 2.0);
+
+    gpr::Observation training;
+    training.R.resize(2, 6);
+    training.R << 0.0, 0.2, 0.1, 1.1, -0.1, 0.2, 0.1, 0.1, -0.1, 1.2, 0.2, 0.1;
+    training.E.resize(1, 2);
+    training.E << -3.2, -2.8;
+    training.G.resize(2, 6);
+    training.G << 0.2, -0.1, 0.3, -0.3, 0.1, -0.2, 0.1, 0.2, -0.1, -0.2, -0.1,
+        0.3;
+    source_gp->updateModelWithFullData(training);
+    destination_gp->updateModelWithFullData(training);
+    gpr::Observation expected, actual;
+    expected.R = 0.5 * (training.R.topRows(1) + training.R.bottomRows(1));
+    actual.R = expected.R;
+    source_gp->calculatePotentialDispatched(expected);
+    destination_gp->calculatePotentialDispatched(actual);
+    EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-12));
+    source_gp->calculateVarianceDispatched(expected);
+    destination_gp->calculateVarianceDispatched(actual);
+    EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-12));
+}
+
+TEST(GprdCliTest, InitializedDimerPreservesTheSeedBoundaryCondition)
+{
+    for (const bool nonperiodic: {false, true}) {
+        SCOPED_TRACE(nonperiodic);
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        gpr::InputParameters parameters;
+        parameters.gp_nonperiodic.value = nonperiodic;
+        parameters.magnSigma2.value = 2.0;
+        parameters.constSigma2.value = 0.3;
+        parameters.sigma2.value = 0.1;
+        parameters.gp_sigma2.value = 0.1;
+        const std::array<double, 9> box = {30, 0, 0, 0, 30, 0, 0, 0, 30};
+        std::copy(box.begin(), box.end(), parameters.cell_dimensions.value);
+        for (std::size_t i = 0; i < box.size(); ++i)
+            source.atoms_config.cell[i] = nonperiodic ? 0.0 : box[i];
+        auto* source_gp = source.getGPRModel();
+        source_gp->initialize(parameters, source.atoms_config);
+        source_gp->restoreOutputTransform(-3.0, 2.0, true);
+        source_gp->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.2,
+            0.4, 0.8;
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source_gp, source.atoms_config);
+        SeedKernelFile file(contents.str());
+
+        auto incoming = source.atoms_config;
+        std::copy(box.begin(), box.end(), incoming.cell);
+        gpr::Observation observations, midpoint;
+        midpoint.R = incoming.atoms_mov.positions;
+        gpr::Coord orientation = gpr::Coord::Zero(1, midpoint.R.cols());
+        orientation(0, 0) = 1.0;
+        destination.initialize(parameters, observations, midpoint, orientation,
+                               incoming);
+        for (std::size_t i = 0; i < box.size(); ++i) {
+            EXPECT_DOUBLE_EQ(destination.atoms_config.cell[i],
+                             source.atoms_config.cell[i]);
+            EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[i], box[i]);
+        }
+        ASSERT_TRUE(
+            applySeedKernel(file.directory.c_str(), destination, true, true));
+        EXPECT_DOUBLE_EQ(destination.getGPRModel()->outputMean(), -3.0);
+        EXPECT_DOUBLE_EQ(destination.getGPRModel()->outputScale(), 2.0);
+        EXPECT_TRUE(destination.getGPRModel()
+                        ->getSexpAtCovarianceFunction()
+                        .getLengthScaleRef()
+                        .isApprox(source_gp->getSexpAtCovarianceFunction()
+                                      .getLengthScaleRef(),
+                                  0.0));
+    }
+}
+
+TEST(GprdCliTest, ArchiveNoiseRequiresAnArchiveArgument)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--gp-seed-noise"),
+        const_cast<char*>("archive"),
+    };
+    EXPECT_THROW(parseCli(argv.size(), argv.data()), std::invalid_argument);
+}
+
+TEST(GprdCliTest, ArchiveNoiseRequiresAValidRecordedVariance)
+{
+    for (const std::string replacement: {"", "sigma2 0\n"}) {
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        configureSeedKernelDimer(destination);
+        source.getGPRModel()->restoreOutputTransform(-3.0, 2.0, true);
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source.getGPRModel(),
+                                 source.atoms_config);
+        std::string seed = contents.str();
+        const auto begin = seed.find("sigma2 ");
+        ASSERT_NE(begin, std::string::npos);
+        seed.replace(begin, seed.find('\n', begin) - begin + 1, replacement);
+        SeedKernelFile file(seed);
+        ASSERT_FALSE(
+            applySeedKernel(file.directory.c_str(), destination, true, true));
+        const auto* gp = destination.getGPRModel();
+        EXPECT_DOUBLE_EQ(gp->outputMean(), 0.0);
+        EXPECT_DOUBLE_EQ(gp->outputScale(), 1.0);
+        EXPECT_DOUBLE_EQ(gp->getSigma2(), 0.1);
+        EXPECT_DOUBLE_EQ(gp->getLikGaussian().getSigma2(), 0.1);
+        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(),
+                         2.0);
+    }
+}
+
+TEST(GprdCliTest, SeedKernelChecksElementPairAndFrozenEnvironmentIdentity)
+{
+    for (int mutation = 0; mutation < 4; ++mutation) {
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        configureSeedKernelDimer(destination);
+        source.getGPRModel()->getSexpAtCovarianceFunction().setMagnSigma2(5.0);
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source.getGPRModel(),
+                                 source.atoms_config);
+        SeedKernelFile file(contents.str());
+        auto& atoms = destination.atoms_config;
+        if (mutation == 0) atoms.atomicNrs(0, 0) = 7;
+        if (mutation == 1) std::swap(atoms.type(0, 0), atoms.type(0, 1));
+        if (mutation == 2) {
+            std::swap(atoms.pairtype(0, 1), atoms.pairtype(0, 2));
+            std::swap(atoms.pairtype(1, 0), atoms.pairtype(2, 0));
+        }
+        if (mutation == 3) atoms.atoms_froz_active.positions(0, 0) += 0.1;
+        applySeedKernel(file.directory.c_str(), destination, true);
+        const auto* gp = destination.getGPRModel();
+        EXPECT_DOUBLE_EQ(gp->getSexpAtCovarianceFunction().getMagnSigma2(),
+                         2.0);
+        EXPECT_DOUBLE_EQ(gp->outputScale(), 1.0);
+    }
+}
+
+#ifdef USE_READCON
+TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
+{
+    SeedKernelFile file("");
+    const auto geometry = (file.directory / "pos.con").string();
+    std::ofstream(geometry)
+        << "Reactive type handoff\n0\n30 30 30\n90 90 90\n0 0\n0 0 0\n"
+           "2\n1 2\n12.011 1.008\nC\nCoordinates of Component 1\n"
+           "0 0 0 0 0\nH\nCoordinates of Component 2\n"
+           "1.3 0 0 0 1\n-1.5 0 0 0 2\n";
+    gpr::InputParameters parameters;
+    gpr::applyCanonicalReadconDimerDefaults(parameters, {});
+    parameters.magnSigma2.value = 2.0;
+    parameters.gp_sigma2.value = 1e-4;
+    parameters.sigma2.value = 1e-4;
+    atmd::AtomicDimer source;
+    setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, source, parameters);
+    auto& atoms = source.atoms_config;
+    ASSERT_EQ(atoms.type.size(), 3);
+    // Carbon and one hydrogen are reactive; the other hydrogen is a
+    // spectator. The unused carbon label is part of the pair-table layout.
+    atoms.type << 2, 3, 1;
+    const std::unordered_map<std::string, gpr::Index_t> names = {
+        {"Z6", 0}, {"Z1", 1}, {"Z6*", 2}, {"Z1*", 3}};
+    gpr::io::initializeAtomsConfiguration(atoms.positions, parameters, names,
+                                          atoms);
+    auto* source_gp = source.getGPRModel();
+    source_gp->initialize(parameters, atoms);
+    source_gp->getSexpAtCovarianceFunction().getLengthScaleRef() << 0.2, 0.4,
+        0.8;
+    ASSERT_GT(source_gp->getLikGaussian().getSigma2(), 0.0);
+    {
+        std::ofstream kernel(file.directory / "kernel.txt");
+        gpr::io::writeSeedKernel(kernel, *source_gp, atoms);
+    }
+
+    atmd::AtomicDimer destination;
+    setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, destination,
+                        parameters, nullptr, nullptr, file.directory.c_str());
+    ASSERT_TRUE(destination.atoms_config.type.isApprox(atoms.type, 0));
+    ASSERT_TRUE(destination.atoms_config.pairtype.isApprox(atoms.pairtype, 0));
+    ASSERT_EQ(destination.atoms_config.n_pt, 3u);
+    ASSERT_TRUE(
+        applySeedKernel(file.directory.c_str(), destination, true, true));
+    EXPECT_TRUE(
+        destination.getGPRModel()
+            ->getSexpAtCovarianceFunction()
+            .getLengthScaleRef()
+            .isApprox(
+                source_gp->getSexpAtCovarianceFunction().getLengthScaleRef(),
+                0.0));
+
+    const auto explicit_types = (file.directory / "types.dat").string();
+    std::ofstream(explicit_types) << "0 6 0\n1 1 1\n2 1 1\n";
+    atmd::AtomicDimer overridden;
+    setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, overridden,
+                        parameters, nullptr, nullptr, file.directory.c_str(),
+                        explicit_types.c_str());
+    EXPECT_EQ(overridden.atoms_config.type(0, 1),
+              overridden.atoms_config.type(0, 2));
+    EXPECT_FALSE(
+        applySeedKernel(file.directory.c_str(), overridden, true, true));
+}
+#endif
+
+TEST(GprdCliTest, InvalidSeedTypeRestorationLeavesTheAtomicDescriptorIntact)
+{
+    for (int mutation = 0; mutation < 7; ++mutation) {
+        atmd::AtomicDimer source, destination;
+        configureSeedKernelDimer(source);
+        configureSeedKernelDimer(destination);
+        const auto original =
+            gpr::io::seedKernelAtomsIdentity(destination.atoms_config);
+        auto& atoms = source.atoms_config;
+        if (mutation == 0) atoms.atomicNrs(0, 0) = 7;
+        if (mutation == 1) atoms.is_frozen(0, 0) = FROZEN_ATOM;
+        if (mutation == 2) atoms.type(0, 0) = atoms.type(0, 1);
+        if (mutation == 3) atoms.type(0, 0) = atoms.pairtype.rows();
+        if (mutation == 4) atoms.atoms_froz_active.positions(0, 0) += 0.1;
+        if (mutation == 5) {
+            std::swap(atoms.pairtype(0, 1), atoms.pairtype(0, 2));
+            std::swap(atoms.pairtype(1, 0), atoms.pairtype(2, 0));
+        }
+        std::ostringstream contents;
+        gpr::io::writeSeedKernel(contents, *source.getGPRModel(), atoms);
+        auto text = contents.str();
+        if (mutation == 6) text.erase(text.size() - 5);
+        std::istringstream input(text);
+        gpr::InputParameters parameters;
+        parameters.actdist_fro.value = 5.0;
+        EXPECT_FALSE(gpr::io::readSeedKernelAtomTypes(
+            input, destination.atoms_config, parameters))
+            << mutation;
+        EXPECT_EQ(gpr::io::seedKernelAtomsIdentity(destination.atoms_config),
+                  original)
+            << mutation;
+    }
+}
+
+TEST(GprdCliTest, IncompatibleSeedKernelDoesNotPartiallyReplaceParameters)
+{
+    for (const std::string& invalid:
+         {"lengthScale 2 0.2 0.3\n", "lengthScale 1 -0.2\n",
+          "lengthScale 1 0.2\nidentity incompatible-mapping\n",
+          "lengthScale 1\n"}) {
+        atmd::AtomicDimer dimer;
+        auto* gp = dimer.getGPRModel();
+        auto& covariance = gp->getSexpAtCovarianceFunction();
+        covariance.getLengthScaleRef() = gpr::FieldMatrixd::Constant(1, 1, 1.4);
+        covariance.setMagnSigma2(2.0);
+        gp->getConstantCovarianceFunction().setConstSigma2(0.3);
+        dimer.atoms_config.n_pt = 1;
+        SeedKernelFile file("magnSigma2 5\nconstSigma2 0.7\n" + invalid);
+        applySeedKernel(file.directory.c_str(), dimer);
+        EXPECT_DOUBLE_EQ(covariance.getMagnSigma2(), 2.0) << invalid;
+        EXPECT_DOUBLE_EQ(covariance.getLengthScaleRef()(0, 0), 1.4) << invalid;
+        EXPECT_DOUBLE_EQ(gp->getConstantCovarianceFunction().getConstSigma2(),
+                         0.3)
+            << invalid;
+    }
+}
+
+TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
+{
+    for (const char* profile: {"chemgp", "gprd_zbl"}) {
+        atmd::AtomicDimer dimer;
+        auto* gp = dimer.getGPRModel();
+        ASSERT_NE(gp, nullptr);
+        gp->setModelProfile(parseModelProfile(profile));
+        CliArgs cli;
+        cli.model_profile = profile;
+        cli.hyperparameter_mode = "map_lbfgs";
+        applyHyperparameterMode(cli, dimer);
+        EXPECT_EQ(gp->getModelProfile(), parseModelProfile(profile));
+        EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
+                  gpr::HyperparameterObjectiveMode::NLML);
+        EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+                  gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+    }
+}
+
+#ifdef USE_RGMIN
+TEST(GprdCliTest, LinkedDimerUsesAuthoritativeTranslationByDefault)
+{
+    const CliArgs cli;
+    const atmd::AtomicDimer atomic;
+    const dimer::Dimer rotation(0.01, true);
+    EXPECT_TRUE(cli.dimer_rgmin_translation);
+    EXPECT_TRUE(atomic.usesRgminTranslation());
+    EXPECT_TRUE(rotation.usesRgminTranslation());
+}
+
+TEST(GprdCliTest, ClassicProfilesRetainAnExplicitRgminOptimizer)
+{
+    for (const char* profile: {"chemgp", "gprd_zbl"}) {
+        atmd::AtomicDimer dimer;
+        auto* gp = dimer.getGPRModel();
+        ASSERT_NE(gp, nullptr);
+        gp->setModelProfile(parseModelProfile(profile));
+        CliArgs cli;
+        cli.model_profile = profile;
+        cli.hyperparameter_mode = "rgmin:lbfgs";
+        applyHyperparameterMode(cli, dimer);
+        EXPECT_EQ(gp->getModelProfile(), parseModelProfile(profile));
+        EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
+                  gpr::HyperparameterObjectiveMode::NLML);
+        EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+                  gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    }
+}
+#endif
 
 TEST(GprdCliTest, ParserOwnsStringOptionValues)
 {
@@ -32,6 +578,102 @@ TEST(GprdCliTest, ParserOwnsStringOptionValues)
     EXPECT_EQ(cli.uncertainty_mode, "map");
     EXPECT_STREQ(cli.hyperparameter_mode.c_str(), "scg");
     EXPECT_STREQ(cli.uncertainty_mode.c_str(), "map");
+}
+
+TEST(GprdCliTest, AcceptsIndependentCartesianValidationMeasurements)
+{
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT(
+        ([&] {
+            std::array<char*, 7> argv = {
+                const_cast<char*>("gprd"),
+                const_cast<char*>("--pos"),
+                const_cast<char*>("pos.con"),
+                const_cast<char*>("--oracle-stencil"),
+                const_cast<char*>("measurements.json"),
+                const_cast<char*>("--oracle-stencil-step"),
+                const_cast<char*>("0.0125"),
+            };
+            parseCli(static_cast<int>(argv.size()), argv.data());
+            std::exit(0);
+        }()),
+        ::testing::ExitedWithCode(0), "");
+}
+
+TEST(GprdCliTest, RejectsInvalidCartesianValidationDisplacements)
+{
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    for (const char* step: {"0", "-0.01", "nan", "inf"}) {
+        SCOPED_TRACE(step);
+        EXPECT_EXIT(
+            ([&] {
+                std::array<char*, 5> argv = {
+                    const_cast<char*>("gprd"),
+                    const_cast<char*>("--oracle-stencil"),
+                    const_cast<char*>("measurements.json"),
+                    const_cast<char*>("--oracle-stencil-step"),
+                    const_cast<char*>(step),
+                };
+                try {
+                    parseCli(static_cast<int>(argv.size()), argv.data());
+                } catch (const std::invalid_argument& error) {
+                    std::cerr << error.what();
+                    std::exit(42);
+                }
+                std::exit(0);
+            }()),
+            ::testing::ExitedWithCode(42), "finite and positive");
+    }
+}
+
+TEST(GprdCliTest, PairCutoffOptionsReachTheDimerAndItsGp)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-pair-cutoff"),
+        const_cast<char*>("5.0"),
+        const_cast<char*>("--gp-pair-cutoff-width"),
+        const_cast<char*>("0.8"),
+    };
+    auto selected = parseCli(argv.size(), argv.data());
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    applyGpCliOptions(selected, dimer);
+    EXPECT_DOUBLE_EQ(dimer.atoms_config.pair_cutoff, 5.0);
+    EXPECT_DOUBLE_EQ(dimer.atoms_config.pair_cutoff_width, 0.8);
+    EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getAtomsConfig().pair_cutoff, 5.0);
+    EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getAtomsConfig().pair_cutoff_width,
+                     0.8);
+    selected.gp_pair_cutoff_width = 6.0;
+    EXPECT_THROW(applyGpCliOptions(selected, dimer), std::invalid_argument);
+    const auto defaults = parseCli(3, argv.data());
+    EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff, 0.0);
+    EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff_width, 0.0);
+}
+
+TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-environment-residuals"),
+        const_cast<char*>("true"),
+    };
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_TRUE(selected.gp_environment_residuals);
+    EXPECT_FALSE(parseCli(3, argv.data()).gp_environment_residuals);
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+#if defined(GPR_USE_FEATOMIC) && defined(USE_RGMIN)
+    applyGpCliOptions(selected, dimer);
+    EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
+    EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
+#else
+    EXPECT_THROW(applyGpCliOptions(selected, dimer), std::invalid_argument);
+#endif
 }
 
 TEST(GprdCliTest, NwchemCliOptionsAreParsed)
@@ -111,14 +753,17 @@ TEST(GprdCliTest, NwchemScfTheoryWithXcPromotesToDft)
 
 TEST(GprdCliTest, PotentialWithoutPosReturnsError)
 {
-    std::array<char*, 3> argv = {
+    // argv[argc] must be a null pointer: MPI_Init walks the vector on MPI
+    // builds and a missing terminator reads past the array.
+    std::array<char*, 4> argv = {
         const_cast<char*>("gprd"),
         const_cast<char*>("--potential"),
         const_cast<char*>("lj"),
+        nullptr,
     };
 
-    EXPECT_EQ(gprd_main_for_test(static_cast<int>(argv.size()), argv.data()),
-              1);
+    EXPECT_EQ(
+        gprd_main_for_test(static_cast<int>(argv.size()) - 1, argv.data()), 1);
 }
 
 TEST(GprdCliTest, GpDimerTraceDefaultsOffAndParsesAutoAndDir)
@@ -166,4 +811,160 @@ TEST(GprdCliTest, NwchemClosedShellHfHasNoDftBlock)
     EXPECT_EQ(recipe.theory, "scf");
     EXPECT_EQ(recipe.scf_type, "rhf");
     EXPECT_TRUE(recipe.dft_input_block.empty());
+}
+
+TEST(GprdCliTest, MolecularBoundaryIsSelectableIndependentlyOfTheInputCell)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_TRUE(parseCli(argv.size(), argv.data()).gp_nonperiodic);
+    EXPECT_FALSE(parseCli(3, argv.data()).gp_nonperiodic);
+}
+
+TEST(GprdCliTest, KappaDimerSwitchingLengthIsSelectable)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--dimer-kappa-beta"),
+        const_cast<char*>("5.0"),
+    };
+    EXPECT_DOUBLE_EQ(parseCli(argv.size(), argv.data()).dimer_kappa_beta, 5.0);
+    EXPECT_DOUBLE_EQ(parseCli(3, argv.data()).dimer_kappa_beta, 0.0);
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(GprdCliTest, NativeEntryPreservesBorrowedMpi)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    std::array<char*, 4> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("lj"),
+        nullptr,
+    };
+    ASSERT_EQ(gprd_main_for_test(argv.size() - 1, argv.data()), 1);
+    int finalized = 0;
+    ASSERT_EQ(MPI_Finalized(&finalized), MPI_SUCCESS);
+    ASSERT_EQ(finalized, 0);
+    int size = 0;
+    ASSERT_EQ(MPI_Comm_size(MPI_COMM_WORLD, &size), MPI_SUCCESS);
+    EXPECT_GE(size, 1);
+}
+#endif
+
+TEST(GprdCliTest, ExplicitCholeskyAvoidsTheFullKernelEigensolve)
+{
+    for (const char* profile: {"extended", "gprd_zbl"}) {
+        SCOPED_TRACE(profile);
+        atmd::AtomicDimer dimer;
+        configureSeedKernelDimer(dimer);
+        std::array<const char*, 9> arguments = {
+            "gprd",    "--pos",
+            "pos.con", "--gp-hssvd",
+            "false",   "--gp-model-profile",
+            profile,   "--hyperparameter-mode",
+            "scg"};
+        std::vector<char*> argv;
+        for (const char* argument: arguments)
+            argv.push_back(const_cast<char*>(argument));
+        const auto cli = parseCli(argv.size(), argv.data());
+        applyGpCliOptions(cli, dimer);
+        auto* gp = dimer.getGPRModel();
+        EXPECT_FALSE(gp->getHssvdBackend());
+        gpr::Observation training;
+        training.R = dimer.atoms_config.atoms_mov.positions;
+        training.E = gpr::FieldMatrixd::Constant(1, 1, -1.0);
+        training.G = gpr::FieldMatrixd::Zero(1, training.R.cols());
+        gp->resetHssvdFactorizationCountersForTesting();
+        gp->updateModelWithFullData(training);
+        EXPECT_EQ(gp->hssvdFullFactorizationsForTesting(), 0u);
+        EXPECT_FALSE(gp->hasReusableHssvdPosterior());
+    }
+}
+
+TEST(GprdCliTest, FactorizationAndRotationCannotDisableMeasuredIndexRecovery)
+{
+    for (const bool spectral: {false, true}) {
+        for (const int analytic_rotation: {-1, 0, 1}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "spectral=" << spectral
+                         << " analytic_rotation=" << analytic_rotation);
+            atmd::AtomicDimer dimer;
+            configureSeedKernelDimer(dimer);
+            CliArgs cli;
+            cli.use_hssvd = spectral;
+            cli.dimer_hssvd_analytic_curvature = analytic_rotation;
+            applyGpCliOptions(cli, dimer);
+            applyDimerCliOptions(cli, dimer);
+            EXPECT_TRUE(dimer.measuredIndexRecoveryEnabled());
+            EXPECT_EQ(dimer.getGPRModel()->getHssvdBackend(), spectral);
+        }
+    }
+}
+
+TEST(GprdCliTest, DefaultCholeskyConditionsCloseAtomTrainingRows)
+{
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    CliArgs cli;
+    cli.use_hssvd = false;
+    applyGpCliOptions(cli, dimer);
+    auto* gp = dimer.getGPRModel();
+    EXPECT_TRUE(gp->getPrincipledNugget());
+    gp->getLikGaussian().setSigma2(1e-4);
+
+    gpr::Observation training;
+    training.R.resize(2, 6);
+    training.R << 0.0, 0.0, 0.0, 2e-5, 2e-5, 0.0, 0.0, 0.0, 0.0, 2.1e-5, 2e-5,
+        0.0;
+    training.E = gpr::FieldMatrixd::Constant(2, 1, -1.0);
+    training.G = gpr::FieldMatrixd::Zero(2, 6);
+    training.G.row(0) << 1.0, 1.0, 0.0, -1.0, -1.0, 0.0;
+    training.G.row(1) = training.G.row(0);
+    gp->updateModelWithFullData(training);
+    ASSERT_TRUE(gp->isDecomposedSuccessfully());
+    gpr::Observation query;
+    query.R = training.R.row(0);
+    gp->calculatePotentialDispatched(query);
+    ASSERT_TRUE(query.E.allFinite());
+    ASSERT_TRUE(query.G.allFinite());
+}
+
+TEST(GprdCliTest, ExplicitKernelRegularizationControlsReachTheModel)
+{
+    for (const char* enabled: {"true", "false"}) {
+        SCOPED_TRACE(enabled);
+        std::array<const char*, 7> arguments = {
+            "gprd",  "--pos",       "pos.con", "--principled-nugget",
+            enabled, "--kappa-max", "512"};
+        std::vector<char*> argv;
+        for (const char* argument: arguments)
+            argv.push_back(const_cast<char*>(argument));
+        atmd::AtomicDimer dimer;
+        configureSeedKernelDimer(dimer);
+        applyGpCliOptions(parseCli(argv.size(), argv.data()), dimer);
+        EXPECT_EQ(dimer.getGPRModel()->getPrincipledNugget(),
+                  std::string(enabled) == "true");
+        EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getKappaMax(), 512.0);
+    }
+}
+
+TEST(GprdCliTest,
+     ExplicitObjectiveSelectsItsRequiredFactorizationAfterTheProfile)
+{
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    CliArgs cli;
+    cli.model_profile = "gprd_zbl";
+    cli.hyperparameter_mode = "scg";
+    cli.hyperparameter_objective = "loo";
+    cli.use_hssvd = false;
+    applyGpCliOptions(cli, dimer);
+    const auto* gp = dimer.getGPRModel();
+    EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::LOO);
+    EXPECT_TRUE(gp->getHssvdBackend());
 }

@@ -16,6 +16,8 @@
 
 #include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/auxiliary/PairDistanceDomain.h"
+#include "../../../gpr/prior/ZBLPriorMean.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
 #endif
@@ -84,6 +86,26 @@ gpr::InputParameters makeTwoAtomGPParams()
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 5;
     return params;
+}
+
+gpr::neb::NEBPath makeCoupledForceClimbingBand()
+{
+    Eigen::VectorXd initial = Eigen::VectorXd::Zero(6);
+    Eigen::VectorXd final_state = Eigen::VectorXd::Zero(6);
+    initial(1) = -1.0;
+    final_state(1) = 1.0;
+    initial(3) = final_state(3) = 2.0;
+    gpr::neb::NEBPath path(initial, final_state, 1, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).evaluated = true;
+        path.image(i).energy = i == 1 ? 0.0 : -0.5;
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+    }
+    path.image(1).is_climbing = true;
+    path.image(1).gradient(0) = -1.0;
+    path.image(1).gradient(3) = 0.6;
+    path.computeNEBForces();
+    return path;
 }
 
 gpr::AtomsConfiguration makeTwoAtomGPConfig()
@@ -513,6 +535,129 @@ TEST(GPNEBTest, MinDistanceStepLimitPreventsContactCollapse)
     EXPECT_NEAR((benign - (positions + step)).norm(), 0.0, 1e-12);
 }
 
+TEST(GPNEBTest, RepeatedCompressionRetainsTheEndpointDistanceFloor)
+{
+    Eigen::VectorXd seed(6), step(6);
+    seed << 0, 0, 0, 1, 0, 0;
+    step << 0.4, 0, 0, -0.4, 0, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.4;
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+    Eigen::VectorXd positions = seed;
+    for (int iteration = 0; iteration < 30; ++iteration) {
+        positions = objective.stepPositions(positions, step);
+        EXPECT_GE((positions.head<3>() - positions.tail<3>()).norm(), 0.4);
+    }
+    EXPECT_NEAR((positions.head<3>() - positions.tail<3>()).norm(), 0.4, 1e-12);
+    step << -0.1, 0, 0, 0.1, 0, 0;
+    const Eigen::VectorXd separated = objective.stepPositions(positions, step);
+    EXPECT_GT((separated.head<3>() - separated.tail<3>()).norm(), 0.4);
+}
+
+TEST(GPNEBTest, ContactFloorUsesPeriodicPairDistances)
+{
+    Eigen::VectorXd seed(6), step(6);
+    seed << 0.2, 0, 0, 9.2, 0, 0;
+    step << -0.4, 0, 0, 0.4, 0, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.4;
+    options.cell = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+    const gpr::geometry::PairBox box(options.cell);
+    const auto pair_distance = [&](const Eigen::VectorXd& point) {
+        return std::sqrt(box.dist2(point.head<3>(), point.tail<3>()));
+    };
+    const double floor = 0.4 * pair_distance(seed);
+    Eigen::VectorXd positions = seed;
+    for (int i = 0; i < 30; ++i) {
+        positions = objective.stepPositions(positions, step);
+        EXPECT_GE(pair_distance(positions), floor);
+    }
+    EXPECT_NEAR(pair_distance(positions), floor, 1e-12);
+}
+
+// H2CO, HCN+H2 and the formamide cation on UMA: the endpoint scalar floor
+// (0.4 x the shortest pair, an H-H at 0.74 A) left C-O free down to 0.3 A,
+// the band relaxed it to 0.54-0.67 A and the oracle answered 100 eV/A.
+// With atomic numbers each pair stops at the ZBL prior's repulsion onset,
+// 0.75 of the covalent sum, whatever the H-H pair allows.
+TEST(GPNEBTest, ContactFloorIsPerElementPair)
+{
+    // Atoms: H, H (0.74 A apart) and C, O (1.15 A apart), far from the H2.
+    Eigen::VectorXd seed(12), step(12);
+    seed << 0, 0, 0, 0.74, 0, 0, 10, 0, 0, 11.15, 0, 0;
+    step << 0, 0, 0, 0, 0, 0, 0.2, 0, 0, -0.2, 0, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    const auto co_distance = [](const Eigen::VectorXd& p) {
+        return (p.segment<3>(6) - p.segment<3>(9)).norm();
+    };
+    const double onset = gpr::priors::ZBLPriorMean::repulsionOnsetRadius(6, 8);
+    {
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+        options.n_atoms = 4;
+        options.min_distance_ratio_limit = 0.4;
+        options.atomic_numbers = {1, 1, 6, 8};
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i) {
+            positions = objective.stepPositions(positions, step);
+            EXPECT_GE(co_distance(positions), onset - 1e-12);
+        }
+        EXPECT_NEAR(co_distance(positions), onset, 1e-12);
+        // An opening step from the wall passes through unchanged.
+        const Eigen::VectorXd opened =
+            objective.stepPositions(positions, Eigen::VectorXd(-step));
+        EXPECT_NEAR(co_distance(opened), onset + 0.4, 1e-12);
+    }
+    {
+        // Without atomic numbers the endpoint scalar bound alone applies.
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+        options.n_atoms = 4;
+        options.min_distance_ratio_limit = 0.4;
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i)
+            positions = objective.stepPositions(positions, step);
+        EXPECT_NEAR(co_distance(positions), 0.4 * 0.74, 1e-12);
+    }
+}
+
+TEST(GPNEBTest, ElementPairContactFloorRatioAndCutoff)
+{
+    const gpr::geometry::ElementPairContactFloor floor(0.3, {1, 1, 6, 8});
+    EXPECT_TRUE(floor.active());
+    EXPECT_NEAR(floor.floor(0, 1), 0.75 * 0.62, 1e-12);
+    EXPECT_NEAR(floor.floor(2, 3), 0.75 * (0.76 + 0.66), 1e-12);
+    EXPECT_NEAR(floor.cutoff(), 0.75 * (0.76 + 0.66), 1e-12);
+    Eigen::VectorXd positions(12);
+    positions << 0, 0, 0, 0.74, 0, 0, 10, 0, 0, 11.15, 0, 0;
+    EXPECT_DOUBLE_EQ(floor.minimumRatio(positions, {}), 1.0);
+    EXPECT_FALSE(floor.violated(positions, {}));
+    positions(9) = 10.6;  // C-O at 0.6 A: below 1.065, above the scalar.
+    EXPECT_NEAR(floor.minimumRatio(positions, {}), 0.6 / (0.75 * (0.76 + 0.66)),
+                1e-12);
+    EXPECT_TRUE(floor.violated(positions, {}));
+    // The scalar floor alone (no numbers) accepts the same geometry.
+    const gpr::geometry::ElementPairContactFloor scalar_only(0.3, {});
+    EXPECT_FALSE(scalar_only.violated(positions, {}));
+    EXPECT_FALSE(gpr::geometry::ElementPairContactFloor().active());
+}
+
+TEST(GPNEBTest, ContactCutoffExcludesFrozenPairsAndIncludesMovingFrozenPairs)
+{
+    Eigen::VectorXd positions(9);
+    positions << 0, 0, 0, 1, 0, 0, 1.01, 0, 0;
+    EXPECT_DOUBLE_EQ(
+        gpr::geometry::minimumContactDistance(positions, {}, 0.4, 1), 0.4);
+    positions(0) = 0.8;
+    EXPECT_NEAR(gpr::geometry::minimumContactDistance(positions, {}, 0.4, 1),
+                0.2, 1e-15);
+}
+
 TEST(GPNEBTest, InternalTrustFloorsSpectatorsAtKindMedian)
 {
     // The 0-1 bond barely changes (1e-9 per segment); the 0-2 bond
@@ -599,6 +744,44 @@ TEST(GPNEBTest, LowerBarrierActionsHaveStableDiagnosticNames)
     EXPECT_STREQ(
         oieLowerBarrierActionName(OieLowerBarrierAction::RestoreCertifiedBest),
         "restore_best");
+}
+
+TEST(GPNEBTest, SurrogateRefreshIsContinuousAtNoisyObservedGeometry)
+{
+    gpr::Observation training;
+    const Eigen::VectorXd origin = Eigen::VectorXd::Zero(1);
+    gpr::neb::detail::appendObservationRow(training, origin, 1.1,
+                                           Eigen::VectorXd::Constant(1, 0.2));
+    const auto predict = [](gpr::neb::Image& image) {
+        const double x = image.positions(0);
+        image.energy = std::exp(-0.5 * x * x);
+        image.gradient = Eigen::VectorXd::Constant(1, -x * image.energy);
+    };
+    gpr::neb::Image center, plus, minus;
+    center.positions = origin;
+    center.evaluated = true;
+    center.energy = 1.1;
+    center.gradient = Eigen::VectorXd::Constant(1, 0.2);
+    constexpr double step = 1e-4;
+    plus.positions = Eigen::VectorXd::Constant(1, step);
+    minus.positions = Eigen::VectorXd::Constant(1, -step);
+    for (auto* image: {&center, &plus, &minus}) {
+        ASSERT_TRUE(gpr::neb::detail::refreshOieImage(*image, training, false,
+                                                      predict));
+        EXPECT_FALSE(image->evaluated);
+    }
+    EXPECT_DOUBLE_EQ(center.energy, 1.0);
+    EXPECT_NEAR(center.gradient(0), (plus.energy - minus.energy) / (2.0 * step),
+                1e-12);
+    EXPECT_NEAR((plus.energy - center.energy) / step, center.gradient(0), step);
+    EXPECT_NEAR((center.energy - minus.energy) / step, center.gradient(0),
+                step);
+
+    ASSERT_TRUE(
+        gpr::neb::detail::refreshOieImage(center, training, true, predict));
+    EXPECT_TRUE(center.evaluated);
+    EXPECT_DOUBLE_EQ(center.energy, 1.1);
+    EXPECT_DOUBLE_EQ(center.gradient(0), 0.2);
 }
 
 TEST(GPNEBTest, RestoreObservedImageIfPresentInstallsExactEnergyAndGradient)
@@ -1246,6 +1429,61 @@ TEST(GPNEBTest, FixedPointMeasuredCandidateMovesOnlySelectedImage)
             i == selected_image ? proposal[i] : path.image(i).positions;
         EXPECT_TRUE(candidate[i].isApprox(expected, 1e-12));
     }
+}
+
+TEST(GPNEBTest, ClimbingRecoveryAcceptsMeasuredResidualDescent)
+{
+    auto source = makeCoupledForceClimbingBand();
+    auto candidate = source;
+    candidate.image(1).positions += 0.1 * source.nebForce(1);
+    candidate.image(1).gradient(0) = -1.02;
+    candidate.image(1).gradient(3) = 0.5;
+    ASSERT_GT(candidate.saddleForce(1), source.saddleForce(1));
+    ASSERT_LT(candidate.image(1).gradient.norm(),
+              source.image(1).gradient.norm());
+
+    const auto assessment =
+        gpr::neb::detail::assessMeasuredClimbingStep(source, candidate, 1);
+    EXPECT_EQ(assessment.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Accept);
+    EXPECT_FALSE(assessment.backtrack_fraction.has_value());
+    EXPECT_DOUBLE_EQ(source.saddleForce(1), 1.0);
+    EXPECT_DOUBLE_EQ(candidate.saddleForce(1), 1.02);
+}
+
+TEST(GPNEBTest, ClimbingRecoveryBacktracksTheFullMeasuredResidual)
+{
+    auto source = makeCoupledForceClimbingBand();
+    auto candidate = source;
+    candidate.image(1).positions += source.nebForce(1);
+    candidate.image(1).gradient(0) = -1.2;
+    candidate.image(1).gradient(3) = -0.4;
+    ASSERT_GT(candidate.image(1).gradient.norm(),
+              source.image(1).gradient.norm());
+
+    const auto assessment =
+        gpr::neb::detail::assessMeasuredClimbingStep(source, candidate, 1);
+    EXPECT_EQ(assessment.action,
+              gpr::neb::detail::MeasuredResidualStepAction::Backtrack);
+    ASSERT_TRUE(assessment.backtrack_fraction.has_value());
+    EXPECT_NEAR(*assessment.backtrack_fraction, 5.0 / 13.0, 1e-14);
+}
+
+TEST(GPNEBTest, ClimbingRecoveryRequiresMeasuredSingleImageMotion)
+{
+    const auto source = makeCoupledForceClimbingBand();
+    auto candidate = source;
+    candidate.image(1).positions += 0.1 * source.nebForce(1);
+    candidate.image(1).gradient *= 0.5;
+    candidate.image(1).evaluated = false;
+    EXPECT_EQ(gpr::neb::detail::assessMeasuredClimbingStep(source, candidate, 1)
+                  .action,
+              gpr::neb::detail::MeasuredResidualStepAction::Reject);
+    candidate.image(1).evaluated = true;
+    candidate.image(0).positions(0) += 0.1;
+    EXPECT_EQ(gpr::neb::detail::assessMeasuredClimbingStep(source, candidate, 1)
+                  .action,
+              gpr::neb::detail::MeasuredResidualStepAction::Reject);
 }
 
 TEST(GPNEBTest, FixedPointCandidateRequiresStrictMeasuredForceImprovement)

@@ -10,6 +10,8 @@
 #include <set>
 #include <stdexcept>
 
+#include "MinImage.h"
+
 namespace gpr {
 namespace geometry {
 
@@ -67,12 +69,12 @@ void addAtomGradient(Eigen::VectorXd& gradient, int atom,
 }
 
 double primitiveValue(const PrimitiveInternal& primitive,
-                      const Eigen::VectorXd& x)
+                      const Eigen::VectorXd& x, const PairBox& box)
 {
     if (primitive.kind == PrimitiveKind::Bond) {
         const auto a = atomPosition(x, primitive.atoms[0]);
         const auto b = atomPosition(x, primitive.atoms[1]);
-        const double r = (b - a).norm();
+        const double r = box.displacement(a, b).norm();
         if (r <= std::numeric_limits<double>::min()) {
             throw std::invalid_argument(
                 "internal coordinate bond has zero length");
@@ -83,23 +85,38 @@ double primitiveValue(const PrimitiveInternal& primitive,
         const auto a = atomPosition(x, primitive.atoms[0]);
         const auto b = atomPosition(x, primitive.atoms[1]);
         const auto c = atomPosition(x, primitive.atoms[2]);
-        const auto u = a - b;
-        const auto v = c - b;
+        const auto u = box.displacement(b, a);
+        const auto v = box.displacement(b, c);
         const double denom = u.norm() * v.norm();
         if (denom <= std::numeric_limits<double>::min()) {
             throw std::invalid_argument(
                 "internal coordinate angle has zero-length leg");
         }
-        return std::acos(u.dot(v) / denom);
+        return std::atan2(u.cross(v).norm(), u.dot(v));
+    }
+    if (primitive.kind == PrimitiveKind::LinearBend) {
+        const auto a = atomPosition(x, primitive.atoms[0]);
+        const auto b = atomPosition(x, primitive.atoms[1]);
+        const auto c = atomPosition(x, primitive.atoms[2]);
+        const auto u = box.displacement(b, a);
+        const auto v = box.displacement(b, c);
+        const double ru = u.norm();
+        const double rv = v.norm();
+        if (ru <= std::numeric_limits<double>::min() ||
+            rv <= std::numeric_limits<double>::min()) {
+            throw std::invalid_argument(
+                "internal coordinate linear bend has zero-length leg");
+        }
+        return primitive.reference.dot(u / ru + v / rv);
     }
 
     const auto a = atomPosition(x, primitive.atoms[0]);
     const auto b = atomPosition(x, primitive.atoms[1]);
     const auto c = atomPosition(x, primitive.atoms[2]);
     const auto d = atomPosition(x, primitive.atoms[3]);
-    const auto dx1 = b - a;
-    const auto dx2 = c - b;
-    const auto dx3 = d - c;
+    const auto dx1 = box.displacement(a, b);
+    const auto dx2 = box.displacement(b, c);
+    const auto dx3 = box.displacement(c, d);
     const auto n1 = dx1.cross(dx2);
     const auto n2 = dx2.cross(dx3);
     const double numer = dx2.dot(n1.cross(n2));
@@ -113,7 +130,8 @@ double primitiveValue(const PrimitiveInternal& primitive,
 }
 
 void primitiveGradient(const PrimitiveInternal& primitive,
-                       const Eigen::VectorXd& x, Eigen::VectorXd& gradient)
+                       const Eigen::VectorXd& x, const PairBox& box,
+                       Eigen::VectorXd& gradient)
 {
     if (gradient.size() != x.size()) {
         gradient.resize(x.size());
@@ -124,7 +142,7 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const int ib = primitive.atoms[1];
         const Eigen::Vector3d a = atomPosition(x, ia);
         const Eigen::Vector3d b = atomPosition(x, ib);
-        const Eigen::Vector3d d = b - a;
+        const Eigen::Vector3d d = box.displacement(a, b);
         const double r = d.norm();
         if (r <= std::numeric_limits<double>::min()) {
             throw std::invalid_argument(
@@ -142,8 +160,8 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const Eigen::Vector3d a = atomPosition(x, ia);
         const Eigen::Vector3d b = atomPosition(x, ib);
         const Eigen::Vector3d c = atomPosition(x, ic);
-        const Eigen::Vector3d u = a - b;
-        const Eigen::Vector3d v = c - b;
+        const Eigen::Vector3d u = box.displacement(b, a);
+        const Eigen::Vector3d v = box.displacement(b, c);
         const double ru = u.norm();
         const double rv = v.norm();
         const double denom = ru * rv;
@@ -151,20 +169,72 @@ void primitiveGradient(const PrimitiveInternal& primitive,
             throw std::invalid_argument(
                 "internal coordinate angle has zero-length leg");
         }
-        const double cos_theta = u.dot(v) / denom;
-        const double sin2 = 1.0 - cos_theta * cos_theta;
-        if (sin2 <= std::numeric_limits<double>::min()) {
+        const Eigen::Vector3d cross = u.cross(v);
+        const double cross_norm = cross.norm();
+        const double sin_theta = cross_norm / denom;
+        const double sin2 = sin_theta * sin_theta;
+        if (angleIsCollinear(sin2)) {
+            // Cone point of the angle. With a bending-plane reference n0
+            // (recorded from a geometry where the triple is bent), the
+            // one-sided limit along the in-plane transverse direction
+            // p = n0 x u_hat is finite: both end atoms bend toward the same
+            // side of the axis, so d theta / d a = -p/|u|,
+            // d theta / d c = -p/|v|, d theta / d b = -(sum).
+            // Without a reference the direction is undefined.
+            if (primitive.reference.squaredNorm() > 0.0) {
+                const Eigen::Vector3d uh = u / ru;
+                Eigen::Vector3d p = primitive.reference.cross(uh);
+                const double pn = p.norm();
+                if (pn > std::numeric_limits<double>::min()) {
+                    p /= pn;
+                    const Eigen::Vector3d da = -p / ru;
+                    const Eigen::Vector3d dc = -p / rv;
+                    addAtomGradient(gradient, ia, da);
+                    addAtomGradient(gradient, ib, -da - dc);
+                    addAtomGradient(gradient, ic, dc);
+                    return;
+                }
+            }
             throw std::invalid_argument(
                 "internal coordinate angle is collinear");
         }
-        const double inv_sin = 1.0 / std::sqrt(sin2);
-        const Eigen::Vector3d dtheta_du =
-            -(v / denom - cos_theta * u / (ru * ru)) * inv_sin;
-        const Eigen::Vector3d dtheta_dv =
-            -(u / denom - cos_theta * v / (rv * rv)) * inv_sin;
+        // Each end-atom derivative is perpendicular to its bond and
+        // has magnitude 1 / bond length, including near-linear bends.
+        const Eigen::Vector3d normal = cross / cross_norm;
+        const Eigen::Vector3d dtheta_du = (u / ru).cross(normal) / ru;
+        const Eigen::Vector3d dtheta_dv = normal.cross(v / rv) / rv;
         addAtomGradient(gradient, ia, dtheta_du);
         addAtomGradient(gradient, ib, -dtheta_du - dtheta_dv);
         addAtomGradient(gradient, ic, dtheta_dv);
+        return;
+    }
+
+    if (primitive.kind == PrimitiveKind::LinearBend) {
+        // d(n . u_hat)/da = (I - u_hat u_hat^T) n / |u|; same for v at c;
+        // atom b carries minus the sum. Smooth for every non-degenerate leg.
+        const int ia = primitive.atoms[0];
+        const int ib = primitive.atoms[1];
+        const int ic = primitive.atoms[2];
+        const Eigen::Vector3d a = atomPosition(x, ia);
+        const Eigen::Vector3d b = atomPosition(x, ib);
+        const Eigen::Vector3d c = atomPosition(x, ic);
+        const Eigen::Vector3d u = box.displacement(b, a);
+        const Eigen::Vector3d v = box.displacement(b, c);
+        const double ru = u.norm();
+        const double rv = v.norm();
+        if (ru <= std::numeric_limits<double>::min() ||
+            rv <= std::numeric_limits<double>::min()) {
+            throw std::invalid_argument(
+                "internal coordinate linear bend has zero-length leg");
+        }
+        const Eigen::Vector3d uh = u / ru;
+        const Eigen::Vector3d vh = v / rv;
+        const Eigen::Vector3d& n = primitive.reference;
+        const Eigen::Vector3d da = (n - uh.dot(n) * uh) / ru;
+        const Eigen::Vector3d dc = (n - vh.dot(n) * vh) / rv;
+        addAtomGradient(gradient, ia, da);
+        addAtomGradient(gradient, ib, -da - dc);
+        addAtomGradient(gradient, ic, dc);
         return;
     }
 
@@ -176,9 +246,9 @@ void primitiveGradient(const PrimitiveInternal& primitive,
     const Eigen::Vector3d b = atomPosition(x, ib);
     const Eigen::Vector3d c = atomPosition(x, ic);
     const Eigen::Vector3d d = atomPosition(x, id);
-    const Eigen::Vector3d dx1 = b - a;
-    const Eigen::Vector3d dx2 = c - b;
-    const Eigen::Vector3d dx3 = d - c;
+    const Eigen::Vector3d dx1 = box.displacement(a, b);
+    const Eigen::Vector3d dx2 = box.displacement(b, c);
+    const Eigen::Vector3d dx3 = box.displacement(c, d);
     const double dx2_norm = dx2.norm();
     if (dx2_norm <= std::numeric_limits<double>::min()) {
         throw std::invalid_argument(
@@ -273,17 +343,122 @@ PrimitiveInternal PrimitiveInternal::dihedral(int a, int b, int c, int d)
     return out;
 }
 
+PrimitiveInternal PrimitiveInternal::linearBend(
+    int a, int b, int c, const Eigen::Vector3d& reference)
+{
+    PrimitiveInternal out;
+    out.kind = PrimitiveKind::LinearBend;
+    out.atoms = {a, b, c, -1};
+    out.reference = reference;
+    return out;
+}
+
 int PrimitiveInternal::arity() const
 {
     switch (kind) {
         case PrimitiveKind::Bond:
             return 2;
         case PrimitiveKind::Angle:
+        case PrimitiveKind::LinearBend:
             return 3;
         case PrimitiveKind::Dihedral:
             return 4;
     }
     return 0;
+}
+
+bool angleIsCollinear(double sin2)
+{
+    // The normalized bending-plane normal carries 1/sin(theta): the plane
+    // is a usable chart direction only while that amplification stays inside
+    // the conditioning bound the chart itself applies to its B-matrix,
+    // kappa_max = 1/sqrt(eps) (the singular-value cutoff of the chart SVD).
+    // 1/sin(theta) <= 1/sqrt(eps)  <=>  sin^2(theta) >= eps. Below that the
+    // angle is treated as collinear and its smooth replacement (the linear
+    // bend pair) or the limit gradient takes over.
+    constexpr double eps = std::numeric_limits<double>::epsilon();
+    return !(sin2 > eps);
+}
+
+namespace {
+
+bool tripleIsCollinear(const Eigen::VectorXd& x, const PairBox& box, int ia,
+                       int ib, int ic, Eigen::Vector3d* axis)
+{
+    const Eigen::Vector3d u =
+        box.displacement(atomPosition(x, ib), atomPosition(x, ia));
+    const Eigen::Vector3d v =
+        box.displacement(atomPosition(x, ib), atomPosition(x, ic));
+    const double denom = u.norm() * v.norm();
+    if (denom <= std::numeric_limits<double>::min()) return false;
+    // The cross product resolves small bends without subtracting two
+    // numbers near one. Topology and gradient evaluation share this test.
+    const double sin_theta = u.cross(v).norm() / denom;
+    if (!angleIsCollinear(sin_theta * sin_theta)) return false;
+    if (axis) {
+        // u and v are antiparallel: u - v is twice the axis.
+        const Eigen::Vector3d d = u / u.norm() - v / v.norm();
+        *axis = d / d.norm();
+    }
+    return true;
+}
+
+}  // namespace
+
+std::vector<PrimitiveInternal> resolveCollinearAngles(
+    const std::vector<PrimitiveInternal>& primitives,
+    const Eigen::VectorXd& positions, const std::array<double, 9>& cell)
+{
+    const PairBox box(cell);
+    std::vector<PrimitiveInternal> out;
+    out.reserve(primitives.size() + 4);
+    for (const auto& p: primitives) {
+        if (p.kind == PrimitiveKind::Angle) {
+            Eigen::Vector3d axis;
+            if (!tripleIsCollinear(positions, box, p.atoms[0], p.atoms[1],
+                                   p.atoms[2], &axis)) {
+                PrimitiveInternal kept = p;
+                const Eigen::Vector3d u =
+                    box.displacement(atomPosition(positions, p.atoms[1]),
+                                     atomPosition(positions, p.atoms[0]));
+                const Eigen::Vector3d v =
+                    box.displacement(atomPosition(positions, p.atoms[1]),
+                                     atomPosition(positions, p.atoms[2]));
+                const Eigen::Vector3d nrm = u.cross(v);
+                const double nn = nrm.norm();
+                if (nn > std::numeric_limits<double>::min())
+                    kept.reference = nrm / nn;
+                out.push_back(kept);
+                continue;
+            }
+            // Orthonormal references: axis x (least-aligned Cartesian unit)
+            // and axis x that; both perpendicular to the molecular axis.
+            int least = 0;
+            for (int k = 1; k < 3; ++k) {
+                if (std::abs(axis(k)) < std::abs(axis(least))) least = k;
+            }
+            Eigen::Vector3d e = Eigen::Vector3d::Zero();
+            e(least) = 1.0;
+            Eigen::Vector3d n1 = axis.cross(e);
+            n1 /= n1.norm();
+            const Eigen::Vector3d n2 = axis.cross(n1);
+            out.push_back(PrimitiveInternal::linearBend(p.atoms[0], p.atoms[1],
+                                                        p.atoms[2], n1));
+            out.push_back(PrimitiveInternal::linearBend(p.atoms[0], p.atoms[1],
+                                                        p.atoms[2], n2));
+            continue;
+        }
+        if (p.kind == PrimitiveKind::Dihedral) {
+            if (tripleIsCollinear(positions, box, p.atoms[0], p.atoms[1],
+                                  p.atoms[2], nullptr) ||
+                tripleIsCollinear(positions, box, p.atoms[1], p.atoms[2],
+                                  p.atoms[3], nullptr)) {
+                continue;
+            }
+        }
+        out.push_back(p);
+    }
+    return out;
 }
 
 std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
@@ -346,108 +521,194 @@ std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
 
 namespace {
 
-template <typename IsBlocked>
+// Cutoff-free proximity graphs under the minimum-image convention.
+//
+// For a source atom a, every atom c that can block the edge (a, b) satisfies
+// |c - a| < |b - a|: Gabriel needs |c - m| < |d|/2 with m the midpoint of the
+// MIC displacement d, so |c - a| <= |c - m| + |m - a| < |d|; the relative
+// neighbourhood lune needs max(|c - a|, |c - b|) < |d| directly. Hence with
+// the neighbours of a sorted by MIC distance, the blockers of the candidate
+// at rank r are exactly the strictly closer prefix. That prefix scan is the
+// same exact graph as the all-atoms test, cutoff-free and without a k.
 std::vector<std::pair<int, int>> pairwiseBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms, IsBlocked is_blocked)
+    const std::vector<char>& moving_atoms, const std::array<double, 9>& cell,
+    BondGraphKind kind)
 {
-    validateGeometryPositions(n_atoms, positions);
+    if (n_atoms < 0 ||
+        positions.size() != static_cast<Eigen::Index>(3 * n_atoms)) {
+        throw std::invalid_argument("bond graph positions have invalid shape");
+    }
     validateMovingAtoms(n_atoms, moving_atoms);
-
+    const PairBox box(cell);
+    const auto moving = [&](int atom) {
+        return moving_atoms.empty() ||
+               moving_atoms[static_cast<std::size_t>(atom)] != 0;
+    };
+    struct Neighbour {
+        int atom;
+        double dist2;
+        Eigen::Vector3d displacement;
+    };
     std::vector<std::pair<int, int>> bonds;
+    std::vector<Neighbour> sorted;
+    sorted.reserve(static_cast<std::size_t>(std::max(0, n_atoms - 1)));
     for (int a = 0; a < n_atoms; ++a) {
         const Eigen::Vector3d xa = positions.segment<3>(3 * a);
-        for (int b = a + 1; b < n_atoms; ++b) {
-            if (!atomIsMoving(a, moving_atoms) &&
-                !atomIsMoving(b, moving_atoms)) {
-                continue;
+        sorted.clear();
+        for (int c = 0; c < n_atoms; ++c) {
+            if (c == a) continue;
+            const Eigen::Vector3d d =
+                box.displacement(xa, positions.segment<3>(3 * c));
+            sorted.push_back({c, d.squaredNorm(), d});
+        }
+        std::stable_sort(sorted.begin(), sorted.end(),
+                         [](const Neighbour& l, const Neighbour& r) {
+                             return l.dist2 < r.dist2;
+                         });
+        for (std::size_t r = 0; r < sorted.size(); ++r) {
+            const Neighbour& cand = sorted[r];
+            const int b = cand.atom;
+            if (b < a) continue;  // each unordered pair once
+            if (!moving(a) && !moving(b)) continue;
+            const double dab2 = cand.dist2;
+            bool blocked = false;
+            if (kind == BondGraphKind::Gabriel) {
+                const Eigen::Vector3d midpoint = xa + 0.5 * cand.displacement;
+                const double radius2 = 0.25 * dab2;
+                for (std::size_t q = 0; q < r && !blocked; ++q) {
+                    if (!(sorted[q].dist2 < dab2)) break;
+                    const Eigen::Vector3d xq =
+                        positions.segment<3>(3 * sorted[q].atom);
+                    blocked = box.dist2(midpoint, xq) < radius2;
+                }
+            } else {
+                const Eigen::Vector3d xb = xa + cand.displacement;
+                for (std::size_t q = 0; q < r && !blocked; ++q) {
+                    if (!(sorted[q].dist2 < dab2)) break;
+                    const Eigen::Vector3d xq =
+                        positions.segment<3>(3 * sorted[q].atom);
+                    blocked =
+                        std::max(sorted[q].dist2, box.dist2(xb, xq)) < dab2;
+                }
             }
-            const Eigen::Vector3d xb = positions.segment<3>(3 * b);
-            const double dab2 = (xb - xa).squaredNorm();
-            if (dab2 <= 0.0) {
-                throw std::invalid_argument(
-                    "internal coordinate geometry has coincident atoms");
-            }
-            if (!is_blocked(a, b, xa, xb, dab2)) bonds.emplace_back(a, b);
+            if (!blocked) bonds.emplace_back(a, b);
         }
     }
+    std::sort(bonds.begin(), bonds.end());
     return bonds;
-}
-
-bool gabrielEdgeBlocked(int n_atoms, const Eigen::VectorXd& positions, int a,
-                        int b, const Eigen::Vector3d& xa,
-                        const Eigen::Vector3d& xb, double dab2)
-{
-    const Eigen::Vector3d midpoint = 0.5 * (xa + xb);
-    const double radius2 = 0.25 * dab2;
-    for (int k = 0; k < n_atoms; ++k) {
-        if (k == a || k == b) continue;
-        const Eigen::Vector3d xk = positions.segment<3>(3 * k);
-        if ((xk - midpoint).squaredNorm() < radius2) return true;
-    }
-    return false;
-}
-
-bool relativeNeighborhoodEdgeBlocked(int n_atoms,
-                                     const Eigen::VectorXd& positions, int a,
-                                     int b, const Eigen::Vector3d& xa,
-                                     const Eigen::Vector3d& xb, double dab2)
-{
-    for (int k = 0; k < n_atoms; ++k) {
-        if (k == a || k == b) continue;
-        const Eigen::Vector3d xk = positions.segment<3>(3 * k);
-        const double dak2 = (xk - xa).squaredNorm();
-        const double dbk2 = (xk - xb).squaredNorm();
-        if (std::max(dak2, dbk2) < dab2) return true;
-    }
-    return false;
 }
 
 }  // namespace
 
+std::vector<PrimitiveInternal> resolveCollinearAngles(
+    const std::vector<PrimitiveInternal>& primitives,
+    const std::vector<Eigen::VectorXd>& geometries,
+    const std::array<double, 9>& cell)
+{
+    if (geometries.empty()) return primitives;
+    const PairBox box(cell);
+    std::vector<PrimitiveInternal> out;
+    out.reserve(primitives.size() + 4);
+    for (const auto& p: primitives) {
+        if (p.kind == PrimitiveKind::Angle) {
+            bool resolved = false;
+            for (const auto& x: geometries) {
+                Eigen::Vector3d axis;
+                if (tripleIsCollinear(x, box, p.atoms[0], p.atoms[1],
+                                      p.atoms[2], &axis)) {
+                    int least = 0;
+                    for (int k = 1; k < 3; ++k) {
+                        if (std::abs(axis(k)) < std::abs(axis(least)))
+                            least = k;
+                    }
+                    Eigen::Vector3d e = Eigen::Vector3d::Zero();
+                    e(least) = 1.0;
+                    Eigen::Vector3d n1 = axis.cross(e);
+                    n1 /= n1.norm();
+                    const Eigen::Vector3d n2 = axis.cross(n1);
+                    out.push_back(PrimitiveInternal::linearBend(
+                        p.atoms[0], p.atoms[1], p.atoms[2], n1));
+                    out.push_back(PrimitiveInternal::linearBend(
+                        p.atoms[0], p.atoms[1], p.atoms[2], n2));
+                    resolved = true;
+                    break;
+                }
+            }
+            if (!resolved) {
+                // Keep the angle; remember the bending plane of the first
+                // geometry where it is bent, the reference for the limit
+                // gradient should a later query meet the triple collinear.
+                PrimitiveInternal kept = p;
+                for (const auto& x: geometries) {
+                    const Eigen::Vector3d u =
+                        box.displacement(atomPosition(x, p.atoms[1]),
+                                         atomPosition(x, p.atoms[0]));
+                    const Eigen::Vector3d v =
+                        box.displacement(atomPosition(x, p.atoms[1]),
+                                         atomPosition(x, p.atoms[2]));
+                    const Eigen::Vector3d nrm = u.cross(v);
+                    const double nn = nrm.norm();
+                    if (nn > std::numeric_limits<double>::min()) {
+                        kept.reference = nrm / nn;
+                        break;
+                    }
+                }
+                out.push_back(kept);
+            }
+            continue;
+        }
+        if (p.kind == PrimitiveKind::Dihedral) {
+            bool degenerate = false;
+            for (const auto& x: geometries) {
+                if (tripleIsCollinear(x, box, p.atoms[0], p.atoms[1],
+                                      p.atoms[2], nullptr) ||
+                    tripleIsCollinear(x, box, p.atoms[1], p.atoms[2],
+                                      p.atoms[3], nullptr)) {
+                    degenerate = true;
+                    break;
+                }
+            }
+            if (degenerate) continue;
+        }
+        out.push_back(p);
+    }
+    return out;
+}
+
 std::vector<std::pair<int, int>> gabrielBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms)
+    const std::vector<char>& moving_atoms, const std::array<double, 9>& cell)
 {
-    return bondGraph(n_atoms, positions, moving_atoms, BondGraphKind::Gabriel);
+    return bondGraph(n_atoms, positions, moving_atoms, BondGraphKind::Gabriel,
+                     cell);
 }
 
 std::vector<std::pair<int, int>> relativeNeighborhoodBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms)
+    const std::vector<char>& moving_atoms, const std::array<double, 9>& cell)
 {
     return bondGraph(n_atoms, positions, moving_atoms,
-                     BondGraphKind::RelativeNeighborhood);
+                     BondGraphKind::RelativeNeighborhood, cell);
 }
 
 std::vector<std::pair<int, int>> bondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms, BondGraphKind kind)
+    const std::vector<char>& moving_atoms, BondGraphKind kind,
+    const std::array<double, 9>& cell)
 {
-    if (kind == BondGraphKind::RelativeNeighborhood) {
-        return pairwiseBondGraph(n_atoms, positions, moving_atoms,
-                                 [&](int a, int b, const Eigen::Vector3d& xa,
-                                     const Eigen::Vector3d& xb, double dab2) {
-                                     return relativeNeighborhoodEdgeBlocked(
-                                         n_atoms, positions, a, b, xa, xb,
-                                         dab2);
-                                 });
-    }
-    return pairwiseBondGraph(n_atoms, positions, moving_atoms,
-                             [&](int a, int b, const Eigen::Vector3d& xa,
-                                 const Eigen::Vector3d& xb, double dab2) {
-                                 return gabrielEdgeBlocked(n_atoms, positions,
-                                                           a, b, xa, xb, dab2);
-                             });
+    return pairwiseBondGraph(n_atoms, positions, moving_atoms, cell, kind);
 }
 
 std::vector<std::pair<int, int>> unionBondGraph(
     int n_atoms, const std::vector<Eigen::VectorXd>& geometries,
-    const std::vector<char>& moving_atoms, BondGraphKind kind)
+    const std::vector<char>& moving_atoms, BondGraphKind kind,
+    const std::array<double, 9>& cell)
 {
     std::set<std::pair<int, int>> bonds;
     for (const auto& positions: geometries) {
-        const auto graph = bondGraph(n_atoms, positions, moving_atoms, kind);
+        const auto graph =
+            bondGraph(n_atoms, positions, moving_atoms, kind, cell);
         bonds.insert(graph.begin(), graph.end());
     }
     return {bonds.begin(), bonds.end()};
@@ -455,10 +716,13 @@ std::vector<std::pair<int, int>> unionBondGraph(
 
 std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
     int n_atoms, const Eigen::VectorXd& positions,
-    const std::vector<char>& moving_atoms, BondGraphKind kind)
+    const std::vector<char>& moving_atoms, BondGraphKind kind,
+    const std::array<double, 9>& cell)
 {
-    return primitiveTopologyFromBondGraph(
-        n_atoms, bondGraph(n_atoms, positions, moving_atoms, kind));
+    return resolveCollinearAngles(
+        primitiveTopologyFromBondGraph(
+            n_atoms, bondGraph(n_atoms, positions, moving_atoms, kind, cell)),
+        positions, cell);
 }
 
 int countBonds(const std::vector<PrimitiveInternal>& primitives)
@@ -487,10 +751,12 @@ int countDihedrals(const std::vector<PrimitiveInternal>& primitives)
 
 InternalCoordinateSet::InternalCoordinateSet(
     int n_atoms, std::vector<char> moving_atoms,
-    std::vector<PrimitiveInternal> primitives)
+    std::vector<PrimitiveInternal> primitives, std::array<double, 9> cell)
     : n_atoms_(n_atoms),
       moving_atoms_(std::move(moving_atoms)),
-      primitives_(std::move(primitives))
+      primitives_(std::move(primitives)),
+      active_columns_(),
+      cell_(cell)
 {
     if (n_atoms_ < 0) {
         throw std::invalid_argument(
@@ -529,11 +795,12 @@ Eigen::VectorXd InternalCoordinateSet::values(
     const Eigen::VectorXd& positions) const
 {
     validatePositions(positions);
+    const PairBox box(cell_);
     Eigen::VectorXd out(static_cast<Eigen::Index>(primitives_.size()));
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
         out(row) = primitiveValue(primitives_[static_cast<std::size_t>(row)],
-                                  positions);
+                                  positions, box);
     }
     return out;
 }
@@ -545,11 +812,12 @@ Eigen::MatrixXd InternalCoordinateSet::jacobian(
     Eigen::MatrixXd J(static_cast<Eigen::Index>(primitives_.size()),
                       positions.size());
     J.setZero();
+    const PairBox box(cell_);
     Eigen::VectorXd gradient(positions.size());
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
         primitiveGradient(primitives_[static_cast<std::size_t>(row)], positions,
-                          gradient);
+                          box, gradient);
         J.row(row) = gradient.transpose();
     }
     return J;
@@ -562,11 +830,12 @@ Eigen::MatrixXd InternalCoordinateSet::activeJacobian(
     Eigen::MatrixXd J(static_cast<Eigen::Index>(primitives_.size()),
                       static_cast<Eigen::Index>(active_columns_.size()));
     J.setZero();
+    const PairBox box(cell_);
     Eigen::VectorXd full_gradient(positions.size());
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
         primitiveGradient(primitives_[static_cast<std::size_t>(row)], positions,
-                          full_gradient);
+                          box, full_gradient);
         for (Eigen::Index col = 0;
              col < static_cast<Eigen::Index>(active_columns_.size()); ++col) {
             J(row, col) =
@@ -624,13 +893,16 @@ InternalCoordinateSet::retractLinearizedReport(
     }
 
     const Eigen::VectorXd active_step = activeStep(cartesian_step);
+    const PairBox box(cell_);
     std::vector<std::size_t> regular_rows;
     std::vector<double> target_values;
+    bool target_in_domain = true;
     Eigen::VectorXd full_gradient(positions.size());
     for (std::size_t row = 0; row < primitives_.size(); ++row) {
         try {
-            const double value = primitiveValue(primitives_[row], positions);
-            primitiveGradient(primitives_[row], positions, full_gradient);
+            const double value =
+                primitiveValue(primitives_[row], positions, box);
+            primitiveGradient(primitives_[row], positions, box, full_gradient);
             Eigen::VectorXd active_gradient(
                 static_cast<Eigen::Index>(active_columns_.size()));
             for (Eigen::Index col = 0;
@@ -640,7 +912,11 @@ InternalCoordinateSet::retractLinearizedReport(
                     active_columns_[static_cast<std::size_t>(col)]);
             }
             regular_rows.push_back(row);
-            target_values.push_back(value + active_gradient.dot(active_step));
+            const double target = value + active_gradient.dot(active_step);
+            target_values.push_back(target);
+            if (primitives_[row].kind == PrimitiveKind::Angle &&
+                (target < 0.0 || target > kPi))
+                target_in_domain = false;
         } catch (const std::invalid_argument&) {
             // A primitive that cannot be evaluated at these positions (a
             // degenerate angle, say) contributes no row: it is left out of
@@ -655,8 +931,13 @@ InternalCoordinateSet::retractLinearizedReport(
             active_columns_[static_cast<std::size_t>(col)];
         x(full_col) += cartesian_step(full_col);
     }
-    if (regular_rows.empty()) {
+    // A valence-angle target outside [0, pi] has no Cartesian inverse.
+    // Crossing the cone point is valid atomic motion, so this chart-domain
+    // failure retains the requested Cartesian step with frozen atoms fixed.
+    if (regular_rows.empty() || !target_in_domain) {
         report.positions = x;
+        if (!target_in_domain)
+            report.residual = std::numeric_limits<double>::infinity();
         return report;
     }
 
@@ -671,7 +952,7 @@ InternalCoordinateSet::retractLinearizedReport(
             const std::size_t primitive_row =
                 regular_rows[static_cast<std::size_t>(row)];
             try {
-                out(row) = primitiveValue(primitives_[primitive_row], pos);
+                out(row) = primitiveValue(primitives_[primitive_row], pos, box);
             } catch (const std::invalid_argument&) {
                 return false;
             }
@@ -699,7 +980,8 @@ InternalCoordinateSet::retractLinearizedReport(
             const std::size_t primitive_row =
                 regular_rows[static_cast<std::size_t>(row)];
             try {
-                primitiveGradient(primitives_[primitive_row], pos, gradient);
+                primitiveGradient(primitives_[primitive_row], pos, box,
+                                  gradient);
             } catch (const std::invalid_argument&) {
                 return false;
             }
@@ -729,13 +1011,30 @@ InternalCoordinateSet::retractLinearizedReport(
     };
     if (best_residual <= residual_tol) return finish(best);
 
+    // Corrections lie in the anchor Jacobian's row space. Its nullspace
+    // contains allowed Cartesian motion that the primitives cannot resolve
+    // to first order; fitting their nonlinear residual must preserve it.
+    Eigen::MatrixXd anchor_jacobian;
+    if (!subsetActiveJacobian(positions, anchor_jacobian) ||
+        anchor_jacobian.cols() == 0) {
+        return finish(best);
+    }
+    Eigen::JacobiSVD<Eigen::MatrixXd> anchor_svd(anchor_jacobian,
+                                                 Eigen::ComputeThinV);
+    // Near-linear bend references leave rotational derivatives at the
+    // coordinate resolution. Inverting them amplifies quadratic target
+    // residuals into first-order changes to the requested Cartesian step.
+    const double rank_threshold =
+        std::sqrt(std::numeric_limits<double>::epsilon());
+    anchor_svd.setThreshold(rank_threshold);
+    if (anchor_svd.rank() == 0) return finish(best);
+    const Eigen::MatrixXd correction_basis =
+        anchor_svd.matrixV().leftCols(anchor_svd.rank());
+
     const int max_steps =
         std::max<int>(1, static_cast<int>(active_columns_.size()));
     const double eps = std::numeric_limits<double>::epsilon();
-    // current_values stays valid for the live x: it is seeded above and
-    // re-seeded from the accepted trial's values below, which are the
-    // same primitives at the same geometry. Re-evaluating here repeated
-    // that whole pass every iteration.
+    // current_values contains the primitives at the accepted geometry x.
     for (int iter = 0; iter < max_steps; ++iter) {
         report.iterations = iter + 1;
         const Eigen::VectorXd residual = subsetResidual(current_values);
@@ -743,17 +1042,21 @@ InternalCoordinateSet::retractLinearizedReport(
         Eigen::MatrixXd J;
         if (!subsetActiveJacobian(x, J)) break;
         if (J.rows() == 0 || J.cols() == 0) break;
+        const Eigen::MatrixXd correction_jacobian = J * correction_basis;
         // First-order stationarity of the least-squares objective: the
-        // residual is orthogonal to the range of J up to the resolution of
-        // the product. This is the fixed point of the Gauss-Newton map for
-        // an inconsistent (redundant) target.
-        if ((J.transpose() * residual).norm() <=
-            eps * J.norm() * residual.norm()) {
+        // residual is orthogonal to the allowed correction derivatives up
+        // to the resolution of the product. A redundant target need not
+        // have a zero residual at this fixed point.
+        if ((correction_jacobian.transpose() * residual).norm() <=
+            eps * correction_jacobian.norm() * residual.norm()) {
             return finish(best);
         }
-        Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(J);
+        Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(
+            correction_jacobian);
+        cod.setThreshold(rank_threshold);
         if (cod.rank() == 0) break;
-        const Eigen::VectorXd delta_active = cod.solve(residual);
+        const Eigen::VectorXd delta_active =
+            correction_basis * cod.solve(residual);
         if (delta_active.size() !=
                 static_cast<Eigen::Index>(active_columns_.size()) ||
             !delta_active.allFinite() || delta_active.norm() == 0.0) {
@@ -806,6 +1109,108 @@ InternalCoordinateSet::retractLinearizedReport(
     return finish(best);
 }
 
+Eigen::VectorXd sellaInternalTrust(const InternalCoordinateSet& coordinates)
+{
+    const auto& primitives = coordinates.primitives();
+    Eigen::VectorXd trust(static_cast<Eigen::Index>(primitives.size()));
+    for (std::size_t i = 0; i < primitives.size(); ++i) {
+        switch (primitives[i].kind) {
+            case PrimitiveKind::Dihedral:
+                trust(static_cast<Eigen::Index>(i)) = 0.3;
+                break;
+            case PrimitiveKind::Bond:
+            case PrimitiveKind::Angle:
+            case PrimitiveKind::LinearBend:
+                trust(static_cast<Eigen::Index>(i)) = 0.2;
+                break;
+        }
+    }
+    return trust;
+}
+
+Eigen::VectorXd scaleCartesianStepToInternalTrust(
+    const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& cartesian_step,
+    const Eigen::VectorXd& internal_trust_per_primitive)
+{
+    if (cartesian_step.size() != positions.size() ||
+        !cartesian_step.allFinite() || !positions.allFinite()) {
+        return cartesian_step;
+    }
+    const Eigen::VectorXd trust = internal_trust_per_primitive.size() > 0
+                                      ? internal_trust_per_primitive
+                                      : sellaInternalTrust(coordinates);
+    if (trust.size() == 0 || trust.maxCoeff() <= 0.0) return cartesian_step;
+    const Eigen::MatrixXd B = coordinates.jacobian(positions);
+    if (B.cols() != cartesian_step.size() || B.rows() == 0) {
+        return cartesian_step;
+    }
+    const Eigen::VectorXd ds = B * cartesian_step;
+    double worst_ratio = 1.0;
+    for (Eigen::Index k = 0; k < ds.size(); ++k) {
+        const double radius = k < trust.size() ? trust(k) : 0.0;
+        if (!(radius > 0.0)) continue;
+        const double change = std::abs(ds(k));
+        if (std::isfinite(change) && change / radius > worst_ratio)
+            worst_ratio = change / radius;
+    }
+    if (worst_ratio > 1.0) return cartesian_step / worst_ratio;
+    return cartesian_step;
+}
+
+Eigen::VectorXd retractRestrictedStep(
+    const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& cartesian_step,
+    const Eigen::VectorXd& internal_trust_per_primitive)
+{
+    const Eigen::VectorXd scaled = scaleCartesianStepToInternalTrust(
+        coordinates, positions, cartesian_step, internal_trust_per_primitive);
+    try {
+        const Eigen::VectorXd retracted =
+            coordinates.retractLinearized(positions, scaled);
+        if (retracted.size() == positions.size() && retracted.allFinite())
+            return retracted;
+    } catch (const std::invalid_argument&) {
+    } catch (const std::runtime_error&) {
+    }
+    return positions + scaled;
+}
+
+AffineCoordinateChart::AffineCoordinateChart(
+    Eigen::VectorXd anchor, const Eigen::MatrixXd& constraint_jacobian)
+    : anchor_(std::move(anchor))
+{
+    if (anchor_.size() == 0 || !anchor_.allFinite() ||
+        constraint_jacobian.cols() != anchor_.size() ||
+        !constraint_jacobian.allFinite())
+        throw std::invalid_argument(
+            "affine chart has invalid anchor or constraints");
+    tangent_basis_ = constraintFreeBasis(constraint_jacobian);
+    tangent_projector_.noalias() = tangent_basis_ * tangent_basis_.transpose();
+}
+
+void AffineCoordinateChart::validatePositions(
+    const Eigen::VectorXd& positions) const
+{
+    if (positions.size() != anchor_.size() || !positions.allFinite())
+        throw std::invalid_argument(
+            "affine chart positions have invalid shape or values");
+}
+
+Eigen::VectorXd AffineCoordinateChart::coordinates(
+    const Eigen::VectorXd& positions) const
+{
+    validatePositions(positions);
+    return tangent_basis_.transpose() * (positions - anchor_);
+}
+
+Eigen::MatrixXd AffineCoordinateChart::jacobian(
+    const Eigen::VectorXd& positions) const
+{
+    validatePositions(positions);
+    return tangent_basis_.transpose();
+}
+
 InternalCoordinateChart::InternalCoordinateChart(
     std::shared_ptr<const InternalCoordinateSet> internal_coordinates,
     Eigen::VectorXd anchor_positions)
@@ -815,6 +1220,34 @@ InternalCoordinateChart::InternalCoordinateChart(
     if (!internal_coordinates_) {
         throw std::invalid_argument(
             "internal coordinate chart requires a coordinate set");
+    }
+    {
+        // A topology built without positions may carry valence angles that
+        // are collinear at this anchor; the chart takes the smooth linear
+        // bend pair for those (and drops the undefined dihedrals).
+        if (anchor_positions_.size() !=
+                static_cast<Eigen::Index>(3 *
+                                          internal_coordinates_->numAtoms()) ||
+            !anchor_positions_.allFinite()) {
+            throw std::invalid_argument(
+                "internal coordinate chart anchor has invalid shape or values");
+        }
+        std::vector<PrimitiveInternal> resolved = resolveCollinearAngles(
+            internal_coordinates_->primitives(), anchor_positions_,
+            internal_coordinates_->cell());
+        bool changed =
+            resolved.size() != internal_coordinates_->primitives().size();
+        for (std::size_t i = 0; !changed && i < resolved.size(); ++i) {
+            changed =
+                resolved[i].kind != internal_coordinates_->primitives()[i].kind;
+        }
+        if (changed) {
+            internal_coordinates_ =
+                std::make_shared<const InternalCoordinateSet>(
+                    internal_coordinates_->numAtoms(),
+                    internal_coordinates_->movingAtoms(), std::move(resolved),
+                    internal_coordinates_->cell());
+        }
     }
 
     anchor_internal_values_ = internal_coordinates_->values(anchor_positions_);

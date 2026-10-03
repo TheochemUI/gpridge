@@ -1,0 +1,1 @@
+Chart fitting contracts likelihood derivatives through the conditional weight factors. Geometry rows stream in bounded batches, removing the dense joint adjoint while retaining every energy and gradient channel.

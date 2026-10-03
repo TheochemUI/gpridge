@@ -22,10 +22,8 @@
 
 namespace funcmin {
 
-/// Inputs for the shared MAP prior + barrier penalty applied on top of the
-/// base NLML energy/gradient. Callers compute signal_variance themselves
-/// (SCG uses robust MAD; MapLBFGS uses plain variance) so each optimizer keeps
-/// the annealed default path identical to its local signal-scale convention.
+/// Inputs for the MAP prior and barrier penalty applied to the base NLML.
+/// A GP fit holds this configuration fixed across solver changes.
 struct MapObjectiveConfig {
     double signal_variance = 1.0;
     /// Already capped with min(current_barrier_strength, 0.5) by the caller.
@@ -56,7 +54,49 @@ struct MapObjectiveConfig {
     /// entry is missing, non-finite, or non-positive (degenerate descriptor
     /// spread for that pairtype only).
     Eigen::VectorXd lengthscale_rho0;
+    /// Weight of each parameter's prior term (empty: every weight one). A
+    /// group of tied length scales shares one prior, weighted 1/k over its
+    /// k members so that the penalty gradient stays equal within the group.
+    Eigen::VectorXd prior_weight;
+    std::vector<bool> active_parameters;
+    /// Closed parameter domain, independent of the smooth prior penalties.
+    /// Empty vectors impose no bounds.
+    Eigen::VectorXd parameter_lower;
+    Eigen::VectorXd parameter_upper;
 };
+
+/// Reject invalid trials before invoking a covariance objective. Infinite
+/// endpoints leave a side unbounded; NaN or mismatched bounds are invalid.
+inline bool mapParametersInDomain(const Eigen::VectorXd& w,
+                                  const MapObjectiveConfig& cfg)
+{
+    if (!w.allFinite()) return false;
+    for (const auto* bounds: {&cfg.parameter_lower, &cfg.parameter_upper}) {
+        if (bounds->size() != 0 && bounds->size() != w.size()) return false;
+        if (bounds->array().isNaN().any()) return false;
+    }
+    return (cfg.parameter_lower.size() == 0 ||
+            (w.array() >= cfg.parameter_lower.array()).all()) &&
+           (cfg.parameter_upper.size() == 0 ||
+            (w.array() <= cfg.parameter_upper.array()).all());
+}
+
+/// Restrict the optimizer gradient while retaining the full objective and
+/// covariance. Empty masks leave the complete parameter space available.
+inline void projectMapGradient(const MapObjectiveConfig& cfg,
+                               Eigen::VectorXd& gradient)
+{
+    if (cfg.active_parameters.empty()) return;
+    if (cfg.active_parameters.size() !=
+        static_cast<std::size_t>(gradient.size())) {
+        gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
+        return;
+    }
+    for (Eigen::Index i = 0; i < gradient.size(); ++i) {
+        if (!cfg.active_parameters[static_cast<std::size_t>(i)])
+            gradient(i) = 0.0;
+    }
+}
 
 /// Weakly-informative Student-t hyperparameters on lengthscales.
 inline constexpr double kMapStudentTNu = 4.0;
@@ -79,6 +119,19 @@ inline double mapMaxLogMagnSigma2(double signal_variance) noexcept
     // MapLBFGS.inl); a non-positive signal_variance here is never read by
     // applyMapPenalty because use_magn_ceiling is false in that case.
     return std::log(100.0 * signal_variance);
+}
+
+/// Preserve a feasible warm start. An amplitude outside the fitted MAP
+/// domain returns to the half-Cauchy prior scale, with every other parameter
+/// unchanged. The gap to the ceiling is log(100*s)-log(2*s)=log(50)>0.
+inline void restoreMapAmplitudeFeasibility(Eigen::VectorXd& w,
+                                           const MapObjectiveConfig& cfg)
+{
+    if (cfg.use_magn_ceiling && w.size() > 0 && w.allFinite() &&
+        !detail::isLogBarrierInterior(cfg.max_log_magnSigma2 - w(0)) &&
+        (cfg.active_parameters.empty() || cfg.active_parameters.front())) {
+        w(0) = std::log(mapHalfCauchyASq(cfg.signal_variance));
+    }
 }
 
 /// rho0_k lookup for w(i), i = 1..w.size()-1 (lengthscale block). Returns
@@ -244,6 +297,14 @@ inline bool mapMagnPriorActive(const MapObjectiveConfig& cfg) noexcept
            cfg.magn_prior.getS2() > 0.0;
 }
 
+inline double mapPriorWeight(const MapObjectiveConfig& cfg, Eigen::Index i,
+                             Eigen::Index count) noexcept
+{
+    if (cfg.prior_weight.size() != count) return 1.0;
+    const double weight = cfg.prior_weight(i);
+    return std::isfinite(weight) && weight >= 0.0 ? weight : 1.0;
+}
+
 inline bool mapLengthscalePriorActive(const MapObjectiveConfig& cfg) noexcept
 {
     return cfg.use_configured_lengthscale_prior &&
@@ -256,6 +317,7 @@ inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
                                   MapObjectiveConfig& cfg)
 {
     cfg.weight_mode = settings.map_prior_weight_mode;
+    cfg.active_parameters = settings.active_parameters;
     cfg.use_tail_lower_barrier = settings.use_tail_lower_barrier;
     cfg.tail_lower_barrier = settings.tail_lower_barrier;
     cfg.use_configured_magn_prior = settings.map_use_configured_magn_prior;
@@ -271,6 +333,41 @@ inline void mapConfigFromSettings(const gpr::ScgOptimizationSettings& settings,
         cfg.lengthscale_prior.setS2(settings.map_lengthscale_prior_s2);
         cfg.lengthscale_prior.setNu(settings.map_lengthscale_prior_nu);
     }
+}
+
+/// Build the objective once from the observations and initial parameters.
+/// The raw MapLBFGS entry point supports its joint-target variance convention;
+/// GP fits use the robust energy and force anchor with every minimizer.
+inline MapObjectiveConfig makeMapObjectiveConfig(
+    const gpr::EigenMatrix& x, const Eigen::VectorXd& y,
+    const Eigen::VectorXd& w, double current_barrier_strength,
+    const Eigen::VectorXd& lengthscale_rho0,
+    const gpr::ScgOptimizationSettings& settings,
+    bool robust_signal_anchor = true)
+{
+    MapObjectiveConfig cfg;
+    if (y.size() > 0) {
+        if (robust_signal_anchor) {
+            const Eigen::Index columns = x.cols();
+            Eigen::Index energies = columns > 0 ? y.size() / columns : 0;
+            if (!(energies > 0 && energies < y.size() &&
+                  energies * columns == y.size()))
+                energies = y.size();
+            cfg.signal_variance =
+                mapRobustSignalVarianceAnchor(x, energies, y, w);
+            cfg.use_magn_ceiling = std::isfinite(cfg.signal_variance) &&
+                                   cfg.signal_variance > 1e-6;
+        } else {
+            const double variance = (y.array() - y.mean()).square().mean();
+            cfg.signal_variance = std::max(variance, 1e-6);
+            cfg.use_magn_ceiling = std::isfinite(variance) && variance > 0.0;
+        }
+    }
+    cfg.barrier_strength = std::min(current_barrier_strength, 0.5);
+    cfg.max_log_magnSigma2 = mapMaxLogMagnSigma2(cfg.signal_variance);
+    cfg.lengthscale_rho0 = lengthscale_rho0;
+    mapConfigFromSettings(settings, cfg);
+    return cfg;
 }
 
 /// Apply MAP prior penalties (energy + optional gradient) and log-barriers.
@@ -336,16 +433,18 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
         for (Eigen::Index i = 1; i < w.size(); ++i) {
             const double ell = std::exp(w(i));
             if (!(ell > 0.0) || !std::isfinite(ell)) continue;
+            const double weight =
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size());
             gpr::FieldMatrixd x(1, 1);
             x(0, 0) = ell;
             const double lp = use_t ? prior_t.calculateLogPrior(x)
                                     : prior_g.calculateLogPrior(x);
-            energy += bayes_prior_weight * (-lp - w(i));
+            energy += weight * (-lp - w(i));
             if (gradient != nullptr) {
                 const gpr::FieldMatrixd lpg =
                     use_t ? prior_t.calculateLogPriorGradient(x)
                           : prior_g.calculateLogPriorGradient(x);
-                (*gradient)(i) += bayes_prior_weight * (-lpg(0, 0) * ell - 1.0);
+                (*gradient)(i) += weight * (-lpg(0, 0) * ell - 1.0);
             }
         }
     } else {
@@ -367,15 +466,17 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
+            const double weight =
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size());
             if (denom_ls > 0.0) {
-                energy += bayes_prior_weight *
+                energy += weight *
                           (kMapStudentTNorm *
                                std::log1p(r_sq / (kMapStudentTNu *
                                                   kMapStudentTSigmaSq)) -
                            w(i) + std::log(rho0));
                 if (gradient != nullptr) {
                     (*gradient)(i) +=
-                        bayes_prior_weight *
+                        weight *
                         ((2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0);
                 }
             }
@@ -454,7 +555,9 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
             const gpr::FieldMatrixd lpg =
                 use_t ? prior_t.calculateLogPriorGradient(x)
                       : prior_g.calculateLogPriorGradient(x);
-            gradient(i) += bayes_prior_weight * (-lpg(0, 0) * ell - 1.0);
+            gradient(i) += bayes_prior_weight *
+                           mapPriorWeight(cfg, i, w.size()) *
+                           (-lpg(0, 0) * ell - 1.0);
         }
     } else {
         // Mirrors the applyMapPenalty default branch: r = ell/rho0, the
@@ -466,7 +569,7 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
             if (denom_ls > 0.0) {
                 gradient(i) +=
-                    bayes_prior_weight *
+                    bayes_prior_weight * mapPriorWeight(cfg, i, w.size()) *
                     ((2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0);
             }
         }

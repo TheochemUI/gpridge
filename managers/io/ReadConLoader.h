@@ -6,6 +6,7 @@
 #define MANAGERS_IO_READCONLOADER_H_
 
 #include <array>
+#include <istream>
 #include <string>
 #include <unordered_map>
 
@@ -16,6 +17,17 @@
 #endif
 
 namespace gpr::io {
+
+/// Load fixed environment classes from rows: atom index, atomic number, type,
+/// and optionally the base type (element and reaction role) the class
+/// refines, which fills pair_type_parent for tied length scales. Validate
+/// every row before replacing types and rebuilding moving/frozen pairs.
+void loadEnvironmentAtomTypes(std::istream& input,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters);
+void loadEnvironmentAtomTypes(const std::string& path,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters);
 
 void initializeAtomsConfiguration(
     const gpr::Coord& R_init, const gpr::InputParameters& parameters,
@@ -33,10 +45,19 @@ void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
                                            gpr::InputParameters& parameters);
 
 #ifdef USE_READCON
-void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
-                                     gpr::AtomsConfiguration& atoms_config,
-                                     gpr::Coord& R_init,
-                                     gpr::InputParameters& parameters);
+/// Fill the configuration from a readcon frame: positions, frozen flags,
+/// ids, atomic numbers, one atom type per element, the cell, then the
+/// moving/frozen split and pair types. With a @p product frame of the same
+/// atoms, every atom whose covalent bond set differs between the two frames
+/// is moved to its element's reactive type
+/// (gpr::geometry::assignReactiveAtomTypes) before the pair types are built, so
+/// the reactive pairs get their own kernel length scales; @p reactive_atoms
+/// receives their indices.
+void loadAtomsConfigurationFromFrame(
+    const readcon::CFrame& frame, gpr::AtomsConfiguration& atoms_config,
+    gpr::Coord& R_init, gpr::InputParameters& parameters,
+    const readcon::CFrame* product = nullptr,
+    std::vector<int>* reactive_atoms = nullptr);
 #endif
 
 }  // namespace gpr::io

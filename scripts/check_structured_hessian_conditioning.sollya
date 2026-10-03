@@ -1,0 +1,30 @@
+// Binary64 conditioning of the exactly solved noncommuting Hessian fixture.
+// The antisymmetric latent mode diagonalizes its two-dimensional precision.
+// This finite grid checks the scalar contraction, not an eigensolver bound.
+prec = 256!;
+display = decimal!;
+for shc_noise in [|1/10^16, 1/10^12, 1/10^6, 1/10, 1, 10^8|] do {
+    shc_t = round(1/shc_noise, D, RN);
+    shc_to = round(2*shc_t, D, RN);
+    shc_ad = round(1/round(1+round(2*shc_t,D,RN),D,RN),D,RN);
+    shc_ao = round(1/round(1+shc_to,D,RN),D,RN);
+    shc_u = round(round(sqrt(14),D,RN)/2,D,RN);
+    shc_uu = round(shc_u*shc_u,D,RN);
+    shc_pd = round(shc_t*shc_ad,D,RN);
+    shc_po = round(shc_to*shc_ao,D,RN);
+    shc_kd = round(1+round(shc_uu*round(round(2*shc_pd,D,RN)+shc_po,D,RN),D,RN),D,RN);
+    shc_ko = round(shc_uu*round(round(2*shc_pd,D,RN)-shc_po,D,RN),D,RN);
+    shc_rhs = round(shc_u*round(shc_ao*round(4*shc_to,D,RN),D,RN),D,RN);
+    shc_z = round(shc_rhs/round(shc_kd-shc_ko,D,RN),D,RN);
+    shc_diag = round(1+round(round(2*shc_ad,D,RN)*shc_t,D,RN),D,RN);
+    shc_independent = round(shc_ao*round(4*shc_to,D,RN),D,RN);
+    shc_correlated = round(shc_ao*round(shc_u*round(2*shc_z,D,RN),D,RN),D,RN);
+    shc_off = round(-3+round(shc_independent+shc_correlated,D,RN),D,RN);
+    shc_reference_diag = 1+2/(2+shc_noise);
+    shc_reference_off = -3+64/(16+shc_noise);
+    print("CHECK diagonal", abs(shc_diag-shc_reference_diag) <= 2^(-47));
+    print("CHECK off-diagonal", abs(shc_off-shc_reference_off) <= 2^(-47));
+    print("CASE noise", shc_noise, "maximum error",
+          max(abs(shc_diag-shc_reference_diag),abs(shc_off-shc_reference_off)));
+};
+quit;

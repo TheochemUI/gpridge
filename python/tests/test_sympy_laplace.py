@@ -27,6 +27,48 @@ import pytest
 import sympy as sp
 
 
+def test_tied_parameter_curvature_and_embedded_precision():
+    """A tied posterior integrates only its free coordinates."""
+    a, b, c = sp.symbols("a b c", positive=True)
+    J = sp.Matrix([[1, 0], [0, 1], [0, 1], [0, 1]])
+    H = sp.diag(a, b, c, a + b)
+    u, v = sp.symbols("u v", real=True)
+    beta = sp.Matrix([u, v])
+    theta = J * beta
+    objective = (theta.T * H * theta)[0] / 2
+    reduced = J.T * H * J
+    assert sp.hessian(objective, (u, v)) == reduced
+    covariance = J * reduced.inv() * J.T
+    left_inverse = (J.T * J).inv() * J.T
+    precision = left_inverse.T * reduced * left_inverse
+    assert sp.simplify((theta.T * precision * theta)[0] - 2 * objective) == 0
+    constraint = sp.Matrix([[0, 1, -1, 0], [0, 0, 1, -1]])
+    assert constraint * covariance == sp.zeros(2, 4)
+    projector = J * left_inverse
+    assert sp.simplify(precision * covariance - projector) == sp.zeros(4)
+    assert sp.simplify(covariance * precision - projector) == sp.zeros(4)
+
+
+def test_mixture_covariance_commutes_with_linear_observations():
+    p, q, a, b, c, d, u, v, s, t = sp.symbols("p q a b c d u v s t", real=True)
+    weights = (p, 1 - p)
+    means = (sp.Matrix([a, b]), sp.Matrix([c, d]))
+    covariances = (sp.Matrix([[u, q], [q, v]]), sp.Matrix([[s, q], [q, t]]))
+    mean = sum((w * m for w, m in zip(weights, means)), sp.zeros(2, 1))
+    covariance = sum(
+        (w * (cov + (m - mean) * (m - mean).T)
+         for w, m, cov in zip(weights, means, covariances)),
+        sp.zeros(2),
+    )
+    direction = sp.Matrix(sp.symbols("w1 w2", real=True))
+    contracted = sum(
+        w * ((direction.T * cov * direction)[0] +
+             (direction.dot(m) - direction.dot(mean))**2)
+        for w, m, cov in zip(weights, means, covariances)
+    )
+    assert sp.simplify((direction.T * covariance * direction)[0] - contracted) == 0
+
+
 # ----------------------------------------------------------------------
 # Symbolic 2x2 GP problem. Two inputs at x=0 and x=1, RBF-like kernel with
 # a length-scale `ls` and observation noise `sn`. Two hyperparameters so
@@ -133,6 +175,17 @@ def test_polarisation_identity_recovers_off_diagonal():
 # every axis. Weight Delta on every non-center point forces
 # Sum w_k z_k z_k^T = I when the sum is over the standardized Gaussian.
 # ----------------------------------------------------------------------
+def test_ccd_weight_matches_the_selected_corner_count():
+    p, radius, corners, weight = sp.symbols("p r c w", positive=True)
+    second_moment = weight * radius**2 * (2 + corners / p)
+    solution = sp.solve(sp.Eq(second_moment, 1), weight)[0]
+    assert sp.simplify(second_moment.subs(weight, solution)) == 1
+    assert sp.simplify(solution.subs(corners, 0) - 1 / (2 * radius**2)) == 0
+    center = 1 - (2 * p + corners) * solution
+    assert sp.simplify(center + (2 * p + corners) * solution) == 1
+    assert sp.simplify(center.subs(corners, 0).subs(radius, sp.sqrt(p + 2))) == 2 / (p + 2)
+
+
 def test_ccd_grid_moments_p2():
     p = 2
     f0 = 2.0

@@ -7,8 +7,12 @@
 // the Laplace K-grid loop and the SVGD per-particle predict loop.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../auxiliary/Distance.h"
 #include "../GaussianProcessRegression.h"
+#include "../PhaseTimers.h"
 #include "Helpers.h"
+#include "LaplacePosteriorTypes.h"
+#include "PairLocalKernel.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -16,10 +20,13 @@
 #include "../../linalg/DistributedState.h"
 #endif
 
+#include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <numeric>
 #include <vector>
@@ -27,16 +34,65 @@
 namespace gpr {
 namespace {
 
-bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
-                                            const EigenMatrix& Kstar,
-                                            const EigenMatrix& K_qq,
-                                            const double likelihood_sigma2,
-                                            EigenMatrix& K_post)
+void subtractCholeskyCrossCovariance(linalg::BackendContext& execution,
+                                     const EigenMatrix& factor,
+                                     const EigenMatrix& left,
+                                     const EigenMatrix& right,
+                                     EigenMatrix& covariance)
+{
+    // C(A,B) uses K(X,A)^T C(X,X)^-1 K(X,B). Solving the
+    // smaller side twice avoids whitening every retained row.
+    if (right.cols() < left.cols()) {
+        EigenMatrix solved = execution.forward_solve_mat(factor, right);
+        solved = execution.back_solve_mat(factor, solved);
+        covariance.noalias() -= left.transpose() * solved;
+    } else if (left.cols() < right.cols()) {
+        EigenMatrix solved = execution.forward_solve_mat(factor, left);
+        solved = execution.back_solve_mat(factor, solved);
+        covariance.noalias() -= solved.transpose() * right;
+    } else {
+        EigenMatrix joined(left.rows(), left.cols() + right.cols());
+        joined.leftCols(left.cols()) = left;
+        joined.rightCols(right.cols()) = right;
+        const EigenMatrix solved = execution.forward_solve_mat(factor, joined);
+        covariance.noalias() -= solved.leftCols(left.cols()).transpose() *
+                                solved.rightCols(right.cols());
+    }
+}
+
+Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
+                                                   const Eigen::VectorXd& rhs,
+                                                   double noise)
+{
+    const auto& psi = basis.leftSingularVectors();
+    const auto& singular = basis.singularValues();
+    const double sigma2 = basis.conditionFlooredNoise(noise);
+    if (psi.rows() != rhs.size() || psi.cols() != singular.size() ||
+        !(sigma2 > 0.0) || !std::isfinite(sigma2))
+        return {};
+    const Eigen::VectorXd z = psi.transpose() * rhs;
+    const Eigen::VectorXd residual = rhs - psi * z;
+    Eigen::VectorXd action =
+        psi * (z.array() / (singular.array().square() + sigma2)).matrix();
+    const double weight = basis.complementWeight(sigma2);
+    if (weight > 0.0)
+        action.noalias() +=
+            weight * (residual - psi * (psi.transpose() * residual));
+    return action;
+}
+
+bool subtractStableBasisProjectedCrossCovariance(
+    const StableBasisND& basis, const EigenMatrix& Kstar,
+    const EigenMatrix& Kright, const EigenMatrix& prior,
+    const double likelihood_sigma2, EigenMatrix& K_post,
+    bool contracted_mean = false, Eigen::Index left_queries = 1,
+    Eigen::Index right_queries = 1)
 {
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
     const Eigen::VectorXd& singular_values = basis.singularValues();
     if (psi.rows() != Kstar.rows() || psi.cols() != singular_values.size() ||
-        K_qq.rows() != Kstar.cols() || K_qq.cols() != Kstar.cols())
+        Kright.rows() != Kstar.rows() || prior.rows() != Kstar.cols() ||
+        prior.cols() != Kright.cols())
         return false;
 
     // Statistical covariance conditions on likelihood noise. Diagonal jitter
@@ -47,14 +103,93 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
     const double sigma2_eff = basis.conditionFlooredNoise(likelihood_sigma2);
     const Eigen::ArrayXd inv_projected =
         (singular_values.array().square() + sigma2_eff).inverse();
-    K_post = K_qq;
-    for (Eigen::Index j = 0; j < Kstar.cols(); ++j) {
-        const Eigen::VectorXd projected = psi.transpose() * Kstar.col(j);
-        const Eigen::VectorXd sol =
-            psi * (inv_projected.matrix().asDiagonal() * projected);
-        if (sol.size() != Kstar.rows()) return false;
-        K_post.col(j).noalias() -= Kstar.transpose() * sol;
+    // (K + sigma2 I)^-1 k* = Psi diag(1/(s^2 + sigma2)) Psi^T k*
+    //                        + (k* - Psi Psi^T k*) / sigma2.
+    // The second term is the complement of the retained basis: every
+    // component below the singular-value cutoff has s^2 <= 1e-6 sigma2 and
+    // its exact weight 1/(s^2 + sigma2) is 1/sigma2 to that relative
+    // accuracy. Dropping it (range-only subtraction) left the training-row
+    // latent variance 1.66x the explicit posterior on the CuH2 fixture,
+    // because the complement carries the k* mass of the near-null
+    // directions that the noise alone resolves.
+    if (!(sigma2_eff > 0.0) || !std::isfinite(sigma2_eff)) return false;
+    if (contracted_mean) {
+        if (Kright.cols() != 1) return false;
+        // Both residual factors contribute (I - Psi Psi^T). Keeping the
+        // second projection also preserves the algebra when the computed
+        // singular vectors are not perfectly orthogonal.
+        const Eigen::VectorXd action = applyStableBasisStatisticalInverse(
+            basis, Kright.col(0), likelihood_sigma2);
+        if (action.size() != Kstar.rows()) return false;
+        K_post = prior;
+        K_post.col(0).noalias() -= Kstar.transpose() * action;
+        return K_post.allFinite();
     }
+    // Range term Z^T D Z with Z = Psi^T k*, complement term w_c R^T R with
+    // R = k* - Psi Z formed as residual VECTORS: the difference of squared
+    // norms cancels catastrophically when k* lies in the retained range,
+    // and w_c ~ 1/sigma2 would turn that rounding into negative variances.
+    using WideMatrix =
+        Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+    // Channel-major query columns share a reference column. Their
+    // contrasts and spectral projections retain extended precision: both
+    // small retained singular values and the complement weight amplify
+    // errors rounded independently in nearby derivative columns.
+    const auto project = [&](const EigenMatrix& cross, Eigen::Index queries) {
+        WideMatrix contrasts = cross.cast<long double>();
+        const bool centered = queries > 1 && cross.cols() % queries == 0;
+        if (centered)
+            for (Eigen::Index first = 0; first < cross.cols(); first += queries)
+                contrasts.middleCols(first + 1, queries - 1).colwise() -=
+                    contrasts.col(first);
+        WideMatrix projected = psi.transpose().cast<long double>() * contrasts;
+        WideMatrix residual = contrasts - psi.cast<long double>() * projected;
+        if (centered)
+            for (Eigen::Index first = 0; first < cross.cols();
+                 first += queries) {
+                projected.middleCols(first + 1, queries - 1).colwise() +=
+                    projected.col(first);
+                residual.middleCols(first + 1, queries - 1).colwise() +=
+                    residual.col(first);
+            }
+        return std::make_pair(std::move(projected), std::move(residual));
+    };
+    const auto [Z, R] = project(Kstar, left_queries);
+    WideMatrix right_Z, right_R;
+    const bool same_operand = &Kstar == &Kright;
+    if (!same_operand) {
+        auto projected = project(Kright, right_queries);
+        right_Z = std::move(projected.first);
+        right_R = std::move(projected.second);
+    }
+    const WideMatrix& Z_other = same_operand ? Z : right_Z;
+    const WideMatrix& R_other = same_operand ? R : right_R;
+    // Nearby derivative queries have nearly equal covariance entries. Keep
+    // the Gram contractions and prior subtraction in extended precision so
+    // a subsequent finite-difference functional retains their small contrast.
+    WideMatrix posterior = prior.cast<long double>();
+    posterior.noalias() -=
+        Z.transpose() *
+        inv_projected.cast<long double>().matrix().asDiagonal() * Z_other;
+    const double w_c = basis.complementWeight(sigma2_eff);
+    if (w_c > 0.0)
+        posterior.noalias() -=
+            static_cast<long double>(w_c) * (R.transpose() * R_other);
+    K_post = posterior.cast<double>();
+    return K_post.allFinite();
+}
+
+bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
+                                            const EigenMatrix& Kstar,
+                                            const EigenMatrix& K_qq,
+                                            const double likelihood_sigma2,
+                                            EigenMatrix& K_post,
+                                            Eigen::Index query_count)
+{
+    if (!subtractStableBasisProjectedCrossCovariance(
+            basis, Kstar, Kstar, K_qq, likelihood_sigma2, K_post, false,
+            query_count, query_count))
+        return false;
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
         const double roundoff = std::numeric_limits<double>::epsilon() *
@@ -62,23 +197,119 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
         if (K_post(i, i) < 0.0 && std::abs(K_post(i, i)) <= roundoff)
             K_post(i, i) = 0.0;
     }
-    return K_post.allFinite();
+    return true;
+}
+
+bool subtractStableBasisProjectedDiagonal(const StableBasisND& basis,
+                                          const EigenMatrix& cross,
+                                          const Eigen::VectorXd& prior,
+                                          double noise, EigenMatrix& posterior)
+{
+    const auto& psi = basis.leftSingularVectors();
+    const auto& singular = basis.singularValues();
+    const double sigma2 = basis.conditionFlooredNoise(noise);
+    if (psi.rows() != cross.rows() || psi.cols() != singular.size() ||
+        prior.size() != cross.cols() || !(sigma2 > 0.0) ||
+        !std::isfinite(sigma2))
+        return false;
+    const Eigen::ArrayXd inverse =
+        (singular.array().square() + sigma2).inverse();
+    const EigenMatrix projected = psi.transpose() * cross;
+    const EigenMatrix residual = cross - psi * projected;
+    const double complement = basis.complementWeight(sigma2);
+    posterior.resize(prior.size(), 1);
+    for (Eigen::Index i = 0; i < prior.size(); ++i) {
+        long double value =
+            static_cast<long double>(prior(i)) -
+            (projected.col(i).cast<long double>().array().square() *
+             inverse.cast<long double>())
+                .sum();
+        if (complement > 0.0)
+            value -= static_cast<long double>(complement) *
+                     residual.col(i).cast<long double>().squaredNorm();
+        posterior(i, 0) = static_cast<double>(value);
+    }
+    return posterior.allFinite();
 }
 
 }  // namespace
 
+Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
+    const EigenMatrix& positions, const Eigen::VectorXd& weights)
+{
+    ensurePosteriorFactorForPrediction();
+    EigenMatrix rows, cross;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, rows, indices);
+    if (weights.size() != rows.rows() || !weights.allFinite()) return {};
+    const bool spectral = canUseHssvdVariance();
+    if (!spectral && hasTrainingCholeskyFactor(R_matrix.rows()) &&
+        prepareVarianceSubset(positions)) {
+        if (!varianceSubsetCrossCovariance(rows, indices, cross)) return {};
+        const Eigen::VectorXd rhs = cross * weights;
+        const Eigen::VectorXd selected = variance_subset_backend_->back_solve(
+            variance_subset_factor_, variance_subset_backend_->forward_solve(
+                                         variance_subset_factor_, rhs));
+        const Eigen::Index channels = positions.cols() + 1;
+        const Eigen::Index training_count = R_matrix.rows() / channels;
+        const Eigen::Index subset_count = variance_subset_ids_.size();
+        Eigen::VectorXd result = Eigen::VectorXd::Zero(R_matrix.rows());
+        // The conditional covariance and its mean expansion subtract the
+        // same subset projection. Rows outside that subset have zero weight
+        // in this correction; the background mean retains all its rows.
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            for (Eigen::Index observation = 0; observation < subset_count;
+                 ++observation) {
+#ifdef GPR_LINALG_SCALAPACK
+                const Eigen::Index source = observation * channels + channel;
+#else
+                const Eigen::Index source =
+                    channel * subset_count + observation;
+#endif
+                result(channel * training_count +
+                       variance_subset_ids_[observation]) = selected(source);
+            }
+        return result;
+    }
+    if (!spectral ||
+        !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
+        evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                 /*serial_per_rank=*/true);
+    const Eigen::VectorXd rhs = cross * weights;
+    if (spectral)
+        return applyStableBasisStatisticalInverse(
+            hssvd_basis_, rhs, lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
+    if (!hasTrainingCholeskyFactor(R_matrix.rows())) return {};
+    return unpermuteTrainingVector(backend().back_solve(
+        L, backend().forward_solve(L, permuteTrainingVector(rhs))));
+}
+
+void GaussianProcessRegression::calculateMapVarianceInTrainingUnits(
+    Observation& image)
+{
+    const bool physical_units = canUseHssvdVariance();
+    calculateVariance(image);
+    // Stable-basis variance includes the output transform. The mixture
+    // dispatcher applies that transform to its final moments exactly once.
+    if (physical_units && y_scale_ != 1.0) {
+        const double scale2 = y_scale_ * y_scale_;
+        image.E /= scale2;
+        image.G /= scale2;
+    }
+}
+
 void GaussianProcessRegression::calculateVariance(Observation& image1)
 {
+    ScopedVarianceTimer variance_timer;
     if (canUseHssvdVariance()) {
         calculateVarianceHssvd(image1);
         return;
     }
-
     // NOTE: C is a truncated covariance!
     Index_t n = image1.R.rows();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    EigenMatrix cov_matrix;
     EigenMatrix KK;
     Eigen::VectorXd V;
     Eigen::VectorXd VarEG_R;
@@ -94,35 +325,8 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     KK = permuteTrainingRows(KK);
 #endif
 
-    // Cov = gp_trcov(gp,R2). The assembly is the same under every linalg
-    // backend; only the diagonal extraction below differs for ScaLAPACK.
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
-
-    // V = diag(Cov); only the diagonal is used downstream in the variance
-    // subtraction, so the ScaLAPACK path broadcasts n doubles instead of n^2.
-#ifdef GPR_LINALG_SCALAPACK
-    {
-        int mpi_up = 0;
-        int nprocs = 1;
-        int myrank = 0;
-        MPI_Initialized(&mpi_up);
-        if (mpi_up) {
-            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-            MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
-        }
-        const int n_mod = static_cast<int>(R_mod.rows());
-        V.resize(n_mod);
-        if (nprocs > 1) {
-            if (myrank == 0) V = cov_matrix.diagonal();
-            MPI_Bcast(V.data(), n_mod, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-        } else {
-            V = cov_matrix.diagonal();
-        }
-    }
-#else
-    V = cov_matrix.diagonal();
-#endif
-    priorFromTrainingDiagonal(R_mod, V);
+    V = observationKernelDiagonal(image1.R);
+    priorFromKernelDiagonal(R_mod, V);
 
     const bool has_training_factor = R_matrix.rows() > 0 &&
                                      R_indices.size() > 0 &&
@@ -168,20 +372,27 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         assembleCrossCovarianceDistributed(R_train, R_mod_perm, R_train_ind,
                                            R_mod_ind_perm, KK_dist, desc_kk);
         Eigen::VectorXd VarEG_perm =
-            V_perm - linalg::forward_solve_mat_colwise_squared_norm_distributed(
-                         L, std::move(KK_dist), desc_kk,
-                         static_cast<int>(R_train.rows()),
-                         static_cast<int>(R_mod_perm.rows()));
+            V_perm -
+            backend().forward_solve_mat_colwise_squared_norm_distributed(
+                L, std::move(KK_dist), desc_kk,
+                static_cast<int>(R_train.rows()),
+                static_cast<int>(R_mod_perm.rows()));
 
         VarEG_R.resize(VarEG_perm.size());
         for (Index_t r = 0; r < mod_rows; ++r)
             VarEG_R(q_perm[r]) = VarEG_perm(r);
 #else
-        VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+        VarEG_R = V - backend().forward_solve_mat_colwise_squared_norm(L, KK);
 #endif
     }
 
     // VarE_R = VarEG_R(1:n,:);
+    // Reported variance carries the same LOO calibration as the HS-SVD
+    // backend (hssvd_variance_calibration_factor_ is backend-independent);
+    // certification code divides it back out through
+    // reportedVarianceCalibrationFactor().
+    VarEG_R *= hssvd_variance_calibration_factor_;
+
     image1.E.resize(1, n);
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), n);
 
@@ -193,17 +404,60 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         VarEG_R.data() + n, n, D);
 }
 
+Eigen::VectorXd GaussianProcessRegression::observationKernelDiagonal(
+    const EigenMatrix& positions) const
+{
+    const Eigen::Index count = positions.rows();
+    const Eigen::Index channels = positions.cols() + 1;
+    Eigen::VectorXd diagonal(count * channels);
+    if (count == 0) return diagonal;
+
+    pairlocal::Geometry geometry;
+    if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
+        !sexpat_cov_func->usesGeodesicHeatKernel() &&
+        pairlocal::buildGeometry(sexpat_cov_func->getConfInfo(), positions,
+                                 geometry) &&
+        geometry.dof == positions.cols()) {
+        const auto weights = pairlocal::weightsFromLogParameters(
+            sexpat_cov_func->combineParameters(), geometry.n_pt);
+        if (weights.valid) {
+            pairlocal::TileEvaluator evaluator(geometry, weights);
+            EigenMatrix entries;
+            const double constant =
+                const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+            for (Eigen::Index row = 0; row < count; ++row) {
+                evaluator.prepare(row, row);
+                evaluator.diagonals(entries);
+                diagonal(row) = entries(0, 0) + constant;
+                for (Eigen::Index channel = 1; channel < channels; ++channel)
+                    diagonal(channel * count + row) = entries(0, channel);
+            }
+            return diagonal;
+        }
+    }
+
+    // General kernels need only the self block of one configuration. The
+    // rank-local assembly leaves the distributed training factor untouched.
+    aux::AuxiliaryFunctionality auxiliary;
+    EigenMatrix query_rows, self;
+    Eigen::VectorXd indices;
+    for (Eigen::Index row = 0; row < count; ++row) {
+        auxiliary.assembleMatrixOfRepetitiveCoordinates(
+            positions.middleRows(row, 1), query_rows, indices);
+        evaluateCovarianceMatrix(query_rows, query_rows, indices, indices, self,
+                                 /*serial_per_rank=*/true);
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            diagonal(channel * count + row) = self(channel, channel);
+    }
+    return diagonal;
+}
+
 Eigen::VectorXd GaussianProcessRegression::likelihoodDiagonal(
     const Coord& rows) const
 {
     if (!lik_gaussian || rows.rows() == 0)
         return Eigen::VectorXd::Zero(rows.rows());
-    FieldMatrixd C;
-    lik_gaussian->evaluateTrainingCovarianceMatrix(rows, C);
-    if (C.rows() != rows.rows() || C.cols() != rows.rows()) {
-        return Eigen::VectorXd::Zero(rows.rows());
-    }
-    return C.diagonal();
+    return lik_gaussian->evaluateTrainingVariance(rows);
 }
 void GaussianProcessRegression::priorFromKernelDiagonal(
     const Coord& rows, Eigen::VectorXd& prior_diag) const
@@ -216,15 +470,27 @@ void GaussianProcessRegression::priorFromKernelDiagonal(
 void GaussianProcessRegression::priorFromTrainingDiagonal(
     const Coord& rows, Eigen::VectorXd& prior_diag) const
 {
+    removeKernelNuggetFromDiagonal(rows, prior_diag);
     if (variance_convention_ == VarianceConvention::Latent &&
         prior_diag.size() == rows.rows()) {
         prior_diag -= likelihoodDiagonal(rows);
     }
 }
 
+void GaussianProcessRegression::removeKernelNuggetFromDiagonal(
+    const Coord& rows, Eigen::VectorXd& diagonal) const
+{
+    const double eta = kernelNuggetCoefficient(rows.rows());
+    if (eta > 0.0 && diagonal.size() == rows.rows()) {
+        const Eigen::VectorXd noise = likelihoodDiagonal(rows);
+        diagonal = ((diagonal - noise) / (1.0 + eta) + noise).eval();
+    }
+}
+
 bool GaussianProcessRegression::tryGateEnergyVariance(
     const Observation& query, Eigen::RowVectorXd& energy_variance)
 {
+    ScopedVarianceTimer variance_timer;
     energy_variance.resize(0);
     const Index_t n = query.R.rows();
     const Index_t D = query.R.cols();
@@ -232,6 +498,23 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         R_indices.size() != R_matrix.rows()) {
         return false;
     }
+
+    const auto joint_marginal = [&]() {
+        Observation probe;
+        probe.R = query.R;
+        calculateVarianceDispatched(probe);
+        if (probe.E.rows() <= 0 || probe.E.cols() != n) return false;
+        energy_variance = probe.E.row(0);
+        return energy_variance.allFinite();
+    };
+    // A Cartesian MAP posterior needs only the query energy columns of its
+    // joint training covariance. Descriptor charts and mixture posteriors
+    // provide their marginal through their corresponding full operators.
+    if (active_posterior_ ||
+        (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()) ||
+        uncertainty_mode_ != UncertaintyMode::MAP)
+        return joint_marginal();
 
     EigenMatrix R_e = query.R;
     Eigen::VectorXd R_e_ind = Eigen::VectorXd::Zero(n);
@@ -287,7 +570,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         return energy_variance.size() == n;
     }
 
-    if (!hasTrainingCholeskyFactor(R_matrix.rows())) return false;
+    if (!hasTrainingCholeskyFactor(R_matrix.rows())) return joint_marginal();
 
 #ifdef GPR_LINALG_SCALAPACK
     // hasTrainingCholeskyFactor accepts EITHER an n-by-n dense L or a
@@ -316,7 +599,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         assembleCrossCovarianceDistributed(R_train, R_e, R_train_ind, R_e_ind,
                                            KK_dist, desc_kk);
         const Eigen::VectorXd projected =
-            linalg::forward_solve_mat_colwise_squared_norm_distributed(
+            backend().forward_solve_mat_colwise_squared_norm_distributed(
                 L, std::move(KK_dist), desc_kk,
                 static_cast<int>(R_train.rows()), static_cast<int>(n));
         if (projected.size() != n) return false;
@@ -328,7 +611,9 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         priorFromTrainingDiagonal(R_e, prior_diag);
         const Eigen::VectorXd var_e = prior_diag - projected;
         if (var_e.size() != n || !var_e.allFinite()) return false;
-        energy_variance = var_e.transpose();
+        energy_variance =
+            (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
+            var_e.transpose();
         return true;
     }
 #endif
@@ -345,15 +630,237 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     Eigen::VectorXd prior_diag = cov_matrix.diagonal();
     priorFromTrainingDiagonal(R_e, prior_diag);
     const Eigen::VectorXd var_e =
-        prior_diag - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+        prior_diag - backend().forward_solve_mat_colwise_squared_norm(L, KK);
     if (var_e.size() != n || !var_e.allFinite()) return false;
-    energy_variance = var_e.transpose();
+    energy_variance =
+        (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
+        var_e.transpose();
     return true;
+}
+
+void GaussianProcessRegression::
+    calculateBackgroundObservationPosteriorCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& covariance, const Eigen::VectorXd* mean_weights)
+{
+    if (left.cols() != right.cols() || !left.allFinite() || !right.allFinite())
+        throw std::invalid_argument(
+            "invalid posterior cross-covariance geometry");
+    const Eigen::Index channels = left.cols() + 1;
+    if (mean_weights && (mean_weights->size() != right.rows() * channels ||
+                         !mean_weights->allFinite()))
+        throw std::invalid_argument("invalid posterior mean coefficients");
+    if (left.rows() == 0 || right.rows() == 0) {
+        covariance = EigenMatrix::Zero(
+            left.rows() * channels, mean_weights ? 1 : right.rows() * channels);
+        return;
+    }
+    if (detail::matrixExactlyEqual(left, right)) {
+        calculateBackgroundObservationPosteriorCovariance(left, covariance,
+                                                          false);
+        if (mean_weights) covariance = (covariance * *mean_weights).eval();
+        return;
+    }
+    ensurePosteriorFactorForPrediction();
+    const bool spectral = canUseHssvdVariance();
+    // Coincident training channels use the statistical-noise identity below.
+    // Its entrywise corrections precede contraction with the fitted weights.
+    const bool training_pair =
+        spectral && mean_weights &&
+        (hssvdTrainingChannelsForQueries(left).array() >= 0).any() &&
+        (hssvdTrainingChannelsForQueries(right).array() >= 0).any();
+    const bool contract = mean_weights && !training_pair;
+    aux::AuxiliaryFunctionality layout;
+    EigenMatrix left_rows, right_rows;
+    Eigen::VectorXd left_indices, right_indices;
+    layout.assembleMatrixOfRepetitiveCoordinates(left, left_rows, left_indices);
+    layout.assembleMatrixOfRepetitiveCoordinates(right, right_rows,
+                                                 right_indices);
+    EigenMatrix prior;
+    evaluateCovarianceMatrix(left_rows, right_rows, left_indices, right_indices,
+                             prior, /*serial_per_rank=*/true);
+    if (contract) prior = (prior * *mean_weights).eval();
+    covariance = prior;
+
+    // Each cross block conditions on the same retained background. The
+    // query self-covariance and residual self-covariance are unnecessary for
+    // K(left,right | training) and for its contraction in the active mean.
+    const auto training_cross = [&](const EigenMatrix& positions,
+                                    const EigenMatrix& rows,
+                                    const Eigen::VectorXd& indices,
+                                    EigenMatrix& cross, bool spectral) {
+        if (!spectral ||
+            !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr)) {
+            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                     /*serial_per_rank=*/true);
+        }
+    };
+    if (spectral) {
+        EigenMatrix left_cross, right_cross;
+        training_cross(left, left_rows, left_indices, left_cross, true);
+        training_cross(right, right_rows, right_indices, right_cross, true);
+        if (contract) right_cross = (right_cross * *mean_weights).eval();
+        const double noise = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+        if (subtractStableBasisProjectedCrossCovariance(
+                hssvd_basis_, left_cross, right_cross, prior, noise, covariance,
+                contract, left.rows(), right.rows())) {
+            if (!contract)
+                applyHssvdTrainingRowLatentCrossCovariance(left, right,
+                                                           covariance, noise);
+        } else {
+            covariance = prior;
+        }
+    } else if (hasTrainingCholeskyFactor(R_matrix.rows()) &&
+               prepareVarianceSubset(left)) {
+        // Conditioned on the subset chosen for the left query (the active
+        // posterior asks for the cross covariance between a query and
+        // every active row; the full solve was 1.9 s per band outer on
+        // oxirane).
+        EigenMatrix left_cross, right_cross;
+        if (!varianceSubsetCrossCovariance(left_rows, left_indices,
+                                           left_cross) ||
+            !varianceSubsetCrossCovariance(right_rows, right_indices,
+                                           right_cross))
+            throw std::runtime_error("variance subset cross covariance failed");
+        ++variance_subset_queries_;
+        if (contract) right_cross = (right_cross * *mean_weights).eval();
+        subtractCholeskyCrossCovariance(*variance_subset_backend_,
+                                        variance_subset_factor_, left_cross,
+                                        right_cross, covariance);
+    } else if (hasTrainingCholeskyFactor(R_matrix.rows())) {
+        EigenMatrix left_cross, right_cross;
+        training_cross(left, left_rows, left_indices, left_cross, false);
+        training_cross(right, right_rows, right_indices, right_cross, false);
+        if (contract) {
+            const Eigen::VectorXd rhs =
+                permuteTrainingVector(right_cross * *mean_weights);
+            const Eigen::VectorXd action =
+                backend().back_solve(L, backend().forward_solve(L, rhs));
+            covariance.col(0).noalias() -=
+                permuteTrainingRows(left_cross).transpose() * action;
+            covariance *= outputVarianceScaleSquared();
+            return;
+        }
+        left_cross = permuteTrainingRows(left_cross);
+        right_cross = permuteTrainingRows(right_cross);
+        subtractCholeskyCrossCovariance(backend(), L, left_cross, right_cross,
+                                        covariance);
+    }
+    covariance *= outputVarianceScaleSquared();
+    if (mean_weights && !contract)
+        covariance = (covariance * *mean_weights).eval();
 }
 
 void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     const EigenMatrix& positions, EigenMatrix& K_post,
     const bool allow_hssvd_local)
+{
+    if (active_posterior_) {
+        calculateActivePosteriorCovariance(positions, K_post);
+        return;
+    }
+    if (calculateLaplaceObservationCovariance(positions, K_post)) return;
+    calculateBackgroundObservationPosteriorCovariance(positions, K_post,
+                                                      allow_hssvd_local);
+}
+
+double GaussianProcessRegression::calculateObservationFunctionalVariance(
+    const EigenMatrix& positions, const Eigen::VectorXd& weights)
+{
+    if (positions.cols() <= 0 || !positions.allFinite() ||
+        weights.size() != positions.rows() * (positions.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid posterior observation functional");
+    if (positions.rows() == 0) return 0.0;
+    if (active_posterior_)
+        return calculateActivePosteriorFunctionalVariance(positions, weights);
+    EigenMatrix integrated;
+    if (calculateLaplaceObservationCovariance(positions, integrated, &weights))
+        return integrated(0, 0);
+    return calculateBackgroundObservationFunctionalVariance(positions, weights);
+}
+
+double
+GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
+    const EigenMatrix& positions, const Eigen::VectorXd& weights)
+{
+    ensurePosteriorFactorForPrediction();
+    const bool spectral = canUseHssvdVariance();
+    if (spectral &&
+        (hssvdTrainingChannelsForQueries(positions).array() >= 0).any()) {
+        // Coincident channels use the statistical-noise identity, whose
+        // entrywise corrections must precede the functional contraction.
+        EigenMatrix covariance;
+        calculateBackgroundObservationPosteriorCovariance(positions, covariance,
+                                                          false);
+        return static_cast<double>(weights.cast<long double>().dot(
+            covariance.cast<long double>() * weights.cast<long double>()));
+    }
+    EigenMatrix rows, prior, cross;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, rows, indices);
+    evaluateCovarianceMatrix(rows, rows, indices, indices, prior,
+                             /*serial_per_rank=*/true);
+    const long double prior_variance = weights.cast<long double>().dot(
+        prior.cast<long double>() * weights.cast<long double>());
+    long double projected_variance = 0.0L;
+    if (!spectral && hasTrainingCholeskyFactor(R_matrix.rows()) &&
+        prepareVarianceSubset(positions)) {
+        // A functional and the joint covariance condition on the same
+        // configured observations, including a caller-supplied footprint.
+        if (!varianceSubsetSolve(rows, indices, cross))
+            throw std::runtime_error("variance subset solve failed");
+        projected_variance =
+            (cross.cast<long double>() * weights.cast<long double>())
+                .squaredNorm();
+        ++variance_subset_queries_;
+    } else if (spectral || hasTrainingCholeskyFactor(R_matrix.rows())) {
+        if (!spectral ||
+            !assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
+            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                     /*serial_per_rank=*/true);
+        if (spectral) {
+            const double noise = hssvd_basis_.conditionFlooredNoise(
+                lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
+            const auto& psi = hssvd_basis_.leftSingularVectors();
+            const auto& singular = hssvd_basis_.singularValues();
+            if (psi.rows() != cross.rows() || psi.cols() != singular.size() ||
+                !(noise > 0.0) || !std::isfinite(noise))
+                return std::numeric_limits<double>::quiet_NaN();
+            using WideVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+            const WideVector weighted =
+                cross.cast<long double>() * weights.cast<long double>();
+            const WideVector projection =
+                psi.transpose().cast<long double>() * weighted;
+            const WideVector residual =
+                weighted - psi.cast<long double>() * projection;
+            const Eigen::ArrayXd inverse =
+                (singular.array().square() + noise).inverse();
+            projected_variance =
+                (projection.array().square() * inverse.cast<long double>())
+                    .sum() +
+                static_cast<long double>(hssvd_basis_.complementWeight(noise)) *
+                    residual.squaredNorm();
+            if (!std::isfinite(projected_variance))
+                return std::numeric_limits<double>::quiet_NaN();
+        } else {
+            const Eigen::VectorXd rhs =
+                (cross.cast<long double>() * weights.cast<long double>())
+                    .cast<double>();
+            const Eigen::VectorXd solved =
+                backend().forward_solve(L, permuteTrainingVector(rhs));
+            projected_variance = solved.cast<long double>().squaredNorm();
+        }
+    }
+    return static_cast<double>((prior_variance - projected_variance) *
+                               outputVarianceScaleSquared());
+}
+
+void GaussianProcessRegression::
+    calculateBackgroundObservationPosteriorCovariance(
+        const EigenMatrix& positions, EigenMatrix& K_post,
+        const bool allow_hssvd_local, const bool diagonal_only)
 {
     const Eigen::Index n_query = positions.rows();
     const Eigen::Index dimensions = positions.cols();
@@ -365,6 +872,8 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
         return;
     }
 
+    ensurePosteriorFactorForPrediction();
+
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix query_rows;
     Eigen::VectorXd query_indices;
@@ -372,14 +881,18 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
                                                    query_indices);
 
     EigenMatrix prior;
-    evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
-                             query_indices, prior,
-                             /*serial_per_rank=*/true);
+    if (diagonal_only) {
+        prior = observationKernelDiagonal(positions);
+    } else {
+        evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                 query_indices, prior,
+                                 /*serial_per_rank=*/true);
+    }
 
     bool used_global_hssvd = false;
     if (canUseHssvdVariance()) {
         const bool used_local =
-            allow_hssvd_local &&
+            allow_hssvd_local && !diagonal_only &&
             calculateObservationPosteriorCovarianceHssvdLocal(
                 positions, query_rows, query_indices, prior, K_post);
         if (!used_local) {
@@ -394,9 +907,12 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
                 lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
             if (cross_covariance.rows() != hssvd_basis_.numObs() ||
                 cross_covariance.cols() != query_rows.rows() ||
-                !subtractStableBasisProjectedCovariance(
-                    hssvd_basis_, cross_covariance, prior, likelihood_sigma2,
-                    K_post)) {
+                !(diagonal_only ? subtractStableBasisProjectedDiagonal(
+                                      hssvd_basis_, cross_covariance,
+                                      prior.col(0), likelihood_sigma2, K_post)
+                                : subtractStableBasisProjectedCovariance(
+                                      hssvd_basis_, cross_covariance, prior,
+                                      likelihood_sigma2, K_post, n_query))) {
                 K_post = prior;
             } else {
                 used_global_hssvd = true;
@@ -404,96 +920,341 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
         }
     } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
         K_post = prior;
+    } else if (calculateObservationPosteriorCovarianceSubset(
+                   positions, query_rows, query_indices, prior, K_post,
+                   diagonal_only)) {
+        // Conditioned on the nearest configurations only.
     } else {
 #ifdef GPR_LINALG_SCALAPACK
-        const Eigen::Index n_channels = query_rows.rows();
-        auto& distributed_state = linalg::DistributedState::instance();
-        const Eigen::Index tile_size = distributed_state.block_size();
-        const Eigen::Index channels_per_observation = dimensions + 1;
-        const Eigen::Index padding_multiple =
-            std::lcm(tile_size, channels_per_observation);
-        const Eigen::Index n_padded =
-            padding_multiple > 0
-                ? ((n_channels + padding_multiple - 1) / padding_multiple) *
-                      padding_multiple
-                : n_channels;
-        std::vector<Index_t> query_permutation(
-            static_cast<std::size_t>(n_channels));
-        for (Eigen::Index image = 0; image < n_query; ++image) {
-            for (Eigen::Index channel = 0; channel <= dimensions; ++channel) {
-                const Eigen::Index observation_major =
-                    image * (dimensions + 1) + channel;
-                query_permutation[static_cast<std::size_t>(observation_major)] =
-                    channel * n_query + image;
+        // The fitted factor remains distributed for posterior queries.
+        // Host-wide free memory does not bound a process group's allocation.
+        {
+            const Eigen::Index n_channels = query_rows.rows();
+            std::vector<Index_t> query_permutation(
+                static_cast<std::size_t>(n_channels));
+            for (Eigen::Index image = 0; image < n_query; ++image) {
+                for (Eigen::Index channel = 0; channel <= dimensions;
+                     ++channel) {
+                    const Eigen::Index observation_major =
+                        image * (dimensions + 1) + channel;
+                    query_permutation[static_cast<std::size_t>(
+                        observation_major)] = channel * n_query + image;
+                }
+            }
+
+            EigenMatrix query_rows_permuted(n_channels, query_rows.cols());
+            Eigen::VectorXd query_indices_permuted(n_channels);
+            for (Eigen::Index row = 0; row < n_channels; ++row) {
+                const Index_t source =
+                    query_permutation[static_cast<std::size_t>(row)];
+                query_rows_permuted.row(row) = query_rows.row(source);
+                query_indices_permuted(row) = query_indices(source);
+            }
+
+            EigenMatrix training_rows = hasTrainingPermutation()
+                                            ? permuteTrainingRows(R_matrix)
+                                            : R_matrix;
+            Eigen::VectorXd training_indices =
+                hasTrainingPermutation() ? permuteTrainingVector(R_indices)
+                                         : R_indices;
+            int descriptor[9];
+            std::vector<double> cross_covariance;
+            assembleCrossCovarianceDistributed(
+                training_rows, query_rows_permuted, training_indices,
+                query_indices_permuted, cross_covariance, descriptor);
+            EigenMatrix projected;
+            if (diagonal_only) {
+                projected =
+                    backend()
+                        .forward_solve_mat_colwise_squared_norm_distributed(
+                            L, std::move(cross_covariance), descriptor,
+                            static_cast<int>(training_rows.rows()),
+                            static_cast<int>(n_channels));
+            } else {
+                projected = backend().forward_solve_mat_bilinear_distributed(
+                    L, std::move(cross_covariance), descriptor,
+                    static_cast<int>(training_rows.rows()),
+                    static_cast<int>(n_channels));
+            }
+            K_post = prior;
+            for (Eigen::Index row = 0; row < n_channels; ++row) {
+                const Index_t destination_row =
+                    query_permutation[static_cast<std::size_t>(row)];
+                if (diagonal_only) {
+                    K_post(destination_row, 0) -= projected(row, 0);
+                    continue;
+                }
+                for (Eigen::Index column = 0; column < n_channels; ++column) {
+                    const Index_t destination_column =
+                        query_permutation[static_cast<std::size_t>(column)];
+                    K_post(destination_row, destination_column) -=
+                        projected(row, column);
+                }
             }
         }
-
-        EigenMatrix query_rows_permuted(n_padded, query_rows.cols());
-        Eigen::VectorXd query_indices_permuted(n_padded);
-        for (Eigen::Index row = 0; row < n_padded; ++row) {
-            const Index_t source =
-                row < n_channels
-                    ? query_permutation[static_cast<std::size_t>(row)]
-                    : (row % channels_per_observation) * n_query + n_query - 1;
-            query_rows_permuted.row(row) = query_rows.row(source);
-            query_indices_permuted(row) = query_indices(source);
-        }
-
-        EigenMatrix training_rows =
-            hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
-        Eigen::VectorXd training_indices =
-            hasTrainingPermutation() ? permuteTrainingVector(R_indices)
-                                     : R_indices;
-        int descriptor[9];
-        std::vector<double> cross_covariance;
-        assembleCrossCovarianceDistributed(
-            training_rows, query_rows_permuted, training_indices,
-            query_indices_permuted, cross_covariance, descriptor);
-        const EigenMatrix projected =
-            linalg::forward_solve_mat_bilinear_distributed(
-                L, std::move(cross_covariance), descriptor,
-                static_cast<int>(training_rows.rows()),
-                static_cast<int>(n_padded));
-        EigenMatrix projected_derivative_major =
-            EigenMatrix::Zero(n_channels, n_channels);
-        for (Eigen::Index row = 0; row < n_channels; ++row) {
-            const Index_t destination_row =
-                query_permutation[static_cast<std::size_t>(row)];
-            for (Eigen::Index column = 0; column < n_channels; ++column) {
-                const Index_t destination_column =
-                    query_permutation[static_cast<std::size_t>(column)];
-                projected_derivative_major(destination_row,
-                                           destination_column) =
-                    projected(row, column);
-            }
-        }
-        K_post = prior - projected_derivative_major;
 #else
         EigenMatrix cross_covariance;
         evaluateCovarianceMatrix(R_matrix, query_rows, R_indices, query_indices,
                                  cross_covariance);
         cross_covariance = permuteTrainingRows(cross_covariance);
         const EigenMatrix solved =
-            linalg::forward_solve_mat(L, cross_covariance);
-        K_post = prior - solved.transpose() * solved;
+            backend().forward_solve_mat(L, cross_covariance);
+        if (diagonal_only)
+            K_post = prior.col(0) - solved.colwise().squaredNorm().transpose();
+        else
+            K_post = prior - solved.transpose() * solved;
 #endif
     }
 
     if (used_global_hssvd) {
         const double likelihood_sigma2 =
             lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
-        applyHssvdTrainingRowLatentCovariance(positions, K_post,
-                                              likelihood_sigma2);
+        if (diagonal_only) {
+            Eigen::VectorXd diagonal = K_post.col(0);
+            applyHssvdTrainingRowLatentVariance(positions, diagonal,
+                                                likelihood_sigma2);
+            K_post = diagonal;
+        } else {
+            applyHssvdTrainingRowLatentCovariance(positions, K_post,
+                                                  likelihood_sigma2);
+        }
     }
-    K_post = 0.5 * (K_post + K_post.transpose()).eval();
+    if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
-        const double scale = std::max(1.0, std::abs(prior(i, i)));
+        const Eigen::Index column = diagonal_only ? 0 : i;
+        const double scale = std::max(1.0, std::abs(prior(i, column)));
         const double roundoff = std::numeric_limits<double>::epsilon() * scale;
-        if (K_post(i, i) < 0.0 && std::abs(K_post(i, i)) <= roundoff) {
-            K_post(i, i) = 0.0;
+        if (K_post(i, column) < 0.0 &&
+            std::abs(K_post(i, column)) <= roundoff) {
+            K_post(i, column) = 0.0;
         }
     }
     K_post *= outputVarianceScaleSquared();
+}
+
+bool GaussianProcessRegression::prepareVarianceSubset(
+    const EigenMatrix& positions)
+{
+    const Eigen::Index dof = R_matrix.cols() - 1;
+    const Eigen::Index repeat = dof + 1;
+    const bool forced = !variance_subset_forced_ids_.empty();
+    if ((!forced && variance_subset_configurations_ <= 0) || dof <= 0 ||
+        R_matrix.rows() % repeat != 0 || R_indices.size() != R_matrix.rows() ||
+        positions.rows() <= 0 || positions.cols() != dof)
+        return false;
+    const Eigen::Index ntrain = R_matrix.rows() / repeat;
+    std::vector<int> selected;
+    if (forced) {
+        // The caller's configurations (the search footprint), those that
+        // exist; every configuration selected is the full solve.
+        for (const int id: variance_subset_forced_ids_)
+            if (id >= 0 && id < ntrain) selected.push_back(id);
+        if (selected.empty() ||
+            static_cast<Eigen::Index>(selected.size()) >= ntrain)
+            return false;
+    } else {
+        const int m = variance_subset_configurations_;
+        if (ntrain <= m) return false;
+        // The nearest configurations to any query row, in the
+        // pair-distance metric the admission rules use; a tie keeps the
+        // earlier row.
+        const Coord training = R_matrix.topRows(ntrain);
+        std::vector<double> distances(static_cast<std::size_t>(ntrain),
+                                      std::numeric_limits<double>::infinity());
+        aux::Distance distance;
+        for (Eigen::Index r = 0; r < positions.rows(); ++r) {
+            const Coord query = positions.row(r);
+            FieldMatrixd dist;
+            distance.dist_emd(query, training, atoms_config, dist);
+            if (dist.size() != ntrain || !dist.allFinite()) return false;
+            for (Eigen::Index i = 0; i < ntrain; ++i)
+                distances[static_cast<std::size_t>(i)] = std::min(
+                    distances[static_cast<std::size_t>(i)], dist.data()[i]);
+        }
+        selected.resize(static_cast<std::size_t>(ntrain));
+        std::iota(selected.begin(), selected.end(), 0);
+        std::partial_sort(
+            selected.begin(), selected.begin() + m, selected.end(),
+            [&](int a, int b) {
+                const double da = distances[static_cast<std::size_t>(a)];
+                const double db = distances[static_cast<std::size_t>(b)];
+                return da == db ? a < b : da < db;
+            });
+        selected.resize(static_cast<std::size_t>(m));
+        std::sort(selected.begin(), selected.end());
+    }
+    const int m = static_cast<int>(selected.size());
+    const bool cached = variance_subset_epoch_ == factor_epoch_ &&
+                        variance_subset_ids_ == selected &&
+                        variance_subset_backend_ != nullptr &&
+                        variance_subset_rows_.rows() == m * repeat;
+    if (cached) return true;
+    EigenMatrix local_x(m * repeat, R_matrix.cols());
+    Eigen::VectorXd local_ind(m * repeat);
+    for (Eigen::Index block = 0; block < repeat; ++block)
+        for (Eigen::Index j = 0; j < m; ++j) {
+            const Eigen::Index src =
+                block * ntrain + selected[static_cast<std::size_t>(j)];
+            local_x.row(block * m + j) = R_matrix.row(src);
+            local_ind(block * m + j) = R_indices(src);
+        }
+    const double full_nugget = kernelNuggetCoefficient(R_matrix.rows());
+    double diagonal_shift = std::max(0.0, jitter_sigma2);
+    if (use_correction_) {
+        const Eigen::Index full_rows = R_matrix.rows();
+        const double trace =
+            (1.0 + full_nugget) *
+                observationKernelDiagonal(R_matrix.topLeftCorner(ntrain, dof))
+                    .sum() +
+            likelihoodDiagonal(R_matrix).sum() +
+            static_cast<double>(full_rows) * std::max(0.0, jitter_sigma2);
+        const double denominator =
+            1.0 / correction_eps_ - static_cast<double>(full_rows) * full_rows;
+        if (std::abs(denominator) > 1e-30)
+            diagonal_shift += trace * trace / denominator;
+    }
+    // The subset owns its factor; its solves cannot replace the background
+    // posterior's factor. Distributed backends share the process group and
+    // partition both the factorization and triangular solves across it.
+#ifdef GPR_LINALG_SCALAPACK
+    auto& background_execution = backend().distributed();
+    auto subset_backend = std::make_shared<linalg::BackendContext>(
+        background_execution.communication());
+    subset_backend->distributed().configure(background_execution.block_size(),
+                                            background_execution.nprow());
+    // The factor stores observation-major rows. Assemble its lower blocks
+    // on their owners without a replicated subset covariance.
+    EigenMatrix ordered_x(local_x.rows(), local_x.cols());
+    Eigen::VectorXd ordered_ind(local_ind.size());
+    for (Eigen::Index observation = 0; observation < m; ++observation)
+        for (Eigen::Index channel = 0; channel < repeat; ++channel) {
+            const Eigen::Index source = channel * m + observation;
+            const Eigen::Index destination = observation * repeat + channel;
+            ordered_x.row(destination) = local_x.row(source);
+            ordered_ind(destination) = local_ind(source);
+        }
+    int descriptor[9];
+    std::vector<double> distributed_kernel;
+    assembleCrossCovarianceDistributed(
+        ordered_x, ordered_x, ordered_ind, ordered_ind, distributed_kernel,
+        descriptor, subset_backend.get(), /*lower_only=*/true);
+    auto& execution = subset_backend->distributed();
+    const Eigen::VectorXd noise = likelihoodDiagonal(ordered_x);
+    for (int row = 0; row < ordered_x.rows(); ++row) {
+        if (!execution.owns_global_entry(row, row)) continue;
+        const int local_row = execution.local_index_for_global(
+            row, execution.block_size(), execution.myrow(), execution.nprow());
+        const int local_col = execution.local_index_for_global(
+            row, execution.block_size(), execution.mycol(), execution.npcol());
+        double& entry = distributed_kernel[static_cast<std::size_t>(local_row) +
+                                           static_cast<std::size_t>(local_col) *
+                                               descriptor[8]];
+        entry += full_nugget * entry;
+        entry += noise(row);
+        entry += diagonal_shift;
+    }
+    int finite =
+        std::all_of(distributed_kernel.begin(), distributed_kernel.end(),
+                    [](double value) { return std::isfinite(value); });
+    const auto communication = subset_backend->mpi();
+    if (communication.is_distributed())
+        MPI_Allreduce(MPI_IN_PLACE, &finite, 1, MPI_INT, MPI_MIN,
+                      communication.comm);
+    if (!finite) return false;
+    EigenMatrix subset_factor;
+    const bool factorized = subset_backend->cholesky_distributed(
+        std::move(distributed_kernel), descriptor,
+        static_cast<int>(ordered_x.rows()), subset_factor);
+#else
+    auto subset_backend = std::make_shared<linalg::BackendContext>();
+    EigenMatrix local_kernel;
+    evaluateTrainingCovarianceMatrix(local_x, local_ind, local_kernel,
+                                     /*serial_per_rank=*/true);
+    if (local_kernel.rows() != m * repeat ||
+        local_kernel.cols() != m * repeat || !local_kernel.allFinite())
+        return false;
+    const double subset_nugget = kernelNuggetCoefficient(local_kernel.rows());
+    if (full_nugget != subset_nugget) {
+        // Remove statistical noise before recovering the signal diagonal.
+        // A principal covariance block retains the full model's nugget.
+        const Eigen::VectorXd signal_diagonal =
+            (local_kernel.diagonal() - likelihoodDiagonal(local_x)) /
+            (1.0 + subset_nugget);
+        local_kernel.diagonal().noalias() +=
+            (full_nugget - subset_nugget) * signal_diagonal;
+    }
+    local_kernel.diagonal().array() += diagonal_shift;
+    EigenMatrix subset_factor;
+    const bool factorized =
+        subset_backend->cholesky(local_kernel, subset_factor);
+#endif
+    if (!factorized) {
+        variance_subset_backend_.reset();
+        variance_subset_factor_.resize(0, 0);
+        variance_subset_ids_.clear();
+        return false;
+    }
+    variance_subset_backend_ = std::move(subset_backend);
+    variance_subset_factor_ = std::move(subset_factor);
+    variance_subset_rows_ = local_x;
+    variance_subset_indices_ = local_ind;
+    variance_subset_ids_ = selected;
+    variance_subset_epoch_ = factor_epoch_;
+    if (report_level >= 2)
+        log_man << "Posterior variance from " << m << " of " << ntrain
+                << " configurations (" << m * repeat << " rows).\n";
+    return true;
+}
+
+bool GaussianProcessRegression::varianceSubsetCrossCovariance(
+    const EigenMatrix& rows, const Eigen::VectorXd& indices,
+    EigenMatrix& solved)
+{
+    evaluateCovarianceMatrix(variance_subset_rows_, rows,
+                             variance_subset_indices_, indices, solved,
+                             /*serial_per_rank=*/true);
+    if (solved.rows() != variance_subset_rows_.rows() ||
+        solved.cols() != rows.rows())
+        return false;
+    if (!variance_subset_backend_) return false;
+#ifdef GPR_LINALG_SCALAPACK
+    const Eigen::Index channels = variance_subset_rows_.cols();
+    const Eigen::Index observations = solved.rows() / channels;
+    EigenMatrix ordered(solved.rows(), solved.cols());
+    for (Eigen::Index observation = 0; observation < observations;
+         ++observation)
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            ordered.row(observation * channels + channel) =
+                solved.row(channel * observations + observation);
+    solved = std::move(ordered);
+#endif
+    return true;
+}
+
+bool GaussianProcessRegression::varianceSubsetSolve(
+    const EigenMatrix& rows, const Eigen::VectorXd& indices,
+    EigenMatrix& solved)
+{
+    if (!varianceSubsetCrossCovariance(rows, indices, solved)) return false;
+    solved = variance_subset_backend_->forward_solve_mat(
+        variance_subset_factor_, solved);
+    return true;
+}
+
+bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
+    const EigenMatrix& positions, const EigenMatrix& query_rows,
+    const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+    EigenMatrix& K_post, const bool diagonal_only)
+{
+    if (!prepareVarianceSubset(positions)) return false;
+    EigenMatrix cross;
+    if (!varianceSubsetSolve(query_rows, query_indices, cross)) return false;
+    if (diagonal_only)
+        K_post = prior.col(0) - cross.colwise().squaredNorm().transpose();
+    else
+        K_post = prior - cross.transpose() * cross;
+    ++variance_subset_queries_;
+    return true;
 }
 
 bool GaussianProcessRegression::
@@ -531,9 +1292,9 @@ bool GaussianProcessRegression::
         lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     if (cross_covariance.rows() != local_model.basis.numObs() ||
         cross_covariance.cols() != query_rows.rows() ||
-        !subtractStableBasisProjectedCovariance(local_model.basis,
-                                                cross_covariance, prior,
-                                                likelihood_sigma2, K_post)) {
+        !subtractStableBasisProjectedCovariance(
+            local_model.basis, cross_covariance, prior, likelihood_sigma2,
+            K_post, positions.rows())) {
         return false;
     }
 
@@ -596,17 +1357,15 @@ void GaussianProcessRegression::calculateVarianceLocal(
     const Index_t n = image1.R.rows();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    EigenMatrix KK, cov_matrix;
+    EigenMatrix KK;
     aux::AuxiliaryFunctionality aux_func;
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
                              /*serial_per_rank=*/true);
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
-                                     /*serial_per_rank=*/true);
-
-    const Eigen::VectorXd V = cov_matrix.diagonal();
-    const EigenMatrix W = L_local.triangularView<Eigen::Lower>().solve(KK);
-    const Eigen::VectorXd VarEG_R = V - W.colwise().squaredNorm().transpose();
+    Eigen::VectorXd V = observationKernelDiagonal(image1.R);
+    priorFromKernelDiagonal(R_mod, V);
+    L_local.triangularView<Eigen::Lower>().solveInPlace(KK);
+    const Eigen::VectorXd VarEG_R = V - KK.colwise().squaredNorm().transpose();
 
     const Index_t D = image1.R.cols();
     image1.E.resize(1, n);

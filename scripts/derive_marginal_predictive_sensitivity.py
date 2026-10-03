@@ -50,6 +50,11 @@ References:
 
 from __future__ import annotations
 
+if not __debug__:
+    raise SystemExit(
+        "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
+    )
+
 import numpy as np
 
 RNG = np.random.default_rng(0xDEC0_FFEE)

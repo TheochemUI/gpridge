@@ -23,6 +23,13 @@
 namespace gpr {
 namespace optim {
 
+/// Remove a block's nonpositive secant contribution. Positive curvature is
+/// retained, including the reflected unstable direction at an index-one
+/// saddle. Invalid blocks and nonfinite curvature leave the pair unchanged
+/// for the caller's full-pair validity check.
+void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
+                                      Eigen::Index offset, Eigen::Index length);
+
 /**
  * @brief Scalar BB2 inverse-curvature seed for L-BFGS H0.
  *

@@ -1,0 +1,21 @@
+// Binary64 arithmetic resolves the selected and full projection difference.
+prec = 256!;
+display = decimal!;
+noise = 1/10;
+subset = 1+noise;
+prior_mean = -5/24;
+residual = 29/12;
+variance = 1-(1/4)^2/subset;
+weight = residual/(variance+noise);
+cross = 1/2-(1/8)*(1/4)/subset;
+expected = prior_mean+cross*weight;
+subset_d = round(1+round(noise,D,RN),D,RN);
+variance_d = round(1-round((1/4)^2/subset_d,D,RN),D,RN);
+weight_d = round(round(residual,D,RN)/round(variance_d+round(noise,D,RN),D,RN),D,RN);
+cross_d = round(1/2-round((1/8)*(1/4)/subset_d,D,RN),D,RN);
+actual = round(round(prior_mean,D,RN)+round(cross_d*weight_d,D,RN),D,RN);
+print("CHECK selected_mean",abs(actual-expected) <= 16*2^(-52));
+full_projection = (1/8)*(5/192)+(1/4)*(85/192);
+mismatched = prior_mean+(1/2-full_projection)*weight;
+print("CHECK resolved_projection_error",abs(expected-mismatched) > 1/10);
+quit;

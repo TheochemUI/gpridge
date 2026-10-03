@@ -2,8 +2,7 @@
 // Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-// Singleton managing BLACS process grid and ScaLAPACK descriptor/buffer
-// utilities for the distributed dense linear algebra backend.
+// BLACS process grids and ScaLAPACK descriptor/buffer utilities.
 
 #ifndef GPR_LINALG_DISTRIBUTEDSTATE_H_
 #define GPR_LINALG_DISTRIBUTEDSTATE_H_
@@ -14,7 +13,11 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -22,6 +25,8 @@
 // loader provides global forwarders preserving the original symbol names so the
 // calls below are unchanged. Conda-forge scalapack 2.1.0 bundles BLACS into
 // libscalapack.so. See ScalapackLib.h for the runtime-vs-Eigen rationale.
+#include "MpiCommunicator.h"
+#include "MpiThreading.h"
 #include "ScalapackLib.h"
 
 namespace gpr {
@@ -63,7 +68,9 @@ public:
 
         [[nodiscard]] bool valid() const noexcept
         {
-            return order > 0 && !values.empty();
+            // A global factor can have no entries on an idle rank.
+            return order > 0 && descriptor[2] == order &&
+                   descriptor[3] == order && descriptor[8] > 0;
         }
 
         void clear() noexcept
@@ -78,6 +85,40 @@ public:
     {
         static DistributedState inst;
         return inst;
+    }
+
+    /// Construct independent factor storage on a shared process group.
+    /// Grid initialization and destruction are collective on that group.
+    explicit DistributedState(
+        std::shared_ptr<const MpiCommunicator> communication)
+        : communication_(std::move(communication))
+    {
+        if (!communication_)
+            throw std::invalid_argument(
+                "distributed state requires communication");
+    }
+
+    ~DistributedState()
+    {
+        int mpi_up = 0;
+        int mpi_fin = 0;
+        MPI_Initialized(&mpi_up);
+        MPI_Finalized(&mpi_fin);
+        if (!mpi_up || mpi_fin) return;
+        release_grids();
+        communication_.reset();
+        if (owns_mpi_) MPI_Finalize();
+    }
+
+    [[nodiscard]] const std::shared_ptr<const MpiCommunicator>& communication()
+        const noexcept
+    {
+        return communication_;
+    }
+
+    [[nodiscard]] std::uint64_t grid_generation() const noexcept
+    {
+        return grid_generation_;
     }
 
     static constexpr DistributedBackendKind compiled_backend() noexcept
@@ -152,16 +193,28 @@ public:
         // Ensure MPI is up (BLACS piggybacks on MPI)
         int mpi_up = 0;
         MPI_Initialized(&mpi_up);
+        int provided = MPI_THREAD_SINGLE;
         if (!mpi_up) {
-            MPI_Init(nullptr, nullptr);
+            if (MPI_Init_thread(nullptr, nullptr, requiredMpiThreadSupport(),
+                                &provided) != MPI_SUCCESS)
+                throw std::runtime_error("could not initialize MPI");
             owns_mpi_ = true;
+        } else if (MPI_Query_thread(&provided) != MPI_SUCCESS) {
+            throw std::runtime_error("could not inspect MPI thread support");
+        }
+        if (provided < requiredMpiThreadSupport()) {
+            if (owns_mpi_) {
+                MPI_Finalize();
+                owns_mpi_ = false;
+            }
+            throw std::runtime_error(mpiThreadSupportError());
         }
 
-        int next_nprocs = 1;
-        int next_myrank = 0;
-        // Bootstrap: read world size/rank before gpr_comm_ is dup'd.
-        MPI_Comm_size(MPI_COMM_WORLD, &next_nprocs);
-        MPI_Comm_rank(MPI_COMM_WORLD, &next_myrank);
+        if (!communication_)
+            communication_ = std::make_shared<MpiCommunicator>(MPI_COMM_WORLD);
+        const MpiContext process_group = communication_->view();
+        const int next_nprocs = process_group.nprocs;
+        const int next_myrank = process_group.rank;
 
         if (requested_block_size > 0) {
             block_size =
@@ -187,8 +240,7 @@ public:
                                    nprow_ == next_nprow && npcol_ == next_npcol;
             if (same_grid) return;
 
-            Cblacs_gridexit(ictxt_);
-            ictxt_ = -1;
+            release_grids();
             has_L_ = false;
             L_owner_ = nullptr;
             has_inv_ = false;
@@ -196,6 +248,9 @@ public:
             Inv_cache_.clear();
             L_n_ = 0;
             Inv_n_ = 0;
+            L_lin_cache_.clear();
+            L_lin_n_ = 0;
+            has_L_lin_ = false;
             desc_cache_.clear();
             initialized_ = false;
         }
@@ -206,19 +261,13 @@ public:
         nprow_ = next_nprow;
         npcol_ = next_npcol;
 
-        // Pre-dup'd communicator. Every collective in the gpr search uses
-        // this comm instead of MPI_COMM_WORLD so OpenMPI's internal
-        // sub-communicator caching can reuse the same shape across calls.
-        // Without this every distinct (algorithm, shape) tuple of
-        // MPI_Bcast / MPI_Allreduce derives its own subcomm via
-        // MPI_Comm_create, paying ~30 ms each. mpiP at np=4 attributed
-        // ~6.6 s of the 22.6 s end-to-end search wall to that overhead.
-        if (gpr_comm_ != MPI_COMM_NULL) {
-            MPI_Comm_free(&gpr_comm_);
-        }
-        MPI_Comm_dup(MPI_COMM_WORLD, &gpr_comm_);
+        gpr_comm_ = process_group.comm;
+        // BLACS interns system handles by MPI handle identity. A private
+        // duplicate gives this grid sole ownership of its system-table entry.
+        blacs_communication_ = std::make_unique<MpiCommunicator>(gpr_comm_);
+        system_handle_ = Csys2blacs_handle(blacs_communication_->view().comm);
 
-        Cblacs_get(-1, 0, &ictxt_);
+        ictxt_ = system_handle_;
         Cblacs_gridinit(&ictxt_, "Row-major", nprow_, npcol_);
         Cblacs_gridinfo(ictxt_, &nprow_, &npcol_, &myrow_, &mycol_);
 
@@ -229,7 +278,7 @@ public:
         // ranks 0..nprocs-1 in fixed order. The dense factor / solve output
         // is bit-stable across primary-grid topology choices, satisfying
         // the ELPA-style invariant.
-        Cblacs_get(-1, 0, &lin_ictxt_);
+        lin_ictxt_ = system_handle_;
         Cblacs_gridinit(&lin_ictxt_, "Row-major", nprocs_, 1);
         int lin_nprow = 0, lin_npcol = 0;
         Cblacs_gridinfo(lin_ictxt_, &lin_nprow, &lin_npcol, &lin_myrow_,
@@ -237,13 +286,14 @@ public:
 
         // Column-block (1 x nprocs) grid: process j owns the j-th contiguous
         // block of mode columns for the mode-distributed HS-SVD design build.
-        Cblacs_get(-1, 0, &col_ictxt_);
+        col_ictxt_ = system_handle_;
         Cblacs_gridinit(&col_ictxt_, "Row-major", 1, nprocs_);
         int col_nprow = 0, col_npcol = 0;
         Cblacs_gridinfo(col_ictxt_, &col_nprow, &col_npcol, &col_myrow_,
                         &col_mycol_);
 
         initialized_ = true;
+        ++grid_generation_;
     }
 
     // Linear-grid descriptor (nprocs x 1 distribution). Used for
@@ -573,33 +623,98 @@ public:
         EigenMatrix global;
 
         if (nprocs_ == 1) {
-            global = EigenMatrix::Zero(m, n);
-            int lr = local_rows(m);
-            int lc = local_cols(n);
-            std::copy_n(local, static_cast<size_t>(lr) * lc, global.data());
+            global.resize(m, n);
+            for (int j = 0; j < n; ++j)
+                std::copy_n(local + static_cast<std::size_t>(j) * desc[8], m,
+                            global.data() + static_cast<std::size_t>(j) * m);
             return global;
         }
 
         if (broadcast_result || is_root()) {
-            global = EigenMatrix::Zero(m, n);
+            global.resize(m, n);
         } else {
             global = EigenMatrix::Zero(1, 1);
         }
 
-        // Single-process descriptor on rank 0
-        int desc_g[9];
-        int lld_g = std::max(1, m);
-        int zero = 0;
-        int info = 0;
-        descinit_(desc_g, &m, &n, &m, &n, &zero, &zero, &ictxt_, &lld_g, &info);
-        assert(info == 0);
-
-        // Redistribute: distributed -> rank-0 global
-        Cpdgemr2d(m, n, local, 1, 1, desc, global.data(), 1, 1, desc_g, ictxt_);
-
-        if (broadcast_result) {
-            MPI_Bcast(global.data(), m * n, MPI_DOUBLE, 0, gpr_comm_);
-        } else if (!is_root()) {
+        // Pack owned entries into bounded panels. Redistribution through a
+        // block descriptor can reserve an entire source block even when the
+        // requested panel contains only a few columns of that block.
+        int grid_rows = 0, grid_columns = 0, row = 0, column = 0;
+        Cblacs_gridinfo(desc[1], &grid_rows, &grid_columns, &row, &column);
+        const int coordinates[2] = {row, column};
+        std::vector<int> owners(2 * nprocs_);
+        MPI_Gather(coordinates, 2, MPI_INT, owners.data(), 2, MPI_INT, 0,
+                   gpr_comm_);
+        const int local_count =
+            numroc_(&m, &desc[4], &row, &desc[6], &grid_rows);
+        std::vector<std::vector<int>> global_rows;
+        if (is_root()) {
+            global_rows.resize(grid_rows);
+            for (int i = 0; i < m; ++i)
+                global_rows[(i / desc[4] + desc[6]) % grid_rows].push_back(i);
+        }
+        constexpr int transfer_elements = 1024 * 1024;
+        const int panel_columns =
+            std::max(1, transfer_elements / std::max(1, m));
+        std::vector<double> send, receive;
+        std::vector<int> counts(nprocs_), offsets(nprocs_);
+        std::vector<int> column_counts(grid_columns);
+        double dummy = 0.0;
+        for (int first = 0; first < n;) {
+            const int columns = std::min(panel_columns, n - first);
+            std::fill(column_counts.begin(), column_counts.end(), 0);
+            for (int j = first; j < first + columns; ++j)
+                ++column_counts[(j / desc[5] + desc[7]) % grid_columns];
+            const int send_count = local_count * column_counts[column];
+            send.resize(send_count);
+            int at = 0;
+            for (int j = first; j < first + columns; ++j) {
+                if ((j / desc[5] + desc[7]) % grid_columns != column) continue;
+                const int local_column =
+                    (j / desc[5] / grid_columns) * desc[5] + j % desc[5];
+                if (local_count > 0) {
+                    std::copy_n(local + static_cast<std::size_t>(local_column) *
+                                            desc[8],
+                                local_count, send.data() + at);
+                    at += local_count;
+                }
+            }
+            if (is_root()) {
+                int offset = 0;
+                for (int rank = 0; rank < nprocs_; ++rank) {
+                    counts[rank] =
+                        static_cast<int>(global_rows[owners[2 * rank]].size()) *
+                        column_counts[owners[2 * rank + 1]];
+                    offsets[rank] = offset;
+                    offset += counts[rank];
+                }
+                assert(offset == m * columns);
+                receive.resize(offset);
+            }
+            MPI_Gatherv(send.empty() ? &dummy : send.data(), send_count,
+                        MPI_DOUBLE, receive.empty() ? &dummy : receive.data(),
+                        counts.data(), offsets.data(), MPI_DOUBLE, 0,
+                        gpr_comm_);
+            if (is_root()) {
+                for (int rank = 0; rank < nprocs_; ++rank) {
+                    int cursor = offsets[rank];
+                    const auto& rows = global_rows[owners[2 * rank]];
+                    const int owner_column = owners[2 * rank + 1];
+                    for (int j = first; j < first + columns; ++j) {
+                        if ((j / desc[5] + desc[7]) % grid_columns !=
+                            owner_column)
+                            continue;
+                        for (const int i: rows)
+                            global(i, j) = receive[cursor++];
+                    }
+                }
+            }
+            if (broadcast_result)
+                MPI_Bcast(global.data() + static_cast<std::size_t>(first) * m,
+                          m * columns, MPI_DOUBLE, 0, gpr_comm_);
+            first += columns;
+        }
+        if (!broadcast_result && !is_root()) {
             global.resize(0, 0);
         }
         return global;
@@ -815,11 +930,35 @@ public:
         has_inv_ = false;
     }
 
+    void invalidate_derived_cholesky()
+    {
+        has_inv_ = false;
+        has_L_lin_ = false;
+    }
+
     bool owns_global_entry(int global_row, int global_col) const
     {
         const int owner_row = (global_row / mb_) % nprow_;
         const int owner_col = (global_col / mb_) % npcol_;
         return owner_row == myrow_ && owner_col == mycol_;
+    }
+
+    /// Local storage of the cached inverse at a global entry this rank
+    /// owns, with the leading dimension of the local buffer; entries of the
+    /// same block-cyclic block follow at unit row and leading-dimension
+    /// column offsets.
+    const double* cached_inv_block(int global_row, int global_col,
+                                   int& leading_dimension) const
+    {
+        assert(has_inv_);
+        assert(owns_global_entry(global_row, global_col));
+        const int local_i =
+            local_index_for_global(global_row, mb_, myrow_, nprow_);
+        const int local_j =
+            local_index_for_global(global_col, mb_, mycol_, npcol_);
+        leading_dimension = Inv_desc_[8];
+        return Inv_cache_.data() + static_cast<size_t>(local_i) +
+               static_cast<size_t>(local_j) * leading_dimension;
     }
 
     double cached_inv_local_entry(int global_row, int global_col) const
@@ -831,9 +970,10 @@ public:
             local_index_for_global(global_row, mb_, myrow_, nprow_);
         const int local_j =
             local_index_for_global(global_col, mb_, mycol_, npcol_);
-        const int local_rows_cached = local_rows(Inv_n_);
+        // The descriptor's leading dimension includes any storage padding.
+        const int leading_dimension = Inv_desc_[8];
         return Inv_cache_[static_cast<size_t>(local_i) +
-                          static_cast<size_t>(local_j) * local_rows_cached];
+                          static_cast<size_t>(local_j) * leading_dimension];
     }
 
     // Accessors
@@ -892,15 +1032,16 @@ public:
 
 private:
     DistributedState() = default;
-    ~DistributedState()
-    {
-        if (!initialized_) return;
-        int mpi_fin = 0;
-        MPI_Finalized(&mpi_fin);
-        if (mpi_fin) return;
 
-        Cblacs_gridexit(ictxt_);
-        if (owns_mpi_) MPI_Finalize();
+    void release_grids() noexcept
+    {
+        for (int* context: {&ictxt_, &lin_ictxt_, &col_ictxt_}) {
+            if (*context >= 0) Cblacs_gridexit(*context);
+            *context = -1;
+        }
+        if (system_handle_ >= 0) Cfree_blacs_system_handle(system_handle_);
+        system_handle_ = -1;
+        blacs_communication_.reset();
     }
     DistributedState(const DistributedState&) = delete;
     DistributedState& operator=(const DistributedState&) = delete;
@@ -914,6 +1055,10 @@ private:
     int configured_nprow_ = 0;
     bool initialized_ = false;
     bool owns_mpi_ = false;
+    std::shared_ptr<const MpiCommunicator> communication_;
+    std::unique_ptr<MpiCommunicator> blacs_communication_;
+    int system_handle_ = -1;
+    std::uint64_t grid_generation_ = 0;
 
     // Linear (1 x nprocs) sub-context for deterministic factorisations.
     int lin_ictxt_ = -1;

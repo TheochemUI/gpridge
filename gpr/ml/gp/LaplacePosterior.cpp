@@ -22,6 +22,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -56,6 +57,21 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
         return false;
     }
 
+    if (!pending_hyperparameter_posterior_.empty()) {
+        LaplacePosteriorState candidate;
+        if (buildHyperparameterPosterior(pending_hyperparameter_posterior_,
+                                         signature, candidate)) {
+            laplace_posterior_ =
+                std::make_unique<LaplacePosteriorState>(std::move(candidate));
+            pending_hyperparameter_posterior_ = {};
+            return true;
+        }
+        // Failed local conditioning cannot redefine the source measure by
+        // estimating hyperparameter weights from this recipient's rows.
+        laplace_posterior_.reset();
+        return false;
+    }
+
     LaplaceINLA local_laplace;
     const bool saved_theta_includes_noise = theta_includes_likelihood_noise_;
     laplace::ScopedKernelState fit_guard(*sexpat_cov_func, sigma2,
@@ -69,7 +85,20 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
     }
 
     LaplacePosteriorState candidate;
-    if (!buildLaplacePosteriorState(local_laplace, signature, candidate)) {
+    const auto factor_start = std::chrono::steady_clock::now();
+    const bool factors_ok =
+        buildLaplacePosteriorState(local_laplace, signature, candidate);
+    if (report_level >= 1) {
+        log_man << "[laplace-factors] points="
+                << local_laplace.gridPoints().size()
+                << " rows=" << signature.y_train.size()
+                << " seconds="
+                << std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - factor_start)
+                       .count()
+                << " valid=" << factors_ok << "\n";
+    }
+    if (!factors_ok) {
         laplace_posterior_.reset();
         return false;
     }
@@ -114,6 +143,15 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
                                          /*serial_per_rank=*/true);
     }
+    EigenMatrix statistical_factor;
+    if (use_hssvd_backend_ && jitter_sigma2 > 0.0) {
+        // Spectral latent covariance conditions on statistical noise. Its
+        // numerical jitter regularizes the mean solve, not the observation
+        // uncertainty. Mixture components preserve that distinction.
+        Eigen::LLT<EigenMatrix> statistical_llt(C_local);
+        if (statistical_llt.info() != Eigen::Success) return false;
+        statistical_factor = statistical_llt.matrixL();
+    }
     if (jitter_sigma2 > 0.0) {
         C_local.diagonal().array() += jitter_sigma2;
     }
@@ -139,6 +177,8 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     if (!std::isfinite(factor.phi) || !std::isfinite(factor.y_dot_alpha)) {
         return false;
     }
+    if (statistical_factor.size() > 0)
+        factor.L = std::move(statistical_factor);
     factor.valid = true;
     return true;
 }
@@ -375,9 +415,9 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
 #ifdef GPR_LINALG_SCALAPACK
     if (signature.mpi_size > 1) {
         MPI_Allreduce(MPI_IN_PLACE, phi_buf.data(), K, MPI_DOUBLE, MPI_MIN,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
         MPI_Allreduce(MPI_IN_PLACE, valid_buf.data(), K, MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
     }
 #endif
 
@@ -437,7 +477,7 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
                 factor.alpha.resize(signature.y_train.size());
             }
             MPI_Bcast(factor.alpha.data(), alpha_count, MPI_DOUBLE,
-                      factor.owner_rank, MPI_COMM_WORLD);
+                      factor.owner_rank, mpiContext().comm);
         }
     }
 #endif
@@ -463,17 +503,23 @@ bool GaussianProcessRegression::buildUniformParticlePosteriorState(
         factor.owned = factor.owner_rank == signature.mpi_rank;
     }
 
+    LaplaceTrainingCovarianceGeometry training_geometry;
+    const LaplaceTrainingCovarianceGeometry* geometry = nullptr;
+    if (signature.mpi_rank < K && buildLaplaceTrainingCovarianceGeometry(
+                                      R_matrix, R_indices, training_geometry))
+        geometry = &training_geometry;
+
     std::vector<int> valid_buf(K, 0);
     for (int k = signature.mpi_rank; k < K; k += signature.mpi_size) {
         auto& factor = state.factors[static_cast<std::size_t>(k)];
-        if (!buildRankOwnedPosteriorFactor(signature, factor)) continue;
+        if (!buildRankOwnedPosteriorFactor(signature, factor, geometry)) continue;
         valid_buf[static_cast<std::size_t>(k)] = 1;
     }
 
 #ifdef GPR_LINALG_SCALAPACK
     if (signature.mpi_size > 1) {
         MPI_Allreduce(MPI_IN_PLACE, valid_buf.data(), K, MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
     }
 #endif
 
@@ -517,7 +563,7 @@ bool GaussianProcessRegression::calculateRankOwnedMapPosteriorMoments(
 #ifdef GPR_LINALG_SCALAPACK
     if (signature.mpi_size > 1) {
         MPI_Allreduce(MPI_IN_PLACE, &valid, 1, MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
+                      mpiContext().comm);
     }
 #endif
     if (valid == 0) return false;
@@ -879,7 +925,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
         if (reduce_factor_means_in_grid_order) {
             if (factor_mean_vectors == nullptr ||
                 !reduce_laplace_factor_vectors_in_grid_order(
-                    *factor_mean_vectors)) {
+                    *factor_mean_vectors, backend())) {
                 return false;
             }
             local_mean.setZero();
@@ -893,8 +939,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
             if (local_mean.size() > std::numeric_limits<int>::max()) {
                 return false;
             }
-            linalg::ordered_sum_bcast(local_mean.data(),
-                                      static_cast<int>(local_mean.size()));
+            backend().ordered_sum_bcast(local_mean.data(),
+                                        static_cast<int>(local_mean.size()));
         }
     }
 #endif
@@ -961,8 +1007,10 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
                 scratch_var.G + dG.cwiseProduct(dG);
         }
 
-        if (!reduce_laplace_factor_vectors_in_grid_order(factor_variance_E) ||
-            !reduce_laplace_factor_vectors_in_grid_order(factor_variance_G)) {
+        if (!reduce_laplace_factor_vectors_in_grid_order(factor_variance_E,
+                                                         backend()) ||
+            !reduce_laplace_factor_vectors_in_grid_order(factor_variance_G,
+                                                         backend())) {
             return false;
         }
         for (std::size_t k = 0; k < state.factors.size(); ++k) {
@@ -976,6 +1024,88 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
     }
 
     return true;
+}
+
+bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
+    const EigenMatrix& positions, EigenMatrix& covariance,
+    const Eigen::VectorXd* weights)
+{
+    if ((uncertainty_mode_ != UncertaintyMode::EB &&
+         uncertainty_mode_ != UncertaintyMode::LAPLACE) ||
+        positions.rows() == 0 || !ensureLaplacePosterior())
+        return false;
+    const auto& state = *laplace_posterior_;
+    Observation query;
+    query.R = positions;
+    Observation mean;
+    std::vector<Eigen::VectorXd> factor_means;
+    if (!calculateLaplacePosteriorMean(state, query, mean, &factor_means))
+        return false;
+
+    aux::AuxiliaryFunctionality layout;
+    EigenMatrix query_rows;
+    Eigen::VectorXd query_indices, mean_vector;
+    layout.assembleMatrixOfRepetitiveCoordinates(positions, query_rows,
+                                                 query_indices);
+    layout.assembleVectorFromEnergyAndGradient(mean, mean_vector);
+    if (weights && (weights->size() != query_rows.rows() ||
+                     !weights->allFinite()))
+        return false;
+    const Eigen::Index order = weights ? 1 : query_rows.rows();
+    if (order > 0 && order > std::numeric_limits<int>::max() / order)
+        return false;
+    covariance = EigenMatrix::Zero(order, order);
+
+    // Cov(Y | data) = E[Cov(Y | theta,data)] + Cov(E[Y | theta,data]).
+    // Each rank owns complete conditional factors. A linear observation is
+    // contracted before the triangular solve; no joint covariance is stored
+    // per quadrature point.
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                     lik_gaussian.get());
+    for (std::size_t k = 0; k < state.factors.size(); ++k) {
+        const auto& factor = state.factors[k];
+        if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) continue;
+        guard.applyTheta(factor.theta);
+        EigenMatrix prior, cross;
+        evaluateCovarianceMatrix(query_rows, query_rows, query_indices,
+                                 query_indices, prior, /*serial_per_rank=*/true);
+        evaluateCovarianceMatrix(R_matrix, query_rows, R_indices, query_indices,
+                                 cross, /*serial_per_rank=*/true);
+        const double prefactor = localVariancePrefactorFromQuadratic(
+            state.signature.y_train, factor.y_dot_alpha);
+        if (!std::isfinite(prefactor) || !(prefactor > 0.0) ||
+            cross.rows() != factor.L.rows() ||
+            factor_means[k].size() != mean_vector.size()) {
+            covariance.setConstant(std::numeric_limits<double>::quiet_NaN());
+            continue;
+        }
+        const Eigen::VectorXd delta = factor_means[k] - mean_vector;
+        if (weights) {
+            const Eigen::VectorXd projected =
+                factor.L.triangularView<Eigen::Lower>().solve(cross * *weights);
+            const double conditional =
+                weights->dot(prior * *weights) - projected.squaredNorm();
+            const double mean_shift = weights->dot(delta);
+            covariance(0, 0) += factor.weight *
+                                (prefactor * conditional +
+                                 mean_shift * mean_shift);
+        } else {
+            const EigenMatrix projected =
+                factor.L.triangularView<Eigen::Lower>().solve(cross);
+            covariance.noalias() += factor.weight *
+                (prefactor * (prior - projected.transpose() * projected) +
+                 delta * delta.transpose());
+        }
+    }
+    // The shared communicator assembles the rank-owned terms. Invalid local
+    // moments propagate to every rank before the caller selects its fallback.
+#ifdef GPR_LINALG_SCALAPACK
+    backend().ordered_sum_bcast(covariance.data(),
+                                static_cast<int>(covariance.size()));
+#endif
+    covariance *= y_scale_ * y_scale_;
+    covariance = (0.5 * (covariance + covariance.transpose())).eval();
+    return covariance.allFinite();
 }
 
 bool GaussianProcessRegression::calculateLaplaceGridMoments(
@@ -995,7 +1125,7 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
 void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 {
     if (!ensureLaplacePosterior()) {
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
 
@@ -1003,7 +1133,7 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     Observation variance_out = image1;
     if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1, mean_out,
                                           &variance_out)) {
-        calculateVariance(image1);
+        calculateMapVarianceInTrainingUnits(image1);
         return;
     }
     image1.E = variance_out.E;

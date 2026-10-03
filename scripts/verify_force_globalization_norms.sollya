@@ -1,0 +1,78 @@
+dieonerrormode = on!;
+prec = 256!;
+display = decimal!;
+/* A force block below the atom threshold can exceed the two-tolerance
+   global-norm threshold under replication. Check binary64 accumulation
+   with a strict margin at the published force tolerance and two scales. */
+for tolerance in [|0.001, 0.0514221, 1|] do {
+    threshold = round(tolerance, D, RN);
+    atom = round(0.75 * threshold, D, RN);
+    atom_square = round(atom * atom, D, RN);
+    total = 0;
+    for i from 1 to 37 do total = round(total + atom_square, D, RN);
+    euclidean = round(sqrt(total), D, RN);
+    exact_square = 37 * atom^2;
+    allowance = 80 * 2^(-52) * exact_square;
+    print("CHECK atom_below_threshold", atom < threshold);
+    print("CHECK total_above_basin_threshold", euclidean > 2 * threshold);
+    print("CHECK accumulated_rounding", abs(total - exact_square) <= allowance);
+};
+/* A two-mode unstable quadratic defeats every positive dimer step under
+   force-residual backtracking, including forces below the stopping scale. */
+for tolerance in [|0.001, 0.0514221, 1|] do {
+    epsilon = round(tolerance / 4, D, RN);
+    print("CHECK higher_index_small_force", 5 * epsilon^2 < tolerance^2);
+    for step in [|0.00000001, 0.01, 0.5|] do {
+        increase = 4 * epsilon^2 * step * (1 + 2 * step);
+        enclosure = evaluate(increase, [0; 0]);
+        print("CHECK higher_index_residual_increase", inf(enclosure) > 0);
+    };
+};
+/* A stable component in the proposal can hide the second negative mode
+   from a two-dimensional proposal span without enabling residual descent. */
+for step in [|0.00000001, 0.01, 0.5|] do {
+    print("CHECK mixed_direction_positive_rayleigh", 11/25 > 0);
+    increase = step * (10 + 101 * step);
+    print("CHECK mixed_direction_residual_increase", inf(evaluate(increase, [0; 0])) > 0);
+};
+/* Dyadic contraction resolves the saddle-merit decision with a margin
+   across force scales. The coefficients describe the analytical quadratic
+   used by the overshoot test, with binary64 evaluation. */
+for epsilon in [|0.001, 0.01, 1|] do {
+    e = round(epsilon, D, RN);
+    for step in [|1, 0.5, 0.25, 0.125, 0.0625|] do {
+        linear = round(round(-17.3 * e * e, D, RN) * step, D, RN);
+        quadratic = round(round(128 * e * e, D, RN) * step * step, D, RN);
+        merit = round(linear + quadratic, D, RN);
+        bound = round(0.25 * linear, D, RN);
+        print("CHECK saddle_merit_dyadic_decision", (merit <= bound) == (step == 0.0625));
+    };
+    print("CHECK saddle_merit_transverse_escape", -13.5 * e^2 < -5 * e^2);
+};
+for epsilon in [|0.001, 0.01, 1|] do {
+    e = round(epsilon, D, RN);
+    print("CHECK positive_inverse_residual_ascent", round(709 * e^2, D, RN) > 0);
+    print("CHECK positive_inverse_merit_descent", round(-83 * e^2, D, RN) < 0);
+    print("CHECK restarted_residual_descent", round(-200 * e^2, D, RN) < 0);
+};
+/* The curvature-scaled direction solves the index-one quadratic root,
+   with strictly negative residual slope under a nonnegative trust shift. */
+for epsilon in [|0.001, 0.01, 1|] do {
+    e = round(epsilon, D, RN);
+    for shift in [|0, 0.1, 100|] do {
+        s0 = round(-10 * e / (1 + shift), D, RN);
+        s1 = round(e / (100 + shift), D, RN);
+        slope = round(round(10 * e * s0, D, RN) - round(100 * e * s1, D, RN), D, RN);
+        print("CHECK scaled_residual_descent", slope < 0);
+    };
+};
+for epsilon in [|0.001, 0.01, 1|] do {
+    for shift in [|0, 0.1, 100|] do {
+        e = round(epsilon, D, RN);
+        s0 = round(2 * e / (4 + shift), D, RN);
+        s1 = round(2 * e / (1 + shift), D, RN);
+        slope = round(round(-2 * e * s0, D, RN) - round(2 * e * s1, D, RN), D, RN);
+        print("CHECK indefinite_force_root_descent", slope < 0);
+    };
+};
+quit;

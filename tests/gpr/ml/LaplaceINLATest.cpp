@@ -10,9 +10,21 @@
 #include "../../../backend/Macros.h"
 #include "../../../gpr/ml/BayesianModelAveraging.h"
 #include "../../../gpr/ml/LaplaceINLA.h"
+#include "../../../gpr/ml/gp/Helpers.h"
 
 namespace gpr {
 namespace tests {
+
+TEST(ObservedInformationTest, AveragesBothOriginalTriangles)
+{
+    Eigen::MatrixXd information(3, 3);
+    information << 2.0, 4.0, -3.0, 2.0, 5.0, 10.0, 0.0, 2.0, 9.0;
+    Eigen::Matrix3d expected;
+    expected << 2.0, 3.0, -1.5, 3.0, 5.0, 6.0, -1.5, 6.0, 9.0;
+
+    ASSERT_TRUE(gpr::detail::symmetrizeObservedInformation(information));
+    EXPECT_EQ(information, expected);
+}
 
 class LaplaceINLATest : public ::testing::Test {
 protected:
@@ -82,6 +94,40 @@ TEST_F(LaplaceINLATest, GridSizeMatchesCCDFormulaForP2)
     EXPECT_EQ(inla.p(), 2);
 }
 
+TEST_F(LaplaceINLATest, ReducedGridPreservesConstraintsAndGaussianMoments)
+{
+    Eigen::Matrix<double, 4, 2> directions;
+    directions << 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0;
+    Eigen::Matrix2d precision;
+    precision << 3.0, 0.5, 0.5, 2.0;
+    const Eigen::Vector4d anchor = directions * Eigen::Vector2d(0.2, -0.4);
+    gpr::LaplaceINLA posterior;
+    posterior.setTheta0(anchor);
+    posterior.setHessian(precision, directions);
+    posterior.buildGrid(-1.0, false);
+    ASSERT_EQ(posterior.nGridPoints(), 5);
+    ASSERT_EQ(posterior.lScale().rows(), 4);
+    ASSERT_EQ(posterior.lScale().cols(), 2);
+    Eigen::Vector4d mean = Eigen::Vector4d::Zero();
+    Eigen::Matrix4d covariance = Eigen::Matrix4d::Zero();
+    for (int k = 0; k < posterior.nGridPoints(); ++k) {
+        const auto& theta = posterior.gridPoints()[k];
+        EXPECT_DOUBLE_EQ(theta(1), theta(2));
+        EXPECT_DOUBLE_EQ(theta(2), theta(3));
+        mean += posterior.gridWeights()(k) * theta;
+        const Eigen::Vector4d delta = theta - anchor;
+        covariance += posterior.gridWeights()(k) * delta * delta.transpose();
+        const Eigen::Vector2d reduced(delta(0), delta(1));
+        EXPECT_NEAR(delta.dot(posterior.precisionMatrix() * delta),
+                    reduced.dot(precision * reduced), 1e-12);
+    }
+    EXPECT_TRUE(mean.isApprox(anchor, 1e-12));
+    const Eigen::Matrix4d expected =
+        directions * precision.inverse() * directions.transpose();
+    EXPECT_TRUE(covariance.isApprox(expected, 1e-12));
+    EXPECT_TRUE(posterior.hessianInverse().isApprox(expected, 1e-12));
+}
+
 TEST_F(LaplaceINLATest, GridWeightsSumToOneAndMatchRueMoments)
 {
     // test_ccd_grid_moments_p2 in python/tests/test_sympy_laplace.py
@@ -108,6 +154,52 @@ TEST_F(LaplaceINLATest, GridWeightsSumToOneAndMatchRueMoments)
     EXPECT_NEAR(first_moment.norm(), 0.0, 1e-10);
     EXPECT_NEAR((second_moment - Eigen::Matrix2d::Identity()).norm(), 0.0,
                 1e-10);
+}
+
+TEST_F(LaplaceINLATest, AxialGridPreservesTheGaussianCovariance)
+{
+    for (const int dimension: {1, 2, 4, 16}) {
+        SCOPED_TRACE(dimension);
+        const Eigen::VectorXd center = Eigen::VectorXd::LinSpaced(
+            dimension, -0.4, 0.6);
+        Eigen::MatrixXd precision = Eigen::MatrixXd::Identity(dimension,
+                                                              dimension);
+        for (int i = 0; i < dimension; ++i) precision(i, i) = i + 1.0;
+        if (dimension > 1)
+            precision(0, dimension - 1) = precision(dimension - 1, 0) = 0.25;
+        LaplaceINLA posterior;
+        posterior.setTheta0(center);
+        posterior.setHessian(precision);
+        posterior.buildGrid(-1.0, false);
+        ASSERT_EQ(posterior.nGridPoints(), 1 + 2 * dimension);
+        Eigen::VectorXd mean = Eigen::VectorXd::Zero(dimension);
+        Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(dimension,
+                                                          dimension);
+        for (int k = 0; k < posterior.nGridPoints(); ++k) {
+            const Eigen::VectorXd delta = posterior.gridPoints()[k] - center;
+            mean.noalias() += posterior.gridWeights()(k) * delta;
+            covariance.noalias() +=
+                posterior.gridWeights()(k) * delta * delta.transpose();
+        }
+        EXPECT_NEAR(posterior.gridWeights().sum(), 1.0, 1e-12);
+        EXPECT_NEAR(mean.norm(), 0.0, 1e-12);
+        EXPECT_NEAR((covariance - posterior.hessianInverse()).norm(), 0.0,
+                    1e-10);
+    }
+}
+
+TEST_F(LaplaceINLATest, OneParameterGridPreservesVarianceWithoutCornerDuplicates)
+{
+    LaplaceINLA posterior;
+    posterior.setTheta0(Eigen::VectorXd::Constant(1, 0.0));
+    posterior.setHessian(Eigen::MatrixXd::Identity(1, 1));
+    posterior.buildGrid();
+    ASSERT_EQ(posterior.nGridPoints(), 3);
+    double second_moment = 0.0;
+    for (int k = 0; k < posterior.nGridPoints(); ++k)
+        second_moment += posterior.gridWeights()(k) *
+                         posterior.gridPoints()[k].squaredNorm();
+    EXPECT_NEAR(second_moment, 1.0, 1e-12);
 }
 
 TEST_F(LaplaceINLATest, FinalWeightsSumToOneAfterFit)

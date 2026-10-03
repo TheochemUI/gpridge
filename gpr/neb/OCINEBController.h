@@ -780,6 +780,8 @@ MMFRunResult continueImmediateOciRecovery(MMFRunResult burst,
 
 [[nodiscard]] bool shouldUseHssvdAnalyticDimerCurvature(
     const GPNEBConfig& neb_config);
+[[nodiscard]] bool shouldUseHssvdAnalyticDimerCurvature(
+    const GPNEBConfig& neb_config, bool has_spectral_posterior);
 
 [[nodiscard]] double resolveOciForceTolerance(const OCINEBConfig& oci_config);
 
@@ -867,6 +869,9 @@ struct OCINEBConfig {
     /// The alignment gate is evaluated on the rotated dimer axis, so
     /// relaxation-phase rotations are part of the OCI-NEB control law.
     int dimer_max_rot_iter = 10;
+
+    /// Xiao contour curvature restraint; zero disables, paper uses 5 Angstrom.
+    double dimer_kappa_beta = 0.0;
 
     /// Evaluate the forward dimer image through the oracle at each
     /// dimer phase. The improved dimer curvature is a one-sided
@@ -963,6 +968,13 @@ struct StagedDimerObservation {
     Eigen::VectorXd gradient;
 };
 
+namespace detail {
+[[nodiscard]] std::vector<StagedDimerObservation> stageDimerObservationUpdates(
+    const gpr::Observation& initial, const gpr::Coord& positions,
+    const gpr::FieldMatrixd& energies, const gpr::Coord& gradients,
+    double energy_origin);
+}  // namespace detail
+
 class OCINEBController {
 public:
     explicit OCINEBController(OCINEBConfig cfg);
@@ -1019,9 +1031,18 @@ public:
     /// changes.
     void noteMmfSurrogateChange(detail::MmfSurrogateFingerprint surrogate);
 
-    /// Advance only when the live GP posterior changes the first categorical
-    /// MMF action at the rejected seed.
+    /// Advance when the live GP posterior changes the first MMF decision,
+    /// mode, or resolved trial geometry at the rejected seed.
     void noteMmfActionChange(detail::MmfPosteriorActionFingerprint action);
+
+    /// Record that the rejected action consumed a true-potential mode probe.
+    void noteMmfMinModeProbeConsumed()
+    {
+        min_mode_probe_spent_ = true;
+        pending_min_mode_probe_lease_ = false;
+        trap_surface_updated_ = false;
+        uncertified_hook_reject_active_ = false;
+    }
 
     /// Preview the first action selected by the same seed, model lease, and
     /// dimer configuration used by ~run~. The preview never invokes the
@@ -1070,8 +1091,7 @@ public:
             return;
         }
         mmf_info_gate_ = detail::MmfInformationGate::Open;
-        mmf_surrogate_at_last_reject_ = {};
-        mmf_action_at_last_reject_ = {};
+        // Rejected-action evidence remains the baseline for replay checks.
         // Do NOT clear pure_reject_lock_ here: noise-floor open is not a
         // Helped certificate. Only Helped (updateThresholdSuccess) or a
         // climbing-image marker change should re-arm MMF after a pure
@@ -1305,6 +1325,29 @@ struct OCINEBResult {
     int mmf_bursts = 0;
     double barrier_energy = 0.0;
     Eigen::VectorXd ci_final_position;
+    /// Climbing-image index certificate (see certifyClimbingImageIndex).
+    bool ci_index_evaluated = false;
+    /// Number of band refinements (image doublings) folded into this result.
+    int refinements = 0;
+    /// Band discretization certificate on the returned band (leak and
+    /// chord-perpendicular residual at the climbing-image neighbours).
+    bool band_certificate_evaluated = false;
+    bool band_certificate_holds = false;
+    double band_certificate_leak = 0.0;
+    double band_certificate_residual = 0.0;
+    /// Surrogate midpoint check of the returned band (certifyBandMidpoints).
+    bool band_midpoint_evaluated = false;
+    bool band_midpoint_holds = false;
+    double band_midpoint_excess = 0.0;
+    int band_midpoint_segment = -1;
+    bool ci_index_certified = false;
+    int ci_index_attempts = 0;
+    int ci_index_oracle_calls = 0;
+    double ci_index_curvature1 = 0.0;
+    double ci_index_curvature2 = 0.0;
+    bool ci_index_verified = false;
+    double ci_index_residual1 = 0.0;
+    double ci_index_residual2 = 0.0;
 };
 
 struct OCINEBOracleCallSummary {
@@ -1314,6 +1357,7 @@ struct OCINEBOracleCallSummary {
     int outer = 0;
     int validation = 0;
     int dimer = 0;
+    int certificate = 0;
     int transition = 0;
     int to_convergence = 0;
     int total = 0;
@@ -1353,10 +1397,37 @@ public:
         fixed_theta_refreshes_ += neb.fixed_theta_refreshes;
     }
 
+    /// Saddle-polish oracle calls made after the band converged. They are
+    /// part of the search that produces the reported barrier, so they count
+    /// as outer calls (to convergence), never as validation.
+    void recordPolish(int calls)
+    {
+        if (calls < 0) throw std::logic_error("negative polish oracle count");
+        outer_ += calls;
+    }
+
+    /// Oracle calls spent on the climbing-image index certificate
+    /// (Hessian-vector probes); they are part of the converged answer, not
+    /// of the band relaxation, so they are reported on their own.
+    void recordCertificate(int calls)
+    {
+        if (calls < 0)
+            throw std::logic_error("negative certificate oracle count");
+        certificate_ += calls;
+    }
+
+    /// Independent force measurements made solely to validate the final saddle.
+    void recordValidation(int calls)
+    {
+        if (calls < 0)
+            throw std::logic_error("negative validation oracle count");
+        validation_ += calls;
+    }
+
     [[nodiscard]] OCINEBOracleCallSummary reconcile(int provider_calls) const
     {
-        const int completed_calls =
-            endpoints_ + initial_ + outer_ + validation_ + dimer_;
+        const int completed_calls = endpoints_ + initial_ + outer_ +
+                                    validation_ + dimer_ + certificate_;
         if (provider_calls < completed_calls) {
             throw std::logic_error(
                 "provider oracle count is smaller than completed attempts (" +
@@ -1370,6 +1441,7 @@ public:
         summary.outer = outer_;
         summary.validation = validation_;
         summary.dimer = dimer_;
+        summary.certificate = certificate_;
         summary.transition = provider_calls - completed_calls;
         summary.to_convergence = provider_calls - validation_;
         summary.total = provider_calls;
@@ -1386,6 +1458,7 @@ private:
     int outer_ = 0;
     int validation_ = 0;
     int dimer_ = 0;
+    int certificate_ = 0;
     int outer_iterations_ = 0;
     int hyperparameter_refits_ = 0;
     int fixed_theta_refreshes_ = 0;
@@ -1415,6 +1488,47 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                               GPNEBConfig neb_config,
                               const OCINEBConfig& oci_config,
                               ActiveLearningSession& session);
+
+/// Measure the returned band's certificates and recover an invalid saddle
+/// through the shared GP and oracle. The result retains every certificate
+/// measurement and recovery call.
+void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
+                         const Eigen::VectorXd& initial,
+                         const Eigen::VectorXd& final_state, int n_images,
+                         const GPNEBConfig& neb_config,
+                         const OCINEBConfig& oci_config,
+                         ActiveLearningSession& session);
+
+/// Outcome of the GP-dimer search launched when the climbing-image index
+/// certificate refuses a point (index two or more, or a minimum-like
+/// stationary point). The search is the standalone gprd algorithm on the
+/// session's global surrogate: relax the dimer on the surrogate, pay the
+/// oracle at the midpoint, refit, repeat until the true force at the
+/// midpoint is below the tolerance. Every oracle row it took is appended
+/// to the session before returning.
+struct IndexEscapeResult {
+    bool converged = false;  ///< true-force convergence at the midpoint
+    int oracle_calls = 0;    ///< oracle rows the search paid
+    int phases = 0;          ///< measured dimer phases
+    double force = std::numeric_limits<double>::quiet_NaN();
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd positions;  ///< final midpoint
+    double energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd gradient;  ///< true gradient at the final midpoint
+};
+
+/// Run the standalone GP dimer from the measured seed ~x_seed~, ~e_seed~,
+/// ~g_seed~ in the shared session, oriented along ~mode_seed~.
+/// A finite ~energy_ceiling~ requests a downhill recovery from a verified
+/// higher-index point. A minimum escape uses infinity to allow an uphill
+/// search. The dimer checks measured forces and rotation before stopping;
+/// its caller certifies the complete Hessian index. A measured interatomic
+/// distance below ratio_at_limit times the seed's minimum aborts the search.
+IndexEscapeResult runIndexEscapeGpDimer(
+    const OCINEBConfig& oci_config, const GPNEBConfig& neb_config,
+    ActiveLearningSession& session, NEBOracle& oracle,
+    const Eigen::VectorXd& x_seed, double e_seed, const Eigen::VectorXd& g_seed,
+    const Eigen::VectorXd& mode_seed, double energy_ceiling);
 
 }  // namespace neb
 }  // namespace gpr

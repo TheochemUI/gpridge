@@ -7,11 +7,18 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
 #include "../../../gpr/Enums.h"
+#include "../../../gpr/auxiliary/MinImage.h"
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/ReadConLoader.h"
+
+#ifdef USE_READCON
+#include "readcon-core.h"
+#endif
 
 namespace {
 
@@ -125,6 +132,311 @@ TEST(ReadConLoaderTest, CellLengthsAndAnglesExpandToFullMatrix)
                 6.0 * std::cos(100.0 * M_PI / 180.0), 1e-12);
     EXPECT_NE(parameters.cell_dimensions.value[7], 0.0);
     EXPECT_NE(parameters.cell_dimensions.value[8], 6.0);
+}
+
+TEST(ReadConLoaderTest, OrthogonalAnglesStayBitExactDiagonal)
+{
+    gpr::InputParameters parameters;
+    gpr::io::setCellDimensionsFromLengthsAndAngles(
+        {25.0, 25.0, 25.0}, {90.0, 90.0, 90.0}, parameters);
+    EXPECT_TRUE(
+        gpr::geometry::cellIsVacuumBox(parameters.cell_dimensions.value));
+    EXPECT_EQ(parameters.cell_dimensions.value[0], 25.0);
+    EXPECT_EQ(parameters.cell_dimensions.value[1], 0.0);
+    EXPECT_EQ(parameters.cell_dimensions.value[3], 0.0);
+    EXPECT_EQ(parameters.cell_dimensions.value[4], 25.0);
+    EXPECT_EQ(parameters.cell_dimensions.value[8], 25.0);
+}
+
+void seedTwoAtomConfig(gpr::AtomsConfiguration& atoms_config)
+{
+    atoms_config.clear();
+    atoms_config.positions.resize(1, 6);
+    atoms_config.positions << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    atoms_config.is_frozen.resize(1, 2);
+    atoms_config.is_frozen << MOVING_ATOM, MOVING_ATOM;
+    atoms_config.type.resize(1, 2);
+    atoms_config.type << 0, 1;
+    atoms_config.id.resize(1, 2);
+    atoms_config.id << 0, 1;
+    atoms_config.atomicNrs.resize(1, 2);
+    atoms_config.atomicNrs << 6, 1;
+}
+
+TEST(ReadConLoaderTest, VacuumBoxCellDimensionsStayOffAtomsConfig)
+{
+    gpr::AtomsConfiguration atoms_config;
+    seedTwoAtomConfig(atoms_config);
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = -1.0;
+    parameters.cell_dimensions.value[0] = 25.0;
+    parameters.cell_dimensions.value[4] = 25.0;
+    parameters.cell_dimensions.value[8] = 25.0;
+    gpr::Coord midpoint = atoms_config.positions;
+    std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"Z6", 0},
+                                                               {"Z1", 1}};
+
+    gpr::io::initializeAtomsConfiguration(midpoint, parameters, atomtypes,
+                                          atoms_config);
+
+    EXPECT_TRUE(
+        gpr::geometry::cellIsVacuumBox(parameters.cell_dimensions.value));
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_EQ(atoms_config.cell[i], 0.0) << "cell[" << i << "]";
+    }
+}
+
+TEST(ReadConLoaderTest, ExplicitNonperiodicGeometryIgnoresVacuumBoxLength)
+{
+    gpr::AtomsConfiguration atoms_config;
+    seedTwoAtomConfig(atoms_config);
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = -1.0;
+    parameters.gp_nonperiodic.value = 1;
+    for (const int i: {0, 4, 8}) {
+        parameters.cell_dimensions.value[i] = 30.0;
+        atoms_config.cell[i] = 30.0;
+    }
+    const gpr::Coord midpoint = atoms_config.positions;
+    const std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"Z6", 0},
+                                                                     {"Z1", 1}};
+    gpr::io::initializeAtomsConfiguration(midpoint, parameters, atomtypes,
+                                          atoms_config);
+    for (const double entry: atoms_config.cell)
+        EXPECT_DOUBLE_EQ(entry, 0.0);
+    EXPECT_TRUE(atoms_config.positions.isApprox(midpoint, 0.0));
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[0], 30.0);
+}
+
+TEST(ReadConLoaderTest, NonperiodicGpAndCovarianceShareTheCanonicalGeometry)
+{
+    gpr::AtomsConfiguration atoms;
+    seedTwoAtomConfig(atoms);
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = -1.0;
+    for (const int i: {0, 4, 8})
+        parameters.cell_dimensions.value[i] = 30.0;
+    const std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"Z6", 0},
+                                                                     {"Z1", 1}};
+    gpr::io::initializeAtomsConfiguration(atoms.positions, parameters,
+                                          atomtypes, atoms);
+    parameters.gp_nonperiodic.value = 1;
+    gpr::GaussianProcessRegression gp;
+    gp.initialize(parameters, atoms);
+    for (const double entry: gp.getAtomsConfig().cell)
+        EXPECT_DOUBLE_EQ(entry, 0.0);
+    for (const double entry:
+         gp.getSexpAtCovarianceFunction().getConfInfo().cell)
+        EXPECT_DOUBLE_EQ(entry, 0.0);
+    EXPECT_DOUBLE_EQ(atoms.cell[0], 30.0);
+}
+
+TEST(ReadConLoaderTest, CubicLatticeCellDimensionsCopyOntoAtomsConfig)
+{
+    gpr::AtomsConfiguration atoms_config;
+    seedTwoAtomConfig(atoms_config);
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = -1.0;
+    parameters.cell_dimensions.value[0] = 10.0;
+    parameters.cell_dimensions.value[4] = 10.0;
+    parameters.cell_dimensions.value[8] = 10.0;
+    gpr::Coord midpoint = atoms_config.positions;
+    std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"Z6", 0},
+                                                               {"Z1", 1}};
+
+    gpr::io::initializeAtomsConfiguration(midpoint, parameters, atomtypes,
+                                          atoms_config);
+
+    EXPECT_TRUE(gpr::geometry::cellIsMicLattice(atoms_config.cell));
+    EXPECT_EQ(atoms_config.cell[0], 10.0);
+    EXPECT_EQ(atoms_config.cell[4], 10.0);
+    EXPECT_EQ(atoms_config.cell[8], 10.0);
+}
+
+#ifdef USE_READCON
+TEST(ReadConLoaderTest, RetainsInputIsotopeMassesThroughConfigurationCopy)
+{
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
+        "bench_data/baker/endpoints/01_hcn/reactant.con");
+    ASSERT_NE(frame, nullptr);
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    ASSERT_NE(cf, nullptr);
+    Eigen::VectorXd expected(cf->num_atoms);
+    for (std::size_t atom = 0; atom < cf->num_atoms; ++atom) {
+        expected(atom) = cf->atoms[atom].mass + 0.125 * (atom + 1);
+        cf->atoms[atom].mass = expected(atom);
+    }
+    gpr::AtomsConfiguration config;
+    gpr::Coord position;
+    gpr::InputParameters parameters;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, config, position, parameters);
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+    EXPECT_EQ(config.atomic_masses, expected);
+    gpr::AtomsConfiguration copied;
+    copied.copy(config);
+    config.clear();
+    EXPECT_EQ(config.atomic_masses.size(), 0);
+    EXPECT_EQ(copied.atomic_masses, expected);
+}
+
+TEST(ReadConLoaderTest, BakerVacuumBoxStaysOffMicCell)
+{
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
+        "bench_data/baker/endpoints/01_hcn/reactant.con");
+    ASSERT_NE(frame, nullptr);
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    ASSERT_NE(cf, nullptr);
+    gpr::AtomsConfiguration atoms_config;
+    gpr::Coord R_init;
+    gpr::InputParameters parameters;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
+                                             parameters);
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[0], 25.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[4], 25.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[8], 25.0);
+    EXPECT_TRUE(
+        gpr::geometry::cellIsVacuumBox(parameters.cell_dimensions.value));
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_EQ(atoms_config.cell[i], 0.0) << "cell[" << i << "]";
+    }
+}
+#endif
+
+}  // namespace
+
+#include <sstream>
+
+namespace gpr::io {
+void loadEnvironmentAtomTypes(std::istream& input,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters);
+}
+
+namespace {
+
+gpr::AtomsConfiguration environmentLoaderConfig()
+{
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 9);
+    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    config.is_frozen.resize(1, 3);
+    config.is_frozen << MOVING_ATOM, MOVING_ATOM, FROZEN_ATOM;
+    config.type.resize(1, 3);
+    config.type.setZero();
+    config.id.resize(1, 3);
+    config.id << 0, 1, 2;
+    config.atomicNrs.resize(1, 3);
+    config.atomicNrs.setConstant(1);
+    return config;
+}
+
+TEST(ReadConLoaderTest, EnvironmentTypesReachMovingAndFrozenPairs)
+{
+    auto config = environmentLoaderConfig();
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = 5.0;
+    std::istringstream input("# atom Z environment\n0 1 4\n1 1 9\n2 1 9\n");
+    gpr::io::loadEnvironmentAtomTypes(input, config, parameters);
+    ASSERT_EQ(config.atoms_mov.type.size(), 2);
+    ASSERT_EQ(config.atoms_froz_active.type.size(), 1);
+    EXPECT_NE(config.type(0, 0), config.type(0, 1));
+    EXPECT_EQ(config.type(0, 1), config.type(0, 2));
+    EXPECT_EQ(config.atoms_mov.type(0, 0), config.type(0, 0));
+    EXPECT_EQ(config.atoms_mov.type(0, 1), config.type(0, 1));
+    EXPECT_EQ(config.atoms_froz_active.type(0, 0), config.type(0, 2));
+    EXPECT_NE(config.pairtype(config.type(0, 0), config.type(0, 2)),
+              config.pairtype(config.type(0, 1), config.type(0, 2)));
+    EXPECT_DOUBLE_EQ(config.positions(0, 6), 2.0);
+    EXPECT_EQ(config.is_frozen(0, 2), FROZEN_ATOM);
+}
+
+TEST(ReadConLoaderTest, EnvironmentTypesReplaceTheChemicalPairCount)
+{
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 12);
+    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+        1.0;
+    config.is_frozen.resize(1, 4);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.type.resize(1, 4);
+    config.type << 0, 1, 2, 2;
+    config.id.resize(1, 4);
+    config.id << 0, 1, 2, 3;
+    config.atomicNrs.resize(1, 4);
+    config.atomicNrs << 6, 8, 1, 1;
+    gpr::InputParameters parameters;
+    const std::unordered_map<std::string, gpr::Index_t> chemical_types = {
+        {"C", 0}, {"O", 1}, {"H", 2}};
+    gpr::io::initializeAtomsConfiguration(config.positions, parameters,
+                                          chemical_types, config);
+    ASSERT_EQ(config.n_pt, 4u);
+
+    std::istringstream input("0 6 1\n1 8 2\n2 1 0\n3 1 0\n");
+    gpr::io::loadEnvironmentAtomTypes(input, config, parameters);
+    EXPECT_EQ(config.n_pt, 4u);
+    std::set<int> pairs;
+    for (Eigen::Index i = 0; i < config.pairtype.rows(); ++i)
+        for (Eigen::Index j = 0; j < config.pairtype.cols(); ++j)
+            if (config.pairtype(i, j) != EMPTY)
+                pairs.insert(config.pairtype(i, j));
+    EXPECT_EQ(pairs, (std::set<int>{0, 1, 2, 3}));
+    EXPECT_EQ(config.pairtype(config.type(0, 0), config.type(0, 0)), EMPTY);
+    EXPECT_EQ(config.pairtype(config.type(0, 1), config.type(0, 1)), EMPTY);
+}
+
+TEST(ReadConLoaderTest, ReloadedEnvironmentTypesKeepOnlyPopulatedFrozenPairs)
+{
+    auto config = environmentLoaderConfig();
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = 5.0;
+    std::istringstream distinct("0 1 4\n1 1 9\n2 1 9\n");
+    gpr::io::loadEnvironmentAtomTypes(distinct, config, parameters);
+    ASSERT_EQ(config.n_pt, 2u);
+
+    for (int repetition = 0; repetition < 3; ++repetition) {
+        std::istringstream merged("0 1 0\n1 1 0\n2 1 0\n");
+        gpr::io::loadEnvironmentAtomTypes(merged, config, parameters);
+        EXPECT_EQ(config.n_pt, 1u);
+        ASSERT_EQ(config.pairtype.size(), 1);
+        EXPECT_EQ(config.pairtype(0, 0), 0);
+        EXPECT_EQ(config.atoms_mov.type.size(), 2);
+        ASSERT_EQ(config.atoms_froz_active.type.size(), 1);
+        EXPECT_EQ(config.atoms_froz_inactive.type.size(), 0);
+        EXPECT_EQ(config.atoms_froz_active.type(0, 0), 0u);
+        EXPECT_DOUBLE_EQ(config.atoms_froz_active.positions(0, 0), 2.0);
+    }
+}
+
+TEST(ReadConLoaderTest, InvalidEnvironmentTypesLeaveTheConfigurationIntact)
+{
+    gpr::InputParameters parameters;
+    for (const char* text:
+         {"0 1 0\n1 1 1\n", "0 1 0\n0 1 1\n2 1 1\n", "0 1 0\n1 8 1\n2 1 1\n",
+          "0 1 -1\n1 1 1\n2 1 1\n", "0 1 0 junk\n1 1 1\n2 1 1\n"}) {
+        auto config = environmentLoaderConfig();
+        std::istringstream input(text);
+        EXPECT_THROW(
+            gpr::io::loadEnvironmentAtomTypes(input, config, parameters),
+            std::invalid_argument)
+            << text;
+        EXPECT_EQ(config.type.sum(), 0u);
+        EXPECT_DOUBLE_EQ(config.positions(0, 6), 2.0);
+    }
+}
+
+TEST(ReadConLoaderTest, EnvironmentTypeCannotMixElements)
+{
+    auto config = environmentLoaderConfig();
+    config.atomicNrs(0, 2) = 8;
+    gpr::InputParameters parameters;
+    std::istringstream input("0 1 0\n1 1 1\n2 8 1\n");
+    EXPECT_THROW(gpr::io::loadEnvironmentAtomTypes(input, config, parameters),
+                 std::invalid_argument);
+    EXPECT_EQ(config.type.sum(), 0u);
 }
 
 }  // namespace

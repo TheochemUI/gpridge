@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+#pragma once
+
+#include <algorithm>
+#include <concepts>
+#include <cstddef>
+#include <exception>
+#include <numeric>
+#include <vector>
+
+#ifdef GPR_USE_STDPAR
+#include <tbb/task_arena.h>
+
+#include <execution>
+#endif
+
+namespace gpr::linalg {
+
+/// Process default captured by subsequently constructed local executors.
+/// Configure before constructing models; CPU allocation and BLAS thread
+/// limits belong to the application that owns the process.
+void configureKernelThreads(int threads);
+
+/// Bounded host execution of independent outputs, without MPI calls or
+/// numerical reductions. Each callback owns its output storage. Exceptions
+/// reach the calling thread after workers join, in increasing work-index order.
+class LocalExecutor {
+public:
+    LocalExecutor();
+    explicit LocalExecutor(int concurrency);
+    [[nodiscard]] int concurrency() const noexcept
+    {
+        return concurrency_;
+    }
+    [[nodiscard]] static bool parallelAvailable() noexcept;
+    template <class Operation>
+        requires std::invocable<Operation&, std::size_t>
+    void forEach(std::size_t count, Operation&& operation) const
+    {
+        if (concurrency_ == 1 || count < 2) {
+            for (std::size_t index = 0; index < count; ++index)
+                operation(index);
+            return;
+        }
+#ifdef GPR_USE_STDPAR
+        std::vector<std::size_t> indices(count);
+        std::iota(indices.begin(), indices.end(), std::size_t{0});
+        std::vector<std::exception_ptr> failures(count);
+        tbb::task_arena arena(concurrency_);
+        arena.execute([&] {
+            std::for_each(std::execution::par, indices.begin(), indices.end(),
+                          [&](std::size_t index) noexcept {
+                              try {
+                                  operation(index);
+                              } catch (...) {
+                                  failures[index] = std::current_exception();
+                              }
+                          });
+        });
+        for (const auto& failure: failures)
+            if (failure) std::rethrow_exception(failure);
+#endif
+    }
+
+private:
+    int concurrency_;
+};
+
+}  // namespace gpr::linalg

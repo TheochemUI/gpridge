@@ -1,26 +1,16 @@
-(** * GP-Dimer Saddle Point Convergence
+(** * Conditional gradient error at a surrogate critical point
 
-    This module proves that the dimer method on a GP surrogate surface
-    converges to a point near the true saddle point, with error bounded
-    by the GP approximation quality.
+    dimer_saddle_error_1d bounds the true derivative at an assumed
+    surrogate critical point. No dimer iteration is represented here.
+    dimer_error_quantitative contains admitted mean-value-theorem steps;
+    dimer_error_linearized concludes True and supplies no location bound.
+    These statements do not certify dimer convergence.
 
-    Main result:
-
-    Theorem 3 (dimer_saddle_error):
-      If the GP posterior mean mu_n approximates V to within epsilon
-      in C^2 norm near a non-degenerate saddle point x_s, then the
-      dimer on mu_n converges to x_s^n with
-
-        |x_s - x_s^n| <= epsilon / |lambda_1|
-
-      where lambda_1 is the most negative Hessian eigenvalue of V at x_s.
-
-    This follows from the quantitative implicit function theorem
-    applied to nabla V(x) = 0.
-
-    Reference:
-    - E, Ren, Vanden-Eijnden (2007). Simplified and improved string
-      method. J. Chem. Phys. 126, 164103. Section V.
+    A multidimensional linearized location bound requires the smallest
+    singular value of the Hessian, not the magnitude of its most negative
+    eigenvalue. scripts/derive_dimer_convergence_scope.py checks an exact
+    counterexample to that substitution. For a nonlinear bound a uniform
+    local inverse estimate and a neighbourhood argument are also needed.
 *)
 
 Require Import Reals.
@@ -36,12 +26,10 @@ Open Scope R_scope.
     In 1D, a saddle point is just a critical point where V'(x_s) = 0.
     The non-degeneracy condition is V''(x_s) != 0.
 
-    If mu_n satisfies |V'(x) - mu_n'(x)| < epsilon for all x near x_s,
-    then mu_n has a critical point x_s^n near x_s with
-
-      |x_s - x_s^n| <= epsilon / |V''(x_s)|
-
-    This is a direct application of the mean value theorem.
+    At an assumed surrogate critical point x_s^n, a derivative-error
+    bound gives |V'(x_s^n)| < epsilon. The mean value theorem relates
+    this residual to V'' at an intermediate point; it does not replace
+    that derivative by V''(x_s) or establish existence of x_s^n.
 *)
 
 (** Hypotheses: V is C^2 with a non-degenerate critical point. *)
@@ -71,7 +59,7 @@ Hypothesis approx_deriv :
   forall x, Rabs (x - x_s) < 1 ->
     Rabs (Derive V x - Derive mu x) < epsilon.
 
-(** ** Theorem 3 (1D case): Saddle point error bound
+(** ** Conditional derivative-error bound
 
     By the mean value theorem, if V'(x_s) = 0 and V''(x_s) = lambda != 0,
     then V'(x) = lambda * (x - x_s) + O((x - x_s)^2) near x_s.

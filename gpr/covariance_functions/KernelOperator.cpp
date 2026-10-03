@@ -4,13 +4,43 @@
 
 #include "KernelOperator.h"
 
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "SpeciesEnvironmentKernel.h"
+
 namespace gpr {
 
 namespace {
+
+using ExtendedVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+using ExtendedMatrix =
+    Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+
+// The Gaussian is differentiated analytically before any Cartesian pullback.
+// Training gradient coefficients enter through the descriptor Jacobian once.
+void accumulateGaussianHermiteJet(const Eigen::VectorXd& delta,
+                                  const Eigen::VectorXd& contraction,
+                                  const Eigen::VectorXd& rate,
+                                  double energy_weight, double inverse_variance,
+                                  double magnitude, ExtendedVector& gradient,
+                                  ExtendedVector& action)
+{
+    const ExtendedVector r = delta.cast<long double>();
+    const ExtendedVector b = contraction.cast<long double>();
+    const ExtendedVector v = rate.cast<long double>();
+    const long double c = inverse_variance;
+    const long double kernel =
+        magnitude * std::exp(-0.5L * c * r.squaredNorm());
+    const long double scalar = energy_weight - c * r.dot(b);
+    const ExtendedVector coefficient = c * (r * scalar + b);
+    gradient += kernel * coefficient;
+    action += kernel * (c * r.dot(v) * coefficient - c * scalar * v +
+                        c * c * r * v.dot(b));
+}
 
 void requireFiniteSquare(const Eigen::MatrixXd& matrix, const char* name)
 {
@@ -36,6 +66,418 @@ void requireMatchingShape(const Eigen::MatrixXd& left,
 }
 
 }  // namespace
+
+KernelOperator::CrossCovarianceFunction makeKernelCrossCovariance(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite())
+        throw std::invalid_argument("invalid fitted covariance operand");
+    if (auto prepared = kernel->prepareCrossCovariance(training))
+        return prepared;
+    return [kernel = std::move(kernel),
+            training](const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+        return kernel->jointEnergyGradientCrossCovariance(query, training);
+    };
+}
+
+KernelOperator::MeanFunction makeKernelMean(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel mean");
+    if (auto prepared = kernel->prepareMean(training, weights)) return prepared;
+    return [kernel = std::move(kernel), training,
+            weights](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+        return kernel->applyJointCrossCovariance(query, training, weights);
+    };
+}
+
+KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel derivative");
+    if (auto prepared = kernel->prepareMeanHessianVector(training, weights))
+        return prepared;
+    return [kernel = std::move(kernel), training, weights](
+               const Eigen::VectorXd& position,
+               const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+        return kernel->meanHessianVector(training, weights, position, direction,
+                                         action);
+    };
+}
+
+KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel Hessian");
+    if (auto prepare = kernel->prepareMeanHessian(training, weights))
+        return prepare;
+    const auto fitted = makeKernelMeanHessianVector(kernel, training, weights);
+    return
+        [fitted, dof = training.cols()](
+            const Eigen::VectorXd& position) -> KernelOperator::HessianAction {
+            if (position.size() != dof || !position.allFinite()) return {};
+            return [fitted, position](const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& action) {
+                return fitted(position, direction, action);
+            };
+        };
+}
+
+KernelOperator::CrossCovarianceFunction Sum::prepareCrossCovariance(
+    const Eigen::MatrixXd& training) const
+{
+    std::vector<CrossCovarianceFunction> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelCrossCovariance(kernel, training));
+    return [terms = std::move(terms)](
+               const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+        Eigen::MatrixXd result = terms.front()(query);
+        for (std::size_t i = 1; i < terms.size(); ++i) {
+            const Eigen::MatrixXd term = terms[i](query);
+            if (term.rows() != result.rows() || term.cols() != result.cols())
+                throw std::invalid_argument(
+                    "sum covariance operands have mismatched shape");
+            result += term;
+        }
+        return result;
+    };
+}
+
+KernelOperator::MeanFunction Sum::prepareMean(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    std::vector<MeanFunction> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelMean(kernel, training, weights));
+    return [terms = std::move(terms)](
+               const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+        Eigen::VectorXd result = terms.front()(query);
+        for (std::size_t i = 1; i < terms.size(); ++i) {
+            const Eigen::VectorXd term = terms[i](query);
+            if (term.size() != result.size())
+                throw std::invalid_argument(
+                    "sum kernel products have mismatched shape");
+            result += term;
+        }
+        return result;
+    };
+}
+
+KernelOperator::MeanHessianFunction Sum::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    std::vector<MeanHessianFunction> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelMeanHessianVector(kernel, training, weights));
+    return [terms = std::move(terms)](const Eigen::VectorXd& position,
+                                      const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& action) {
+        ExtendedVector result = ExtendedVector::Zero(position.size());
+        for (const auto& evaluate: terms) {
+            Eigen::VectorXd term;
+            if (!evaluate(position, direction, term) ||
+                term.size() != position.size())
+                return false;
+            result += term.cast<long double>();
+        }
+        action = result.cast<double>();
+        return action.allFinite();
+    };
+}
+
+KernelOperator::MeanHessianPreparation Sum::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    std::vector<MeanHessianPreparation> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelMeanHessian(kernel, training, weights));
+    return [terms = std::move(terms), dof = training.cols()](
+               const Eigen::VectorXd& position) -> HessianAction {
+        if (position.size() != dof || !position.allFinite()) return {};
+        std::vector<HessianAction> actions;
+        actions.reserve(terms.size());
+        for (const auto& prepare: terms) {
+            auto action = prepare(position);
+            if (!action) return {};
+            actions.push_back(std::move(action));
+        }
+        return [actions = std::move(actions), dof](
+                   const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+            if (direction.size() != dof || !direction.allFinite()) return false;
+            ExtendedVector result = ExtendedVector::Zero(dof);
+            for (const auto& apply: actions) {
+                Eigen::VectorXd term;
+                if (!apply(direction, term) || term.size() != dof) return false;
+                result += term.cast<long double>();
+            }
+            action = result.cast<double>();
+            return action.allFinite();
+        };
+    };
+}
+
+bool KernelOperator::meanHessianVector(const Coord&, const Eigen::VectorXd&,
+                                       const Eigen::VectorXd&,
+                                       const Eigen::VectorXd&,
+                                       Eigen::VectorXd&) const
+{
+    return false;
+}
+
+bool GeodesicHeat::meanHessianVector(const Coord& training,
+                                     const Eigen::VectorXd& weights,
+                                     const Eigen::VectorXd& position,
+                                     const Eigen::VectorXd& direction,
+                                     Eigen::VectorXd& action) const
+{
+    return kernel_->meanHessianVector(training, weights, position, direction,
+                                      action);
+}
+
+bool Sum::meanHessianVector(const Coord& training,
+                            const Eigen::VectorXd& weights,
+                            const Eigen::VectorXd& position,
+                            const Eigen::VectorXd& direction,
+                            Eigen::VectorXd& action) const
+{
+    ExtendedVector sum = ExtendedVector::Zero(position.size());
+    for (const auto& kernel: summands_) {
+        Eigen::VectorXd term;
+        if (!kernel->meanHessianVector(training, weights, position, direction,
+                                       term) ||
+            term.size() != position.size())
+            return false;
+        sum += term.cast<long double>();
+    }
+    action = sum.cast<double>();
+    return action.allFinite();
+}
+
+bool Pullback::meanHessianVector(const Coord& training,
+                                 const Eigen::VectorXd& weights,
+                                 const Eigen::VectorXd& position,
+                                 const Eigen::VectorXd& direction,
+                                 Eigen::VectorXd& action) const
+{
+    const Eigen::Index n = training.rows(), dof = position.size();
+    if (n <= 0 || dof <= 0 || training.cols() != dof ||
+        weights.size() != n * (dof + 1) || direction.size() != dof ||
+        !training.allFinite() || !weights.allFinite() ||
+        !position.allFinite() || !direction.allFinite() ||
+        squared_exponential_->derivative() !=
+            ManifoldEnergyForceKernel::Derivative::Value)
+        return false;
+    const auto& coordinates = chart();
+    const Eigen::VectorXd q = coordinates.coordinates(position);
+    const Eigen::MatrixXd jacobian = coordinates.jacobian(position);
+    const Eigen::VectorXd rate = jacobian * direction;
+    ExtendedVector gradient = ExtendedVector::Zero(q.size());
+    ExtendedVector hessian = ExtendedVector::Zero(q.size());
+    for (Eigen::Index row = 0; row < n; ++row) {
+        Eigen::VectorXd coefficients(dof);
+        for (Eigen::Index d = 0; d < dof; ++d)
+            coefficients(d) = weights((d + 1) * n + row);
+        const Eigen::VectorXd x = training.row(row).transpose();
+        accumulateGaussianHermiteJet(
+            coordinates.coordinates(x) - q,
+            coordinates.jacobian(x) * coefficients, rate, weights(row),
+            1.0 / std::pow(squared_exponential_->lengthScale(), 2),
+            squared_exponential_->magnitudeVariance(), gradient, hessian);
+    }
+    ExtendedVector result = jacobian.transpose().cast<long double>() * hessian;
+    // Affine Cartesian charts have exactly zero descriptor curvature.
+    if (!dynamic_cast<const geometry::AffineCoordinateChart*>(&coordinates) &&
+        direction.norm() > 0.0) {
+        const double norm = direction.norm();
+        const Eigen::VectorXd unit = direction / norm;
+        const double step =
+            std::pow(std::numeric_limits<double>::epsilon(), 0.2);
+        const Eigen::MatrixXd curvature =
+            (norm / (12.0 * step)) *
+            (8.0 * (coordinates.jacobian(position + step * unit) -
+                    coordinates.jacobian(position - step * unit)) -
+             (coordinates.jacobian(position + 2.0 * step * unit) -
+              coordinates.jacobian(position - 2.0 * step * unit)));
+        result += curvature.transpose().cast<long double>() * gradient;
+    }
+    action = result.cast<double>();
+    return action.allFinite();
+}
+
+bool SpeciesEnvironmentKernel::meanHessianVector(
+    const Coord& training, const Eigen::VectorXd& weights,
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    const Eigen::Index n = training.rows(), dof = position.size();
+    if (n <= 0 || dof <= 0 || training.cols() != dof ||
+        weights.size() != n * (dof + 1) || direction.size() != dof ||
+        !training.allFinite() || !weights.allFinite() ||
+        !position.allFinite() || !direction.allFinite())
+        return false;
+    return applyMeanHessianBasis(*prepareMeanBasis(training, weights), position,
+                                 direction, action);
+}
+
+KernelOperator::MeanHessianFunction
+SpeciesEnvironmentKernel::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const Eigen::Index dimensions = training.cols();
+    return [kernel = *this, basis = prepareMeanBasis(training, weights),
+            dimensions](const Eigen::VectorXd& position,
+                        const Eigen::VectorXd& direction,
+                        Eigen::VectorXd& action) {
+        return position.size() == dimensions &&
+               kernel.applyMeanHessianBasis(*basis, position, direction,
+                                            action);
+    };
+}
+
+bool SpeciesEnvironmentKernel::applyMeanHessianBasis(
+    const MeanBasis& basis, const Eigen::VectorXd& position,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& action) const
+{
+    const Eigen::Index dof = position.size();
+    if (dof <= 0 || direction.size() != dof || !position.allFinite() ||
+        !direction.allFinite())
+        return false;
+    const auto query = descriptor_(position);
+    if (validateEnvironments(query) != dof ||
+        query.values.cols() != basis.values.cols())
+        return false;
+    const double norm = direction.norm();
+    if (norm == 0.0) {
+        action = Eigen::VectorXd::Zero(dof);
+        return true;
+    }
+    const Eigen::VectorXd unit = direction / norm;
+    const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2);
+    const auto minus2 = descriptor_(position - 2.0 * step * unit);
+    const auto minus1 = descriptor_(position - step * unit);
+    const auto plus1 = descriptor_(position + step * unit);
+    const auto plus2 = descriptor_(position + 2.0 * step * unit);
+    for (const auto* stencil: {&minus2, &minus1, &plus1, &plus2})
+        if (validateEnvironments(*stencil) != dof ||
+            stencil->atomic_numbers != query.atomic_numbers ||
+            stencil->values.cols() != query.values.cols())
+            return false;
+    std::vector<ExtendedVector> partial(query.values.rows());
+    execution_.forEach(query.values.rows(), [&](std::size_t a) {
+        const int species = query.atomic_numbers[a];
+        const auto found = length_scales_.find(species);
+        const double length =
+            found == length_scales_.end() ? 1.0 : found->second;
+        const auto& jacobian = query.jacobians[a];
+        const Eigen::VectorXd rate = jacobian.transpose() * direction;
+        ExtendedVector gradient = ExtendedVector::Zero(query.values.cols());
+        ExtendedVector hessian = ExtendedVector::Zero(query.values.cols());
+        for (Eigen::Index term = 0; term < basis.values.rows(); ++term) {
+            if (basis.species[term] != species) continue;
+            accumulateGaussianHermiteJet(
+                (basis.values.row(term) - query.values.row(a)).transpose(),
+                basis.force_weights.row(term).transpose(), rate,
+                basis.energy_weights(term), 1.0 / (length * length),
+                magnitude_variance_, gradient, hessian);
+        }
+        const Eigen::MatrixXd curvature =
+            (norm / (12.0 * step)) *
+            (8.0 * (plus1.jacobians[a] - minus1.jacobians[a]) -
+             (plus2.jacobians[a] - minus2.jacobians[a]));
+        partial[a] = jacobian.cast<long double>() * hessian +
+                     curvature.cast<long double>() * gradient;
+    });
+    ExtendedVector result = ExtendedVector::Zero(dof);
+    for (const auto& contribution: partial)
+        result += contribution;
+    action = result.cast<double>();
+    return action.allFinite();
+}
+
+Eigen::VectorXd KernelOperator::jointEnergyGradientDiagonal(
+    const Eigen::MatrixXd& positions) const
+{
+    if (positions.cols() <= 0 || !positions.allFinite())
+        throw std::invalid_argument(
+            "kernel operator positions have invalid shape or values");
+    const Eigen::Index count = positions.rows();
+    const Eigen::Index channels = positions.cols() + 1;
+    Eigen::VectorXd diagonal(count * channels);
+    const auto prepared = prepareJointCovarianceTiles(positions);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        const Eigen::MatrixXd self =
+            prepared
+                ? prepared(row, row)
+                : jointEnergyGradientCovariance(positions.middleRows(row, 1));
+        if (self.rows() != channels || self.cols() != channels)
+            throw std::invalid_argument("invalid joint covariance self block");
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            diagonal(channel * count + row) = self(channel, channel);
+    }
+    return diagonal;
+}
+
+Eigen::VectorXd KernelOperator::energyDiagonal(
+    const Eigen::MatrixXd& positions) const
+{
+    if (positions.cols() <= 0 || !positions.allFinite())
+        throw std::invalid_argument(
+            "kernel operator positions have invalid shape or values");
+    Eigen::VectorXd result(positions.rows());
+    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+        const Eigen::MatrixXd point = positions.middleRows(row, 1);
+        result(row) = covarianceBlock(point, point, -1, -1)(0, 0);
+    }
+    return result;
+}
+
+Eigen::MatrixXd KernelOperator::energyCorrelationDistances(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions) const
+{
+    Eigen::MatrixXd result =
+        Eigen::MatrixXd::Constant(left_positions.rows(), right_positions.rows(),
+                                  std::numeric_limits<double>::infinity());
+    if (left_positions.rows() == 0 || right_positions.rows() == 0)
+        return result;
+    const Eigen::VectorXd left_variance = energyDiagonal(left_positions);
+    const Eigen::VectorXd right_variance = energyDiagonal(right_positions);
+    const Eigen::MatrixXd covariance =
+        covarianceBlock(left_positions, right_positions, -1, -1);
+    for (Eigen::Index i = 0; i < result.rows(); ++i) {
+        if (!(left_variance(i) > 0.0) || !std::isfinite(left_variance(i)))
+            continue;
+        for (Eigen::Index j = 0; j < result.cols(); ++j) {
+            if (!(right_variance(j) > 0.0) || !std::isfinite(right_variance(j)))
+                continue;
+            // Separate square roots avoid a product of extreme variances.
+            const double correlation = covariance(i, j) /
+                                       std::sqrt(left_variance(i)) /
+                                       std::sqrt(right_variance(j));
+            if (correlation > 0.0 && std::isfinite(correlation))
+                result(i, j) =
+                    std::sqrt(-2.0 * std::log(std::min(1.0, correlation)));
+        }
+    }
+    return result;
+}
 
 Eigen::MatrixXd KernelOperator::jointEnergyGradientCrossCovariance(
     const Eigen::MatrixXd& left_positions,
@@ -71,6 +513,24 @@ Eigen::MatrixXd KernelOperator::jointEnergyGradientCovariance(
     return jointEnergyGradientCrossCovariance(positions, positions);
 }
 
+Eigen::VectorXd KernelOperator::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
+    const Eigen::VectorXd& weights) const
+{
+    if (left_positions.cols() <= 0 || right_positions.cols() <= 0 ||
+        !left_positions.allFinite() || !right_positions.allFinite() ||
+        weights.size() !=
+            right_positions.rows() * (right_positions.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid joint covariance product inputs");
+    if (left_positions.rows() == 0 || right_positions.rows() == 0)
+        return Eigen::VectorXd::Zero(left_positions.rows() *
+                                     (left_positions.cols() + 1));
+    return jointEnergyGradientCrossCovariance(left_positions, right_positions) *
+           weights;
+}
+
 Sum::Sum(std::vector<std::shared_ptr<const KernelOperator>> summands)
     : summands_(std::move(summands))
 {
@@ -82,6 +542,53 @@ Sum::Sum(std::vector<std::shared_ptr<const KernelOperator>> summands)
             throw std::invalid_argument("sum kernel rejects a null summand");
         }
     }
+}
+
+KernelOperator::JointCovarianceTileFunction Sum::prepareJointCovarianceTiles(
+    const Eigen::MatrixXd& positions) const
+{
+    std::vector<JointCovarianceTileFunction> tiles;
+    tiles.reserve(summands_.size());
+    std::shared_ptr<const Eigen::MatrixXd> fallback_positions;
+    for (const auto& kernel: summands_) {
+        auto prepared = kernel->prepareJointCovarianceTiles(positions);
+        if (!prepared) {
+            if (!fallback_positions)
+                fallback_positions =
+                    std::make_shared<const Eigen::MatrixXd>(positions);
+            prepared = [kernel, rows = fallback_positions](
+                           Eigen::Index i, Eigen::Index j) -> Eigen::MatrixXd {
+                if (i < 0 || j < 0 || i >= rows->rows() || j >= rows->rows())
+                    throw std::out_of_range(
+                        "sum covariance tile index is invalid");
+                return kernel->jointEnergyGradientCrossCovariance(
+                    rows->middleRows(i, 1), rows->middleRows(j, 1));
+            };
+        }
+        tiles.push_back(std::move(prepared));
+    }
+    return [tiles = std::move(tiles)](Eigen::Index i, Eigen::Index j) {
+        Eigen::MatrixXd result = tiles.front()(i, j);
+        for (std::size_t k = 1; k < tiles.size(); ++k) {
+            const Eigen::MatrixXd term = tiles[k](i, j);
+            requireMatchingShape(result, term, "sum kernel joint covariances");
+            result += term;
+        }
+        return result;
+    };
+}
+
+Eigen::VectorXd Sum::energyDiagonal(const Eigen::MatrixXd& positions) const
+{
+    Eigen::VectorXd result = summands_.front()->energyDiagonal(positions);
+    for (std::size_t i = 1; i < summands_.size(); ++i) {
+        const Eigen::VectorXd term = summands_[i]->energyDiagonal(positions);
+        if (term.size() != result.size())
+            throw std::invalid_argument(
+                "sum kernel energy diagonals have mismatched shape");
+        result += term;
+    }
+    return result;
 }
 
 Eigen::MatrixXd Sum::covarianceBlock(const Eigen::MatrixXd& left_positions,
@@ -117,9 +624,26 @@ Eigen::MatrixXd Sum::jointEnergyGradientCrossCovariance(
     return result;
 }
 
-Pullback::Pullback(
-    std::shared_ptr<const geometry::InternalCoordinateChart> chart,
-    double magnitude_variance, double length_scale)
+Eigen::VectorXd Sum::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
+    const Eigen::VectorXd& weights) const
+{
+    Eigen::VectorXd result = summands_.front()->applyJointCrossCovariance(
+        left_positions, right_positions, weights);
+    for (std::size_t i = 1; i < summands_.size(); ++i) {
+        const Eigen::VectorXd term = summands_[i]->applyJointCrossCovariance(
+            left_positions, right_positions, weights);
+        if (term.size() != result.size())
+            throw std::invalid_argument(
+                "sum kernel products have mismatched shape");
+        result += term;
+    }
+    return result;
+}
+
+Pullback::Pullback(std::shared_ptr<const geometry::CoordinateChart> chart,
+                   double magnitude_variance, double length_scale)
     : squared_exponential_(std::make_shared<ManifoldEnergyForceKernel>(
           std::move(chart), magnitude_variance, length_scale))
 {
@@ -133,6 +657,26 @@ Pullback::Pullback(
         throw std::invalid_argument(
             "pullback requires a squared-exponential chart kernel");
     }
+}
+
+KernelOperator::JointCovarianceTileFunction
+Pullback::prepareJointCovarianceTiles(const Eigen::MatrixXd& positions) const
+{
+    return squared_exponential_->prepareJointCovarianceTiles(positions);
+}
+
+Eigen::VectorXd Pullback::energyDiagonal(const Eigen::MatrixXd& positions) const
+{
+    if (positions.cols() != chart().anchor().size() || !positions.allFinite())
+        throw std::invalid_argument(
+            "manifold covariance positions have invalid shape or values");
+    using Derivative = ManifoldEnergyForceKernel::Derivative;
+    const auto derivative = squared_exponential_->derivative();
+    const double value = derivative == Derivative::LogLengthScale ||
+                                 derivative == Derivative::LogLengthScale2
+                             ? 0.0
+                             : squared_exponential_->magnitudeVariance();
+    return Eigen::VectorXd::Constant(positions.rows(), value);
 }
 
 Eigen::MatrixXd Pullback::covarianceBlock(
@@ -221,6 +765,16 @@ GeodesicHeat::GeodesicHeat(
         throw std::invalid_argument(
             "geodesic heat operator requires a heat kernel");
     }
+}
+
+Eigen::VectorXd GeodesicHeat::energyDiagonal(
+    const Eigen::MatrixXd& positions) const
+{
+    const Eigen::Index dimensions = kernel_->dimensions();
+    if (positions.cols() < dimensions)
+        throw std::invalid_argument(
+            "geodesic heat covariance geometry dimension mismatch");
+    return kernel_->energyDiagonal(positions.leftCols(dimensions));
 }
 
 Eigen::MatrixXd GeodesicHeat::covarianceBlock(

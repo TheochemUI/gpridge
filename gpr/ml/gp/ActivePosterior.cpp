@@ -1,0 +1,2874 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+// See LICENSE for details.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <limits>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+
+#include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../covariance_functions/AdditivePairKernel.h"
+#include "../../covariance_functions/ConditionedKernel.h"
+#include "../../covariance_functions/KernelOperator.h"
+#include "../../covariance_functions/SpeciesEnvironmentKernel.h"
+#ifdef GPR_USE_FEATOMIC
+#include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
+#endif
+#include "../ConditionalPosterior.h"
+#include "../GaussianProcessRegression.h"
+#include "../JointObservation.h"
+#include "../SCG.h"
+#include "../PhaseTimers.h"
+#include "../RgminOpt.h"
+#include "LaplacePosteriorTypes.h"
+
+namespace gpr {
+namespace {
+
+class VarianceSubsetScope {
+public:
+    VarianceSubsetScope(int& count, std::vector<int>& ids,
+                        const std::vector<int>& selected)
+        : count_(count), ids_(ids), saved_count_(count), saved_ids_(selected)
+    {
+        count_ = 0;
+        ids_.swap(saved_ids_);
+    }
+
+    ~VarianceSubsetScope()
+    {
+        count_ = saved_count_;
+        ids_.swap(saved_ids_);
+    }
+
+    VarianceSubsetScope(const VarianceSubsetScope&) = delete;
+    VarianceSubsetScope& operator=(const VarianceSubsetScope&) = delete;
+
+private:
+    int& count_;
+    std::vector<int>& ids_;
+    int saved_count_;
+    std::vector<int> saved_ids_;
+};
+
+Eigen::VectorXd observationChannels(const Observation& observation)
+{
+    Eigen::VectorXd values;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+        observation, values);
+    return values;
+}
+
+void assignObservationChannels(const Eigen::VectorXd& values,
+                               Observation& observation)
+{
+    const Eigen::Index n = observation.R.rows();
+    observation.E.resize(1, n);
+    observation.E.row(0) = values.head(n).transpose();
+    observation.G.resize(n, observation.R.cols());
+    for (Eigen::Index d = 0; d < observation.R.cols(); ++d)
+        observation.G.col(d) = values.segment((d + 1) * n, n);
+}
+
+bool hasFullFitPrefix(const Observation& full, const Observation& background)
+{
+    const Eigen::Index n = background.R.rows();
+    if (n == 0 || full.R.rows() <= n || full.R.cols() != background.R.cols())
+        return false;
+    if (!(full.R.topRows(n).array() == background.R.array()).all() ||
+        !(full.G.topRows(n).array() == background.G.array()).all())
+        return false;
+    for (Eigen::Index row = 0; row < n; ++row)
+        if (full.E.data()[row] != background.E.data()[row]) return false;
+    return true;
+}
+
+/// Active objectives report work on their calling thread after workers join.
+struct ActiveObjectiveTimer {
+    ScopedPhaseTimer timer{PhaseTimers::objective_seconds};
+
+    ActiveObjectiveTimer(Eigen::Index rows, Eigen::Index targets)
+    {
+        ++PhaseTimers::objective_count;
+        PhaseTimers::objective_rows += rows;
+        PhaseTimers::objective_channels += targets;
+    }
+};
+
+struct ResidualFitConditioning {
+    Coord anchors;
+    Eigen::VectorXd noise;
+    linalg::LocalExecutor execution;
+    std::shared_ptr<linalg::DistributedState> factor_execution;
+    // Anchors the candidate objectives condition on: the background rows
+    // closest to the added observations under the correction kernel, as
+    // many as the background's own hyperparameter fit uses. Every objective
+    // evaluation factorises this block, so its size is the fit's cost. Empty
+    // keeps every anchor. Final conditioning expands this set using the
+    // selected covariance and checks the correction at omitted anchors.
+    std::vector<Eigen::Index> fit_anchor_rows;
+
+    [[nodiscard]] bool subsetActive() const noexcept
+    {
+        return !fit_anchor_rows.empty() &&
+               static_cast<Eigen::Index>(fit_anchor_rows.size()) <
+                   anchors.rows();
+    }
+
+    [[nodiscard]] Eigen::Index fitAnchorCount() const noexcept
+    {
+        return subsetActive()
+                   ? static_cast<Eigen::Index>(fit_anchor_rows.size())
+                   : anchors.rows();
+    }
+
+    [[nodiscard]] Coord fitAnchors() const
+    {
+        if (!subsetActive()) return anchors;
+        Coord result(fitAnchorCount(), anchors.cols());
+        for (Eigen::Index i = 0; i < result.rows(); ++i)
+            result.row(i) =
+                anchors.row(fit_anchor_rows[static_cast<std::size_t>(i)]);
+        return result;
+    }
+
+    [[nodiscard]] Eigen::VectorXd fitNoise() const
+    {
+        if (!subsetActive()) return noise;
+        const Eigen::Index channels = anchors.cols() + 1;
+        const Eigen::Index count = fitAnchorCount();
+        Eigen::VectorXd result(count * channels);
+        for (Eigen::Index c = 0; c < channels; ++c)
+            for (Eigen::Index i = 0; i < count; ++i)
+                result(c * count + i) =
+                    noise(c * anchors.rows() +
+                          fit_anchor_rows[static_cast<std::size_t>(i)]);
+        return result;
+    }
+
+    void includeCovarianceSupport(const KernelOperator& kernel,
+                                  const Coord& added)
+    {
+        if (!subsetActive()) return;
+        const EigenMatrix cross =
+            kernel.covarianceBlock(added, anchors, -1, -1);
+        if (cross.rows() != added.rows() || cross.cols() != anchors.rows() ||
+            !cross.allFinite())
+            throw std::invalid_argument("invalid residual support covariance");
+        for (Eigen::Index row = 0; row < anchors.rows(); ++row)
+            if (cross.col(row).cwiseAbs().maxCoeff() > noise(row))
+                fit_anchor_rows.push_back(row);
+        std::sort(fit_anchor_rows.begin(), fit_anchor_rows.end());
+        fit_anchor_rows.erase(
+            std::unique(fit_anchor_rows.begin(), fit_anchor_rows.end()),
+            fit_anchor_rows.end());
+    }
+
+    bool includeChangedAnchors(const Eigen::VectorXd& correction)
+    {
+        if (correction.size() != noise.size() || !correction.allFinite())
+            throw std::invalid_argument("invalid residual anchor correction");
+        if (!subsetActive()) return false;
+        const auto previous_size = fit_anchor_rows.size();
+        for (Eigen::Index row = 0; row < anchors.rows(); ++row) {
+            if (std::binary_search(fit_anchor_rows.begin(),
+                                   fit_anchor_rows.begin() + previous_size,
+                                   row))
+                continue;
+            for (Eigen::Index channel = 0; channel <= anchors.cols();
+                 ++channel) {
+                const auto index = channel * anchors.rows() + row;
+                if (std::abs(correction(index)) > std::sqrt(noise(index))) {
+                    fit_anchor_rows.push_back(row);
+                    break;
+                }
+            }
+        }
+        std::sort(fit_anchor_rows.begin(), fit_anchor_rows.end());
+        return fit_anchor_rows.size() != previous_size;
+    }
+
+    /// Fit anchors followed by the added rows: the rows every candidate
+    /// objective assembles and conditions on.
+    Coord positions(const Coord& added) const
+    {
+        return stack(fitAnchors(), added);
+    }
+
+    /// Every anchor followed by the added rows: the rows the selected
+    /// correction is finally conditioned on.
+    Coord allPositions(const Coord& added) const
+    {
+        return stack(anchors, added);
+    }
+
+    bool prepare(const EigenMatrix& joint,
+                 ConditionalKernelProjection& projection,
+                 EigenMatrix& covariance, const EigenMatrix& fixed = {}) const
+    {
+        return prepareWith(fitAnchorCount(), fitNoise(), joint, projection,
+                           covariance, factor_execution, fixed);
+    }
+
+    /// One projection on every anchor, factorised locally: it outlives the
+    /// fit, so it must not share the distributed workspace the posterior
+    /// re-factorises on every conditioning.
+    bool prepareAll(const EigenMatrix& joint,
+                    ConditionalKernelProjection& projection,
+                    EigenMatrix& covariance) const
+    {
+        return prepareWith(anchors.rows(), noise, joint, projection, covariance,
+                           nullptr);
+    }
+
+    bool prepareKernel(const KernelOperator& kernel, const Coord& added,
+                       ConditionalKernelProjection& projection,
+                       EigenMatrix& covariance) const
+    {
+        ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
+        ++PhaseTimers::factorization_count;
+        PhaseTimers::factorization_rows +=
+            fitAnchorCount() * (anchors.cols() + 1);
+        std::shared_ptr<linalg::DistributedState> owned_execution;
+#ifdef GPR_LINALG_SCALAPACK
+        if (factor_execution) {
+            owned_execution = std::make_shared<linalg::DistributedState>(
+                factor_execution->communication());
+            owned_execution->configure(factor_execution->block_size(),
+                                       factor_execution->nprow());
+        }
+#endif
+        return projection.prepare(kernel, fitAnchors(), added, fitNoise(),
+                                  covariance, owned_execution);
+    }
+
+    static Coord stack(const Coord& top, const Coord& bottom)
+    {
+        Coord result(top.rows() + bottom.rows(), bottom.cols());
+        result.topRows(top.rows()) = top;
+        result.bottomRows(bottom.rows()) = bottom;
+        return result;
+    }
+
+    bool prepareWith(Eigen::Index anchor_count,
+                     const Eigen::VectorXd& anchor_noise,
+                     const EigenMatrix& joint,
+                     ConditionalKernelProjection& projection,
+                     EigenMatrix& covariance) const
+    {
+        return prepareWith(anchor_count, anchor_noise, joint, projection,
+                           covariance, factor_execution);
+    }
+
+    bool prepareWith(Eigen::Index anchor_count,
+                     const Eigen::VectorXd& anchor_noise,
+                     const EigenMatrix& joint,
+                     ConditionalKernelProjection& projection,
+                     EigenMatrix& covariance,
+                     const std::shared_ptr<linalg::DistributedState>& execution,
+                     const EigenMatrix& fixed = {}) const
+    {
+        const Eigen::Index channels = anchors.cols() + 1;
+        ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
+        ++PhaseTimers::factorization_count;
+        PhaseTimers::factorization_rows += anchor_count * channels;
+        return projection.prepare(
+            joint, fixed, anchor_count, joint.rows() / channels - anchor_count,
+            anchors.cols(), anchor_noise, covariance, execution);
+    }
+
+    bool condition(ConditionalPosterior& posterior,
+                   const EigenMatrix& covariance) const
+    {
+        ScopedPhaseTimer timer(PhaseTimers::factorization_seconds);
+        ++PhaseTimers::factorization_count;
+        PhaseTimers::factorization_rows += covariance.rows();
+        return posterior.conditionForLikelihood(covariance);
+    }
+
+    Eigen::VectorXd gradient(const ConditionalPosterior& posterior,
+                             const ConditionalKernelProjection& projection,
+                             const std::vector<EigenMatrix>& derivatives) const
+    {
+        ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
+        ++PhaseTimers::gradient_count;
+        const EigenMatrix weight = projection.adjoint(
+            posterior.negativeLogLikelihoodWeight().transpose());
+        Eigen::VectorXd result(derivatives.size());
+        execution.forEach(derivatives.size(), [&](std::size_t index) {
+            result(index) =
+                0.5 * (weight.array() * derivatives[index].array()).sum();
+        });
+        return result;
+    }
+};
+
+#ifdef USE_RGMIN
+template <typename Evaluate>
+bool improveMapStart(Eigen::VectorXd warm,
+                     const funcmin::MapObjectiveConfig& config,
+                     const Evaluate& evaluate, Eigen::VectorXd& theta,
+                     double& value, Eigen::VectorXd& gradient)
+{
+    if (warm.size() != theta.size() || !warm.allFinite()) return false;
+    if (config.parameter_lower.size() == warm.size())
+        warm = warm.cwiseMax(config.parameter_lower);
+    if (config.parameter_upper.size() == warm.size())
+        warm = warm.cwiseMin(config.parameter_upper);
+    funcmin::restoreMapAmplitudeFeasibility(warm, config);
+    if (!funcmin::mapParametersInDomain(warm, config)) return false;
+    double trial = 0.0;
+    Eigen::VectorXd trial_gradient;
+    evaluate(warm, trial, trial_gradient);
+    if (std::isfinite(trial) && trial_gradient.allFinite() &&
+        (!std::isfinite(value) || trial < value)) {
+        theta = std::move(warm);
+        value = trial;
+        gradient = std::move(trial_gradient);
+        return true;
+    }
+    // The objective also owns its factorized posterior. Restore the selected
+    // point when the retained parameters do not improve the starting value.
+    evaluate(theta, value, gradient);
+    return false;
+}
+
+/// The optimizer's first step under the Barzilai-Borwein scale of the
+/// secant between the fit's start and its warm point, against the
+/// optimizer's own solution tolerance: below it, the optimizer's stopping
+/// rule would end the fit after that step, so the warm point stands
+/// (scripts/derive_bb_stationarity.py).
+bool warmStartStationary(const Eigen::VectorXd& start,
+                         const Eigen::VectorXd& start_gradient,
+                         const Eigen::VectorXd& warm,
+                         const Eigen::VectorXd& warm_gradient,
+                         double tolerance_sol, double* step_out = nullptr)
+{
+    if (step_out) *step_out = std::numeric_limits<double>::infinity();
+    if (start.size() != warm.size() || start_gradient.size() != warm.size() ||
+        warm_gradient.size() != warm.size() || !start.allFinite() ||
+        !start_gradient.allFinite() || !warm.allFinite() ||
+        !warm_gradient.allFinite())
+        return false;
+    const Eigen::VectorXd s = warm - start;
+    const Eigen::VectorXd y = warm_gradient - start_gradient;
+    const double sy = s.dot(y);
+    if (!(sy > 0.0) || !std::isfinite(sy)) return false;
+    const double step = s.squaredNorm() / sy * warm_gradient.norm();
+    if (step_out) *step_out = step;
+    const double threshold = tolerance_sol * (1.0 + warm.norm());
+    return std::isfinite(step) && threshold > 0.0 && step < threshold;
+}
+
+struct ChartFitObjective {
+    ConditionalPosterior& posterior;
+    const ResidualFitConditioning& conditioning;
+    const EigenMatrix& positions;
+    std::shared_ptr<const KernelOperator> fixed_kernel;
+    std::shared_ptr<const geometry::CoordinateChart> chart;
+    double log_output_variance;
+    linalg::MpiContext communication;
+    const linalg::LocalExecutor& execution;
+    std::size_t evaluations = 0;
+    ConditionalKernelProjection projection;
+    Eigen::VectorXd cached_theta;
+    Eigen::VectorXd cached_gradient;
+    double cached_energy = std::numeric_limits<double>::quiet_NaN();
+
+    // Each cache miss owns one ActiveObjectiveTimer increment.
+    static constexpr std::size_t objective_cache_miss_work = 1;
+
+    const Eigen::VectorXd* cachedObjectiveParameters() const
+    {
+        return std::isfinite(cached_energy) && posterior.valid() ? &cached_theta
+                                                                 : nullptr;
+    }
+
+    void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  EnergyAndGradient& result)
+    {
+        // The projection and posterior belong to the most recently evaluated
+        // point. Repeated optimizer callbacks can reuse them exactly; a
+        // different point invalidates the cache before changing either state.
+        if (cached_theta.size() == theta.size() &&
+            std::isfinite(cached_energy) && posterior.valid() &&
+            (cached_theta.array() == theta.array()).all()) {
+            result.energy = cached_energy;
+            result.gradient = cached_gradient;
+            return;
+        }
+        cached_energy = std::numeric_limits<double>::quiet_NaN();
+        ActiveObjectiveTimer objective_timer(
+            positions.rows() * (positions.cols() + 1), posterior.channels());
+        ScopedPhaseTimer chart_timer(PhaseTimers::chart_objective_seconds,
+                                     "chart objective");
+        ++PhaseTimers::chart_objective_count;
+        PhaseTimers::chart_max_joint_rows = std::max(
+            PhaseTimers::chart_max_joint_rows,
+            static_cast<long>(positions.rows() * (positions.cols() + 1)));
+        ++evaluations;
+        result.energy = std::numeric_limits<double>::infinity();
+        result.gradient = Eigen::VectorXd::Constant(
+            2, std::numeric_limits<double>::quiet_NaN());
+        const double magnitude = std::exp(theta(0) + log_output_variance);
+        const double length = std::exp(theta(1));
+        if (!theta.allFinite() || !(magnitude > 0.0) ||
+            !std::isfinite(magnitude) || !(length > 0.0) ||
+            !std::isfinite(length) || !std::isfinite(1.0 / (length * length)))
+            return;
+        auto kernel = std::make_shared<ManifoldEnergyForceKernel>(
+            chart, magnitude, length);
+        std::shared_ptr<const KernelOperator> covariance_kernel =
+            std::make_shared<Pullback>(kernel);
+        if (fixed_kernel)
+            covariance_kernel = std::make_shared<Sum>(
+                std::vector<std::shared_ptr<const KernelOperator>>{
+                    fixed_kernel, covariance_kernel});
+        const Coord added = positions.bottomRows(positions.rows() -
+                                                 conditioning.fitAnchorCount());
+        EigenMatrix covariance;
+        if (!conditioning.prepareKernel(*covariance_kernel, added, projection,
+                                        covariance) ||
+            !conditioning.condition(posterior, covariance))
+            return;
+        result.energy = posterior.negativeLogLikelihood();
+        covariance.resize(0, 0);
+        ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
+        ++PhaseTimers::gradient_count;
+        const EigenMatrix conditional_weight =
+            posterior.negativeLogLikelihoodWeight().transpose();
+        // The expensive conditional adjoint follows the kernel row ownership.
+        // Each rank forms and contracts only its share of the joint weights.
+        if (dynamic_cast<const geometry::AffineCoordinateChart*>(chart.get())) {
+            const EigenMatrix weight =
+                0.5 * (conditional_weight + conditional_weight.transpose());
+            result.gradient =
+                0.5 *
+                kernel->contractJointLogHyperparameterDerivatives(
+                    positions,
+                    [&](Eigen::Index first, Eigen::Index count) -> EigenMatrix {
+                        return projection.observationLiftRows(first, count) *
+                               weight;
+                    },
+                    [&](Eigen::Index first, Eigen::Index count) {
+                        return projection.observationLiftRows(first, count);
+                    },
+                    communication, execution);
+        } else {
+            result.gradient =
+                0.5 * kernel->contractJointLogHyperparameterDerivatives(
+                          positions,
+                          [&](Eigen::Index first, Eigen::Index count) {
+                              return projection.adjointRows(conditional_weight,
+                                                            first, count);
+                          },
+                          communication, execution);
+        }
+        if (std::isfinite(result.energy) && result.gradient.allFinite()) {
+            cached_theta = theta;
+            cached_gradient = result.gradient;
+            cached_energy = result.energy;
+        }
+    }
+};
+
+#endif
+
+struct ActiveFitObjective {
+    GaussianProcessRegression& model;
+    ConditionalPosterior& posterior;
+    const TrainingKernelGeometry& geometry;
+    const Eigen::VectorXd& geometry_indices;
+    const ResidualFitConditioning& conditioning;
+    const EigenMatrix& fixed_covariance;
+    const std::vector<bool>& active;
+    Eigen::VectorXd background_theta;
+    double log_output_variance;
+    std::vector<Eigen::Index> parameters;
+    std::vector<std::vector<Eigen::Index>> parameter_groups;
+    std::size_t evaluations = 0;
+    ConditionalKernelProjection projection;
+    Eigen::VectorXd cached_parameters;
+    Eigen::VectorXd cached_gradient;
+    double cached_energy = std::numeric_limits<double>::quiet_NaN();
+
+    // Each cache miss owns one ActiveObjectiveTimer increment.
+    static constexpr std::size_t objective_cache_miss_work = 1;
+
+    const Eigen::VectorXd* cachedObjectiveParameters() const
+    {
+        return std::isfinite(cached_energy) && posterior.valid()
+                   ? &cached_parameters
+                   : nullptr;
+    }
+
+#ifndef USE_RGMIN
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const EigenMatrix&, const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double&)
+    {
+        return false;
+    }
+#endif
+
+    void selectParameters()
+    {
+        parameters = {0};
+        parameter_groups = {{0}};
+        std::vector<Eigen::Index> groups(active.size(), -1);
+        const bool tied = model.lengthScaleTiesActive(active.size());
+        for (std::size_t i = 0; i < active.size(); ++i) {
+            if (!active[i]) continue;
+            const auto leader = tied ? model.lengthScaleTies().leader[i] : i;
+            auto& group = groups[leader];
+            if (group < 0) {
+                group = static_cast<Eigen::Index>(parameters.size());
+                parameters.push_back(static_cast<Eigen::Index>(i + 1));
+                parameter_groups.emplace_back();
+            }
+            parameter_groups[group].push_back(static_cast<Eigen::Index>(i + 1));
+        }
+    }
+
+    Eigen::VectorXd physicalParameters(const Eigen::VectorXd& reduced) const
+    {
+        Eigen::VectorXd theta = background_theta;
+        for (std::size_t i = 0; i < parameter_groups.size(); ++i)
+            for (const auto parameter: parameter_groups[i])
+                theta(parameter) = reduced(static_cast<Eigen::Index>(i));
+        theta(0) += log_output_variance;
+        return theta;
+    }
+
+    void evaluate(const Eigen::VectorXd& reduced, const EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  EnergyAndGradient& result)
+    {
+        if (cached_parameters.size() == reduced.size() &&
+            std::isfinite(cached_energy) && posterior.valid() &&
+            (cached_parameters.array() == reduced.array()).all()) {
+            result.energy = cached_energy;
+            result.gradient = cached_gradient;
+            return;
+        }
+        cached_energy = std::numeric_limits<double>::quiet_NaN();
+        ActiveObjectiveTimer objective_timer(geometry_indices.size(),
+                                             posterior.channels());
+        ScopedPhaseTimer pair_timer(PhaseTimers::pair_objective_seconds,
+                                    "pair objective");
+        ++PhaseTimers::pair_objective_count;
+        PhaseTimers::pair_max_joint_rows =
+            std::max(PhaseTimers::pair_max_joint_rows,
+                     static_cast<long>(geometry_indices.size()));
+        ++evaluations;
+        result.energy = std::numeric_limits<double>::infinity();
+        result.gradient = Eigen::VectorXd::Constant(
+            reduced.size(), std::numeric_limits<double>::quiet_NaN());
+        const Eigen::VectorXd theta = physicalParameters(reduced);
+        const auto assemble = [&](EigenMatrix& covariance) {
+            ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+            ScopedPhaseTimer pair_timer(PhaseTimers::pair_covariance_seconds,
+                                        "pair covariance");
+            return model.evaluateActiveCovarianceFromGeometry(
+                geometry, geometry_indices, theta, active, covariance, false);
+        };
+        EigenMatrix covariance;
+        if (!assemble(covariance)) return;
+        if (fixed_covariance.size()) covariance += fixed_covariance;
+        EigenMatrix projected_covariance;
+        if (!conditioning.prepare(covariance, projection,
+                                  projected_covariance) ||
+            !conditioning.condition(posterior, projected_covariance))
+            return;
+        ScopedPhaseTimer gradient_timer(PhaseTimers::gradient_seconds);
+        ++PhaseTimers::gradient_count;
+        const EigenMatrix weight = projection.adjoint(
+            posterior.negativeLogLikelihoodWeight().transpose());
+        covariance.resize(0, 0);
+        std::vector<Eigen::Index> selected;
+        for (std::size_t i = 1; i < parameter_groups.size(); ++i)
+            selected.insert(selected.end(), parameter_groups[i].begin(),
+                            parameter_groups[i].end());
+        Eigen::VectorXd products;
+        {
+            ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+            ScopedPhaseTimer contraction_timer(
+                PhaseTimers::pair_contraction_seconds, "pair contraction");
+            if (!model.contractActiveCovarianceDerivatives(
+                    geometry, geometry_indices, theta, active, weight, selected,
+                    products))
+                return;
+        }
+        // Each independent log length moves every active member of its
+        // chemical tie group. The chain rule sums their fine derivatives;
+        // the MAP prior is applied once per independent parameter.
+        result.gradient.setZero(reduced.size());
+        Eigen::Index product = 0;
+        for (std::size_t i = 0; i < parameter_groups.size(); ++i)
+            for (std::size_t j = 0; j < parameter_groups[i].size(); ++j)
+                result.gradient(static_cast<Eigen::Index>(i)) +=
+                    0.5 * products(product++);
+        result.energy = posterior.negativeLogLikelihood();
+        if (std::isfinite(result.energy) && result.gradient.allFinite()) {
+            cached_parameters = reduced;
+            cached_gradient = result.gradient;
+            cached_energy = result.energy;
+        }
+    }
+};
+
+#ifdef USE_RGMIN
+/// Conditional MAP objective of the additive two-body correction: theta is
+/// the log amplitude relative to the output variance followed by the log
+/// length of every pair type that has pairs.
+struct AdditivePairFitObjective {
+    ConditionalPosterior& posterior;
+    const ResidualFitConditioning& conditioning;
+    const std::vector<AdditivePairKernel::PairFeatures>& features;
+    const std::vector<AdditivePairKernel::Pair>& pairs;
+    Eigen::Index dimensions;
+    Eigen::Index length_count;
+    const EigenMatrix& fixed_covariance;
+    std::vector<Eigen::Index> types;
+    double log_output_variance;
+    linalg::MpiContext communication;
+    const linalg::LocalExecutor& execution;
+    std::size_t evaluations = 0;
+    ConditionalKernelProjection projection;
+    Eigen::VectorXd lengths(const Eigen::VectorXd& theta) const
+    {
+        Eigen::VectorXd result = Eigen::VectorXd::Ones(length_count);
+        for (std::size_t index = 0; index < types.size(); ++index)
+            result(types[index]) =
+                std::exp(theta(static_cast<Eigen::Index>(index) + 1));
+        return result;
+    }
+    void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  EnergyAndGradient& result)
+    {
+        ActiveObjectiveTimer objective_timer(
+            static_cast<Eigen::Index>(features.size()) * (dimensions + 1),
+            posterior.channels());
+        ++evaluations;
+        result.energy = std::numeric_limits<double>::infinity();
+        result.gradient = Eigen::VectorXd::Constant(
+            theta.size(), std::numeric_limits<double>::quiet_NaN());
+        if (!theta.allFinite()) return;
+        const double magnitude = std::exp(theta(0) + log_output_variance);
+        const Eigen::VectorXd scales = lengths(theta);
+        if (!(magnitude > 0.0) || !std::isfinite(magnitude) ||
+            !scales.allFinite() || !(scales.array() > 0.0).all())
+            return;
+        const EigenMatrix joint = [&] {
+            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+            return AdditivePairKernel::jointWithLogLengthDerivatives(
+                       features, pairs, dimensions, scales, magnitude, {},
+                       communication, execution)
+                .front();
+        }();
+        EigenMatrix covariance;
+        if (!conditioning.prepare(joint, projection, covariance,
+                                  fixed_covariance) ||
+            !conditioning.condition(posterior, covariance))
+            return;
+        result.energy = posterior.negativeLogLikelihood();
+        ScopedPhaseTimer gradient_timer(PhaseTimers::gradient_seconds);
+        ++PhaseTimers::gradient_count;
+        const EigenMatrix weight = projection.adjoint(
+            posterior.negativeLogLikelihoodWeight().transpose());
+        result.gradient =
+            0.5 * AdditivePairKernel::contractJointLogLengthDerivatives(
+                      features, pairs, dimensions, scales, magnitude, types,
+                      weight, communication, execution);
+    }
+};
+#endif
+
+#if defined(GPR_USE_FEATOMIC) && defined(USE_RGMIN)
+struct EnvironmentFitObjective {
+    ConditionalPosterior& posterior;
+    const ResidualFitConditioning& conditioning;
+    const std::vector<AtomicEnvironments>& environments;
+    const EigenMatrix& fixed_pair_covariance;
+    /// Configurations that carry the residual process. Empty, or naming every
+    /// configuration, fits the exact residual kernel; otherwise the prior is
+    /// the Nystrom projection onto these configurations with each
+    /// configuration's own energy/force block restored exactly.
+    const std::vector<Eigen::Index>& inducing;
+    std::vector<int> species;
+    double log_output_variance;
+    linalg::MpiContext communication;
+    const linalg::LocalExecutor& execution;
+    std::shared_ptr<const linalg::EnvironmentGpuExecutor> device;
+    std::size_t evaluations = 0;
+    ConditionalKernelProjection projection;
+
+    SpeciesEnvironmentKernel::LengthScales lengths(
+        const Eigen::VectorXd& theta) const
+    {
+        SpeciesEnvironmentKernel::LengthScales result;
+        for (std::size_t index = 0; index < species.size(); ++index)
+            result[species[index]] = std::exp(theta(index + 1));
+        return result;
+    }
+
+    void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  EnergyAndGradient& result)
+    {
+        ActiveObjectiveTimer objective_timer(
+            static_cast<Eigen::Index>(environments.size()) *
+                (conditioning.anchors.cols() + 1),
+            posterior.channels());
+        ++evaluations;
+        result.energy = std::numeric_limits<double>::infinity();
+        result.gradient = Eigen::VectorXd::Constant(
+            theta.size(), std::numeric_limits<double>::quiet_NaN());
+        const double magnitude = std::exp(theta(0) + log_output_variance);
+        const auto scales = lengths(theta);
+        if (!theta.allFinite() || !(magnitude > 0.0) ||
+            !std::isfinite(magnitude))
+            return;
+        for (const auto& [number, length]: scales)
+            if (!(length > 0.0) || !std::isfinite(length) ||
+                !std::isfinite(1.0 / (length * length)))
+                return;
+        const auto derivatives = [&] {
+            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+            return SpeciesEnvironmentKernel::
+                sparseJointWithLogLengthDerivatives(
+                    environments, inducing, scales, magnitude, species,
+                    communication, execution, device);
+        }();
+        EigenMatrix covariance;
+        if (!conditioning.prepare(derivatives.front(), projection, covariance,
+                                  fixed_pair_covariance) ||
+            !conditioning.condition(posterior, covariance))
+            return;
+        result.energy = posterior.negativeLogLikelihood();
+        result.gradient =
+            conditioning.gradient(posterior, projection, derivatives);
+    }
+};
+
+/// Minimum nonzero same-species descriptor separation, used as a smoothness
+/// floor for the candidate residual kernels. Derivative observations carry
+/// scale information below this separation; the floor regularizes candidate
+/// fits toward coupling distinct sampled environments.
+SpeciesEnvironmentKernel::LengthScales environmentSpacingFloors(
+    const std::vector<AtomicEnvironments>& environments)
+{
+    std::map<int, std::vector<Eigen::VectorXd>> rows;
+    for (const auto& environment: environments)
+        for (Eigen::Index atom = 0; atom < environment.values.rows(); ++atom)
+            rows[environment.atomic_numbers[atom]].push_back(
+                environment.values.row(atom).transpose());
+    SpeciesEnvironmentKernel::LengthScales floors;
+    for (const auto& [number, values]: rows) {
+        double spacing = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < values.size(); ++i)
+            for (std::size_t j = i + 1; j < values.size(); ++j) {
+                const double d = (values[i] - values[j]).norm();
+                if (d > 0.0) spacing = std::min(spacing, d);
+            }
+        floors[number] = std::isfinite(spacing) ? spacing : 0.0;
+    }
+    return floors;
+}
+
+SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
+    const std::vector<AtomicEnvironments>& environments)
+{
+    struct Moment {
+        Eigen::VectorXd mean;
+        double squared_deviation = 0.0;
+        std::size_t count = 0;
+    };
+    std::map<int, Moment> moments;
+    for (const auto& environment: environments) {
+        for (Eigen::Index atom = 0; atom < environment.values.rows(); ++atom) {
+            auto& moment = moments[environment.atomic_numbers[atom]];
+            const Eigen::VectorXd value =
+                environment.values.row(atom).transpose();
+            if (moment.count++ == 0) {
+                moment.mean = value;
+            } else {
+                const Eigen::VectorXd difference = value - moment.mean;
+                moment.mean += difference / static_cast<double>(moment.count);
+                moment.squared_deviation += difference.dot(value - moment.mean);
+            }
+        }
+    }
+    SpeciesEnvironmentKernel::LengthScales scales;
+    for (const auto& [number, moment]: moments) {
+        const double variance = moment.squared_deviation / moment.count;
+        scales[number] = variance > 0.0 ? std::sqrt(2.0 * variance) : 1.0;
+    }
+    return scales;
+}
+#endif
+
+}  // namespace
+
+struct GaussianProcessRegression::ActivePosteriorState {
+    Observation observations;
+    Eigen::VectorXd observation_background_mean;
+    std::vector<int> background_subset_ids;
+    std::shared_ptr<const KernelOperator> kernel;
+    std::shared_ptr<const SpeciesEnvironmentKernel> environment_kernel;
+    std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
+    std::shared_ptr<const AdditivePairKernel> additive_kernel;
+    bool includes_pair = true;
+    std::string kernel_name = "pair";
+    ConditionalPosterior posterior;
+    ResidualFitConditioning conditioning;
+    ConditionalKernelProjection kernel_projection;
+    Eigen::VectorXd fitted_lengths;
+    Eigen::VectorXd fitted_theta;
+    Coord mean_positions;
+    Eigen::VectorXd mean_weights;
+    KernelOperator::MeanFunction background_mean;
+    KernelOperator::MeanHessianPreparation background_hessian;
+    double background_mean_offset = 0.0;
+    KernelOperator::MeanFunction residual_mean;
+    KernelOperator::CrossCovarianceFunction residual_cross;
+    KernelOperator::MeanHessianPreparation residual_hessian;
+    LaplacePosteriorStamp background;
+    double output_mean;
+    double output_scale;
+    bool hssvd;
+
+    ActivePosteriorState(Observation data,
+                         std::shared_ptr<const KernelOperator> active_kernel,
+                         ConditionalPosterior fitted,
+                         LaplacePosteriorStamp background_stamp, double mean,
+                         double scale, bool use_hssvd)
+        : observations(std::move(data)),
+          kernel(std::move(active_kernel)),
+          posterior(std::move(fitted)),
+          background(std::move(background_stamp)),
+          output_mean(mean),
+          output_scale(scale),
+          hssvd(use_hssvd)
+    {
+    }
+};
+
+struct GaussianProcessRegression::ActivePosteriorRestorePoint::State {
+    const GaussianProcessRegression* owner;
+    Observation background;
+    std::shared_ptr<const ActivePosteriorState> posterior;
+};
+
+GaussianProcessRegression::ActivePosteriorRestorePoint
+GaussianProcessRegression::retainActivePosterior() const
+{
+    ActivePosteriorRestorePoint point;
+    if (active_posterior_) {
+        point.state_ = std::make_shared<ActivePosteriorRestorePoint::State>(
+            ActivePosteriorRestorePoint::State{this, full_fit_observations_,
+                                               active_posterior_});
+    }
+    return point;
+}
+
+bool GaussianProcessRegression::restoreActivePosterior(
+    const ActivePosteriorRestorePoint& point,
+    const Observation& full_observation)
+{
+    if (!point.state_) return false;
+    const auto& saved = *point.state_;
+    if (saved.owner != this || saved.posterior->output_mean != y_mean_ ||
+        saved.posterior->output_scale != y_scale_ ||
+        saved.posterior->hssvd != use_hssvd_backend_ ||
+        !hasFullFitPrefix(full_observation, saved.background)) {
+        throw std::invalid_argument(
+            "active posterior restoration requires its owning model, output "
+            "coordinates, and full-fit prefix");
+    }
+    updateModelWithFullData(saved.background);
+    if (!reconditionActivePosterior(full_observation, *saved.posterior)) {
+        throw std::runtime_error(
+            "retained active posterior could not be conditioned");
+    }
+    return true;
+}
+
+void GaussianProcessRegression::setEnvironmentResiduals(bool enabled)
+{
+#if !defined(GPR_USE_FEATOMIC) || !defined(USE_RGMIN)
+    if (enabled)
+        throw std::invalid_argument(
+            "environment residual fitting requires featomic and rgmin");
+#endif
+    if (enabled != environment_residuals_) {
+        active_posterior_.reset();
+        active_kernel_evidence_.clear();
+        ++factor_epoch_;
+    }
+    environment_residuals_ = enabled;
+    if (enabled) active_posterior_refits_ = true;
+}
+
+Eigen::Index GaussianProcessRegression::activePosteriorObservationCount()
+    const noexcept
+{
+    return active_posterior_ ? active_posterior_->observations.R.rows() : 0;
+}
+
+std::shared_ptr<const KernelOperator>
+GaussianProcessRegression::makeActiveCovarianceOperator(
+    const Eigen::VectorXd& theta, const std::vector<bool>& active_lengths) const
+{
+    if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
+        theta.size() != sexpat_cov_func->getLengthScaleRef().size() + 1 ||
+        active_lengths.size() + 1 != static_cast<std::size_t>(theta.size()) ||
+        !theta.allFinite())
+        throw std::invalid_argument("invalid active pair-kernel parameters");
+    for (Eigen::Index i = 0; i < theta.size(); ++i) {
+        if (i > 0 && !active_lengths[static_cast<std::size_t>(i - 1)]) continue;
+        const double value = std::exp(theta(i));
+        if (!(value > 0.0) || !std::isfinite(value))
+            throw std::invalid_argument("invalid active pair-kernel scale");
+    }
+    auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
+    primitive->clearDistanceCache();
+    primitive->setParameters(theta);
+    for (std::size_t i = 0; i < active_lengths.size(); ++i)
+        if (!active_lengths[i])
+            primitive->getLengthScaleRef().data()[i] =
+                std::numeric_limits<double>::infinity();
+    return std::make_shared<Sexpat>(std::move(primitive));
+}
+
+void GaussianProcessRegression::requireActivePosteriorBackground() const
+{
+    if (!active_posterior_ || !is_decomposed_succesfully ||
+        uncertainty_mode_ != UncertaintyMode::MAP ||
+        !active_posterior_->background.matches(
+            currentLaplacePosteriorStamp()) ||
+        active_posterior_->output_mean != y_mean_ ||
+        active_posterior_->output_scale != y_scale_ ||
+        active_posterior_->hssvd != use_hssvd_backend_)
+        throw std::logic_error(
+            "active posterior requires its unchanged fitted background");
+}
+
+std::shared_ptr<GaussianProcessRegression::ActivePosteriorState>
+GaussianProcessRegression::prepareActivePosterior(
+    const Observation& full_observation)
+{
+    detail::requireJointTrainingObservation(
+        full_observation,
+        "GaussianProcessRegression::conditionActivePosterior");
+    if (!canConditionActivePosterior(full_observation)) return {};
+
+    const Eigen::Index n =
+        full_observation.R.rows() - full_fit_observations_.R.rows();
+    Observation added;
+    added.R = full_observation.R.bottomRows(n);
+    added.G = full_observation.G.bottomRows(n);
+    added.E = Eigen::Map<const Eigen::VectorXd>(full_observation.E.data(),
+                                                full_observation.E.size())
+                  .tail(n);
+    std::vector<int> background_subset_ids;
+    if (!canUseHssvdVariance() && hasTrainingCholeskyFactor(R_matrix.rows()) &&
+        prepareVarianceSubset(added.R))
+        background_subset_ids = variance_subset_ids_;
+    Eigen::VectorXd background_mean;
+    EigenMatrix background_covariance;
+    const auto retained = active_posterior_;
+    const Eigen::Index prefix = retained ? retained->observations.R.rows() : 0;
+    const bool extend_background =
+        prefix > 0 && prefix <= n && hssvd_local_active_set_size_ <= 0 &&
+        variance_subset_configurations_ <= 0 &&
+        variance_subset_forced_ids_.empty() && !variance_subset_footprint_ &&
+        retained->background_subset_ids.empty() &&
+        retained->observation_background_mean.size() ==
+            prefix * (added.R.cols() + 1) &&
+        retained->observations.R.cols() == added.R.cols() &&
+        (retained->observations.R.array() == added.R.topRows(prefix).array())
+            .all();
+    if (extend_background) {
+        // canConditionActivePosterior fixes the background parameter frame.
+        // Its covariance and mean on a retained geometry therefore stay
+        // unchanged as the independent correction acquires observations.
+        const Eigen::Index channels = added.R.cols() + 1;
+        const Eigen::Index appended = n - prefix;
+        const Eigen::VectorXd& prefix_mean =
+            retained->observation_background_mean;
+        if (appended == 0) {
+            background_mean = prefix_mean;
+            background_covariance = retained->posterior.backgroundCovariance();
+        } else {
+            Observation new_mean;
+            new_mean.R = added.R.bottomRows(appended);
+            calculateBackgroundPotentialDispatched(new_mean);
+            const Eigen::VectorXd new_mean_channels =
+                observationChannels(new_mean);
+            EigenMatrix cross, diagonal;
+            calculateBackgroundObservationPosteriorCrossCovariance(
+                retained->observations.R, new_mean.R, cross);
+            calculateBackgroundObservationPosteriorCovariance(new_mean.R,
+                                                              diagonal, false);
+            background_mean.resize(n * channels);
+            background_covariance.resize(n * channels, n * channels);
+            const auto& previous = retained->posterior.backgroundCovariance();
+            for (Eigen::Index left = 0; left < channels; ++left) {
+                background_mean.segment(left * n, prefix) =
+                    prefix_mean.segment(left * prefix, prefix);
+                background_mean.segment(left * n + prefix, appended) =
+                    new_mean_channels.segment(left * appended, appended);
+                for (Eigen::Index right = 0; right < channels; ++right) {
+                    background_covariance.block(left * n, right * n, prefix,
+                                                prefix) =
+                        previous.block(left * prefix, right * prefix, prefix,
+                                       prefix);
+                    background_covariance.block(left * n, right * n + prefix,
+                                                prefix, appended) =
+                        cross.block(left * prefix, right * appended, prefix,
+                                    appended);
+                    background_covariance.block(left * n + prefix, right * n,
+                                                appended, prefix) =
+                        cross
+                            .block(right * prefix, left * appended, prefix,
+                                   appended)
+                            .transpose();
+                    background_covariance.block(left * n + prefix,
+                                                right * n + prefix, appended,
+                                                appended) =
+                        diagonal.block(left * appended, right * appended,
+                                       appended, appended);
+                }
+            }
+        }
+    } else {
+        Observation mean;
+        mean.R = added.R;
+        calculateBackgroundPotentialDispatched(mean);
+        background_mean = observationChannels(mean);
+        calculateBackgroundObservationPosteriorCovariance(
+            added.R, background_covariance, false);
+    }
+
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        added.R, rows, indices);
+    Eigen::VectorXd physical_noise = likelihoodDiagonal(rows);
+    physical_noise.array() += jitter_sigma2;
+    physical_noise *= outputVarianceScaleSquared();
+    std::shared_ptr<linalg::DistributedState> factor_execution;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& background_execution = backend().distributed();
+    factor_execution = std::make_shared<linalg::DistributedState>(
+        background_execution.communication());
+    factor_execution->configure(background_execution.block_size(),
+                                background_execution.nprow());
+#endif
+    ConditionalPosterior posterior(std::move(background_covariance),
+                                   observationChannels(added) - background_mean,
+                                   std::move(physical_noise), factor_execution);
+    auto state = std::make_shared<ActivePosteriorState>(
+        std::move(added), nullptr, std::move(posterior),
+        currentLaplacePosteriorStamp(), y_mean_, y_scale_, use_hssvd_backend_);
+    state->observation_background_mean = std::move(background_mean);
+    state->background_subset_ids = std::move(background_subset_ids);
+    state->conditioning.factor_execution = std::move(factor_execution);
+    return state;
+}
+
+bool GaussianProcessRegression::canConditionActivePosterior(
+    const Observation& full_observation) const
+{
+    if (!is_decomposed_succesfully ||
+        uncertainty_mode_ != UncertaintyMode::MAP || rff_replaces_exact_ ||
+        !lik_gaussian ||
+        !hasFullFitPrefix(full_observation, full_fit_observations_))
+        return false;
+    return !active_posterior_ ||
+           (active_posterior_->background.matches(
+                currentLaplacePosteriorStamp()) &&
+            active_posterior_->output_mean == y_mean_ &&
+            active_posterior_->output_scale == y_scale_ &&
+            active_posterior_->hssvd == use_hssvd_backend_);
+}
+
+bool GaussianProcessRegression::conditionActivePosterior(
+    const Observation& full_observation,
+    std::shared_ptr<const KernelOperator> active_kernel)
+{
+    auto state = prepareActivePosterior(full_observation);
+    if (!state) return false;
+    const Eigen::Index n = state->posterior.channels();
+    EigenMatrix active = EigenMatrix::Zero(n, n);
+    if (active_kernel)
+        active =
+            active_kernel->jointEnergyGradientCovariance(state->observations.R);
+    if (!state->posterior.condition(active)) return false;
+    state->kernel = std::move(active_kernel);
+    state->includes_pair = false;
+    state->kernel_name = state->kernel ? "fixed" : "background";
+    prepareActivePosteriorMeanExpansion(*state);
+    active_posterior_ = std::move(state);
+    ++factor_epoch_;
+    return true;
+}
+
+bool GaussianProcessRegression::fitActivePosterior(
+    const Observation& full_observation,
+    const std::vector<bool>& active_lengths, bool compare_cartesian_residual)
+{
+    return fitActivePosteriorImpl(full_observation, active_lengths,
+                                  compare_cartesian_residual, true);
+}
+
+std::vector<Eigen::Index> GaussianProcessRegression::selectActiveFitAnchors(
+    const Coord& added, const Coord& anchors,
+    const std::vector<bool>& active_lengths) const
+{
+    // The background fits its hyperparameters on fps_options.history rows;
+    // the correction fits on as many anchors, the ones nearest the added
+    // rows in the pair-distance metric of the current length scales (the
+    // metric the admission rules use). Fewer anchors than that keep every
+    // anchor, which leaves the small fixtures and the early outers exactly
+    // as before.
+    (void)active_lengths;
+    std::vector<Eigen::Index> selected;
+    const Eigen::Index limit = static_cast<Eigen::Index>(std::max(
+        1, std::min(fps_options.history, std::numeric_limits<int>::max() / 2)));
+    if (anchors.rows() <= limit || added.rows() <= 0 || !sexpat_cov_func)
+        return selected;
+    aux::Distance distance;
+    FieldMatrixd dist;
+    distance.dist_at(added, anchors, atoms_config,
+                     sexpat_cov_func->getLengthScaleRef(), dist);
+    if (dist.rows() != added.rows() || dist.cols() != anchors.rows() ||
+        !dist.allFinite())
+        return selected;
+    const Eigen::VectorXd score = dist.colwise().minCoeff();
+    std::vector<Eigen::Index> order(static_cast<std::size_t>(anchors.rows()));
+    std::iota(order.begin(), order.end(), Eigen::Index{0});
+    std::stable_sort(
+        order.begin(), order.end(),
+        [&](Eigen::Index a, Eigen::Index b) { return score(a) < score(b); });
+    selected.assign(order.begin(), order.begin() + limit);
+    std::sort(selected.begin(), selected.end());
+    return selected;
+}
+
+bool GaussianProcessRegression::fitActivePosteriorImpl(
+    const Observation& full_observation,
+    const std::vector<bool>& active_lengths, bool compare_cartesian_residual,
+    bool select_components)
+{
+    // The residual is conditioned near zero at the background's measured
+    // rows, then fitted to the added observations with the background fixed.
+    ScopedPhaseTimer correction_timer(PhaseTimers::correction_seconds);
+    active_kernel_evidence_.clear();
+    if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
+        active_lengths.size() !=
+            static_cast<std::size_t>(
+                sexpat_cov_func->getLengthScaleRef().size()) ||
+        std::none_of(active_lengths.begin(), active_lengths.end(),
+                     [](bool active) { return active; }))
+        return false;
+    // Trusted updates optimize the active pair parameters inside the selected
+    // model. Other components retain their fitted parameters. A model without
+    // a pair component only needs conditioning on the extended suffix.
+    const bool retain_components = !select_components && active_posterior_;
+    if (retain_components && !active_posterior_->includes_pair) {
+        if (!refreshActivePosterior(full_observation)) return false;
+        active_kernel_evidence_.push_back(
+            {active_posterior_->kernel_name,
+             active_posterior_->posterior.negativeLogLikelihood(),
+             active_posterior_->posterior.negativeLogLeaveOneGeometryOut(
+                 active_posterior_->observations.R.rows()),
+             false, true});
+        failedOptimizer = false;
+        return true;
+    }
+    auto state = prepareActivePosterior(full_observation);
+    if (!state) return false;
+
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state->observations.R, rows, indices);
+    state->conditioning.anchors = full_fit_observations_.R;
+    state->conditioning.execution = backend().local();
+    EigenMatrix anchor_rows;
+    Eigen::VectorXd anchor_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state->conditioning.anchors, anchor_rows, anchor_indices);
+    state->conditioning.noise = likelihoodDiagonal(anchor_rows);
+    state->conditioning.noise.array() += jitter_sigma2;
+    state->conditioning.noise *= outputVarianceScaleSquared();
+    state->conditioning.fit_anchor_rows = selectActiveFitAnchors(
+        state->observations.R, state->conditioning.anchors, active_lengths);
+    last_active_fit_anchor_count_ = state->conditioning.fitAnchorCount();
+    EigenMatrix fit_rows;
+    Eigen::VectorXd fit_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state->conditioning.positions(state->observations.R), fit_rows,
+        fit_indices);
+    TrainingKernelGeometry geometry;
+    if (!prepareTrainingKernelGeometry(fit_rows, fit_indices, geometry))
+        return false;
+    std::vector<std::shared_ptr<const KernelOperator>> retained_components;
+    EigenMatrix fixed_covariance;
+    if (retain_components) {
+        state->environment_kernel = active_posterior_->environment_kernel;
+        state->cartesian_kernel = active_posterior_->cartesian_kernel;
+        state->additive_kernel = active_posterior_->additive_kernel;
+        state->kernel_name = active_posterior_->kernel_name;
+        if (state->environment_kernel)
+            retained_components.push_back(state->environment_kernel);
+        if (state->cartesian_kernel)
+            retained_components.push_back(
+                std::make_shared<Pullback>(state->cartesian_kernel));
+        if (state->additive_kernel)
+            retained_components.push_back(state->additive_kernel);
+        if (!retained_components.empty()) {
+            ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+            fixed_covariance =
+                Sum(retained_components)
+                    .jointEnergyGradientCovariance(
+                        state->conditioning.positions(state->observations.R));
+        }
+    }
+    ActiveFitObjective objective{*this,
+                                 state->posterior,
+                                 geometry,
+                                 fit_indices,
+                                 state->conditioning,
+                                 fixed_covariance,
+                                 active_lengths,
+                                 sexpat_cov_func->combineParameters(),
+                                 std::log(outputVarianceScaleSquared())};
+    objective.selectParameters();
+    Eigen::VectorXd reduced(objective.parameters.size());
+    for (Eigen::Index i = 0; i < reduced.size(); ++i)
+        reduced(i) = objective.background_theta(
+            objective.parameters[static_cast<std::size_t>(i)]);
+
+    // MAP amplitudes use the background's training units. The likelihood
+    // uses physical units; its constant Jacobian does not alter the gradient.
+    const Eigen::VectorXd targets = state->posterior.residual() / y_scale_;
+    Eigen::VectorXd rho0(reduced.size() - 1);
+    for (Eigen::Index i = 1; i < reduced.size(); ++i)
+        rho0(i - 1) = std::exp(reduced(i));
+    ScgOptimizationSettings settings = scg_opt_settings;
+    settings.active_parameters.clear();
+    settings.common.max_iter = 0;
+    settings.use_tail_lower_barrier = false;
+    const double strength = 1e-4 + 1e-3 * state->observations.R.rows();
+    auto config = funcmin::makeMapObjectiveConfig(rows, targets, reduced,
+                                                  strength, rho0, settings);
+    Eigen::VectorXd lower = Eigen::VectorXd::Constant(
+        reduced.size(), -std::numeric_limits<double>::infinity());
+    Eigen::VectorXd upper = -lower;
+    aux::Distance distance;
+    FieldMatrixd distances;
+    distance.dist_at(state->observations.R, state->observations.R, atoms_config,
+                     FieldMatrixd::Ones(1, 1), distances);
+    if (!distances.allFinite()) return false;
+    const double floor = lengthscaleProjectionFloor(
+        distances.size() ? distances.maxCoeff() : 0.0, lengthscale_floor_);
+    if (floor > 0.0 && std::isfinite(floor))
+        lower.tail(reduced.size() - 1).setConstant(std::log(floor));
+    reduced = reduced.cwiseMax(lower);
+    config.parameter_lower = lower;
+    config.parameter_upper = upper;
+    funcmin::restoreMapAmplitudeFeasibility(reduced, config);
+    const auto evaluate_map = [&](const Eigen::VectorXd& point, double& value,
+                                  Eigen::VectorXd& gradient) {
+        EnergyAndGradient result(value, gradient);
+        objective.evaluate(point, rows, indices, targets, result);
+        funcmin::applyMapPenalty(point, config, value, &gradient);
+    };
+    double initial_value = 0.0;
+    Eigen::VectorXd gradient;
+    evaluate_map(reduced, initial_value, gradient);
+    if (!std::isfinite(initial_value) || !gradient.allFinite()) return false;
+    const double default_initial_value = initial_value;
+    const Eigen::VectorXd background_start = reduced;
+    const Eigen::VectorXd background_gradient = gradient;
+    bool warm_start_used = false;
+
+    // The correction kernel is refitted on every outer against the same
+    // frozen background with a superset of the corrected observations, so
+    // the previous fit's optimum is the warm start of that objective. The
+    // background parameters remain the start whenever they sit lower; the
+    // comparison costs one objective evaluation.
+    if (active_posterior_ && active_posterior_->fitted_theta.size() ==
+                                 objective.background_theta.size()) {
+        Eigen::VectorXd warm = reduced;
+        for (Eigen::Index i = 0; i < warm.size(); ++i) {
+            const double value = active_posterior_->fitted_theta(
+                objective.parameters[static_cast<std::size_t>(i)]);
+            if (std::isfinite(value))
+                warm(i) =
+                    i == 0 ? value - objective.log_output_variance : value;
+        }
+        warm = warm.cwiseMax(lower);
+        funcmin::restoreMapAmplitudeFeasibility(warm, config);
+        double warm_value = 0.0;
+        Eigen::VectorXd warm_gradient;
+        evaluate_map(warm, warm_value, warm_gradient);
+        if (std::isfinite(warm_value) && warm_gradient.allFinite() &&
+            warm_value < initial_value) {
+            reduced = warm;
+            initial_value = warm_value;
+            gradient = warm_gradient;
+            warm_start_used = true;
+        }
+    }
+
+    active_fit_start_for_testing_ = initial_value;
+
+    // The two evaluations already made, at the background parameters and
+    // at the warm start, are a secant of this objective. Its
+    // Barzilai-Borwein scale gives the step the optimizer would take
+    // first; when that step is below the optimizer's own solution
+    // tolerance, its stopping rule would end the fit after that step, so
+    // the fit is skipped and the warm start is conditioned as it stands
+    // (scripts/derive_bb_stationarity.py).
+#ifdef USE_RGMIN
+    double secant_step = std::numeric_limits<double>::infinity();
+    const bool stationary_warm_start =
+        warm_start_used &&
+        warmStartStationary(background_start, background_gradient, reduced,
+                            gradient, settings.common.tolerance_sol,
+                            &secant_step);
+    if (report_level >= 1 && stationary_warm_start)
+        log_man << "Active correction: warm start stationary (secant step "
+                << secant_step << "); conditioning without a fit.\n";
+#else
+    const bool stationary_warm_start = false;
+#endif
+
+#ifdef USE_RGMIN
+    funcmin::RgminOpt optimizer;
+    optimizer.setBox(lower, upper);
+    optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
+#else
+    funcmin::SCG optimizer;
+#endif
+    optimizer.setAlgorithmSettings(settings);
+    const Eigen::VectorXd initial_reduced = reduced;
+    if (!stationary_warm_start)
+        optimizer.optimize(rows, indices, targets, reduced,
+                           &ActiveFitObjective::evaluate, objective, strength,
+                           rho0, &config);
+    bool pair_optimized = stationary_warm_start || !optimizer.failedOptim;
+    double value = initial_value;
+    // The posterior is conditioned at the last evaluated point: the warm
+    // start when the fit was skipped.
+    if (!stationary_warm_start) evaluate_map(reduced, value, gradient);
+    if (!std::isfinite(value) || !gradient.allFinite() ||
+        value > initial_value || !state->posterior.valid()) {
+        pair_optimized = false;
+        reduced = initial_reduced;
+        evaluate_map(reduced, value, gradient);
+    }
+    if (!state->posterior.valid()) return false;
+    state->posterior.prepareLocalPrediction();
+    state->kernel_projection = std::move(objective.projection);
+    state->kernel = makeActiveCovarianceOperator(
+        objective.physicalParameters(reduced), active_lengths);
+    if (!retained_components.empty()) {
+        retained_components.insert(retained_components.begin(), state->kernel);
+        state->kernel = std::make_shared<Sum>(std::move(retained_components));
+    }
+    state->fitted_theta = objective.physicalParameters(reduced);
+    state->fitted_lengths =
+        state->fitted_theta.tail(active_lengths.size()).array().exp();
+    for (std::size_t i = 0; i < active_lengths.size(); ++i)
+        if (!active_lengths[i])
+            state->fitted_lengths(static_cast<Eigen::Index>(i)) =
+                std::numeric_limits<double>::infinity();
+    active_kernel_evidence_.push_back(
+        {state->kernel_name, state->posterior.negativeLogLikelihood(),
+         state->posterior.negativeLogLeaveOneGeometryOut(
+             state->observations.R.rows()),
+         pair_optimized, true, default_initial_value, initial_value, value,
+         warm_start_used, objective.evaluations});
+    {
+        ScopedPhaseTimer residual_timer(PhaseTimers::residual_seconds);
+        if (select_components && environment_residuals_)
+            selectEnvironmentResidual(*state);
+        if (select_components && compare_cartesian_residual) {
+            const auto selected_kernel = state->kernel;
+            selectCartesianResidual(*state, selected_kernel);
+        }
+        if (select_components && additive_pair_residuals_)
+            selectAdditivePairResidual(*state);
+    }
+    if (std::none_of(active_kernel_evidence_.begin(),
+                     active_kernel_evidence_.end(),
+                     [](const auto& evidence) { return evidence.selected; }))
+        return false;
+    if (state->conditioning.subsetActive()) {
+        // Energy covariance gives a cheap initial support set for the
+        // selected kernel, including all its components. Derivative means
+        // also depend on the fitted coefficients, so they require their own
+        // check against the observation noise at every omitted anchor.
+        ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
+        ScopedPhaseTimer support_timer(PhaseTimers::support_seconds,
+                                       "support expansion");
+        state->conditioning.includeCovarianceSupport(*state->kernel,
+                                                     state->observations.R);
+        auto unconditioned = state->kernel;
+        Eigen::Index fitted_anchor_count = last_active_fit_anchor_count_;
+        bool expand = true;
+        while (expand) {
+            ++PhaseTimers::support_expansions;
+            const Coord final_anchors = state->conditioning.fitAnchors();
+            ConditionalKernelProjection projection;
+            EigenMatrix covariance;
+            if (!state->conditioning.prepareKernel(*unconditioned,
+                                                   state->observations.R,
+                                                   projection, covariance))
+                return false;
+            if (!state->conditioning.condition(state->posterior, covariance) ||
+                !state->posterior.valid())
+                return false;
+            state->posterior.prepareLocalPrediction();
+            state->kernel_projection = std::move(projection);
+            state->kernel = unconditioned;
+            if (select_components && state->cartesian_kernel &&
+                final_anchors.rows() > fitted_anchor_count) {
+                // A wider conditioning set changes the conditional
+                // likelihood. Refit the selected chart against that set,
+                // keeping every other fitted component fixed. A trusted
+                // pair update retains all other component parameters.
+                std::vector<std::shared_ptr<const KernelOperator>> fixed;
+                if (state->includes_pair)
+                    fixed.push_back(makeActiveCovarianceOperator(
+                        state->fitted_theta, active_lengths));
+                if (state->environment_kernel)
+                    fixed.push_back(state->environment_kernel);
+                if (state->additive_kernel)
+                    fixed.push_back(state->additive_kernel);
+                const std::shared_ptr<const KernelOperator> other =
+                    fixed.empty() ? nullptr
+                                  : std::make_shared<Sum>(std::move(fixed));
+                {
+                    ScopedPhaseTimer refit_timer(
+                        PhaseTimers::support_refit_seconds,
+                        "support chart refit");
+                    ++PhaseTimers::support_refit_count;
+                    selectCartesianResidual(*state, other, true);
+                }
+                fitted_anchor_count = final_anchors.rows();
+                unconditioned = state->kernel;
+            }
+            state->kernel = std::move(state->kernel_projection)
+                                .intoKernel(unconditioned, final_anchors);
+            expand = false;
+            if (state->conditioning.subsetActive()) {
+                const auto correction =
+                    makeKernelMean(state->kernel, state->observations.R,
+                                   state->posterior.weights());
+                expand = state->conditioning.includeChangedAnchors(
+                    correction(state->conditioning.anchors));
+            }
+        }
+    } else {
+        state->kernel =
+            std::move(state->kernel_projection)
+                .intoKernel(state->kernel, state->conditioning.anchors);
+    }
+    last_active_fit_support_count_ = state->conditioning.fitAnchorCount();
+    state->conditioning.fit_anchor_rows.clear();
+    prepareActivePosteriorMeanExpansion(*state);
+    const Eigen::Index fit_anchor_count = last_active_fit_anchor_count_;
+    const Eigen::Index anchor_count = state->conditioning.anchors.rows();
+    active_posterior_ = std::move(state);
+    ++factor_epoch_;
+    failedOptimizer = false;
+    has_been_optimized_ = true;
+    if (report_level >= 1)
+        log_man << "Active posterior fit: " << reduced.size() << " parameters, "
+                << activePosteriorObservationCount()
+                << " new configurations, fit anchors " << fit_anchor_count
+                << " of " << anchor_count << ", support "
+                << last_active_fit_support_count_ << ", MAP " << initial_value
+                << " -> " << value << ", gradient norm " << gradient.norm()
+                << "\n";
+    return true;
+}
+
+void GaussianProcessRegression::selectCartesianResidual(
+    ActivePosteriorState& state,
+    const std::shared_ptr<const KernelOperator>& pair_kernel,
+    bool selected_component_only)
+{
+#ifdef USE_RGMIN
+    const Eigen::Index count = state.observations.R.rows();
+    const Eigen::Index dimension = state.observations.R.cols();
+    if (dimension % 3 != 0 || dimension <= 0) return;
+    const bool has_frozen_atoms =
+        atoms_config.atoms_froz_active.positions.size() > 0 ||
+        atoms_config.atoms_froz_inactive.positions.size() > 0 ||
+        (atoms_config.is_frozen.size() > 0 &&
+         (atoms_config.is_frozen.array() != MOVING_ATOM).any());
+    EigenMatrix constraints =
+        EigenMatrix::Zero(has_frozen_atoms ? 0 : 3, dimension);
+    if (!has_frozen_atoms)
+        for (Eigen::Index atom = 0; atom < dimension / 3; ++atom)
+            constraints.middleCols(3 * atom, 3).setIdentity();
+    const auto chart = std::make_shared<geometry::AffineCoordinateChart>(
+        state.observations.R.colwise().mean().transpose(), constraints);
+    if (!chart->valid()) return;
+
+    double squared_motion = 0.0;
+    std::vector<Eigen::VectorXd> chart_rows;
+    chart_rows.reserve(static_cast<std::size_t>(count) + 1);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        chart_rows.push_back(
+            chart->coordinates(state.observations.R.row(row).transpose()));
+        squared_motion += chart_rows.back().squaredNorm();
+    }
+    chart_rows.push_back(
+        chart->coordinates(full_fit_observations_.R.bottomRows(1).transpose()));
+    squared_motion += chart_rows.back().squaredNorm();
+    const double motion =
+        std::sqrt(2.0 * squared_motion / ((count + 1) * chart->rank()));
+    const double initial_length = motion > 0.0 ? motion : 1.0;
+    // Use the closest distinct chart rows as a smoothness floor for this
+    // candidate's length scale.
+    double chart_spacing = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < chart_rows.size(); ++i)
+        for (std::size_t j = i + 1; j < chart_rows.size(); ++j) {
+            const double d = (chart_rows[i] - chart_rows[j]).norm();
+            if (d > 0.0) chart_spacing = std::min(chart_spacing, d);
+        }
+    const double chart_log_floor =
+        std::isfinite(chart_spacing) && chart_spacing > 0.0
+            ? std::log(chart_spacing)
+            : -std::numeric_limits<double>::infinity();
+    const Coord fit_positions =
+        state.conditioning.positions(state.observations.R);
+    const auto background = state.posterior;
+    const double baseline_loo =
+        selected_component_only
+            ? state.posterior.negativeLogLeaveOneGeometryOut(count)
+            : active_kernel_evidence_.front().geometry_loo;
+    double best_nlml = state.posterior.negativeLogLikelihood();
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state.observations.R, rows, indices);
+    const Eigen::VectorXd targets = state.posterior.residual() / y_scale_;
+    const double residual_amplitude_floor =
+        std::log(likelihoodDiagonal(rows).mean() + jitter_sigma2);
+    EigenMatrix residual_gradient(count, dimension);
+    for (Eigen::Index channel = 0; channel < dimension; ++channel)
+        residual_gradient.col(channel) =
+            targets.segment((channel + 1) * count, count);
+    const double gradient_magnitude =
+        initial_length * initial_length *
+        (residual_gradient * chart->tangentBasis()).squaredNorm() /
+        (count * chart->rank());
+    const double residual_magnitude =
+        std::max(targets.head(count).squaredNorm() / count, gradient_magnitude);
+    const double initial_log_magnitude =
+        residual_magnitude > 0.0 ? std::log(residual_magnitude)
+                                 : sexpat_cov_func->combineParameters()(0);
+    const auto retained_environment = state.environment_kernel;
+    const auto retained_additive = state.additive_kernel;
+    const auto retained_cartesian = state.cartesian_kernel;
+    const bool retained_pair = state.includes_pair;
+    std::string retained_name = "pair";
+    for (const auto& evidence: active_kernel_evidence_)
+        if (evidence.selected) retained_name = evidence.kernel;
+    ScgOptimizationSettings settings = scg_opt_settings;
+    settings.active_parameters.clear();
+    settings.common.max_iter = 0;
+    settings.use_tail_lower_barrier = false;
+    const double log_output_variance = std::log(outputVarianceScaleSquared());
+    Eigen::VectorXd standalone_start;
+    bool selected_projection = false;
+    for (const bool include_pairs: {false, true}) {
+        if (selected_component_only && include_pairs != bool(pair_kernel))
+            continue;
+        ConditionalPosterior posterior = background;
+        ChartFitObjective objective{
+            posterior,       state.conditioning,
+            fit_positions,   include_pairs ? pair_kernel : nullptr,
+            chart,           log_output_variance,
+            backend().mpi(), backend().local()};
+        // A component refit retains the baseline parameters and posterior.
+        // Its trial owns the factor workspace; a rejected trial reconstructs
+        // the baseline projection once, without overlapping two anchor factors.
+        if (selected_component_only)
+            objective.projection = std::move(state.kernel_projection);
+        Eigen::VectorXd theta(2), rho0(1);
+        theta << initial_log_magnitude, std::log(initial_length);
+        rho0 << initial_length;
+        const double strength = 1e-4 + 1e-3 * count;
+        auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta,
+                                                      strength, rho0, settings);
+        config.parameter_lower = Eigen::VectorXd::Constant(
+            2, -std::numeric_limits<double>::infinity());
+        config.parameter_lower(1) =
+            std::max(std::log(initial_length) +
+                         0.5 * std::log(std::numeric_limits<double>::epsilon()),
+                     chart_log_floor);
+        theta(1) = std::max(theta(1), config.parameter_lower(1));
+        // A candidate whose amplitude falls below the observation noise
+        // explains nothing, and below it the objective is flat in the
+        // length scales: the fit walked that valley for hundreds of steps
+        // (17_oxycope: amplitude to e^-85, one log length to 242). The
+        // noise is the floor.
+        config.parameter_lower(0) = residual_amplitude_floor;
+        theta(0) = std::max(theta(0), residual_amplitude_floor);
+        funcmin::restoreMapAmplitudeFeasibility(theta, config);
+        double initial = 0.0;
+        Eigen::VectorXd gradient;
+        const auto evaluate_map = [&](const Eigen::VectorXd& point,
+                                      double& value,
+                                      Eigen::VectorXd& derivative) {
+            EnergyAndGradient result(value, derivative);
+            objective.evaluate(point, rows, indices, targets, result);
+            funcmin::applyMapPenalty(point, config, value, &derivative);
+        };
+        evaluate_map(theta, initial, gradient);
+        const double default_initial = initial;
+        const Eigen::VectorXd fit_start = theta;
+        const Eigen::VectorXd fit_start_gradient = gradient;
+        bool warm_start_used = false;
+        if (selected_component_only && retained_cartesian) {
+            Eigen::VectorXd warm(2);
+            warm << std::log(retained_cartesian->magnitudeVariance()) -
+                        log_output_variance,
+                std::log(retained_cartesian->lengthScale());
+            warm_start_used =
+                improveMapStart(std::move(warm), config, evaluate_map, theta,
+                                initial, gradient);
+        }
+        if (active_posterior_ && active_posterior_->cartesian_kernel) {
+            const auto& retained = *active_posterior_->cartesian_kernel;
+            Eigen::VectorXd warm(2);
+            warm << std::log(retained.magnitudeVariance()) -
+                        log_output_variance,
+                std::log(retained.lengthScale());
+            warm_start_used =
+                warm_start_used ||
+                improveMapStart(std::move(warm), config, evaluate_map, theta,
+                                initial, gradient);
+        }
+        // The standalone optimum seeds the sum only when it improves the
+        // sum's own MAP objective. Its covariance changes in the sum, so
+        // this start still goes through the composite optimizer.
+        const bool component_start_used =
+            include_pairs &&
+            improveMapStart(standalone_start, config, evaluate_map, theta,
+                            initial, gradient);
+        warm_start_used = warm_start_used || component_start_used;
+        // A stationary warm start keeps the retained candidate as it is.
+        const bool stationary_warm_start =
+            warm_start_used && !component_start_used &&
+            !selected_component_only &&
+            warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
+                                settings.common.tolerance_sol);
+        bool optimized = std::isfinite(initial) && gradient.allFinite();
+        if (optimized && !stationary_warm_start) {
+            funcmin::RgminOpt optimizer;
+            optimizer.setAlgorithmSettings(settings);
+            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
+                                                  : RGMIN_LBFGS);
+            optimizer.optimize(rows, indices, targets, theta,
+                               &ChartFitObjective::evaluate, objective,
+                               strength, rho0, &config);
+            optimized = !optimizer.failedOptim;
+        }
+        double value = initial;
+        if (!stationary_warm_start) {
+            EnergyAndGradient final_result(value, gradient);
+            objective.evaluate(theta, rows, indices, targets, final_result);
+            funcmin::applyMapPenalty(theta, config, value, &gradient);
+        }
+        optimized = optimized && std::isfinite(value) && value <= initial &&
+                    gradient.allFinite() && posterior.valid();
+        const bool feasible = std::isfinite(value) && value <= initial &&
+                              gradient.allFinite() && posterior.valid();
+        if (!include_pairs && feasible) standalone_start = theta;
+        if (feasible) posterior.prepareLocalPrediction();
+        const double nlml = feasible ? posterior.negativeLogLikelihood()
+                                     : std::numeric_limits<double>::infinity();
+        const double loo = feasible
+                               ? posterior.negativeLogLeaveOneGeometryOut(count)
+                               : std::numeric_limits<double>::infinity();
+        // Model evidence compares feasible candidates. Optimizer stationarity
+        // is reported separately from the value of the fitted posterior.
+        const bool selected =
+            feasible && nlml < best_nlml && loo < baseline_loo;
+        if (selected) {
+            for (auto& evidence: active_kernel_evidence_)
+                evidence.selected = false;
+            state.posterior = std::move(posterior);
+            state.kernel_projection = std::move(objective.projection);
+            selected_projection = true;
+            state.environment_kernel =
+                include_pairs ? retained_environment : nullptr;
+            state.additive_kernel = include_pairs ? retained_additive : nullptr;
+            state.includes_pair = include_pairs && retained_pair;
+            state.kernel_name =
+                selected_component_only
+                    ? retained_name
+                    : (include_pairs ? retained_name + "+cartesian"
+                                     : "cartesian");
+            state.cartesian_kernel =
+                std::make_shared<ManifoldEnergyForceKernel>(
+                    chart, std::exp(theta(0) + log_output_variance),
+                    std::exp(theta(1)));
+            const auto cartesian =
+                std::make_shared<Pullback>(state.cartesian_kernel);
+            state.kernel =
+                include_pairs
+                    ? std::make_shared<Sum>(
+                          std::vector<std::shared_ptr<const KernelOperator>>{
+                              pair_kernel, cartesian})
+                    : std::shared_ptr<const KernelOperator>(cartesian);
+            best_nlml = nlml;
+        }
+        active_kernel_evidence_.push_back(
+            {selected_component_only
+                 ? retained_name
+                 : (include_pairs ? retained_name + "+cartesian" : "cartesian"),
+             nlml, loo, optimized, selected, default_initial, initial, value,
+             warm_start_used, objective.evaluations});
+    }
+    if (selected_component_only && !selected_projection) {
+        EigenMatrix covariance;
+        if (!state.conditioning.prepareKernel(
+                *state.kernel, state.observations.R, state.kernel_projection,
+                covariance))
+            throw std::runtime_error("selected residual projection is invalid");
+    }
+    if (report_level >= 1)
+        for (const auto& evidence: active_kernel_evidence_)
+            log_man << "Active kernel evidence: " << evidence.kernel << " NLML "
+                    << evidence.nlml << " geometry_LOO "
+                    << evidence.geometry_loo << " optimized "
+                    << evidence.optimized << " selected " << evidence.selected
+                    << " initial_MAP " << evidence.initial_map
+                    << " default_initial_MAP " << evidence.default_initial_map
+                    << " final_MAP " << evidence.final_map << " warm_start "
+                    << evidence.warm_start_used << " evaluations "
+                    << evidence.objective_evaluations << "\n";
+#else
+    (void)state;
+    (void)pair_kernel;
+    (void)selected_component_only;
+#endif
+}
+
+void GaussianProcessRegression::selectEnvironmentResidual(
+    ActivePosteriorState& state)
+{
+#if defined(GPR_USE_FEATOMIC) && defined(USE_RGMIN)
+    const auto pair_kernel = state.kernel;
+    const Eigen::Index count = state.observations.R.rows();
+    const double baseline_nlml = state.posterior.negativeLogLikelihood();
+    const double baseline_loo =
+        state.posterior.negativeLogLeaveOneGeometryOut(count);
+    const auto descriptor =
+        FeatomicEnvironmentDescriptor::forConfiguration(atoms_config);
+    const Coord fit_positions =
+        state.conditioning.positions(state.observations.R);
+    std::vector<AtomicEnvironments> environments;
+    environments.reserve(fit_positions.rows());
+    for (Eigen::Index row = 0; row < fit_positions.rows(); ++row)
+        environments.push_back(descriptor(fit_positions.row(row).transpose()));
+    const auto motion_scales = environmentMotionScales(environments);
+    const auto spacing_floors = environmentSpacingFloors(environments);
+    const EigenMatrix pair_covariance =
+        pair_kernel->jointEnergyGradientCovariance(fit_positions);
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state.observations.R, rows, indices);
+    const Eigen::VectorXd targets = state.posterior.residual() / y_scale_;
+    const double residual_amplitude_floor =
+        std::log(likelihoodDiagonal(rows).mean() + jitter_sigma2);
+    const ConditionalPosterior background = state.posterior;
+    // Configurations that carry the residual process. Every conditioning
+    // anchor is one of them, so the residual still vanishes exactly at the
+    // background's own rows and the anchor solve is the exact one; the added
+    // rows contribute the same farthest-point subset the background's
+    // hyperparameter fit uses, so no new size enters the model. Assembly
+    // then costs one configuration pair per (configuration, inducing
+    // configuration) rather than one per configuration pair.
+    const Eigen::Index anchor_count = state.conditioning.fitAnchorCount();
+    std::vector<Eigen::Index> inducing;
+    inducing.reserve(static_cast<std::size_t>(anchor_count) +
+                     static_cast<std::size_t>(count));
+    for (Eigen::Index row = 0; row < anchor_count; ++row)
+        inducing.push_back(row);
+    for (const int row: selectOptimizationSubsetRows(state.observations))
+        inducing.push_back(anchor_count + row);
+    last_residual_inducing_count_ =
+        static_cast<Eigen::Index>(inducing.size()) >= fit_positions.rows()
+            ? fit_positions.rows()
+            : static_cast<Eigen::Index>(inducing.size());
+    last_residual_configuration_count_ = fit_positions.rows();
+    if (report_level >= 1)
+        log_man << "Environment residual: " << last_residual_inducing_count_
+                << " inducing of " << last_residual_configuration_count_
+                << " configurations; reported residual variance is the "
+                   "sparse posterior's, exact per configuration.\n";
+    double best_nlml = baseline_nlml;
+    ScgOptimizationSettings settings = scg_opt_settings;
+    settings.active_parameters.clear();
+    settings.common.max_iter = 0;
+    settings.use_tail_lower_barrier = false;
+    Eigen::VectorXd standalone_start;
+    for (const bool include_pairs: {false, true}) {
+        ConditionalPosterior posterior = background;
+        const EigenMatrix fixed =
+            include_pairs ? pair_covariance
+                          : EigenMatrix::Zero(pair_covariance.rows(),
+                                              pair_covariance.cols());
+        EnvironmentFitObjective objective{
+            posterior,
+            state.conditioning,
+            environments,
+            fixed,
+            inducing,
+            {},
+            std::log(outputVarianceScaleSquared()),
+            backend().mpi(),
+            backend().local(),
+            backend().environmentGpu()};
+        Eigen::VectorXd theta(1 + motion_scales.size()),
+            rho0(motion_scales.size());
+        const double atoms =
+            static_cast<double>(environments.front().values.rows());
+        theta(0) =
+            sexpat_cov_func->combineParameters()(0) - 2.0 * std::log(atoms);
+        for (const auto& [number, scale]: motion_scales) {
+            const Eigen::Index index = objective.species.size();
+            objective.species.push_back(number);
+            rho0(index) = scale;
+            theta(index + 1) = std::log(scale);
+        }
+        const double strength = 1e-4 + 1e-3 * count;
+        auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta,
+                                                      strength, rho0, settings);
+        config.parameter_lower = Eigen::VectorXd::Constant(
+            theta.size(), -std::numeric_limits<double>::infinity());
+        config.parameter_lower.tail(rho0.size()) =
+            rho0.array().log() +
+            0.5 * std::log(std::numeric_limits<double>::epsilon());
+        // Length scales no shorter than the data's own spacing per species.
+        for (Eigen::Index index = 0; index < rho0.size(); ++index) {
+            const auto floor_it = spacing_floors.find(
+                objective.species[static_cast<std::size_t>(index)]);
+            if (floor_it == spacing_floors.end() || !(floor_it->second > 0.0))
+                continue;
+            const double log_floor = std::log(floor_it->second);
+            config.parameter_lower(index + 1) =
+                std::max(config.parameter_lower(index + 1), log_floor);
+            theta(index + 1) = std::max(theta(index + 1), log_floor);
+        }
+        config.parameter_lower(0) = residual_amplitude_floor;
+        theta(0) = std::max(theta(0), residual_amplitude_floor);
+        funcmin::restoreMapAmplitudeFeasibility(theta, config);
+        double initial = 0.0;
+        Eigen::VectorXd gradient;
+        const auto evaluate_map = [&](const Eigen::VectorXd& point,
+                                      double& value,
+                                      Eigen::VectorXd& derivative) {
+            EnergyAndGradient result(value, derivative);
+            objective.evaluate(point, rows, indices, targets, result);
+            funcmin::applyMapPenalty(point, config, value, &derivative);
+        };
+        evaluate_map(theta, initial, gradient);
+        const double default_initial = initial;
+        const Eigen::VectorXd fit_start = theta;
+        const Eigen::VectorXd fit_start_gradient = gradient;
+        bool warm_start_used = false;
+        if (active_posterior_ && active_posterior_->environment_kernel) {
+            const auto& retained = *active_posterior_->environment_kernel;
+            Eigen::VectorXd warm = theta;
+            warm(0) = std::log(retained.magnitudeVariance()) -
+                      objective.log_output_variance;
+            for (std::size_t i = 0; i < objective.species.size(); ++i) {
+                const auto found =
+                    retained.lengthScales().find(objective.species[i]);
+                if (found != retained.lengthScales().end())
+                    warm(i + 1) = std::log(found->second);
+            }
+            warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
+                                              initial, gradient);
+        }
+        // The standalone optimum seeds the sum only when it improves the
+        // sum's own MAP objective. Its covariance changes in the sum, so
+        // this start still goes through the composite optimizer.
+        const bool component_start_used =
+            include_pairs &&
+            improveMapStart(standalone_start, config, evaluate_map, theta,
+                            initial, gradient);
+        warm_start_used = warm_start_used || component_start_used;
+        // A stationary warm start keeps the retained candidate as it is.
+        const bool stationary_warm_start =
+            warm_start_used && !component_start_used &&
+            warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
+                                settings.common.tolerance_sol);
+        bool optimized = std::isfinite(initial) && gradient.allFinite();
+        if (optimized && !stationary_warm_start) {
+            funcmin::RgminOpt optimizer;
+            optimizer.setAlgorithmSettings(settings);
+            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
+                                                  : RGMIN_LBFGS);
+            optimizer.optimize(rows, indices, targets, theta,
+                               &EnvironmentFitObjective::evaluate, objective,
+                               strength, rho0, &config);
+            optimized = !optimizer.failedOptim;
+        }
+        double value = initial;
+        if (!stationary_warm_start) {
+            EnergyAndGradient final_result(value, gradient);
+            objective.evaluate(theta, rows, indices, targets, final_result);
+            funcmin::applyMapPenalty(theta, config, value, &gradient);
+        }
+        optimized = optimized && std::isfinite(value) && value <= initial &&
+                    gradient.allFinite() && posterior.valid();
+        const bool feasible = std::isfinite(value) && value <= initial &&
+                              gradient.allFinite() && posterior.valid();
+        if (!include_pairs && feasible) standalone_start = theta;
+        if (settings.common.report_level >= 2) {
+            for (Eigen::Index i = 0; i < theta.size(); ++i)
+                std::fprintf(stderr,
+                             "[environment-fit] parameter=%lld theta=%.17g "
+                             "gradient=%.17g lower=%.17g upper=%.17g\n",
+                             static_cast<long long>(i), theta(i), gradient(i),
+                             config.parameter_lower.size()
+                                 ? config.parameter_lower(i)
+                                 : -std::numeric_limits<double>::infinity(),
+                             config.parameter_upper.size()
+                                 ? config.parameter_upper(i)
+                                 : std::numeric_limits<double>::infinity());
+        }
+        if (settings.common.check_derivative) {
+            const Eigen::VectorXd analytical = gradient;
+            const double center = value;
+            for (Eigen::Index i = 0; i < theta.size(); ++i) {
+                for (const double step: {1e-4, 1e-5, 1e-6}) {
+                    const bool central =
+                        theta(i) - step >= config.parameter_lower(i);
+                    Eigen::VectorXd point = theta, ignored;
+                    double first = 0.0, second = 0.0;
+                    point(i) += step;
+                    evaluate_map(point, first, ignored);
+                    point(i) = theta(i) + (central ? -step : 2.0 * step);
+                    evaluate_map(point, second, ignored);
+                    const double numerical =
+                        central ? (first - second) / (2.0 * step)
+                                : (-3.0 * center + 4.0 * first - second) /
+                                      (2.0 * step);
+                    std::fprintf(
+                        stderr,
+                        "[environment-derivative] parameter=%lld "
+                        "step=%.17g analytical=%.17g numerical=%.17g\n",
+                        static_cast<long long>(i), step, analytical(i),
+                        numerical);
+                }
+            }
+            evaluate_map(theta, value, gradient);
+        }
+        if (feasible) posterior.prepareLocalPrediction();
+        const double nlml = feasible ? posterior.negativeLogLikelihood()
+                                     : std::numeric_limits<double>::infinity();
+        const double loo = feasible
+                               ? posterior.negativeLogLeaveOneGeometryOut(count)
+                               : std::numeric_limits<double>::infinity();
+        // Model evidence compares feasible candidates. Optimizer stationarity
+        // is reported separately from the value of the fitted posterior.
+        const bool selected =
+            feasible && nlml < best_nlml && loo < baseline_loo;
+        if (selected) {
+            for (auto& evidence: active_kernel_evidence_)
+                evidence.selected = false;
+            state.posterior = std::move(posterior);
+            state.kernel_projection = std::move(objective.projection);
+            state.includes_pair = include_pairs;
+            state.kernel_name = include_pairs ? "pair+soap" : "soap";
+            state.environment_kernel =
+                std::make_shared<SpeciesEnvironmentKernel>(
+                    descriptor, objective.lengths(theta),
+                    std::exp(theta(0) + objective.log_output_variance),
+                    backend().local(), backend().environmentGpu());
+            state.kernel =
+                include_pairs
+                    ? std::make_shared<Sum>(
+                          std::vector<std::shared_ptr<const KernelOperator>>{
+                              pair_kernel, state.environment_kernel})
+                    : std::shared_ptr<const KernelOperator>(
+                          state.environment_kernel);
+            best_nlml = nlml;
+        }
+        active_kernel_evidence_.push_back(
+            {include_pairs ? "pair+soap" : "soap", nlml, loo, optimized,
+             selected, default_initial, initial, value, warm_start_used,
+             objective.evaluations});
+    }
+    if (report_level >= 1)
+        for (const auto& evidence: active_kernel_evidence_)
+            log_man << "Active kernel evidence: " << evidence.kernel << " NLML "
+                    << evidence.nlml << " geometry_LOO "
+                    << evidence.geometry_loo << " optimized "
+                    << evidence.optimized << " selected " << evidence.selected
+                    << " initial_MAP " << evidence.initial_map
+                    << " default_initial_MAP " << evidence.default_initial_map
+                    << " final_MAP " << evidence.final_map << " warm_start "
+                    << evidence.warm_start_used << " evaluations "
+                    << evidence.objective_evaluations << "\n";
+#else
+    (void)state;
+#endif
+}
+
+void GaussianProcessRegression::selectAdditivePairResidual(
+    ActivePosteriorState& state)
+{
+#ifdef USE_RGMIN
+    AtomsConfiguration additive_configuration = atoms_config;
+    if (length_scale_ties_.valid) {
+        // The independent pair process shares chemical parents; environment
+        // refinements and released scales belong to the many-body component.
+        for (Eigen::Index i = 0; i < additive_configuration.pairtype.size();
+             ++i) {
+            auto& type = additive_configuration.pairtype.data()[i];
+            if (type < 0) continue;
+            if (static_cast<std::size_t>(type) >=
+                length_scale_ties_.parent.size())
+                throw std::invalid_argument("invalid chemical pair parent");
+            type = length_scale_ties_.parent[static_cast<std::size_t>(type)];
+        }
+        additive_configuration.n_pt = length_scale_ties_.base_count;
+        additive_configuration.n_base_pt = 0;
+        additive_configuration.pair_type_parent.clear();
+    }
+    const Eigen::Index length_count = additive_configuration.n_pt;
+    if (length_count <= 0) return;
+    const AdditivePairKernel prototype(
+        additive_configuration, Eigen::VectorXd::Ones(length_count), 1.0);
+    const auto& pairs = prototype.pairs();
+    if (pairs.empty()) return;
+    const auto retained_kernel = state.kernel;
+    const bool retained_pair = state.includes_pair;
+    std::string retained_name = "pair";
+    for (const auto& evidence: active_kernel_evidence_)
+        if (evidence.selected) retained_name = evidence.kernel;
+    const Eigen::Index count = state.observations.R.rows();
+    const double baseline_nlml = state.posterior.negativeLogLikelihood();
+    const double baseline_loo =
+        state.posterior.negativeLogLeaveOneGeometryOut(count);
+    const Coord fit_positions =
+        state.conditioning.positions(state.observations.R);
+    const auto features = prototype.rowFeatures(fit_positions);
+    const Eigen::Index dimensions = prototype.dimensions();
+    // Types with pairs, their inverse-distance spread over the fit rows
+    // (the initial length scale) and the smallest nonzero separation of two
+    // sampled inverse distances (the length-scale floor).
+    std::vector<Eigen::Index> types;
+    Eigen::VectorXd spread(length_count), spacing(length_count);
+    for (Eigen::Index type = 0; type < length_count; ++type) {
+        std::vector<double> values;
+        for (const auto& row: features)
+            for (std::size_t p = 0; p < pairs.size(); ++p)
+                if (pairs[p].type == type)
+                    values.push_back(row.u(static_cast<Eigen::Index>(p)));
+        if (values.empty()) continue;
+        double mean = 0.0;
+        for (const double v: values)
+            mean += v;
+        mean /= static_cast<double>(values.size());
+        double variance = 0.0;
+        for (const double v: values)
+            variance += (v - mean) * (v - mean);
+        variance /= static_cast<double>(values.size());
+        std::sort(values.begin(), values.end());
+        double separation = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 1; i < values.size(); ++i) {
+            const double d = values[i] - values[i - 1];
+            if (d > 0.0) separation = std::min(separation, d);
+        }
+        types.push_back(type);
+        spread(type) = variance > 0.0 ? std::sqrt(2.0 * variance) : 1.0;
+        spacing(type) = std::isfinite(separation) ? separation : 0.0;
+    }
+    if (types.empty()) return;
+    const EigenMatrix pair_covariance =
+        retained_kernel->jointEnergyGradientCovariance(fit_positions);
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state.observations.R, rows, indices);
+    const Eigen::VectorXd targets = state.posterior.residual() / y_scale_;
+    const double residual_amplitude_floor =
+        std::log(likelihoodDiagonal(rows).mean() + jitter_sigma2);
+    const ConditionalPosterior background = state.posterior;
+    double best_nlml = baseline_nlml;
+    ScgOptimizationSettings settings = scg_opt_settings;
+    settings.active_parameters.clear();
+    settings.common.max_iter = 0;
+    settings.use_tail_lower_barrier = false;
+    Eigen::VectorXd standalone_start;
+    for (const bool include_pairs: {false, true}) {
+        ConditionalPosterior posterior = background;
+        const EigenMatrix fixed =
+            include_pairs ? pair_covariance
+                          : EigenMatrix::Zero(pair_covariance.rows(),
+                                              pair_covariance.cols());
+        AdditivePairFitObjective objective{
+            posterior,
+            state.conditioning,
+            features,
+            pairs,
+            dimensions,
+            length_count,
+            fixed,
+            types,
+            std::log(outputVarianceScaleSquared()),
+            backend().mpi(),
+            backend().local()};
+        const Eigen::Index parameters =
+            1 + static_cast<Eigen::Index>(types.size());
+        Eigen::VectorXd theta(parameters), rho0(parameters - 1);
+        // Every configuration sums one process per pair, so the residual
+        // variance of a configuration is the pair-process variance times
+        // the squared pair count.
+        theta(0) = sexpat_cov_func->combineParameters()(0) -
+                   2.0 * std::log(static_cast<double>(pairs.size()));
+        for (std::size_t index = 0; index < types.size(); ++index) {
+            const Eigen::Index i = static_cast<Eigen::Index>(index);
+            rho0(i) = spread(types[index]);
+            theta(i + 1) = std::log(rho0(i));
+        }
+        const double strength = 1e-4 + 1e-3 * count;
+        auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta,
+                                                      strength, rho0, settings);
+        config.parameter_lower = Eigen::VectorXd::Constant(
+            theta.size(), -std::numeric_limits<double>::infinity());
+        config.parameter_lower.tail(rho0.size()) =
+            rho0.array().log() +
+            0.5 * std::log(std::numeric_limits<double>::epsilon());
+        for (std::size_t index = 0; index < types.size(); ++index) {
+            const Eigen::Index i = static_cast<Eigen::Index>(index);
+            const double floor = spacing(types[index]);
+            if (!(floor > 0.0)) continue;
+            const double log_floor = std::log(floor);
+            config.parameter_lower(i + 1) =
+                std::max(config.parameter_lower(i + 1), log_floor);
+            theta(i + 1) = std::max(theta(i + 1), log_floor);
+        }
+        config.parameter_lower(0) = residual_amplitude_floor;
+        theta(0) = std::max(theta(0), residual_amplitude_floor);
+        funcmin::restoreMapAmplitudeFeasibility(theta, config);
+        double initial = 0.0;
+        Eigen::VectorXd gradient;
+        const auto evaluate_map = [&](const Eigen::VectorXd& point,
+                                      double& value,
+                                      Eigen::VectorXd& derivative) {
+            EnergyAndGradient result(value, derivative);
+            objective.evaluate(point, rows, indices, targets, result);
+            funcmin::applyMapPenalty(point, config, value, &derivative);
+        };
+        evaluate_map(theta, initial, gradient);
+        const double default_initial = initial;
+        const Eigen::VectorXd fit_start = theta;
+        const Eigen::VectorXd fit_start_gradient = gradient;
+        bool warm_start_used = false;
+        if (active_posterior_ && active_posterior_->additive_kernel) {
+            const auto& retained = *active_posterior_->additive_kernel;
+            Eigen::VectorXd warm = theta;
+            warm(0) = std::log(retained.magnitudeVariance()) -
+                      objective.log_output_variance;
+            if (retained.lengthScales().size() == length_count)
+                for (std::size_t index = 0; index < types.size(); ++index)
+                    warm(static_cast<Eigen::Index>(index) + 1) =
+                        std::log(retained.lengthScales()(types[index]));
+            warm_start_used = improveMapStart(warm, config, evaluate_map, theta,
+                                              initial, gradient);
+        }
+        // The standalone optimum seeds the sum only when it improves the
+        // sum's own MAP objective. Its covariance changes in the sum, so
+        // this start still goes through the composite optimizer.
+        const bool component_start_used =
+            include_pairs &&
+            improveMapStart(standalone_start, config, evaluate_map, theta,
+                            initial, gradient);
+        warm_start_used = warm_start_used || component_start_used;
+        // A stationary warm start keeps the retained candidate as it is.
+        const bool stationary_warm_start =
+            warm_start_used && !component_start_used &&
+            warmStartStationary(fit_start, fit_start_gradient, theta, gradient,
+                                settings.common.tolerance_sol);
+        bool optimized = std::isfinite(initial) && gradient.allFinite();
+        if (optimized && !stationary_warm_start) {
+            funcmin::RgminOpt optimizer;
+            optimizer.setAlgorithmSettings(settings);
+            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
+                                                  : RGMIN_LBFGS);
+            optimizer.optimize(rows, indices, targets, theta,
+                               &AdditivePairFitObjective::evaluate, objective,
+                               strength, rho0, &config);
+            optimized = !optimizer.failedOptim;
+        }
+        double value = initial;
+        if (!stationary_warm_start) {
+            EnergyAndGradient final_result(value, gradient);
+            objective.evaluate(theta, rows, indices, targets, final_result);
+            funcmin::applyMapPenalty(theta, config, value, &gradient);
+        }
+        optimized = optimized && std::isfinite(value) && value <= initial &&
+                    gradient.allFinite() && posterior.valid();
+        const bool feasible = std::isfinite(value) && value <= initial &&
+                              gradient.allFinite() && posterior.valid();
+        if (!include_pairs && feasible) standalone_start = theta;
+        if (feasible) posterior.prepareLocalPrediction();
+        const double nlml = feasible ? posterior.negativeLogLikelihood()
+                                     : std::numeric_limits<double>::infinity();
+        const double loo = feasible
+                               ? posterior.negativeLogLeaveOneGeometryOut(count)
+                               : std::numeric_limits<double>::infinity();
+        const bool selected =
+            feasible && nlml < best_nlml && loo < baseline_loo;
+        const std::string name =
+            include_pairs ? retained_name + "+additive" : "additive";
+        if (selected) {
+            for (auto& evidence: active_kernel_evidence_)
+                evidence.selected = false;
+            state.posterior = std::move(posterior);
+            state.kernel_projection = std::move(objective.projection);
+            state.additive_kernel = std::make_shared<AdditivePairKernel>(
+                additive_configuration, objective.lengths(theta),
+                std::exp(theta(0) + objective.log_output_variance));
+            if (!include_pairs) {
+                state.environment_kernel = nullptr;
+                state.cartesian_kernel = nullptr;
+            }
+            state.includes_pair = include_pairs && retained_pair;
+            state.kernel_name = name;
+            state.kernel =
+                include_pairs
+                    ? std::make_shared<Sum>(
+                          std::vector<std::shared_ptr<const KernelOperator>>{
+                              retained_kernel, state.additive_kernel})
+                    : std::shared_ptr<const KernelOperator>(
+                          state.additive_kernel);
+            best_nlml = nlml;
+        }
+        active_kernel_evidence_.push_back(
+            {name, nlml, loo, optimized, selected, default_initial, initial,
+             value, warm_start_used, objective.evaluations});
+    }
+    if (report_level >= 1)
+        for (const auto& evidence: active_kernel_evidence_)
+            log_man << "Active kernel evidence: " << evidence.kernel << " NLML "
+                    << evidence.nlml << " geometry_LOO "
+                    << evidence.geometry_loo << " optimized "
+                    << evidence.optimized << " selected " << evidence.selected
+                    << " initial_MAP " << evidence.initial_map
+                    << " default_initial_MAP " << evidence.default_initial_map
+                    << " final_MAP " << evidence.final_map << " warm_start "
+                    << evidence.warm_start_used << " evaluations "
+                    << evidence.objective_evaluations << "\n";
+#else
+    (void)state;
+#endif
+}
+
+bool GaussianProcessRegression::refreshActivePosterior(
+    const Observation& full_observation)
+{
+    if (!active_posterior_) return false;
+    const auto retained = active_posterior_;
+    return reconditionActivePosterior(full_observation, *retained);
+}
+
+bool GaussianProcessRegression::reconditionActivePosterior(
+    const Observation& full_observation, const ActivePosteriorState& retained)
+{
+    auto state = prepareActivePosterior(full_observation);
+    if (!state) return false;
+    EigenMatrix covariance = EigenMatrix::Zero(state->posterior.channels(),
+                                               state->posterior.channels());
+    if (retained.kernel)
+        covariance = retained.kernel->jointEnergyGradientCovariance(
+            state->observations.R);
+    if (!state->posterior.condition(covariance)) return false;
+    state->kernel = retained.kernel;
+    state->environment_kernel = retained.environment_kernel;
+    state->cartesian_kernel = retained.cartesian_kernel;
+    state->additive_kernel = retained.additive_kernel;
+    state->includes_pair = retained.includes_pair;
+    state->kernel_name = retained.kernel_name;
+    state->fitted_lengths = retained.fitted_lengths;
+    state->fitted_theta = retained.fitted_theta;
+    prepareActivePosteriorMeanExpansion(*state);
+    active_posterior_ = std::move(state);
+    ++factor_epoch_;
+    return true;
+}
+
+void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
+    ActivePosteriorState& state)
+{
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
+    state.residual_cross =
+        state.kernel
+            ? makeKernelCrossCovariance(state.kernel, state.observations.R)
+            : KernelOperator::CrossCovarianceFunction{};
+    state.residual_mean =
+        state.kernel ? makeKernelMean(state.kernel, state.observations.R,
+                                      state.posterior.weights())
+                     : KernelOperator::MeanFunction{};
+    state.residual_hessian =
+        state.kernel ? makeKernelMeanHessian(state.kernel, state.observations.R,
+                                             state.posterior.weights())
+                     : KernelOperator::MeanHessianPreparation{};
+    state.mean_weights.resize(0);
+    state.background_mean = {};
+    state.background_hessian = {};
+    if (!sexpat_cov_func ||
+        (use_hssvd_backend_ &&
+         (!hssvd_dual_kernel_ || hssvd_local_active_set_size_ > 0)))
+        return;
+    const Eigen::Index old_count = full_fit_observations_.R.rows();
+    const Eigen::Index added_count = state.observations.R.rows();
+    const Eigen::Index count = old_count + added_count;
+    const Eigen::Index dof = state.observations.R.cols();
+    const Eigen::VectorXd alpha =
+        (use_hssvd_backend_ || descriptor_predictor_ready_)
+            ? hssvd_dual_predict_weights_
+            : unpermuteTrainingVector(a);
+    if (alpha.size() != old_count * (dof + 1)) return;
+    const Eigen::VectorXd correction = conditionalBackgroundMeanWeights(
+        state.observations.R, state.posterior.weights());
+    if (correction.size() != alpha.size() || !correction.allFinite()) return;
+    // m = k_X (s alpha - s^2 S K_XA w) + k_A s^2 w + k_residual w.
+    // These are fitted mean coefficients; no query state is retained.
+    const Eigen::VectorXd old_weights =
+        y_scale_ * alpha - outputVarianceScaleSquared() * correction;
+    const Eigen::VectorXd added_weights =
+        outputVarianceScaleSquared() * state.posterior.weights();
+    state.mean_positions.resize(count, dof);
+    state.mean_positions.topRows(old_count) = full_fit_observations_.R;
+    state.mean_positions.bottomRows(added_count) = state.observations.R;
+    state.mean_weights.resize(count * (dof + 1));
+    for (Eigen::Index channel = 0; channel <= dof; ++channel) {
+        state.mean_weights.segment(channel * count, old_count) =
+            old_weights.segment(channel * old_count, old_count);
+        state.mean_weights.segment(channel * count + old_count, added_count) =
+            added_weights.segment(channel * added_count, added_count);
+    }
+    auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
+    primitive->clearDistanceCache();
+    auto background = primitive->assembledOperator();
+    if (!background)
+        background = std::make_shared<Sexpat>(std::move(primitive));
+    state.background_mean =
+        makeKernelMean(background, state.mean_positions, state.mean_weights);
+    state.background_hessian = makeKernelMeanHessian(
+        background, state.mean_positions, state.mean_weights);
+    const double constant =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    state.background_mean_offset = static_cast<double>(
+        static_cast<long double>(y_mean_) +
+        constant * state.mean_weights.head(count).cast<long double>().sum());
+}
+
+GaussianProcessRegression::MeanHessianAction
+GaussianProcessRegression::prepareMeanHessian(const Coord& R)
+{
+    if (R.rows() != 1 || R.cols() == 0 || !R.allFinite()) return {};
+    MeanHessianAction prepared;
+    bool add_physical_prior = false;
+    if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
+        active_posterior_->background_hessian) {
+        requireActivePosteriorBackground();
+        const auto& state = *active_posterior_;
+        auto background = state.background_hessian(R.row(0).transpose());
+        auto residual = state.residual_hessian
+                            ? state.residual_hessian(R.row(0).transpose())
+                            : MeanHessianAction{};
+        if (background && (!state.kernel || residual)) {
+            prepared = [background = std::move(background),
+                        residual = std::move(residual),
+                        dof = R.cols()](const Eigen::VectorXd& direction,
+                                        Eigen::VectorXd& action) {
+                if (direction.size() != dof || !direction.allFinite() ||
+                    !background(direction, action) || action.size() != dof)
+                    return false;
+                if (residual) {
+                    Eigen::VectorXd term;
+                    if (!residual(direction, term) || term.size() != dof)
+                        return false;
+                    action += term;
+                }
+                return action.allFinite();
+            };
+            add_physical_prior = true;
+        }
+    } else if (!active_posterior_ && sexpat_cov_func &&
+               is_decomposed_succesfully &&
+               uncertainty_mode_ == UncertaintyMode::MAP &&
+               (!use_hssvd_backend_ ||
+                (hssvd_dual_kernel_ && hssvd_local_active_set_size_ == 0))) {
+        const auto& positions = full_fit_observations_.R;
+        const Eigen::VectorXd weights =
+            y_scale_ * ((use_hssvd_backend_ || descriptor_predictor_ready_)
+                            ? hssvd_dual_predict_weights_
+                            : unpermuteTrainingVector(a));
+        if (positions.rows() > 0 && positions.cols() == R.cols() &&
+            weights.size() == positions.rows() * (R.cols() + 1)) {
+            auto primitive = std::make_shared<SexpatCF>(*sexpat_cov_func);
+            primitive->clearDistanceCache();
+            auto kernel = primitive->assembledOperator();
+            if (!kernel)
+                kernel = std::make_shared<Sexpat>(std::move(primitive));
+            prepared = makeKernelMeanHessian(kernel, positions,
+                                             weights)(R.row(0).transpose());
+            add_physical_prior = static_cast<bool>(prepared);
+        }
+    }
+    if (prepared && add_physical_prior) {
+        const auto prior_pairs =
+            ffPriorMeanActive()    ? ff_prior_mean_->hessianPairs(R.row(0))
+            : zblPriorMeanActive() ? zbl_prior_mean_->hessianPairs(R.row(0))
+                                   : std::vector<priors::PriorHessianPair>{};
+        if (!prior_pairs.empty())
+            prepared = [mean = std::move(prepared), prior_pairs](
+                           const Eigen::VectorXd& direction,
+                           Eigen::VectorXd& action) {
+                if (!mean(direction, action)) return false;
+                action +=
+                    priors::applyPriorHessianPairs(prior_pairs, direction);
+                return action.allFinite();
+            };
+    }
+    if (!prepared) {
+        auto hessian = std::make_shared<PreparedHssvdHessianVector>();
+        if (prepareMeanHessianVectorHssvd(R, *hessian))
+            prepared = [this, hessian = std::move(hessian)](
+                           const Eigen::VectorXd& direction,
+                           Eigen::VectorXd& action) {
+                return applyMeanHessianVectorHssvd(*hessian, direction, action);
+            };
+    }
+    return [this, R, prepared = std::move(prepared)](
+               const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+        if (direction.size() != R.cols() || !direction.allFinite())
+            return false;
+        if (prepared && prepared(direction, action)) return true;
+        return calculateMeanHessianVectorDispatched(R, direction, action);
+    };
+}
+
+bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector)
+{
+    if (!active_posterior_ &&
+        calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
+        return true;
+    hessian_vector.resize(0);
+    if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
+        !direction.allFinite() || !sexpat_cov_func)
+        return false;
+    const double norm = direction.norm();
+    if (!std::isfinite(norm)) return false;
+    if (norm == 0.0) {
+        hessian_vector = Eigen::VectorXd::Zero(direction.size());
+        return true;
+    }
+    if (!active_posterior_ && is_decomposed_succesfully &&
+        uncertainty_mode_ == UncertaintyMode::MAP &&
+        (sexpat_cov_func->usesManifoldChart() ||
+         sexpat_cov_func->usesGeodesicHeatKernel()) &&
+        R_matrix.rows() == a.size() && R_matrix.cols() >= R.cols() &&
+        a.size() > 0 && a.size() % (R.cols() + 1) == 0) {
+        const Eigen::Index count = a.size() / (R.cols() + 1);
+        const Coord training = R_matrix.topRows(count).leftCols(R.cols());
+        const Eigen::VectorXd weights = y_scale_ * unpermuteTrainingVector(a);
+        if (sexpat_cov_func->meanHessianVector(training, weights,
+                                               R.row(0).transpose(), direction,
+                                               hessian_vector)) {
+            if (ffPriorMeanActive())
+                hessian_vector += priors::applyPriorHessianPairs(
+                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
+            else if (zblPriorMeanActive())
+                hessian_vector += priors::applyPriorHessianPairs(
+                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+            return hessian_vector.allFinite();
+        }
+    }
+    if (active_posterior_ && active_posterior_->mean_weights.size() > 0) {
+        requireActivePosteriorBackground();
+        const auto& state = *active_posterior_;
+        const auto residual_action =
+            state.residual_hessian
+                ? state.residual_hessian(R.row(0).transpose())
+                : MeanHessianAction{};
+        const auto background_action =
+            state.background_hessian
+                ? state.background_hessian(R.row(0).transpose())
+                : MeanHessianAction{};
+        Eigen::VectorXd residual = Eigen::VectorXd::Zero(direction.size());
+        if ((!state.kernel ||
+             (residual_action && residual_action(direction, residual))) &&
+            background_action && background_action(direction, hessian_vector)) {
+            hessian_vector += residual;
+            if (ffPriorMeanActive())
+                hessian_vector += priors::applyPriorHessianPairs(
+                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
+            else if (zblPriorMeanActive())
+                hessian_vector += priors::applyPriorHessianPairs(
+                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+            return hessian_vector.allFinite();
+        }
+    }
+    const Eigen::VectorXd unit = direction / norm;
+    Eigen::VectorXd features, rate, gradient_norms;
+    std::vector<int> types;
+    InverseDistanceDescriptor::computeDirectionalFeatures(
+        R, atoms_config, unit, features, rate, types, &gradient_norms);
+    const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+    double inverse_step_scale = 0.0;
+    // A tangent direction can have zero descriptor rate and finite curvature.
+    // Full Cartesian gradient norms keep its stencil on the molecular scale.
+    for (Eigen::Index i = 0; i < rate.size(); ++i) {
+        const Eigen::Index type = lengths.size() == 1 ? 0 : types[i];
+        if (type >= lengths.size() || !(lengths.data()[type] > 0.0))
+            return false;
+        inverse_step_scale = std::max(inverse_step_scale,
+                                      gradient_norms(i) / lengths.data()[type]);
+        if (features(i) > 0.0)
+            inverse_step_scale =
+                std::max(inverse_step_scale, gradient_norms(i) / features(i));
+        if (active_posterior_ &&
+            type < active_posterior_->fitted_lengths.size())
+            inverse_step_scale = std::max(
+                inverse_step_scale,
+                gradient_norms(i) / active_posterior_->fitted_lengths(type));
+    }
+    if (active_posterior_ && active_posterior_->environment_kernel)
+        inverse_step_scale = std::max(
+            inverse_step_scale,
+            active_posterior_->environment_kernel->directionalInverseLength(
+                R.row(0).transpose(), unit));
+    if (active_posterior_ && active_posterior_->cartesian_kernel) {
+        const auto& kernel = *active_posterior_->cartesian_kernel;
+        inverse_step_scale = std::max(
+            inverse_step_scale,
+            (kernel.chart().jacobian(R.row(0).transpose()) * unit).norm() /
+                kernel.lengthScale());
+    }
+    if (!std::isfinite(inverse_step_scale)) return false;
+    const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2) /
+                        (inverse_step_scale > 0.0 ? inverse_step_scale : 1.0);
+    Observation stencil;
+    stencil.R.resize(4, R.cols());
+    constexpr double shifts[] = {-2.0, -1.0, 1.0, 2.0};
+    for (Eigen::Index i = 0; i < 4; ++i)
+        stencil.R.row(i) = R.row(0) + shifts[i] * step * unit.transpose();
+    calculatePotentialDispatched(stencil);
+    if (stencil.G.rows() != 4 || stencil.G.cols() != R.cols() ||
+        !stencil.G.allFinite())
+        return false;
+    hessian_vector =
+        (norm / (12.0 * step)) * (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
+                                  (stencil.G.row(3) - stencil.G.row(0)))
+                                     .transpose();
+    return hessian_vector.allFinite();
+}
+
+void GaussianProcessRegression::activePosteriorCovarianceBlocks(
+    const EigenMatrix& positions, EigenMatrix& prior, EigenMatrix& cross)
+{
+    requireActivePosteriorBackground();
+    const auto& state = *active_posterior_;
+    // Every block belongs to the background used by the conditioning factor;
+    // choosing another subset at a query does not define that posterior.
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
+    const Eigen::Index n = positions.rows();
+    const Eigen::Index m = state.observations.R.rows();
+    const Eigen::Index dimensions = positions.cols();
+    if (dimensions != state.observations.R.cols() || !positions.allFinite())
+        throw std::invalid_argument("invalid active posterior query geometry");
+    if (n == 0) {
+        prior.resize(0, 0);
+        cross.resize(0, m * (dimensions + 1));
+        return;
+    }
+    if (detail::matrixExactlyEqual(positions, state.observations.R)) {
+        calculateBackgroundObservationPosteriorCovariance(positions, prior,
+                                                          false);
+        if (state.kernel)
+            prior += state.kernel->jointEnergyGradientCovariance(positions);
+        cross = prior;
+        return;
+    }
+
+    calculateBackgroundObservationPosteriorCovariance(positions, prior, false);
+    calculateBackgroundObservationPosteriorCrossCovariance(
+        positions, state.observations.R, cross);
+    if (state.kernel) {
+        prior += state.kernel->jointEnergyGradientCovariance(positions);
+        cross += state.residual_cross(positions);
+    }
+}
+
+void GaussianProcessRegression::calculateActivePosteriorMean(
+    Observation& observation)
+{
+    requireActivePosteriorBackground();
+    if (observation.R.rows() == 0) {
+        observation.E.resize(1, 0);
+        observation.G.resize(0, observation.R.cols());
+        return;
+    }
+    const auto& state = *active_posterior_;
+    // Coincident background channels retain the statistical-noise identities
+    // used by the spectral covariance. Other queries contract the immutable
+    // mean expansion without rebuilding cross tensors or solving a factor.
+    bool coincident = false;
+    if (state.background_mean && canUseHssvdVariance()) {
+        for (Eigen::Index i = 0; i < observation.R.rows() && !coincident; ++i)
+            for (Eigen::Index j = 0; j < state.mean_positions.rows(); ++j)
+                if ((observation.R.row(i).array() ==
+                     state.mean_positions.row(j).array())
+                        .all()) {
+                    coincident = true;
+                    break;
+                }
+    }
+    if (state.background_mean && !coincident) {
+        Eigen::VectorXd mean = state.background_mean(observation.R);
+        mean.head(observation.R.rows()).array() += state.background_mean_offset;
+        if (state.kernel) mean += state.residual_mean(observation.R);
+        if (!mean.allFinite())
+            throw std::invalid_argument("nonfinite fitted conditional mean");
+        assignObservationChannels(mean, observation);
+        addPriorMeanToObservation(observation);
+        return;
+    }
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
+    calculateBackgroundPotentialDispatched(observation);
+    const Eigen::VectorXd& weights = state.posterior.weights();
+    EigenMatrix cross;
+    calculateBackgroundObservationPosteriorCrossCovariance(
+        observation.R, state.observations.R, cross, &weights);
+    Eigen::VectorXd mean = observationChannels(observation) + cross.col(0);
+    if (state.kernel) mean += state.residual_mean(observation.R);
+    if (!mean.allFinite())
+        throw std::invalid_argument("nonfinite conditional posterior mean");
+    assignObservationChannels(mean, observation);
+}
+
+void GaussianProcessRegression::calculateActivePosteriorCovariance(
+    const EigenMatrix& positions, EigenMatrix& covariance)
+{
+    EigenMatrix prior, cross;
+    activePosteriorCovarianceBlocks(positions, prior, cross);
+    covariance = active_posterior_->posterior.predictCovariance(prior, cross);
+}
+
+std::optional<JointObservationVarianceReduction>
+GaussianProcessRegression::calculateObservationForceVarianceReduction(
+    const EigenMatrix& positions, const Eigen::Index candidate_query,
+    const std::vector<Eigen::Index>& target_queries,
+    const double noise_variance, const bool allow_hssvd_local)
+{
+    const Eigen::Index count = positions.rows();
+    const Eigen::Index dimensions = positions.cols();
+    const Eigen::Index channels = dimensions + 1;
+    if (count <= 0 || dimensions <= 0 || candidate_query < 0 ||
+        candidate_query >= count || target_queries.empty() ||
+        !positions.allFinite() || !std::isfinite(noise_variance) ||
+        noise_variance < 0.0)
+        return std::nullopt;
+    std::vector<bool> seen(static_cast<std::size_t>(count), false);
+    for (const Eigen::Index target: target_queries) {
+        if (target < 0 || target >= count || seen[target]) return std::nullopt;
+        seen[target] = true;
+    }
+    if (!active_posterior_ || !active_posterior_->kernel ||
+        detail::matrixExactlyEqual(positions,
+                                   active_posterior_->observations.R)) {
+        EigenMatrix covariance;
+        calculateObservationPosteriorCovariance(positions, covariance,
+                                                allow_hssvd_local);
+        return jointObservationForceVarianceReduction(
+            covariance, count, dimensions, candidate_query, target_queries,
+            noise_variance);
+    }
+
+    requireActivePosteriorBackground();
+    const auto& state = *active_posterior_;
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
+    if (dimensions != state.observations.R.cols())
+        throw std::invalid_argument("invalid active posterior query geometry");
+    EigenMatrix background, whitened;
+    calculateBackgroundObservationPosteriorCovariance(positions, background,
+                                                      false);
+    {
+        EigenMatrix cross;
+        calculateBackgroundObservationPosteriorCrossCovariance(
+            positions, state.observations.R, cross);
+        cross += state.residual_cross(positions);
+        whitened = state.posterior.whitenPredictionCrossCovariance(cross);
+    }
+    if (!background.allFinite()) return std::nullopt;
+
+    const Coord candidate_position = positions.middleRows(candidate_query, 1);
+    EigenMatrix candidate =
+        state.kernel->jointEnergyGradientCovariance(candidate_position);
+    EigenMatrix candidate_whitened(whitened.rows(), channels);
+    for (Eigen::Index channel = 0; channel < channels; ++channel)
+        candidate_whitened.col(channel) =
+            whitened.col(channel * count + candidate_query);
+    candidate.noalias() -= candidate_whitened.transpose() * candidate_whitened;
+    for (Eigen::Index row = 0; row < channels; ++row)
+        for (Eigen::Index column = 0; column < channels; ++column)
+            candidate(row, column) +=
+                background(row * count + candidate_query,
+                           column * count + candidate_query);
+
+    // The same candidate precision weights serve every reference geometry.
+    // Residual self blocks contribute only their force diagonal to the trace.
+    const auto candidate_cross =
+        makeKernelCrossCovariance(state.kernel, candidate_position);
+    EigenMatrix target_candidate(target_queries.size() * dimensions, channels);
+    double target_variance = 0.0;
+    Eigen::Index first = 0;
+    for (const Eigen::Index target: target_queries) {
+        const Coord target_position = positions.middleRows(target, 1);
+        const EigenMatrix residual_self =
+            state.kernel->jointEnergyGradientCovariance(target_position);
+        target_candidate.middleRows(first, dimensions) =
+            candidate_cross(target_position).bottomRows(dimensions);
+        for (Eigen::Index channel = 1; channel < channels; ++channel) {
+            const Eigen::Index source = channel * count + target;
+            target_variance += background(source, source) +
+                               residual_self(channel, channel) -
+                               whitened.col(source).squaredNorm();
+            target_candidate.row(first + channel - 1).noalias() -=
+                whitened.col(source).transpose() * candidate_whitened;
+            for (Eigen::Index column = 0; column < channels; ++column)
+                target_candidate(first + channel - 1, column) +=
+                    background(source, column * count + candidate_query);
+        }
+        first += dimensions;
+    }
+    return jointObservationVarianceReduction(std::move(candidate),
+                                             target_candidate, target_variance,
+                                             noise_variance);
+}
+
+double GaussianProcessRegression::calculateActivePosteriorFunctionalVariance(
+    const EigenMatrix& positions, const Eigen::VectorXd& weights)
+{
+    requireActivePosteriorBackground();
+    const auto& state = *active_posterior_;
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
+    if (positions.cols() != state.observations.R.cols())
+        throw std::invalid_argument("invalid active posterior query geometry");
+    if (detail::matrixExactlyEqual(positions, state.observations.R)) {
+        EigenMatrix covariance;
+        calculateActivePosteriorCovariance(positions, covariance);
+        return static_cast<double>(weights.cast<long double>().dot(
+            covariance.cast<long double>() * weights.cast<long double>()));
+    }
+    EigenMatrix prior(1, 1), cross;
+    prior(0, 0) =
+        calculateBackgroundObservationFunctionalVariance(positions, weights);
+    calculateBackgroundObservationPosteriorCrossCovariance(
+        state.observations.R, positions, cross, &weights);
+    if (state.kernel) {
+        const EigenMatrix residual_prior =
+            state.kernel->jointEnergyGradientCovariance(positions);
+        prior(0, 0) += static_cast<double>(weights.cast<long double>().dot(
+            residual_prior.cast<long double>() * weights.cast<long double>()));
+        cross.col(0) +=
+            (state.residual_cross(positions).transpose().cast<long double>() *
+             weights.cast<long double>())
+                .cast<double>();
+    }
+    return state.posterior.predictCovariance(prior, cross.transpose())(0, 0);
+}
+
+void GaussianProcessRegression::calculateActivePosteriorVariance(
+    Observation& observation)
+{
+    ScopedVarianceTimer variance_timer;
+    requireActivePosteriorBackground();
+    const auto& state = *active_posterior_;
+    const VarianceSubsetScope subset(variance_subset_configurations_,
+                                     variance_subset_forced_ids_,
+                                     state.background_subset_ids);
+    Eigen::VectorXd variance;
+    if (detail::matrixExactlyEqual(observation.R, state.observations.R)) {
+        EigenMatrix covariance;
+        calculateActivePosteriorCovariance(observation.R, covariance);
+        variance = covariance.diagonal();
+    } else {
+        if (observation.R.cols() != state.observations.R.cols() ||
+            !observation.R.allFinite())
+            throw std::invalid_argument(
+                "invalid active posterior query geometry");
+        if (observation.R.rows() == 0) {
+            observation.E.resize(1, 0);
+            observation.G.resize(0, observation.R.cols());
+            return;
+        }
+        EigenMatrix diagonal, cross;
+        calculateBackgroundObservationPosteriorCovariance(
+            observation.R, diagonal, false, true);
+        calculateBackgroundObservationPosteriorCrossCovariance(
+            observation.R, state.observations.R, cross);
+        variance = diagonal.col(0);
+        if (state.kernel) {
+            variance +=
+                state.kernel->jointEnergyGradientDiagonal(observation.R);
+            cross += state.residual_cross(observation.R);
+        }
+        variance = state.posterior.predictVariance(variance, cross);
+    }
+    if (variance_convention_ == VarianceConvention::Predictive) {
+        EigenMatrix rows;
+        Eigen::VectorXd indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            observation.R, rows, indices);
+        variance += likelihoodDiagonal(rows) * outputVarianceScaleSquared();
+    }
+    // Reported uncertainty retains the background's calibration convention;
+    // the joint covariance operator carries the latent statistical covariance.
+    variance *= reportedVarianceCalibrationFactor();
+    assignObservationChannels(variance, observation);
+}
+
+}  // namespace gpr
