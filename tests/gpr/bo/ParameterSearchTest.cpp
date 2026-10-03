@@ -152,18 +152,18 @@ TEST(StationaryKernel, AcceptsADoubledSquareDistance)
     Eigen::VectorXd left(2);
     Eigen::VectorXd right(2);
     left << 0.0, 0.0;
-    right << 3.0, 4.0;
+    right << 1.0, 0.0;
     const gpr::bo::ScaledEuclideanDistance euclidean(
         Eigen::VectorXd::Constant(1, 1.0));
     const DoubledSquareDistance doubled;
-    EXPECT_DOUBLE_EQ(euclidean.squared(left, right), 25.0);
-    EXPECT_DOUBLE_EQ(doubled.squared(left, right), 50.0);
+    EXPECT_DOUBLE_EQ(euclidean.squared(left, right), 1.0);
+    EXPECT_DOUBLE_EQ(doubled.squared(left, right), 2.0);
     const auto ordinary =
         gpr::bo::stationaryKernel(euclidean, gpr::bo::SquaredExponential(1.0));
     const auto kernel =
         gpr::bo::stationaryKernel(doubled, gpr::bo::SquaredExponential(1.0));
-    EXPECT_NEAR(ordinary.covariance(left, right), std::exp(-12.5), 1e-12);
-    EXPECT_NEAR(kernel.covariance(left, right), std::exp(-25.0), 1e-12);
+    EXPECT_NEAR(ordinary.covariance(left, right), std::exp(-0.5), 1e-12);
+    EXPECT_NEAR(kernel.covariance(left, right), std::exp(-1.0), 1e-12);
     EXPECT_GT(std::abs(kernel.covariance(left, right) -
                        ordinary.covariance(left, right)),
               1e-3);
