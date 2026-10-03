@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <stdexcept>
+
+#include "gpr/bo/StationaryKernel.h"
+
+TEST(RadialDerivative, PreservesSquaredExponentialValues)
+{
+    const gpr::bo::SquaredExponential radial(2.0);
+    EXPECT_NEAR(radial(1.0), 2.0 * std::exp(-0.5), 1e-12);
+    EXPECT_DOUBLE_EQ(radial.derivative(0.0), -1.0);
+    EXPECT_DOUBLE_EQ(radial.secondDerivative(0.0), 0.5);
+    EXPECT_DOUBLE_EQ(radial.derivative(1.0), -0.5 * radial(1.0));
+    EXPECT_DOUBLE_EQ(radial.secondDerivative(1.0), 0.25 * radial(1.0));
+    EXPECT_NEAR(radial(26.0), 2.0 * std::exp(-13.0), 1e-12);
+    EXPECT_NEAR(radial(13.0), 2.0 * std::exp(-0.5 * 13.0), 1e-12);
+    EXPECT_GT(std::abs(radial(26.0) - radial(13.0)), 1e-3);
+}
+
+TEST(RadialDerivative, UsesRightHandMaternDerivatives)
+{
+    const gpr::bo::Matern52 radial(2.0);
+    EXPECT_NEAR(radial(1.0), 1.0479882176636406, 1e-12);
+    EXPECT_DOUBLE_EQ(radial(-1.0), radial(0.0));
+    EXPECT_DOUBLE_EQ(radial.derivative(0.0), -5.0 / 3.0);
+    EXPECT_DOUBLE_EQ(radial.secondDerivative(0.0), 25.0 / 6.0);
+    EXPECT_TRUE(std::isfinite(radial.derivative(0.0)));
+    EXPECT_TRUE(std::isfinite(radial.secondDerivative(0.0)));
+    EXPECT_THROW(radial.derivative(-1.0), std::invalid_argument);
+    EXPECT_THROW(radial.secondDerivative(-1.0), std::invalid_argument);
+
+    constexpr double q = 1.0;
+    constexpr double step = 1e-6;
+    const double slope = (radial(q + step) - radial(q - step)) / (2.0 * step);
+    EXPECT_NEAR(radial.derivative(q), slope, 1e-8);
+    const double curve =
+        (radial.derivative(q + step) - radial.derivative(q - step)) /
+        (2.0 * step);
+    EXPECT_NEAR(radial.secondDerivative(q), curve, 1e-6);
+
+    const double value = radial(q);
+    EXPECT_GT(std::abs(radial.derivative(q) / value + 0.5), 1e-3);
+    EXPECT_GT(std::abs(radial.secondDerivative(q) / value - 0.25), 1e-3);
+}
