@@ -103,20 +103,19 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const std::vector<bool> active_parameters =
         map_cfg.active_parameters.empty() ? std::vector<bool>(dim, true)
                                           : map_cfg.active_parameters;
-    const bool reuse = persistent_session && session != nullptr &&
-                       session_dim == dim && session_method == method &&
-                       session_memory == ctrl.memory &&
-                       session_gtol == ctrl.gtol &&
-                       session_maxmove == ctrl.maxmove &&
-                       session_active == active_parameters;
+    const bool reuse =
+        persistent_session && session != nullptr && session_dim == dim &&
+        session_method == method && session_memory == ctrl.memory &&
+        session_gtol == ctrl.gtol && session_maxmove == ctrl.maxmove &&
+        session_active == active_parameters;
     if (reuse) {
         // The box bounds the next fit's rows, not the curvature the
         // memory holds: a changed box (the amplitude ceiling and the
         // length-scale floors follow the data) is re-applied to the kept
         // session.
-        const bool box_changed = session_has_box != has_box ||
-                                 (has_box && (session_lower != lower ||
-                                              session_upper != upper));
+        const bool box_changed =
+            session_has_box != has_box ||
+            (has_box && (session_lower != lower || session_upper != upper));
         if (box_changed &&
             session->set_box(has_box ? lower.data() : nullptr,
                              has_box ? upper.data() : nullptr, dim) != 0) {
@@ -140,8 +139,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                          "fit's memory.\n");
         }
     } else {
-        session = std::make_unique<rgmin::Solver>(method, ctrl.to_control(),
-                                                  dim);
+        session =
+            std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
         const int highs_status = session->set_highs(true);
         if (maxmove > 0.0) session->set_maxmove(maxmove);
         if (has_box) {
@@ -177,8 +176,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
              ++iteration) {
             const std::vector<double> previous = wbuf;
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
-            report = session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx,
-                                   xt.get());
+            report =
+                session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt.get());
             if (ctx.failure.failed()) break;
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             if (settings.common.report_level >= 2) {
@@ -219,7 +218,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         if (!ctx.failure.failed() &&
             ctx.restoreHolderAt(Eigen::Map<const Eigen::VectorXd>(
                 wbuf.data(), w.size())) != RGMIN_SUCCESS)
-            throw std::runtime_error("rgmin cannot restore final objective state");
+            throw std::runtime_error(
+                "rgmin cannot restore final objective state");
     } catch (const std::exception& error) {
         record_work();
         if (settings.common.report_level >= 1) {

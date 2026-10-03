@@ -41,8 +41,8 @@ struct TrackedObjective {
             throw std::runtime_error("rejected objective sample");
         }
         const Eigen::Vector2d delta = w - center;
-        result.energy = offset + delta(0) * delta(0) +
-                        3.0 * delta(1) * delta(1);
+        result.energy =
+            offset + delta(0) * delta(0) + 3.0 * delta(1) * delta(1);
         result.gradient = Eigen::Vector2d(2.0 * delta(0), 6.0 * delta(1));
         if (calls == 1 && invalid_energy)
             result.energy = std::numeric_limits<double>::infinity();
@@ -51,8 +51,8 @@ struct TrackedObjective {
     }
 };
 
-using Context = funcmin::RgminNlmlCtx<
-    TrackedObjective, decltype(&TrackedObjective::evaluate)>;
+using Context = funcmin::RgminNlmlCtx<TrackedObjective,
+                                      decltype(&TrackedObjective::evaluate)>;
 
 struct CallbackSample {
     double value = 0.0;
@@ -96,13 +96,14 @@ struct ObjectiveInputs {
 
 TEST(RgminObjectiveTest, RetainsBothStartAndTrialWithoutBoundaryEvaluations)
 {
-    for (const int work : {1, 2}) {
+    for (const int work: {1, 2}) {
         SCOPED_TRACE(work);
         ObjectiveInputs inputs;
         TrackedObjective objective;
         objective.work = work;
         Context context(inputs.x, inputs.empty, inputs.empty, objective,
-                        &TrackedObjective::evaluate, inputs.config, false, true);
+                        &TrackedObjective::evaluate, inputs.config, false,
+                        true);
         const Eigen::Vector2d a(1.0, 1.0), b(2.0, 3.0);
         const int before = gpr::PhaseTimers::objective_count;
         context.pinAt(a);
@@ -124,14 +125,15 @@ TEST(RgminObjectiveTest, RetainsBothStartAndTrialWithoutBoundaryEvaluations)
 
 TEST(RgminObjectiveTest, EachRetainedSampleKeepsItsMeasuredWork)
 {
-    for (const int work : {0, 1}) {
+    for (const int work: {0, 1}) {
         SCOPED_TRACE(work);
         ObjectiveInputs inputs;
         TrackedObjective objective;
         objective.work = work;
         objective.other_work = 2;
         Context context(inputs.x, inputs.empty, inputs.empty, objective,
-                        &TrackedObjective::evaluate, inputs.config, false, true);
+                        &TrackedObjective::evaluate, inputs.config, false,
+                        true);
         const Eigen::Vector2d a(1.0, 1.0), b(2.0, 3.0);
         expectSample(request(context, a), 4.0, Eigen::Vector2d(2.0, 6.0));
         expectSample(request(context, b), 31.0, Eigen::Vector2d(4.0, 18.0));
@@ -177,14 +179,15 @@ TEST(RgminObjectiveTest, RepresentedKeysDistinguishAdjacentValuesAndZeroSigns)
 
 TEST(RgminObjectiveTest, DomainRejectionsAdvanceOnlyTheRequestKey)
 {
-    for (const double invalid : {4.0, std::numeric_limits<double>::infinity(),
-                                 std::numeric_limits<double>::quiet_NaN()}) {
+    for (const double invalid: {4.0, std::numeric_limits<double>::infinity(),
+                                std::numeric_limits<double>::quiet_NaN()}) {
         SCOPED_TRACE(invalid);
         ObjectiveInputs inputs;
         inputs.config.parameter_upper = Eigen::Vector2d(3.0, 4.0);
         TrackedObjective objective;
         Context context(inputs.x, inputs.empty, inputs.empty, objective,
-                        &TrackedObjective::evaluate, inputs.config, false, true);
+                        &TrackedObjective::evaluate, inputs.config, false,
+                        true);
         const Eigen::Vector2d a(1.0, 1.0), b(2.0, 3.0);
         expectSample(request(context, a), 4.0, Eigen::Vector2d(2.0, 6.0));
         const auto rejected = request(context, Eigen::Vector2d(invalid, 1.0));
@@ -217,7 +220,8 @@ struct InternallyCachedObjective : TrackedObjective {
     }
 
     void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix& x,
-                  const Eigen::VectorXd& indices, const Eigen::VectorXd& targets,
+                  const Eigen::VectorXd& indices,
+                  const Eigen::VectorXd& targets,
                   gpr::EnergyAndGradient& result)
     {
         if (cache_valid && cached_theta == w) {
@@ -238,12 +242,13 @@ struct InternallyCachedObjective : TrackedObjective {
     }
 };
 
-using InnerCacheContext = funcmin::RgminNlmlCtx<
-    InternallyCachedObjective, decltype(&InternallyCachedObjective::evaluate)>;
+using InnerCacheContext =
+    funcmin::RgminNlmlCtx<InternallyCachedObjective,
+                          decltype(&InternallyCachedObjective::evaluate)>;
 
 TEST(RgminObjectiveTest, NestedCacheBudgetMatchesTheSingleEntryAdapter)
 {
-    for (const bool preconditioned : {false, true}) {
+    for (const bool preconditioned: {false, true}) {
         SCOPED_TRACE(preconditioned);
         ObjectiveInputs inputs;
         inputs.config.parameter_upper = Eigen::Vector2d(3.0, 4.0);
@@ -256,16 +261,15 @@ TEST(RgminObjectiveTest, NestedCacheBudgetMatchesTheSingleEntryAdapter)
             objective.evaluate(a, inputs.x, inputs.empty, inputs.empty, sample);
             reference.evaluate(a, inputs.x, inputs.empty, inputs.empty, sample);
         }
-        InnerCacheContext retained(inputs.x, inputs.empty, inputs.empty,
-                                   objective,
-                                   &InternallyCachedObjective::evaluate,
-                                   inputs.config, false, true);
-        InnerCacheContext single(inputs.x, inputs.empty, inputs.empty, reference,
-                                 &InternallyCachedObjective::evaluate,
-                                 inputs.config, false);
+        InnerCacheContext retained(
+            inputs.x, inputs.empty, inputs.empty, objective,
+            &InternallyCachedObjective::evaluate, inputs.config, false, true);
+        InnerCacheContext single(
+            inputs.x, inputs.empty, inputs.empty, reference,
+            &InternallyCachedObjective::evaluate, inputs.config, false);
         const std::vector<Eigen::VectorXd> requests{a, b, a, rejected, a};
         std::size_t reference_work = 0;
-        for (const auto& theta : requests) {
+        for (const auto& theta: requests) {
             const auto actual = request(retained, theta);
             const int before = gpr::PhaseTimers::objective_count;
             const auto expected = request(single, theta);
@@ -331,13 +335,14 @@ TEST(RgminObjectiveTest, RetainedGradientsRemainRawUnderMasksAndPenalties)
 
 TEST(RgminObjectiveTest, CallbackFailureCannotReviveARetainedSample)
 {
-    for (const bool nonstandard : {false, true}) {
+    for (const bool nonstandard: {false, true}) {
         ObjectiveInputs inputs;
         TrackedObjective objective;
         objective.throw_on_call = 2;
         objective.nonstandard_exception = nonstandard;
         Context context(inputs.x, inputs.empty, inputs.empty, objective,
-                        &TrackedObjective::evaluate, inputs.config, false, true);
+                        &TrackedObjective::evaluate, inputs.config, false,
+                        true);
         const Eigen::Vector2d a(1.0, 1.0), b(2.0, 3.0);
         expectSample(request(context, a), 4.0, Eigen::Vector2d(2.0, 6.0));
         const auto failed = request(context, b);
@@ -358,13 +363,14 @@ TEST(RgminObjectiveTest, CallbackFailureCannotReviveARetainedSample)
 
 TEST(RgminObjectiveTest, NonfiniteSamplesCannotBecomeTheRetainedStart)
 {
-    for (const bool bad_gradient : {false, true}) {
+    for (const bool bad_gradient: {false, true}) {
         ObjectiveInputs inputs;
         TrackedObjective objective;
         objective.invalid_energy = !bad_gradient;
         objective.invalid_gradient = bad_gradient;
         Context context(inputs.x, inputs.empty, inputs.empty, objective,
-                        &TrackedObjective::evaluate, inputs.config, false, true);
+                        &TrackedObjective::evaluate, inputs.config, false,
+                        true);
         const Eigen::Vector2d a(1.0, 1.0), b(2.0, 3.0);
         request(context, a);
         context.pinAt(a);
