@@ -201,6 +201,8 @@ add_library(gpr_optim
     gpr/auxiliary/InternalCoordinates.cpp
     gpr/auxiliary/ReactiveAtomTypes.cpp
     gpr/auxiliary/ProblemSetUp.cpp
+    gpr/auxiliary/MlflowFileStore.cpp
+    gpr/covariance_functions/AdditivePairKernel.cpp
     gpr/covariance_functions/ConstantCF.cpp
     gpr/covariance_functions/GeodesicHeatEnergyForceKernel.cpp
     gpr/covariance_functions/GeodesicCovarianceEvidence.cpp
@@ -210,6 +212,7 @@ add_library(gpr_optim
     gpr/covariance_functions/ManifoldEnergyForceKernel.cpp
     gpr/covariance_functions/SpeciesEnvironmentKernel.cpp
     gpr/covariance_functions/SexpatCF.cpp
+    gpr/covariance_functions/SexpatOperator.cpp
     gpr/dimer/Dimer.cpp
     gpr/irc/IRCDriver.cpp
     gpr/linalg/DenseLLTInverse.cpp
@@ -220,6 +223,9 @@ add_library(gpr_optim
     gpr/linalg/ProbeExecutor.cpp
     gpr/linalg/MpiCommunicator.cpp
     gpr/linalg/BackendContext.cpp
+    gpr/linalg/LocalExecutor.cpp
+    gpr/linalg/LinalgThreads.cpp
+    gpr/linalg/EnvironmentGpuExecutor.cpp
     gpr/capi/gpr_optim_c.cpp
     gpr/neb/AcquisitionStrategy.cpp
     gpr/neb/oie/AcquisitionPolicy.cpp
@@ -238,6 +244,9 @@ add_library(gpr_optim
     gpr/ml/GaussianProcessRegression.cpp
     gpr/ml/ObservationAcquisition.cpp
     gpr/ml/RgminObjective.cpp
+    gpr/ml/gp/HyperparameterPosterior.cpp
+    gpr/ml/gp/PairLocalKernel.cpp
+    gpr/ml/gp/RobustRows.cpp
     gpr/ml/gp/BMA.cpp
     gpr/ml/gp/CovarianceAssembly.cpp
     gpr/ml/gp/Decompose.cpp
