@@ -336,7 +336,6 @@ bool improveMapStart(Eigen::VectorXd warm,
     evaluate(theta, value, gradient);
     return false;
 }
-#endif
 
 /// The optimizer's first step under the Barzilai-Borwein scale of the
 /// secant between the fit's start and its warm point, against the
@@ -365,7 +364,6 @@ bool warmStartStationary(const Eigen::VectorXd& start,
     return std::isfinite(step) && threshold > 0.0 && step < threshold;
 }
 
-#ifdef USE_RGMIN
 struct ChartFitObjective {
     ConditionalPosterior& posterior;
     const ResidualFitConditioning& conditioning;
@@ -508,6 +506,15 @@ struct ActiveFitObjective {
                    ? &cached_parameters
                    : nullptr;
     }
+
+#ifndef USE_RGMIN
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const EigenMatrix&, const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double&)
+    {
+        return false;
+    }
+#endif
 
     void selectParameters()
     {
@@ -1333,6 +1340,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     // tolerance, its stopping rule would end the fit after that step, so
     // the fit is skipped and the warm start is conditioned as it stands
     // (scripts/derive_bb_stationarity.py).
+#ifdef USE_RGMIN
     double secant_step = std::numeric_limits<double>::infinity();
     const bool stationary_warm_start =
         warm_start_used &&
@@ -1342,6 +1350,9 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     if (report_level >= 1 && stationary_warm_start)
         log_man << "Active correction: warm start stationary (secant step "
                 << secant_step << "); conditioning without a fit.\n";
+#else
+    const bool stationary_warm_start = false;
+#endif
 
 #ifdef USE_RGMIN
     funcmin::RgminOpt optimizer;
