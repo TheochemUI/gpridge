@@ -6,6 +6,9 @@ The symbolic matrix audit uses independent Jacobians and rectangular factors;
 the scalar audit differentiates the contracted covariance in log length.
 """
 
+if not __debug__:
+    raise RuntimeError("symbolic verification requires assertions; disable Python optimization")
+
 import sympy as sp
 
 
@@ -67,9 +70,41 @@ def verify_log_derivative():
     print("PASS: both log-parameter derivatives preserve every chart term")
 
 
+def verify_schur_differential():
+    t = sp.symbols("t", real=True)
+    a, b, c = sp.symbols("aa ab ac", real=True)
+    da, db, dc = sp.symbols("da db dc", real=True)
+    anchor = sp.Matrix([[a, b], [b, c]])
+    anchor_derivative = sp.Matrix([[da, db], [db, dc]])
+    cross = symbolic_matrix("cross", 2, 2)
+    cross_derivative = symbolic_matrix("dcross", 2, 2)
+    query = symbolic_matrix("query", 2, 2)
+    query_derivative = symbolic_matrix("dquery", 2, 2)
+    varied_cross = cross + t * cross_derivative
+    conditional = (
+        query + t * query_derivative
+        - varied_cross.T * (anchor + t * anchor_derivative).inv() * varied_cross
+    )
+    lift = (-anchor.inv() * cross).col_join(sp.eye(2))
+    joint_derivative = anchor_derivative.row_join(cross_derivative).col_join(
+        cross_derivative.T.row_join(query_derivative)
+    )
+    expected = lift.T * joint_derivative * lift
+    for entry in conditional.diff(t).subs(t, 0) - expected:
+        assert sp.cancel(entry) == 0
+    q0, q1, q2 = sp.symbols("q0 q1 q2", real=True)
+    weight = sp.Matrix([[q0, q1], [q1, q2]])
+    adjoint = lift * weight * lift.T
+    assert sp.cancel(
+        frobenius(weight, expected) - frobenius(adjoint, joint_derivative)
+    ) == 0
+    print("PASS: Schur differential and thin-factor likelihood adjoint agree")
+
+
 def main():
     verify_contraction()
     verify_log_derivative()
+    verify_schur_differential()
 
 
 if __name__ == "__main__":
