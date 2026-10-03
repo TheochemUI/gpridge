@@ -29,9 +29,9 @@ for scale in [|2^(-100), 1, 2^100|] do {
 };
 
 /* Source: the centered projection in gpr/ml/gp/Variance.cpp.
-   Binary64 contrast projection retains a term lost by independently
-   rounded columns. Reconstruction uses a 64-bit significand, matching an
-   extended-precision target; this does not assert every long double format
+   Extended contrast projection retains a term lost by independently
+   rounded binary64 columns. Projection and reconstruction use a 64-bit
+   significand, matching an extended-precision target; this does not assert every long double format
    has 64 bits or provide a full covariance-matrix error bound. */
 p = 1 + 2^(-27);
 for power in [|26, 27, 30, 35|] do {
@@ -40,13 +40,14 @@ for power in [|26, 27, 30, 35|] do {
     k1 = round(1+delta, D, RN);
     z0 = round(p*k0, D, RN);
     z1 = round(p*k1, D, RN);
-    difference = round(k1-k0, D, RN);
-    contrast = round(p*difference, D, RN);
-    restored = round(z0+contrast, 64, RN);
+    difference = round(k1-k0, 64, RN);
+    wide_z0 = round(p*k0, 64, RN);
+    contrast = round(p*difference, 64, RN);
+    restored = round(wide_z0+contrast, 64, RN);
     print("CHECK exact_input_contrast", difference == delta);
     print("CHECK projected_contrast", contrast == p*delta);
     print("CHECK independent_projection_loss", abs((z1-z0)-p*delta) > 0);
-    print("CHECK wide_reconstruction", round(restored-z0, 64, RN) == p*delta);
+    print("CHECK wide_reconstruction", round(restored-wide_z0, 64, RN) == p*delta);
 };
 
 /* A cubic term contributes to the measured endpoint gradient even when
