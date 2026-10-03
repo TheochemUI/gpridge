@@ -28,6 +28,7 @@
 #include "gpr/linalg/LocalExecutor.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
+#include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/FileManager.h"
@@ -2017,15 +2018,19 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
                                                                            : 2;
 }
 
-void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer)
+void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
+                       long index_check_calls = 0)
 {
     // Final saddle estimate in a parseable block so single-ended campaigns
     // can align it against a reference geometry (IRA) without re-deriving
     // it from the trajectory.
     if (shouldReportProcessStatus()) {
         const Eigen::VectorXd x_final = atomic_dimer.getFinalCoordOfMidPoint();
+        // Stencils that refused a midpoint, and the refinement of weak
+        // modes, are search cost; the last stencil is the validation's.
         std::cout << "Oracle calls (dimer total): "
-                  << atomic_dimer.getTotalForceCalls() << "\n";
+                  << atomic_dimer.getTotalForceCalls() + index_check_calls
+                  << "\n";
         std::cout << "Final midpoint energy (eV): " << std::setprecision(12)
                   << atomic_dimer.getFinalEnergy() << "\n";
         std::cout << "Final midpoint force norm: "
@@ -2044,11 +2049,25 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer)
     std::cout << std::flush;
 }
 
+/// Outcome of the complete stencil at a converged midpoint, decided as the
+/// independent validation decides it.
+struct StencilVerdict {
+    bool complete = false;
+    bool higher_order = false;
+    Eigen::MatrixXd cartesian_hessian;
+    Eigen::VectorXd kick;
+    gpr::Observation refinement_rows;
+    int refinement_calls = 0;
+    int stencil_calls = 0;
+};
+
 bool measureDimerOracleStencil(const CliArgs& cli,
                                const atmd::AtomicDimer& dimer,
                                const std::array<double, 9>& cell,
-                               pot::PotentialWrapper& potential)
+                               pot::PotentialWrapper& potential,
+                               StencilVerdict* verdict = nullptr)
 {
+    // Calls of the stencil alone: the validation reuses exactly these rows.
     const auto& atoms = dimer.atoms_config;
     gpr::Coord positions;
     aux::ProblemSetUp setup;
@@ -2067,7 +2086,91 @@ bool measureDimerOracleStencil(const CliArgs& cli,
     };
     const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
         positions.row(0).transpose(), cli.oracle_stencil_step, oracle);
-    const int calls = gpr::neb::reduceOracleProviderCalls(local_calls);
+    const int stencil_local_calls = local_calls;
+    if (verdict != nullptr && stencil.complete() &&
+        atoms.atomic_masses.size() * 3 == positions.cols()) {
+        // The index of the stencil as the validation reads it: a resolved
+        // second negative curvature, or one among the weak modes once
+        // they are refined, makes the midpoint a higher-order saddle.
+        const Eigen::Index dof = positions.cols();
+        const Eigen::VectorXd center = positions.row(0).transpose();
+        const double h = cli.oracle_stencil_step;
+        Eigen::MatrixXd columns(dof, dof);
+        for (Eigen::Index j = 0; j < dof; ++j)
+            columns.col(j) = (stencil.observations.gradient.row(2 * j + 1) -
+                              stencil.observations.gradient.row(2 * j + 2))
+                                 .transpose() /
+                             (2.0 * h);
+        const Eigen::VectorXd& masses = atoms.atomic_masses;
+        const auto index =
+            gpr::optim::analyzeStencilIndex(columns, center, masses);
+        if (index.valid && index.curvatures.size() >= 2 &&
+            index.curvatures(0) < -index.resolution) {
+            Eigen::MatrixXd mass_weighted = index.hessian;
+            Eigen::VectorXd negative;
+            if (index.curvatures(1) < -index.resolution) {
+                negative = index.modes.col(1);
+            } else {
+                std::vector<Eigen::Index> weak;
+                for (Eigen::Index k = 1; k < index.curvatures.size(); ++k)
+                    if (std::abs(index.curvatures(k)) <= index.resolution)
+                        weak.push_back(k);
+                if (!weak.empty()) {
+                    Eigen::MatrixXd weak_modes(dof, weak.size());
+                    for (std::size_t k = 0; k < weak.size(); ++k)
+                        weak_modes.col(k) = index.modes.col(weak[k]);
+                    gpr::Observation& rows = verdict->refinement_rows;
+                    // One distributed batch, owned and counted like the
+                    // stencil itself.
+                    const auto gradients = [&](const Eigen::MatrixXd& points) {
+                        const auto state =
+                            gpr::neb::detail::evaluateOwnedOraclePositions(
+                                points, oracle);
+                        rows.R = points.transpose();
+                        rows.E.resize(points.cols(), 1);
+                        for (Eigen::Index i = 0; i < points.cols(); ++i)
+                            rows.E(i, 0) = state.energy[static_cast<std::size_t>(i)];
+                        rows.G = state.gradient;
+                        for (char valid: state.valid)
+                            if (!valid)
+                                return Eigen::MatrixXd(Eigen::MatrixXd::Constant(
+                                    1, 1, std::numeric_limits<double>::quiet_NaN()));
+                        return Eigen::MatrixXd(state.gradient);
+                    };
+                    const auto refined = gpr::optim::refineWeakModes(
+                        center, masses, weak_modes, h, gradients);
+                    if (refined.valid &&
+                        refined.curvatures(0) < -refined.error) {
+                        negative = refined.modes.col(0);
+                        const Eigen::MatrixXd projector =
+                            weak_modes * weak_modes.transpose();
+                        Eigen::MatrixXd block = Eigen::MatrixXd::Zero(dof, dof);
+                        block = refined.modes *
+                                refined.curvatures.asDiagonal() *
+                                refined.modes.transpose();
+                        mass_weighted = mass_weighted -
+                                        projector * mass_weighted * projector +
+                                        block;
+                    }
+                }
+            }
+            if (negative.size() == dof) {
+                Eigen::VectorXd root(dof);
+                for (Eigen::Index k = 0; k < dof; ++k)
+                    root(k) = std::sqrt(masses(k / 3));
+                verdict->higher_order = true;
+                verdict->cartesian_hessian =
+                    root.asDiagonal() * mass_weighted * root.asDiagonal();
+                verdict->kick = negative.cwiseQuotient(root).normalized();
+            }
+        }
+    }
+    const int calls = gpr::neb::reduceOracleProviderCalls(stencil_local_calls);
+    if (verdict != nullptr) {
+        verdict->refinement_calls = gpr::neb::reduceOracleProviderCalls(
+            local_calls - stencil_local_calls);
+        verdict->stencil_calls = calls;
+    }
     int written = 1;
     if (shouldReportProcessStatus()) {
         try {
@@ -2121,10 +2224,37 @@ int main(int argc, char** argv)
     bool oracle_stencil_ok = cli.oracle_stencil_output.empty();
     const auto execute_search = [&](pot::PotentialWrapper& potential) {
         atomic_dimer.execute(potential);
-        reportDimerSearch(atomic_dimer);
-        if (!cli.oracle_stencil_output.empty() && atomic_dimer.getConverged())
+        if (cli.oracle_stencil_output.empty()) {
+            reportDimerSearch(atomic_dimer);
+            return;
+        }
+        // The complete stencil is the acceptance measurement. A midpoint it
+        // shows to be a higher-order saddle is not a result: the search
+        // leaves it by an order-one search from that Hessian and runs
+        // again, and the stencil is measured at the new midpoint. The
+        // number of physical directions bounds the restarts. The search
+        // is reported once, for the midpoint the last stencil measured.
+        const Eigen::Index restarts =
+            cli.dimer_index_recovery ? atomic_dimer.getFinalCoordOfMidPoint().size()
+                                     : 0;
+        long index_check_calls = 0;
+        for (Eigen::Index round = 0;; ++round) {
+            if (!atomic_dimer.getConverged()) break;
+            StencilVerdict verdict;
             oracle_stencil_ok = measureDimerOracleStencil(
-                cli, atomic_dimer, validation_cell, potential);
+                cli, atomic_dimer, validation_cell, potential,
+                round < restarts ? &verdict : nullptr);
+            index_check_calls += verdict.refinement_calls;
+            if (!verdict.higher_order) break;
+            // This stencil refused the midpoint, so it was search cost.
+            index_check_calls += verdict.stencil_calls;
+            if (!atomic_dimer.restartFromHigherOrderPoint(
+                    verdict.cartesian_hessian, verdict.kick,
+                    verdict.refinement_rows, potential))
+                break;
+            atomic_dimer.execute(potential);
+        }
+        reportDimerSearch(atomic_dimer, index_check_calls);
     };
     std::unique_ptr<gpr::track::MlflowRun> tracking_run;
     if (shouldReportProcessStatus()) {

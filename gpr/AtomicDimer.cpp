@@ -1664,6 +1664,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         Eigen::MatrixXd measured_negative_pair;
         Eigen::VectorXd measured_lowest_mode;
         Eigen::MatrixXd completed;
+        // A second Ritz value within the coarse resolution of zero has no
+        // sign until its pair is refined; that is done once per verdict.
+        bool verdict_pair_refined = false;
         while (verdict == IndexVerdict::Undecided) {
             const Eigen::Index measured_count =
                 static_cast<Eigen::Index>(columns.size());
@@ -1689,10 +1692,29 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             // their truncation terms. A rejected pair lowers the threshold
             // a later Ritz value must cross, so it is not measured twice.
             const Eigen::MatrixXd pair = physical * measured.modes.leftCols(2);
+            // The coarse stencil's error bounds what a coarse Ritz value
+            // can sign. A second value inside it is unresolved, and the
+            // index-one verdict would rest on it: the pair is refined
+            // first, as the independent validation refines its weak
+            // modes.
+            double coarse_pair_error = 0.0;
+            {
+                const Eigen::VectorXd coefficients =
+                    measured_basis.transpose() * measured.modes.col(1);
+                for (Eigen::Index j = 0; j < measured_count; ++j)
+                    coarse_pair_error += coefficients(j) * coefficients(j) *
+                                         columns[j].variance.sum();
+                coarse_pair_error = std::sqrt(coarse_pair_error);
+            }
+            const bool second_unresolved =
+                std::abs(measured.curvatures(1)) <=
+                std::max(measured.resolution, coarse_pair_error);
             if (lowest_negative &&
-                measured.curvatures(1) <
-                    std::min(negative_ritz_refinement.threshold,
-                             -flat_curvature(pair.col(1)))) {
+                ((!verdict_pair_refined && second_unresolved) ||
+                 measured.curvatures(1) <
+                     std::min(negative_ritz_refinement.threshold,
+                              -flat_curvature(pair.col(1))))) {
+                verdict_pair_refined = true;
                 gpr::optim::RefinedCurvatureActions refined_actions;
                 gpr::Observation pair_rows;
                 const auto refined = gpr::optim::refineMeasuredCurvature(
@@ -1845,6 +1867,48 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         << measured.curvatures(0)
                         << " is not negative; no saddle here.\n";
                 return false;
+            }
+            // A negative eigenvalue can lie outside a converged measured
+            // span, and only measuring the complement settles it. While
+            // the completed Hessian places a second eigenvalue below zero,
+            // the softest unmeasured direction of the completion is
+            // measured next, until the span is complete or the completion
+            // holds one negative eigenvalue.
+            if (completed.rows() == dimension && measured_count < dimension) {
+                const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> whole(
+                    completed, Eigen::EigenvaluesOnly);
+                if (whole.info() == Eigen::Success &&
+                    whole.eigenvalues()(1) < 0.0) {
+                    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(
+                        measured_basis);
+                    const Eigen::MatrixXd full =
+                        qr.householderQ() *
+                        Eigen::MatrixXd::Identity(dimension, dimension);
+                    const Eigen::MatrixXd complement =
+                        full.rightCols(dimension - measured_count);
+                    const Eigen::MatrixXd block =
+                        complement.transpose() * completed * complement;
+                    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> soft(
+                        0.5 * (block + block.transpose()));
+                    if (soft.info() == Eigen::Success) {
+                        Eigen::VectorXd direction =
+                            complement * soft.eigenvectors().col(0);
+                        for (int pass = 0; pass < 2; ++pass)
+                            direction -= measured_basis *
+                                         (measured_basis.transpose() * direction)
+                                             .eval();
+                        if (direction.norm() > 0.0) {
+                            log_man << "Measured dimer spectrum: the completion "
+                                       "holds a second eigenvalue "
+                                    << whole.eigenvalues()(1)
+                                    << "; measuring its softest unmeasured "
+                                       "direction.\n";
+                            if (!measure_column(direction.normalized()))
+                                return false;
+                            continue;
+                        }
+                    }
+                }
             }
             verdict = IndexVerdict::IndexOne;
         }
@@ -2114,6 +2178,105 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     broadcastObservation(recovery);
     synchronizeObservedData();
     return recovery.G.allFinite();
+}
+
+bool AtomicDimer::restartFromHigherOrderPoint(
+    const Eigen::MatrixXd& cartesian_hessian, const Eigen::VectorXd& kick,
+    const gpr::Observation& measured_rows, pot::PotentialWrapper& potential)
+{
+    const Eigen::VectorXd final_position = getFinalCoordOfMidPoint();
+    const Eigen::Index dof = final_position.size();
+    if (dof == 0 || cartesian_hessian.rows() != dof ||
+        cartesian_hessian.cols() != dof || kick.size() != dof ||
+        !(kick.norm() > 0.0) || gpr_model == nullptr)
+        return false;
+    if (measured_rows.R.rows() > 0 && measured_rows.G.allFinite()) {
+        // The rows carry absolute oracle energies; the training set is
+        // referenced to the search's zero level.
+        gpr::Observation rows = measured_rows;
+        aux::ProblemSetUp problem_setup;
+        problem_setup.cutOffEnergy(E_zero_level, rows.E);
+        retainStructuralObservation(rows);
+        synchronizeObservedData();
+    }
+    gpr::Observation midpoint;
+    midpoint.R.resize(1, dof);
+    midpoint.R.row(0) = final_position.transpose();
+    curvature_requires_full_refit_ = true;
+    refitGPRModel(false, midpoint, gpr::Coord(), false);
+    const double separation = std::max(dimer_sep, 1.0e-3);
+    const Eigen::VectorXd direction = kick.normalized();
+    gpr::Observation plus_side, minus_side;
+    plus_side.R = midpoint.R + separation * direction.transpose();
+    minus_side.R = midpoint.R - separation * direction.transpose();
+    calculateApproximatePotential(plus_side);
+    calculateApproximatePotential(minus_side);
+    gpr::Observation start = midpoint;
+    start.R = plus_side.E(0, 0) <= minus_side.E(0, 0) ? plus_side.R
+                                                       : minus_side.R;
+    escape_hessian_ = 0.5 * (cartesian_hessian + cartesian_hessian.transpose());
+    gpr::Observation recovery;
+    // The session refits again; the rows above are already retained.
+    if (!escapeByOrderOneSaddleSession(start, potential, recovery) ||
+        dimerGeometriesCoincide(recovery.R, midpoint.R)) {
+        // A surrogate that still places the mode positive pulls the
+        // session back. The escape is then measured: halving finds the
+        // first downhill trial along the mode, and the displacement
+        // doubles while the measured energy keeps falling.
+        gpr::Observation centre;
+        centre.R = midpoint.R;
+        evaluateAccurateEnergyAndForce(centre, potential,
+                                       /*apply_emd_dedup=*/false);
+        if (centre.E.size() == 0 || !std::isfinite(centre.E(0, 0)))
+            return false;
+        const double step = std::isfinite(transition_param.max_step_length) &&
+                                     transition_param.max_step_length > 0.0
+                                 ? transition_param.max_step_length
+                                 : separation;
+        const double sign_choice =
+            plus_side.E(0, 0) <= minus_side.E(0, 0) ? 1.0 : -1.0;
+        bool escaped = false;
+        recovery = centre;
+        for (double length = step; !escaped && length > separation * 1e-3;
+             length *= 0.5) {
+            for (double sign: {sign_choice, -sign_choice}) {
+                gpr::Observation trial;
+                trial.R = midpoint.R + sign * length * direction.transpose();
+                evaluateAccurateEnergyAndForce(trial, potential,
+                                               /*apply_emd_dedup=*/false);
+                if (trial.E.size() > 0 && trial.G.allFinite() &&
+                    trial.E(0, 0) < centre.E(0, 0)) {
+                    recovery = trial;
+                    escaped = true;
+                    for (double next = 2.0 * length;; next *= 2.0) {
+                        gpr::Observation further;
+                        further.R =
+                            midpoint.R + sign * next * direction.transpose();
+                        gpr::Index_t outside = 0;
+                        if (isInterAtomicDistanceTooBig(further.R, all_obs.R,
+                                                        outside))
+                            break;
+                        evaluateAccurateEnergyAndForce(
+                            further, potential, /*apply_emd_dedup=*/false);
+                        if (!(further.E.size() > 0 && further.G.allFinite() &&
+                              further.E(0, 0) < recovery.E(0, 0)))
+                            break;
+                        recovery = further;
+                    }
+                    break;
+                }
+            }
+        }
+        if (!escaped) return false;
+        broadcastObservation(recovery);
+        synchronizeObservedData();
+    }
+    middle_point_init = recovery;
+    if (getFinalOrientation().size() == dof) orient_init = getFinalOrientation();
+    log_man << "Higher-order restart: complete stencil refused the "
+               "converged midpoint; order-one search moved "
+            << (recovery.R - midpoint.R).norm() << ".\n";
+    return true;
 }
 
 void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
