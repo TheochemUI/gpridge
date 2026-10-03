@@ -487,6 +487,38 @@ TEST(MpiCommunicatorTest, FactoredChartContractionsPreserveSplitGroupOwnership)
     }
 }
 
+TEST(MpiCommunicatorTest, FactoredChartTypeFailuresAreCollective)
+{
+    initializeMpi();
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    const auto world = gpr::linalg::MpiContext::world();
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, world.rank % 2, -world.rank, &split), MPI_SUCCESS);
+    gpr::linalg::MpiCommunicator group(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    const auto context = group.view();
+    Eigen::VectorXd anchor(6);
+    anchor << 0, 0, 0, 1, 0, 0;
+    std::shared_ptr<const gpr::geometry::CoordinateChart> chart =
+        std::make_shared<gpr::geometry::AffineCoordinateChart>(
+            anchor, Eigen::MatrixXd(0, 6));
+    if (context.rank == context.nprocs - 1) {
+        auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            2, std::vector<char>{},
+            std::vector<gpr::geometry::PrimitiveInternal>{
+                gpr::geometry::PrimitiveInternal::bond(0, 1)});
+        chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(internals, anchor);
+    }
+    Kernel kernel(chart, 1.3, 0.8);
+    const auto factors = [](Eigen::Index, Eigen::Index count) {
+        return Eigen::MatrixXd::Ones(count * 7, 2).eval();
+    };
+    EXPECT_THROW(kernel.contractJointLogHyperparameterDerivatives(
+                     anchor.transpose(), factors, factors, context,
+                     gpr::linalg::LocalExecutor(1)),
+                 std::exception);
+}
+
 TEST(MpiCommunicatorTest,
      ActiveContractionsKeepSplitGroupsAndWorkersIndependent)
 {
