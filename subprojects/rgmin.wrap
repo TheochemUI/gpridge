@@ -2,7 +2,7 @@
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
 # Sphere minimization uses geodesic steps and isometric history transport.
-revision = f111fdae0d6c68e6fec5e4805d8b2b6dc0543d2f
+revision = ee676c890fd134e397b7617a17df4f662f262e44
 
 [provide]
 dependency_names = rgmin
