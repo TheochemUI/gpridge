@@ -8765,8 +8765,7 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
     // rank. Its captured prediction is the oracle for this one observation,
     // so consistency is exact without a collective in the oracle callback.
     std::size_t oracle_calls = 0;
-    pot::PotentialWrapper oracle;
-    oracle.attachCppCallback(
+    pot::PotentialWrapper oracle(
         [prediction, &oracle_calls](long n, const double* positions, const int*,
                                     double* forces, double* energy, double*,
                                     const double*) {
