@@ -50,9 +50,13 @@ public:
             mode == nullptr) {
             return false;
         }
+        if (force_gate < RGSADDLE_FORCE_L2 ||
+            force_gate > RGSADDLE_FORCE_MAX_ATOM) {
+            return false;
+        }
         release();
-        gpr_rgsaddle_minmode_config_t cfg{};
-        cfg.version.major = GPR_RGSADDLE_ABI_MAJOR;
+        rgsaddle_minmode_config_t cfg{};
+        cfg.version.major = RGSADDLE_ABI_MAJOR;
         cfg.version.minor = 0;
         cfg.kind = kind == Kind::Lanczos ? 1 : 0;
         cfg.method = 0;
@@ -61,7 +65,7 @@ public:
         cfg.max_rotations = max_rotations;
         cfg.krylov_dim = 8;
         cfg.force_tol = force_tol > 0.0 ? force_tol : 1e-3;
-        cfg.force_gate = force_gate;
+        cfg.force_gate = static_cast<rgsaddle_force_gate_t>(force_gate);
         cfg.max_move = 0.1;
         sess_ = client.minModeCreate(&cfg, n_atoms, position, mode);
         if (sess_ == nullptr) return false;
@@ -70,8 +74,8 @@ public:
         return true;
     }
 
-    bool step(gpr_rgsaddle_surface_fn surface, void* user,
-              gpr_rgsaddle_report_t& report)
+    bool step(rgsaddle_surface_fn surface, void* user,
+              rgsaddle_report_t& report)
     {
         if (client_ == nullptr || sess_ == nullptr || surface == nullptr)
             return false;

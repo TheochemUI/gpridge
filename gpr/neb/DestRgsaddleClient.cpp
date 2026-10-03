@@ -129,8 +129,8 @@ bool DestRgsaddleClient::load(const std::string& path)
         kappa_force_ = nullptr;
         return false;
     }
-    gpr_rgsaddle_version_t ver{0, 0};
-    if (stamp(&ver) != 0 || ver.major != GPR_RGSADDLE_ABI_MAJOR) {
+    rgsaddle_version_t ver{0, 0};
+    if (stamp(&ver) != 0 || ver.major != RGSADDLE_ABI_MAJOR) {
         message_ = "rgsaddle ABI major mismatch";
         dlclose(lib_);
         lib_ = nullptr;
@@ -147,11 +147,13 @@ bool DestRgsaddleClient::load(const std::string& path)
     return true;
 }
 
-int DestRgsaddleClient::kappaDimerForce(
-    const gpr_rgsaddle_kappa_config_t* config, int64_t dof,
-    const double* gradient, const double* mode, int64_t n_excluded,
-    const double* excluded, gpr_rgsaddle_hessian_fn hessian, void* user,
-    double* force, gpr_rgsaddle_kappa_report_t* report)
+int DestRgsaddleClient::kappaDimerForce(const rgsaddle_kappa_config_t* config,
+                                        int64_t dof, const double* gradient,
+                                        const double* mode, int64_t n_excluded,
+                                        const double* excluded,
+                                        rgsaddle_hessian_fn hessian, void* user,
+                                        double* force,
+                                        rgsaddle_kappa_report_t* report)
 {
     if (!loaded() || !hasKappaDimer()) return -1;
     return kappa_force_(config, dof, gradient, mode, n_excluded, excluded,
@@ -159,15 +161,15 @@ int DestRgsaddleClient::kappaDimerForce(
 }
 
 DestRgsaddleClient::Band DestRgsaddleClient::bandCreate(
-    const gpr_rgsaddle_band_config_t* cfg, int64_t n_images, int64_t n_atoms,
+    const rgsaddle_band_config_t* cfg, int64_t n_images, int64_t n_atoms,
     const double* positions)
 {
     if (!loaded() || cfg == nullptr) return nullptr;
     return band_create_(cfg, n_images, n_atoms, positions);
 }
 
-int DestRgsaddleClient::bandStep(Band band, gpr_rgsaddle_surface_fn surface,
-                                 void* user, gpr_rgsaddle_report_t* out)
+int DestRgsaddleClient::bandStep(Band band, rgsaddle_surface_fn surface,
+                                 void* user, rgsaddle_report_t* out)
 {
     if (!loaded() || band == nullptr) return -1;
     return band_step_(band, surface, user, out);
@@ -197,16 +199,15 @@ void DestRgsaddleClient::bandFree(Band band)
 }
 
 DestRgsaddleClient::SellaMin DestRgsaddleClient::sellaMinCreate(
-    const gpr_rgsaddle_sella_min_config_t* cfg, int64_t n_atoms,
+    const rgsaddle_sella_min_config_t* cfg, int64_t n_atoms,
     const double* position, const double* masses)
 {
     if (!loaded() || cfg == nullptr) return nullptr;
     return smin_create_(cfg, n_atoms, position, masses);
 }
 
-int DestRgsaddleClient::sellaMinStep(SellaMin sess,
-                                     gpr_rgsaddle_surface_fn surface,
-                                     void* user, gpr_rgsaddle_report_t* out)
+int DestRgsaddleClient::sellaMinStep(SellaMin sess, rgsaddle_surface_fn surface,
+                                     void* user, rgsaddle_report_t* out)
 {
     if (!loaded() || sess == nullptr) return -1;
     return smin_step_(sess, surface, user, out);
@@ -224,7 +225,7 @@ void DestRgsaddleClient::sellaMinFree(SellaMin sess)
 }
 
 DestRgsaddleClient::SellaSaddle DestRgsaddleClient::sellaSaddleCreate(
-    const gpr_rgsaddle_sella_saddle_config_t* cfg, int64_t n_atoms,
+    const rgsaddle_sella_saddle_config_t* cfg, int64_t n_atoms,
     const double* position, const double* masses)
 {
     if (!hasSellaSaddle() || cfg == nullptr) return nullptr;
@@ -232,8 +233,8 @@ DestRgsaddleClient::SellaSaddle DestRgsaddleClient::sellaSaddleCreate(
 }
 
 int DestRgsaddleClient::sellaSaddleStep(SellaSaddle sess,
-                                        gpr_rgsaddle_surface_fn surface,
-                                        void* user, gpr_rgsaddle_report_t* out)
+                                        rgsaddle_surface_fn surface, void* user,
+                                        rgsaddle_report_t* out)
 {
     if (!hasSellaSaddle() || sess == nullptr) return -1;
     return ssad_step_(sess, surface, user, out);
@@ -246,15 +247,15 @@ int DestRgsaddleClient::sellaSaddlePosition(SellaSaddle sess, double* out)
 }
 
 DestRgsaddleClient::Index1 DestRgsaddleClient::index1Create(
-    const gpr_rgsaddle_index1_config_t* cfg, int64_t n_atoms,
+    const rgsaddle_index1_config_t* cfg, int64_t n_atoms,
     const double* position, const double* hessian, const double* masses)
 {
     if (!hasIndex1() || cfg == nullptr) return nullptr;
     return idx1_create_(cfg, n_atoms, position, hessian, masses);
 }
 
-int DestRgsaddleClient::index1Step(Index1 sess, gpr_rgsaddle_surface_fn surface,
-                                   void* user, gpr_rgsaddle_report_t* out)
+int DestRgsaddleClient::index1Step(Index1 sess, rgsaddle_surface_fn surface,
+                                   void* user, rgsaddle_report_t* out)
 {
     if (!hasIndex1() || sess == nullptr) return -1;
     return idx1_step_(sess, surface, user, out);
@@ -277,16 +278,15 @@ void DestRgsaddleClient::sellaSaddleFree(SellaSaddle sess)
 }
 
 DestRgsaddleClient::MinMode DestRgsaddleClient::minModeCreate(
-    const gpr_rgsaddle_minmode_config_t* cfg, int64_t n_atoms,
+    const rgsaddle_minmode_config_t* cfg, int64_t n_atoms,
     const double* position, const double* mode)
 {
     if (!hasMinMode() || cfg == nullptr) return nullptr;
     return mmode_create_(cfg, n_atoms, position, mode);
 }
 
-int DestRgsaddleClient::minModeStep(MinMode sess,
-                                    gpr_rgsaddle_surface_fn surface, void* user,
-                                    gpr_rgsaddle_report_t* out)
+int DestRgsaddleClient::minModeStep(MinMode sess, rgsaddle_surface_fn surface,
+                                    void* user, rgsaddle_report_t* out)
 {
     if (!hasMinMode() || sess == nullptr) return -1;
     return mmode_step_(sess, surface, user, out);
@@ -303,14 +303,14 @@ void DestRgsaddleClient::minModeFree(MinMode sess)
     if (hasMinMode() && sess != nullptr) mmode_free_(sess);
 }
 
-int activeGpRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
+int activeGpRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
 {
     if (user == nullptr || req == nullptr || req->positions == nullptr ||
         req->energies == nullptr || req->gradients == nullptr ||
         req->n_images <= 0 || req->n_atoms <= 0) {
         return -1;
     }
-    if (req->version.major != GPR_RGSADDLE_ABI_MAJOR) return -1;
+    if (req->version.major != RGSADDLE_ABI_MAJOR) return -1;
     auto* ctx = static_cast<ActiveGpRgsaddleUser*>(user);
     if (ctx->gp == nullptr || ctx->atomic_nrs == nullptr) return -1;
     const long n_images = static_cast<long>(req->n_images);
@@ -332,14 +332,14 @@ int activeGpRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
     return 0;
 }
 
-int gprRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req)
+int gprRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
 {
     if (user == nullptr || req == nullptr || req->positions == nullptr ||
         req->energies == nullptr || req->gradients == nullptr ||
         req->n_images <= 0 || req->n_atoms <= 0) {
         return -1;
     }
-    if (req->version.major != GPR_RGSADDLE_ABI_MAJOR) return -1;
+    if (req->version.major != RGSADDLE_ABI_MAJOR) return -1;
     auto* ctx = static_cast<GprRgsaddleUser*>(user);
     if (ctx->gp == nullptr) return -1;
     const long n_images = static_cast<long>(req->n_images);
