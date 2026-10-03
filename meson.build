@@ -822,7 +822,11 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
     anneal_dep = dependency(
         'anneal-core',
         required: anneal_opt.enabled(),
-        default_options: ['with_tests=false', 'with_examples=false', 'with_cpp=false'],
+        default_options: [
+            'with_tests=false',
+            'with_examples=false',
+            'with_cpp=false',
+        ],
     )
     if anneal_dep.found()
         gpr_optim_args += ['-DUSE_ANNEAL']
