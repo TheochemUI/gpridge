@@ -1,0 +1,115 @@
+dieonerrormode = on!;
+prec = 512!;
+display = decimal!;
+
+/* Rounded scalar examples for the grouped PairLocalKernel arithmetic.
+   All explicit round calls use binary64. Kernel and Jacobian values are
+   inputs; no accuracy claim is made for exp or an Eigen reduction order. */
+procedure add64(a, b) { return round(a+b, D, RN); };
+procedure mul64(a, b) { return round(a*b, D, RN); };
+procedure accumulate(values) {
+    var result, value;
+    result = 0;
+    for value in values do result = add64(result, value);
+    return result;
+};
+procedure length64(k, value, g, h, s, gb, hb, mixed) {
+    var inner;
+    inner = add64(mul64(mul64(2, gb), h), mul64(mul64(2, g), hb));
+    inner = add64(inner, -mul64(4, mixed));
+    return add64(mul64(mul64(2, s), value), mul64(k, inner));
+};
+procedure lengthExact(k, value, g, h, s, gb, hb, mixed) {
+    return 2*s*value + k*(2*gb*h + 2*g*hb - 4*mixed);
+};
+
+/* The fixed positive weights are shared by types 0 and 2. Each feature
+   contributes once. Left and right Jacobians are independent and signed. */
+weights = [|0.5, 2, 0.5|];
+types = [|0, 2, 1, 0, 2, 1|];
+owners = [|0, 1, 0|];
+delta = [|3/8, -1/4, 1/16, 3/4, -1/8, 1/2|];
+left = [|2, -3, 1/2, -1/4, 5/4, 3/2|];
+right = [|-1, 1/4, -2, 3/2, 1/2, -3/4|];
+
+for scale in [|1, 2^(-20), 2^20|] do {
+    fineS = [|0, 0, 0|]; fineG = [|0, 0, 0|];
+    fineH = [|0, 0, 0|]; fineM = [|0, 0, 0|];
+    groupS = [|0, 0|]; groupG = [|0, 0|];
+    groupH = [|0, 0|]; groupM = [|0, 0|];
+    exactS = [|0, 0|]; exactG = [|0, 0|];
+    exactH = [|0, 0|]; exactM = [|0, 0|];
+    for feature from 0 to 5 do {
+        t = types[feature]; owner = owners[t]; w = weights[t];
+        d = mul64(scale, delta[feature]);
+        jl = left[feature]; jr = right[feature];
+        sv = mul64(mul64(w, d), d);
+        coef = mul64(mul64(2, w), d);
+        gv = mul64(coef, jl); hv = mul64(coef, jr);
+        mv = mul64(mul64(w, jl), jr);
+        fineS[t] = add64(fineS[t], sv);
+        fineG[t] = add64(fineG[t], gv);
+        fineH[t] = add64(fineH[t], hv);
+        fineM[t] = add64(fineM[t], mv);
+        groupS[owner] = add64(groupS[owner], sv);
+        groupG[owner] = add64(groupG[owner], gv);
+        groupH[owner] = add64(groupH[owner], hv);
+        groupM[owner] = add64(groupM[owner], mv);
+        exactS[owner] = exactS[owner] + w*d*d;
+        exactG[owner] = exactG[owner] + 2*w*d*jl;
+        exactH[owner] = exactH[owner] + 2*w*d*jr;
+        exactM[owner] = exactM[owner] + w*jl*jr;
+    };
+    k = 3/4;
+    g = accumulate(fineG); h = accumulate(fineH);
+    mixed = accumulate(fineM);
+    value = mul64(k, add64(-mul64(g, h), mul64(2, mixed)));
+    exactValue = k*(-g*h+2*mixed);
+    for owner from 0 to 1 do {
+        fineDerivative = 0;
+        for t from 0 to 2 do {
+            if owners[t] == owner then
+                fineDerivative = add64(fineDerivative,
+                    length64(k, value, g, h, fineS[t], fineG[t], fineH[t], fineM[t]));
+        };
+        groupedDerivative = length64(k, value, g, h,
+            groupS[owner], groupG[owner], groupH[owner], groupM[owner]);
+        exactDerivative = lengthExact(k, exactValue, g, h,
+            exactS[owner], exactG[owner], exactH[owner], exactM[owner]);
+        magnitude = abs(2*exactS[owner]*exactValue)
+            + abs(k)*(abs(2*exactG[owner]*h) + abs(2*g*exactH[owner])
+            + abs(4*exactM[owner]));
+        budget = 2^(-45)*magnitude;
+        print("CHECK positive_tied_weights", weights[0] > 0 && weights[0] == weights[2]);
+        print("CHECK grouped_distance", groupS[owner] == exactS[owner]);
+        print("CHECK grouped_left", groupG[owner] == exactG[owner]);
+        print("CHECK grouped_right", groupH[owner] == exactH[owner]);
+        print("CHECK grouped_mixed", groupM[owner] == exactM[owner]);
+        print("CHECK fine_derivative_absolute_error", abs(fineDerivative-exactDerivative) <= budget);
+        print("CHECK group_derivative_absolute_error", abs(groupedDerivative-exactDerivative) <= budget);
+        print("CHECK derivative_order_difference", abs(groupedDerivative-fineDerivative) <= 2*budget);
+    };
+};
+
+/* Signed gradient contributions demonstrate a real rounding difference.
+   The exact sum is two; fine buckets collect each cancellation separately. */
+for large in [|2^53, 2^60, 2^100|] do {
+    fine = add64(accumulate([|large, -large|]), accumulate([|1, 1|]));
+    grouped = accumulate([|large, 1, -large, 1|]);
+    print("CHECK fine_rounding_example", fine == 2);
+    print("CHECK group_rounding_example", grouped == 1);
+    print("CHECK regrouping_is_not_bitwise", grouped != fine);
+    print("CHECK cancellation_absolute_error", abs(grouped-2) == 1);
+};
+
+/* Conditional normal-operation multiplier bounds. These certify the
+   displayed operation counts, not a compiled Eigen evaluation schedule. */
+u = 2^(-53);
+for count in [|4, 8, 16, 32, 64, 128|] do {
+    gamma = count*u/(1-count*u);
+    lower = evaluate((1-u)^count-1, [0; 0]);
+    upper = evaluate((1+u)^count-1, [0; 0]);
+    print("CHECK normal_multiplier_lower", inf(lower) >= -gamma);
+    print("CHECK normal_multiplier_upper", sup(upper) <= gamma);
+};
+quit;
