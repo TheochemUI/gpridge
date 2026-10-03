@@ -748,6 +748,30 @@ Eigen::MatrixXd ConditionalKernelProjection::adjoint(
     return result;
 }
 
+Eigen::MatrixXd ConditionalKernelProjection::observationLiftRows(
+    Eigen::Index first, Eigen::Index count) const
+{
+    const Eigen::Index rows = anchor_rows_ + query_rows_;
+    const Eigen::Index nq = query_rows_ * (dimensions_ + 1);
+    if (!valid_ || first < 0 || count < 0 || first > rows || count > rows - first)
+        throw std::invalid_argument("invalid conditioned observation lift rows");
+    Eigen::MatrixXd lift = Eigen::MatrixXd::Zero(count * (dimensions_ + 1), nq);
+    const Eigen::Index anchor_count =
+        first < anchor_rows_ ? std::min(count, anchor_rows_ - first) : 0;
+    const Eigen::Index query_count = count - anchor_count;
+    const Eigen::Index query_first = first + anchor_count - anchor_rows_;
+    for (Eigen::Index channel = 0; channel <= dimensions_; ++channel) {
+        if (anchor_count)
+            lift.middleRows(channel * count, anchor_count) =
+                -weights_.middleRows(channel * anchor_rows_ + first,
+                                     anchor_count);
+        for (Eigen::Index row = 0; row < query_count; ++row)
+            lift(channel * count + anchor_count + row,
+                 channel * query_rows_ + query_first + row) = 1.0;
+    }
+    return lift;
+}
+
 Eigen::MatrixXd ConditionalKernelProjection::adjointRows(
     const Eigen::MatrixXd& conditional_weight, Eigen::Index first,
     Eigen::Index count) const

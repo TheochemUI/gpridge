@@ -152,6 +152,17 @@ public:
         const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution) const;
 
+    /// Contract a joint weight L R^T through its thin factors. Each callback
+    /// returns one geometry's [E; G] rows and the same number of factor
+    /// columns. Left geometries belong to one rank; right factors stream in
+    /// bounded batches. Affine charts use their fixed Jacobian; other chart
+    /// geometries retain the general joint-weight contraction.
+    [[nodiscard]] Eigen::Vector2d contractJointLogHyperparameterDerivatives(
+        const Eigen::MatrixXd& positions, const JointWeightRows& left_factors,
+        const JointWeightRows& right_factors,
+        const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution) const;
+
 private:
     [[nodiscard]] double covariance(const ChartPoint& left,
                                     const ChartPoint& right,

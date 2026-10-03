@@ -35,6 +35,17 @@ struct CompensatedSum {
     }
 };
 
+template <typename Left, typename Right>
+CompensatedSum compensatedProductSum(const Eigen::MatrixBase<Left>& left,
+                                     const Eigen::MatrixBase<Right>& right)
+{
+    CompensatedSum result;
+    for (Eigen::Index column = 0; column < left.cols(); ++column)
+        for (Eigen::Index row = 0; row < left.rows(); ++row)
+            result.add(left(row, column) * right(row, column));
+    return result;
+}
+
 void requirePositiveFinite(double value, const char* name)
 {
     if (!(value > 0.0) || !std::isfinite(value)) {
@@ -473,6 +484,133 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
     // communication, then combine rows in their common geometry order.
     linalg::ordered_sum_bcast(contributions.data(), contributions.size(),
                               context);
+    Eigen::Vector2d result;
+    for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
+        CompensatedSum total;
+        for (Eigen::Index row = 0; row < contributions.rows(); ++row) {
+            total.add(contributions(row, 2 * parameter));
+            total.add(contributions(row, 2 * parameter + 1));
+        }
+        result(parameter) = total.sum + total.correction;
+    }
+    return result;
+}
+
+Eigen::Vector2d
+ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
+    const Eigen::MatrixXd& positions, const JointWeightRows& left_factors,
+    const JointWeightRows& right_factors, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution) const
+{
+    if (affine_metric_.size() == 0)
+        throw std::invalid_argument("factored contraction requires an affine chart");
+    struct ProjectedFactor {
+        Eigen::VectorXd energy;
+        Eigen::MatrixXd gradient;
+    };
+    Eigen::MatrixXd contributions;
+    std::array<Eigen::MatrixXd, 0> no_tensors;
+    linalg::assembleCollectively(context, no_tensors, [&] {
+        if (!left_factors || !right_factors || context.nprocs <= 0 ||
+            context.rank < 0 || context.rank >= context.nprocs)
+            throw std::invalid_argument("invalid factored contraction ownership");
+        const auto points = evaluatePoints(positions);
+        const Eigen::Index rows = positions.rows();
+        const Eigen::Index dimensions = positions.cols();
+        const Eigen::Index first_owned = rows * context.rank / context.nprocs;
+        const Eigen::Index end_owned = rows * (context.rank + 1) / context.nprocs;
+        const Eigen::Index owned = end_owned - first_owned;
+        contributions = Eigen::MatrixXd::Zero(rows, 4);
+        if (!owned) return;
+        Eigen::Index factor_columns = -1;
+        const auto project = [&](const JointWeightRows& factors,
+                                 Eigen::Index row) {
+            const Eigen::MatrixXd factor = factors(row, 1);
+            if (factor.rows() != dimensions + 1 || !factor.allFinite() ||
+                (factor_columns >= 0 && factor.cols() != factor_columns))
+                throw std::invalid_argument("invalid joint weight factor rows");
+            factor_columns = factor.cols();
+            ProjectedFactor result;
+            result.energy = factor.row(0).transpose();
+            result.gradient.noalias() =
+                points[static_cast<std::size_t>(row)].jacobian *
+                factor.bottomRows(dimensions);
+            return result;
+        };
+        std::vector<ProjectedFactor> left;
+        left.reserve(static_cast<std::size_t>(owned));
+        for (Eigen::Index row = first_owned; row < end_owned; ++row)
+            left.push_back(project(left_factors, row));
+        std::vector<std::array<CompensatedSum, 2>> sums(
+            static_cast<std::size_t>(owned));
+        const double a = 1.0 / (length_scale_ * length_scale_);
+        constexpr Eigen::Index batch_rows = 16;
+        PhaseTimers::chart_assembly_tiles.fetch_add(
+            static_cast<std::size_t>(owned * rows), std::memory_order_relaxed);
+        for (Eigen::Index first = 0; first < rows; first += batch_rows) {
+            const Eigen::Index count = std::min(batch_rows, rows - first);
+            std::vector<ProjectedFactor> right;
+            right.reserve(static_cast<std::size_t>(count));
+            for (Eigen::Index row = first; row < first + count; ++row)
+                right.push_back(project(right_factors, row));
+            execution.forEach(static_cast<std::size_t>(owned),
+                              [&](std::size_t offset) {
+                const Eigen::Index i = first_owned +
+                                       static_cast<Eigen::Index>(offset);
+                const auto& l = left[offset];
+                auto& magnitude = sums[offset][0];
+                auto& length = sums[offset][1];
+                Eigen::VectorXd p(factor_columns), z(factor_columns);
+                for (Eigen::Index row = 0; row < count; ++row) {
+                    const Eigen::Index j = first + row;
+                    const auto& r = right[static_cast<std::size_t>(row)];
+                    const Eigen::VectorXd delta =
+                        points[static_cast<std::size_t>(i)].coordinates -
+                        points[static_cast<std::size_t>(j)].coordinates;
+                    const double s = a * delta.squaredNorm();
+                    const double kernel = magnitude_variance_ * std::exp(-0.5 * s);
+                    p.noalias() = l.gradient.transpose() * delta;
+                    z.noalias() = r.gradient.transpose() * delta;
+                    const auto ee = compensatedProductSum(l.energy, r.energy);
+                    const auto eg = compensatedProductSum(l.energy, z);
+                    const auto ge = compensatedProductSum(p, r.energy);
+                    const auto gg = compensatedProductSum(l.gradient, r.gradient);
+                    const auto outer = compensatedProductSum(p, z);
+                    const auto add = [](CompensatedSum& target,
+                                        const CompensatedSum& value,
+                                        const auto& scale) {
+                        target.add(scale(value.sum));
+                        target.add(scale(value.correction));
+                    };
+                    // The factor contraction keeps each differential block:
+                    // EE, EG, GE, the chart metric and the directional product.
+                    // Scaling from the weight inward avoids forming a^2 first.
+                    add(magnitude, ee, [&](double x) { return kernel * x; });
+                    add(magnitude, eg, [&](double x) { return kernel * (a * x); });
+                    add(magnitude, ge, [&](double x) { return -kernel * (a * x); });
+                    add(magnitude, gg, [&](double x) { return kernel * (a * x); });
+                    add(magnitude, outer,
+                        [&](double x) { return -kernel * (a * (a * x)); });
+                    add(length, ee, [&](double x) { return kernel * (s * x); });
+                    add(length, eg,
+                        [&](double x) { return kernel * (a * ((s - 2.0) * x)); });
+                    add(length, ge,
+                        [&](double x) { return -kernel * (a * ((s - 2.0) * x)); });
+                    add(length, gg,
+                        [&](double x) { return kernel * (a * ((s - 2.0) * x)); });
+                    add(length, outer, [&](double x) {
+                        return -kernel * (a * (a * ((s - 4.0) * x)));
+                    });
+                }
+            });
+        }
+        for (Eigen::Index offset = 0; offset < owned; ++offset) {
+            const auto& sum = sums[static_cast<std::size_t>(offset)];
+            contributions.row(first_owned + offset) << sum[0].sum,
+                sum[0].correction, sum[1].sum, sum[1].correction;
+        }
+    });
+    linalg::ordered_sum_bcast(contributions.data(), contributions.size(), context);
     Eigen::Vector2d result;
     for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
         CompensatedSum total;
