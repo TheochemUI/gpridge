@@ -378,6 +378,99 @@ TEST(MpiCommunicatorTest, ChartCandidatesShareAssemblyAcrossTheirFittingGroup)
                  std::exception);
 }
 
+TEST(MpiCommunicatorTest, FactoredChartContractionsPreserveSplitGroupOwnership)
+{
+    initializeMpi();
+    using Kernel = gpr::ManifoldEnergyForceKernel;
+    using gpr::linalg::LocalExecutor;
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split), MPI_SUCCESS);
+    gpr::linalg::MpiCommunicator group(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    const auto context = group.view();
+    Eigen::MatrixXd constraints(3, 6);
+    constraints.leftCols(3).setIdentity();
+    constraints.rightCols(3).setIdentity();
+    Eigen::VectorXd anchor(6);
+    anchor << 0, 0, 0, 1, 0, 0;
+    const auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(anchor, constraints);
+    Kernel kernel(chart, 1.3 + color, 0.8);
+    const int maximum = LocalExecutor::parallelAvailable() ? 3 : 1;
+    for (const Eigen::Index rows: {Eigen::Index{1}, Eigen::Index{35 + color}}) {
+        Eigen::MatrixXd positions = anchor.transpose().replicate(rows, 1);
+        for (Eigen::Index row = 0; row < rows; ++row) {
+            positions(row, 3) += 0.013 * row;
+            positions(row, 4) -= 0.021 * row;
+        }
+        const auto factor = [&](double shift, Eigen::Index first, Eigen::Index count) {
+            Eigen::MatrixXd block(count * 7, 5 + color);
+            for (Eigen::Index column = 0; column < block.cols(); ++column)
+                for (Eigen::Index channel = 0; channel < 7; ++channel)
+                    for (Eigen::Index row = 0; row < count; ++row)
+                        block(channel * count + row, column) =
+                            std::sin(0.1 * (channel * rows + first + row) -
+                                     0.3 * column + shift);
+            return block;
+        };
+        const auto left = [&](Eigen::Index first, Eigen::Index count) {
+            return factor(0.2, first, count);
+        };
+        const auto right = [&](Eigen::Index first, Eigen::Index count) {
+            return factor(0.7, first, count);
+        };
+        const auto expected = kernel.contractJointLogHyperparameterDerivatives(
+            positions, left, right, gpr::linalg::MpiContext::local(), LocalExecutor(1));
+        for (int workers = 1; workers <= maximum; ++workers)
+            for (int trial = 0; trial < 2 + color; ++trial) {
+                gpr::PhaseTimers::chart_assembly_tiles.store(0, std::memory_order_relaxed);
+                Eigen::Index calls = 0;
+                const auto counted = [&](Eigen::Index first, Eigen::Index count) {
+                    EXPECT_EQ(count, 1);
+                    ++calls;
+                    return left(first, count);
+                };
+                const auto actual = kernel.contractJointLogHyperparameterDerivatives(
+                    positions, counted, right, context, LocalExecutor(workers));
+                EXPECT_DOUBLE_EQ(actual(0), expected(0));
+                EXPECT_DOUBLE_EQ(actual(1), expected(1));
+                EXPECT_EQ(calls, rows * (context.rank + 1) / context.nprocs -
+                                     rows * context.rank / context.nprocs);
+                double tiles = gpr::PhaseTimers::chart_assembly_tiles.load(std::memory_order_relaxed);
+                ASSERT_EQ(MPI_Allreduce(MPI_IN_PLACE, &tiles, 1, MPI_DOUBLE, MPI_SUM, context.comm),
+                          MPI_SUCCESS);
+                EXPECT_EQ(tiles, rows * rows);
+            }
+        const auto failing = [&](Eigen::Index first, Eigen::Index count) {
+            if (context.rank == context.nprocs - 1)
+                throw std::runtime_error("factor construction failed");
+            return left(first, count);
+        };
+        EXPECT_THROW(kernel.contractJointLogHyperparameterDerivatives(
+                         positions, failing, right, context, LocalExecutor(1)),
+                     std::exception);
+        const auto malformed = [&](Eigen::Index first, Eigen::Index count) {
+            Eigen::MatrixXd block = right(first, count);
+            if (context.rank == context.nprocs - 1)
+                block.conservativeResize(block.rows(), block.cols() + 1);
+            return block;
+        };
+        EXPECT_THROW(kernel.contractJointLogHyperparameterDerivatives(
+                         positions, left, malformed, context, LocalExecutor(1)),
+                     std::exception);
+        Eigen::Index empty_calls = 0;
+        const auto empty = [&](Eigen::Index first, Eigen::Index count) {
+            ++empty_calls;
+            return left(first, count);
+        };
+        EXPECT_EQ(kernel.contractJointLogHyperparameterDerivatives(
+                      Eigen::MatrixXd(0, 6), empty, empty, context, LocalExecutor(1)),
+                  Eigen::Vector2d::Zero());
+        EXPECT_EQ(empty_calls, 0);
+    }
+}
+
 TEST(MpiCommunicatorTest,
      ActiveContractionsKeepSplitGroupsAndWorkersIndependent)
 {
