@@ -12,7 +12,12 @@ import sympy as s
 a = s.symbols("a", real=True)
 p = s.Matrix(2, 2, s.symbols("p:4", real=True))
 y = s.Matrix(2, 2, s.symbols("y:4", real=True))
-inner = lambda x, z: s.trace(x.T * z)
+
+
+def inner(x, z):
+    return s.trace(x.T * z)
+
+
 A, B, C = inner(p, p), inner(p, y), inner(y, y)
 loss = inner(y - a * p, y - a * p)
 assert s.expand(loss - (C - 2 * a * B + a**2 * A)) == 0

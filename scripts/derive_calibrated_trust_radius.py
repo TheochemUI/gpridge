@@ -24,12 +24,12 @@ if not __debug__:
 
 import sympy as sp
 
-d, l, s2, kappa, tau = sp.symbols("d l s2 kappa tau", positive=True)
-k = sp.exp(-(d**2) / (2 * l**2))
+d, length, s2, kappa, tau = sp.symbols("d l s2 kappa tau", positive=True)
+k = sp.exp(-(d**2) / (2 * length**2))
 variance = s2 * (1 - k**2)
 small = sp.series(variance, d, 0, 4).removeO()
-assert sp.simplify(small - s2 * d**2 / l**2) == 0
-sd_calibrated = sp.sqrt(kappa * s2 * d**2 / l**2)
+assert sp.simplify(small - s2 * d**2 / length**2) == 0
+sd_calibrated = sp.sqrt(kappa * s2 * d**2 / length**2)
 d_tau = sp.solve(sp.Eq(sd_calibrated, tau), d)[0]
 d_one = d_tau.subs(kappa, 1)
 assert sp.simplify(d_tau / d_one - 1 / sp.sqrt(kappa)) == 0
@@ -37,8 +37,8 @@ print("d_tau(kappa) / d_tau(1) =", sp.simplify(d_tau / d_one))
 # The exact (non-series) radius has the same monotone dependence: solving
 # kappa s2 (1 - exp(-d^2/l^2)) = tau^2 gives d^2 = -l^2 log(1 - tau^2/(kappa s2)),
 # decreasing in kappa.
-d2_exact = -(l**2) * sp.log(1 - tau**2 / (kappa * s2))
+d2_exact = -(length**2) * sp.log(1 - tau**2 / (kappa * s2))
 assert sp.simplify(sp.diff(d2_exact, kappa)) == sp.simplify(
-    -(l**2) * tau**2 / (kappa**2 * s2 * (1 - tau**2 / (kappa * s2)))
+    -(length**2) * tau**2 / (kappa**2 * s2 * (1 - tau**2 / (kappa * s2)))
 )
 print("exact radius decreases with kappa:", sp.simplify(sp.diff(d2_exact, kappa)) < 0)
