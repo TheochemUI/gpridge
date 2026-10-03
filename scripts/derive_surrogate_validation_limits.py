@@ -28,7 +28,7 @@ def check_finite_observations_do_not_determine_index():
 def check_soft_stable_mode_controls_displacement():
     x, y = sp.symbols("x y", real=True)
     error = sp.symbols("error", positive=True)
-    potential = -x**2 + y**2 / 200
+    potential = -(x**2) + y**2 / 200
     surrogate = potential - error * y
     location = sp.solve([sp.diff(surrogate, q) for q in (x, y)], (x, y))
     assert location == {x: 0, y: 100 * error}
@@ -58,14 +58,16 @@ def check_symmetry_does_not_bound_stencil_error():
 def check_derivatives_carry_length_scale_information():
     x, z = sp.symbols("x z", real=True)
     variance, length = sp.symbols("variance length", positive=True)
-    kernel = variance * sp.exp(-(x - z) ** 2 / (2 * length**2))
+    kernel = variance * sp.exp(-((x - z) ** 2) / (2 * length**2))
     energy_variance = kernel.subs(z, x)
     gradient_variance = sp.diff(kernel, x, z).subs(z, x)
     assert energy_variance == variance
     assert gradient_variance == variance / length**2
     assert sp.simplify(energy_variance / gradient_variance) == length**2
     assert sp.diff(gradient_variance, length) == -2 * variance / length**3
-    print("PASS: joint energy/gradient covariance identifies a scale without row spacing")
+    print(
+        "PASS: joint energy/gradient covariance identifies a scale without row spacing"
+    )
 
 
 def check_conditional_derivative_variance():
@@ -100,8 +102,9 @@ def check_quadratic_joint_observation_rank():
 
 def check_small_dimer_force_residual_does_not_certify_orientation():
     h = sp.symbols("h", positive=True)
-    hessian = sp.Matrix([[sp.Rational(-1, 5), sp.Rational(2, 5)],
-                         [sp.Rational(2, 5), 2]])
+    hessian = sp.Matrix(
+        [[sp.Rational(-1, 5), sp.Rational(2, 5)], [sp.Rational(2, 5), 2]]
+    )
     axis = sp.Matrix([1, 0])
     curvature = (axis.T * hessian * axis)[0]
     residual = h * (hessian * axis - curvature * axis)
@@ -134,9 +137,13 @@ def check_full_basis_is_needed_to_preserve_index():
     assert hessian * start + 2 * start == sp.zeros(3, 1)
     assert list(hessian.eigenvals()) == [-2, -1, 3]
     # An exact eigenvector residual leaves the second negative mode unseen.
-    full = sp.Matrix([[sp.Rational(3, 5), -sp.Rational(4, 5), 0],
-                      [sp.Rational(4, 5), sp.Rational(3, 5), 0],
-                      [0, 0, 1]])
+    full = sp.Matrix(
+        [
+            [sp.Rational(3, 5), -sp.Rational(4, 5), 0],
+            [sp.Rational(4, 5), sp.Rational(3, 5), 0],
+            [0, 0, 1],
+        ]
+    )
     assert full.T * full == sp.eye(3)
     reduced = full.T * hessian * full
     assert reduced.charpoly().as_expr() == hessian.charpoly().as_expr()
@@ -151,7 +158,9 @@ def check_matrix_resolution_bounds_every_direction():
     gap -= (matrix * vector).dot(matrix * vector)
     squares = [
         (matrix[i, j] * vector[k] - matrix[i, k] * vector[j]) ** 2
-        for i in range(3) for j in range(3) for k in range(j + 1, 3)
+        for i in range(3)
+        for j in range(3)
+        for k in range(j + 1, 3)
     ]
     assert sp.expand(gap - sum(squares)) == 0
     assert all(square.is_nonnegative for square in squares)

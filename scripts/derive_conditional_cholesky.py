@@ -38,7 +38,11 @@ def main():
     # Row selections partition the Frobenius contraction without dropping
     # any off-diagonal covariance term.
     streamed_product = sum(
-        sum(adjoint[first:first + 1, :].multiply_elementwise(derivative[first:first + 1, :]))
+        sum(
+            adjoint[first : first + 1, :].multiply_elementwise(
+                derivative[first : first + 1, :]
+            )
+        )
         for first in range(3)
     )
     assert sp.simplify(dense_product - streamed_product) == 0

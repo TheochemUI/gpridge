@@ -17,6 +17,7 @@ The weight is one when z_i^2 equals its expectation d under the model.
 
 This script verifies the E-step expectation and the M-step form.
 """
+
 if not __debug__:
     raise SystemExit(
         "Mathematical verification requires assertions; omit -O and PYTHONOPTIMIZE."
@@ -43,12 +44,18 @@ assert sp.simplify(weight - (nu + d) / (nu + z2)) == 0
 print("E-step weight w = E[lambda | y] =", weight)
 # Unit weight at the model's own expectation z2 = d, decreasing in z2.
 assert sp.simplify(weight.subs(z2, d)) == 1
-assert sp.simplify(sp.diff(weight, z2)) < 0 if False else sp.simplify(sp.diff(weight, z2) * (nu + z2) ** 2) == -(nu + d)
+assert (
+    sp.simplify(sp.diff(weight, z2)) < 0
+    if False
+    else sp.simplify(sp.diff(weight, z2) * (nu + z2) ** 2) == -(nu + d)
+)
 # Extra noise the Gaussian machinery adds on top of the base noise sigma2:
 sigma2 = sp.symbols("sigma2", positive=True)
 extra = sp.simplify(sigma2 / weight - sigma2)
 assert sp.simplify(extra - sigma2 * (z2 - d) / (nu + d)) == 0
-print("M-step extra noise per channel of row i: sigma2 * (z2 - d) / (nu + d), floored at 0")
+print(
+    "M-step extra noise per channel of row i: sigma2 * (z2 - d) / (nu + d), floored at 0"
+)
 # Gaussian limit: nu -> infinity gives weight 1 for every row.
 assert sp.limit(weight, nu, sp.oo) == 1
 print("nu -> oo recovers the Gaussian likelihood")

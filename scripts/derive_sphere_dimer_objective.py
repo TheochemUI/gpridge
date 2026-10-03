@@ -17,7 +17,9 @@ def main():
     energy = sp.Function("E")(*x)
     g0 = sp.Matrix([sp.diff(energy, xi).subs(dict(zip(x, r))) for xi in x])
     endpoint = dict(zip(x, r + h * v))
-    objective = (energy.subs(endpoint) - energy.subs(dict(zip(x, r)))) / h**2 - g0.dot(v) / h
+    objective = (energy.subs(endpoint) - energy.subs(dict(zip(x, r)))) / h**2 - g0.dot(
+        v
+    ) / h
     gradient = sp.Matrix([sp.diff(objective, vi) for vi in v])
     measured = sp.Matrix([sp.diff(energy, xi).subs(endpoint) for xi in x])
     assert (gradient - (measured - g0) / h).applyfunc(sp.simplify) == sp.zeros(2, 1)
@@ -28,7 +30,9 @@ def main():
     projector = sp.eye(2) - unit * unit.T
     assert (jacobian - projector / norm).applyfunc(sp.simplify) == sp.zeros(2)
     g = sp.Matrix(sp.symbols("g0:2", real=True))
-    assert (jacobian.T * g - projector * g / norm).applyfunc(sp.simplify) == sp.zeros(2, 1)
+    assert (jacobian.T * g - projector * g / norm).applyfunc(sp.simplify) == sp.zeros(
+        2, 1
+    )
 
     # A mass-weighted complement preserves inertia under congruence, but
     # does not solve the Cartesian unit-sphere eigenproblem.
@@ -36,7 +40,7 @@ def main():
     hessian = sp.Matrix([[-1, 1], [1, -1]])
     weighted = sp.Matrix([m2, -m1]) / sp.sqrt(m1**2 + m2**2)
     curvature = weighted.dot(hessian * weighted)
-    assert sp.simplify(curvature + (m1 + m2)**2 / (m1**2 + m2**2)) == 0
+    assert sp.simplify(curvature + (m1 + m2) ** 2 / (m1**2 + m2**2)) == 0
     assert curvature.subs({m1: 1, m2: 12}) == -sp.Rational(169, 145)
     cartesian = sp.Matrix([1, -1]) / sp.sqrt(2)
     assert hessian * cartesian == -2 * cartesian
@@ -44,9 +48,11 @@ def main():
     # Stereographic coordinates cover every endpoint except the antipode.
     t, p, q = sp.symbols("t p q", real=True)
     origin = sp.Matrix([1, 0, 0])
-    destination = sp.Matrix([(1-t*t)/(1+t*t), 2*t/(1+t*t), 0])
+    destination = sp.Matrix([(1 - t * t) / (1 + t * t), 2 * t / (1 + t * t), 0])
     tangent = sp.Matrix([0, p, q])
-    transported = tangent - tangent.dot(destination) * (origin + destination) / (1 + origin.dot(destination))
+    transported = tangent - tangent.dot(destination) * (origin + destination) / (
+        1 + origin.dot(destination)
+    )
     assert sp.simplify(destination.dot(transported)) == 0
     assert sp.simplify(transported.dot(transported) - tangent.dot(tangent)) == 0
     angle = sp.symbols("angle", real=True)

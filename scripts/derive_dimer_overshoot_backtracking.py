@@ -24,11 +24,15 @@ quarter = x + (proposal - x) / 4
 assert residual_squared.subs(x, half) == residual_squared
 assert quarter == 0
 assert residual_squared.subs(x, quarter) == 0
-print(json.dumps({
-    "status": "proved",
-    "curvature": -400,
-    "initial_inverse_scale": "1/100",
-    "full_step_residual_ratio": 3,
-    "accepted_step_fraction": "1/4",
-    "scope": "Exact quadratic dimer model; a trusted overshoot does not imply a model contradiction.",
-}))
+print(
+    json.dumps(
+        {
+            "status": "proved",
+            "curvature": -400,
+            "initial_inverse_scale": "1/100",
+            "full_step_residual_ratio": 3,
+            "accepted_step_fraction": "1/4",
+            "scope": "Exact quadratic dimer model; a trusted overshoot does not imply a model contradiction.",
+        }
+    )
+)

@@ -34,7 +34,9 @@ def complete(a, v, y):
     residual = y - a * v
     measured_residual = v.T * residual
     return sp.expand(
-        a + residual * v.T + v * residual.T
+        a
+        + residual * v.T
+        + v * residual.T
         - v * (measured_residual + measured_residual.T) * v.T / 2
     )
 
@@ -61,8 +63,9 @@ assert complete(prior, basis, inconsistent) == completed
 # A change of orthonormal coordinates changes neither the completion nor
 # the Frobenius distance. This also covers a physical Cartesian restriction.
 rotation = sp.eye(n)
-rotation[1:3, 1:3] = sp.Matrix([[sp.Rational(3, 5), -sp.Rational(4, 5)],
-                               [sp.Rational(4, 5), sp.Rational(3, 5)]])
+rotation[1:3, 1:3] = sp.Matrix(
+    [[sp.Rational(3, 5), -sp.Rational(4, 5)], [sp.Rational(4, 5), sp.Rational(3, 5)]]
+)
 assert rotation.T * rotation == sp.eye(n)
 assert sp.simplify(
     complete(rotation * prior * rotation.T, rotation * basis, rotation * action)
@@ -84,25 +87,30 @@ assert witness[1:, 1:].det() == -4
 d1, d2 = sp.symbols("d1 d2", positive=True)
 r1, r2 = sp.symbols("r1 r2", real=True)
 unmeasured = rotation[:, k:]
-inverse = unmeasured * sp.diag(1/d1, 1/d2) * unmeasured.T
+inverse = unmeasured * sp.diag(1 / d1, 1 / d2) * unmeasured.T
 residual = unmeasured * sp.Matrix([r1, r2])
 assert sp.simplify((rotation[:, :k].T * inverse)) == sp.zeros(k, n)
-assert sp.simplify((residual.T * inverse * residual)[0] - r1**2/d1-r2**2/d2) == 0
+assert sp.simplify((residual.T * inverse * residual)[0] - r1**2 / d1 - r2**2 / d2) == 0
 
-print(json.dumps({
-    "sympy_version": sp.__version__,
-    "symmetric": True,
-    "compatible_measured_columns_exact": True,
-    "unmeasured_prior_block_preserved": True,
-    "frobenius_objective_excess": str(frobenius_squared(free)),
-    "antisymmetric_measured_block_removed": True,
-    "orthogonal_equivariance": True,
-    "witness_positive_initial_ritz_value": 1,
-    "witness_transverse_determinant": -4,
-    "projected_preconditioner_residual_pairing": "r1**2/d1 + r2**2/d2",
-    "assumptions": [
-        "The prior is symmetric and the measured basis is orthonormal.",
-        "Exact column interpolation requires a symmetric measured block.",
-        "The completion orders probes; it supplies no measured index certificate.",
-    ],
-}, indent=2))
+print(
+    json.dumps(
+        {
+            "sympy_version": sp.__version__,
+            "symmetric": True,
+            "compatible_measured_columns_exact": True,
+            "unmeasured_prior_block_preserved": True,
+            "frobenius_objective_excess": str(frobenius_squared(free)),
+            "antisymmetric_measured_block_removed": True,
+            "orthogonal_equivariance": True,
+            "witness_positive_initial_ritz_value": 1,
+            "witness_transverse_determinant": -4,
+            "projected_preconditioner_residual_pairing": "r1**2/d1 + r2**2/d2",
+            "assumptions": [
+                "The prior is symmetric and the measured basis is orthonormal.",
+                "Exact column interpolation requires a symmetric measured block.",
+                "The completion orders probes; it supplies no measured index certificate.",
+            ],
+        },
+        indent=2,
+    )
+)

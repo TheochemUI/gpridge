@@ -44,7 +44,9 @@ def main() -> None:
     # The exponent's numerator q = (n - 1) v + n (mu - xbar)^2 is positive;
     # integrating s2 out of s2^(-n/2 - 1) exp(-q / (2 s2)) leaves q^(-n/2).
     q = sp.symbols("q", positive=True)
-    integrated = sp.integrate(s2 ** (-n / 2 - 1) * sp.exp(-q / (2 * s2)), (s2, 0, sp.oo))
+    integrated = sp.integrate(
+        s2 ** (-n / 2 - 1) * sp.exp(-q / (2 * s2)), (s2, 0, sp.oo)
+    )
     assert sp.simplify(integrated / q ** (-n / 2)).free_symbols == set()
     posterior_kernel = ((n - 1) * v + n * (mu - xbar) ** 2) ** (-n / 2)
     # Student t kernel with nu = n - 1: (1 + (mu - xbar)^2 / (nu scale^2))^(-(nu + 1) / 2)

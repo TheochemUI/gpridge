@@ -25,7 +25,13 @@ assert coarse_value == -s.Rational(1, 5)
 assert upper == s.Rational(7, 40)
 assert threshold == -s.Rational(3, 8)
 assert -s.Rational(1, 2) < threshold < coarse_value
-print(json.dumps({"richardson_recovers_curvature": True,
-                  "coarse_negative_refines_positive": True,
-                  "unchanged_pair_not_retried": True,
-                  "new_negative_pair_retried": True}))
+print(
+    json.dumps(
+        {
+            "richardson_recovers_curvature": True,
+            "coarse_negative_refines_positive": True,
+            "unchanged_pair_not_retried": True,
+            "new_negative_pair_retried": True,
+        }
+    )
+)

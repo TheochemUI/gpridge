@@ -94,9 +94,16 @@ def main() -> None:
     # under a flat prior of width tau on delta is exp(gain) * sqrt(2 pi / h) / tau,
     # so its log is gain - 0.5 log(h tau^2 / (2 pi)).
     x = sp.symbols("x", real=True)
-    integral = sp.integrate(sp.exp(-(g * x + sp.Rational(1, 2) * h * x**2)), (x, -sp.oo, sp.oo))
+    integral = sp.integrate(
+        sp.exp(-(g * x + sp.Rational(1, 2) * h * x**2)), (x, -sp.oo, sp.oo)
+    )
     log_evidence = sp.simplify(sp.log(integral / tau))
-    assert sp.simplify(log_evidence - (gain - sp.Rational(1, 2) * sp.log(h * tau**2 / (2 * sp.pi)))) == 0
+    assert (
+        sp.simplify(
+            log_evidence - (gain - sp.Rational(1, 2) * sp.log(h * tau**2 / (2 * sp.pi)))
+        )
+        == 0
+    )
     # With h proportional to the row count the Occam term is 0.5 log n plus a constant in n.
     c = sp.symbols("c", positive=True)
     occam = sp.Rational(1, 2) * sp.log((c * n) * tau**2 / (2 * sp.pi))
