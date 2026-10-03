@@ -1546,11 +1546,17 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 #endif
         const Eigen::VectorXd initial_parameters = parameters_cf;
         const int objective_count_before = PhaseTimers::objective_count;
+        std::size_t rgmin_logical_work = 0;
+        std::size_t rgmin_physical_work = 0;
         const auto retain_feasible_improvement = [&](bool failed) {
-            // What this fit cost and whether it converged: the next anneal
-            // stage's budget and one of its triggers.
+            // Diagnostics measure executed work. The anneal budget follows
+            // the single-entry request policy for the local rgmin fit.
             last_fit_evaluations_ = static_cast<std::size_t>(std::max(
                 0, PhaseTimers::objective_count - objective_count_before));
+            last_fit_budget_evaluations_ =
+                last_fit_evaluations_ -
+                std::min(last_fit_evaluations_, rgmin_physical_work) +
+                rgmin_logical_work;
             if (failed) surrogate_contradicted_ = true;
             if (scg_opt_settings.common.check_derivative &&
                 parameters_cf.allFinite()) {
@@ -1818,7 +1824,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             // one per independent parameter as the automatic minimum.
             stage.budget = anneal_budget_ > 0
                                ? anneal_budget_
-                               : std::max(last_fit_evaluations_,
+                               : std::max(last_fit_budget_evaluations_,
                                           independent_parameters + 1);
             stage.replicas = anneal_replicas_;
             // The box: the length-scale prior's scale either way from the
@@ -1878,6 +1884,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                  opt_energy_and_gradient, parameters_cf,
                                  callback, objective, current_barrier_strength,
                                  lengthscale_rho0, &map_objective_config);
+            rgmin_logical_work += alternative.logicalObjectiveWork();
+            rgmin_physical_work += alternative.physicalObjectiveWork();
             if (alternative.failedOptim && report_level >= 2) {
                 log_man << "Failed rgmin MAP parameters: "
                         << parameters_cf.transpose() << "\n";
@@ -1897,6 +1905,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                            current_barrier_strength, lengthscale_rho0,
                            &map_objective_config);
 #ifdef USE_RGMIN
+        if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
+            rgmin_logical_work += optimizer.logicalObjectiveWork();
+            rgmin_physical_work += optimizer.physicalObjectiveWork();
+        }
         if constexpr (kUsesScg<Optimizer>) {
             const double gradient_tolerance =
                 std::min(scg_opt_settings.common.tolerance_func,

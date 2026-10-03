@@ -148,6 +148,17 @@ public:
         return warm_starts;
     }
 
+    /// Objective-count units for the fit under a single-entry request cache.
+    [[nodiscard]] std::size_t logicalObjectiveWork() const noexcept
+    {
+        return logical_objective_work;
+    }
+    /// Executed objective-count units, including final holder restoration.
+    [[nodiscard]] std::size_t physicalObjectiveWork() const noexcept
+    {
+        return physical_objective_work;
+    }
+
     template <typename ClassName, typename FuncName>
     void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                   const Eigen::VectorXd& y, Eigen::VectorXd& w,
@@ -175,6 +186,8 @@ private:
     Eigen::VectorXd session_upper;
     std::vector<bool> session_active;
     std::size_t warm_starts = 0;
+    std::size_t logical_objective_work = 0;
+    std::size_t physical_objective_work = 0;
 };
 
 }  // namespace funcmin
