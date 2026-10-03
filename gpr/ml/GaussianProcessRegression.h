@@ -1875,6 +1875,10 @@ public:
         return last_warm_start_infeasible_;
     }
 
+    void setHyperparameterActiveMaskForTesting(const std::vector<bool>& mask)
+    {
+        scg_opt_settings.active_parameters = mask;
+    }
     void setScgMaxIterationsForTesting(Index_t max_iter) noexcept
     {
         scg_opt_settings.common.max_iter = max_iter;
