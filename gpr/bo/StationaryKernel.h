@@ -157,6 +157,122 @@ private:
     double variance_;
 };
 
+/// c * f. The scale is finite and may be negative. The leaf keeps its variance.
+template <typename Radial>
+class ScaledRadial {
+public:
+    ScaledRadial(double scale, Radial radial)
+        : scale_(scale), radial_(std::move(radial))
+    {
+        if (!std::isfinite(scale_)) {
+            throw std::invalid_argument("radial scale must be finite");
+        }
+    }
+
+    double operator()(double squared_distance) const
+    {
+        return scale_ * radial_(squared_distance);
+    }
+
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        return scale_ * radial_.derivative(squared_distance);
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        return scale_ * radial_.secondDerivative(squared_distance);
+    }
+
+private:
+    double scale_;
+    Radial radial_;
+};
+
+/// f + g on one squared distance.
+template <typename Left, typename Right>
+class SumRadial {
+public:
+    SumRadial(Left left, Right right)
+        : left_(std::move(left)), right_(std::move(right))
+    {
+    }
+
+    double operator()(double squared_distance) const
+    {
+        return left_(squared_distance) + right_(squared_distance);
+    }
+
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        return left_.derivative(squared_distance) +
+               right_.derivative(squared_distance);
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        return left_.secondDerivative(squared_distance) +
+               right_.secondDerivative(squared_distance);
+    }
+
+private:
+    Left left_;
+    Right right_;
+};
+
+/// f * g on one squared distance.
+template <typename Left, typename Right>
+class ProductRadial {
+public:
+    ProductRadial(Left left, Right right)
+        : left_(std::move(left)), right_(std::move(right))
+    {
+    }
+
+    double operator()(double squared_distance) const
+    {
+        return left_(squared_distance) * right_(squared_distance);
+    }
+
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        return left_.derivative(squared_distance) * right_(squared_distance) +
+               left_(squared_distance) * right_.derivative(squared_distance);
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        const double left = left_(squared_distance);
+        const double right = right_(squared_distance);
+        return left_.secondDerivative(squared_distance) * right +
+               2.0 * left_.derivative(squared_distance) *
+                   right_.derivative(squared_distance) +
+               left * right_.secondDerivative(squared_distance);
+    }
+
+private:
+    Left left_;
+    Right right_;
+};
+
+template <typename Radial>
+ScaledRadial<Radial> scaledRadial(double scale, Radial radial)
+{
+    return ScaledRadial<Radial>(scale, std::move(radial));
+}
+
+template <typename Left, typename Right>
+SumRadial<Left, Right> sumRadial(Left left, Right right)
+{
+    return SumRadial<Left, Right>(std::move(left), std::move(right));
+}
+
+template <typename Left, typename Right>
+ProductRadial<Left, Right> productRadial(Left left, Right right)
+{
+    return ProductRadial<Left, Right>(std::move(left), std::move(right));
+}
+
 /// Covariance k(d(x, x')). Distance::squared and Radial::operator()(double).
 template <typename Distance, typename Radial>
 class StationaryKernel {
