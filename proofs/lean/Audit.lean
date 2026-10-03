@@ -14,9 +14,9 @@ run_cmd do
           for foundation in axioms do
             unless foundation == `propext || foundation == `Classical.choice ||
                 foundation == `Quot.sound do
-              throwError "{name} depends on unsupported axiom {foundation}"
-          logInfo "{name}: {axioms}"
+              throwError m!"{name} depends on unsupported axiom {foundation}"
+          logInfo m!"{name}: {axioms}"
           checked := checked + 1
   if checked == 0 then
     throwError "No GprOptim theorems were audited"
-  logInfo "Audited {checked} GprOptim theorems"
+  logInfo m!"Audited {checked} GprOptim theorems"
