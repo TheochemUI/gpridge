@@ -12,9 +12,9 @@
 #include <Eigen/Core>
 #include <cmath>
 #include <concepts>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <cstdint>
 #include <exception>
 #include <functional>
 #include <limits>
@@ -179,9 +179,8 @@ struct RgminNlmlCtx {
                 charge_work = false;
         }
         const Sample* sample = nullptr;
-        if (trial_.valid &&
-            (retain_samples_ ? sameRepresentedPoint(trial_.w, w)
-                             : sameRequestPoint(trial_.w, w))) {
+        if (trial_.valid && (retain_samples_ ? sameRepresentedPoint(trial_.w, w)
+                                             : sameRequestPoint(trial_.w, w))) {
             sample = &trial_;
         } else if (retain_samples_ && retained_.valid &&
                    sameRepresentedPoint(retained_.w, w)) {
@@ -219,7 +218,7 @@ struct RgminNlmlCtx {
             return RGMIN_SUCCESS;
         try {
             return evaluate(w, false).retainable() ? RGMIN_SUCCESS
-                                                  : RGMIN_INVALID_PARAMETER;
+                                                   : RGMIN_INVALID_PARAMETER;
         } catch (...) {
             return captureCallbackError("final objective");
         }
@@ -230,10 +229,12 @@ private:
     // uncached timer weight. A physical cache hit cannot measure that weight.
     static constexpr bool holder_caches_samples_ =
         requires(const ClassName& model) {
-            { model.cachedObjectiveParameters() }
-                -> std::same_as<const Eigen::VectorXd*>;
-            { ClassName::objective_cache_miss_work }
-                -> std::convertible_to<std::size_t>;
+            {
+                model.cachedObjectiveParameters()
+            } -> std::same_as<const Eigen::VectorXd*>;
+            {
+                ClassName::objective_cache_miss_work
+            } -> std::convertible_to<std::size_t>;
         };
     const bool retain_samples_;
     bool seed_retained_;
@@ -251,8 +252,7 @@ private:
     static bool sameRequestPoint(const Eigen::VectorXd& a,
                                  const Eigen::VectorXd& b)
     {
-        return a.size() == b.size() &&
-               (a - b).lpNorm<Eigen::Infinity>() == 0.0;
+        return a.size() == b.size() && (a - b).lpNorm<Eigen::Infinity>() == 0.0;
     }
 
     static bool sameRepresentedPoint(const Eigen::VectorXd& a,
@@ -260,9 +260,9 @@ private:
     {
         return a.size() == b.size() && a.allFinite() && b.allFinite() &&
                (a.size() == 0 ||
-                std::memcmp(a.data(), b.data(),
-                            static_cast<std::size_t>(a.size()) *
-                                sizeof(double)) == 0);
+                std::memcmp(
+                    a.data(), b.data(),
+                    static_cast<std::size_t>(a.size()) * sizeof(double)) == 0);
     }
 
     static std::size_t replayWork(const Sample& sample)
@@ -297,8 +297,8 @@ private:
                 static_cast<std::size_t>(delta > 0 ? delta : 0);
             physical_work_ += trial_.objective_work;
             if (charge_work)
-                logical_work_ += completed ? replayWork(trial_)
-                                           : trial_.objective_work;
+                logical_work_ +=
+                    completed ? replayWork(trial_) : trial_.objective_work;
         };
         physical_ok_ = false;
         trial_.holder_called = true;
