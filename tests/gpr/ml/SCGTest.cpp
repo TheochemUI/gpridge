@@ -64,8 +64,7 @@ void setupScgFixture(ScgFixtureData& data,
     // Independent 50-digit joint energy/gradient covariance reference.
     // The NLML gradient norm is below 7e-54 and the smallest Hessian
     // eigenvalue is 0.02656479216489456 at this stationary point.
-    data.w_ref << -13.559457521897029, -1.6415731266591899,
-        -3.9835696058204489;
+    data.w_ref << -13.559457521897029, -1.6415731266591899, -3.9835696058204489;
     data.w << -18.7861445569979e+000, -7.02546595438817e+000,
         -7.02546595438817e+000;
 
@@ -1030,12 +1029,24 @@ TEST_F(SCGTest, mapLbfgsInvalidInitialDomainNeverInvokesTheObjective)
         domain.parameter_upper = Eigen::VectorXd::Constant(1, infinity);
         Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
         switch (scenario) {
-            case 0: domain.parameter_lower(0) = 1.0; break;
-            case 1: domain.parameter_upper(0) = -1.0; break;
-            case 2: domain.parameter_lower(0) = nan; break;
-            case 3: domain.parameter_upper(0) = nan; break;
-            case 4: domain.parameter_lower = Eigen::VectorXd::Zero(2); break;
-            case 5: domain.parameter_upper = Eigen::VectorXd::Zero(2); break;
+            case 0:
+                domain.parameter_lower(0) = 1.0;
+                break;
+            case 1:
+                domain.parameter_upper(0) = -1.0;
+                break;
+            case 2:
+                domain.parameter_lower(0) = nan;
+                break;
+            case 3:
+                domain.parameter_upper(0) = nan;
+                break;
+            case 4:
+                domain.parameter_lower = Eigen::VectorXd::Zero(2);
+                break;
+            case 5:
+                domain.parameter_upper = Eigen::VectorXd::Zero(2);
+                break;
         }
         gpr::ScgOptimizationSettings settings;
         settings.common.max_iter = 1;
@@ -2751,8 +2762,7 @@ TEST_F(SCGTest, RgminPersistentSessionReleasesRemovedBounds)
     settings.common.tolerance_func = 1e-10;
     settings.common.tolerance_sol = 1e-10;
     optimizer.setAlgorithmSettings(settings);
-    optimizer.setBox(Eigen::Vector3d::Ones(),
-                     Eigen::Vector3d::Constant(3.0));
+    optimizer.setBox(Eigen::Vector3d::Ones(), Eigen::Vector3d::Constant(3.0));
     funcmin::MapObjectiveConfig cfg;
     Eigen::VectorXd theta = Eigen::Vector3d::Constant(2.0);
     const gpr::EigenMatrix x(0, 0);
