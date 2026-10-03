@@ -3,8 +3,8 @@
 
 #include <unistd.h>
 
-#include <chrono>
 #include <atomic>
+#include <chrono>
 #include <fstream>
 
 namespace gpr {
@@ -145,8 +145,9 @@ struct PhaseTimers {
 class ScopedPhaseTimer {
 public:
     explicit ScopedPhaseTimer(double& accumulator,
-                               const char* label = nullptr) noexcept
-        : accumulator_(accumulator), start_(std::chrono::steady_clock::now()),
+                              const char* label = nullptr) noexcept
+        : accumulator_(accumulator),
+          start_(std::chrono::steady_clock::now()),
           label_(label)
     {
     }
@@ -156,7 +157,7 @@ public:
                             std::chrono::steady_clock::now() - start_)
                             .count();
         PhaseTimers::notePeak(
-            label_ != nullptr ? label_
+            label_ != nullptr                                 ? label_
             : &accumulator_ == &PhaseTimers::assembly_seconds ? "assembly"
             : &accumulator_ == &PhaseTimers::factorization_seconds
                 ? "factorization"
@@ -173,7 +174,6 @@ private:
     std::chrono::steady_clock::time_point start_;
     const char* label_;
 };
-
 
 /// Times the outermost posterior-variance evaluation on the stack: the
 /// dispatch, the marginal, the gate and the active posterior nest, and
