@@ -7446,6 +7446,9 @@ TEST(GPNEBTest, GeodesicConfigBuildsSharedInternalCoordinatesFromBand)
 
     gpr::neb::GPNEBConfig config;
     config.sidpp_geodesic = true;
+    // The internal-coordinate retraction is requested; band steps are
+    // Cartesian unless it is.
+    config.geodesic_retraction = true;
     config.n_atoms = 4;
     config.moving_atoms = {1, 1, 1, 0};
 
