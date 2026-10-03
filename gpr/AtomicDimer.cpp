@@ -2095,6 +2095,9 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     // point it returns is measured.
     curvature_requires_full_refit_ = true;
     refitGPRModel(false, midpoint, gpr::Coord(), false);
+    // Escape measurements require a full refit at the accepted geometry,
+    // including a measured descent if the surrogate session cannot escape.
+    curvature_requires_full_refit_ = true;
     const Eigen::Index dof = midpoint.R.cols();
     const int64_t n_atoms = static_cast<int64_t>(dof / 3);
     Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
