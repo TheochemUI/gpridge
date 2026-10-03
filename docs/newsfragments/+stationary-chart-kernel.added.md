@@ -1,0 +1,1 @@
+A stationary radial on a coordinate chart supplies the joint energy and gradient blocks from the radial value and its two derivatives. A squared exponential reproduces the chart squared-exponential value mode. Log-length derivatives stay on that squared-exponential kernel.

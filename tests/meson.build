@@ -146,6 +146,10 @@ test_array = [  #
         files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
     ],
     [
+        'test_stationary_chart_kernel',
+        files('gpr/covariance_functions/StationaryChartKernelTest.cpp'),
+    ],
+    [
         'test_geodesic_heat_energy_force_kernel',
         files('gpr/covariance_functions/GeodesicHeatEnergyForceKernelTest.cpp'),
     ],
