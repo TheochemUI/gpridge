@@ -1106,7 +1106,8 @@ public:
     void setObjectiveStationaritySkipAuto(bool use) noexcept
     {
         objective_stationarity_skip_auto_ = use;
-        // The fit stops at the same stationarity scale the skip test uses.
+        // A refit diagnostic changes fit termination only when the caller
+        // also selects the stationarity stopping rule.
         scg_opt_settings.stationarity_step_stop = use && fit_step_stop_;
     }
     /// Whether the auto stationarity mode also ends each fit at its scale.
@@ -3324,7 +3325,7 @@ private:
     bool use_alpha_k_laplace_mean_ = true;
     double laplace_skip_scg_threshold_ = 0.0;
     bool objective_stationarity_skip_auto_ = false;
-    bool fit_step_stop_ = true;
+    bool fit_step_stop_ = false;
     bool use_training_geometry_handle_ = true;
     struct BaseKernelExecutionConfig {
         bool use_hssvd_backend = true;
