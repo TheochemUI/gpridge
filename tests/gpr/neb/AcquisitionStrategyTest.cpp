@@ -18,7 +18,8 @@ gpr::neb::ObservationVariance jointVariance(
     result.energy = energy;
     result.gradient.resize(static_cast<Eigen::Index>(gradient.size()));
     Eigen::Index i = 0;
-    for (double value: gradient) result.gradient(i++) = value;
+    for (double value: gradient)
+        result.gradient(i++) = value;
     return result;
 }
 

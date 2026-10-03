@@ -21,7 +21,8 @@ Eigen::MatrixXd samplePoints(Eigen::Index n, Eigen::Index d, unsigned seed)
     std::uniform_real_distribution<double> u(0.0, 1.0);
     Eigen::MatrixXd x(n, d);
     for (Eigen::Index i = 0; i < n; ++i)
-        for (Eigen::Index j = 0; j < d; ++j) x(i, j) = u(rng);
+        for (Eigen::Index j = 0; j < d; ++j)
+            x(i, j) = u(rng);
     return x;
 }
 
@@ -30,7 +31,8 @@ Eigen::VectorXd sampleObservations(Eigen::Index rows, unsigned seed)
     std::mt19937_64 rng(seed);
     std::normal_distribution<double> g(0.0, 1.0);
     Eigen::VectorXd y(rows);
-    for (Eigen::Index i = 0; i < rows; ++i) y(i) = g(rng);
+    for (Eigen::Index i = 0; i < rows; ++i)
+        y(i) = g(rng);
     return y;
 }
 
@@ -53,15 +55,20 @@ TEST(DerivativeVecchia, JointBlockMatchesTheAnalyticDerivatives)
     EXPECT_NEAR(B(0, 0), k(a, b), 1e-14);
     for (Eigen::Index p = 0; p < d; ++p) {
         Eigen::VectorXd ap = a, am = a;
-        ap(p) += h; am(p) -= h;
+        ap(p) += h;
+        am(p) -= h;
         EXPECT_NEAR(B(1 + p, 0), (k(ap, b) - k(am, b)) / (2 * h), 1e-6);
         Eigen::VectorXd bp = b, bm = b;
-        bp(p) += h; bm(p) -= h;
+        bp(p) += h;
+        bm(p) -= h;
         EXPECT_NEAR(B(0, 1 + p), (k(a, bp) - k(a, bm)) / (2 * h), 1e-6);
     }
     // Mixed second derivative, one component.
     Eigen::VectorXd ap = a, am = a, bp = b, bm = b;
-    ap(0) += h; am(0) -= h; bp(1) += h; bm(1) -= h;
+    ap(0) += h;
+    am(0) -= h;
+    bp(1) += h;
+    bm(1) -= h;
     const double mixed =
         (k(ap, bp) - k(ap, bm) - k(am, bp) + k(am, bm)) / (4 * h * h);
     EXPECT_NEAR(B(1, 2), mixed, 1e-4);
@@ -103,8 +110,9 @@ TEST(DerivativeVecchia, ApproximationImprovesWithMoreNeighbours)
         const gpr::vecchia::VecchiaResult v =
             gpr::vecchia::evaluate(x, y, l, noise, m);
         ASSERT_TRUE(v.valid) << "m=" << m;
-        const double err = std::fabs(v.log_determinant - exact.log_determinant) /
-                           std::fabs(exact.log_determinant);
+        const double err =
+            std::fabs(v.log_determinant - exact.log_determinant) /
+            std::fabs(exact.log_determinant);
         EXPECT_LE(err, previous + 1e-12) << "m=" << m;
         previous = err;
     }

@@ -233,9 +233,7 @@ def test_baker_hssvd_np1_points_at_uma_aoti_omol_packages():
         == "bench_data/uma/uma-s-1p1-omol-10_tetrazine.pt2"
     )
     cyclopropyl = cfg["systems"]["baker_gp_oie_05_cyclopropyl"]
-    assert (
-        cyclopropyl["model"] == "bench_data/uma/uma-s-1p1-omol-05_cyclopropyl.pt2"
-    )
+    assert cyclopropyl["model"] == "bench_data/uma/uma-s-1p1-omol-05_cyclopropyl.pt2"
     assert cyclopropyl["uma_spin"] == 2
     assert (
         cfg["systems"]["baker_gp_oie_08_formyloxyethyl"]["model"]
@@ -286,9 +284,7 @@ def test_generated_baker_systems_attach_baseline_call_and_wall_parity(tmp_path):
 def test_generated_baker_systems_null_time_column_omits_wall_parity(tmp_path):
     history = _load_benchmark_history()
     baseline = tmp_path / "baker_bench.csv"
-    baseline.write_text(
-        "System,Calls_MMF,Time_MMF\n01_hcn,177,5.66434\n"
-    )
+    baseline.write_text("System,Calls_MMF,Time_MMF\n01_hcn,177,5.66434\n")
     cfg = {
         "systems": {},
         "generated_baker_systems": {

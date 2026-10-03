@@ -80,8 +80,7 @@ TEST(IRCDriverTest, LinearModelPredictedReductionIsPositiveDownhill)
 TEST(IRCDriverTest, MorokumaExtendedGrowsStepOnConcaveReactionCoordinate)
 {
     const auto fixed = runSaddleIrc(gpr::irc::IRCMethod::Morokuma);
-    const auto extended =
-        runSaddleIrc(gpr::irc::IRCMethod::MorokumaExtended);
+    const auto extended = runSaddleIrc(gpr::irc::IRCMethod::MorokumaExtended);
 
     ASSERT_GE(fixed.forward.path.size(), 3u);
     ASSERT_GE(extended.forward.path.size(), 3u);

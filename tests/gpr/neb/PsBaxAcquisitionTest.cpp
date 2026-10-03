@@ -64,8 +64,8 @@ TEST(PsBaxAcquisitionTest,
 
     ASSERT_TRUE(reduction.has_value());
     EXPECT_DOUBLE_EQ(reduction->target_variance, 16.0);
-    EXPECT_NEAR(reduction->variance_reduction,
-                0.25 / 10.0 + 9.0 / 26.0, 1.0e-14);
+    EXPECT_NEAR(reduction->variance_reduction, 0.25 / 10.0 + 9.0 / 26.0,
+                1.0e-14);
     // The complete E/G observation is strictly more informative than using
     // only the candidate force channel for this covariance.
     EXPECT_GT(reduction->variance_reduction, 9.0 / 26.0);
@@ -76,10 +76,8 @@ TEST(PsBaxAcquisitionTest, DrawsOneJointPosteriorRealization)
     Eigen::VectorXd mean(4);
     mean << 0.2, -0.4, 1.1, 0.7;
     Eigen::MatrixXd covariance(4, 4);
-    covariance << 0.8, 0.3, 0.0, -0.1,
-                  0.3, 0.6, 0.2, 0.0,
-                  0.0, 0.2, 0.5, 0.15,
-                  -0.1, 0.0, 0.15, 0.4;
+    covariance << 0.8, 0.3, 0.0, -0.1, 0.3, 0.6, 0.2, 0.0, 0.0, 0.2, 0.5, 0.15,
+        -0.1, 0.0, 0.15, 0.4;
 
     const Eigen::VectorXd sample =
         drawPosteriorObservationSample(mean, covariance, 17ULL);
@@ -143,14 +141,12 @@ TEST(PsBaxAcquisitionTest, RejectsInvalidPosteriorMoments)
 
     Eigen::MatrixXd indefinite = Eigen::MatrixXd::Identity(3, 3);
     indefinite(0, 0) = -1.0;
-    EXPECT_EQ(drawPosteriorObservationSample(mean, indefinite, 0ULL).size(),
-              0);
+    EXPECT_EQ(drawPosteriorObservationSample(mean, indefinite, 0ULL).size(), 0);
 
     Eigen::VectorXd nonfinite = mean;
     nonfinite(1) = std::numeric_limits<double>::infinity();
-    EXPECT_EQ(drawPosteriorObservationSample(nonfinite,
-                                             Eigen::MatrixXd::Identity(3, 3),
-                                             0ULL)
+    EXPECT_EQ(drawPosteriorObservationSample(
+                  nonfinite, Eigen::MatrixXd::Identity(3, 3), 0ULL)
                   .size(),
               0);
 }

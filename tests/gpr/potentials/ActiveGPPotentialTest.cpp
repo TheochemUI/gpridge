@@ -20,7 +20,7 @@ using rgpot::types::AtomMatrix;
 /// would hand it.
 class MorsePotential final : public rgpot::PotentialBase {
 public:
-    MorsePotential() : rgpot::PotentialBase(rgpot::PotType::UNKNOWN) {}
+    MorsePotential() : rgpot::PotentialBase(rgpot::PotType::UNKNOWN) { }
 
     long calls = 0;
 
@@ -112,8 +112,7 @@ TEST(ActiveGPPotentialTest, ColdSurfaceDelegatesThroughTheContract)
     pot::ActiveGPPotential surface(makeSession(), oracle);
 
     rgpot::PotentialBase& as_potential = surface;
-    const auto [energy, forces, sigma] =
-        as_potential(geometry(0.80), kZ, kBox);
+    const auto [energy, forces, sigma] = as_potential(geometry(0.80), kZ, kBox);
 
     EXPECT_EQ(oracle->calls, 1) << "cold surface answered without the oracle";
     EXPECT_EQ(surface.oracleCalls(), 1);

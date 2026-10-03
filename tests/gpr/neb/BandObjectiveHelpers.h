@@ -5,12 +5,11 @@
 // Shared band-objective fixtures for the GP-NEB test translation units.
 #pragma once
 
+#include <Eigen/Dense>
 #include <algorithm>
 #include <cstddef>
 #include <utility>
 #include <vector>
-
-#include <Eigen/Dense>
 
 #include "../../../gpr/neb/GPNEB.h"
 

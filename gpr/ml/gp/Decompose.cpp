@@ -7,9 +7,9 @@
 // directly into the BLACS block-cyclic buffer consumed by pdpotrf.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
-#include "../PhaseTimers.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../GaussianProcessRegression.h"
+#include "../PhaseTimers.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -1485,8 +1485,7 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
     Eigen::MatrixXd directions(direction.size(), 1);
     directions.col(0) = direction;
     Eigen::MatrixXd hessian_block;
-    if (!applyMeanHessianBlockHssvdImpl(prepared, directions,
-                                        hessian_block)) {
+    if (!applyMeanHessianBlockHssvdImpl(prepared, directions, hessian_block)) {
         return false;
     }
     hessian_vector = hessian_block.col(0);
@@ -1498,8 +1497,7 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvd(
     const Eigen::MatrixXd& directions, Eigen::MatrixXd& hessian_block) const
 {
     ++hssvd_hessian_vector_calls_for_testing_;
-    return applyMeanHessianBlockHssvdImpl(prepared, directions,
-                                          hessian_block);
+    return applyMeanHessianBlockHssvdImpl(prepared, directions, hessian_block);
 }
 
 bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
@@ -1508,8 +1506,7 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
 {
     if (!prepared.valid || prepared.R.rows() != 1 ||
         directions.rows() != prepared.R.cols() || directions.cols() == 0 ||
-        !directions.allFinite() ||
-        prepared.Jtil.cols() != directions.rows() ||
+        !directions.allFinite() || prepared.Jtil.cols() != directions.rows() ||
         prepared.desc_grad.size() != prepared.Jtil.rows() ||
         prepared.residuals.cols() != prepared.Jtil.rows() ||
         prepared.energy_kernel_weights.size() != prepared.residuals.rows() ||
@@ -1522,17 +1519,14 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
 
     const Eigen::MatrixXd vq = prepared.Jtil * directions;
     const Eigen::MatrixXd rv = prepared.residuals * vq;
-    Eigen::MatrixXd desc_hv =
-        -2.0 * prepared.energy_kernel_weight_sum * vq;
-    const Eigen::VectorXd energy_coeff =
-        4.0 * prepared.energy_kernel_weights;
+    Eigen::MatrixXd desc_hv = -2.0 * prepared.energy_kernel_weight_sum * vq;
+    const Eigen::VectorXd energy_coeff = 4.0 * prepared.energy_kernel_weights;
     const Eigen::MatrixXd weighted_rv =
         (rv.array().colwise() * energy_coeff.array()).matrix();
     desc_hv.noalias() += prepared.residuals.transpose() * weighted_rv;
 
     const Eigen::MatrixXd gv = prepared.force_jacobian_weights * vq;
-    const Eigen::VectorXd force_g_scale =
-        -4.0 * prepared.force_kernel_weights;
+    const Eigen::VectorXd force_g_scale = -4.0 * prepared.force_kernel_weights;
     const Eigen::VectorXd force_rv_scale =
         8.0 * prepared.force_kernel_weights.array() *
         prepared.force_residual_dots.array();
@@ -1708,8 +1702,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     // so every channel is in (0, eta2]. Dual variance uses the full dual
     // prior minus a rank-r projection and therefore leaves residual force
     // variance O(prior) even when the query is an exact training geometry.
-    if (!(likelihood_sigma2 > 0.0) ||
-        !std::isfinite(likelihood_sigma2)) {
+    if (!(likelihood_sigma2 > 0.0) || !std::isfinite(likelihood_sigma2)) {
         return;
     }
 
@@ -1721,9 +1714,8 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     }
     // Only the channels this query actually matched are read, so the
     // diagonal is formed for those rows rather than for every observation.
-    const Eigen::VectorXd inv_diag =
-        hssvd_basis_.noisyInverseDiagonalEntries(training_channels,
-                                                 likelihood_sigma2);
+    const Eigen::VectorXd inv_diag = hssvd_basis_.noisyInverseDiagonalEntries(
+        training_channels, likelihood_sigma2);
     if (inv_diag.size() != training_channels.size()) return;
 
     for (Eigen::Index query_channel = 0;
@@ -1732,8 +1724,8 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
         if (train_channel < 0) continue;
         const double q = inv_diag(query_channel);
         if (!(q > 0.0) || !std::isfinite(q)) continue;
-        double latent = likelihood_sigma2 -
-                        likelihood_sigma2 * likelihood_sigma2 * q;
+        double latent =
+            likelihood_sigma2 - likelihood_sigma2 * likelihood_sigma2 * q;
         if (!std::isfinite(latent)) continue;
         latent = std::clamp(latent, 0.0, likelihood_sigma2);
         VarEG_R(query_channel) = latent;
@@ -1744,8 +1736,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
     const EigenMatrix& query_positions, EigenMatrix& covariance,
     double likelihood_sigma2) const
 {
-    if (!(likelihood_sigma2 > 0.0) ||
-        !std::isfinite(likelihood_sigma2)) {
+    if (!(likelihood_sigma2 > 0.0) || !std::isfinite(likelihood_sigma2)) {
         return;
     }
     const Eigen::VectorXi training_channels =
@@ -1795,8 +1786,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
                 (train_row == train_col ? likelihood_sigma2 : 0.0) -
                 likelihood_sigma2 * likelihood_sigma2 * inverse_entry;
             if (!std::isfinite(latent)) continue;
-            if (row == col)
-                latent = std::clamp(latent, 0.0, likelihood_sigma2);
+            if (row == col) latent = std::clamp(latent, 0.0, likelihood_sigma2);
             covariance(row, col) = latent;
         }
     }
@@ -1832,8 +1822,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             }
             const double likelihood_sigma2 = lik_gaussian->getSigma2();
             Eigen::VectorXd projected =
-                hssvd_basis_.noisyRangeSelfQuadratic(Kstar,
-                                                      likelihood_sigma2);
+                hssvd_basis_.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
             if (projected.size() == Kstar.cols() && projected.allFinite()) {
                 Eigen::VectorXd VarEG_R = prior_diag - projected;
                 clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
@@ -1844,7 +1833,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                                 std::numeric_limits<double>::infinity();
                 }
                 applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R,
-                                                     likelihood_sigma2);
+                                                    likelihood_sigma2);
 
                 const double s2 = y_scale_ * y_scale_;
                 // LOO calibration factor rescales the REPORTED variance only
@@ -1906,8 +1895,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             if (!std::isfinite(VarEG_R(i)))
                 VarEG_R(i) = std::numeric_limits<double>::infinity();
     }
-    applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R,
-                                         likelihood_sigma2);
+    applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, likelihood_sigma2);
 
     const double s2 = y_scale_ * y_scale_;
     // LOO calibration factor rescales the REPORTED variance only (see
@@ -1930,9 +1918,8 @@ bool GaussianProcessRegression::assembleHssvdDualCrossCovariance(
     Kstar.resize(0, 0);
     if (prior_diag != nullptr) prior_diag->resize(0);
     if ((!hssvd_dual_kernel_ && !descriptor_predictor_ready_) ||
-        sexpat_cov_func == nullptr ||
-        positions.cols() <= 0 || hssvd_train_qtil_.rows() <= 0 ||
-        hssvd_l_feat_.size() <= 0 ||
+        sexpat_cov_func == nullptr || positions.cols() <= 0 ||
+        hssvd_train_qtil_.rows() <= 0 || hssvd_l_feat_.size() <= 0 ||
         hssvd_mean_feat_.size() != hssvd_l_feat_.size())
         return false;
 
@@ -2731,9 +2718,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 
         // Marchildon-Zingg principled nugget (arXiv:2307.05855): bound
         // cond(K_tilde + eta I) <= kappa_max with a data-driven nugget, folded
-        // onto C so the existing forward/back solve yields the un-preconditioned
-        // weights. Off unless principled_nugget_ is configured
-        // (GPRSetup / applyConfigToGP), no default regression.
+        // onto C so the existing forward/back solve yields the
+        // un-preconditioned weights. Off unless principled_nugget_ is
+        // configured (GPRSetup / applyConfigToGP), no default regression.
         if (principled_nugget_) {
             const Eigen::Index d_desc = x.cols() - 1;
             const Eigen::Index repeat = d_desc + 1;

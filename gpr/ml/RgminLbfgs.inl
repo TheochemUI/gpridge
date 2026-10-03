@@ -38,7 +38,7 @@ struct RgminLbfgsCtx {
 
 template <typename Ctx>
 rgmin_status_t lbfgsEval(void* user, const DLManagedTensorVersioned* x,
-                       double* value_out)
+                         double* value_out)
 {
     auto* ctx = static_cast<Ctx*>(user);
     const int64_t n = (x && x->dl_tensor.shape) ? x->dl_tensor.shape[0] : 0;
@@ -57,7 +57,7 @@ rgmin_status_t lbfgsEval(void* user, const DLManagedTensorVersioned* x,
 
 template <typename Ctx>
 rgmin_status_t lbfgsGrad(void* user, const DLManagedTensorVersioned* x,
-                       DLManagedTensorVersioned* grad_out)
+                         DLManagedTensorVersioned* grad_out)
 {
     auto* ctx = static_cast<Ctx*>(user);
     const int64_t n = (x && x->dl_tensor.shape) ? x->dl_tensor.shape[0] : 0;
@@ -111,8 +111,9 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
     ctrl.maxmove = maxmove;
 
     rgmin_report_t report{};
-    const rgmin_status_t st = rgmin_minimize(
-        &lbfgsEval<Ctx>, &lbfgsGrad<Ctx>, &ctx, xt, &ctrl, RGMIN_LBFGS, &report);
+    const rgmin_status_t st =
+        rgmin_minimize(&lbfgsEval<Ctx>, &lbfgsGrad<Ctx>, &ctx, xt, &ctrl,
+                       RGMIN_LBFGS, &report);
     rgmin_tensor_free(xt);
     x = Eigen::Map<Eigen::VectorXd>(buf.data(), x.size());
     lastSteps = report.steps;

@@ -132,8 +132,8 @@ TEST(ManifoldEnergyForceKernelTest, JointTensorIsSymmetricPositiveSemidefinite)
     EXPECT_TRUE(covariance.isApprox(covariance.transpose(), 1.0e-12));
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(covariance);
     ASSERT_EQ(eigensolver.info(), Eigen::Success);
-    const double roundoff = std::numeric_limits<double>::epsilon() *
-                            covariance.norm() * expected;
+    const double roundoff =
+        std::numeric_limits<double>::epsilon() * covariance.norm() * expected;
     EXPECT_GE(eigensolver.eigenvalues().minCoeff(), -roundoff);
 }
 
@@ -152,8 +152,8 @@ TEST(ManifoldEnergyForceKernelTest, JointTensorUsesObservationChannelOrdering)
                 kernel.covarianceBlock(positions, positions, left, right);
             const Eigen::Index row0 = left < 0 ? 0 : n + left * n;
             const Eigen::Index col0 = right < 0 ? 0 : n + right * n;
-            EXPECT_TRUE(covariance.block(row0, col0, n, n)
-                            .isApprox(block, 1.0e-13));
+            EXPECT_TRUE(
+                covariance.block(row0, col0, n, n).isApprox(block, 1.0e-13));
         }
     }
 }
@@ -175,8 +175,8 @@ TEST(ManifoldEnergyForceKernelTest, DifferentialBlocksMatchFiniteDifference)
         (kernel.covarianceBlock(x, yp, -1, -1)(0, 0) -
          kernel.covarianceBlock(x, ym, -1, -1)(0, 0)) /
         (2.0 * eps);
-    EXPECT_NEAR(kernel.covarianceBlock(x, y, -1, dy)(0, 0),
-                energy_gradient_fd, 2.0e-8);
+    EXPECT_NEAR(kernel.covarianceBlock(x, y, -1, dy)(0, 0), energy_gradient_fd,
+                2.0e-8);
 
     const double gradient_gradient_fd =
         (kernel.covarianceBlock(x, yp, dx, -1)(0, 0) -
@@ -228,8 +228,8 @@ TEST(ManifoldEnergyForceKernelTest, SexpatRoutesEveryJointBlockThroughChart)
     gpr::Coord y = queryPositions().bottomRows(1);
     gpr::FieldMatrixd block;
     covariance.calculateCovarianceMatrix(x, y, block);
-    EXPECT_TRUE(block.isApprox(expected.covarianceBlock(x, y, -1, -1),
-                               1.0e-13));
+    EXPECT_TRUE(
+        block.isApprox(expected.covarianceBlock(x, y, -1, -1), 1.0e-13));
 
     gpr::FieldMatrixIdx left_dimension(1, 1);
     gpr::FieldMatrixIdx right_dimension(1, 1);
@@ -239,18 +239,18 @@ TEST(ManifoldEnergyForceKernelTest, SexpatRoutesEveryJointBlockThroughChart)
 
     covariance.ginput4(x, y, left_dimension, blocks);
     ASSERT_EQ(blocks.size(), 1u);
-    EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, 3, -1),
-                                   1.0e-13));
+    EXPECT_TRUE(
+        blocks[0].isApprox(expected.covarianceBlock(x, y, 3, -1), 1.0e-13));
 
     covariance.ginput2(x, y, left_dimension, blocks);
     ASSERT_EQ(blocks.size(), 1u);
-    EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, 3, 3),
-                                   1.0e-13));
+    EXPECT_TRUE(
+        blocks[0].isApprox(expected.covarianceBlock(x, y, 3, 3), 1.0e-13));
 
     covariance.ginput3(x, y, left_dimension, right_dimension, blocks);
     ASSERT_EQ(blocks.size(), 1u);
-    EXPECT_TRUE(blocks[0].isApprox(expected.covarianceBlock(x, y, 3, 7),
-                                   1.0e-13));
+    EXPECT_TRUE(
+        blocks[0].isApprox(expected.covarianceBlock(x, y, 3, 7), 1.0e-13));
 }
 
 TEST(ManifoldEnergyForceKernelTest,
@@ -307,8 +307,8 @@ TEST(ManifoldEnergyForceKernelTest,
          ++channel) {
         gradient_channels(channel) = static_cast<double>(channel + 1);
     }
-    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(
-        training_rows.rows(), -0.7, 1.1);
+    const Eigen::VectorXd weights =
+        Eigen::VectorXd::LinSpaced(training_rows.rows(), -0.7, 1.1);
 
     gpr::SexpatCF covariance;
     covariance.setManifoldChart(chart, length);
@@ -324,8 +324,7 @@ TEST(ManifoldEnergyForceKernelTest,
     const gpr::ManifoldEnergyForceKernel kernel(chart, magnitude, length);
     const Eigen::VectorXd expected =
         kernel
-            .jointEnergyGradientCrossCovariance(observations.R,
-                                                query_positions)
+            .jointEnergyGradientCrossCovariance(observations.R, query_positions)
             .transpose() *
         weights;
     EXPECT_TRUE(output.isApprox(expected, 1.0e-12));
@@ -379,8 +378,8 @@ TEST(ManifoldEnergyForceKernelTest,
 
     Eigen::MatrixXd posterior;
     model.calculateObservationPosteriorCovariance(training.R.middleRows(1, 1),
-                                                   posterior,
-                                                   /*allow_hssvd_local=*/false);
+                                                  posterior,
+                                                  /*allow_hssvd_local=*/false);
     ASSERT_EQ(posterior.rows(), 7);
     ASSERT_EQ(posterior.cols(), 7);
     EXPECT_TRUE(posterior.allFinite());
@@ -427,9 +426,9 @@ TEST(ManifoldEnergyForceKernelTest,
     const Eigen::MatrixXd& tangent = chart->tangentBasis();
     const double tangent_trace =
         (tangent.transpose() * force_covariance * tangent).trace();
-    const double expected = std::sqrt(
-        model.getSexpAtCovarianceFunction().getMagnSigma2() * chart->rank() /
-        tangent_trace);
+    const double expected =
+        std::sqrt(model.getSexpAtCovarianceFunction().getMagnSigma2() *
+                  chart->rank() / tangent_trace);
     EXPECT_NEAR(*inherited, expected, 1.0e-13);
 
     model.getSexpAtCovarianceFunction().setLengthScale(0.8);

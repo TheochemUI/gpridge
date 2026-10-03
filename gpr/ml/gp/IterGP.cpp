@@ -4,10 +4,9 @@
 #include "gpr/ml/gp/IterGP.h"
 
 #include <Eigen/Eigenvalues>
-
 #include <algorithm>
-#include <limits>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace gpr {

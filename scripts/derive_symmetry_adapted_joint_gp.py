@@ -80,10 +80,7 @@ def joint_energy_force_blocks(
     k_fe = -sp.Matrix([sp.diff(kernel, coordinate) for coordinate in x])
     k_ff = sp.Matrix(
         [
-            [
-                sp.diff(kernel, x_coordinate, y_coordinate)
-                for y_coordinate in y
-            ]
+            [sp.diff(kernel, x_coordinate, y_coordinate) for y_coordinate in y]
             for x_coordinate in x
         ]
     )
@@ -141,13 +138,9 @@ def theorem_reynolds_projection_is_invariant_psd() -> None:
     )
 
     z1, z2 = sp.symbols("z1 z2", real=True)
-    projected_z = (
-        scalar_feature(z1, z2) + scalar_feature(z2, z1)
-    ) / 2
+    projected_z = (scalar_feature(z1, z2) + scalar_feature(z2, z1)) / 2
     coefficients = sp.Matrix(sp.symbols("c0:2", real=True))
-    observation_features = sp.Matrix.hstack(
-        projected_x, projected_z
-    ).T
+    observation_features = sp.Matrix.hstack(projected_x, projected_z).T
     gram = observation_features * observation_features.T
     quadratic = sp.expand((coefficients.T * gram * coefficients)[0])
     feature_norm = sp.expand(
@@ -166,12 +159,8 @@ def theorem_joint_blocks_are_invariant_and_equivariant() -> None:
     x = sp.Matrix([x1, x2])
     y = sp.Matrix([y1, y2])
     permutation = sp.Matrix([[0, 1], [1, 0]])
-    projected_x = (
-        scalar_feature(x1, x2) + scalar_feature(x2, x1)
-    ) / 2
-    projected_y = (
-        scalar_feature(y1, y2) + scalar_feature(y2, y1)
-    ) / 2
+    projected_x = (scalar_feature(x1, x2) + scalar_feature(x2, x1)) / 2
+    projected_y = (scalar_feature(y1, y2) + scalar_feature(y2, y1)) / 2
     kernel = sp.expand(projected_x.dot(projected_y))
     k_ee, k_ef, k_fe, k_ff = joint_energy_force_blocks(kernel, x, y)
 
@@ -201,8 +190,7 @@ def theorem_joint_blocks_are_invariant_and_equivariant() -> None:
     )
     require_zero_matrix(
         "force_force_is_biequivariant",
-        swap(swap(k_ff, x1, x2), y1, y2)
-        - permutation * k_ff * permutation.T,
+        swap(swap(k_ff, x1, x2), y1, y2) - permutation * k_ff * permutation.T,
     )
 
     swapped_fe = k_fe.xreplace({x1: y1, x2: y2, y1: x1, y2: x2})
@@ -224,24 +212,16 @@ def theorem_joint_tensor_is_one_feature_gram() -> None:
     x1, x2, y1, y2 = sp.symbols("x1 x2 y1 y2", real=True)
     x = sp.Matrix([x1, x2])
     y = sp.Matrix([y1, y2])
-    projected_x = (
-        scalar_feature(x1, x2) + scalar_feature(x2, x1)
-    ) / 2
-    projected_y = (
-        scalar_feature(y1, y2) + scalar_feature(y2, y1)
-    ) / 2
+    projected_x = (scalar_feature(x1, x2) + scalar_feature(x2, x1)) / 2
+    projected_y = (scalar_feature(y1, y2) + scalar_feature(y2, y1)) / 2
     kernel = sp.expand(projected_x.dot(projected_y))
     k_ee, k_ef, k_fe, k_ff = joint_energy_force_blocks(kernel, x, y)
 
-    observed_x = sp.Matrix.vstack(
-        projected_x.T, -projected_x.jacobian(x).T
-    )
-    observed_y = sp.Matrix.vstack(
-        projected_y.T, -projected_y.jacobian(y).T
-    )
+    observed_x = sp.Matrix.vstack(projected_x.T, -projected_x.jacobian(x).T)
+    observed_y = sp.Matrix.vstack(projected_y.T, -projected_y.jacobian(y).T)
     joint_from_features = sp.simplify(observed_x * observed_y.T)
-    joint_from_derivatives = sp.Matrix([[k_ee]]).row_join(k_ef).col_join(
-        k_fe.row_join(k_ff)
+    joint_from_derivatives = (
+        sp.Matrix([[k_ee]]).row_join(k_ef).col_join(k_fe.row_join(k_ff))
     )
     require_zero_matrix(
         "joint_differential_tensor_equals_feature_gram",
@@ -250,13 +230,9 @@ def theorem_joint_tensor_is_one_feature_gram() -> None:
 
     coefficients = sp.Matrix(sp.symbols("a0:3", real=True))
     self_covariance = sp.simplify(observed_x * observed_x.T)
-    quadratic = sp.expand(
-        (coefficients.T * self_covariance * coefficients)[0]
-    )
+    quadratic = sp.expand((coefficients.T * self_covariance * coefficients)[0])
     feature_norm = sp.expand(
-        (observed_x.T * coefficients).dot(
-            observed_x.T * coefficients
-        )
+        (observed_x.T * coefficients).dot(observed_x.T * coefficients)
     )
     require_zero(
         "joint_energy_force_covariance_is_psd",
@@ -308,16 +284,12 @@ def theorem_partial_projection_leaves_composite_wrong() -> None:
     print("== Full composite projection requirement ==")
     gamma = sp.symbols("gamma", nonnegative=True)
     x1, x2, y1, y2 = sp.symbols("x1 x2 y1 y2", real=True)
-    base = sp.expand(
-        scalar_feature(x1, x2).dot(scalar_feature(y1, y2))
-    )
+    base = sp.expand(scalar_feature(x1, x2).dot(scalar_feature(y1, y2)))
     geodesic_x = sp.Matrix([x1 + x2, x1 * x2])
     geodesic_y = sp.Matrix([y1 + y2, y1 * y2])
     symmetric_geodesic = geodesic_x.dot(geodesic_y)
     partially_projected = base + gamma * symmetric_geodesic
-    partial_defect = sp.expand(
-        swap(partially_projected, x1, x2) - partially_projected
-    )
+    partial_defect = sp.expand(swap(partially_projected, x1, x2) - partially_projected)
     base_defect = sp.expand(swap(base, x1, x2) - base)
 
     require_zero(
@@ -357,18 +329,12 @@ def theorem_posterior_mean_inherits_symmetry() -> None:
     """Any E/F conditioning coefficients preserve query-side symmetry."""
     print("== Symmetry of the conditioned posterior mean ==")
     x1, x2, y1, y2 = sp.symbols("x1 x2 y1 y2", real=True)
-    beta_e, beta_f1, beta_f2 = sp.symbols(
-        "beta_e beta_f1 beta_f2", real=True
-    )
+    beta_e, beta_f1, beta_f2 = sp.symbols("beta_e beta_f1 beta_f2", real=True)
     x = sp.Matrix([x1, x2])
     y = sp.Matrix([y1, y2])
     permutation = sp.Matrix([[0, 1], [1, 0]])
-    projected_x = (
-        scalar_feature(x1, x2) + scalar_feature(x2, x1)
-    ) / 2
-    projected_y = (
-        scalar_feature(y1, y2) + scalar_feature(y2, y1)
-    ) / 2
+    projected_x = (scalar_feature(x1, x2) + scalar_feature(x2, x1)) / 2
+    projected_y = (scalar_feature(y1, y2) + scalar_feature(y2, y1)) / 2
     kernel = sp.expand(projected_x.dot(projected_y))
     k_ee, k_ef, k_fe, k_ff = joint_energy_force_blocks(kernel, x, y)
     beta_force = sp.Matrix([beta_f1, beta_f2])

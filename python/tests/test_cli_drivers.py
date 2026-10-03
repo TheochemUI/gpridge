@@ -230,7 +230,11 @@ def test_gprn_production_baker_board_cli_args():
     # dump-cli-args may exit 0 before needing reactant, or fail if required.
     # Accept either successful dump or a clear missing-path error after dump.
     out = (result.stdout or "") + (result.stderr or "")
-    if result.returncode != 0 and "gp_model_profile" not in out and "acquisition" not in out:
+    if (
+        result.returncode != 0
+        and "gp_model_profile" not in out
+        and "acquisition" not in out
+    ):
         # Older binary without dump content on error path
         if "dump-cli-args" in out or "unknown" in out.lower():
             pytest.fail(f"unexpected CLI failure: rc={result.returncode}\n{out}")

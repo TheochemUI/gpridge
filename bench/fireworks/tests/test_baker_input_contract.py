@@ -10,9 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "bench/fireworks/scripts/baker_firetasks.py"
-ENDPOINT_SET_SHA256 = (
-    "1c0c3db9dbedfc33530f4a3e673135e071d70f3ea7ea4ca679fdf65b9a27c92e"
-)
+ENDPOINT_SET_SHA256 = "1c0c3db9dbedfc33530f4a3e673135e071d70f3ea7ea4ca679fdf65b9a27c92e"
 
 
 def _load_baker_firetasks(monkeypatch):
@@ -76,9 +74,7 @@ def test_manifest_pins_exact_materials_cloud_archive_inputs(monkeypatch):
             }
             hash_lines.append(f"{record['sha256']}  {member}")
 
-    endpoint_set = hashlib.sha256(
-        ("\n".join(hash_lines) + "\n").encode()
-    ).hexdigest()
+    endpoint_set = hashlib.sha256(("\n".join(hash_lines) + "\n").encode()).hexdigest()
     assert endpoint_set == ENDPOINT_SET_SHA256
     assert manifest["model"]["archive_member"] == (
         "results/00_models/pet-mad-v1.1.0.pt"
@@ -180,9 +176,10 @@ def test_campaign_accepts_and_records_exact_archive_inputs(monkeypatch, tmp_path
         "md5": "b050f27b4093cef3196d690c2cbe0b44",
         "size": 664530476,
     }
-    assert validated["artifacts"]["model"]["sha256"] == _fingerprint(
-        b"archive model"
-    )["sha256"]
+    assert (
+        validated["artifacts"]["model"]["sha256"]
+        == _fingerprint(b"archive model")["sha256"]
+    )
 
 
 def test_baker_task_validates_contract_before_launch(monkeypatch, tmp_path):
@@ -201,9 +198,7 @@ def test_baker_task_validates_contract_before_launch(monkeypatch, tmp_path):
     def reject(*args, **kwargs):
         raise RuntimeError("contract validation sentinel")
 
-    monkeypatch.setattr(
-        baker, "validate_baker_input_contract", reject, raising=False
-    )
+    monkeypatch.setattr(baker, "validate_baker_input_contract", reject, raising=False)
     monkeypatch.setenv("FW_LAUNCH_DIR", str(tmp_path / "launches"))
     task = baker.GprnBakerNebTask(label=label, pass_id="contract-test")
     fw_spec = {

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from baker_firetasks import BAKER_LABELS
 
+
 def default_baker_baseline() -> Path:
     """Locate the versioned PET-MAD Baker reference table."""
     for parent in Path(__file__).resolve().parents:

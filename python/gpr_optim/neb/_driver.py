@@ -121,9 +121,7 @@ class GPNEB:
         """Construct from pyeonclient Matter endpoints."""
         from gpr_optim.session import GPNEBSession
 
-        sess = GPNEBSession.from_matters(
-            initial, final, n_intermediate, **kwargs
-        )
+        sess = GPNEBSession.from_matters(initial, final, n_intermediate, **kwargs)
         return cls(
             sess.images,
             oracle=sess.oracle,
@@ -154,9 +152,7 @@ class GPNEB:
         """Construct from ASE endpoints + C++ path init."""
         from gpr_optim.session import GPNEBSession
 
-        sess = GPNEBSession.from_endpoints(
-            reactant, product, n_intermediate, **kwargs
-        )
+        sess = GPNEBSession.from_endpoints(reactant, product, n_intermediate, **kwargs)
         return cls(
             sess.images,
             oracle=sess.oracle,

@@ -38,7 +38,7 @@ def check_single_point_restriction_symbolic():
     # one-point refit difference -- the band formula with a single
     # query row, no separate derivation.
     n = 3
-    Csym = sp.Matrix(n, n, lambda i, j: sp.Symbol(f"c{min(i,j)}{max(i,j)}"))
+    Csym = sp.Matrix(n, n, lambda i, j: sp.Symbol(f"c{min(i, j)}{max(i, j)}"))
     y = sp.Matrix(n, 1, lambda i, _: sp.Symbol(f"y{i}"))
     kstar = sp.Matrix(1, n, lambda _, j: sp.Symbol(f"k{j}"))  # one point
 
@@ -79,7 +79,7 @@ def check_per_image_disjointness_witness():
     P = np.linalg.inv(C)
     alpha = P @ y
 
-    point_a = np.array([0.1])   # image A's band point
+    point_a = np.array([0.1])  # image A's band point
     point_b = np.array([2.05])  # image B's band point
     ka = se(point_a, train)[0]
     kb = se(point_b, train)[0]
@@ -96,14 +96,11 @@ def check_per_image_disjointness_witness():
     for point, infl in ((point_a, infl_a), (point_b, infl_b)):
         k_full = se(point, train)[0]
         mu_full = k_full @ alpha
-        mu_down = k_full[keep] @ np.linalg.solve(
-            C[np.ix_(keep, keep)], y[keep]
-        )
+        mu_down = k_full[keep] @ np.linalg.solve(C[np.ix_(keep, keep)], y[keep])
         assert abs(abs(mu_full - mu_down) - infl) < 1e-10
 
     assert infl_a < sigma < infl_b, (
-        f"witness failed: infl_A={infl_a:.3e}, sigma={sigma:.3e}, "
-        f"infl_B={infl_b:.3e}"
+        f"witness failed: infl_A={infl_a:.3e}, sigma={sigma:.3e}, infl_B={infl_b:.3e}"
     )
     print(
         f"per_image_disjointness_witness: ok "

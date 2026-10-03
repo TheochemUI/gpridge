@@ -30,8 +30,7 @@ struct PhaseTimers {
 class ScopedPhaseTimer {
 public:
     explicit ScopedPhaseTimer(double& accumulator) noexcept
-        : accumulator_(accumulator),
-          start_(std::chrono::steady_clock::now())
+        : accumulator_(accumulator), start_(std::chrono::steady_clock::now())
     {
     }
     ~ScopedPhaseTimer()

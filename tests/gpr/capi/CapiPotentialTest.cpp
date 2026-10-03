@@ -22,7 +22,8 @@ void constant_force_with_uncertainty(long n_atoms, const double* /*R*/,
     if (calls) ++(*calls);
     if (energy) *energy = 2.5;
     if (F) {
-        for (long i = 0; i < 3 * n_atoms; ++i) F[i] = 1.5;
+        for (long i = 0; i < 3 * n_atoms; ++i)
+            F[i] = 1.5;
     }
     if (energy_noise_rms) *energy_noise_rms = 0.03;
     if (force_noise_rms) *force_noise_rms = 0.07;
@@ -54,13 +55,13 @@ TEST(CapiPotential, FromForceWithUncertaintyConstructAndEval)
     EXPECT_DOUBLE_EQ(energy, 2.5);
     EXPECT_DOUBLE_EQ(energy_noise, 0.03);
     EXPECT_DOUBLE_EQ(force_noise, 0.07);
-    for (double value : F) {
+    for (double value: F) {
         EXPECT_DOUBLE_EQ(value, 1.5);
     }
 
     double legacy_variance = -1.0;
     ASSERT_EQ(gpr_potential_force(pot, n_atoms, R, atomic_nrs, F, &energy,
-                                 &legacy_variance, box),
+                                  &legacy_variance, box),
               GPR_SUCCESS);
     EXPECT_EQ(calls, 2);
     EXPECT_DOUBLE_EQ(legacy_variance, 0.03);

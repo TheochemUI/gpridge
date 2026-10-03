@@ -308,8 +308,8 @@ TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
     EXPECT_TRUE(assembled_ee.isApprox(
         primitive_ee + geodesic_kernel->covarianceBlock(x, y, -1, -1),
         1.0e-12));
-    EXPECT_TRUE(sum.covarianceBlock(x, y, -1, -1)
-                    .isApprox(assembled_ee, 1.0e-12));
+    EXPECT_TRUE(
+        sum.covarianceBlock(x, y, -1, -1).isApprox(assembled_ee, 1.0e-12));
 }
 
 TEST(KernelOperatorTest, SexpatManifoldDispatchIsPullback)
@@ -327,8 +327,8 @@ TEST(KernelOperatorTest, SexpatManifoldDispatchIsPullback)
     gpr::Coord y = queryPositions().bottomRows(1);
     gpr::FieldMatrixd block;
     covariance.calculateCovarianceMatrix(x, y, block);
-    EXPECT_TRUE(block.isApprox(pullback.covarianceBlock(x, y, -1, -1),
-                               1.0e-13));
+    EXPECT_TRUE(
+        block.isApprox(pullback.covarianceBlock(x, y, -1, -1), 1.0e-13));
 }
 
 TEST(KernelOperatorTest, ManifoldAndGeodesicTogetherIsAssemblyError)

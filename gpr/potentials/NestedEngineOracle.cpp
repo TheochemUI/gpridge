@@ -53,13 +53,14 @@ std::unique_ptr<NestedEngineOracle> NestedEngineOracle::open(
         return nullptr;
     }
 
-    auto abi = reinterpret_cast<int (*)()>(
-        dlsym(handle, "rgpot_engine_abi_version"));
-    auto create = reinterpret_cast<create_fn>(
-        dlsym(handle, "rgpot_engine_create"));
-    auto destroy = reinterpret_cast<destroy_fn>(
-        dlsym(handle, "rgpot_engine_destroy"));
-    auto force = reinterpret_cast<force_fn>(dlsym(handle, "rgpot_engine_force"));
+    auto abi =
+        reinterpret_cast<int (*)()>(dlsym(handle, "rgpot_engine_abi_version"));
+    auto create =
+        reinterpret_cast<create_fn>(dlsym(handle, "rgpot_engine_create"));
+    auto destroy =
+        reinterpret_cast<destroy_fn>(dlsym(handle, "rgpot_engine_destroy"));
+    auto force =
+        reinterpret_cast<force_fn>(dlsym(handle, "rgpot_engine_force"));
     if (abi == nullptr || create == nullptr || destroy == nullptr ||
         force == nullptr) {
         dlclose(handle);
@@ -73,9 +74,8 @@ std::unique_ptr<NestedEngineOracle> NestedEngineOracle::open(
     }
 
     char errbuf[1024]{};
-    RgpotEnginePot* pot =
-        create(config.empty() ? nullptr : config.data(), config.size(), errbuf,
-               sizeof errbuf);
+    RgpotEnginePot* pot = create(config.empty() ? nullptr : config.data(),
+                                 config.size(), errbuf, sizeof errbuf);
     if (pot == nullptr) {
         dlclose(handle);
         err = library + ": create failed: " + errbuf;

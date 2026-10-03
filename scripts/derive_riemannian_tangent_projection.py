@@ -142,9 +142,7 @@ def theorem_off_manifold_residual_decomposition() -> None:
     require_zero(
         "pythagorean_step_length",
         sp.simplify(
-            (step.T * step)[0]
-            - (tangential.T * tangential)[0]
-            - (normal.T * normal)[0]
+            (step.T * step)[0] - (tangential.T * tangential)[0] - (normal.T * normal)[0]
         ),
     )
 

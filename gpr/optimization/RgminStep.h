@@ -35,7 +35,10 @@ namespace optim {
 class RgminStep {
 public:
     RgminStep() = default;
-    ~RgminStep() { release(); }
+    ~RgminStep()
+    {
+        release();
+    }
     RgminStep(const RgminStep&) = delete;
     RgminStep& operator=(const RgminStep&) = delete;
 
@@ -47,7 +50,10 @@ public:
         resetHistory();
     }
 
-    [[nodiscard]] bool ready() const noexcept { return solver_ != nullptr; }
+    [[nodiscard]] bool ready() const noexcept
+    {
+        return solver_ != nullptr;
+    }
 
     /// x is the geometry, read and written in place: an L-BFGS history
     /// is built from successive iterates, so restarting x at a fixed
