@@ -134,9 +134,9 @@ bool DestRgsaddleClient::load(const std::string& path)
     if (band_create_ == nullptr || band_step_ == nullptr ||
         band_pos_ == nullptr || band_set_ == nullptr ||
         band_reset_ == nullptr || band_free_ == nullptr ||
-        band_force_gate_ == nullptr ||
-        smin_create_ == nullptr || smin_step_ == nullptr ||
-        smin_pos_ == nullptr || smin_free_ == nullptr) {
+        band_force_gate_ == nullptr || smin_create_ == nullptr ||
+        smin_step_ == nullptr || smin_pos_ == nullptr ||
+        smin_free_ == nullptr) {
         message_ = "mandatory rgsaddle symbols missing";
         unload();
         return false;
@@ -305,7 +305,7 @@ int DestRgsaddleClient::minModePosition(MinMode sess, double* out)
 }
 
 int DestRgsaddleClient::minModeSetForceGate(MinMode sess,
-                                           rgsaddle_force_gate_t gate)
+                                            rgsaddle_force_gate_t gate)
 {
     if (!hasMinMode() || sess == nullptr) return RGSADDLE_NULL_SESSION;
     return mmode_force_gate_(sess, gate);
@@ -316,7 +316,8 @@ void DestRgsaddleClient::minModeFree(MinMode sess)
     if (hasMinMode() && sess != nullptr) mmode_free_(sess);
 }
 
-rgsaddle_status_t activeGpRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
+rgsaddle_status_t activeGpRgsaddleSurface(void* user,
+                                          rgsaddle_surface_request_t* req)
 {
     if (user == nullptr || req == nullptr || req->positions == nullptr ||
         req->energies == nullptr || req->gradients == nullptr ||
@@ -325,7 +326,8 @@ rgsaddle_status_t activeGpRgsaddleSurface(void* user, rgsaddle_surface_request_t
     }
     if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_NULL_SESSION;
     auto* ctx = static_cast<ActiveGpRgsaddleUser*>(user);
-    if (ctx->gp == nullptr || ctx->atomic_nrs == nullptr) return RGSADDLE_NULL_SESSION;
+    if (ctx->gp == nullptr || ctx->atomic_nrs == nullptr)
+        return RGSADDLE_NULL_SESSION;
     const long n_images = static_cast<long>(req->n_images);
     const long n_atoms = static_cast<long>(req->n_atoms);
     const long dof = 3 * n_atoms;
@@ -345,7 +347,8 @@ rgsaddle_status_t activeGpRgsaddleSurface(void* user, rgsaddle_surface_request_t
     return RGSADDLE_OK;
 }
 
-rgsaddle_status_t gprRgsaddleSurface(void* user, rgsaddle_surface_request_t* req)
+rgsaddle_status_t gprRgsaddleSurface(void* user,
+                                     rgsaddle_surface_request_t* req)
 {
     if (user == nullptr || req == nullptr || req->positions == nullptr ||
         req->energies == nullptr || req->gradients == nullptr ||
@@ -365,7 +368,8 @@ rgsaddle_status_t gprRgsaddleSurface(void* user, rgsaddle_surface_request_t* req
         for (long k = 0; k < dof; ++k)
             probe.R(0, k) = p[k];
         ctx->gp->calculatePotentialDispatched(probe);
-        if (probe.E.size() < 1 || probe.G.cols() < dof) return RGSADDLE_NULL_SESSION;
+        if (probe.E.size() < 1 || probe.G.cols() < dof)
+            return RGSADDLE_NULL_SESSION;
         req->energies[im] = probe.E(0, 0);
         double* g = req->gradients + im * dof;
         for (long k = 0; k < dof; ++k)

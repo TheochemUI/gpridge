@@ -190,7 +190,7 @@ struct ActiveGpRgsaddleUser {
 };
 
 rgsaddle_status_t activeGpRgsaddleSurface(void* user,
-                                         rgsaddle_surface_request_t* req);
+                                          rgsaddle_surface_request_t* req);
 
 /// GP-NEB GaussianProcessRegression as dest PointSurface.
 struct GprRgsaddleUser {
@@ -198,7 +198,7 @@ struct GprRgsaddleUser {
 };
 
 rgsaddle_status_t gprRgsaddleSurface(void* user,
-                                    rgsaddle_surface_request_t* req);
+                                     rgsaddle_surface_request_t* req);
 
 }  // namespace neb
 }  // namespace gpr
