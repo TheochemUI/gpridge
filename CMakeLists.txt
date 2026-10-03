@@ -305,6 +305,7 @@ target_include_directories(gpr_optim PUBLIC
 )
 
 target_link_libraries(gpr_optim PUBLIC Eigen3::Eigen)
+target_link_libraries(gpr_optim PRIVATE ${CMAKE_DL_LIBS})
 # Cutoff lists use the same Vesin source and ABI as the potential frontends.
 if(TARGET rgpot::vesin)
     target_link_libraries(gpr_optim PRIVATE rgpot::vesin)
