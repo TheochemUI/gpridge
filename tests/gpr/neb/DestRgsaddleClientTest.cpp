@@ -10,6 +10,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "../../../gpr/neb/DestMinMode.h"
@@ -21,6 +22,42 @@
 #include "../../../gpr/potentials/ActiveGP.h"
 
 namespace {
+
+static_assert(std::is_same_v<gpr_rgsaddle_version_t, rgsaddle_version_t>);
+static_assert(
+    std::is_same_v<gpr_rgsaddle_surface_request_t, rgsaddle_surface_request_t>);
+static_assert(std::is_same_v<gpr_rgsaddle_surface_fn, rgsaddle_surface_fn>);
+static_assert(
+    std::is_same_v<gpr_rgsaddle_band_config_t, rgsaddle_band_config_t>);
+static_assert(std::is_same_v<gpr_rgsaddle_report_t, rgsaddle_report_t>);
+static_assert(std::is_same_v<gpr_rgsaddle_sella_min_config_t,
+                             rgsaddle_sella_min_config_t>);
+static_assert(
+    std::is_same_v<gpr_rgsaddle_minmode_config_t, rgsaddle_minmode_config_t>);
+static_assert(std::is_same_v<gpr_rgsaddle_sella_saddle_config_t,
+                             rgsaddle_sella_saddle_config_t>);
+static_assert(
+    std::is_same_v<gpr_rgsaddle_index1_config_t, rgsaddle_index1_config_t>);
+static_assert(
+    std::is_same_v<gpr_rgsaddle_kappa_config_t, rgsaddle_kappa_config_t>);
+static_assert(
+    std::is_same_v<gpr_rgsaddle_kappa_report_t, rgsaddle_kappa_report_t>);
+static_assert(std::is_same_v<gpr_rgsaddle_hessian_fn, rgsaddle_hessian_fn>);
+static_assert(sizeof(rgsaddle_force_gate_t) == sizeof(int32_t));
+static_assert(
+    std::is_same_v<gpr::neb::DestRgsaddleClient::Band, RgsaddleBand*>);
+static_assert(
+    std::is_same_v<gpr::neb::DestRgsaddleClient::SellaMin, RgsaddleSellaMin*>);
+static_assert(std::is_same_v<gpr::neb::DestRgsaddleClient::SellaSaddle,
+                             RgsaddleSellaSaddle*>);
+static_assert(
+    std::is_same_v<gpr::neb::DestRgsaddleClient::Index1, RgsaddleIndex1*>);
+static_assert(
+    std::is_same_v<gpr::neb::DestRgsaddleClient::MinMode, RgsaddleMinMode*>);
+static_assert(std::is_same_v<decltype(&gpr::neb::activeGpRgsaddleSurface),
+                             rgsaddle_surface_fn>);
+static_assert(std::is_same_v<decltype(&gpr::neb::gprRgsaddleSurface),
+                             rgsaddle_surface_fn>);
 
 gpr::AtomsConfiguration twoAtomConfig()
 {
@@ -193,8 +230,8 @@ TEST(DestRgsaddleClientTest, MinModeBindRefusesUnloadedClient)
 
 TEST(DestRgsaddleClientTest, SurfaceRefusesNullUser)
 {
-    gpr_rgsaddle_surface_request_t req{};
-    req.version.major = GPR_RGSADDLE_ABI_MAJOR;
+    rgsaddle_surface_request_t req{};
+    req.version.major = RGSADDLE_ABI_MAJOR;
     req.n_images = 1;
     req.n_atoms = 1;
     double pos[3] = {};
@@ -221,8 +258,8 @@ TEST(DestRgsaddleClientTest, ActiveGpSurfaceServesMorseForce)
     user.gp = &gp;
     user.atomic_nrs = kZ;
     user.box = kBox;
-    gpr_rgsaddle_surface_request_t req{};
-    req.version.major = GPR_RGSADDLE_ABI_MAJOR;
+    rgsaddle_surface_request_t req{};
+    req.version.major = RGSADDLE_ABI_MAJOR;
     req.n_images = 1;
     req.n_atoms = 2;
     double e[1] = {0.0};
@@ -248,7 +285,7 @@ TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
     gpr::neb::DestRgsaddleClient client;
     ASSERT_TRUE(client.load(dest)) << client.lastMessage();
     EXPECT_TRUE(client.loaded());
-    EXPECT_EQ(client.abiMajor(), GPR_RGSADDLE_ABI_MAJOR);
+    EXPECT_EQ(client.abiMajor(), RGSADDLE_ABI_MAJOR);
     ASSERT_TRUE(client.hasKappaDimer());
     const double gradient[3] = {3.0, 0.0, 0.0};
     const double mode[3] = {1.0, 0.0, 0.0};
@@ -259,9 +296,9 @@ TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
         hv[2] = 6.0 * v[2];
         return 0;
     };
-    gpr_rgsaddle_kappa_config_t cfg{
-        {GPR_RGSADDLE_ABI_MAJOR, 13}, 5.0, 1e-6, 100, 12, 14};
-    gpr_rgsaddle_kappa_report_t report{};
+    rgsaddle_kappa_config_t cfg{
+        {RGSADDLE_ABI_MAJOR, 13}, 5.0, 1e-6, 100, 12, 14};
+    rgsaddle_kappa_report_t report{};
     double force[3] = {};
     ASSERT_EQ(client.kappaDimerForce(&cfg, 3, gradient, mode, 0, nullptr, hvp,
                                      nullptr, force, &report),
@@ -269,6 +306,51 @@ TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
     EXPECT_NEAR(report.kappa, -2.0 / 3.0, 1e-8);
     EXPECT_EQ(report.tangent_dimension, 2);
     EXPECT_GT(force[0], 0.0);
+
+    ASSERT_TRUE(client.hasIndex1());
+    const rgsaddle_index1_config_t index_config{
+        RGSADDLE_VERSION_INIT, 0, 0, 1, 0.125, 0.0, 1e-4};
+    const double position[3] = {0.0, 0.25, 0.0};
+    const double hessian[9] = {2.0, 0.0, 0.0, 0.0, -8.0, 0.0, 0.0, 0.0, 45.0};
+    const double masses[3] = {1.0, 4.0, 9.0};
+    const auto free_session = [&client](RgsaddleIndex1* session) {
+        client.index1Free(session);
+    };
+    std::unique_ptr<RgsaddleIndex1, decltype(free_session)> session(
+        client.index1Create(&index_config, 1, position, hessian, masses),
+        free_session);
+    ASSERT_NE(session.get(), nullptr);
+    int calls = 0;
+    const rgsaddle_surface_fn surface =
+        [](void* user, rgsaddle_surface_request_t* req) -> int {
+        if (req == nullptr || req->n_images != 1 || req->n_atoms != 1 ||
+            req->positions == nullptr || req->energies == nullptr ||
+            req->gradients == nullptr) {
+            return RGSADDLE_SHAPE;
+        }
+        ++*static_cast<int*>(user);
+        const double* x = req->positions;
+        req->energies[0] =
+            2.0 * x[0] * x[0] - 8.0 * x[1] * x[1] + 45.0 * x[2] * x[2];
+        req->gradients[0] = 4.0 * x[0];
+        req->gradients[1] = -16.0 * x[1];
+        req->gradients[2] = 90.0 * x[2];
+        return RGSADDLE_OK;
+    };
+    rgsaddle_report_t index_report{};
+    ASSERT_EQ(client.index1Step(session.get(), surface, &calls, &index_report),
+              RGSADDLE_OK);
+    EXPECT_DOUBLE_EQ(index_report.curvature, -2.0);
+    double stepped[3] = {};
+    ASSERT_EQ(client.index1Position(session.get(), stepped), RGSADDLE_OK);
+    EXPECT_DOUBLE_EQ(stepped[0], 0.0);
+    EXPECT_NEAR(stepped[1], 0.125, 1e-14);
+    EXPECT_DOUBLE_EQ(stepped[2], 0.0);
+    EXPECT_EQ(calls, 2);
+    ASSERT_EQ(client.index1Step(session.get(), surface, &calls, &index_report),
+              RGSADDLE_OK);
+    EXPECT_NEAR(index_report.curvature, -4.0, 1e-12);
+    EXPECT_EQ(calls, 3);
 }
 
 TEST(DestRgsaddleClientTest, ProductionGpnebConstructsDestRgsaddle)
@@ -439,7 +521,7 @@ TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
     double pos[9] = {0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.6, 0.0, 0.0};
     gpr::neb::detail::DestRgsaddleBandEngine engine;
     ASSERT_TRUE(engine.bind(client, n_images, n_atoms, pos));
-    auto surface = [](void*, gpr_rgsaddle_surface_request_t* req) -> int {
+    auto surface = [](void*, rgsaddle_surface_request_t* req) -> int {
         if (req == nullptr || req->positions == nullptr ||
             req->energies == nullptr || req->gradients == nullptr) {
             return -1;

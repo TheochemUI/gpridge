@@ -33,41 +33,41 @@ public:
         return band_create_ != nullptr;
     }
 
-    using Band = void*;
-    using SellaMin = void*;
-    using SellaSaddle = void*;
-    using MinMode = void*;
+    using Band = RgsaddleBand*;
+    using SellaMin = RgsaddleSellaMin*;
+    using SellaSaddle = RgsaddleSellaSaddle*;
+    using MinMode = RgsaddleMinMode*;
 
-    Band bandCreate(const gpr_rgsaddle_band_config_t* cfg, int64_t n_images,
+    Band bandCreate(const rgsaddle_band_config_t* cfg, int64_t n_images,
                     int64_t n_atoms, const double* positions);
-    int bandStep(Band band, gpr_rgsaddle_surface_fn surface, void* user,
-                 gpr_rgsaddle_report_t* out);
+    int bandStep(Band band, rgsaddle_surface_fn surface, void* user,
+                 rgsaddle_report_t* out);
     int bandPositions(Band band, double* out);
     int bandSetPositions(Band band, const double* positions);
     int bandReset(Band band);
     void bandFree(Band band);
 
-    SellaMin sellaMinCreate(const gpr_rgsaddle_sella_min_config_t* cfg,
+    SellaMin sellaMinCreate(const rgsaddle_sella_min_config_t* cfg,
                             int64_t n_atoms, const double* position,
                             const double* masses);
-    int sellaMinStep(SellaMin sess, gpr_rgsaddle_surface_fn surface, void* user,
-                     gpr_rgsaddle_report_t* out);
+    int sellaMinStep(SellaMin sess, rgsaddle_surface_fn surface, void* user,
+                     rgsaddle_report_t* out);
     int sellaMinPosition(SellaMin sess, double* out);
     void sellaMinFree(SellaMin sess);
 
-    SellaSaddle sellaSaddleCreate(const gpr_rgsaddle_sella_saddle_config_t* cfg,
+    SellaSaddle sellaSaddleCreate(const rgsaddle_sella_saddle_config_t* cfg,
                                   int64_t n_atoms, const double* position,
                                   const double* masses);
-    int sellaSaddleStep(SellaSaddle sess, gpr_rgsaddle_surface_fn surface,
-                        void* user, gpr_rgsaddle_report_t* out);
+    int sellaSaddleStep(SellaSaddle sess, rgsaddle_surface_fn surface,
+                        void* user, rgsaddle_report_t* out);
     int sellaSaddlePosition(SellaSaddle sess, double* out);
     void sellaSaddleFree(SellaSaddle sess);
-    using Index1 = void*;
-    Index1 index1Create(const gpr_rgsaddle_index1_config_t* cfg,
-                        int64_t n_atoms, const double* position,
-                        const double* hessian, const double* masses);
-    int index1Step(Index1 sess, gpr_rgsaddle_surface_fn surface, void* user,
-                   gpr_rgsaddle_report_t* out);
+    using Index1 = RgsaddleIndex1*;
+    Index1 index1Create(const rgsaddle_index1_config_t* cfg, int64_t n_atoms,
+                        const double* position, const double* hessian,
+                        const double* masses);
+    int index1Step(Index1 sess, rgsaddle_surface_fn surface, void* user,
+                   rgsaddle_report_t* out);
     int index1Position(Index1 sess, double* out);
     void index1Free(Index1 sess);
     [[nodiscard]] bool hasIndex1() const noexcept
@@ -80,11 +80,10 @@ public:
         return ssad_create_ != nullptr;
     }
 
-    MinMode minModeCreate(const gpr_rgsaddle_minmode_config_t* cfg,
-                          int64_t n_atoms, const double* position,
-                          const double* mode);
-    int minModeStep(MinMode sess, gpr_rgsaddle_surface_fn surface, void* user,
-                    gpr_rgsaddle_report_t* out);
+    MinMode minModeCreate(const rgsaddle_minmode_config_t* cfg, int64_t n_atoms,
+                          const double* position, const double* mode);
+    int minModeStep(MinMode sess, rgsaddle_surface_fn surface, void* user,
+                    rgsaddle_report_t* out);
     int minModePosition(MinMode sess, double* out);
     void minModeFree(MinMode sess);
     [[nodiscard]] bool hasMinMode() const noexcept
@@ -101,11 +100,11 @@ public:
     {
         return kappa_force_ != nullptr;
     }
-    int kappaDimerForce(const gpr_rgsaddle_kappa_config_t* config, int64_t dof,
+    int kappaDimerForce(const rgsaddle_kappa_config_t* config, int64_t dof,
                         const double* gradient, const double* mode,
                         int64_t n_excluded, const double* excluded,
-                        gpr_rgsaddle_hessian_fn hessian, void* user,
-                        double* force, gpr_rgsaddle_kappa_report_t* report);
+                        rgsaddle_hessian_fn hessian, void* user, double* force,
+                        rgsaddle_kappa_report_t* report);
     [[nodiscard]] uint32_t abiMajor() const noexcept
     {
         return major_;
@@ -121,40 +120,30 @@ private:
     uint32_t major_ = 0;
     uint32_t minor_ = 0;
 
-    using stamp_fn = int (*)(gpr_rgsaddle_version_t*);
-    using band_create_fn = void* (*)(const gpr_rgsaddle_band_config_t*, int64_t,
-                                     int64_t, const double*);
-    using band_step_fn = int (*)(void*, gpr_rgsaddle_surface_fn, void*,
-                                 gpr_rgsaddle_report_t*);
-    using band_vec_fn = int (*)(void*, double*);
-    using band_set_fn = int (*)(void*, const double*);
-    using band_reset_fn = int (*)(void*);
-    using band_free_fn = void (*)(void*);
-    using smin_create_fn = void* (*)(const gpr_rgsaddle_sella_min_config_t*,
-                                     int64_t, const double*, const double*);
-    using smin_step_fn = int (*)(void*, gpr_rgsaddle_surface_fn, void*,
-                                 gpr_rgsaddle_report_t*);
-    using smin_pos_fn = int (*)(const void*, double*);
-    using smin_free_fn = void (*)(void*);
-    using ssad_create_fn = void* (*)(const gpr_rgsaddle_sella_saddle_config_t*,
-                                     int64_t, const double*, const double*);
-    using ssad_step_fn = int (*)(void*, gpr_rgsaddle_surface_fn, void*,
-                                 gpr_rgsaddle_report_t*);
-    using ssad_pos_fn = int (*)(const void*, double*);
-    using ssad_free_fn = void (*)(void*);
-    using idx1_create_fn = void* (*)(const gpr_rgsaddle_index1_config_t*,
-                                     int64_t, const double*, const double*,
-                                     const double*);
-    using idx1_step_fn = int (*)(void*, gpr_rgsaddle_surface_fn, void*,
-                                 gpr_rgsaddle_report_t*);
-    using idx1_pos_fn = int (*)(const void*, double*);
-    using idx1_free_fn = void (*)(void*);
-    using mmode_create_fn = void* (*)(const gpr_rgsaddle_minmode_config_t*,
-                                      int64_t, const double*, const double*);
-    using mmode_step_fn = int (*)(void*, gpr_rgsaddle_surface_fn, void*,
-                                  gpr_rgsaddle_report_t*);
-    using mmode_pos_fn = int (*)(const void*, double*);
-    using mmode_free_fn = void (*)(void*);
+    using stamp_fn = decltype(&rgsaddle_abi_stamp);
+    using band_create_fn = decltype(&rgsaddle_band_create);
+    using band_step_fn = decltype(&rgsaddle_band_step);
+    using band_vec_fn = decltype(&rgsaddle_band_positions);
+    using band_set_fn = decltype(&rgsaddle_band_set_positions);
+    using band_reset_fn = decltype(&rgsaddle_band_reset);
+    using band_free_fn = decltype(&rgsaddle_band_free);
+    using smin_create_fn = decltype(&rgsaddle_sella_min_create);
+    using smin_step_fn = decltype(&rgsaddle_sella_min_step);
+    using smin_pos_fn = decltype(&rgsaddle_sella_min_position);
+    using smin_free_fn = decltype(&rgsaddle_sella_min_free);
+    using ssad_create_fn = decltype(&rgsaddle_sella_saddle_create);
+    using ssad_step_fn = decltype(&rgsaddle_sella_saddle_step);
+    using ssad_pos_fn = decltype(&rgsaddle_sella_saddle_position);
+    using ssad_free_fn = decltype(&rgsaddle_sella_saddle_free);
+    using idx1_create_fn = decltype(&rgsaddle_index1_create);
+    using idx1_step_fn = decltype(&rgsaddle_index1_step);
+    using idx1_pos_fn = decltype(&rgsaddle_index1_position);
+    using idx1_free_fn = decltype(&rgsaddle_index1_free);
+    using mmode_create_fn = decltype(&rgsaddle_minmode_create);
+    using mmode_step_fn = decltype(&rgsaddle_minmode_step);
+    using mmode_pos_fn = decltype(&rgsaddle_minmode_position);
+    using mmode_free_fn = decltype(&rgsaddle_minmode_free);
+    using kappa_force_fn = decltype(&rgsaddle_kappa_dimer_force);
 
     band_create_fn band_create_ = nullptr;
     band_step_fn band_step_ = nullptr;
@@ -178,11 +167,6 @@ private:
     mmode_step_fn mmode_step_ = nullptr;
     mmode_pos_fn mmode_pos_ = nullptr;
     mmode_free_fn mmode_free_ = nullptr;
-    using kappa_force_fn = int (*)(const gpr_rgsaddle_kappa_config_t*, int64_t,
-                                   const double*, const double*, int64_t,
-                                   const double*, gpr_rgsaddle_hessian_fn,
-                                   void*, double*,
-                                   gpr_rgsaddle_kappa_report_t*);
     kappa_force_fn kappa_force_ = nullptr;
 };
 
@@ -194,14 +178,14 @@ struct ActiveGpRgsaddleUser {
     const double* box = nullptr;
 };
 
-int activeGpRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req);
+int activeGpRgsaddleSurface(void* user, rgsaddle_surface_request_t* req);
 
 /// GP-NEB GaussianProcessRegression as dest PointSurface.
 struct GprRgsaddleUser {
     gpr::GaussianProcessRegression* gp = nullptr;
 };
 
-int gprRgsaddleSurface(void* user, gpr_rgsaddle_surface_request_t* req);
+int gprRgsaddleSurface(void* user, rgsaddle_surface_request_t* req);
 
 }  // namespace neb
 }  // namespace gpr

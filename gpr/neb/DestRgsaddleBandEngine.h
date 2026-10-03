@@ -47,8 +47,8 @@ public:
             return false;
         }
         release();
-        gpr_rgsaddle_band_config_t cfg{};
-        cfg.version.major = GPR_RGSADDLE_ABI_MAJOR;
+        rgsaddle_band_config_t cfg{};
+        cfg.version.major = RGSADDLE_ABI_MAJOR;
         cfg.version.minor = 0;
         cfg.tangent = 1;
         cfg.spring = 0;
@@ -58,7 +58,7 @@ public:
         cfg.spring_k = 0.1;
         cfg.ci_trigger_factor = 0.0;
         cfg.force_tol = 1e-3;
-        cfg.force_gate = 2;
+        cfg.force_gate = RGSADDLE_FORCE_MAX_ATOM;
         cfg.max_move = 0.1;
         cfg.memory = 20;
         band_ = client.bandCreate(&cfg, n_images, n_atoms, positions);
@@ -74,7 +74,7 @@ public:
         return true;
     }
 
-    void setSurface(gpr_rgsaddle_surface_fn surface, void* user)
+    void setSurface(rgsaddle_surface_fn surface, void* user)
     {
         surface_ = surface;
         user_ = user;
@@ -95,7 +95,7 @@ public:
         if (before.size() != interior_dof_) return false;
         packInteriors(before);
         if (client_->bandSetPositions(band_, full_.data()) != 0) return false;
-        gpr_rgsaddle_report_t report{};
+        rgsaddle_report_t report{};
         const int rc = client_->bandStep(band_, surface_, user_, &report);
         if (rc != 0) return false;
         if (client_->bandPositions(band_, full_.data()) != 0) return false;
@@ -198,7 +198,7 @@ private:
 
     DestRgsaddleClient* client_ = nullptr;
     DestRgsaddleClient::Band band_ = nullptr;
-    gpr_rgsaddle_surface_fn surface_ = nullptr;
+    rgsaddle_surface_fn surface_ = nullptr;
     void* user_ = nullptr;
     int64_t n_images_ = 0;
     int64_t n_atoms_ = 0;
