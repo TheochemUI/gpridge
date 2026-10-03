@@ -145,7 +145,8 @@ bool subtractStableBasisProjectedCrossCovariance(
         WideMatrix projected = psi.transpose().cast<long double>() * contrasts;
         WideMatrix residual = contrasts - psi.cast<long double>() * projected;
         if (centered)
-            for (Eigen::Index first = 0; first < cross.cols(); first += queries) {
+            for (Eigen::Index first = 0; first < cross.cols();
+                 first += queries) {
                 projected.middleCols(first + 1, queries - 1).colwise() +=
                     projected.col(first);
                 residual.middleCols(first + 1, queries - 1).colwise() +=
