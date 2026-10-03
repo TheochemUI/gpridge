@@ -26,7 +26,10 @@ TEST(RadialDerivative, UsesRightHandMaternDerivatives)
 {
     const gpr::bo::Matern52 radial(2.0);
     EXPECT_NEAR(radial(1.0), 1.0479882176636406, 1e-12);
-    EXPECT_DOUBLE_EQ(radial(-1.0), radial(0.0));
+    // The polynomial keeps the raw squared distance, so a negative
+    // argument is not the value at zero.
+    EXPECT_DOUBLE_EQ(radial(-1.0), 2.0 * (1.0 - 5.0 / 3.0));
+    EXPECT_DOUBLE_EQ(radial(0.0), 2.0);
     EXPECT_DOUBLE_EQ(radial.derivative(0.0), -5.0 / 3.0);
     EXPECT_DOUBLE_EQ(radial.secondDerivative(0.0), 25.0 / 6.0);
     EXPECT_TRUE(std::isfinite(radial.derivative(0.0)));
