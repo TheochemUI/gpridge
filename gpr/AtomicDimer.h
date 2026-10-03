@@ -1422,7 +1422,7 @@ private:
     bool escapeByOrderOneSaddleSession(const gpr::Observation& midpoint,
                                        pot::PotentialWrapper& potential,
                                        gpr::Observation& recovery);
-    static int orderOneSurface(void* user,
+    static rgsaddle_status_t orderOneSurface(void* user,
                                gpr_rgsaddle_surface_request_t* request);
     /// Cartesian Hessian of the last refused midpoint: measured columns
     /// completed by the scaled model. Consumed by the order-one escape.

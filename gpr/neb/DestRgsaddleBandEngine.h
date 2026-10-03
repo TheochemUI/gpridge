@@ -58,11 +58,16 @@ public:
         cfg.spring_k = 0.1;
         cfg.ci_trigger_factor = 0.0;
         cfg.force_tol = 1e-3;
-        cfg.force_gate = RGSADDLE_FORCE_MAX_ATOM;
         cfg.max_move = 0.1;
         cfg.memory = 20;
         band_ = client.bandCreate(&cfg, n_images, n_atoms, positions);
         if (band_ == nullptr) return false;
+        if (client.bandSetForceGate(band_, RGSADDLE_FORCE_MAX_ATOM) !=
+            RGSADDLE_OK) {
+            client.bandFree(band_);
+            band_ = nullptr;
+            return false;
+        }
         client_ = &client;
         n_images_ = n_images;
         n_atoms_ = n_atoms;

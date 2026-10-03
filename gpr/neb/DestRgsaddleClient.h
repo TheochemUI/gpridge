@@ -19,9 +19,10 @@ class GaussianProcessRegression;
 namespace neb {
 
 /// dlopen client for dest librgsaddle. Path from the argument or
-/// RGSADDLE_LIBRARY. ABI major must be 1.
+/// RGSADDLE_LIBRARY. Requires the main ABI layouts from version 1.15.
 class DestRgsaddleClient {
 public:
+    static constexpr uint32_t kMinimumAbiMinor = 15;
     DestRgsaddleClient() = default;
     ~DestRgsaddleClient();
     DestRgsaddleClient(const DestRgsaddleClient&) = delete;
@@ -45,6 +46,7 @@ public:
     int bandPositions(Band band, double* out);
     int bandSetPositions(Band band, const double* positions);
     int bandReset(Band band);
+    int bandSetForceGate(Band band, rgsaddle_force_gate_t gate);
     void bandFree(Band band);
 
     SellaMin sellaMinCreate(const rgsaddle_sella_min_config_t* cfg,
@@ -72,12 +74,13 @@ public:
     void index1Free(Index1 sess);
     [[nodiscard]] bool hasIndex1() const noexcept
     {
-        return idx1_create_ != nullptr && idx1_step_ != nullptr &&
+        return loaded() && idx1_create_ != nullptr && idx1_step_ != nullptr &&
                idx1_pos_ != nullptr && idx1_free_ != nullptr;
     }
     [[nodiscard]] bool hasSellaSaddle() const noexcept
     {
-        return ssad_create_ != nullptr;
+        return loaded() && ssad_create_ != nullptr && ssad_step_ != nullptr &&
+               ssad_pos_ != nullptr && ssad_free_ != nullptr;
     }
 
     MinMode minModeCreate(const rgsaddle_minmode_config_t* cfg, int64_t n_atoms,
@@ -85,10 +88,13 @@ public:
     int minModeStep(MinMode sess, rgsaddle_surface_fn surface, void* user,
                     rgsaddle_report_t* out);
     int minModePosition(MinMode sess, double* out);
+    int minModeSetForceGate(MinMode sess, rgsaddle_force_gate_t gate);
     void minModeFree(MinMode sess);
     [[nodiscard]] bool hasMinMode() const noexcept
     {
-        return mmode_create_ != nullptr;
+        return loaded() && mmode_create_ != nullptr && mmode_step_ != nullptr &&
+               mmode_pos_ != nullptr && mmode_free_ != nullptr &&
+               mmode_force_gate_ != nullptr;
     }
 
     [[nodiscard]] const std::string& lastMessage() const noexcept
@@ -98,7 +104,7 @@ public:
 
     [[nodiscard]] bool hasKappaDimer() const noexcept
     {
-        return kappa_force_ != nullptr;
+        return loaded() && kappa_force_ != nullptr;
     }
     int kappaDimerForce(const rgsaddle_kappa_config_t* config, int64_t dof,
                         const double* gradient, const double* mode,
@@ -115,6 +121,7 @@ public:
     }
 
 private:
+    void unload() noexcept;
     void* lib_ = nullptr;
     std::string message_;
     uint32_t major_ = 0;
@@ -126,6 +133,7 @@ private:
     using band_vec_fn = decltype(&rgsaddle_band_positions);
     using band_set_fn = decltype(&rgsaddle_band_set_positions);
     using band_reset_fn = decltype(&rgsaddle_band_reset);
+    using band_force_gate_fn = decltype(&rgsaddle_band_set_force_gate);
     using band_free_fn = decltype(&rgsaddle_band_free);
     using smin_create_fn = decltype(&rgsaddle_sella_min_create);
     using smin_step_fn = decltype(&rgsaddle_sella_min_step);
@@ -143,6 +151,7 @@ private:
     using mmode_step_fn = decltype(&rgsaddle_minmode_step);
     using mmode_pos_fn = decltype(&rgsaddle_minmode_position);
     using mmode_free_fn = decltype(&rgsaddle_minmode_free);
+    using mmode_force_gate_fn = decltype(&rgsaddle_minmode_set_force_gate);
     using kappa_force_fn = decltype(&rgsaddle_kappa_dimer_force);
 
     band_create_fn band_create_ = nullptr;
@@ -150,6 +159,7 @@ private:
     band_vec_fn band_pos_ = nullptr;
     band_set_fn band_set_ = nullptr;
     band_reset_fn band_reset_ = nullptr;
+    band_force_gate_fn band_force_gate_ = nullptr;
     band_free_fn band_free_ = nullptr;
     smin_create_fn smin_create_ = nullptr;
     smin_step_fn smin_step_ = nullptr;
@@ -167,6 +177,7 @@ private:
     mmode_step_fn mmode_step_ = nullptr;
     mmode_pos_fn mmode_pos_ = nullptr;
     mmode_free_fn mmode_free_ = nullptr;
+    mmode_force_gate_fn mmode_force_gate_ = nullptr;
     kappa_force_fn kappa_force_ = nullptr;
 };
 
@@ -178,14 +189,16 @@ struct ActiveGpRgsaddleUser {
     const double* box = nullptr;
 };
 
-int activeGpRgsaddleSurface(void* user, rgsaddle_surface_request_t* req);
+rgsaddle_status_t activeGpRgsaddleSurface(void* user,
+                                         rgsaddle_surface_request_t* req);
 
 /// GP-NEB GaussianProcessRegression as dest PointSurface.
 struct GprRgsaddleUser {
     gpr::GaussianProcessRegression* gp = nullptr;
 };
 
-int gprRgsaddleSurface(void* user, rgsaddle_surface_request_t* req);
+rgsaddle_status_t gprRgsaddleSurface(void* user,
+                                    rgsaddle_surface_request_t* req);
 
 }  // namespace neb
 }  // namespace gpr

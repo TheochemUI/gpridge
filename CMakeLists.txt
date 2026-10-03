@@ -61,7 +61,7 @@ else()
     # Populate only: no upstream build system or Rust target is configured.
     FetchContent_Populate(gpr_rgsaddle_headers
         GIT_REPOSITORY https://github.com/OmniPotentRPC/rgsaddle.git
-        GIT_TAG ad595aa1dc84907a13dc6494504f8b42b0280ddf
+        GIT_TAG 29c0f2765f6f7e6f77a9e9dbb4bc775b959b1053
         GIT_SUBMODULES ""
     )
     set(_gpr_rgsaddle_include "${gpr_rgsaddle_headers_SOURCE_DIR}/include")
@@ -458,6 +458,18 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_dimer_integration tests/gpr/DimerIntegrationTest.cpp)
     gpr_add_test(test_ci_index_certificate tests/gpr/neb/ClimbingImageIndexCertificateTest.cpp)
     gpr_add_test(test_dest_rgsaddle_client tests/gpr/neb/DestRgsaddleClientTest.cpp)
+    foreach(_abi_minor IN ITEMS 13 14)
+        add_library(rgsaddle_abi_${_abi_minor}_fixture SHARED
+            tests/gpr/neb/RgsaddleAbiFixture.cpp)
+        target_include_directories(rgsaddle_abi_${_abi_minor}_fixture PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR} ${_gpr_rgsaddle_include})
+        target_compile_definitions(rgsaddle_abi_${_abi_minor}_fixture PRIVATE
+            GPR_TEST_RGSADDLE_ABI_MINOR=${_abi_minor})
+        add_dependencies(test_dest_rgsaddle_client
+            rgsaddle_abi_${_abi_minor}_fixture)
+        set_property(TEST test_dest_rgsaddle_client APPEND PROPERTY ENVIRONMENT
+            "GPR_TEST_RGSADDLE_ABI_${_abi_minor}=$<TARGET_FILE:rgsaddle_abi_${_abi_minor}_fixture>")
+    endforeach()
     gpr_add_test(test_distfuncs tests/backend/DistributionFunctionsTest.cpp)
     gpr_add_test(test_managers_io tests/managers/io/FileManagerTest.cpp)
     gpr_add_test(test_readcon_loader tests/managers/io/ReadConLoaderTest.cpp)
