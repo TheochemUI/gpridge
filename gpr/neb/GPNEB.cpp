@@ -7596,6 +7596,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setLengthScaleSeedChemicalFloor(config.ls_seed_chemical_floor);
     gp.setPrincipledNugget(config.principled_nugget);
     gp.setSubsetFailureEscalation(config.subset_failure_escalation);
+    gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);
@@ -8358,6 +8359,7 @@ GPNEBResult runGpOieNeb(
         session->setLikelihoodNoiseFloorRms(
             detail::oracleEnergyNoiseRmsPtr(config));
         session->setResolutionDedup(config.use_resolution_dedup);
+        session->setEvidenceRefitTrigger(config.evidence_refit_trigger);
         if (config.refit_training_revisions > 0) {
             session->setRefitTrainingRevisions(
                 static_cast<std::uint64_t>(config.refit_training_revisions));

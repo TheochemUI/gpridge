@@ -657,6 +657,12 @@ struct GPNEBConfig {
     // Refit on every retained row after a failed subset fit; false keeps the
     // subset estimator (GaussianProcessRegression::setSubsetFailureEscalation).
     bool subset_failure_escalation = true;
+    // Hold theta when an append leaves the fit subset as the last converged
+    // fit left it (GaussianProcessRegression::setSkipUnchangedSubsetFit).
+    bool skip_unchanged_subset_fit = false;
+    // Refit on accumulated contradiction evidence of acquired rows rather
+    // than on every row whose posterior spread exceeds the tolerance.
+    bool evidence_refit_trigger = false;
     double kappa_max = 0.0;
     int rff_features = 0;
     // Hutchinson stochastic-trace probes for the hyperparameter gradient
