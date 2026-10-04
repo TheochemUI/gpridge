@@ -4,11 +4,13 @@
 
 #include "EngineRegistry.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 
+#include "gpr/StartupReport.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/Sha256.h"
-#include "gpr/StartupReport.h"
 
 // The params messages come from rgpot's RPC schema, which a build without
 // the RPC arm does not generate.
@@ -31,21 +33,24 @@ struct Entry {
     Arm arm;
     const char* library;  ///< default library name; empty when none ships
     const char* builtin;  ///< BuiltinParams name for the Builtin arm
+    bool generic;         ///< the engine loads through the generic table
+    const char* subdir;   ///< the engine's directory in the rgpot build tree
 };
 
 // One table: a --potential name, the params arm its engine reads, and the
 // library that serves it. Analytic and compiled-in backends without a
 // shipped engine library keep an empty name and need --potential-library.
 constexpr Entry kTable[] = {
-    {"uma", Arm::Uma, "libuma_engine.so", ""},
-    {"omol", Arm::Uma, "libuma_engine.so", ""},
-    {"metatomic", Arm::Metatomic, "libmetatomic_engine.so", ""},
-    {"xtb", Arm::Builtin, "libxtb_engine.so", "xtb"},
-    {"gfn2", Arm::Builtin, "libxtb_engine.so", "xtb"},
-    {"gfnff", Arm::Builtin, "libxtb_engine.so", "gfnff"},
-    {"lj", Arm::Builtin, "", "lj"},
-    {"cuh2", Arm::Builtin, "", "cuh2"},
-    {"mopac", Arm::Builtin, "", "mopac"},
+    {"uma", Arm::Uma, "libuma_engine.so", "", true, "UmaPot"},
+    {"omol", Arm::Uma, "libuma_engine.so", "", true, "UmaPot"},
+    {"metatomic", Arm::Metatomic, "libmetatomic_engine.so", "", false,
+     "MetatomicPot"},
+    {"xtb", Arm::Builtin, "libxtb_engine.so", "xtb", false, "XTBPot"},
+    {"gfn2", Arm::Builtin, "libxtb_engine.so", "xtb", false, "XTBPot"},
+    {"gfnff", Arm::Builtin, "libxtb_engine.so", "gfnff", false, "XTBPot"},
+    {"lj", Arm::Builtin, "", "lj", false, ""},
+    {"cuh2", Arm::Builtin, "", "cuh2", false, ""},
+    {"mopac", Arm::Builtin, "", "mopac", false, ""},
 };
 
 const Entry* find(const std::string& name)
@@ -54,6 +59,13 @@ const Entry* find(const std::string& name)
         if (name == entry.name) return &entry;
     }
     return nullptr;
+}
+
+std::string executableDirectory()
+{
+    std::error_code ec;
+    const auto path = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? std::string() : path.parent_path().string();
 }
 
 std::string joinPath(const std::string& dir, const std::string& name)
@@ -72,6 +84,86 @@ std::vector<unsigned char> serialize(capnp::MessageBuilder& message)
 #endif
 
 }  // namespace
+
+bool engineIsGeneric(const std::string& potential)
+{
+    const Entry* entry = find(potential);
+    return entry != nullptr && entry->generic;
+}
+
+OraclePathChoice selectOraclePath(const std::string& requested,
+                                  const std::string& potential)
+{
+    if (requested == "direct") return {false, "--oracle-path direct"};
+    if (requested == "engine") return {true, "--oracle-path engine"};
+#ifdef USE_CAPNP
+    if (engineIsGeneric(potential)) {
+        return {true, "default: " + potential + " has a generic engine"};
+    }
+    return {false, "default: " + potential + " has no generic engine"};
+#else
+    (void)potential;
+    return {false, "default: this binary has no Cap'n Proto"};
+#endif
+}
+
+std::string formatOraclePath(const OraclePathChoice& choice,
+                             const std::string& potential)
+{
+    return gpr::startup::line("oracle",
+                              {{"path", choice.engine ? "engine" : "direct"},
+                               {"potential", potential},
+                               {"reason", "\"" + choice.reason + "\""}});
+}
+
+bool recordOraclePath(const OraclePathChoice& choice)
+{
+    gpr::track::MlflowRun* run = gpr::track::activeRun();
+    if (run == nullptr) return false;
+    run->logParam("oracle.path", choice.engine ? "engine" : "direct");
+    run->flush();
+    return true;
+}
+
+std::vector<std::string> engineSearchDirectories(const EngineRequest& request,
+                                                 const std::string& potential)
+{
+    std::vector<std::string> dirs;
+    auto add = [&dirs](const std::string& dir) {
+        if (dir.empty()) return;
+        if (std::find(dirs.begin(), dirs.end(), dir) == dirs.end())
+            dirs.push_back(dir);
+    };
+    add(request.engine_dir);
+    if (const char* env = std::getenv("RGPOT_ENGINE_PATH")) {
+        std::string list = env;
+        std::size_t start = 0;
+        while (start <= list.size()) {
+            const std::size_t colon = list.find(':', start);
+            add(list.substr(start, colon == std::string::npos
+                                       ? std::string::npos
+                                       : colon - start));
+            if (colon == std::string::npos) break;
+            start = colon + 1;
+        }
+    }
+    std::string exe = request.executable_dir;
+    if (exe.empty()) exe = executableDirectory();
+    if (!exe.empty()) {
+        const std::filesystem::path base(exe);
+        add((base / ".." / "lib").lexically_normal().string());
+        add((base / ".." / "lib64").lexically_normal().string());
+        add(base.lexically_normal().string());
+        const Entry* entry = find(potential);
+        if (entry != nullptr && entry->subdir[0] != '\0') {
+            add((base / "subprojects" / "rgpot" / "CppCore" / "rgpot" /
+                 entry->subdir)
+                    .lexically_normal()
+                    .string());
+        }
+    }
+    return dirs;
+}
 
 bool engineRegistryKnows(const std::string& potential)
 {
@@ -92,12 +184,24 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
     if (!request.library.empty()) {
         binding.library = request.library;
     } else if (entry->library[0] != '\0') {
-        std::string dir = request.engine_dir;
-        if (dir.empty()) {
-            const char* env = std::getenv("RGPOT_ENGINE_PATH");
-            if (env != nullptr) dir = env;
+        if (!request.engine_dir.empty()) {
+            // An explicit directory is authoritative: no search past it.
+            binding.library = joinPath(request.engine_dir, entry->library);
+        } else {
+            binding.searched =
+                engineSearchDirectories(request, request.potential);
+            // First directory holding the file; else the bare name, left to
+            // the loader's own search (rpath, LD_LIBRARY_PATH).
+            binding.library = entry->library;
+            for (const std::string& dir: binding.searched) {
+                const std::string candidate = joinPath(dir, entry->library);
+                std::error_code ec;
+                if (std::filesystem::exists(candidate, ec)) {
+                    binding.library = candidate;
+                    break;
+                }
+            }
         }
-        binding.library = joinPath(dir, entry->library);
     } else {
         err = "potential '" + request.potential +
               "' has no shipped engine library; pass --potential-library";
@@ -159,7 +263,16 @@ std::unique_ptr<EnginePotential> openEngine(const EngineRequest& request,
     EngineBinding local;
     EngineBinding& target = binding != nullptr ? *binding : local;
     if (!resolveEngine(request, target, err)) return nullptr;
-    return EnginePotential::open(target.library, target.config, err);
+    auto engine = EnginePotential::open(target.library, target.config, err);
+    if (!engine && !target.searched.empty() &&
+        target.library.find('/') == std::string::npos) {
+        // The name was found nowhere: say where it was looked for.
+        err += "; searched";
+        for (const std::string& dir: target.searched)
+            err += " " + dir + ",";
+        err += " then the loader's search path (rpath, LD_LIBRARY_PATH)";
+    }
+    return engine;
 }
 
 EngineReport reportEngine(const EnginePotential& engine,

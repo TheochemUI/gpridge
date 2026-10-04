@@ -491,7 +491,9 @@ struct CliArgs {
     bool potential_set = false;
     // --oracle-path engine|direct: reach the potential through its rgpot
     // engine plugin, or through the backend compiled into this binary.
-    std::string oracle_path = "direct";
+    // "auto" (unset) takes the engine where one loads through the generic
+    // table and the compiled-in backend elsewhere.
+    std::string oracle_path = "auto";
     std::string potential_library;   // --potential-library PATH (engine path)
     std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
@@ -946,7 +948,8 @@ CliArgs parseCli(int argc, char** argv)
         Option("--oracle-path")
             .argName("PATH")
             .help("engine|direct: reach the potential through its rgpot "
-                  "engine plugin or the compiled-in backend (default direct)")
+                  "engine plugin or the compiled-in backend (default: the "
+                  "engine for potentials with a generic engine, UMA today)")
             .handler([&](std::string_view value) {
                 if (value != "engine" && value != "direct")
                     throw std::invalid_argument(
@@ -956,14 +959,15 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--potential-library")
                    .argName("PATH")
                    .help("engine library to load instead of the name's "
-                         "default (--oracle-path engine)")
+                         "default (engine path)")
                    .handler([&](std::string_view value) {
                        args.potential_library = std::string(value);
                    }));
     parser.add(Option("--engine-dir")
                    .argName("DIR")
                    .help("directory holding the engine libraries "
-                         "(--oracle-path engine; else $RGPOT_ENGINE_PATH)")
+                         "(engine path; else $RGPOT_ENGINE_PATH, the install "
+                         "prefix and the build tree)")
                    .handler([&](std::string_view value) {
                        args.engine_dir = std::string(value);
                    }));
@@ -2569,7 +2573,14 @@ int main(int argc, char** argv)
 #endif
 
         ::gpr::rgpot_abi::requireCompatibleLibrary();
-        if (cli.oracle_path == "engine") {
+        const pot::OraclePathChoice oracle_choice =
+            pot::selectOraclePath(cli.oracle_path, cli.potential);
+        if (shouldReportProcessStatus()) {
+            std::cout << pot::formatOraclePath(oracle_choice, cli.potential)
+                      << "\n";
+        }
+        pot::recordOraclePath(oracle_choice);
+        if (oracle_choice.engine) {
             pot::EngineRequest request;
             request.potential = cli.potential;
             request.model_path = cli.model_path;
@@ -2584,7 +2595,7 @@ int main(int argc, char** argv)
             std::shared_ptr<pot::EnginePotential> engine =
                 pot::openEngine(request, engine_error, &binding);
             if (!engine) {
-                std::cerr << "Error: --oracle-path engine: " << engine_error
+                std::cerr << "Error: oracle path engine: " << engine_error
                           << "\n";
                 mpi_lifetime.finalize();
                 return 1;
