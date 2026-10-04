@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "gpr/linalg/CholeskyPanels.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TileParallel.h"
 
@@ -104,13 +105,53 @@ int checkTileParallel()
     return failures;
 }
 
+// Solves against the replicated panels give the same bits at every tile
+// thread count, and agree with the dense solve to rounding.
+int checkPanelSolves()
+{
+    int failures = 0;
+    std::srand(11);
+    const int order = 2300;
+    Eigen::MatrixXd a = Eigen::MatrixXd::Random(order, order);
+    Eigen::MatrixXd spd = a * a.transpose() + Eigen::MatrixXd::Identity(order, order) * order;
+    const Eigen::MatrixXd lower = Eigen::LLT<Eigen::MatrixXd>(spd).matrixL();
+    const gpr::linalg::CholeskyPanels panels =
+        gpr::linalg::CholeskyPanels::fromLower(lower);
+    const Eigen::MatrixXd rhs = Eigen::MatrixXd::Random(order, 131);
+    std::vector<std::uint64_t> digests;
+    Eigen::MatrixXd first_solution;
+    for (int threads: {1, 2, 3, 4}) {
+        gpr::linalg::configureTileThreads(threads);
+        Eigen::MatrixXd x = rhs;
+        panels.solveInPlace(x);
+        Eigen::MatrixXd y = rhs;
+        panels.forwardSolveInPlace(y);
+        digests.push_back(digest(x));
+        digests.push_back(digest(y));
+        if (threads == 1) first_solution = x;
+    }
+    for (std::size_t i = 2; i < digests.size(); ++i)
+        if (digests[i] != digests[i % 2]) {
+            std::cerr << "FAIL: panel solve differs between thread counts\n";
+            ++failures;
+            break;
+        }
+    const double error = (spd * first_solution - rhs).cwiseAbs().maxCoeff();
+    if (!(error < 1e-8)) {
+        std::cerr << "FAIL: panel solve residual " << error << "\n";
+        ++failures;
+    }
+    gpr::linalg::configureTileThreads(1);
+    return failures;
+}
+
 }  // namespace
 
 int main()
 {
     std::srand(7);
     const Results reference = evaluate(1);
-    int failures = checkTileParallel();
+    int failures = checkTileParallel() + checkPanelSolves();
     for (int threads: {2, 4, 8}) {
         std::srand(7);
         const Results other = evaluate(threads);

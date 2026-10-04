@@ -486,6 +486,14 @@ inline void trsmCachedLowerFactor(DistributedState& st, double* B,
     if (transpose && !st.has_cached_U())
         st.cache_U(transposeFactor(st, st.cached_L(), st.cached_L_desc(), n));
     const double* factor = transpose ? st.cached_U() : st.cached_L();
+    // The first substitution broadcasts the panels; the replica is built for
+    // the second and kept until the factor changes.
+    const bool replicate = st.has_row_replica(which) || st.row_replica_uses(which)++ >= 1;
+    if (!replicate) {
+        trsm(st, transpose ? Triangle::Upper : Triangle::Lower, factor,
+             st.cached_L_desc(), B, desc_b, n, ncols, false);
+        return;
+    }
     const bool need = !st.has_row_replica(which);
     const RowReplica rep =
         buildRowReplica(st, factor, st.cached_L_desc(), n, !transpose,
@@ -502,6 +510,7 @@ struct SubstitutionCache {
     std::vector<double> replica[2];
     bool has_upper = false;
     bool has_replica[2] = {false, false};
+    int uses[2] = {0, 0};
     void reset()
     {
         upper.clear();
@@ -509,6 +518,7 @@ struct SubstitutionCache {
         replica[1].clear();
         has_upper = false;
         has_replica[0] = has_replica[1] = false;
+        uses[0] = uses[1] = 0;
     }
 };
 
@@ -526,6 +536,11 @@ inline void trsmLowerFactorCached(DistributedState& st, SubstitutionCache& cache
         cache.has_upper = true;
     }
     const double* factor = transpose ? cache.upper.data() : L;
+    if (!cache.has_replica[which] && cache.uses[which]++ < 1) {
+        trsm(st, transpose ? Triangle::Upper : Triangle::Lower, factor, desc_l,
+             B, desc_b, n, ncols, false);
+        return;
+    }
     const bool need = !cache.has_replica[which];
     const RowReplica rep = buildRowReplica(st, factor, desc_l, n, !transpose,
                                            cache.replica[which], need);
