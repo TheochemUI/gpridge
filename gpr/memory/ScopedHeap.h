@@ -46,7 +46,7 @@ public:
     using propagate_on_container_move_assignment = std::true_type;
     using propagate_on_container_swap = std::true_type;
 
-    HeapAllocator() : heap_(detail::makeHeap()) {}
+    HeapAllocator() : heap_(detail::makeHeap()) { }
 
     template <typename U>
     HeapAllocator(const HeapAllocator<U>& other) noexcept : heap_(other.heap_)
@@ -57,13 +57,13 @@ public:
     {
         if (count > max_size()) throw std::bad_array_new_length();
         if (!heap_) throw std::bad_alloc();
-        auto* memory = mi_heap_malloc_aligned(heap_.get(), count * sizeof(T),
-                                              alignof(T));
+        auto* memory =
+            mi_heap_malloc_aligned(heap_.get(), count * sizeof(T), alignof(T));
         if (!memory) throw std::bad_alloc();
         return static_cast<T*>(memory);
     }
 
-    void deallocate(T*, std::size_t) noexcept {}
+    void deallocate(T*, std::size_t) noexcept { }
 
     std::size_t max_size() const noexcept
     {
@@ -107,7 +107,7 @@ using HeapVector = std::vector<T, HeapAllocator<T>>;
 class ScopedHeap {
 public:
 #ifdef USE_MIMALLOC
-    ScopedHeap() : heap_(detail::makeHeap()) {}
+    ScopedHeap() : heap_(detail::makeHeap()) { }
 #else
     ScopedHeap() = default;
 #endif
@@ -134,7 +134,10 @@ public:
     }
 
 #ifdef USE_MIMALLOC
-    mi_heap_t* get() const noexcept { return heap_.get(); }
+    mi_heap_t* get() const noexcept
+    {
+        return heap_.get();
+    }
 
     void* allocate(std::size_t size)
     {
