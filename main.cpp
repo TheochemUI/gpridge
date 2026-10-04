@@ -51,9 +51,9 @@ namespace gprd::detail {
 using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 }
 #endif
-#include "rgpot/LennardJones/LJPot.hpp"
 #include "gpr/AbiReport.h"
 #include "gpr/potentials/RgpotAbi.h"
+#include "rgpot/LennardJones/LJPot.hpp"
 #ifdef RGPOT_HAS_XTB
 #include "rgpot/XTBPot/XTBPot.hpp"
 #endif
