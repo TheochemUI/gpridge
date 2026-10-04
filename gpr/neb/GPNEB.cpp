@@ -14689,8 +14689,9 @@ GPNEBResult runGpOieNeb(
                 recovery_growth_backtrack_target.clear();
                 recordLatestClimbRestartSnapshot(conv_ci_idx,
                                                  /*from_drift=*/false);
-                // A marginal step leaves the model at the previous best
-                // climb unchanged, so its contracted radius still applies.
+                // A marginal step leaves the stored radius at zero, which
+                // spends the measured-step radius of this image; the zero
+                // survives the best-climb snapshot reset above.
                 if (marginal_step)
                     measured_step_radius[conv_ci_idx] = marginal_radius;
                 frozen_sweep = false;
