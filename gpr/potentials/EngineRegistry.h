@@ -48,6 +48,29 @@ std::unique_ptr<EnginePotential> openEngine(const EngineRequest& request,
                                             std::string& err,
                                             EngineBinding* binding = nullptr);
 
+/// What a run needs to state about the engine that answered it.
+struct EngineReport {
+    std::string library;        ///< as requested of the loader
+    std::string resolved_path;  ///< file the loader mapped
+    std::string params_arm;     ///< capnp root struct the engine read
+    int abi_version = 0;        ///< rgpot_engine_abi_version()
+    std::string model_path;     ///< empty for engines that load no model
+    std::string model_sha256;   ///< digest of the model file; empty if unread
+};
+
+/// Describe a loaded engine. Hashes the model file, so call it once at
+/// startup rather than per evaluation.
+EngineReport reportEngine(const EnginePotential& engine,
+                          const EngineBinding& binding);
+
+/// One line: "oracle engine: library=... abi=1 arm=UmaParams model=...
+/// sha256=...".
+std::string formatEngineReport(const EngineReport& report);
+
+/// Write the report into the active tracking run as `engine.*` parameters,
+/// when one is active. Returns whether a run took it.
+bool recordEngineProvenance(const EngineReport& report);
+
 }  // namespace pot
 
 #endif

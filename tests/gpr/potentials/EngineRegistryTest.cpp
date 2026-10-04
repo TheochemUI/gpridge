@@ -13,6 +13,7 @@
 #include <capnp/message.h>
 #include <capnp/serialize.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -163,5 +164,52 @@ TEST(EngineRegistry, EveryNameOpensThroughAnExplicitLibrary)
         ASSERT_EQ(engine->force(1, x, z, box, f, &e, nullptr), 0);
         EXPECT_DOUBLE_EQ(e, 2.0);
     }
+}
+
+TEST(EngineRegistry, ReportNamesLibraryAbiAndModelDigest)
+{
+    ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
+    const std::string model = ::testing::TempDir() + "/engine_report_model.pt2";
+    {
+        std::FILE* f = std::fopen(model.c_str(), "wb");
+        ASSERT_NE(f, nullptr);
+        std::fwrite("abc", 1, 3, f);
+        std::fclose(f);
+    }
+    auto request = uma();
+    request.model_path = model;
+    request.library = fakeLibrary();
+    std::string err;
+    pot::EngineBinding binding;
+    auto engine = pot::openEngine(request, err, &binding);
+    ASSERT_NE(engine, nullptr) << err;
+    const auto report = pot::reportEngine(*engine, binding);
+    EXPECT_EQ(report.abi_version, 1);
+    EXPECT_EQ(report.params_arm, "UmaParams");
+    EXPECT_EQ(report.model_path, model);
+    EXPECT_EQ(report.model_sha256,
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT_NE(report.resolved_path.find("fake_engine"), std::string::npos)
+        << report.resolved_path;
+    const std::string line = pot::formatEngineReport(report);
+    EXPECT_NE(line.find("abi=1"), std::string::npos) << line;
+    EXPECT_NE(line.find("arm=UmaParams"), std::string::npos) << line;
+    EXPECT_NE(line.find("sha256=ba7816bf"), std::string::npos) << line;
+    // No tracking run is active in the test, so nothing records it.
+    EXPECT_FALSE(pot::recordEngineProvenance(report));
+}
+
+TEST(EngineRegistry, ReportFlagsAnUnreadableModelAndSkipsEnginesWithoutOne)
+{
+    pot::EngineReport report;
+    report.resolved_path = "/engines/libuma_engine.so";
+    report.abi_version = 1;
+    report.params_arm = "UmaParams";
+    report.model_path = "/models/missing.pt2";
+    EXPECT_NE(pot::formatEngineReport(report).find("sha256=unreadable"),
+              std::string::npos);
+    report.model_path.clear();
+    EXPECT_EQ(pot::formatEngineReport(report).find("model="),
+              std::string::npos);
 }
 #endif  // USE_CAPNP
