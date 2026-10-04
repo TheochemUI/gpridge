@@ -13,6 +13,7 @@
 #include "../../gpr/AtomicDimer.h"
 #include "../../gpr/AtomicDimerExitStatus.h"
 #include "../../gpr/Enums.h"
+#include "../../gpr/ParameterDefaults.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../structures/Structures.h"
@@ -927,4 +928,146 @@ TEST_F(DimerIntegrationTest, SuppliedMidpointReusesItsMeasuredEnergyAndForce)
     EXPECT_NEAR(dimer.getLatestModeCurvature(), -2.0, 1e-10);
     EXPECT_EQ(oracle_calls, 1);
     EXPECT_EQ(dimer.getTotalForceCalls(), oracle_calls);
+}
+
+namespace {
+
+// V(r) = a (r - r1)^2 (r - r2)^2 between two atoms: minima at r1 and r2, a
+// barrier top at their mean. In the one internal coordinate of a diatomic
+// the barrier top is the first-order saddle.
+constexpr double kWellA = 4.0, kWellR1 = 1.0, kWellR2 = 2.0;
+
+void doubleWellPair(long, const double* R, const int*, double* F, double* U,
+                    double*, const double*)
+{
+    const double d[3] = {R[3] - R[0], R[4] - R[1], R[5] - R[2]};
+    double r = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (r < 1e-10) r = 1e-10;
+    const double u = (r - kWellR1) * (r - kWellR2);
+    if (U) *U = kWellA * u * u;
+    // dV/dr = 2 a u (2r - r1 - r2); the force on atom 1 is -dV/dr d/r.
+    const double dv = 2.0 * kWellA * u * (2.0 * r - kWellR1 - kWellR2);
+    for (int k = 0; k < 3; ++k) {
+        F[3 + k] = -dv * d[k] / r;
+        F[k] = -F[3 + k];
+    }
+}
+
+}  // namespace
+
+// A diatomic has one internal coordinate. A pair potential with a barrier
+// has a first-order saddle there, and the dimer finds it from the barrier's
+// shoulder.
+TEST_F(DimerIntegrationTest, DiatomicDoubleWellConvergesToTheBarrierTop)
+{
+    auto params = makeParams();
+    gpr::applyCanonicalReadconDimerDefaults(params);
+    params.report_level.value = 0;
+    params.T_dimer.value = 0.02;
+    auto atoms_config = makeConfig();
+    pot::PotentialWrapper potential(doubleWellPair);
+
+    gpr::Observation init_mid;
+    init_mid.R = gpr::Coord::Zero(1, 6);
+    init_mid.R(0, 5) = 1.35;
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.execute(potential);
+
+    ASSERT_TRUE(dimer.getConverged());
+    const Eigen::VectorXd mid = dimer.getFinalCoordOfMidPoint();
+    ASSERT_EQ(mid.size(), 6);
+    const double separation = (mid.tail<3>() - mid.head<3>()).norm();
+    EXPECT_NEAR(separation, 0.5 * (kWellR1 + kWellR2), 0.05);
+    EXPECT_LT(dimer.getLatestModeCurvature(), 0.0)
+        << "the barrier top is a maximum along the bond";
+    EXPECT_EQ(atmd::convergenceExitCode(dimer), EXIT_SUCCESS);
+}
+
+// Coincident images make every curvature 0/0 and every probe a duplicate
+// of the midpoint. The search must say so and stop, not spin.
+TEST_F(DimerIntegrationTest, ZeroDimerSeparationFailsWithoutSearching)
+{
+    auto params = makeParams();
+    params.dimer_sep.value = 0.0;
+    params.num_bigiter.value = 0;
+    auto atoms_config = makeConfig();
+    pot::PotentialWrapper potential(doubleWellPair);
+    gpr::Observation init_mid;
+    init_mid.R = gpr::Coord::Zero(1, 6);
+    init_mid.R(0, 5) = 1.35;
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.execute(potential);
+
+    EXPECT_FALSE(dimer.getConverged());
+    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::InvalidParameters);
+    EXPECT_EQ(dimer.getTotalForceCalls(), 0);
+    EXPECT_EQ(atmd::convergenceExitCode(dimer), EXIT_FAILURE);
+}
+
+// The caller's oracle budget bounds the search whatever the iteration
+// limit: it stops unconverged with its own reason.
+TEST_F(DimerIntegrationTest, OracleBudgetStopsTheSearchUnconverged)
+{
+    auto params = makeParams();
+    gpr::applyCanonicalReadconDimerDefaults(params);
+    params.report_level.value = 0;
+    params.num_bigiter.value = 0;  // no iteration limit
+    params.T_dimer.value = 1e-9;   // unreachable
+    auto atoms_config = makeConfig();
+    int calls = 0;
+    pot::PotentialWrapper potential(
+        [&calls](long n, const double* R, const int* z, double* F, double* U,
+                 double* v, const double* box) {
+            ++calls;
+            doubleWellPair(n, R, z, F, U, v, box);
+        });
+    gpr::Observation init_mid;
+    init_mid.R = gpr::Coord::Zero(1, 6);
+    init_mid.R(0, 5) = 1.35;
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.setMaxOracleCalls(6);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.execute(potential);
+
+    EXPECT_FALSE(dimer.getConverged());
+    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::OracleBudget);
+    EXPECT_LE(calls, 6 + 2) << "at most one phase's probes past the budget";
+}
+
+// The stall rule: a run of probes that add nothing ends the search at the
+// documented length, not before and not never.
+TEST(DimerStallRule, EndsAtTheDocumentedRunLength)
+{
+    EXPECT_FALSE(atmd::dimerSearchStalled(0));
+    EXPECT_FALSE(atmd::dimerSearchStalled(atmd::kMaxStalledDegenerateProbes - 1));
+    EXPECT_TRUE(atmd::dimerSearchStalled(atmd::kMaxStalledDegenerateProbes));
+    EXPECT_TRUE(atmd::dimerSearchStalled(104987));
 }
