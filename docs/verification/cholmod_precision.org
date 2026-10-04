@@ -7,10 +7,10 @@ contract as the Eigen backend: a successful call returns a physical dense
 factor L with C = L L^T. It leaves the output unchanged on failure. Power-of-two
 row equilibration uses the existing CovarianceEquilibration policy.
 
-CHOLMOD receives symmetric lower CSC, with natural ordering, no elimination-tree
-postorder, and explicit LL factorization. Only exact zeros are omitted. Numeric
-factor extraction consumes the CHOLMOD factor; all CHOLMOD objects belong to
-one call and are released through RAII. The returned L owns its values. Solves,
+CHOLMOD receives the symmetric lower triangle in compressed sparse column
+storage. It uses natural ordering, no elimination-tree postorder, and explicit
+LL factorization. Storage omits exact zeros without thresholding. Numeric
+extraction consumes the factor. Each call owns and releases its CHOLMOD objects. The returned L owns its values. Solves,
 inverses, the Frobenius product, and the half log determinant use their supplied
 arguments through the same dense operations as the Eigen backend.
 
@@ -26,7 +26,7 @@ The default backend and the distributed factorization policies are unchanged.
 
 * Explicit precision algebra
 
-=InputParameters.use_precision= and =setUsePrecisionMatrix= default to false.
+=InputParameters.use_precision= and =setUsePrecisionMatrix= default to =false=.
 When selected, the direct Cholesky posterior forms P = L^{-T} L^{-1} from its
 active factor and applies P to the actual right-hand side in factor row order.
 The direct variance path uses diag(K^T P K); the GP and Student-t data-gradient
@@ -35,29 +35,29 @@ algebra. This option does not replace their numerical policies.
 
 No precision matrix survives an invocation. In particular, the posterior epoch
 does not identify factors borrowed by hyperparameter objective evaluations.
-Factor replacement, restoration, or an objective evaluation therefore cannot
-reuse an inverse solely because that epoch is unchanged.
+A constant epoch therefore gives no permission to reuse an inverse across
+those factor changes.
 
 * Storage and work
 
 Let m be the number of scalar training rows and q the number of scalar query
 rows. C and physical L remain dense, requiring 16 m^2 bytes together for
-binary64 values. CHOLMOD additionally holds its CSC input, factor and workspace.
-With z stored lower-triangle entries and 64-bit indices, the input arrays use
-16 z + 8 (m+1) bytes, excluding the object headers. Dense covariance input has
+binary64 values. CHOLMOD allocates its compressed input, factor and workspace.
+For z stored entries, the input arrays use =16 z + 8 (m+1)= bytes with 64-bit
+indices. This count excludes the object headers. Dense covariance input has
 z = m(m+1)/2. Factor fill and supernodal workspace can add quadratic storage;
 this backend does not promise a reduction in peak memory or factorization time.
 
-Explicit precision materialization returns an additional 8 m^2-byte matrix.
-The shared inverse implementation also holds an 8 m^2-byte triangular inverse
-while forming P. A direct variance product holds another 8 m q bytes while P
-is live. Distributed precision materialization uses the existing inverse API,
+Materializing P requires =8 m^2= bytes. Its construction uses the same amount
+of scratch for the triangular inverse. The variance product allocates =8 m q=
+bytes while P remains live. Distributed precision materialization uses the existing inverse API,
 which replicates P on the process group. Its memory cost is per rank, not divided
 by rank count. The distributed derivative trace retains its existing local
 workspace and contractions.
 
 Inverse construction has cubic work in the dense case. No tolerance pruning,
-DBCSR matrix distribution, sparse precision model, or speed claim follows from
+=DBCSR= (distributed block compressed sparse row) matrix distribution,
+sparse precision model, or speed claim follows from
 these interfaces.
 
 * Verification scope
@@ -74,9 +74,9 @@ factor repeatedly while its posterior epoch stays fixed. These assertions
 check factor ownership independently of any cache key.
 
 =check_cholmod_precision.py= checks symbolic inverse and covariance identities
-and rejects missing, malformed or false Sollya predicates. The Sollya script
+and rejects missing, malformed or failed Sollya predicates. The Sollya script
 checks six explicit binary64 witnesses, all with small dyadic values.
-=SuppliedFactorPrecision.lean= proves the exact matrix identities and the
+=SuppliedFactorPrecision.lean= contains exact matrix theorems and the
 rational noncommuting fixtures. These proofs do not bound floating-point
 factorization error or establish trajectory, force-call, or walltime parity
 for a molecular campaign.
