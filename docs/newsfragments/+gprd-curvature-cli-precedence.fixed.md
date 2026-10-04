@@ -1,1 +1,1 @@
-Apply an explicit `gprd --curvature-mode` after loading the configuration file and before initializing the GP.
+An explicit `gprd --curvature-mode` takes effect after the configuration file is loaded, so the command-line value overrides the file.

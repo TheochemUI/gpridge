@@ -1,1 +1,0 @@
-GP-NEB acquisition never drops a staged proposal the training ledger lacks: the force-residual remeasure rule trusted a per-image observed flag that survives pruning and band motion, and a staged adjacent-MEP trial stayed pending while the loop replayed the same outer to the iteration cap.

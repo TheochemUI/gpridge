@@ -1,1 +1,0 @@
-The NEB spring constant ceiling defaults to 5.0 eV/A^2, the eOn value. At 0.1 a steep exothermic band tears within one relaxation and hides the barrier inside a single segment, so the climbing image never activates (Baker 25_hcnh2).

@@ -1,1 +1,0 @@
-Dimer phase logs separate pair fitting, chart fitting, and support expansion. Anchor assembly, factorization, solves, and Schur complements have individual timings, with matrix orders and sampled resident memory reported alongside them.
