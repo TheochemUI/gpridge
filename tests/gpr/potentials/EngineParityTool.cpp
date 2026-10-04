@@ -13,7 +13,8 @@
 //   --models DIR    directory holding each file's model
 //   --engine LIB    engine library to load
 //
-// Exit status is nonzero when direct and engine differ by more than 1e-10.
+// Exit status is nonzero when direct and engine differ at all: one process,
+// one set of torch threads, so the two paths must agree exactly.
 
 #include <ATen/Parallel.h>
 
@@ -145,7 +146,7 @@ int main(int argc, char** argv)
             std::printf("%-22s %-10zu %14.8f %12.3e %12.3e %12.3e\n",
                         (ref.label + "/" + frame.name).c_str(), frame.z.size(),
                         d.energy, de, df, stored);
-            if (de > 1e-10 || df > 1e-10) ++bad;
+            if (de != 0.0 || df != 0.0) ++bad;
             if (write) {
                 frame.energy = d.energy;
                 frame.forces = d.forces;
