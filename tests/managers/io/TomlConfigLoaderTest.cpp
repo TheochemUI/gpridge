@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+// Round-trip coverage for the config-file-first CLI: TOML -> unified-schema
+// capnp message (managers/io/TomlConfigLoader.h) -> GPNEBConfig /
+// OCINEBConfig / MetatomicConfigFields / NebDriverConfig (managers/io/
+// CapnProtoManager.h's apply*FromCapnp family). Complements
+// CapnpNebLoaderTest.cpp, which covers the capnp-message -> GPNEBConfig leg
+// in isolation; this file exercises the TOML -> capnp leg and the full
+// pipeline together.
+
+#include <capnp/message.h>
+#include <gtest/gtest.h>
+#include <unistd.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <array>
+#include <filesystem>
+#include <capnp/serialize.h>
+#include <string>
+
+#include "gpr/neb/GPNEB.h"
+#include "gpr/neb/OCINEBController.h"
+#include "managers/io/CapnProtoManager.h"
+#include "managers/io/TomlConfigLoader.h"
+#include "managers/io/UnifiedConfigMessage.h"
+#include "schema/params.capnp.h"
+
+namespace {
+
+std::string writeTempToml(const std::string& content)
+{
+    char tmpl[] = "/tmp/gprn_toml_test_XXXXXX";
+    int fd = mkstemp(tmpl);
+    EXPECT_GE(fd, 0);
+    close(fd);
+    std::string path(tmpl);
+    std::ofstream out(path);
+    out << content;
+    out.close();
+    return path;
+}
+
+TEST(TomlConfigLoader, RoundTripRepresentativeFields)
+{
+    const std::string toml = R"toml(
+[band]
+nimages = 18
+mode = "gp_oie"
+climbing_image = true
+spring_constant = 9.72
+spring_constant_min = 0.972
+sidpp = true
+sidpp_geodesic = true
+
+[band.mmf]
+use_mmf = true
+
+[gp]
+hyperparameter_mode = "scg"
+hyperparameter_objective = "loo"
+no_output_norm = true
+ls_prior = true
+
+[gp.hssvd]
+use_solver = true
+
+[uncertainty]
+mode = "map"
+inner_unc_relative = 0.5
+
+[acquisition]
+kind = "tpe"
+
+[trust]
+metric = "rmsd"
+radius = 0.75
+
+[oracle]
+potential = "metatomic"
+
+[oracle.metatomic]
+model = "pet-mad-xs-v1.5.0.ckpt"
+device = "cpu"
+rotations = 8
+so3_policy = "adaptive"
+uncertainty_threshold = 1e9
+
+[run]
+reactant = "reactant.con"
+product = "product.con"
+output = "gpr_neb_out.h5"
+converged_force = 0.0514221
+seed = 7
+use_prune = true
+)toml";
+
+    const std::string path = writeTempToml(toml);
+
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+
+    auto params =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+
+    gpr::neb::GPNEBConfig neb_cfg;
+    ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(params, neb_cfg));
+    gpr::neb::OCINEBConfig oci_cfg;
+    ASSERT_NO_THROW(gpr::io::applyOciConfigFromCapnp(params, oci_cfg));
+    gpr::io::MetatomicConfigFields meta_cfg;
+    gpr::io::applyMetatomicConfigFromCapnp(params, meta_cfg);
+    gpr::io::NebDriverConfig driver_cfg;
+    ASSERT_NO_THROW(gpr::io::applyDriverConfigFromCapnp(params, driver_cfg));
+
+    EXPECT_EQ(driver_cfg.n_images, 18);
+    EXPECT_EQ(neb_cfg.mode, gpr::neb::NEBMode::GP_OIE);
+    EXPECT_TRUE(neb_cfg.climbing_image);
+    EXPECT_DOUBLE_EQ(neb_cfg.spring_constant, 9.72);
+    EXPECT_DOUBLE_EQ(neb_cfg.spring_constant_min, 0.972);
+    EXPECT_TRUE(neb_cfg.use_sidpp);
+    EXPECT_TRUE(neb_cfg.sidpp_geodesic);
+    EXPECT_TRUE(oci_cfg.use_mmf);
+    EXPECT_EQ(neb_cfg.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::SCG);
+    EXPECT_EQ(neb_cfg.hyperparameter_objective,
+              gpr::HyperparameterObjectiveMode::LOO);
+    EXPECT_TRUE(neb_cfg.disable_output_normalization);
+    EXPECT_TRUE(neb_cfg.use_ls_prior);
+    EXPECT_EQ(neb_cfg.uncertainty_mode, gpr::UncertaintyMode::MAP);
+    EXPECT_DOUBLE_EQ(neb_cfg.inner_unc_relative, 0.5);
+    EXPECT_EQ(neb_cfg.acquisition, gpr::neb::AcquisitionType::TPE);
+    EXPECT_EQ(neb_cfg.trust_metric, DistanceMetricType::RMSD);
+    EXPECT_DOUBLE_EQ(neb_cfg.trust_radius, 0.75);
+    EXPECT_EQ(driver_cfg.potential, "metatomic");
+    EXPECT_EQ(meta_cfg.model_path, "pet-mad-xs-v1.5.0.ckpt");
+    EXPECT_EQ(meta_cfg.n_symmetry_rotations, 8);
+    EXPECT_EQ(meta_cfg.so3_policy, gpr::neb::MetatomicSO3Policy::Adaptive);
+    EXPECT_DOUBLE_EQ(meta_cfg.uncertainty_threshold, 1e9);
+    EXPECT_EQ(driver_cfg.reactant, "reactant.con");
+    EXPECT_EQ(driver_cfg.product, "product.con");
+    EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, 0.0514221);
+    EXPECT_EQ(driver_cfg.seed, 7u);
+    EXPECT_TRUE(driver_cfg.use_prune);
+}
+
+// Override case: max_iterations / converged_force are readable from either
+// [band] or [run] (see TomlConfigLoader.cpp::populateRun); [run] is applied
+// after [band] and only overrides a field actually present in its own
+// table, so a [run] value must win over a [band] value for the same field.
+TEST(TomlConfigLoader, RunSectionOverridesBandForDualHomeFields)
+{
+    const std::string toml = R"toml(
+[band]
+max_iterations = 50
+converged_force = 0.2
+
+[run]
+max_iterations = 999
+converged_force = 0.0514221
+)toml";
+
+    const std::string path = writeTempToml(toml);
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+
+    auto params =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    gpr::neb::GPNEBConfig neb_cfg;
+    ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(params, neb_cfg));
+
+    EXPECT_EQ(neb_cfg.max_outer_iter, 999);
+    EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, 0.0514221);
+}
+
+TEST(TomlConfigLoader, MissingFileThrows)
+{
+    capnp::MallocMessageBuilder message;
+    EXPECT_THROW(
+        gpr::io::loadInputParametersFromToml(
+            "/tmp/gprn_toml_test_does_not_exist.toml", message),
+        std::runtime_error);
+}
+
+
+TEST(TomlConfigLoader, EmptyTablesKeepCurrentSchemaDefaults)
+{
+    const auto path = writeTempToml(
+        "[band]\n[band.mmf]\n[gp]\n[gp.hssvd]\n[acquisition]\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    const auto params = message.getRoot<gpr::schema::InputParameters>().asReader();
+    gpr::neb::GPNEBConfig neb;
+    gpr::io::applyNebConfigFromCapnp(params, neb);
+    EXPECT_EQ(neb.acquisition, gpr::neb::AcquisitionType::TPE);
+    EXPECT_DOUBLE_EQ(neb.spring_constant, 5.0);
+    EXPECT_EQ(neb.max_inner_iter_gp, 0);
+    EXPECT_TRUE(neb.principled_nugget);
+    EXPECT_TRUE(neb.use_ls_prior);
+    gpr::neb::OCINEBConfig oci;
+    gpr::io::applyOciConfigFromCapnp(params, oci);
+    EXPECT_EQ(oci.max_steps, 0);
+    EXPECT_EQ(oci.dimer_max_phases, 0);
+    EXPECT_EQ(oci.dimer_max_inner_iter, 0);
+}
+
+TEST(TomlConfigLoader, RejectsEveryUnknownEnum)
+{
+    for (const char* text: {
+             "[band]\nmode = 'gp_oie_typo'\n",
+             "[acquisition]\nkind = 'tpe_typo'\n",
+             "[uncertainty]\nmode = 'map_typo'\n",
+             "[uncertainty]\nvariance_arm = 'none_typo'\n",
+             "[gp]\nhyperparameter_mode = 'scg_typo'\n",
+             "[gp]\nhyperparameter_objective = 'nlml_typo'\n",
+             "[trust]\nmetric = 'emd_typo'\n",
+             "[oracle.metatomic]\nso3_policy = 'adaptive_typo'\n"}) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                     std::invalid_argument);
+        std::remove(path.c_str());
+    }
+}
+
+TEST(TomlConfigLoader, RejectsIncompatibleTypesAndIntegerOverflow)
+{
+    for (const char* text: {
+             "band = 'invalid'\n",
+             "[band]\nmmf = 1\n",
+             "[band]\nnimages = 2.5\n",
+             "[band]\nnimages = 4294967296\n",
+             "[band]\nclimbing_image = 'true'\n",
+             "[band]\nmode = 1\n",
+             "[run]\nseed = -1\n",
+             "[run]\nseed = 4294967296\n"}) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                     std::invalid_argument);
+        std::remove(path.c_str());
+    }
+}
+
+TEST(TomlConfigLoader, LocalLooUsesTheLocalObjectiveAndRunAcceptsIntegerForce)
+{
+    const auto path = writeTempToml(
+        "[gp]\nhyperparameter_objective = 'local-loo'\n"
+        "[band]\nconverged_force = 0.5\n"
+        "[run]\nconverged_force = 1\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    std::remove(path.c_str());
+    gpr::neb::GPNEBConfig neb;
+    gpr::io::applyNebConfigFromCapnp(
+        message.getRoot<gpr::schema::InputParameters>().asReader(), neb);
+    EXPECT_EQ(neb.hyperparameter_objective,
+              gpr::HyperparameterObjectiveMode::LOCAL_LOO);
+    EXPECT_DOUBLE_EQ(neb.conv_tol, 1.0);
+}
+
+TEST(TomlConfigLoader, UnifiedReaderPreservesBinaryAndTomlValues)
+{
+    const std::string contents =
+        "[band]\nnimages = 17\nspring_constant = 7.25\n"
+        "[oracle.metatomic]\nso3_policy = 'AlWaYs'\n"
+        "[run]\nreactant = 'input-a.con'\n";
+    const auto temporary = writeTempToml(contents);
+    const auto toml_path = temporary + ".ToMl";
+    std::filesystem::rename(temporary, toml_path);
+    gpr::io::UnifiedConfigMessage text(toml_path);
+    capnp::MallocMessageBuilder copy;
+    copy.setRoot(text.reader());
+    auto words = capnp::messageToFlatArray(copy);
+    const auto bytes = words.asBytes();
+    const auto binary_path = writeTempToml("");
+    {
+        std::ofstream output(binary_path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()), bytes.size());
+        ASSERT_TRUE(output);
+    }
+    gpr::io::UnifiedConfigMessage binary(binary_path);
+    for (const auto* message: {&text, &binary}) {
+        const auto reader = message->reader();
+        EXPECT_EQ(reader.getMethod().getNeb().getNImages(), 17);
+        EXPECT_DOUBLE_EQ(reader.getMethod().getNeb().getSpringConstant(), 7.25);
+        EXPECT_EQ(std::string(reader.getReactant().cStr()), "input-a.con");
+        EXPECT_EQ(reader.getMetatomic().getSo3Policy(),
+                  gpr::schema::MetatomicSo3Policy::ALWAYS);
+    }
+    std::remove(toml_path.c_str());
+    std::remove(binary_path.c_str());
+}
+
+TEST(TomlConfigLoader, ExplicitZeroAndOmissionSurviveBinarySerialization)
+{
+    const auto path = writeTempToml(
+        "[gp]\ngp_sigma2 = 0.0\nnoise_sigma2 = 0.0002\n"
+        "max_iter = 25\ntol_func = 0.0003\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    std::remove(path.c_str());
+    const auto words = capnp::messageToFlatArray(message);
+    capnp::FlatArrayMessageReader binary(words.asPtr());
+    for (const auto reader: {
+             message.getRoot<gpr::schema::InputParameters>().asReader(),
+             binary.getRoot<gpr::schema::InputParameters>()}) {
+        gpr::InputParameters parameters;
+        parameters.gp_sigma2.value = 0.125;
+        parameters.jitter_sigma2.value = 0.25;
+        parameters.sigma2.value = 0.5;
+        parameters.max_iter.value = 40;
+        parameters.tolerance_func.value = 0.75;
+        parameters.tolerance_sol.value = 1.0;
+        gpr::io::readGpInitializationOverrides(reader).apply(parameters);
+        EXPECT_DOUBLE_EQ(parameters.gp_sigma2.value, 0.0);
+        EXPECT_DOUBLE_EQ(parameters.jitter_sigma2.value, 0.25);
+        EXPECT_DOUBLE_EQ(parameters.sigma2.value, 0.0002);
+        EXPECT_EQ(parameters.max_iter.value, 25);
+        EXPECT_DOUBLE_EQ(parameters.tolerance_func.value, 0.0003);
+        EXPECT_DOUBLE_EQ(parameters.tolerance_sol.value, 1.0);
+    }
+}
+
+TEST(TomlConfigLoader, BinaryWithoutInitializationPresenceKeepsCallerDefaults)
+{
+    capnp::MallocMessageBuilder message;
+    auto root = message.initRoot<gpr::schema::InputParameters>();
+    root.getMethod().initNeb();
+    root.getGpr().setGpSigma2(0.25);
+    root.getOptimizer().setMaxIter(9);
+    gpr::InputParameters parameters;
+    parameters.gp_sigma2.value = 0.125;
+    parameters.max_iter.value = 40;
+    gpr::io::readGpInitializationOverrides(root.asReader()).apply(parameters);
+    EXPECT_DOUBLE_EQ(parameters.gp_sigma2.value, 0.125);
+    EXPECT_EQ(parameters.max_iter.value, 40);
+}
+
+#ifdef __linux__
+TEST(TomlConfigLoader, MalformedBinaryReleasesDescriptorsAndMappings)
+{
+    const auto path = writeTempToml("");
+    const std::array<uint32_t, 2> truncated_segment = {0, 1024};
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(truncated_segment.data()),
+                     sizeof(truncated_segment));
+    }
+    const auto descriptors = [] {
+        std::size_t count = 0;
+        for (const auto& entry: std::filesystem::directory_iterator("/proc/self/fd")) {
+            (void)entry;
+            ++count;
+        }
+        return count;
+    };
+    const auto mappings = [&] {
+        std::ifstream input("/proc/self/maps");
+        std::string line;
+        std::size_t count = 0;
+        while (std::getline(input, line)) {
+            if (line.find(path) != std::string::npos) ++count;
+        }
+        return count;
+    };
+    const auto initial_descriptors = descriptors();
+    const auto initial_mappings = mappings();
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        EXPECT_ANY_THROW({ gpr::io::UnifiedConfigMessage message(path); });
+    }
+    EXPECT_EQ(descriptors(), initial_descriptors);
+    EXPECT_EQ(mappings(), initial_mappings);
+    std::remove(path.c_str());
+}
+#endif
+
+}  // namespace

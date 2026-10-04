@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "TomlConfigLoader.h"
+
+#ifdef USE_CAPNP
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <utility>
+
+#include "schema/params.capnp.h"
+#include "thirdparty/toml.hpp"
+
+namespace gpr::io {
+namespace {
+
+const toml::table* tableAt(const toml::table& parent, std::string_view key)
+{
+    const auto node = parent[key];
+    if (!node) return nullptr;
+    if (const auto* table = node.as_table()) return table;
+    throw std::invalid_argument("Expected a table for configuration key: " +
+                                std::string(key));
+}
+
+template<class T, class Setter>
+void setIfPresent(const toml::table& table, std::string_view key, Setter setter)
+{
+    const auto node = table[key];
+    if (!node) return;
+    const auto value = node.template value<T>();
+    if (!value) {
+        throw std::invalid_argument("Invalid type or range for configuration key: " +
+                                    std::string(key));
+    }
+    setter(*value);
+}
+
+gpr::schema::NebMode parseNebModeToml(const std::string& s)
+{
+    if (s == "standard") return gpr::schema::NebMode::STANDARD;
+    if (s == "aie") return gpr::schema::NebMode::AIE;
+    if (s == "oie") return gpr::schema::NebMode::OIE;
+    if (s == "gp_aie") return gpr::schema::NebMode::GP_AIE;
+    if (s == "gp_oie") return gpr::schema::NebMode::GP_OIE;
+    throw std::invalid_argument("Unknown band.mode: " + s);
+}
+
+gpr::schema::AcquisitionType parseAcquisitionToml(const std::string& s)
+{
+    if (s == "ucb") return gpr::schema::AcquisitionType::UCB;
+    if (s == "imspe") return gpr::schema::AcquisitionType::IMSPE;
+    if (s == "ei") return gpr::schema::AcquisitionType::EXPECTED_IMPROVEMENT;
+    if (s == "max_variance")
+        return gpr::schema::AcquisitionType::MAX_VARIANCE;
+    if (s == "max_force") return gpr::schema::AcquisitionType::MAX_FORCE;
+    if (s == "thompson")
+        return gpr::schema::AcquisitionType::THOMPSON_SAMPLING;
+    if (s == "priorityCascade" || s == "priority_cascade")
+        return gpr::schema::AcquisitionType::PRIORITY_CASCADE;
+    if (s == "tpe") return gpr::schema::AcquisitionType::TPE;
+    if (s == "psbax") return gpr::schema::AcquisitionType::PSBAX;
+    throw std::invalid_argument("Unknown acquisition.kind: " + s);
+}
+
+gpr::schema::UncertaintyMode parseUncertaintyModeToml(const std::string& s)
+{
+    if (s == "laplace") return gpr::schema::UncertaintyMode::LAPLACE;
+    if (s == "laplace-slice" || s == "laplace_slice")
+        return gpr::schema::UncertaintyMode::LAPLACE_SLICE;
+    if (s == "eb") return gpr::schema::UncertaintyMode::EB;
+    if (s == "svgd") return gpr::schema::UncertaintyMode::SVGD;
+    if (s == "bma") return gpr::schema::UncertaintyMode::BMA;
+    if (s == "map") return gpr::schema::UncertaintyMode::MAP;
+    throw std::invalid_argument("Unknown uncertainty.mode: " + s);
+}
+
+// Collapses the --use-psis-laplace / --use-psis-deterministic /
+// --use-delta-method triplet into the VarianceArm enum. Mirrors the
+// CLI vocabulary: "psis" (random draws) / "psis-deterministic"
+// (default) / "delta" / "none".
+gpr::schema::VarianceArm parseVarianceArmToml(const std::string& s)
+{
+    if (s == "psis" || s == "psis-random" || s == "psis_random")
+        return gpr::schema::VarianceArm::PSIS_RANDOM;
+    if (s == "delta" || s == "delta-method" || s == "delta_method")
+        return gpr::schema::VarianceArm::DELTA_METHOD;
+    if (s == "none") return gpr::schema::VarianceArm::NONE;
+    if (s == "psis-deterministic" || s == "psis_deterministic")
+        return gpr::schema::VarianceArm::PSIS_DETERMINISTIC;
+    throw std::invalid_argument("Unknown uncertainty.variance_arm: " + s);
+}
+
+gpr::schema::HyperparameterWorkflowMode parseHyperparameterModeToml(
+    const std::string& s)
+{
+    if (s == "map_lbfgs" || s == "lbfgs" || s == "bb")
+        return gpr::schema::HyperparameterWorkflowMode::MAP_LBFGS;
+    if (s == "scg") return gpr::schema::HyperparameterWorkflowMode::SCG;
+    if (s == "inla") return gpr::schema::HyperparameterWorkflowMode::INLA;
+    throw std::invalid_argument("Unknown gp.hyperparameter_mode: " + s);
+}
+
+gpr::schema::HyperparameterObjective parseHyperparameterObjectiveToml(
+    const std::string& s)
+{
+    if (s == "loo" || s == "loocv" || s == "loo_cv")
+        return gpr::schema::HyperparameterObjective::LOO;
+    if (s == "blockLoo" || s == "block_loo" || s == "local-loo" ||
+        s == "local_loo")
+        return gpr::schema::HyperparameterObjective::BLOCK_LOO;
+    if (s == "nlml") return gpr::schema::HyperparameterObjective::NLML;
+    throw std::invalid_argument("Unknown gp.hyperparameter_objective: " + s);
+}
+
+gpr::schema::DistanceMetric parseDistanceMetricToml(const std::string& s)
+{
+    if (s == "max1dlog" || s == "max_1d_log")
+        return gpr::schema::DistanceMetric::MAX1_D_LOG;
+    if (s == "rmsd") return gpr::schema::DistanceMetric::RMSD;
+    if (s == "emd") return gpr::schema::DistanceMetric::EMD;
+    throw std::invalid_argument("Unknown trust.metric: " + s);
+}
+
+gpr::schema::MetatomicSo3Policy parseSo3PolicyToml(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    if (s == "raw") return gpr::schema::MetatomicSo3Policy::RAW;
+    if (s == "always") return gpr::schema::MetatomicSo3Policy::ALWAYS;
+    if (s == "adaptive") return gpr::schema::MetatomicSo3Policy::ADAPTIVE;
+    throw std::invalid_argument("Unknown oracle.metatomic.so3_policy: " + s);
+}
+
+void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
+{
+    const auto* band = tableAt(root, "band");
+    if (!band) return;
+    setIfPresent<int32_t>(*band, "nimages", [&](const auto& value) {
+        neb.setNImages(value);
+    });
+    setIfPresent<std::string>(*band, "mode", [&](const auto& value) {
+        neb.setMode(parseNebModeToml(value));
+    });
+    setIfPresent<double>(*band, "converged_force", [&](const auto& value) {
+        neb.setConvergedForce(value);
+    });
+    setIfPresent<int32_t>(*band, "max_iterations", [&](const auto& value) {
+        neb.setMaxIterations(value);
+    });
+    setIfPresent<int32_t>(*band, "max_inner_iter", [&](const auto& value) {
+        neb.setMaxInnerIter(value);
+    });
+    setIfPresent<double>(*band, "spring_constant", [&](const auto& value) {
+        neb.setSpringConstant(value);
+    });
+    setIfPresent<double>(*band, "spring_constant_min", [&](const auto& value) {
+        neb.setSpringConstantMin(value);
+    });
+    setIfPresent<bool>(*band, "geometric_spring", [&](const auto& value) {
+        neb.setGeometricSpring(value);
+    });
+    setIfPresent<bool>(*band, "climbing_image", [&](const auto& value) {
+        neb.setClimbingImage(value);
+    });
+    setIfPresent<bool>(*band, "climbing_image_converged_only", [&](const auto& value) {
+        neb.setClimbingImageConvergedOnly(value);
+    });
+    setIfPresent<double>(*band, "ci_activation_tol", [&](const auto& value) {
+        neb.setCiActivationTol(value);
+    });
+    setIfPresent<double>(*band, "ci_activation_factor", [&](const auto& value) {
+        neb.setCiActivationFactor(value);
+    });
+    setIfPresent<bool>(*band, "idpp", [&](const auto& value) {
+        neb.setIdpp(value);
+    });
+    setIfPresent<bool>(*band, "sidpp", [&](const auto& value) {
+        neb.setSidpp(value);
+    });
+    setIfPresent<double>(*band, "sidpp_alpha", [&](const auto& value) {
+        neb.setSidppAlpha(value);
+    });
+    setIfPresent<bool>(*band, "sidpp_geodesic", [&](const auto& value) {
+        neb.setSidppGeodesic(value);
+    });
+    setIfPresent<bool>(*band, "geodesic_image_prior", [&](const auto& value) {
+        neb.setGeodesicImagePrior(value);
+    });
+    setIfPresent<bool>(*band, "endpoint_assign", [&](const auto& value) {
+        neb.setEndpointAssign(value);
+    });
+    setIfPresent<double>(*band, "endpoint_assign_kmax", [&](const auto& value) {
+        neb.setEndpointAssignKmax(value);
+    });
+    setIfPresent<bool>(*band, "midrun_realign", [&](const auto& value) {
+        neb.setMidrunRealign(value);
+    });
+    setIfPresent<int32_t>(*band, "reparam_period", [&](const auto& value) {
+        neb.setReparamPeriod(value);
+    });
+    setIfPresent<double>(*band, "reparam_tol", [&](const auto& value) {
+        neb.setReparamTol(value);
+    });
+    setIfPresent<bool>(*band, "eon_inner_mode", [&](const auto& value) {
+        neb.setEonInnerMode(value);
+    });
+    if (const auto* table = tableAt(*band, "lbfgs")) {
+        auto options = neb.getLbfgs();
+        setIfPresent<double>(*table, "max_move", [&](const auto& value) {
+            options.setMaxMove(value);
+        });
+        setIfPresent<int32_t>(*table, "memory", [&](const auto& value) {
+            options.setMemory(value);
+        });
+        setIfPresent<double>(*table, "inverse_curvature", [&](const auto& value) {
+            options.setInverseCurvature(value);
+        });
+        setIfPresent<double>(*table, "finite_difference", [&](const auto& value) {
+            options.setFiniteDifference(value);
+        });
+        setIfPresent<bool>(*table, "auto_scale", [&](const auto& value) {
+            options.setAutoScale(value);
+        });
+        setIfPresent<bool>(*table, "angle_reset", [&](const auto& value) {
+            options.setAngleReset(value);
+        });
+        setIfPresent<bool>(*table, "distance_reset", [&](const auto& value) {
+            options.setDistanceReset(value);
+        });
+        setIfPresent<int32_t>(*table, "sketch_history", [&](const auto& value) {
+            options.setSketchHistory(value);
+        });
+        setIfPresent<uint64_t>(*table, "sketch_seed", [&](const auto& value) {
+            options.setSketchSeed(value);
+        });
+        setIfPresent<int32_t>(*table, "sketch_h0_rank", [&](const auto& value) {
+            options.setSketchH0Rank(value);
+        });
+        setIfPresent<double>(*table, "sketch_h0_eps", [&](const auto& value) {
+            options.setSketchH0Eps(value);
+        });
+    }
+    if (const auto* table = tableAt(*band, "mmf")) {
+        auto options = neb.getMmf();
+        setIfPresent<bool>(*table, "use_mmf", [&](const auto& value) {
+            options.setUseMmf(value);
+        });
+        setIfPresent<bool>(*table, "dest_minmode_dimer", [&](const auto& value) {
+            options.setDestMinmodeDimer(value);
+        });
+        setIfPresent<double>(*table, "trigger_force", [&](const auto& value) {
+            options.setTriggerForce(value);
+        });
+        setIfPresent<double>(*table, "trigger_factor", [&](const auto& value) {
+            options.setTriggerFactor(value);
+        });
+        setIfPresent<int64_t>(*table, "max_steps", [&](const auto& value) {
+            options.setMaxSteps(value);
+        });
+        setIfPresent<int64_t>(*table, "ci_stability_count", [&](const auto& value) {
+            options.setCiStabilityCount(value);
+        });
+        setIfPresent<double>(*table, "angle_tol", [&](const auto& value) {
+            options.setAngleTol(value);
+        });
+        setIfPresent<int32_t>(*table, "max_phases", [&](const auto& value) {
+            options.setMaxPhases(value);
+        });
+        setIfPresent<int32_t>(*table, "max_inner_iter", [&](const auto& value) {
+            options.setMaxInnerIter(value);
+        });
+        setIfPresent<int32_t>(*table, "max_rot_iter", [&](const auto& value) {
+            options.setMaxRotIter(value);
+        });
+        setIfPresent<bool>(*table, "eval_image1", [&](const auto& value) {
+            options.setEvalImage1(value);
+        });
+        setIfPresent<double>(*table, "perturb", [&](const auto& value) {
+            options.setPerturb(value);
+        });
+        setIfPresent<bool>(*table, "keep_improving", [&](const auto& value) {
+            options.setKeepImproving(value);
+        });
+        setIfPresent<double>(*table, "imspe_soft_threshold", [&](const auto& value) {
+            options.setImspeSoftThreshold(value);
+        });
+    }
+}
+
+void populateGp(const toml::table& root,
+                gpr::schema::InputParameters::Builder params)
+{
+    const auto* table = tableAt(root, "gp");
+    if (!table) return;
+    auto model = params.getGpr();
+    setIfPresent<double>(*table, "gp_sigma2", [&](const auto& value) {
+        model.setGpSigma2(value);
+    });
+    setIfPresent<double>(*table, "jitter_sigma2", [&](const auto& value) {
+        model.setJitterSigma2(value);
+    });
+    setIfPresent<double>(*table, "noise_sigma2", [&](const auto& value) {
+        model.setNoiseSigma2(value);
+    });
+    setIfPresent<bool>(*table, "no_output_norm", [&](const auto& value) {
+        model.setDisableOutputNormalization(value);
+    });
+    setIfPresent<bool>(*table, "zbl_prior_mean", [&](const auto& value) {
+        model.setUseZblPriorMean(value);
+    });
+    setIfPresent<bool>(*table, "profile_predict_mean", [&](const auto& value) {
+        model.setProfilePredictMean(value);
+    });
+    setIfPresent<bool>(*table, "profile_energy_split", [&](const auto& value) {
+        model.setProfileEnergySplit(value);
+    });
+    setIfPresent<bool>(*table, "profile_gradient_split", [&](const auto& value) {
+        model.setProfileGradientSplit(value);
+    });
+    auto optimizer = params.getOptimizer();
+    setIfPresent<std::string>(*table, "hyperparameter_mode", [&](const auto& value) {
+        optimizer.setWorkflowMode(parseHyperparameterModeToml(value));
+    });
+    setIfPresent<std::string>(*table, "hyperparameter_objective", [&](const auto& value) {
+        optimizer.setObjective(parseHyperparameterObjectiveToml(value));
+    });
+    setIfPresent<int32_t>(*table, "max_iter", [&](const auto& value) {
+        optimizer.setMaxIter(value);
+    });
+    setIfPresent<double>(*table, "tol_func", [&](const auto& value) {
+        optimizer.setTolFunc(value);
+    });
+    setIfPresent<double>(*table, "tol_sol", [&](const auto& value) {
+        optimizer.setTolSol(value);
+    });
+    auto priors = optimizer.getLengthScalePriors();
+    setIfPresent<bool>(*table, "ls_prior", [&](const auto& value) {
+        priors.setLengthScalePrior(value);
+    });
+    auto hssvd = params.getHsSvd();
+    setIfPresent<bool>(*table, "principled_nugget", [&](const auto& value) {
+        hssvd.setPrincipledNugget(value);
+    });
+    setIfPresent<double>(*table, "kappa_max", [&](const auto& value) {
+        hssvd.setKappaMax(value);
+    });
+    if (const auto* options = tableAt(*table, "hssvd")) {
+        setIfPresent<bool>(*options, "use_solver", [&](const auto& value) {
+            hssvd.setUseSolver(value);
+        });
+        setIfPresent<bool>(*options, "use_objective_contractions", [&](const auto& value) {
+            hssvd.setUseObjectiveContractions(value);
+        });
+        setIfPresent<double>(*options, "dual_chop_tol", [&](const auto& value) {
+            hssvd.setDualChopTol(value);
+        });
+        setIfPresent<int32_t>(*options, "dual_randomized_sketch", [&](const auto& value) {
+            hssvd.setDualRandomizedSketch(value);
+        });
+        setIfPresent<bool>(*options, "dual_lapack_rrr", [&](const auto& value) {
+            hssvd.setDualLapackRrr(value);
+        });
+        setIfPresent<int32_t>(*options, "local_active_set_size", [&](const auto& value) {
+            hssvd.setLocalActiveSetSize(value);
+        });
+        setIfPresent<int32_t>(*options, "local_posterior_active_set_size", [&](const auto& value) {
+            hssvd.setLocalPosteriorActiveSetSize(value);
+        });
+    }
+    using Field = gpr::schema::GpInitializationField;
+    std::vector<Field> configured_fields;
+    for (const auto& entry: {
+             std::pair{"gp_sigma2", Field::COVARIANCE_NOISE},
+             std::pair{"jitter_sigma2", Field::JITTER},
+             std::pair{"noise_sigma2", Field::LIKELIHOOD_NOISE},
+             std::pair{"max_iter", Field::MAX_ITERATIONS},
+             std::pair{"tol_func", Field::FUNCTION_TOLERANCE},
+             std::pair{"tol_sol", Field::SOLUTION_TOLERANCE}}) {
+        if ((*table)[entry.first]) configured_fields.push_back(entry.second);
+    }
+    auto fields = params.initGpInitializationFields(configured_fields.size());
+    for (std::size_t i = 0; i < configured_fields.size(); ++i)
+        fields.set(i, configured_fields[i]);
+
+    auto linalg = params.getLinearAlgebra();
+    setIfPresent<int32_t>(*table, "scalapack_block_size", [&](const auto& value) {
+        linalg.setScalapackBlockSize(value);
+    });
+    setIfPresent<int32_t>(*table, "scalapack_nprow", [&](const auto& value) {
+        linalg.setScalapackNprow(value);
+    });
+}
+
+void populateUncertainty(const toml::table& root,
+                         gpr::schema::InputParameters::Builder params)
+{
+    const auto* table = tableAt(root, "uncertainty");
+    if (!table) return;
+    auto options = params.getUncertainty();
+    setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
+        options.setMode(parseUncertaintyModeToml(value));
+    });
+    setIfPresent<std::string>(*table, "variance_arm", [&](const auto& value) {
+        options.setVarianceArm(parseVarianceArmToml(value));
+    });
+    setIfPresent<int32_t>(*table, "rff_features", [&](const auto& value) {
+        options.setRffFeatures(value);
+    });
+    setIfPresent<double>(*table, "accept_tau", [&](const auto& value) {
+        options.setAcceptTau(value);
+    });
+    setIfPresent<double>(*table, "accept_tau_relative", [&](const auto& value) {
+        options.setAcceptTauRelative(value);
+    });
+    setIfPresent<double>(*table, "inner_unc_relative", [&](const auto& value) {
+        options.setInnerUncRelative(value);
+    });
+}
+
+void populateAcquisition(const toml::table& root,
+                         gpr::schema::NebParams::Builder neb)
+{
+    const auto* table = tableAt(root, "acquisition");
+    if (!table) return;
+    setIfPresent<std::string>(*table, "kind", [&](const auto& value) {
+        neb.setAcquisition(parseAcquisitionToml(value));
+    });
+    setIfPresent<bool>(*table, "three_phase_picker", [&](const auto& value) {
+        neb.setThreePhasePicker(value);
+    });
+    setIfPresent<bool>(*table, "seed_full_chain", [&](const auto& value) {
+        neb.setSeedFullChain(value);
+    });
+    setIfPresent<int32_t>(*table, "oie_evals", [&](const auto& value) {
+        neb.setOieEvals(value);
+    });
+    setIfPresent<int32_t>(*table, "per_image_min_train", [&](const auto& value) {
+        neb.setPerImageMinTrain(value);
+    });
+    setIfPresent<int32_t>(*table, "per_image_knn", [&](const auto& value) {
+        neb.setPerImageKnn(value);
+    });
+    setIfPresent<double>(*table, "imspe_refit_skip_relative_tol", [&](const auto& value) {
+        neb.setImspeRefitSkipRelativeTol(value);
+    });
+    setIfPresent<double>(*table, "theta_shift_skip_tol", [&](const auto& value) {
+        neb.setThetaShiftSkipTol(value);
+    });
+    setIfPresent<bool>(*table, "theta_shift_skip_auto", [&](const auto& value) {
+        neb.setThetaShiftSkipAuto(value);
+    });
+}
+
+void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
+{
+    const auto* table = tableAt(root, "trust");
+    if (!table) return;
+    auto options = neb.getTrust();
+    setIfPresent<std::string>(*table, "metric", [&](const auto& value) {
+        options.setMetric(parseDistanceMetricToml(value));
+    });
+    setIfPresent<bool>(*table, "use_adaptive", [&](const auto& value) {
+        options.setUseAdaptive(value);
+    });
+    setIfPresent<double>(*table, "radius", [&](const auto& value) {
+        options.setRadius(value);
+    });
+    setIfPresent<double>(*table, "adaptive_A", [&](const auto& value) {
+        options.setAdaptiveA(value);
+    });
+    setIfPresent<double>(*table, "adaptive_floor", [&](const auto& value) {
+        options.setAdaptiveFloor(value);
+    });
+    setIfPresent<double>(*table, "t_min", [&](const auto& value) {
+        options.setTMin(value);
+    });
+    setIfPresent<double>(*table, "delta_explore", [&](const auto& value) {
+        options.setDeltaExplore(value);
+    });
+    setIfPresent<int32_t>(*table, "half_life", [&](const auto& value) {
+        options.setHalfLife(value);
+    });
+    setIfPresent<double>(*table, "ratio_at_limit", [&](const auto& value) {
+        options.setRatioAtLimit(value);
+    });
+    setIfPresent<bool>(*table, "scalefree_trust", [&](const auto& value) {
+        neb.setScalefreeTrust(value);
+    });
+    setIfPresent<double>(*table, "scalefree_tau", [&](const auto& value) {
+        neb.setScalefreeTau(value);
+    });
+}
+
+void populateOracle(const toml::table& root,
+                    gpr::schema::InputParameters::Builder params)
+{
+    const auto* oracle = tableAt(root, "oracle");
+    if (!oracle) return;
+    setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
+        params.setPotential(value.c_str());
+    });
+    const auto* table = tableAt(*oracle, "metatomic");
+    if (!table) return;
+    setIfPresent<std::string>(*table, "model", [&](const auto& value) {
+        params.setModel(value.c_str());
+    });
+    setIfPresent<std::string>(*table, "device", [&](const auto& value) {
+        params.setDevice(value.c_str());
+    });
+    auto options = params.getMetatomic();
+    setIfPresent<int32_t>(*table, "rotations", [&](const auto& value) {
+        options.setRotations(value);
+    });
+    setIfPresent<bool>(*table, "so3_probe", [&](const auto& value) {
+        options.setSo3Probe(value);
+    });
+    setIfPresent<std::string>(*table, "so3_policy", [&](const auto& value) {
+        options.setSo3Policy(parseSo3PolicyToml(value));
+    });
+    setIfPresent<double>(*table, "uncertainty_threshold", [&](const auto& value) {
+        options.setUncertaintyThreshold(value);
+    });
+}
+
+void populateRun(const toml::table& root,
+                 gpr::schema::InputParameters::Builder params,
+                 gpr::schema::NebParams::Builder neb)
+{
+    const auto* table = tableAt(root, "run");
+    if (!table) return;
+    setIfPresent<std::string>(*table, "reactant", [&](const auto& value) {
+        params.setReactant(value.c_str());
+    });
+    setIfPresent<std::string>(*table, "product", [&](const auto& value) {
+        params.setProduct(value.c_str());
+    });
+    setIfPresent<std::string>(*table, "output", [&](const auto& value) {
+        params.setOutput(value.c_str());
+    });
+    setIfPresent<std::string>(*table, "con_output", [&](const auto& value) {
+        params.setConOutput(value.c_str());
+    });
+    setIfPresent<uint32_t>(*table, "seed", [&](const auto& value) {
+        params.setSeed(value);
+    });
+    setIfPresent<int32_t>(*table, "max_iterations", [&](const auto& value) {
+        neb.setMaxIterations(value);
+    });
+    setIfPresent<double>(*table, "converged_force", [&](const auto& value) {
+        neb.setConvergedForce(value);
+    });
+    auto trace = params.getTrace();
+    setIfPresent<bool>(*table, "trace_band_history", [&](const auto& value) {
+        trace.setBandHistory(value);
+    });
+    setIfPresent<std::string>(*table, "trace_con_output", [&](const auto& value) {
+        trace.setTraceConPath(value.c_str());
+        trace.setGeometriesConV2(!value.empty());
+    });
+    setIfPresent<bool>(*table, "use_prune", [&](bool value) {
+        params.getPruning().setUsePrune(value);
+    });
+}
+
+}  // namespace
+
+void loadInputParametersFromToml(const std::string& path,
+                                 capnp::MallocMessageBuilder& message)
+{
+    toml::table root;
+    try {
+        root = toml::parse_file(path);
+    } catch (const toml::parse_error& error) {
+        throw std::runtime_error("Could not parse TOML configuration '" + path +
+                                 "': " + std::string(error.description()));
+    }
+    auto params = message.initRoot<gpr::schema::InputParameters>();
+    auto neb = params.getMethod().initNeb();
+    populateBand(root, neb);
+    populateGp(root, params);
+    populateUncertainty(root, params);
+    populateAcquisition(root, neb);
+    populateTrust(root, neb);
+    populateOracle(root, params);
+    populateRun(root, params, neb);
+}
+
+}  // namespace gpr::io
+#endif
