@@ -668,8 +668,8 @@ TEST(MapObjectiveTest, SelectedPriorCurvatureMatchesItsGradient)
         Eigen::Vector4d(0.0, 0.0, 1.0, 0.0),
         Eigen::Vector4d(0.0, 0.0, 0.0, 1.0),
         Eigen::Vector4d(0.3, -0.2, 0.5, 0.4)};
-    for (const auto mode: {gpr::MapPriorWeightMode::Full,
-                          gpr::MapPriorWeightMode::Annealed}) {
+    for (const auto mode:
+         {gpr::MapPriorWeightMode::Full, gpr::MapPriorWeightMode::Annealed}) {
         for (const int prior: {0, 1, 2, 3}) {
             SCOPED_TRACE(prior);
             MapObjectiveConfig config;
