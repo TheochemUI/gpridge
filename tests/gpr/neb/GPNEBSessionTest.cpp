@@ -1921,6 +1921,90 @@ TEST(GPNEBTest, MeasuredClimbingStepRetainsTheContactFloorBeforeTheOracle)
     EXPECT_EQ(session.training_obs.R.rows(), rows_at_boundary);
 }
 
+TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
+{
+    // The same concave pair surface as the contact-floor test: the surrogate
+    // reverses its lowest curvature and steps toward the measured zero of the
+    // force. The oracle's answer at the stepped geometry sets the progress.
+    const auto positionAtDistance = [](double distance) {
+        Eigen::VectorXd position = Eigen::VectorXd::Zero(6);
+        position(0) = -0.5 * distance;
+        position(3) = 0.5 * distance;
+        return position;
+    };
+    const auto surface = [](const Eigen::VectorXd& position) {
+        const Eigen::Vector3d separation =
+            position.tail<3>() - position.head<3>();
+        const double distance = separation.norm();
+        const double residual = distance - 0.3;
+        Eigen::VectorXd gradient(6);
+        gradient.head<3>() = residual * separation / distance;
+        gradient.tail<3>() = -gradient.head<3>();
+        return std::make_pair(-0.5 * residual * residual, gradient);
+    };
+    const auto step = [&](double progress, bool& marginal, double& radius) {
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            params.magnSigma2.value = 1.0;
+            params.sigma2.value = 1e-8;
+            atoms = makeTwoAtomGPConfig();
+        };
+        session.initialise();
+        session.gp.setDisableOutputNormalization(true);
+        for (const double distance: {0.45, 0.5, 0.55, 0.6}) {
+            const Eigen::VectorXd position = positionAtDistance(distance);
+            const auto [energy, gradient] = surface(position);
+            session.appendObservation(position, energy, gradient);
+        }
+        session.gp.setHyperparameters(session.training_obs,
+                                      session.atoms_config, false, false,
+                                      false);
+        session.gp.getSexpAtCovarianceFunction()
+            .getAtomisticLengthScaleRef()
+            .setConstant(2.0);
+        session.gp.updateModelWithFullData(session.training_obs);
+
+        gpr::neb::NEBPath path(positionAtDistance(1.0), positionAtDistance(1.0),
+                               1, 0.0);
+        path.image(1).positions = positionAtDistance(0.5);
+        const auto [energy, gradient] = surface(path.image(1).positions);
+        path.image(1).energy = energy;
+        path.image(1).gradient = gradient;
+        path.image(1).evaluated = true;
+        path.enableClimbingImage();
+        const double true_force = gpr::neb::saddleForceMagnitude(gradient);
+        // The measured force at the stepped geometry is the origin's force
+        // scaled by `progress`, whatever the step.
+        gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& position) {
+            const auto answer = surface(position);
+            return std::make_pair(answer.first, Eigen::VectorXd(progress *
+                                                                gradient));
+        };
+        int calls = 0;
+        radius = 1.0;
+        const bool accepted = gpr::neb::detail::applyOieMeasuredClimbingImageStep(
+            path, 1, session, oracle, calls, true, 0.01, 1.0, radius, true, 0,
+            false, {}, gpr::geometry::ElementPairContactFloor(0.0, {}),
+            &marginal);
+        EXPECT_EQ(calls, 1);
+        EXPECT_LT(progress * true_force, true_force);
+        return accepted;
+    };
+    bool marginal = false;
+    double radius = 0.0;
+    // A step that removes a thousandth of the force above tolerance is
+    // accepted, moves the image, and leaves no radius to repeat it with.
+    ASSERT_TRUE(step(0.999, marginal, radius));
+    EXPECT_TRUE(marginal);
+    EXPECT_EQ(radius, 0.0);
+    // A step that removes most of the force restores the full radius.
+    ASSERT_TRUE(step(0.5, marginal, radius));
+    EXPECT_FALSE(marginal);
+    EXPECT_EQ(radius, 1.0);
+}
+
 TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
 {
     gpr::neb::ActiveLearningSession session;
