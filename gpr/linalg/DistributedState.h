@@ -247,6 +247,9 @@ public:
             L_cache_.clear();
             U_cache_.clear();
             has_U_ = false;
+            has_rep_[0] = has_rep_[1] = false;
+            rep_cache_[0].clear();
+            rep_cache_[1].clear();
             Inv_cache_.clear();
             L_n_ = 0;
             Inv_n_ = 0;
@@ -776,6 +779,7 @@ public:
         has_inv_ = false;
         has_L_lin_ = false;
         has_U_ = false;
+        has_rep_[0] = has_rep_[1] = false;
     }
 
     void claim_cached_L(const void* owner) noexcept
@@ -806,6 +810,7 @@ public:
         has_inv_ = false;
         has_L_lin_ = false;
         has_U_ = false;
+        has_rep_[0] = has_rep_[1] = false;
         return snapshot;
     }
 
@@ -831,6 +836,7 @@ public:
         has_L_lin_ = false;
         // The caller may write the factor, so the transpose is stale.
         has_U_ = false;
+        has_rep_[0] = has_rep_[1] = false;
         return L_cache_.data();
     }
     // Transpose of the cached factor in the tile layout of L, built on
@@ -849,6 +855,21 @@ public:
     {
         return U_cache_.data();
     }
+    // Tile rows of the cached factor (index 0) or of its transpose (index 1)
+    // for this process row, every tile column: the tiles a triangular solve
+    // reads, held where they are used.
+    [[nodiscard]] bool has_row_replica(int which) const noexcept
+    {
+        return has_rep_[which] && (which == 0 ? has_L_ : has_L_ && has_U_);
+    }
+    std::vector<double>& row_replica_storage(int which)
+    {
+        return rep_cache_[which];
+    }
+    void mark_row_replica(int which)
+    {
+        has_rep_[which] = true;
+    }
     const int* cached_L_desc() const
     {
         return L_desc_;
@@ -861,6 +882,7 @@ public:
     {
         has_L_ = false;
         has_U_ = false;
+        has_rep_[0] = has_rep_[1] = false;
         has_L_lin_ = false;
         L_owner_ = nullptr;
     }
@@ -1114,6 +1136,8 @@ private:
     std::vector<double> L_cache_;
     std::vector<double> U_cache_;
     bool has_U_ = false;
+    std::vector<double> rep_cache_[2];
+    bool has_rep_[2] = {false, false};
     int L_desc_[9] = {};
     int L_n_ = 0;
     bool has_L_ = false;
