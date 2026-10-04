@@ -235,10 +235,12 @@ def part4_symbolic_mean_sensitivity() -> None:
     cross_derivative = sp.Matrix([du, dv])
     target = sp.Matrix([y0, y1])
     alpha = covariance.inv() * target
-    mean = ((cross + t * cross_derivative).T *
-            (covariance + t * derivative).inv() * target)[0]
-    expected = (cross_derivative.T * alpha -
-                cross.T * covariance.inv() * derivative * alpha)[0]
+    mean = (
+        (cross + t * cross_derivative).T * (covariance + t * derivative).inv() * target
+    )[0]
+    expected = (
+        cross_derivative.T * alpha - cross.T * covariance.inv() * derivative * alpha
+    )[0]
     assert sp.factor(sp.diff(mean, t).subs(t, 0) - expected) == 0
     print("[4] OK  exact mean derivative includes both cross and training terms.")
 
