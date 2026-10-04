@@ -495,6 +495,54 @@ inline void trsmCachedLowerFactor(DistributedState& st, double* B,
          st.cached_L_desc(), B, desc_b, n, ncols, false, &rep);
 }
 
+/// Transposed factor and row replicas of a factor owned by one object, built
+/// on first use and dropped when the factor changes.
+struct SubstitutionCache {
+    std::vector<double> upper;
+    std::vector<double> replica[2];
+    bool has_upper = false;
+    bool has_replica[2] = {false, false};
+    void reset()
+    {
+        upper.clear();
+        replica[0].clear();
+        replica[1].clear();
+        has_upper = false;
+        has_replica[0] = has_replica[1] = false;
+    }
+};
+
+/// Solves L X = B (transpose == false) or L^T X = B in place for a factor
+/// that outlives the call, reusing the transposed factor and the row
+/// replicas kept in cache.
+inline void trsmLowerFactorCached(DistributedState& st, SubstitutionCache& cache,
+                                  const double* L, const int* desc_l, double* B,
+                                  const int* desc_b, int n, int ncols,
+                                  bool transpose)
+{
+    const int which = transpose ? 1 : 0;
+    if (transpose && !cache.has_upper) {
+        cache.upper = transposeFactor(st, L, desc_l, n);
+        cache.has_upper = true;
+    }
+    const double* factor = transpose ? cache.upper.data() : L;
+    const bool need = !cache.has_replica[which];
+    const RowReplica rep = buildRowReplica(st, factor, desc_l, n, !transpose,
+                                           cache.replica[which], need);
+    if (need) cache.has_replica[which] = true;
+    trsm(st, transpose ? Triangle::Upper : Triangle::Lower, factor, desc_l, B,
+         desc_b, n, ncols, false, &rep);
+}
+
+/// Solves L L^T X = B in place against a cached factor.
+inline void solveLowerFactorCached(DistributedState& st, SubstitutionCache& cache,
+                                   const double* L, const int* desc_l, double* B,
+                                   const int* desc_b, int n, int ncols)
+{
+    trsmLowerFactorCached(st, cache, L, desc_l, B, desc_b, n, ncols, false);
+    trsmLowerFactorCached(st, cache, L, desc_l, B, desc_b, n, ncols, true);
+}
+
 /// Gram matrix X^T X of a replicated matrix, accumulated over row tiles in
 /// ascending order with one dense product per (column tile, column tile,
 /// row tile). Every rank evaluates it from identical data in the same order,
