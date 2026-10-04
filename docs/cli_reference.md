@@ -25,7 +25,7 @@ uncertainty, hyperparameter, trust, and training-chain seeding options.
 
 A TOML file passed through `--config` supplies defaults that explicit CLI
 options override. A Cap'n Proto binary file overrides the covered NEB/MMF
-fields after CLI parsing. See [configuration.md](configuration.md) for an
+fields after CLI parsing. See `configuration.md` for an
 example, precedence rules, and the exact binary field list.
 
 ## Diagnostics
@@ -76,7 +76,7 @@ example, precedence rules, and the exact binary field list.
 | `--sidpp-alpha <a>` | double | 0.33 | SIDPP step-size parameter. |
 | `--sidpp-geodesic <bool>` | bool | false | Use inverse-distance geodesic interpolation for SIDPP (Zhu-Thompson-Martinez 2019) instead of Cartesian. |
 | `--relative-neighborhood-graph <bool>` | bool | false | Build the shared internal-coordinate set from Toussaint relative-neighborhood graphs instead of Gabriel graphs. |
-| `--gp-geodesic-image-prior <bool>` | bool | false | Add the soft geodesic heat-kernel prior term to image placement (see [theory/README.md](theory/README.md)). |
+| `--gp-geodesic-image-prior <bool>` | bool | false | Add the soft geodesic heat-kernel prior term to image placement (see `theory/README.md`). |
 | `--endpoint-assign <bool>` | bool | true | Align the product onto the reactant frame via Kabsch+Hungarian (through IRA) before interpolation, only when the match preserves atom identity. |
 | `--endpoint-assign-kmax <k>` | double | 1.8 | libira `km_factor` used only by `--midrun-realign`; endpoint assignment itself is pure Kabsch+Hungarian. |
 | `--midrun-realign <bool>` | bool | false | IRA-align each image onto its predecessor at the reparam cadence. GP-transparent. |
@@ -161,10 +161,10 @@ trust metric, and training-chain seeding.
 | `--rgsaddle-refine <bool>` | bool | false | After the band converges, refine its maximum with a partitioned rational function optimization on the true surface (dest rgsaddle SellaSaddle, order 1). Needs `--rgsaddle-library`. Its oracle cost is reported apart from the search. |
 | `--sella-min <bool>` | bool | false | After the index test, settle with dest SellaMin on the true surface. Needs `--rgsaddle-library`. |
 | `--hyperparameter-objective <mode>` | string | `nlml` (when unset) | One of `loo` (or `loocv`, `loo_cv`), `local-loo` (or `local_loo`), `nlml`. |
-| `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see [theory/README.md](theory/README.md)); `max1dlog` is the retired Koistinen 2017 metric. |
+| `--trust-metric <metric>` | string | `emd` | One of `max1dlog` (or `max_1d_log`), `rmsd`, `emd`. Earth Mover's Distance is the production default (see `theory/README.md`); `max1dlog` is the retired Koistinen 2017 metric. |
 | `--seed-full-chain <bool>` / `--no-seed-full-chain` | bool | false | Seed GP training data from the full initial chain rather than only the endpoints. |
 | `--gp-model-profile <profile>` | string | `extended` | One of `chemgp` (or `chem_gp`, `CHEMGP`), `gprd_zbl` (or `gprd-zbl`, `GPRD_ZBL`, `zbl`); any other value falls back to `extended`. |
-| `--gp-zbl-prior-mean <bool>` | bool | false | Use the switched ZBL residual prior mean (see [theory/README.md](theory/README.md)). |
+| `--gp-zbl-prior-mean <bool>` | bool | false | Use the switched ZBL residual prior mean (see `theory/README.md`). |
 | `--gp-learn-noise <bool>` | bool | false | Learn the likelihood noise as a hyperparameter. Only takes effect under the NLML hyperparameter objective. |
 | `--gp-no-output-norm <bool>` | bool | false | Disable output (energy/force target) normalization. |
 | `--gp-hssvd <bool>` | bool | true | Use the HS-SVD stable-basis solver. |
