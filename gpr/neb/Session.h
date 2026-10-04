@@ -2497,6 +2497,7 @@ struct ActiveLearningSession {
         fitted_training_revision_ = training_revision_;
         conditioned_training_revision_ = training_revision_;
         kernel_requires_refit_ = false;
+        acquired_evidence_nats_ = 0.0;
         markActiveModel(-1);
     }
 
@@ -2599,18 +2600,54 @@ struct ActiveLearningSession {
             (max_rows > 0 && training_obs.R.rows() > max_rows) ||
             !gp.hasBeenOptimized() || !(force_tolerance > 0.0))
             return false;
-        double force_error = 0.0, force_sd = 0.0;
+        double force_error = 0.0, force_sd = 0.0, evidence = 0.0;
         if (gp.measuredRowsAgreeWithPosterior(acquired, force_norm,
-                                              &force_error, &force_sd) !=
-                gpr::GaussianProcessRegression::MeasuredRowVerdict::
-                    Consistent ||
-            std::max(force_error, force_sd) >= force_tolerance)
+                                              &force_error, &force_sd,
+                                              &evidence) !=
+            gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent)
             return false;
-        // Statistical agreement with a broad posterior cannot certify the
-        // force resolution. Unresolved rows retain the kernel-refit policy.
+        if (evidence_refit_trigger_) {
+            // The refit decision weighs the rows by what they say about the
+            // kernel: the contradiction evidence accumulated since the last
+            // fit. A broad posterior that explains its rows carries no
+            // evidence against theta, so its spread alone requests no fit.
+            if (acquiredEvidenceRequestsRefit(evidence)) return false;
+        } else if (std::max(force_error, force_sd) >= force_tolerance) {
+            // Statistical agreement with a broad posterior cannot certify
+            // the force resolution. Unresolved rows retain the kernel-refit
+            // policy.
+            return false;
+        }
         gp.clearModeRefitHint();
         conditionGPOnTrainingData();
         return gp.isDecomposedSuccessfully();
+    }
+
+    /// Switch the refit decision of ~conditionGPOnConsistentRows~ from the
+    /// force-resolution test to the accumulated contradiction evidence.
+    void setEvidenceRefitTrigger(bool enabled) noexcept
+    {
+        evidence_refit_trigger_ = enabled;
+    }
+    [[nodiscard]] bool evidenceRefitTrigger() const noexcept
+    {
+        return evidence_refit_trigger_;
+    }
+    /// Contradiction evidence (nats) of the rows conditioned since the last
+    /// hyperparameter fit.
+    [[nodiscard]] double acquiredEvidenceNats() const noexcept
+    {
+        return acquired_evidence_nats_;
+    }
+    /// Add a batch's evidence to the running sum. True when the sum reaches
+    /// one nat, the amount a refit can learn about theta; the sum then
+    /// restarts at the next fit and is left unchanged here.
+    bool acquiredEvidenceRequestsRefit(double batch_nats) noexcept
+    {
+        const double total = acquired_evidence_nats_ + batch_nats;
+        if (total >= 1.0) return true;
+        acquired_evidence_nats_ = total;
+        return false;
     }
 
     /// Assimilate a statistically consistent measurement, then require its
@@ -2706,6 +2743,10 @@ private:
     bool gp_model_ready_ = false;
     // A changed coordinate map needs its own fit even at unchanged data.
     bool kernel_requires_refit_ = false;
+    // Refit on accumulated contradiction evidence instead of force
+    // resolution; the sum is cleared by every hyperparameter fit.
+    bool evidence_refit_trigger_ = false;
+    double acquired_evidence_nats_ = 0.0;
     std::uint64_t training_revision_ = 0;
     std::uint64_t conditioned_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();

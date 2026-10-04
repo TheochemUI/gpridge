@@ -375,10 +375,13 @@ public:
     /// posterior explains within its own uncertainty leave the hyperparameters
     /// in place; conditioning on the rows is what reduces the uncertainty.
     /// Unmeasurable when no fitted, decomposed posterior exists or the rows
-    /// carry no measured forces.
+    /// carry no measured forces. ~evidence_nats~, when given, receives the
+    /// contradiction evidence of the rows: the sum over rows with error e
+    /// above spread sd of (e/sd)^2/2 - 1/2, in nats.
     MeasuredRowVerdict measuredRowsAgreeWithPosterior(
         const Observation& rows, ConvergenceNormType force_norm,
-        double* max_force_error = nullptr, double* max_force_sd = nullptr);
+        double* max_force_error = nullptr, double* max_force_sd = nullptr,
+        double* evidence_nats = nullptr);
     /// Fitted hyperparameters installed from outside the optimizer, e.g. a
     /// seed kernel handed over by the band that produced the training rows.
     void markHyperparametersFitted() noexcept
