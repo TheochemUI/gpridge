@@ -279,6 +279,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
+    fitted_hyperparameter_density_.reset();
     if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) {
         const bool select_components = hasPendingResidualModelRefit();
         const auto active =
@@ -2358,6 +2359,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 << (old_parameters_cf - parameters_cf).norm() << "\n";
     }
 
+    captureFittedHyperparameterDensity(
+        opt_observation.R, opt_energy_and_gradient, parameters_cf,
+        map_objective_config, objective_frame.target_scale, true);
     leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
     return parameters_cf;
 }
