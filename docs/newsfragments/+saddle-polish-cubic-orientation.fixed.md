@@ -1,0 +1,1 @@
+The band index certificate in `SaddlePolish` takes the cubic coefficient along a mode from `axisStencilDirectionalCubic`, which is odd in the mode as the cubic coefficient is. The stationarity floor and the stationary-curvature posterior no longer depend on the arbitrary sign of the eigenvector.
