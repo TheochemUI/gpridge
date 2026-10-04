@@ -60,6 +60,45 @@ Shell-script driver for the summary table:
 pixi run -e bench asv-modes            # writes bench_data/modes/summary.txt
 ```
 
+## PET-MAD curvature benchmark
+
+The d016 benchmark uses committed positions and orientation, a generated
+Cap'n Proto configuration, and the PET-MAD s v1.5.0 model. Prepare the generated
+inputs with the `petmad-assets` environment:
+
+```bash
+pixi run -e petmad-assets prepare-petmad-assets
+```
+
+On a build host, activate the `scalapack` environment through Pixi and build
+the Eigen and ScaLAPACK variants. Each command configures and compiles `gprd`:
+
+```bash
+pixi run -e scalapack bash scripts/setup_petbuild.sh eigen
+pixi run -e scalapack bash scripts/setup_petbuild.sh scalapack
+```
+
+The binaries are `build/petmad-eigen/gprd` and
+`build/petmad-scalapack/gprd`. Existing builds can be selected with
+`GPR_PETMAD_EIGEN_BUILD_DIR` and `GPR_PETMAD_SCALAPACK_BUILD_DIR`; provide their
+runtime library environment when they were built by another recipe.
+`RGSADDLE_LIBRARY` selects a compatible saddle runtime. For SLATE, provide its
+installed prefix in `CMAKE_PREFIX_PATH` and use `setup_petbuild.sh slate`.
+
+The shell driver and ASV benchmark use the same command construction. This
+runs exact curvature with two MPI ranks and one thread per rank:
+
+```bash
+pixi run -e scalapack bash scripts/run_petmad_bench.sh exact 2 scalapack map
+```
+
+The final line has the form `PET-MAD timing: elapsed_s=... wall_s=...` after the
+solver log. Both timings are seconds. MPI ranks are bound to cores; request at
+least as many allocated cores as ranks. `finite_difference` selects the other
+curvature calculation. The ASV class uses Eigen at one rank and ScaLAPACK at
+larger rank counts, so that mixed-backend comparison is not a strong-scaling
+measurement. Use the same backend for every rank count in a scaling study.
+
 ## Regression rules
 
 `asv continuous -f 1.05` flags any benchmark slower by >5%. The CI
@@ -69,8 +108,6 @@ and fails on any flag. Add new scenarios as classes following the same
 
 ## See also
 
-- `~/Git/Gitlab/obsidian-notes/Software/GPOptim/ASV_Benchmarking.org` --
-  asv config, asv-spyglass quirks, invocations.
 - `eOn/benchmarks/bench_eonclient.py` -- pattern this is modelled on.
 - `scripts/bench_modes.sh` -- shell driver that produces the summary
   tables.
