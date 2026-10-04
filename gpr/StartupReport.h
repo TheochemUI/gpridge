@@ -19,7 +19,8 @@ using Field = std::pair<std::string, std::string>;
                                       const std::vector<Field>& fields)
 {
     std::string out = "[startup] " + topic;
-    for (const auto& [key, value]: fields) out += " " + key + "=" + value;
+    for (const auto& [key, value]: fields)
+        out += " " + key + "=" + value;
     return out;
 }
 
