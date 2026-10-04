@@ -2,17 +2,13 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
-// Unified-schema (params.capnp) NEB loader. Kept in its own translation unit
-// so it includes ONLY the namespaced gpr::schema header; the legacy dimer
-// loader (CapnProtoManager.cpp) includes the global-namespace
-// gprd_params.capnp header, and the two roots both spell `InputParameters`.
-// Separate TUs keep the symbols from colliding.
+// Reader adapters share the same mappings for binary and TOML configuration.
 
 #include "CapnProtoManager.h"
+#include "UnifiedConfigMessage.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
-#include "schema/params.capnp.h"
 
 namespace gpr::io {
 
@@ -42,22 +38,7 @@ gpr::neb::AcquisitionType mapAcquisition(gpr::schema::AcquisitionType a)
         case S::PSBAX:
             return T::PSBAX;
     }
-    // Unreachable for a valid message; capnp enums round-trip exhaustively.
-    return T::IMSPE;
-}
-
-DistanceMetricType mapDistanceMetric(gpr::schema::DistanceMetric m)
-{
-    using S = gpr::schema::DistanceMetric;
-    switch (m) {
-        case S::MAX1_D_LOG:
-            return DistanceMetricType::MAX_1D_LOG;
-        case S::RMSD:
-            return DistanceMetricType::RMSD;
-        case S::EMD:
-            return DistanceMetricType::EMD;
-    }
-    return DistanceMetricType::EMD;
+    throw std::invalid_argument("Unknown acquisition value in configuration");
 }
 
 gpr::neb::NEBMode mapMode(gpr::schema::NebMode m)
@@ -76,55 +57,170 @@ gpr::neb::NEBMode mapMode(gpr::schema::NebMode m)
         case S::GP_OIE:
             return T::GP_OIE;
     }
-    return T::GP_OIE;
+    throw std::invalid_argument("Unknown NEB mode in configuration");
+}
+
+DistanceMetricType mapDistanceMetric(gpr::schema::DistanceMetric m)
+{
+    using S = gpr::schema::DistanceMetric;
+    switch (m) {
+        case S::MAX1_D_LOG:
+            return DistanceMetricType::MAX_1D_LOG;
+        case S::RMSD:
+            return DistanceMetricType::RMSD;
+        case S::EMD:
+            return DistanceMetricType::EMD;
+    }
+    throw std::invalid_argument("Unknown distance metric in configuration");
+}
+
+gpr::UncertaintyMode mapUncertaintyMode(gpr::schema::UncertaintyMode m)
+{
+    using S = gpr::schema::UncertaintyMode;
+    switch (m) {
+        case S::MAP:
+            return gpr::UncertaintyMode::MAP;
+        case S::LAPLACE:
+            return gpr::UncertaintyMode::LAPLACE;
+        case S::LAPLACE_SLICE:
+            return gpr::UncertaintyMode::LAPLACE_SLICE;
+        case S::BMA:
+            return gpr::UncertaintyMode::BMA;
+        case S::SVGD:
+            return gpr::UncertaintyMode::SVGD;
+        case S::EB:
+            return gpr::UncertaintyMode::EB;
+    }
+    throw std::invalid_argument("Unknown uncertainty mode in configuration");
+}
+
+gpr::HyperparameterOptimizationMode mapHyperparameterWorkflowMode(
+    gpr::schema::HyperparameterWorkflowMode m)
+{
+    using S = gpr::schema::HyperparameterWorkflowMode;
+    switch (m) {
+        case S::MAP_LBFGS:
+            return gpr::HyperparameterOptimizationMode::MAP_LBFGS;
+        case S::SCG:
+            return gpr::HyperparameterOptimizationMode::SCG;
+        case S::INLA:
+            return gpr::HyperparameterOptimizationMode::INLA;
+    }
+    throw std::invalid_argument("Unknown hyperparameter workflow in configuration");
+}
+
+gpr::HyperparameterObjectiveMode mapHyperparameterObjective(
+    gpr::schema::HyperparameterObjective o)
+{
+    using S = gpr::schema::HyperparameterObjective;
+    switch (o) {
+        case S::NLML:
+            return gpr::HyperparameterObjectiveMode::NLML;
+        case S::LOO:
+            return gpr::HyperparameterObjectiveMode::LOO;
+        case S::BLOCK_LOO:
+            return gpr::HyperparameterObjectiveMode::LOCAL_LOO;
+    }
+    throw std::invalid_argument("Unknown hyperparameter objective in configuration");
+}
+
+gpr::neb::MetatomicSO3Policy mapSo3Policy(gpr::schema::MetatomicSo3Policy p)
+{
+    using S = gpr::schema::MetatomicSo3Policy;
+    switch (p) {
+        case S::RAW:
+            return gpr::neb::MetatomicSO3Policy::Raw;
+        case S::ADAPTIVE:
+            return gpr::neb::MetatomicSO3Policy::Adaptive;
+        case S::ALWAYS:
+            return gpr::neb::MetatomicSO3Policy::Always;
+    }
+    throw std::invalid_argument("Unknown rotational averaging policy in configuration");
+}
+
+// Collapses the 4-way VarianceArm enum onto the use_psis_laplace /
+// use_psis_deterministic / use_delta_method triplet GPNEBConfig still
+// carries (see schema/params.capnp's VarianceArm doc comment).
+void applyVarianceArm(gpr::schema::VarianceArm arm,
+                      gpr::neb::GPNEBConfig& config)
+{
+    using S = gpr::schema::VarianceArm;
+    switch (arm) {
+        case S::PSIS_RANDOM:
+        case S::PSIS_DETERMINISTIC:
+        case S::DELTA_METHOD:
+        case S::NONE:
+            break;
+        default:
+            throw std::invalid_argument("Unknown variance arm in configuration");
+    }
+    config.use_psis_laplace = (arm == S::PSIS_RANDOM);
+    config.use_psis_deterministic = (arm == S::PSIS_DETERMINISTIC);
+    config.use_delta_method = (arm == S::DELTA_METHOD);
+}
+
+gpr::schema::NebParams::Reader requireNeb(
+    gpr::schema::InputParameters::Reader params, const char* caller)
+{
+    auto method = params.getMethod();
+    if (!method.hasNeb()) {
+        throw std::runtime_error(
+            std::string("Error: capnp config carries no NebParams (method "
+                        "union is not neb): ") +
+            caller);
+    }
+    return method.getNeb();
 }
 
 }  // namespace
 
-void loadNebConfigFromCapnp(const std::string& binary_filename,
-                            gpr::neb::GPNEBConfig& config)
+void GpInitializationOverrides::apply(gpr::InputParameters& parameters) const
 {
-    int fd = open(binary_filename.c_str(), O_RDONLY);
-    if (fd < 0) {
-        throw std::runtime_error("Error: Could not open file: " +
-                                 binary_filename);
-    }
-    struct stat file_stats;
-    if (fstat(fd, &file_stats) < 0) {
-        close(fd);
-        throw std::runtime_error("Error: Could not get file stats for: " +
-                                 binary_filename);
-    }
-    off_t size = file_stats.st_size;
-    if (size == 0) {
-        close(fd);
-        throw std::runtime_error("Error: Input file is empty: " +
-                                 binary_filename);
-    }
-    const void* mapped_ptr = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
-    if (mapped_ptr == MAP_FAILED) {
-        close(fd);
-        throw std::runtime_error("Error: Could not mmap file: " +
-                                 binary_filename);
-    }
+    if (gp_sigma2) parameters.gp_sigma2.value = *gp_sigma2;
+    if (jitter_sigma2) parameters.jitter_sigma2.value = *jitter_sigma2;
+    if (sigma2) parameters.sigma2.value = *sigma2;
+    if (max_iter) parameters.max_iter.value = *max_iter;
+    if (tolerance_func) parameters.tolerance_func.value = *tolerance_func;
+    if (tolerance_sol) parameters.tolerance_sol.value = *tolerance_sol;
+}
 
-    kj::ArrayPtr<const capnp::word> wordPtr(
-        reinterpret_cast<const capnp::word*>(mapped_ptr),
-        size / sizeof(capnp::word));
-    capnp::FlatArrayMessageReader reader(wordPtr);
-    auto params = reader.getRoot<gpr::schema::InputParameters>();
-
-    auto method = params.getMethod();
-    if (!method.hasNeb()) {
-        munmap(const_cast<void*>(mapped_ptr), size);
-        close(fd);
-        throw std::runtime_error(
-            "Error: capnp config carries no NebParams (method union is not "
-            "neb): " +
-            binary_filename);
+GpInitializationOverrides readGpInitializationOverrides(
+    gpr::schema::InputParameters::Reader params)
+{
+    GpInitializationOverrides result;
+    using Field = gpr::schema::GpInitializationField;
+    for (const auto field: params.getGpInitializationFields()) {
+        switch (field) {
+            case Field::COVARIANCE_NOISE:
+                result.gp_sigma2 = params.getGpr().getGpSigma2();
+                break;
+            case Field::JITTER:
+                result.jitter_sigma2 = params.getGpr().getJitterSigma2();
+                break;
+            case Field::LIKELIHOOD_NOISE:
+                result.sigma2 = params.getGpr().getNoiseSigma2();
+                break;
+            case Field::MAX_ITERATIONS:
+                result.max_iter = params.getOptimizer().getMaxIter();
+                break;
+            case Field::FUNCTION_TOLERANCE:
+                result.tolerance_func = params.getOptimizer().getTolFunc();
+                break;
+            case Field::SOLUTION_TOLERANCE:
+                result.tolerance_sol = params.getOptimizer().getTolSol();
+                break;
+            default:
+                throw std::invalid_argument(
+                    "Unknown GP initialization field in configuration");
+        }
     }
+    return result;
+}
 
-    auto neb = method.getNeb();
+void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                             gpr::neb::GPNEBConfig& config)
+{
+    auto neb = requireNeb(params, "applyNebConfigFromCapnp");
 
     // --- NEB driver knobs (NebParams) ------------------------------------
     config.mode = mapMode(neb.getMode());
@@ -144,6 +240,9 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
     config.sidpp_alpha = neb.getSidppAlpha();
     config.sidpp_geodesic = neb.getSidppGeodesic();
     config.use_geodesic_image_prior = neb.getGeodesicImagePrior();
+    config.reparam_period = neb.getReparamPeriod();
+    config.reparam_tol = neb.getReparamTol();
+    config.eon_inner_mode = neb.getEonInnerMode();
     config.use_three_phase_picker = neb.getThreePhasePicker();
     config.seed_full_chain = neb.getSeedFullChain();
     config.evals_per_iter = neb.getOieEvals();
@@ -154,11 +253,8 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
     config.theta_shift_skip_auto = neb.getThetaShiftSkipAuto();
     config.scalefree_trust = neb.getScalefreeTrust();
     config.scalefree_tau = neb.getScalefreeTau();
-    config.reparam_period = neb.getReparamPeriod();
-    config.reparam_tol = neb.getReparamTol();
-    config.eon_inner_mode = neb.getEonInnerMode();
 
-    // --- L-BFGS inner-relaxation block (NebLbfgs) -------------------------
+    // --- NEB L-BFGS inner-relaxation controls -----------------------------
     auto lbfgs = neb.getLbfgs();
     config.lbfgs_max_move = lbfgs.getMaxMove();
     config.lbfgs_memory = lbfgs.getMemory();
@@ -172,7 +268,7 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
     config.lbfgs_sketch_h0_rank = lbfgs.getSketchH0Rank();
     config.lbfgs_sketch_h0_eps = lbfgs.getSketchH0Eps();
 
-    // --- Trust-region / certifier block (NebTrust) ------------------------
+    // --- Trust region / certifier ------------------------------------------
     auto trust = neb.getTrust();
     config.trust_metric = mapDistanceMetric(trust.getMetric());
     config.use_adaptive_trust = trust.getUseAdaptive();
@@ -184,79 +280,130 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
     config.trust_half_life = trust.getHalfLife();
     config.trust_ratio_at_limit = trust.getRatioAtLimit();
 
+    // --- Uncertainty / variance arm ----------------------------------------
+    auto uncertainty = params.getUncertainty();
+    config.uncertainty_mode = mapUncertaintyMode(uncertainty.getMode());
+    applyVarianceArm(uncertainty.getVarianceArm(), config);
+    config.rff_features = uncertainty.getRffFeatures();
+    config.inner_unc_relative = uncertainty.getInnerUncRelative();
+
     // --- Shared GP conditioning blocks -----------------------------------
-    // Principled nugget lives in HsSvd (kernel-factorization conditioning);
-    // the length-scale prior in the hyperparameter-optimizer block.
     auto hssvd = params.getHsSvd();
     config.use_hssvd_solver = hssvd.getUseSolver();
+    config.use_hssvd_objective_contractions =
+        hssvd.getUseObjectiveContractions();
+    config.hssvd_dual_chop_tol = hssvd.getDualChopTol();
+    config.hssvd_dual_randomized_sketch = hssvd.getDualRandomizedSketch();
+    config.hssvd_dual_lapack_rrr = hssvd.getDualLapackRrr();
+    config.hssvd_local_active_set_size = hssvd.getLocalActiveSetSize();
+    config.hssvd_local_posterior_active_set_size =
+        hssvd.getLocalPosteriorActiveSetSize();
     config.principled_nugget = hssvd.getPrincipledNugget();
     config.kappa_max = hssvd.getKappaMax();
-    config.use_ls_prior =
-        params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
 
-    munmap(const_cast<void*>(mapped_ptr), size);
-    close(fd);
+    auto optimizer = params.getOptimizer();
+    config.use_ls_prior =
+        optimizer.getLengthScalePriors().getLengthScalePrior();
+    config.hyperparameter_mode =
+        mapHyperparameterWorkflowMode(optimizer.getWorkflowMode());
+    config.hyperparameter_objective =
+        mapHyperparameterObjective(optimizer.getObjective());
+
+    auto gpr_model = params.getGpr();
+    config.disable_output_normalization =
+        gpr_model.getDisableOutputNormalization();
+    config.use_zbl_prior_mean = gpr_model.getUseZblPriorMean();
+
+    auto linalg = params.getLinearAlgebra();
+    config.scalapack_block_size = linalg.getScalapackBlockSize();
+    config.scalapack_nprow = linalg.getScalapackNprow();
+
+    // --- Trace ---------------------------------------------------------
+    auto trace = params.getTrace();
+    config.record_band_trace = trace.getBandHistory();
+    config.record_band_trace_geometry =
+        trace.getBandHistory() && trace.getGeometriesConV2();
 }
 
-void loadOciMmfConfigFromCapnp(const std::string& binary_filename,
-                               gpr::neb::OCINEBConfig& oci_config)
+void applyOciConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                             gpr::neb::OCINEBConfig& config)
 {
-    // RAII so every throw path unmaps and closes.
-    struct Mapped {
-        const void* ptr = nullptr;
-        off_t size = 0;
-        int fd = -1;
-        ~Mapped()
-        {
-            if (ptr != nullptr) munmap(const_cast<void*>(ptr), size);
-            if (fd >= 0) close(fd);
-        }
-    } m;
-    m.fd = open(binary_filename.c_str(), O_RDONLY);
-    if (m.fd < 0) {
-        throw std::runtime_error("Error: Could not open file: " +
-                                 binary_filename);
-    }
-    struct stat file_stats;
-    if (fstat(m.fd, &file_stats) < 0 || file_stats.st_size == 0) {
-        throw std::runtime_error("Error: Could not read config file: " +
-                                 binary_filename);
-    }
-    m.size = file_stats.st_size;
-    m.ptr = mmap(nullptr, m.size, PROT_READ, MAP_SHARED, m.fd, 0);
-    if (m.ptr == MAP_FAILED) {
-        m.ptr = nullptr;
-        throw std::runtime_error("Error: Could not mmap file: " +
-                                 binary_filename);
-    }
+    auto neb = requireNeb(params, "applyOciConfigFromCapnp");
+    auto mmf = neb.getMmf();
 
-    kj::ArrayPtr<const capnp::word> wordPtr(
-        reinterpret_cast<const capnp::word*>(m.ptr),
-        m.size / sizeof(capnp::word));
-    capnp::FlatArrayMessageReader reader(wordPtr);
-    auto params = reader.getRoot<gpr::schema::InputParameters>();
-    auto method = params.getMethod();
-    if (!method.hasNeb()) {
-        throw std::runtime_error(
-            "Error: capnp config carries no NebParams (method union is not "
-            "neb): " +
-            binary_filename);
-    }
+    config.use_mmf = mmf.getUseMmf();
+    config.dest_minmode_dimer = mmf.getDestMinmodeDimer();
+    config.trigger_force = mmf.getTriggerForce();
+    config.trigger_factor = mmf.getTriggerFactor();
+    config.max_steps = mmf.getMaxSteps();
+    config.alignment_cos_tol = mmf.getAngleTol();
+    config.dimer_max_phases = mmf.getMaxPhases();
+    config.dimer_max_inner_iter = mmf.getMaxInnerIter();
+    config.dimer_max_rot_iter = mmf.getMaxRotIter();
+    config.dimer_eval_image1 = mmf.getEvalImage1();
+    config.perturb_along_tangent = mmf.getPerturb();
+    config.keep_force_improving_burst = mmf.getKeepImproving();
+    config.dimer_imspe_soft_threshold = mmf.getImspeSoftThreshold();
 
-    auto mmf = method.getNeb().getMmf();
-    oci_config.use_mmf = mmf.getUseMmf();
-    oci_config.dest_minmode_dimer = mmf.getDestMinmodeDimer();
-    oci_config.trigger_force = mmf.getTriggerForce();
-    oci_config.trigger_factor = mmf.getTriggerFactor();
-    oci_config.max_steps = mmf.getMaxSteps();
-    oci_config.alignment_cos_tol = mmf.getAngleTol();
-    oci_config.dimer_max_phases = mmf.getMaxPhases();
-    oci_config.dimer_max_inner_iter = mmf.getMaxInnerIter();
-    oci_config.dimer_max_rot_iter = mmf.getMaxRotIter();
-    oci_config.dimer_eval_image1 = mmf.getEvalImage1();
-    oci_config.perturb_along_tangent = mmf.getPerturb();
-    oci_config.keep_force_improving_burst = mmf.getKeepImproving();
-    oci_config.dimer_imspe_soft_threshold = mmf.getImspeSoftThreshold();
+    auto uncertainty = params.getUncertainty();
+    const double accept_tau = uncertainty.getAcceptTau();
+    const double accept_tau_relative = uncertainty.getAcceptTauRelative();
+    if (accept_tau > 0.0) config.dimer_variance_tau_abs = accept_tau;
+    if (accept_tau_relative >= 0.0)
+        config.dimer_variance_tau_rel = accept_tau_relative;
+}
+
+void applyMetatomicConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                                   MetatomicConfigFields& metatomic)
+{
+    metatomic.model_path = params.getModel().cStr();
+    metatomic.device = params.getDevice().cStr();
+    auto meta = params.getMetatomic();
+    metatomic.n_symmetry_rotations = meta.getRotations();
+    metatomic.so3_probe_scatter = meta.getSo3Probe();
+    metatomic.so3_policy = mapSo3Policy(meta.getSo3Policy());
+    metatomic.uncertainty_threshold = meta.getUncertaintyThreshold();
+}
+
+void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                                NebDriverConfig& driver)
+{
+    if (params.getReactant().size() > 0)
+        driver.reactant = params.getReactant().cStr();
+    if (params.getProduct().size() > 0)
+        driver.product = params.getProduct().cStr();
+    driver.potential = params.getPotential().cStr();
+    driver.output = params.getOutput().cStr();
+    if (params.getConOutput().size() > 0)
+        driver.con_output = params.getConOutput().cStr();
+    driver.seed = params.getSeed();
+
+    auto neb = requireNeb(params, "applyDriverConfigFromCapnp");
+    driver.n_images = neb.getNImages();
+    driver.endpoint_assign = neb.getEndpointAssign();
+    driver.endpoint_assign_kmax = neb.getEndpointAssignKmax();
+    driver.midrun_realign = neb.getMidrunRealign();
+
+    driver.use_prune = params.getPruning().getUsePrune();
+
+    auto trace = params.getTrace();
+    driver.trace_band_history = trace.getBandHistory();
+    if (trace.getTraceConPath().size() > 0)
+        driver.trace_con_output = trace.getTraceConPath().cStr();
+}
+
+void loadNebConfigFromCapnp(const std::string& filename,
+                            gpr::neb::GPNEBConfig& config)
+{
+    UnifiedConfigMessage message(filename);
+    applyNebConfigFromCapnp(message.reader(), config);
+}
+
+void loadOciMmfConfigFromCapnp(const std::string& filename,
+                               gpr::neb::OCINEBConfig& config)
+{
+    UnifiedConfigMessage message(filename);
+    applyOciConfigFromCapnp(message.reader(), config);
 }
 
 }  // namespace gpr::io

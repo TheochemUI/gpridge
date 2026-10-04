@@ -991,6 +991,7 @@ if get_option('use_capnp')
             # in param_capnp (linked transitively via capnp_fileloader).
             sources: [
                 files('managers/io/CapnpNebLoaderTest.cpp'),
+                files('managers/io/TomlConfigLoaderTest.cpp'),
                 gen_capnp_unified[1],
             ],
             dependencies: [test_deps, capnp_rpc_dep],
