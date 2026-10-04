@@ -9,7 +9,10 @@
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/Sha256.h"
 
-#ifdef USE_CAPNP
+// The params messages come from rgpot's RPC schema, which a build without
+// the RPC arm does not generate.
+#if defined(USE_CAPNP) && __has_include("rgpot/rpc/Potentials.capnp.h")
+#define GPR_ENGINE_REGISTRY_SCHEMA 1
 #include <capnp/message.h>
 #include <capnp/serialize.h>
 
@@ -58,7 +61,7 @@ std::string joinPath(const std::string& dir, const std::string& name)
     return dir.back() == '/' ? dir + name : dir + "/" + name;
 }
 
-#ifdef USE_CAPNP
+#ifdef GPR_ENGINE_REGISTRY_SCHEMA
 std::vector<unsigned char> serialize(capnp::MessageBuilder& message)
 {
     const kj::Array<capnp::word> words = capnp::messageToFlatArray(message);
@@ -99,7 +102,7 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
               "' has no shipped engine library; pass --potential-library";
         return false;
     }
-#ifdef USE_CAPNP
+#ifdef GPR_ENGINE_REGISTRY_SCHEMA
     capnp::MallocMessageBuilder message;
     switch (entry->arm) {
         case Arm::Uma: {
@@ -141,7 +144,8 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
     binding.config = serialize(message);
     return true;
 #else
-    err = "the engine registry needs Cap'n Proto (-Duse_capnp=true)";
+    err = "the engine registry needs Cap'n Proto and the rgpot RPC arm "
+          "(-Duse_capnp=true with an rgpot potential that enables it)";
     return false;
 #endif
 }
