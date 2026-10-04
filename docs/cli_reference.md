@@ -20,11 +20,8 @@ flag) is false; `--no-three-phase-picker` and `--no-seed-full-chain` and
 `--no-trace-band-history` and `--no-prune` are the only flags that force
 `false` without taking a value.
 
-Every GP-related option -- every `--gp-*` flag plus the GP-adjacent knobs
-that pick the acquisition function, the uncertainty/hyperparameter modes,
-the trust metric, and the training-chain seeding policy -- lives together
-under "GP model" below, so the GP configuration reads as one section instead
-of being scattered across "Acquisition / OIE" and "Trust / certificates".
+The "GP model" section groups every `--gp-*` flag with the acquisition,
+uncertainty, hyperparameter, trust, and training-chain seeding options.
 
 A TOML file passed through `--config` supplies defaults that explicit CLI
 options override. A Cap'n Proto binary file overrides the covered NEB/MMF
@@ -92,7 +89,7 @@ training set is seeded, not how the path is initialized).
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--neb-band-engine <kind>` | string | `dest-lbfgs` when dest rgmin is linked, else `internal-lbfgs` | Inner-band stepper. `dest-lbfgs` is dest rgmin L-BFGS and the production default when `USE_RGMIN`. `dest-fire` is dest rgmin FIRE2 (eOn's band default; the NEB force is non-conservative). `dest-rgsaddle` is dest rgsaddle BandSession (`DestRgsaddleBandEngine`) when `rgsaddle_library` loads; it needs `--rgsaddle-library` and does not need dest rgmin. `internal-lbfgs` is the parity harness. Unknown names exit 1. |
-| `--neb-lbfgs-max-move <A>` | double | 0.1 | Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted Matter displacement. |
+| `--neb-lbfgs-max-move <A>` | double | 0.1 | Unweighted per-atom Cartesian displacement cap in Angstrom. |
 | `--neb-lbfgs-memory N` | int | 20 | L-BFGS history length. |
 | `--neb-lbfgs-inverse-curvature <c>` | double | 0.01 | Initial inverse-curvature scale. |
 | `--neb-lbfgs-finite-difference <eps>` | double | 1e-6 | Finite-difference step for curvature estimation. |
@@ -143,10 +140,9 @@ eOn's `OCINEBController`.
 
 ## GP model
 
-Every `--gp-*` flag plus the GP-adjacent knobs (`--acquisition`,
-`--uncertainty-mode`, `--hyperparameter-mode`, `--hyperparameter-objective`,
-`--trust-metric`, `--seed-full-chain`) that together decide how the GP
-surrogate is built, trained, and trusted.
+These options configure the GP surrogate. The table includes every `--gp-*`
+flag and the controls for acquisition, uncertainty mode, hyperparameters,
+trust metric, and training-chain seeding.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
