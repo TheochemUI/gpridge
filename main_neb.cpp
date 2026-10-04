@@ -1964,7 +1964,7 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--oracle-stencil-step must be finite and positive\n";
         std::exit(1);
     }
-    if (!a.reactant_file || !a.product_file) {
+    if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
                "[--nimages N] --potential <name> [--model path.pt2] "
