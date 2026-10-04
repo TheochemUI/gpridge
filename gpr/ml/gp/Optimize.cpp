@@ -291,6 +291,47 @@ std::vector<bool> canonicalMask(std::vector<bool> mask)
     return mask;
 }
 
+bool sameSettings(const ScgOptimizationSettings& a,
+                  const ScgOptimizationSettings& b)
+{
+    return a.common.check_derivative == b.common.check_derivative &&
+           a.common.max_iter == b.common.max_iter &&
+           a.common.tolerance_func == b.common.tolerance_func &&
+           a.common.tolerance_sol == b.common.tolerance_sol &&
+           a.lambda_limit == b.lambda_limit && a.lambda == b.lambda &&
+           a.use_tail_lower_barrier == b.use_tail_lower_barrier &&
+           a.tail_lower_barrier == b.tail_lower_barrier &&
+           a.curvature_mode == b.curvature_mode &&
+           a.model_profile == b.model_profile &&
+           a.map_prior_weight_mode == b.map_prior_weight_mode &&
+           a.map_use_configured_magn_prior == b.map_use_configured_magn_prior &&
+           a.map_use_lognormal_magn_prior == b.map_use_lognormal_magn_prior &&
+           a.map_magn_prior_mu == b.map_magn_prior_mu &&
+           a.map_magn_prior_s2 == b.map_magn_prior_s2 &&
+           a.map_magn_prior_nu == b.map_magn_prior_nu &&
+           a.map_use_configured_lengthscale_prior ==
+               b.map_use_configured_lengthscale_prior &&
+           a.map_lengthscale_prior_mu == b.map_lengthscale_prior_mu &&
+           a.map_lengthscale_prior_s2 == b.map_lengthscale_prior_s2 &&
+           a.map_lengthscale_prior_nu == b.map_lengthscale_prior_nu &&
+           a.stationarity_step_stop == b.stationarity_step_stop &&
+           canonicalMask(a.active_parameters) ==
+               canonicalMask(b.active_parameters);
+}
+
+template <typename Fit>
+bool samePriors(const Fit& last, SexpatCF& kernel)
+{
+    const PriorBase gaussian = kernel.getPriorParametersGaussian();
+    const PriorBase sqrtt = kernel.getPriorParametersSqrtt();
+    return last.prior_gaussian[0] == gaussian.getMu() &&
+           last.prior_gaussian[1] == gaussian.getS2() &&
+           last.prior_gaussian[2] == gaussian.getNu() &&
+           last.prior_sqrtt[0] == sqrtt.getMu() &&
+           last.prior_sqrtt[1] == sqrtt.getS2() &&
+           last.prior_sqrtt[2] == sqrtt.getNu();
+}
+
 }  // namespace
 
 bool GaussianProcessRegression::subsetFitUnchanged(
@@ -308,6 +349,15 @@ bool GaussianProcessRegression::subsetFitUnchanged(
            last.kappa_max == kappa_max_ &&
            last.principled_nugget == principled_nugget_ &&
            last.entry_mask == canonicalMask(scg_opt_settings.active_parameters) &&
+           sameSettings(last.settings, scg_opt_settings) &&
+           last.optimize_sigma2 == lik_gaussian->getOptimizeSigma2() &&
+           last.constant_sigma2 ==
+               (const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0) &&
+           last.jitter_sigma2 == jitter_sigma2 &&
+           last.model_profile == model_profile_ &&
+           last.hssvd_backend == use_hssvd_backend_ &&
+           detail::sameSexpatGeometry(last.atoms_config, atoms_config) &&
+           samePriors(last, *sexpat_cov_func) &&
            last.sigma2 == lik_gaussian->getSigma2() &&
            last.theta == sexpat_cov_func->combineParameters() &&
            sameMatrix(last.subset.R, fit_observation.R) &&
@@ -331,6 +381,22 @@ void GaussianProcessRegression::recordConvergedSubsetFit(
     last.lengthscale_floor = lengthscale_floor_;
     last.kappa_max = kappa_max_;
     last.principled_nugget = principled_nugget_;
+    last.settings = scg_opt_settings;
+    last.settings.active_parameters = canonicalMask(entry_mask);
+    const PriorBase gaussian = sexpat_cov_func->getPriorParametersGaussian();
+    const PriorBase sqrtt = sexpat_cov_func->getPriorParametersSqrtt();
+    last.prior_gaussian[0] = gaussian.getMu();
+    last.prior_gaussian[1] = gaussian.getS2();
+    last.prior_gaussian[2] = gaussian.getNu();
+    last.prior_sqrtt[0] = sqrtt.getMu();
+    last.prior_sqrtt[1] = sqrtt.getS2();
+    last.prior_sqrtt[2] = sqrtt.getNu();
+    last.optimize_sigma2 = lik_gaussian->getOptimizeSigma2();
+    last.constant_sigma2 = const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    last.jitter_sigma2 = jitter_sigma2;
+    last.model_profile = model_profile_;
+    last.hssvd_backend = use_hssvd_backend_;
+    last.atoms_config = atoms_config;
 }
 
 void GaussianProcessRegression::optimize(const Observation& observation)
@@ -496,7 +562,17 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // 3. Set the new parameters so they can be monitored.
         setParameters(optimized_parameters);
         if (retry_full_observation) break;
-        recordConvergedSubsetFit(optimization_observation, entry_mask);
+        {
+            const double gradient_tolerance =
+                std::min(scg_opt_settings.common.tolerance_func,
+                         scg_opt_settings.common.tolerance_sol);
+            if (std::isfinite(last_fit_gradient_norm_) &&
+                last_fit_gradient_norm_ <= gradient_tolerance) {
+                recordConvergedSubsetFit(optimization_observation, entry_mask);
+            } else {
+                converged_subset_fit_.valid = false;
+            }
+        }
 
         // 4. Monitor for instability. If it returns true, we need to retry.
         if (use_hod) {
@@ -1254,6 +1330,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     last_scg_fallback_used_ = false;
     last_failed_fit_improved_ = false;
     last_failed_fit_evaluable_ = true;
+    last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
     last_fit_configurations_ =
         static_cast<std::size_t>(std::max<Eigen::Index>(0, opt_observation.R.rows()));
     struct OneRefitMask {
@@ -1570,6 +1647,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                        "geometry handle.\n";
         }
         failedOptimizer = true;
+        // No objective can be evaluated: the all-rows fit is the only
+        // remaining estimator.
+        last_failed_fit_evaluable_ = false;
         leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
         return old_parameters_cf;
     }
@@ -2075,6 +2155,21 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
         }
 #endif
+        // The unchanged-subset skip may hold only a fit that met the
+        // gradient tolerance: a step-size exit is not stationarity.
+        if (skip_unchanged_subset_fit_ && !optimizer.failedOptim &&
+            parameters_cf.allFinite()) {
+            double value = 0.0;
+            Eigen::VectorXd gradient(parameters_cf.size());
+            EnergyAndGradient result(value, gradient);
+            (objective.*callback)(parameters_cf, opt_R_matrix, opt_R_indices,
+                                  opt_energy_and_gradient, result);
+            funcmin::applyMapPenalty(parameters_cf, map_objective_config, value,
+                                     &gradient);
+            funcmin::projectMapGradient(map_objective_config, gradient);
+            if (std::isfinite(value) && gradient.allFinite())
+                last_fit_gradient_norm_ = gradient.norm();
+        }
         return retain_feasible_improvement(optimizer.failedOptim);
     };
 
@@ -2094,6 +2189,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                        callback, objective,
                                        current_barrier_strength);
                     failedOptimizer = optimizer.failedOptim;
+                    if (failedOptimizer && !subset_failure_escalation_) {
+                        double value = 0.0;
+                        Eigen::VectorXd gradient(parameters_cf.size());
+                        EnergyAndGradient result(value, gradient);
+                        (objective.*callback)(parameters_cf, opt_R_matrix,
+                                              opt_R_indices,
+                                              opt_energy_and_gradient, result);
+                        last_failed_fit_evaluable_ =
+                            std::isfinite(value) && gradient.allFinite();
+                    }
                 }
                 if constexpr (std::is_same_v<Optimizer, funcmin::SCG>) {
                     last_warm_start_infeasible_ =
