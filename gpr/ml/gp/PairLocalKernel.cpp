@@ -422,7 +422,7 @@ void TileEvaluator::action(const double* vector, bool transpose,
         if (transpose) {
             out.row(parameter).tail(dof) +=
                 kernel_ *
-                (-2.0 * energy * ht_.row(t) -
+                (-2.0 * energy * ht_.row(t) +
                  2.0 * projection * h_.transpose() - 4.0 * products.row(t));
         } else {
             out.row(parameter).tail(dof) +=
