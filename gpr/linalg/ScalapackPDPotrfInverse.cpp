@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
+#include "CanonicalTriangular.h"
+#include "ExactSum.h"
 #include "ScalapackPDPotrfInverse.h"
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -220,10 +222,12 @@ EigenMatrix ScalapackPDPotrfInverse::precision() const
     if (!slate_kernels::potri_lower(work.data(), L_desc_, n_, state()))
         throw std::runtime_error("distributed Cholesky inverse failed");
 #else
-    int info = 0, one = 1;
-    pdpotri_("L", &n_, work.data(), &one, &one, L_desc_, &info);
-    if (info != 0)
-        throw std::runtime_error("distributed Cholesky inverse failed");
+    {
+        std::vector<double> inverse_values;
+        canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
+                                        inverse_values);
+        work = std::move(inverse_values);
+    }
 #endif
     EigenMatrix inverse = state().gather(work.data(), L_desc_, n_, n_);
     inverse = inverse.selfadjointView<Eigen::Lower>();
@@ -265,12 +269,8 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
             return false;
         }
 #else
-        int info = 0;
-        int one = 1;
-        pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc, &info);
-        if (info != 0) {
+        if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
             return false;
-        }
 #endif
     }
 
@@ -302,12 +302,7 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    int one = 1;
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_b);
+    canonical::solveLowerFactor(st, L_dist_.data(), L_desc_, work.data(), desc_b, n_, ncols);
 #endif
     return st.gather_colvector_root(work.data(), desc_b, n_);
 }
@@ -332,12 +327,7 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    int one = 1;
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_b);
+    canonical::solveLowerFactor(st, L_dist_.data(), L_desc_, work.data(), desc_b, n_, ncols);
 #endif
     return st.gather(work.data(), desc_b, n_, ncols);
 }
@@ -347,7 +337,7 @@ double ScalapackPDPotrfInverse::log_det() const
     require_factor();
     auto& st = state();
     const int local_rows = st.local_rows(n_);
-    double local_sum = 0.0;
+    ExactSum local_sum;
     for (int i = 0; i < n_; ++i) {
         const int owner_row = (i / st.block_size()) % st.nprow();
         const int owner_col = (i / st.block_size()) % st.npcol();
@@ -357,12 +347,12 @@ double ScalapackPDPotrfInverse::log_det() const
                                                       st.myrow(), st.nprow());
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
-        local_sum += std::log(L_dist_[static_cast<size_t>(local_i) +
+        local_sum.add(std::log(L_dist_[static_cast<size_t>(local_i) +
                                       static_cast<size_t>(local_j) *
-                                          static_cast<size_t>(local_rows)]);
+                                          static_cast<size_t>(local_rows)]));
     }
-    if (st.nprocs() > 1) ordered_sum_bcast(&local_sum, 1, st);
-    return 2.0 * local_sum;
+    exact_sum_bcast(&local_sum, 1, st);
+    return 2.0 * local_sum.value();
 }
 
 double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
@@ -387,17 +377,12 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    int one = 1;
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_a);
-    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
-            L_desc_, work.data(), &one, &one, desc_a);
+    canonical::solveLowerFactor(st, L_dist_.data(), L_desc_, work.data(), desc_a, n_, ncols);
 #endif
 
     const int diag_n = std::min(n_, ncols);
     const int local_rows = st.local_rows(n_);
-    double local_trace = 0.0;
+    ExactSum local_trace;
     for (int i = 0; i < diag_n; ++i) {
         const int owner_row = (i / st.block_size()) % st.nprow();
         const int owner_col = (i / st.block_size()) % st.npcol();
@@ -407,12 +392,12 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
                                                       st.myrow(), st.nprow());
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
-        local_trace += work[static_cast<size_t>(local_i) +
+        local_trace.add(work[static_cast<size_t>(local_i) +
                             static_cast<size_t>(local_j) *
-                                static_cast<size_t>(local_rows)];
+                                static_cast<size_t>(local_rows)]);
     }
-    if (st.nprocs() > 1) ordered_sum_bcast(&local_trace, 1, st);
-    return local_trace;
+    exact_sum_bcast(&local_trace, 1, st);
+    return local_trace.value();
 }
 
 }  // namespace linalg
