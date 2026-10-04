@@ -29,6 +29,7 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/optimization/StencilIndex.h"
+#include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/FileManager.h"
@@ -486,6 +487,11 @@ struct CliArgs {
     std::string potential =
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
     bool potential_set = false;
+    // --oracle-path engine|direct: reach the potential through its rgpot
+    // engine plugin, or through the backend compiled into this binary.
+    std::string oracle_path = "direct";
+    std::string potential_library;   // --potential-library PATH (engine path)
+    std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
@@ -933,6 +939,31 @@ CliArgs parseCli(int argc, char** argv)
                 args.potential = std::string(value);
                 args.potential_set = true;
             }));
+    parser.add(
+        Option("--oracle-path")
+            .argName("PATH")
+            .help("engine|direct: reach the potential through its rgpot "
+                  "engine plugin or the compiled-in backend (default direct)")
+            .handler([&](std::string_view value) {
+                if (value != "engine" && value != "direct")
+                    throw std::invalid_argument(
+                        "--oracle-path must be engine or direct");
+                args.oracle_path = std::string(value);
+            }));
+    parser.add(Option("--potential-library")
+                   .argName("PATH")
+                   .help("engine library to load instead of the name's "
+                         "default (--oracle-path engine)")
+                   .handler([&](std::string_view value) {
+                       args.potential_library = std::string(value);
+                   }));
+    parser.add(Option("--engine-dir")
+                   .argName("DIR")
+                   .help("directory holding the engine libraries "
+                         "(--oracle-path engine; else $RGPOT_ENGINE_PATH)")
+                   .handler([&](std::string_view value) {
+                       args.engine_dir = std::string(value);
+                   }));
     parser.add(
         Option("--device")
             .argName("DEV")
@@ -2530,7 +2561,40 @@ int main(int argc, char** argv)
         attachDimerTraceCorpus(cli, atomic_dimer);
 #endif
 
-        if (cli.potential == "lj") {
+        if (cli.oracle_path == "engine") {
+            pot::EngineRequest request;
+            request.potential = cli.potential;
+            request.model_path = cli.model_path;
+            request.device = cli.device;
+            request.task_name = cli.task_name;
+            request.charge = cli.uma_charge;
+            request.spin = cli.uma_spin;
+            request.library = cli.potential_library;
+            request.engine_dir = cli.engine_dir;
+            std::string engine_error;
+            pot::EngineBinding binding;
+            std::shared_ptr<pot::EnginePotential> engine =
+                pot::openEngine(request, engine_error, &binding);
+            if (!engine) {
+                std::cerr << "Error: --oracle-path engine: " << engine_error
+                          << "\n";
+                mpi_lifetime.finalize();
+                return 1;
+            }
+            const pot::EngineReport engine_report =
+                pot::reportEngine(*engine, binding);
+            if (shouldReportProcessStatus()) {
+                std::cout << pot::formatEngineReport(engine_report) << "\n";
+            }
+            pot::recordEngineProvenance(engine_report);
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+            // The engine library maps the same libtorch this binary links, so
+            // its thread count is the one set here.
+            configureMetatomicTorchThreads();
+#endif
+            auto potential = pot::EnginePotential::wrap(engine);
+            execute_search(potential);
+        } else if (cli.potential == "lj") {
             rgpot::LJPot lj;
             auto potential = pot::PotentialWrapper::from_rgpot(lj);
             execute_search(potential);
