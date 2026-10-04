@@ -436,6 +436,7 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
     Eigen::VectorXd mode(n);
     using Tensor =
         std::unique_ptr<DLManagedTensorVersioned, decltype(&rgmin_tensor_free)>;
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
     Tensor xt(rgmin_tensor_borrow_cpu_f64(center.data(), n), rgmin_tensor_free);
     Tensor st(rgmin_tensor_borrow_cpu_f64(seed.data(), n), rgmin_tensor_free);
     Tensor mt(rgmin_tensor_borrow_cpu_f64(mode.data(), n), rgmin_tensor_free);

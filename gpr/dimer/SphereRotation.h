@@ -8,6 +8,7 @@
 #ifdef USE_RGMIN
 
 #include <rgmin.h>
+#include "../ml/RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -44,6 +45,7 @@ public:
         control.gtol = 0.0;
         control.istep = 1.0;
         control.memory = memory;
+        ::gpr::rgmin_abi::requireCompatibleLibrary();
         solver_.reset(
             rgmin_solver_create(RGMIN_LBFGS, &control, physical.cols()));
         if (!solver_) return false;

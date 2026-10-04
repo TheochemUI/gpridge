@@ -847,6 +847,47 @@ rgmin_opt = get_option('use_rgmin')
 if not rgmin_opt.disabled()
     rgmin_dep = dependency('rgmin', required: rgmin_opt.enabled())
     if rgmin_dep.found()
+        # The C ABI gpr_optim calls: major 1, minor 27 or newer (solver reuse,
+        # scaled conjugate gradients, the lowest eigenpair). Keep in step with
+        # GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
+        rgmin_abi_major = ''
+        rgmin_abi_minor = ''
+        if rgmin_dep.type_name() == 'internal'
+            # The subproject's own header: a declared dependency cannot be
+            # handed to the compiler checks, so the two defines are read
+            # from the file.
+            rgmin_header = fs.read(
+                meson.project_source_root() / 'subprojects' / 'rgmin' / 'include' / 'rgmin.h',
+            )
+            foreach line : rgmin_header.split('\n')
+                if line.startswith('#define RGMIN_ABI_VERSION_MAJOR ')
+                    rgmin_abi_major = line.split(' ')[2].strip()
+                elif line.startswith('#define RGMIN_ABI_VERSION_MINOR ')
+                    rgmin_abi_minor = line.split(' ')[2].strip()
+                endif
+            endforeach
+        else
+            rgmin_abi_prefix = '#include <rgmin.h>'
+            rgmin_cpp = meson.get_compiler('cpp')
+            rgmin_abi_major = rgmin_cpp.get_define(
+                'RGMIN_ABI_VERSION_MAJOR',
+                prefix: rgmin_abi_prefix,
+                dependencies: rgmin_dep,
+            )
+            rgmin_abi_minor = rgmin_cpp.get_define(
+                'RGMIN_ABI_VERSION_MINOR',
+                prefix: rgmin_abi_prefix,
+                dependencies: rgmin_dep,
+            )
+        endif
+        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 27
+            error(
+                'rgmin C ABI 1.27 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@'.format(
+                    rgmin_abi_major,
+                    rgmin_abi_minor,
+                ),
+            )
+        endif
         gpr_optim_args += ['-DUSE_RGMIN']
         gpr_optim_deps += rgmin_dep
     endif

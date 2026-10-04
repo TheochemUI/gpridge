@@ -8,6 +8,7 @@
 #ifdef USE_RGMIN
 
 #include <rgmin.h>
+#include "../ml/RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -125,6 +126,7 @@ private:
         ctrl.gtol = 0.0;
         ctrl.istep = 1.0;
         ctrl.memory = memory_;
+        ::gpr::rgmin_abi::requireCompatibleLibrary();
         solver_ = rgmin_solver_create(RGMIN_LBFGS, &ctrl, n);
         n_ = n;
     }

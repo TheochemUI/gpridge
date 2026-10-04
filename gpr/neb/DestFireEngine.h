@@ -13,6 +13,7 @@
 #endif
 #endif
 #include <rgmin.h>
+#include "../ml/RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <algorithm>

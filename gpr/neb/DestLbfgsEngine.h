@@ -13,6 +13,7 @@
 #endif
 #endif
 #include <rgmin.h>
+#include "../ml/RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -640,6 +641,7 @@ private:
         ctrl.istep = 1.0;
         ctrl.memory = memory_ == 0 ? 20 : memory_;
         ctrl.maxmove = 0.0;
+        ::gpr::rgmin_abi::requireCompatibleLibrary();
         solver_ = rgmin_solver_create(RGMIN_LBFGS, &ctrl, dim);
         dim_ = dim;
     }
