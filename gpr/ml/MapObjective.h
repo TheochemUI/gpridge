@@ -682,9 +682,9 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
                             ((2.0 * ell - mu) * a - mu * centered * centered) /
                             (denominator * denominator);
             }
-            barrier_curvature +=
-                bayes_prior_weight * mapPriorWeight(cfg, i, w.size()) *
-                curvature * direction(i) * direction(i);
+            barrier_curvature += bayes_prior_weight *
+                                 mapPriorWeight(cfg, i, w.size()) * curvature *
+                                 direction(i) * direction(i);
         }
     } else {
         // r = ell/rho0 in place of ell (see applyMapPenalty); the constant
@@ -698,9 +698,9 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
                 const double ls_curv = 4.0 * kMapStudentTNu * kMapStudentTNorm *
                                        kMapStudentTSigmaSq * r_sq /
                                        (denom_ls * denom_ls);
-                barrier_curvature +=
-                    bayes_prior_weight * mapPriorWeight(cfg, i, w.size()) *
-                    ls_curv * direction(i) * direction(i);
+                barrier_curvature += bayes_prior_weight *
+                                     mapPriorWeight(cfg, i, w.size()) *
+                                     ls_curv * direction(i) * direction(i);
             }
         }
     }
