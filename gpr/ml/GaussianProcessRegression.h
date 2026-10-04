@@ -1883,6 +1883,27 @@ public:
     {
         return fps_options.history;
     }
+    /// Policy for a subset fit that does not converge. True (default) refits
+    /// on every retained row with every length scale active, which swaps the
+    /// estimator for a different objective. False keeps the subset
+    /// estimator: the feasible improvement (or the input theta) stands, and
+    /// the all-rows fit runs only when the subset objective is not
+    /// evaluable at either point, since the subset then carries no
+    /// likelihood to optimize.
+    void setSubsetFailureEscalation(bool enabled) noexcept
+    {
+        subset_failure_escalation_ = enabled;
+    }
+    [[nodiscard]] bool subsetFailureEscalation() const noexcept
+    {
+        return subset_failure_escalation_;
+    }
+    /// Training configurations in the objective of the last hyperparameter
+    /// fit (the farthest-point subset, or every row after an escalation).
+    [[nodiscard]] std::size_t lastFitConfigurationsForTesting() const noexcept
+    {
+        return last_fit_configurations_;
+    }
     /// True when the last ~optimize~ started from a theta outside the MAP
     /// amplitude barrier of the rows it fitted; such a fit cannot move and
     /// the caller should re-seed the hyperparameters.
@@ -3981,6 +4002,12 @@ private:
     // as "no prior failure".
     bool failedOptimizer = false;
     bool last_failed_fit_improved_ = false;
+    // False when the objective of the last failed fit was non-finite at the
+    // fitted theta and at the input theta; only tracked when
+    // subset_failure_escalation_ is off.
+    bool last_failed_fit_evaluable_ = true;
+    bool subset_failure_escalation_ = true;
+    std::size_t last_fit_configurations_ = 0;
 
     Index_t num_of_potential_calls;
 

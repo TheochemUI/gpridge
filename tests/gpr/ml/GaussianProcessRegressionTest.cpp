@@ -2359,6 +2359,7 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
 }
 #endif
 
+
 TEST_F(GaussianProcessRegressionTest,
        AnnealStageSearchesTheBoxBeforeTheLocalFit)
 {
@@ -6866,6 +6867,160 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(reg.fitted_row_counts, expected_rows);
     EXPECT_EQ(reg.getOptimizationSubsetHistory(), 2);
     EXPECT_EQ(covariance.combineParameters(), initial);
+}
+
+namespace {
+
+gpr::Observation fourConfigurationObservation(const gpr::EigenMatrix& x1)
+{
+    gpr::Observation observation;
+    observation.R.resize(4, x1.cols());
+    observation.R.topRows(2) = x1.topRows(2);
+    observation.R.bottomRows(2) = x1.topRows(2);
+    observation.R(2, 0) += 0.002;
+    observation.R(3, 0) -= 0.002;
+    observation.E.resize(4, 1);
+    observation.E << 0.0, 0.000370498489473903, 0.001, 0.002;
+    observation.G = gpr::FieldMatrixd::Zero(4, x1.cols());
+    return observation;
+}
+
+template <typename Regression>
+void configureStalledFit(Regression& reg,
+                         const gpr::AtomsConfiguration& conf_info)
+{
+    gpr::GPRSetup settings;
+    settings.jitter_sigma2 = 0.0;
+    reg.setParameters(settings);
+    reg.setOptimizationSubsetHistory(2);
+    auto& covariance = reg.getSexpAtCovarianceFunction();
+    covariance.getLengthScaleRef().resize(1, 2);
+    covariance.getLengthScaleRef() << 1.01550784341955, 0.0318205633854612;
+    covariance.setMagnSigma2(8.17015647431529e-6);
+    covariance.setConfInfo(conf_info);
+    reg.getConstantCovarianceFunction().setConstSigma2(1.0);
+    reg.getLikGaussian().setSigma2(1e-8);
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       NonEvaluableSubsetObjectiveEscalatesWhenEscalationIsOff)
+{
+    // A subset objective that is non-finite at every point tried carries no
+    // likelihood to optimize: the all-rows fit runs even with the policy off.
+    FailedFitDataRegression reg;
+    configureStalledFit(reg, conf_info);
+    reg.setSubsetFailureEscalation(false);
+    reg.optimize(fourConfigurationObservation(x1));
+    EXPECT_TRUE(reg.failedOptim());
+    const std::vector<Eigen::Index> expected_rows{2, 4};
+    EXPECT_EQ(reg.fitted_row_counts, expected_rows);
+}
+
+namespace {
+
+// Append-only stream of pair-local configurations: the first n rows of one
+// draw, so a longer observation extends a shorter one without redrawing it.
+gpr::Observation pairLocalObservation(const gpr::AtomsConfiguration& cfg,
+                                      Eigen::Index n_conf,
+                                      Eigen::Index drawn = 4)
+{
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, drawn, 29);
+    gpr::Observation observation;
+    observation.R.resize(n_conf, 9);
+    observation.E.resize(1, n_conf);
+    observation.G.resize(n_conf, 9);
+    for (Eigen::Index i = 0; i < n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    return observation;
+}
+
+}  // namespace
+
+namespace {
+
+// A pair-local model whose optimizer takes one step against an unreachable
+// tolerance: the fit on the two-configuration subset cannot converge.
+void configureOneStepFit(gpr::GaussianProcessRegression& model,
+                         const gpr::AtomsConfiguration& cfg)
+{
+    Eigen::VectorXd start = pairLocalTheta();
+    start.tail(start.size() - 1).array() -= 1.0;
+    configurePairLocalModel(model, cfg, start);
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setOptimizationSubsetHistory(2);
+    model.setScgMaxIterationsForTesting(1);
+    model.setFitTolerancesForTesting(1e-30, 1e-30);
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, StalledSubsetFitEscalatesByDefault)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    gpr::GaussianProcessRegression model;
+    configureOneStepFit(model, cfg);
+    EXPECT_TRUE(model.subsetFailureEscalation());
+    model.optimize(pairLocalObservation(cfg, 3));
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_EQ(model.lastFitConfigurationsForTesting(), 3u);
+}
+
+TEST_F(GaussianProcessRegressionTest, StalledSubsetFitKeepsTheSubsetEstimator)
+{
+    // The subset objective is finite, so a fit that stalls on it leaves the
+    // estimator alone: the last objective holds two configurations, the
+    // failure is reported, and the posterior still conditions on all three.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation observation = pairLocalObservation(cfg, 3);
+    gpr::GaussianProcessRegression model;
+    configureOneStepFit(model, cfg);
+    model.setSubsetFailureEscalation(false);
+    model.optimize(observation);
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_EQ(model.lastFitConfigurationsForTesting(), 2u);
+    gpr::Observation query;
+    query.R = observation.R.bottomRows(1);
+    model.calculatePotential(query);
+    EXPECT_TRUE(query.E.allFinite());
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SubsetEstimatorIsIndependentOfThePreviousOutcome)
+{
+    // With escalation off, a model whose earlier fit stalled and a fresh
+    // model started from that fit's parameters minimize the same two-row
+    // objective: neither sees the third configuration.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation observation = pairLocalObservation(cfg, 3);
+    gpr::GaussianProcessRegression warm;
+    configureOneStepFit(warm, cfg);
+    warm.setSubsetFailureEscalation(false);
+    warm.optimize(observation);
+    ASSERT_TRUE(warm.failedOptim());
+    const Eigen::VectorXd after_first =
+        warm.getSexpAtCovarianceFunction().combineParameters();
+    warm.optimize(observation);
+
+    gpr::GaussianProcessRegression cold;
+    configurePairLocalModel(cold, cfg, after_first);
+    cold.setUseZBLPriorMean(false);
+    cold.setDisableOutputNormalization(false);
+    cold.setOptimizationSubsetHistory(2);
+    cold.setScgMaxIterationsForTesting(1);
+    cold.setFitTolerancesForTesting(1e-30, 1e-30);
+    cold.setSubsetFailureEscalation(false);
+    cold.optimize(observation);
+    EXPECT_EQ(warm.lastFitConfigurationsForTesting(), 2u);
+    EXPECT_EQ(cold.lastFitConfigurationsForTesting(), 2u);
+    EXPECT_TRUE(warm.getSexpAtCovarianceFunction().combineParameters().isApprox(
+        cold.getSexpAtCovarianceFunction().combineParameters(), 1e-9));
 }
 
 TEST_F(GaussianProcessRegressionTest,
