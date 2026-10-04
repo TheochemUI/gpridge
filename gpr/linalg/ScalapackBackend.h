@@ -66,7 +66,10 @@ inline void requireRebuildableDenseL(
     const EigenMatrix& L, int m, const char* fn,
     DistributedState& st = DistributedState::instance())
 {
-    if (L.rows() != 0 && L.cols() != 0) return;
+    if (L.rows() != 0 && L.cols() != 0) {
+        st.initialize();
+        return;
+    }
     if (st.is_root()) {
         std::fprintf(
             stderr,
