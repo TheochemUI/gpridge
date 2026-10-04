@@ -21,7 +21,7 @@ These costs exclude geometry/derivative construction and obtaining Sigma.
 
 A Laplace covariance requires the appropriate posterior Hessian first.
 Write that cost as T_H: total setup is T_H + O(r n^2 + r^3), not merely
-O(r n^2). The current directional Hessian needs r(r+1)/2 probes. Its dense
+O(r n^2). The directional Hessian needs r(r+1)/2 probes. Its dense
 matrix-solve trace implementation can require O(r^2 n^3) work and O(n^2)
 workspace even when the mean-sensitivity vectors are streamed. This script
 does not time that implementation or prove that the full correction is
