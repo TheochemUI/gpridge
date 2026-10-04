@@ -204,13 +204,12 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // searches and the trust radii take their largest trial from it. The
     // session's own opening step stays at ctrl.istep, and the cap is lifted
     // to the caller's maxmove once the first step is taken.
-    const bool bound_first_step =
-        !reuse && !inertial && initial_log_move > 0.0 &&
-        !initial_log_move_whole_session;
+    const bool bound_first_step = !reuse && !inertial &&
+                                  initial_log_move > 0.0 &&
+                                  !initial_log_move_whole_session;
     if (bound_first_step) {
-        session->set_maxmove(maxmove > 0.0
-                                 ? std::min(maxmove, initial_log_move)
-                                 : initial_log_move);
+        session->set_maxmove(maxmove > 0.0 ? std::min(maxmove, initial_log_move)
+                                           : initial_log_move);
     }
     rgmin::Report report{};
     bool step_converged = false;
