@@ -40,22 +40,22 @@ def precisionB : Matrix (Fin 3) (Fin 3) ℚ :=
 theorem first_factor_reconstructs : lowerA * lowerAᵀ = covarianceA := by
   ext i j
   fin_cases i <;> fin_cases j <;>
-    norm_num [lowerA, covarianceA, Matrix.mul_apply, Fin.sum_univ_three]
+    norm_num [lowerA, covarianceA, Matrix.transpose, Matrix.mul_apply, Fin.sum_univ_three]
 
 theorem second_factor_reconstructs : lowerB * lowerBᵀ = covarianceB := by
   ext i j
   fin_cases i <;> fin_cases j <;>
-    norm_num [lowerB, covarianceB, Matrix.mul_apply, Fin.sum_univ_three]
+    norm_num [lowerB, covarianceB, Matrix.transpose, Matrix.mul_apply, Fin.sum_univ_three]
 
 theorem first_precision_identity : covarianceA * precisionA = 1 := by
   ext i j
   fin_cases i <;> fin_cases j <;>
-    norm_num [covarianceA, precisionA, Matrix.mul_apply, Fin.sum_univ_three]
+    norm_num [covarianceA, precisionA, Matrix.mul_apply, Matrix.one_apply, Fin.sum_univ_three]
 
 theorem second_precision_identity : covarianceB * precisionB = 1 := by
   ext i j
   fin_cases i <;> fin_cases j <;>
-    norm_num [covarianceB, precisionB, Matrix.mul_apply, Fin.sum_univ_three]
+    norm_num [covarianceB, precisionB, Matrix.mul_apply, Matrix.one_apply, Fin.sum_univ_three]
 
 theorem covariances_do_not_commute :
     covarianceA * covarianceB ≠ covarianceB * covarianceA := by
