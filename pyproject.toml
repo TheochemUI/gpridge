@@ -61,7 +61,9 @@ manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
 # The wheel links OpenBLAS (-Duse_openblas=true); manylinux_2_28 carries it,
 # with openblas.pc and LAPACKE, in PowerTools. auditwheel vendors the library.
-before-all = "dnf install -y dnf-plugins-core && dnf config-manager --set-enabled powertools && dnf install -y openblas-devel"
+# The minimage and rgmin subprojects are Rust crates and need cargo, which the
+# image does not ship.
+before-all = "dnf install -y dnf-plugins-core && dnf config-manager --set-enabled powertools && dnf install -y openblas-devel cargo"
 
 [tool.cibuildwheel.macos]
 # Homebrew's openblas and libomp are keg-only: point pkg-config and the
