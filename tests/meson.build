@@ -210,6 +210,7 @@ test_array = [  #
     ['test_slice_sampler', files('gpr/ml/laplace/SliceSamplerTest.cpp')],
     ['test_psis_laplace', files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
+    ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
     [

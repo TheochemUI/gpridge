@@ -778,6 +778,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "With a geodesic path, retract every band step in the image's "
      "internal coordinates (true) or take the Cartesian step (false). "
      "Default false."},
+    {"Path initialization", "--neb-hold-refined-spacing <bool>",
+     "A refined band attempt holds the chord-leak equidistribution spacing "
+     "through spring rest lengths; false relaxes the resampled band under "
+     "the plain springs. Default true."},
     {"Path initialization", "--relative-neighborhood-graph <bool>",
      "Build the shared internal-coordinate set from Toussaint RNG "
      "graphs instead of Gabriel graphs. Default false."},
@@ -809,6 +813,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
+    {"NEB core", "--band-leak-bound <bool>",
+     "Require the measured chord-discretization leak to meet the force "
+     "tolerance. Default false."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: dest-lbfgs (production default when dest rgmin "
      "is linked), dest-fire (dest rgmin FIRE2), dest-rgsaddle (dest "
@@ -958,6 +965,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "extended."},
     {"GP model", "--gp-zbl-prior-mean <bool>",
      "Use the switched ZBL residual prior mean. Default false."},
+    {"GP model", "--gp-ff-prior-mean <bool>",
+     "Use a Morse force-field prior mean for the GP. Default false."},
+    {"GP model", "--gp-population-prior <file>",
+     "Population prior table of log length scales per element pair."},
+    {"GP model", "--gp-reactive-types <bool>",
+     "Give atoms whose covalent bond set differs between reactant and "
+     "product their own reactive atom type, so reactive pairs learn their "
+     "own length scales. Default true."},
     {"GP model", "--gp-learn-noise <bool>",
      "Learn the likelihood noise as a hyperparameter (NLML objective "
      "only). Default false."},
@@ -1364,6 +1379,19 @@ constexpr FlagDoc kFlagDocs[] = {
      "Time-split the energy prediction path. Default false."},
     {"Output / report", "--profile-gradient-split <bool>",
      "Time-split the gradient prediction path. Default false."},
+    {"Output / report", "--mlflow-store <dir>",
+     "Write the run to an MLflow file store (mlruns) directly from this "
+     "process."},
+    {"Output / report", "--mlflow-tracking-uri <uri>",
+     "Stream the run to a running MLflow tracking server "
+     "(http://host:port)."},
+    {"Output / report", "--mlflow-experiment <name>",
+     "MLflow experiment name."},
+    {"Output / report", "--mlflow-run-name <name>", "MLflow run name."},
+    {"Output / report", "--mlflow-tag <key=value>",
+     "MLflow run tag; repeatable."},
+    {"Output / report", "--mlflow-timeout-seconds <s>",
+     "Timeout per MLflow REST request. Default 10."},
     // -- Diagnostics ---------------------------------------------------
     {"Diagnostics", "--verbose",
      "Verbose run logging (GPNEBConfig::verbose = true). Default on. "
