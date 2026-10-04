@@ -487,5 +487,43 @@ TEST(RgminOptTest, PersistentRefitAtTheSamePointObservesTheChangedObjective)
     EXPECT_LT((theta - objective.center).norm(), 1e-9);
 }
 
+struct RoundedQuadratic {
+    static constexpr double opening = 1.0 / 4096.0;
+    int calls = 0;
+
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& result)
+    {
+        ++calls;
+        ++gpr::PhaseTimers::objective_count;
+        result.energy = w(0) == opening
+                            ? 100.0
+                            : 100.0 + 1.0 / 16777216.0 + 0.5 * w.squaredNorm();
+        result.gradient = w;
+    }
+};
+
+TEST(RgminOptTest, ResolvesStationarityWhenRoundedValuesObscureTheDecrease)
+{
+    ObjectiveInputs inputs;
+    RoundedQuadratic objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setMethod(rgmin::Method::Lbfgs);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 20;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::Vector2d(RoundedQuadratic::opening, 0.0);
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &RoundedQuadratic::evaluate, objective, 0.0,
+                       inputs.empty, &inputs.config);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(theta.norm(), 0.0);
+    EXPECT_LE(objective.calls, 4);
+}
+
 }  // namespace
 #endif  // USE_RGMIN

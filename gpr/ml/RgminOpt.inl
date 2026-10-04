@@ -141,6 +141,14 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     } else {
         session =
             std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
+        // Hager--Zhang (2005), equations (4.1)--(4.3), uses this relative
+        // value window with the endpoint slope conditions near a minimum.
+        // It is an acceptance policy; gradient stopping remains independent.
+        if (session->set_objective_roundoff(1e-6) != RGMIN_SUCCESS) {
+            session.reset();
+            failedOptim = true;
+            return;
+        }
         const int highs_status = session->set_highs(true);
         if (maxmove > 0.0) session->set_maxmove(maxmove);
         if (has_box) {
