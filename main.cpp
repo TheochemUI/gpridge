@@ -521,6 +521,8 @@ struct CliArgs {
     // --gp-subset-failure-escalation: refit on every row after a failed
     // subset fit (true) or keep the subset estimator (false)
     bool subset_failure_escalation = true;
+    double gp_initial_log_move = 1.0;  // --gp-initial-log-move
+    bool gp_initial_log_move_whole_session = true;  // --gp-initial-log-move-scope
     // --gp-skip-unchanged-subset-fit: hold theta when an append leaves the
     // fit subset as the last converged fit left it
     bool skip_unchanged_subset_fit = false;
@@ -1287,6 +1289,37 @@ CliArgs parseCli(int argc, char** argv)
                                "--gp-skip-unchanged-subset-fit requires true "
                                "or false");
                    }));
+    parser.add(Option("--gp-initial-log-move")
+                   .argName("DISTANCE")
+                   .help("largest distance, in log-hyperparameter units, the "
+                         "first step of a cold rgmin MAP fit may move the "
+                         "parameters; 0 leaves the first step to the solver "
+                         "(default=1)")
+                   .handler([&](std::string_view value) {
+                       args.gp_initial_log_move = parseCliDouble(value);
+                       if (!std::isfinite(args.gp_initial_log_move) ||
+                           args.gp_initial_log_move < 0.0)
+                           throw std::invalid_argument(
+                               "--gp-initial-log-move requires a finite "
+                               "value >= 0");
+                   }));
+    parser.add(Option("--gp-initial-log-move-scope")
+                   .argName("SCOPE")
+                   .help("how --gp-initial-log-move is applied: session "
+                         "lowers the opening step of each line search in a "
+                         "cold session so its first trial moves at most the "
+                         "distance; first-step caps the first step of a cold "
+                         "fit only (default=session)")
+                   .handler([&](std::string_view value) {
+                       if (value == "first-step")
+                           args.gp_initial_log_move_whole_session = false;
+                       else if (value == "session")
+                           args.gp_initial_log_move_whole_session = true;
+                       else
+                           throw std::invalid_argument(
+                               "--gp-initial-log-move-scope requires "
+                               "first-step or session");
+                   }));
     parser.add(Option("--kappa-max")
                    .argName("K")
                    .help("condition-number cap under --principled-nugget; "
@@ -1792,6 +1825,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setHssvdBackend(cli.use_hssvd || objective_requires_hssvd);
     gp->setPrincipledNugget(cli.principled_nugget);
     gp->setSubsetFailureEscalation(cli.subset_failure_escalation);
+    gp->setRgminInitialLogMove(cli.gp_initial_log_move);
+    gp->setRgminInitialLogMoveWholeSession(
+        cli.gp_initial_log_move_whole_session);
     gp->setSkipUnchangedSubsetFit(cli.skip_unchanged_subset_fit);
     gp->setKappaMax(cli.kappa_max);
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||

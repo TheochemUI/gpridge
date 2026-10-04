@@ -657,6 +657,12 @@ struct GPNEBConfig {
     // Refit on every retained row after a failed subset fit; false keeps the
     // subset estimator (GaussianProcessRegression::setSubsetFailureEscalation).
     bool subset_failure_escalation = true;
+    // Largest first-step distance of a cold rgmin MAP fit in log-hyperparameter
+    // units; 0 leaves the first step to the solver.
+    double rgmin_initial_log_move = 1.0;
+    // True lowers the opening step of the whole cold session so its first
+    // trial moves at most the bound; false caps the first step only.
+    bool rgmin_initial_log_move_whole_session = true;
     // Hold theta when an append leaves the fit subset as the last converged
     // fit left it (GaussianProcessRegression::setSkipUnchangedSubsetFit).
     bool skip_unchanged_subset_fit = false;
