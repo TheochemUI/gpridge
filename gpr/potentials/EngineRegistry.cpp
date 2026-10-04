@@ -79,8 +79,8 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
 {
     const Entry* entry = find(request.potential);
     if (entry == nullptr) {
-        err = "no engine is registered for potential '" + request.potential +
-              "'";
+        err =
+            "no engine is registered for potential '" + request.potential + "'";
         return false;
     }
     binding = {};
@@ -177,9 +177,9 @@ std::string formatEngineReport(const EngineReport& report)
                        " abi=" + std::to_string(report.abi_version) +
                        " arm=" + report.params_arm;
     if (!report.model_path.empty()) {
-        line += " model=" + report.model_path + " sha256=" +
-                (report.model_sha256.empty() ? "unreadable"
-                                             : report.model_sha256);
+        line +=
+            " model=" + report.model_path + " sha256=" +
+            (report.model_sha256.empty() ? "unreadable" : report.model_sha256);
     }
     return line;
 }

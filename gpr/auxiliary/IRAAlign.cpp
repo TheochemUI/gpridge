@@ -346,8 +346,8 @@ EndpointAlignResult alignProductToReactantMinDist(
         const BondSet react_bonds = covalentBonds(react, reactant_types);
         const BondSet identity_bonds = covalentBonds(
             PosMap(product_positions.data(), 3, nat), product_types);
-        const BondSet assigned_bonds = covalentBonds(
-            PosMap(prod_swapped.data(), 3, nat), reactant_types);
+        const BondSet assigned_bonds =
+            covalentBonds(PosMap(prod_swapped.data(), 3, nat), reactant_types);
         res.bond_changes_identity =
             bondChangeCount(react_bonds, identity_bonds);
         res.bond_changes_assigned =

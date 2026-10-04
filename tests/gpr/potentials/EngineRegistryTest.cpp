@@ -187,8 +187,9 @@ TEST(EngineRegistry, ReportNamesLibraryAbiAndModelDigest)
     EXPECT_EQ(report.abi_version, 1);
     EXPECT_EQ(report.params_arm, "UmaParams");
     EXPECT_EQ(report.model_path, model);
-    EXPECT_EQ(report.model_sha256,
-              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT_EQ(
+        report.model_sha256,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     EXPECT_NE(report.resolved_path.find("fake_engine"), std::string::npos)
         << report.resolved_path;
     const std::string line = pot::formatEngineReport(report);

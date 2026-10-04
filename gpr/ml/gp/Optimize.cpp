@@ -348,7 +348,8 @@ bool GaussianProcessRegression::subsetFitUnchanged(
            last.lengthscale_floor == lengthscale_floor_ &&
            last.kappa_max == kappa_max_ &&
            last.principled_nugget == principled_nugget_ &&
-           last.entry_mask == canonicalMask(scg_opt_settings.active_parameters) &&
+           last.entry_mask ==
+               canonicalMask(scg_opt_settings.active_parameters) &&
            sameSettings(last.settings, scg_opt_settings) &&
            last.optimize_sigma2 == lik_gaussian->getOptimizeSigma2() &&
            last.constant_sigma2 ==
@@ -392,7 +393,8 @@ void GaussianProcessRegression::recordConvergedSubsetFit(
     last.prior_sqrtt[1] = sqrtt.getS2();
     last.prior_sqrtt[2] = sqrtt.getNu();
     last.optimize_sigma2 = lik_gaussian->getOptimizeSigma2();
-    last.constant_sigma2 = const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    last.constant_sigma2 =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
     last.jitter_sigma2 = jitter_sigma2;
     last.model_profile = model_profile_;
     last.hssvd_backend = use_hssvd_backend_;
@@ -1331,8 +1333,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     last_failed_fit_improved_ = false;
     last_failed_fit_evaluable_ = true;
     last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
-    last_fit_configurations_ =
-        static_cast<std::size_t>(std::max<Eigen::Index>(0, opt_observation.R.rows()));
+    last_fit_configurations_ = static_cast<std::size_t>(
+        std::max<Eigen::Index>(0, opt_observation.R.rows()));
     struct OneRefitMask {
         std::vector<bool>& mask;
         ~OneRefitMask()

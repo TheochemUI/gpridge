@@ -84,10 +84,9 @@ struct Stamp {
 [[nodiscard]] inline std::string linkedLibraryMismatch()
 {
     const Stamp header = headerStamp();
-    const rgmin_abi_stamp_t compiled{
-        static_cast<uint16_t>(header.major),
-        static_cast<uint16_t>(header.minor),
-        static_cast<uint16_t>(header.layout)};
+    const rgmin_abi_stamp_t compiled{static_cast<uint16_t>(header.major),
+                                     static_cast<uint16_t>(header.minor),
+                                     static_cast<uint16_t>(header.layout)};
     return mismatch(header, libraryStamp(),
                     rgmin_abi_compatible(&compiled) != 0);
 }

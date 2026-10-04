@@ -3734,8 +3734,8 @@ bool applyOieMeasuredClimbingImageStep(
     // length: only the shrinking radius made the force fall. Restoring the
     // full radius then repeats the same sequence of rejected halvings from
     // a point that has not moved.
-    const bool marginal =
-        accepted && (true_force - stepped_force) < 0.1 * (true_force - conv_tol);
+    const bool marginal = accepted && (true_force - stepped_force) <
+                                          0.1 * (true_force - conv_tol);
     if (marginal_progress != nullptr) *marginal_progress = marginal;
     if (accepted) {
         image.positions = stepped;

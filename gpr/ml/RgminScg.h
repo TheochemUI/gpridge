@@ -13,7 +13,6 @@
 #endif
 #endif
 #include <rgmin.h>
-#include "RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <cstddef>
@@ -23,6 +22,7 @@
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
 #include "MapPriorBarrier.h"
+#include "RgminAbi.h"
 
 namespace funcmin {
 

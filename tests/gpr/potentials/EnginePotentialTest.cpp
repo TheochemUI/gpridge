@@ -37,7 +37,8 @@ std::vector<unsigned char> springConfig(double k)
 std::shared_ptr<pot::EnginePotential> openFake(double k)
 {
     std::string err;
-    auto engine = pot::EnginePotential::open(fakeLibrary(), springConfig(k), err);
+    auto engine =
+        pot::EnginePotential::open(fakeLibrary(), springConfig(k), err);
     EXPECT_NE(engine, nullptr) << err;
     return engine;
 }
@@ -78,7 +79,8 @@ TEST(EnginePotential, ReportsTheLibraryWhenCreateFails)
 TEST(EnginePotential, ReportsAMissingLibraryByName)
 {
     std::string err;
-    auto engine = pot::EnginePotential::open("/nonexistent/libnope.so", {}, err);
+    auto engine =
+        pot::EnginePotential::open("/nonexistent/libnope.so", {}, err);
     EXPECT_EQ(engine, nullptr);
     EXPECT_NE(err.find("libnope.so"), std::string::npos) << err;
 }
@@ -91,7 +93,8 @@ TEST(EnginePotential, ThreeValuedStatusMarksOnlyFatalHandlesDead)
     const double recoverable[3] = {2.0e6, 0, 0};
     const double fatal[3] = {-2.0e6, 0, 0};
     const double fine[3] = {1, 0, 0};
-    EXPECT_EQ(engine->force(1, recoverable, kZ, kBox.data(), f, &e, nullptr), 3);
+    EXPECT_EQ(engine->force(1, recoverable, kZ, kBox.data(), f, &e, nullptr),
+              3);
     EXPECT_FALSE(engine->dead());
     EXPECT_EQ(engine->force(1, fine, kZ, kBox.data(), f, &e, nullptr), 0);
     EXPECT_EQ(engine->force(1, fatal, kZ, kBox.data(), f, &e, nullptr), -2);
@@ -138,7 +141,8 @@ TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)
         ASSERT_EQ(engine->force(2, x + 6 * s, kZ, kBox.data(), f, &e, nullptr),
                   0);
         EXPECT_EQ(e, eb[s]);
-        for (int i = 0; i < 6; ++i) EXPECT_EQ(f[i], fb[6 * s + i]);
+        for (int i = 0; i < 6; ++i)
+            EXPECT_EQ(f[i], fb[6 * s + i]);
     }
 }
 
@@ -160,17 +164,21 @@ TEST(EnginePotential, ModelStateCountsEvaluationsAndHintsAreAccepted)
 
 TEST(Sha256, MatchesTheFipsVectors)
 {
-    EXPECT_EQ(gpr::sha256Hex("", 0),
-              "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    EXPECT_EQ(gpr::sha256Hex("abc", 3),
-              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT_EQ(
+        gpr::sha256Hex("", 0),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    EXPECT_EQ(
+        gpr::sha256Hex("abc", 3),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     const std::string two_blocks =
         "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
-    EXPECT_EQ(gpr::sha256Hex(two_blocks.data(), two_blocks.size()),
-              "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    EXPECT_EQ(
+        gpr::sha256Hex(two_blocks.data(), two_blocks.size()),
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
     const std::string million(1000000, 'a');
-    EXPECT_EQ(gpr::sha256Hex(million.data(), million.size()),
-              "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    EXPECT_EQ(
+        gpr::sha256Hex(million.data(), million.size()),
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
 }
 
 TEST(Sha256, HashesAFileAndReportsAnUnreadableOne)
@@ -182,7 +190,8 @@ TEST(Sha256, HashesAFileAndReportsAnUnreadableOne)
         std::fwrite("abc", 1, 3, f);
         std::fclose(f);
     }
-    EXPECT_EQ(gpr::sha256File(path),
-              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT_EQ(
+        gpr::sha256File(path),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     EXPECT_TRUE(gpr::sha256File(path + ".missing").empty());
 }

@@ -61,12 +61,12 @@
 #include "structures/Structures.h"
 
 #ifdef USE_READCON
-#include "readcon-core.h"
 #include "managers/io/ReadconAbi.h"
+#include "readcon-core.h"
 #endif
 #ifdef USE_READCON_DB
-#include "readcon-db.h"
 #include "managers/io/ReadconDbAbi.h"
+#include "readcon-db.h"
 #endif
 
 #ifdef WITH_HDF5

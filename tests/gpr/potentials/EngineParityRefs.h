@@ -81,18 +81,22 @@ inline bool read(const std::string& path, Reference& out, std::string& err)
             frame->z.reserve(n);
         } else if (key == "box") {
             frame->box.assign(9, 0.0);
-            for (double& v: frame->box) words >> v;
+            for (double& v: frame->box)
+                words >> v;
         } else if (key == "z") {
             int v;
-            while (words >> v) frame->z.push_back(v);
+            while (words >> v)
+                frame->z.push_back(v);
         } else if (key == "pos") {
             double v;
-            while (words >> v) frame->pos.push_back(v);
+            while (words >> v)
+                frame->pos.push_back(v);
         } else if (key == "energy") {
             std::string v;
             words >> v;
-            frame->energy = v == "nan" ? std::numeric_limits<double>::quiet_NaN()
-                                       : std::stod(v);
+            frame->energy = v == "nan"
+                                ? std::numeric_limits<double>::quiet_NaN()
+                                : std::stod(v);
         } else if (key == "forces") {
             std::string v;
             while (words >> v) {
@@ -128,15 +132,19 @@ inline void write(const std::string& path, const Reference& ref)
         << ref.charge << "\nspin " << ref.spin << "\n";
     for (const Frame& f: ref.frames) {
         out << "frame " << f.name << "\nn " << f.z.size() << "\nbox";
-        for (double v: f.box) out << ' ' << num(v);
+        for (double v: f.box)
+            out << ' ' << num(v);
         out << "\nz";
-        for (int v: f.z) out << ' ' << v;
+        for (int v: f.z)
+            out << ' ' << v;
         out << "\npos";
-        for (double v: f.pos) out << ' ' << num(v);
+        for (double v: f.pos)
+            out << ' ' << num(v);
         out << "\nenergy " << (std::isnan(f.energy) ? "nan" : num(f.energy));
         out << "\nforces";
         if (f.forces.empty()) out << " nan";
-        for (double v: f.forces) out << ' ' << num(v);
+        for (double v: f.forces)
+            out << ' ' << num(v);
         out << "\n";
     }
 }

@@ -13,13 +13,13 @@
 #endif
 #endif
 #include <rgmin.h>
-#include "../ml/RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 
+#include "../ml/RgminAbi.h"
 #include "GPNEB.h"
 
 namespace gpr {

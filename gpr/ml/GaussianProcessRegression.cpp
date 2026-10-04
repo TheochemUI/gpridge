@@ -1059,11 +1059,10 @@ void GaussianProcessRegression::setHyperparameters(
                 (all_obs.R.row(row).transpose() - centroid).squaredNorm();
         const double candidate =
             std::sqrt(jitter_sigma2) *
-            std::sqrt(gradient_sumsq /
-                      static_cast<double>(std::max<Eigen::Index>(
-                          gradient_rows, 1))) *
-            std::sqrt(spread_sumsq /
-                      static_cast<double>(all_obs.R.rows()));
+            std::sqrt(
+                gradient_sumsq /
+                static_cast<double>(std::max<Eigen::Index>(gradient_rows, 1))) *
+            std::sqrt(spread_sumsq / static_cast<double>(all_obs.R.rows()));
         if (std::isfinite(candidate) && candidate > 0.0)
             scale_floor = candidate;
     }

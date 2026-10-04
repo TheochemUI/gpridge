@@ -25,8 +25,7 @@ struct RgpotEnginePot {
 
 namespace {
 
-int evaluate(RgpotEnginePot* pot, long n, const double* x, double* f,
-             double* e)
+int evaluate(RgpotEnginePot* pot, long n, const double* x, double* f, double* e)
 {
     if (n > 0 && x[0] > 1.0e6) return 3;
     if (n > 0 && x[0] < -1.0e6) return -2;
@@ -44,9 +43,15 @@ int evaluate(RgpotEnginePot* pot, long n, const double* x, double* f,
 
 extern "C" {
 
-int rgpot_engine_abi_version(void) { return RGPOT_ENGINE_ABI_VERSION; }
+int rgpot_engine_abi_version(void)
+{
+    return RGPOT_ENGINE_ABI_VERSION;
+}
 
-int rgpot_engine_available(void) { return 1; }
+int rgpot_engine_available(void)
+{
+    return 1;
+}
 
 RgpotEnginePot* rgpot_engine_create(const void* config, size_t len, char* err,
                                     size_t errlen)
@@ -64,11 +69,14 @@ RgpotEnginePot* rgpot_engine_create(const void* config, size_t len, char* err,
     return pot;
 }
 
-void rgpot_engine_destroy(RgpotEnginePot* pot) { delete pot; }
+void rgpot_engine_destroy(RgpotEnginePot* pot)
+{
+    delete pot;
+}
 
-int rgpot_engine_force(RgpotEnginePot* pot, long n, const double* x,
-                       const int*, double* f, double* e, double* variance,
-                       const double*, rgpot_engine_coord_transform, void*)
+int rgpot_engine_force(RgpotEnginePot* pot, long n, const double* x, const int*,
+                       double* f, double* e, double* variance, const double*,
+                       rgpot_engine_coord_transform, void*)
 {
     const int status = evaluate(pot, n, x, f, e);
     if (status == 0 && variance != nullptr) *variance = 0.25;
@@ -76,12 +84,13 @@ int rgpot_engine_force(RgpotEnginePot* pot, long n, const double* x,
 }
 
 int rgpot_engine_force_batch(RgpotEnginePot* pot, long systems, long n,
-                             const double* x, const int*, double* f,
-                             double* e, double* variances, const double*,
+                             const double* x, const int*, double* f, double* e,
+                             double* variances, const double*,
                              rgpot_engine_coord_transform, void*)
 {
     for (long s = 0; s < systems; ++s) {
-        const int status = evaluate(pot, n, x + 3 * n * s, f + 3 * n * s, e + s);
+        const int status =
+            evaluate(pot, n, x + 3 * n * s, f + 3 * n * s, e + s);
         if (status != 0) return status;
         if (variances != nullptr) variances[s] = 0.25;
     }

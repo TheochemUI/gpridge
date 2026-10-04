@@ -21,7 +21,8 @@ struct CompensatedSum {
     }
 
     /// TwoProductFMA (Ogita, Rump, Oishi, 2005, Algorithm 3.5).
-    /// The residual is exact when no intermediate operation overflows or underflows.
+    /// The residual is exact when no intermediate operation overflows or
+    /// underflows.
     void addProduct(double left, double right)
     {
         const double product = left * right;
