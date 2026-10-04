@@ -251,3 +251,66 @@ TEST(EigenBackendTest, LogDetCholesky)
     double expected = std::log(2.0) + std::log(3.0) + std::log(5.0);
     EXPECT_NEAR(gpr::linalg::log_det_cholesky(L), expected, 1e-15);
 }
+
+TEST(EigenBackendTest, NoncommutingFactorsRemainIndependentAcrossNestedSolves)
+{
+    gpr::EigenMatrix expected_a = gpr::EigenMatrix::Zero(3, 3);
+    expected_a << 2.0, 0.0, 0.0, 1.0, 2.0, 0.0, -1.0, 0.5, 4.0;
+    gpr::EigenMatrix expected_b = gpr::EigenMatrix::Zero(3, 3);
+    expected_b << 1.0, 0.0, 0.0, 2.0, 4.0, 0.0, 0.5, -1.0, 2.0;
+    const gpr::EigenMatrix covariance_a = expected_a * expected_a.transpose();
+    const gpr::EigenMatrix covariance_b = expected_b * expected_b.transpose();
+    ASSERT_GT((covariance_a * covariance_b - covariance_b * covariance_a).norm(),
+              1.0);
+
+    gpr::EigenMatrix result;
+    ASSERT_TRUE(gpr::linalg::cholesky(covariance_a, result));
+    const gpr::EigenMatrix lower_a = dense_L_for_test(result);
+    EXPECT_EQ((lower_a - expected_a).squaredNorm(), 0.0);
+    EXPECT_EQ((lower_a * lower_a.transpose() - covariance_a).squaredNorm(), 0.0);
+    const Eigen::Vector3d rhs(1.0, -2.0, 0.5);
+    const gpr::EigenMatrix matrix_rhs = gpr::EigenMatrix::Identity(3, 3);
+    const auto check_factor = [&](const gpr::EigenMatrix& lower,
+                                  const gpr::EigenMatrix& covariance) {
+        EXPECT_LT((lower * gpr::linalg::forward_solve(lower, rhs) - rhs).norm(),
+                  1e-12);
+        EXPECT_LT((lower.transpose() * gpr::linalg::back_solve(lower, rhs) - rhs)
+                      .norm(),
+                  1e-12);
+        EXPECT_LT((lower * gpr::linalg::forward_solve_mat(lower, matrix_rhs) -
+                   matrix_rhs).norm(), 1e-12);
+        EXPECT_LT((lower.transpose() *
+                       gpr::linalg::back_solve_mat(lower, matrix_rhs) -
+                   matrix_rhs).norm(), 1e-12);
+        EXPECT_LT((covariance * gpr::linalg::cholesky_inverse(lower) -
+                   matrix_rhs).norm(), 1e-12);
+    };
+    {
+        gpr::EigenMatrix nested;
+        ASSERT_TRUE(gpr::linalg::cholesky(covariance_b, nested));
+        const gpr::EigenMatrix lower_b = dense_L_for_test(nested);
+        EXPECT_EQ((lower_b - expected_b).squaredNorm(), 0.0);
+        EXPECT_EQ((lower_b * lower_b.transpose() - covariance_b).squaredNorm(),
+                  0.0);
+        for (int repetition = 0; repetition < 3; ++repetition) {
+            check_factor(lower_a, covariance_a);
+            check_factor(lower_b, covariance_b);
+        }
+        EXPECT_DOUBLE_EQ(gpr::linalg::trace_product(covariance_a, covariance_b),
+                         covariance_a.cwiseProduct(covariance_b).sum());
+    }
+    check_factor(lower_a, covariance_a);
+    EXPECT_NEAR(gpr::linalg::log_det_cholesky(lower_a), std::log(16.0), 1e-15);
+}
+
+TEST(EigenBackendTest, FailedFactorizationPreservesSuppliedOutput)
+{
+    gpr::EigenMatrix output = gpr::EigenMatrix::Constant(3, 2, 17.0);
+    const gpr::EigenMatrix saved = output;
+    gpr::EigenMatrix indefinite(2, 2);
+    indefinite << 1.0, 2.0, 2.0, 1.0;
+    EXPECT_FALSE(gpr::linalg::cholesky(indefinite, output));
+    ASSERT_EQ(output.rows(), saved.rows());
+    ASSERT_EQ(output.cols(), saved.cols());
+    EXPECT_EQ((output - saved).squaredNorm(), 0.0);
+}

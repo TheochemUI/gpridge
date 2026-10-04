@@ -6,7 +6,7 @@
  * @file Backend.h
  * @brief Linear algebra abstraction layer for GPR hot-path operations.
  *
- * Declares 7 free functions in the @c gpr::linalg namespace that wrap every
+ * Declares 9 free functions in the @c gpr::linalg namespace that wrap every
  * dense linear algebra call on the GPR critical path (Cholesky, triangular
  * solves, inverse, trace-product, log-determinant).  The concrete
  * implementation is selected at compile time via the @c linalg_backend meson
@@ -15,6 +15,7 @@
  * | Define                  | Backend header      | Runtime           |
  * |-------------------------|---------------------|-------------------|
  * | (none / default)        | EigenBackend.h      | Eigen (+ OpenBLAS)|
+ * | @c GPR_LINALG_CHOLMOD   | CholmodBackend.h    | CHOLMOD + Eigen   |
  * | @c GPR_LINALG_STDPAR    | StdParBackend.h     | CBLAS/LAPACKE+TBB |
  * | @c GPR_LINALG_KOKKOS    | KokkosBackend.h     | KokkosKernels     |
  * | @c GPR_LINALG_CUSOLVER  | CusolverBackend.h   | cuSOLVER/cuBLAS   |
@@ -152,6 +153,8 @@ double log_det_cholesky(const EigenMatrix& L);
 // Compile-time backend selection
 #if defined(GPR_LINALG_CUSOLVER)
 #include "CusolverBackend.h"
+#elif defined(GPR_LINALG_CHOLMOD)
+#include "CholmodBackend.h"
 #elif defined(GPR_LINALG_KOKKOS)
 #include "KokkosBackend.h"
 #elif defined(GPR_LINALG_STDPAR)
