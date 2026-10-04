@@ -1001,11 +1001,40 @@ public:
         return myrank_ == 0;
     }
 
+    /// Communicators over the process rows and columns of the grid and the
+    /// world rank of every grid coordinate, created on first use and released
+    /// with the grid. Collective on first use.
+    struct TileCommunicators {
+        MPI_Comm row;
+        MPI_Comm col;
+        const std::vector<int>& rank_of;  ///< indexed by row * npcol + col
+    };
+    TileCommunicators tile_communicators()
+    {
+        if (tile_row_comm_ == MPI_COMM_NULL) {
+            MPI_Comm_split(gpr_comm_, myrow_, mycol_, &tile_row_comm_);
+            MPI_Comm_split(gpr_comm_, mycol_, myrow_, &tile_col_comm_);
+            std::vector<int> coordinates(2 * static_cast<std::size_t>(nprocs_));
+            const int mine[2] = {myrow_, mycol_};
+            MPI_Allgather(mine, 2, MPI_INT, coordinates.data(), 2, MPI_INT,
+                          gpr_comm_);
+            tile_rank_of_.assign(static_cast<std::size_t>(nprow_) * npcol_, -1);
+            for (int r = 0; r < nprocs_; ++r)
+                tile_rank_of_[static_cast<std::size_t>(coordinates[2 * r]) *
+                                  npcol_ +
+                              coordinates[2 * r + 1]] = r;
+        }
+        return {tile_row_comm_, tile_col_comm_, tile_rank_of_};
+    }
+
 private:
     DistributedState() = default;
 
     void release_grids() noexcept
     {
+        if (tile_row_comm_ != MPI_COMM_NULL) MPI_Comm_free(&tile_row_comm_);
+        if (tile_col_comm_ != MPI_COMM_NULL) MPI_Comm_free(&tile_col_comm_);
+        tile_rank_of_.clear();
         for (int* context: {&ictxt_, &lin_ictxt_, &col_ictxt_}) {
             if (*context >= 0) Cblacs_gridexit(*context);
             *context = -1;
@@ -1052,6 +1081,11 @@ private:
 
     // Pre-dup'd communicator reused for every collective.
     MPI_Comm gpr_comm_ = MPI_COMM_NULL;
+
+    // Row and column communicators of the grid (see tile_communicators()).
+    MPI_Comm tile_row_comm_ = MPI_COMM_NULL;
+    MPI_Comm tile_col_comm_ = MPI_COMM_NULL;
+    std::vector<int> tile_rank_of_;
 
     // Cached Cholesky factor (distributed layout)
     std::vector<double> L_cache_;
