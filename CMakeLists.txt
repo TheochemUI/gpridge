@@ -149,7 +149,6 @@ if(NOT rgpot_FOUND)
         FetchContent_Declare(rgpot
             GIT_REPOSITORY https://github.com/HaoZeke/potlib.git
             GIT_TAG ${GPR_OPTIM_RGPOT_REVISION}
-            GIT_SHALLOW TRUE
         )
         set(RGPOT_PURE_LIB ON CACHE BOOL "" FORCE)
         set(RGPOT_WITH_CACHE OFF CACHE BOOL "" FORCE)
@@ -180,7 +179,6 @@ if(GPR_OPTIM_USE_READCON)
         FetchContent_Declare(readcon-core
             GIT_REPOSITORY https://github.com/lode-org/readcon-core.git
             GIT_TAG ${GPR_OPTIM_READCON_REVISION}
-            GIT_SHALLOW TRUE
         )
         FetchContent_MakeAvailable(readcon-core)
         if(TARGET readcon-core)
