@@ -14300,10 +14300,10 @@ TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
         }
     }
     gpr::pairlocal::Geometry left, right;
-    ASSERT_TRUE(gpr::pairlocal::buildGeometry(configuration, left_positions,
-                                              left));
-    ASSERT_TRUE(gpr::pairlocal::buildGeometry(configuration, right_positions,
-                                              right));
+    ASSERT_TRUE(
+        gpr::pairlocal::buildGeometry(configuration, left_positions, left));
+    ASSERT_TRUE(
+        gpr::pairlocal::buildGeometry(configuration, right_positions, right));
     Eigen::VectorXd vector(10);
     for (Eigen::Index c = 0; c < vector.size(); ++c)
         vector(c) = std::cos(0.31 * static_cast<double>(c + 1));
@@ -14323,7 +14323,7 @@ TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
         for (const bool same_geometry: {false, true}) {
             const auto& query = same_geometry ? left : right;
             gpr::pairlocal::TileEvaluator evaluator(left, query, weights,
-                                                     groups);
+                                                    groups);
             for (Eigen::Index i = 0; i < 2; ++i) {
                 for (Eigen::Index j = 0; j < 2; ++j) {
                     evaluator.prepare(i, j);
@@ -14337,30 +14337,36 @@ TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
                             Eigen::MatrixXd tile;
                             evaluator.tile(p, tile);
                             const Eigen::VectorXd expected =
-                                transpose ? Eigen::VectorXd(tile.transpose() * vector)
-                                          : Eigen::VectorXd(tile * vector);
-                            EXPECT_LE((action.row(p).transpose() - expected).norm(),
-                                      2e-12 * std::max(1.0, expected.norm()));
+                                transpose
+                                    ? Eigen::VectorXd(tile.transpose() * vector)
+                                    : Eigen::VectorXd(tile * vector);
+                            EXPECT_LE(
+                                (action.row(p).transpose() - expected).norm(),
+                                2e-12 * std::max(1.0, expected.norm()));
                             constexpr double step = 2e-6;
                             Eigen::VectorXd plus = theta, minus = theta;
-                            for (Eigen::Index fine = 0; fine < theta.size(); ++fine) {
+                            for (Eigen::Index fine = 0; fine < theta.size();
+                                 ++fine) {
                                 const Eigen::Index compact =
                                     fine == 0 || groups.empty()
                                         ? fine
-                                        : 1 + groups[static_cast<std::size_t>(fine - 1)];
+                                        : 1 + groups[static_cast<std::size_t>(
+                                                  fine - 1)];
                                 if (compact == p) {
                                     plus(fine) += step;
                                     minus(fine) -= step;
                                 }
                             }
                             const auto plus_weights =
-                                gpr::pairlocal::weightsFromLogParameters(plus, left.n_pt);
+                                gpr::pairlocal::weightsFromLogParameters(
+                                    plus, left.n_pt);
                             const auto minus_weights =
-                                gpr::pairlocal::weightsFromLogParameters(minus, left.n_pt);
-                            gpr::pairlocal::TileEvaluator plus_kernel(left, query,
-                                                                        plus_weights);
-                            gpr::pairlocal::TileEvaluator minus_kernel(left, query,
-                                                                         minus_weights);
+                                gpr::pairlocal::weightsFromLogParameters(
+                                    minus, left.n_pt);
+                            gpr::pairlocal::TileEvaluator plus_kernel(
+                                left, query, plus_weights);
+                            gpr::pairlocal::TileEvaluator minus_kernel(
+                                left, query, minus_weights);
                             plus_kernel.prepare(i, j);
                             minus_kernel.prepare(i, j);
                             Eigen::MatrixXd plus_tile, minus_tile;
@@ -14369,10 +14375,13 @@ TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
                             const Eigen::MatrixXd difference =
                                 (plus_tile - minus_tile) / (2.0 * step);
                             const Eigen::VectorXd reference =
-                                transpose ? Eigen::VectorXd(difference.transpose() * vector)
-                                          : Eigen::VectorXd(difference * vector);
-                            EXPECT_LE((action.row(p).transpose() - reference).norm(),
-                                      4e-8 * std::max(1.0, reference.norm()));
+                                transpose
+                                    ? Eigen::VectorXd(difference.transpose() *
+                                                      vector)
+                                    : Eigen::VectorXd(difference * vector);
+                            EXPECT_LE(
+                                (action.row(p).transpose() - reference).norm(),
+                                4e-8 * std::max(1.0, reference.norm()));
                         }
                     }
                 }
