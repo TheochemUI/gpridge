@@ -269,6 +269,7 @@ add_library(gpr_optim
     gpr/potentials/NestedEngineOracle.cpp
     gpr/potentials/GprMeanPotential.cpp
     gpr/auxiliary/Distance.cpp
+    gpr/auxiliary/Sha256.cpp
     gpr/auxiliary/CutoffNeighbors.cpp
     gpr/auxiliary/PairCutoff.cpp
     gpr/auxiliary/Gradient.cpp

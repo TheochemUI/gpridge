@@ -6,6 +6,9 @@
 
 #include <cstdlib>
 
+#include "gpr/auxiliary/MlflowFileStore.h"
+#include "gpr/auxiliary/Sha256.h"
+
 #ifdef USE_CAPNP
 #include <capnp/message.h>
 #include <capnp/serialize.h>
@@ -151,6 +154,49 @@ std::unique_ptr<EnginePotential> openEngine(const EngineRequest& request,
     EngineBinding& target = binding != nullptr ? *binding : local;
     if (!resolveEngine(request, target, err)) return nullptr;
     return EnginePotential::open(target.library, target.config, err);
+}
+
+EngineReport reportEngine(const EnginePotential& engine,
+                          const EngineBinding& binding)
+{
+    EngineReport report;
+    report.library = engine.library();
+    report.resolved_path = engine.resolvedPath();
+    report.params_arm = binding.params_arm;
+    report.abi_version = engine.abiVersion();
+    report.model_path = binding.model_path;
+    if (!binding.model_path.empty()) {
+        report.model_sha256 = gpr::sha256File(binding.model_path);
+    }
+    return report;
+}
+
+std::string formatEngineReport(const EngineReport& report)
+{
+    std::string line = "oracle engine: library=" + report.resolved_path +
+                       " abi=" + std::to_string(report.abi_version) +
+                       " arm=" + report.params_arm;
+    if (!report.model_path.empty()) {
+        line += " model=" + report.model_path + " sha256=" +
+                (report.model_sha256.empty() ? "unreadable"
+                                             : report.model_sha256);
+    }
+    return line;
+}
+
+bool recordEngineProvenance(const EngineReport& report)
+{
+    gpr::track::MlflowRun* run = gpr::track::activeRun();
+    if (run == nullptr) return false;
+    run->logParam("engine.library", report.resolved_path);
+    run->logParam("engine.abi_version", static_cast<long>(report.abi_version));
+    run->logParam("engine.params", report.params_arm);
+    if (!report.model_path.empty()) {
+        run->logParam("engine.model_path", report.model_path);
+        run->logParam("engine.model_sha256", report.model_sha256);
+    }
+    run->flush();
+    return true;
 }
 
 }  // namespace pot

@@ -9,12 +9,14 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "gpr/auxiliary/Sha256.h"
 #include "gpr/potentials/EnginePotential.h"
 
 namespace {
@@ -154,4 +156,33 @@ TEST(EnginePotential, ModelStateCountsEvaluationsAndHintsAreAccepted)
     EXPECT_EQ(engine->hint({1, 2, 3, 4, 5, 6, 7, 8}, err), 0) << err;
     EXPECT_NE(engine->hint({}, err), 0);
     EXPECT_NE(err.find("empty hint"), std::string::npos) << err;
+}
+
+TEST(Sha256, MatchesTheFipsVectors)
+{
+    EXPECT_EQ(gpr::sha256Hex("", 0),
+              "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    EXPECT_EQ(gpr::sha256Hex("abc", 3),
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    const std::string two_blocks =
+        "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    EXPECT_EQ(gpr::sha256Hex(two_blocks.data(), two_blocks.size()),
+              "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    const std::string million(1000000, 'a');
+    EXPECT_EQ(gpr::sha256Hex(million.data(), million.size()),
+              "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+TEST(Sha256, HashesAFileAndReportsAnUnreadableOne)
+{
+    const std::string path = ::testing::TempDir() + "/sha256_probe.bin";
+    {
+        std::FILE* f = std::fopen(path.c_str(), "wb");
+        ASSERT_NE(f, nullptr);
+        std::fwrite("abc", 1, 3, f);
+        std::fclose(f);
+    }
+    EXPECT_EQ(gpr::sha256File(path),
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT_TRUE(gpr::sha256File(path + ".missing").empty());
 }
