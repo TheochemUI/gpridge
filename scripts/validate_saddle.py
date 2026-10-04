@@ -220,13 +220,15 @@ def refined_positive_complement(atoms, curvatures, modes, resolution, step, eval
     if (weak == 0 and not refine_lowest) or curvatures[0] > resolution:
         return None
     root_mass = np.sqrt(np.repeat(atoms.get_masses(), 3))
-    positive_modes = modes[:, 1:weak + 1]
+    positive_modes = modes[:, 1 : weak + 1]
     indices = np.arange(0 if refine_lowest else 1, weak + 1)
     cartesian = modes[:, indices] / root_mass[:, None]
     norms = np.linalg.norm(cartesian, axis=0)
     directions = cartesian / norms
     center = atoms.positions.ravel()
-    offsets = step * directions.T[:, None, :] * np.array([1, -1, 0.5, -0.5])[None, :, None]
+    offsets = (
+        step * directions.T[:, None, :] * np.array([1, -1, 0.5, -0.5])[None, :, None]
+    )
     positions = center + offsets.reshape(-1, center.size)
     gradients = np.asarray(evaluate(positions), dtype=float)
     if gradients.shape != positions.shape or not np.isfinite(gradients).all():
@@ -235,32 +237,42 @@ def refined_positive_complement(atoms, curvatures, modes, resolution, step, eval
     fine = ((gradients[2::4] - gradients[3::4]) / step).T
     all_action = ((4 * fine - coarse) / 3) * norms / root_mass[:, None]
     all_truncation = ((coarse - fine) / 3) * norms / root_mass[:, None]
-    action = all_action[:, int(refine_lowest):]
-    truncation = all_truncation[:, int(refine_lowest):]
+    action = all_action[:, int(refine_lowest) :]
+    truncation = all_truncation[:, int(refine_lowest) :]
     projected = positive_modes.T @ action
     symmetric = 0.5 * (projected + projected.T)
     projected_error = positive_modes.T @ truncation
-    errors = (0.5 * (np.abs(projected_error) + np.abs(projected_error.T))
-              + np.abs(0.5 * (projected - projected.T)))
+    errors = 0.5 * (np.abs(projected_error) + np.abs(projected_error.T)) + np.abs(
+        0.5 * (projected - projected.T)
+    )
     comparison = np.zeros((dimension - 1, dimension - 1))
     comparison[:weak, :weak] = -np.abs(symmetric) - errors
     comparison[np.arange(weak), np.arange(weak)] = np.diag(symmetric) - np.diag(errors)
-    tail_modes = modes[:, weak + 1:]
+    tail_modes = modes[:, weak + 1 :]
     coupling = np.abs(tail_modes.T @ action) + np.abs(tail_modes.T @ truncation)
     comparison[weak:, :weak] = -coupling
     comparison[:weak, weak:] = -coupling.T
     tail = np.arange(weak, dimension - 1)
-    comparison[tail, tail] = curvatures[weak + 1:] - resolution
+    comparison[tail, tail] = curvatures[weak + 1 :] - resolution
     orthogonality = np.linalg.norm(modes.T @ modes - np.eye(dimension))
     allowance = (orthogonality + 64 * np.finfo(float).eps * dimension) * (
-        np.linalg.norm(comparison) + np.linalg.norm(all_action)
-        + np.linalg.norm(all_truncation) + np.linalg.norm(curvatures))
-    lower = (float(np.linalg.eigvalsh(comparison)[0] - allowance)
-             if dimension > 1 else float("inf"))
+        np.linalg.norm(comparison)
+        + np.linalg.norm(all_action)
+        + np.linalg.norm(all_truncation)
+        + np.linalg.norm(curvatures)
+    )
+    lower = (
+        float(np.linalg.eigvalsh(comparison)[0] - allowance)
+        if dimension > 1
+        else float("inf")
+    )
     negative_upper = float(curvatures[0] + resolution)
     if refine_lowest:
-        negative_upper = float(modes[:, 0] @ all_action[:, 0]
-                               + abs(modes[:, 0] @ all_truncation[:, 0]) + allowance)
+        negative_upper = float(
+            modes[:, 0] @ all_action[:, 0]
+            + abs(modes[:, 0] @ all_truncation[:, 0])
+            + allowance
+        )
     # Symmetric completion supplies the reported frequencies and directions.
     # The separate measured bounds determine whether its index is resolved.
     nominal = np.diag(curvatures)
@@ -268,7 +280,8 @@ def refined_positive_complement(atoms, curvatures, modes, resolution, step, eval
     nominal[:, indices] = projected_actions
     nominal[indices, :] = projected_actions.T
     nominal[np.ix_(indices, indices)] = 0.5 * (
-        projected_actions[indices, :] + projected_actions[indices, :].T)
+        projected_actions[indices, :] + projected_actions[indices, :].T
+    )
     refined_curvatures, refined_rotation = np.linalg.eigh(nominal)
     return {
         "physical_dimension": dimension,
@@ -322,13 +335,25 @@ def analyze_saddle(
     n_imag = int(imag.sum())
     first_order = n_imag == 1 and not np.any(unresolved)
     refinement = None
-    if (not first_order and n_imag <= 1 and np.any(unresolved)
-            and refinement_evaluator is not None):
+    if (
+        not first_order
+        and n_imag <= 1
+        and np.any(unresolved)
+        and refinement_evaluator is not None
+    ):
         refinement = refined_positive_complement(
-            atoms, eigvals, basis @ eigvecs, eigenvalue_tolerance,
-            displacement, refinement_evaluator)
-        if (refinement is not None and refinement["positive_lower_bound"] > 0
-                and refinement["negative_upper_bound"] < 0):
+            atoms,
+            eigvals,
+            basis @ eigvecs,
+            eigenvalue_tolerance,
+            displacement,
+            refinement_evaluator,
+        )
+        if (
+            refinement is not None
+            and refinement["positive_lower_bound"] > 0
+            and refinement["negative_upper_bound"] < 0
+        ):
             first_order = True
             unresolved[:] = False
             eigvals = np.asarray(refinement["refined_curvatures"])
