@@ -652,7 +652,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     };
     std::vector<gpr::optim::MeasuredHessianColumn> columns;
     std::vector<ColumnStencil> stencils;
-    std::vector<double> cubic;
+    Eigen::MatrixXd second_differences = Eigen::MatrixXd::Zero(n, dimension);
     columns.reserve(static_cast<std::size_t>(dimension));
     for (Eigen::Index j = 0; j < dimension; ++j) {
         const Eigen::VectorXd g_plus =
@@ -672,7 +672,7 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
                            Q.transpose() * coarse, physical_variance(error),
                            false});
         stencils.push_back({coarse, even});
-        cubic.push_back(2.0 * Q.col(j).dot(even) / (h * h));
+        second_differences.col(j) = (2.0 / (h * h)) * even;
     }
     // Refinement of a coarse column: two calls at half the step; the
     // Richardson combination is exact through the quartic force term and
@@ -717,12 +717,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
     const Eigen::VectorXd gradient_physical = Q.transpose() * g_ci;
     gpr::optim::SmoothedCurvatureSpectrum smoothed;
     const auto stationarity_floor = [&](Eigen::Index k) {
-        double b = 0.0;
-        for (std::size_t j = 0; j < columns.size(); ++j) {
-            const double overlap =
-                smoothed.modes.col(k).dot(columns[j].direction);
-            b += overlap * overlap * cubic[j];
-        }
+        const double b = gpr::optim::axisStencilDirectionalCubic(
+            Q, second_differences, Q * smoothed.modes.col(k));
         const double f = gradient_physical.dot(smoothed.modes.col(k));
         return std::sqrt(2.0 * std::max(b * f, 0.0));
     };
@@ -810,12 +806,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
             // Index two at the point; the escape is worth its calls only
             // when the stationary point has index two as well (the
             // cubic model along the mode, see the dimer's certificate).
-            double b = 0.0;
-            for (std::size_t j = 0; j < columns.size(); ++j) {
-                const double overlap =
-                    smoothed.modes.col(1).dot(columns[j].direction);
-                b += overlap * overlap * cubic[j];
-            }
+            const double b = gpr::optim::axisStencilDirectionalCubic(
+                Q, second_differences, Q * smoothed.modes.col(1));
             const double f = gradient_physical.dot(smoothed.modes.col(1));
             const double sigma_f = h * smoothed.measured_spreads(1);
             const double sigma_b = 2.0 * sigma_f / (h * h);

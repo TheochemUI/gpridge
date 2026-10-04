@@ -1170,3 +1170,37 @@ TEST(SmoothedCurvatureSpectrum, StationaryPosteriorIgnoresModeOrientation)
         EXPECT_EQ(positive.force_decidable, negative.force_decidable);
     }
 }
+
+TEST(SmoothedCurvatureSpectrum, AxisStencilCubicIsOddInTheMode)
+{
+    // E = sum_j T_jjj x_j^3 / 6 + sum_{j!=k} T_jjk x_j^2 x_k / 2: the cubic
+    // the axis stencils retain. Its coefficient along v is T[v, v, v].
+    const Eigen::Matrix3d axes = Eigen::Matrix3d::Identity();
+    Eigen::Matrix3d second_differences;  // column j is T[u_j, u_j, .]
+    second_differences << 1.3, -0.4, 0.2,  //
+        0.7, -0.9, 0.5,                    //
+        -0.6, 0.8, 1.1;
+    const Eigen::Vector3d mode = Eigen::Vector3d(0.3, -0.5, 0.8).normalized();
+    double expected = 0.0;  // T[v, v, v] with T_ijk = 0 for distinct i, j, k
+    for (Eigen::Index j = 0; j < 3; ++j) {
+        for (Eigen::Index k = 0; k < 3; ++k) {
+            const double t = second_differences(k, j);  // T_jjk
+            expected += (j == k ? 1.0 : 3.0) * mode(j) * mode(j) * mode(k) * t;
+        }
+    }
+    const double forward = gpr::optim::axisStencilDirectionalCubic(
+        axes, second_differences, mode);
+    const double reversed = gpr::optim::axisStencilDirectionalCubic(
+        axes, second_differences, -mode);
+    EXPECT_NEAR(forward, expected, 1e-14);
+    EXPECT_NEAR(reversed, -expected, 1e-14);
+    // The stationarity floor sqrt(2 max(b f, 0)) must not depend on the sign
+    // of the mode: f flips with the mode, so b must flip with it too.
+    const Eigen::Vector3d gradient(0.2, -0.1, 0.4);
+    EXPECT_NEAR(forward * gradient.dot(mode), reversed * gradient.dot(-mode),
+                1e-14);
+    // Reversing a measured axis leaves its second difference unchanged.
+    EXPECT_NEAR(gpr::optim::axisStencilDirectionalCubic(
+                    -axes, second_differences, mode),
+                forward, 1e-14);
+}
