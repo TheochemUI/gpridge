@@ -15,8 +15,8 @@ phi'(a) <= (2 c1 - 1) phi'(0)
 #+end_example
 
 Here =phi'(0) < 0=, =0 < c1 < 1/2=, and =c1 < c2 < 1=.
-The solver checks finite values and gradients. Coordinate clipping requires
-the slope checks along the actual displacement. Gradient stopping uses the
+The solver checks finite values and gradients. Approximate Wolfe acceptance
+after coordinate clipping checks slopes along the actual displacement. Gradient stopping uses the
 configured tolerance independently of the value window.
 
 * Guarantees and limits
