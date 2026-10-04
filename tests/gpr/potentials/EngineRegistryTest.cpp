@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -212,5 +213,184 @@ TEST(EngineRegistry, ReportFlagsAnUnreadableModelAndSkipsEnginesWithoutOne)
     report.model_path.clear();
     EXPECT_EQ(pot::formatEngineReport(report).find("model="),
               std::string::npos);
+}
+
+namespace {
+
+// A scratch install tree holding the in-tree engine under a table name.
+struct ScratchTree {
+    std::filesystem::path root;
+    explicit ScratchTree(const std::string& name)
+        : root(std::filesystem::path(::testing::TempDir()) / name)
+    {
+        std::filesystem::remove_all(root);
+        std::filesystem::create_directories(root);
+    }
+    ~ScratchTree()
+    {
+        std::filesystem::remove_all(root);
+    }
+    std::string install(const std::filesystem::path& relative_dir) const
+    {
+        const auto dir = root / relative_dir;
+        std::filesystem::create_directories(dir);
+        std::filesystem::copy_file(
+            fakeLibrary(), dir / "libuma_engine.so",
+            std::filesystem::copy_options::overwrite_existing);
+        return dir.string();
+    }
+};
+
+struct EnvGuard {
+    std::string name, saved;
+    bool had;
+    explicit EnvGuard(const char* n) : name(n)
+    {
+        const char* v = std::getenv(n);
+        had = v != nullptr;
+        if (had) saved = v;
+        unsetenv(n);
+    }
+    ~EnvGuard()
+    {
+        if (had)
+            setenv(name.c_str(), saved.c_str(), 1);
+        else
+            unsetenv(name.c_str());
+    }
+};
+
+}  // namespace
+
+TEST(OraclePath, DefaultIsTheEngineWhereOneLoadsThroughTheGenericTable)
+{
+    for (const char* name: {"uma", "omol"}) {
+        const auto choice = pot::selectOraclePath("", name);
+        EXPECT_TRUE(choice.engine) << name;
+        EXPECT_TRUE(pot::selectOraclePath("auto", name).engine);
+    }
+    for (const char* name: {"metatomic", "xtb", "gfn2", "gfnff", "lj", "cuh2",
+                            "mopac", "nwchem"}) {
+        const auto choice = pot::selectOraclePath("", name);
+        EXPECT_FALSE(choice.engine) << name;
+        EXPECT_NE(choice.reason.find("no generic engine"), std::string::npos)
+            << choice.reason;
+    }
+}
+
+TEST(OraclePath, ExplicitChoicesAreHonouredForEveryName)
+{
+    EXPECT_FALSE(pot::selectOraclePath("direct", "uma").engine);
+    EXPECT_TRUE(pot::selectOraclePath("engine", "lj").engine);
+    const auto line =
+        pot::formatOraclePath(pot::selectOraclePath("direct", "uma"), "uma");
+    EXPECT_NE(line.find("[startup] oracle path=direct"), std::string::npos)
+        << line;
+    EXPECT_NE(line.find("--oracle-path direct"), std::string::npos) << line;
+    EXPECT_NE(
+        pot::formatOraclePath(pot::selectOraclePath("", "uma"), "uma")
+            .find(
+                "[startup] oracle path=engine potential=uma reason=\"default"),
+        std::string::npos);
+}
+
+TEST(EngineSearch, FindsTheLibraryWithoutAFlagInEachDefaultPlace)
+{
+    ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
+    EnvGuard guard("RGPOT_ENGINE_PATH");
+    struct Case {
+        const char* name;
+        const char* relative;
+        bool via_env;
+    };
+    // prefix/bin is the executable's directory; the install prefix is above it.
+    const Case cases[] = {
+        {"install_lib", "prefix/lib", false},
+        {"install_lib64", "prefix/lib64", false},
+        {"beside_exe", "prefix/bin", false},
+        {"build_tree", "prefix/bin/subprojects/rgpot/CppCore/rgpot/UmaPot",
+         false},
+        {"env_path", "elsewhere", true},
+    };
+    for (const Case& c: cases) {
+        SCOPED_TRACE(c.name);
+        ScratchTree tree(std::string("engine_search_") + c.name);
+        const std::string where = tree.install(c.relative);
+        std::filesystem::create_directories(tree.root / "prefix" / "bin");
+        auto request = uma();
+        request.executable_dir = (tree.root / "prefix" / "bin").string();
+        if (c.via_env) setenv("RGPOT_ENGINE_PATH", where.c_str(), 1);
+        pot::EngineBinding binding;
+        std::string err;
+        auto engine = pot::openEngine(request, err, &binding);
+        ASSERT_NE(engine, nullptr) << err;
+        EXPECT_EQ(std::filesystem::path(binding.library).parent_path(),
+                  std::filesystem::path(where).lexically_normal());
+        EXPECT_FALSE(binding.searched.empty());
+        unsetenv("RGPOT_ENGINE_PATH");
+    }
+}
+
+TEST(EngineSearch, AnExplicitDirectoryIsAuthoritativeAndNamedWhenEmpty)
+{
+    EnvGuard guard("RGPOT_ENGINE_PATH");
+    ScratchTree tree("engine_search_explicit");
+    tree.install("prefix/lib");
+    auto request = uma();
+    request.engine_dir = (tree.root / "empty").string();
+    request.executable_dir = (tree.root / "prefix" / "bin").string();
+    std::string err;
+    EXPECT_EQ(pot::openEngine(request, err), nullptr);
+    EXPECT_NE(err.find((tree.root / "empty" / "libuma_engine.so").string()),
+              std::string::npos)
+        << err;
+}
+
+TEST(EngineSearch, FlagsOutrankTheEnvironmentAndTheDefaults)
+{
+    ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
+    EnvGuard guard("RGPOT_ENGINE_PATH");
+    ScratchTree tree("engine_search_priority");
+    const std::string flag_dir = tree.install("flag");
+    const std::string env_dir = tree.install("env");
+    tree.install("prefix/lib");
+    setenv("RGPOT_ENGINE_PATH", env_dir.c_str(), 1);
+    auto request = uma();
+    request.executable_dir = (tree.root / "prefix" / "bin").string();
+    pot::EngineBinding binding;
+    std::string err;
+    ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
+    EXPECT_EQ(std::filesystem::path(binding.library).parent_path(),
+              std::filesystem::path(env_dir));
+    request.engine_dir = flag_dir;
+    ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
+    EXPECT_EQ(std::filesystem::path(binding.library).parent_path(),
+              std::filesystem::path(flag_dir));
+}
+
+TEST(EngineSearch, MissingLibraryNamesEveryPlaceSearchedAndDoesNotFallBack)
+{
+    EnvGuard guard("RGPOT_ENGINE_PATH");
+    ScratchTree tree("engine_search_missing");
+    std::filesystem::create_directories(tree.root / "prefix" / "bin");
+    setenv("RGPOT_ENGINE_PATH", "/nonexistent/a:/nonexistent/b", 1);
+    auto request = uma();
+    request.executable_dir = (tree.root / "prefix" / "bin").string();
+    std::string err;
+    auto engine = pot::openEngine(request, err);
+    EXPECT_EQ(engine, nullptr);
+    for (const std::string& place:
+         {std::string("/nonexistent/a"), std::string("/nonexistent/b"),
+          (tree.root / "prefix" / "lib").string(),
+          (tree.root / "prefix" / "lib64").string(),
+          (tree.root / "prefix" / "bin").string(),
+          (tree.root / "prefix" / "bin" / "subprojects" / "rgpot" / "CppCore" /
+           "rgpot" / "UmaPot")
+              .string(),
+          std::string("loader's search path")}) {
+        EXPECT_NE(err.find(place), std::string::npos)
+            << "'" << place << "' missing from: " << err;
+    }
+    EXPECT_NE(err.find("libuma_engine.so"), std::string::npos) << err;
 }
 #endif  // USE_CAPNP

@@ -391,7 +391,9 @@ struct CliArgs {
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
     // --oracle-path engine|direct: reach the potential through its rgpot
     // engine plugin, or through the backend compiled into this binary.
-    std::string oracle_path = "direct";
+    // "auto" (unset) takes the engine where one loads through the generic
+    // table and the compiled-in backend elsewhere.
+    std::string oracle_path = "auto";
     std::string potential_library;   // --potential-library PATH (engine path)
     std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
@@ -1244,13 +1246,15 @@ constexpr FlagDoc kFlagDocs[] = {
      "UMA task head. Default omol."},
     {"Oracle / potential", "--oracle-path engine|direct",
      "Reach the potential through its rgpot engine plugin (engine) or the "
-     "backend compiled into this binary (direct). Default direct."},
+     "backend compiled into this binary (direct). Default: the engine for "
+     "potentials with a generic engine (UMA today), direct for the rest."},
     {"Oracle / potential", "--potential-library PATH",
      "Engine library to load instead of the potential name's default "
-     "(--oracle-path engine)."},
+     "(engine path)."},
     {"Oracle / potential", "--engine-dir DIR",
-     "Directory holding the engine libraries (--oracle-path engine); "
-     "else $RGPOT_ENGINE_PATH, else the loader's search path."},
+     "Directory holding the engine libraries (engine path); else "
+     "$RGPOT_ENGINE_PATH, the install prefix's lib next to the executable, "
+     "the build tree's rgpot subproject, then the loader's search path."},
     {"Oracle / potential", "--uma-charge N", "UMA total charge. Default 0."},
     {"Oracle / potential", "--uma-spin N",
      "UMA spin multiplicity (fairchem atoms.info[\"spin\"]). Default 1."},
@@ -3593,7 +3597,14 @@ int main(int argc, char** argv)
 #ifdef GPRN_HAS_MOPAC
     potential_available = potential_available || cli.potential == "mopac";
 #endif
-    if (cli.oracle_path == "engine") {
+    const pot::OraclePathChoice oracle_choice =
+        pot::selectOraclePath(cli.oracle_path, cli.potential);
+    if (log_rank == 0) {
+        std::cout << pot::formatOraclePath(oracle_choice, cli.potential)
+                  << "\n";
+    }
+    pot::recordOraclePath(oracle_choice);
+    if (oracle_choice.engine) {
         potential_available = pot::engineRegistryKnows(cli.potential);
     }
     if (!potential_available) {
@@ -3617,7 +3628,7 @@ int main(int argc, char** argv)
     const bool metatomic_so3_probe = cli.metatomic_so3_probe;
     const bool metatomic_deterministic = cli.metatomic_deterministic;
     const NwchemPotentialConfig nwchem_config = makeNwchemPotentialConfig(cli);
-    const bool oracle_engine = cli.oracle_path == "engine";
+    const bool oracle_engine = oracle_choice.engine;
     pot::EngineRequest engine_request;
     engine_request.potential = cli.potential;
     engine_request.model_path = cli.model_path != nullptr ? cli.model_path : "";
@@ -3664,7 +3675,7 @@ int main(int argc, char** argv)
             if (potential_name == "metatomic" &&
                 (metatomic_rotations > 0 || metatomic_so3_probe ||
                  metatomic_uncertainty > 0.0 || metatomic_deterministic)) {
-                std::cerr << "--oracle-path engine: metatomic rotation "
+                std::cerr << "oracle path engine: metatomic rotation "
                              "averaging, probes, uncertainty and the "
                              "determinism policy need --oracle-path direct\n";
                 std::exit(1);
@@ -3674,7 +3685,7 @@ int main(int argc, char** argv)
             std::shared_ptr<pot::EnginePotential> engine =
                 pot::openEngine(engine_request, engine_error, &binding);
             if (!engine) {
-                std::cerr << "--oracle-path engine: " << engine_error << "\n";
+                std::cerr << "oracle path engine: " << engine_error << "\n";
                 std::exit(1);
             }
             if (!engine_reported->exchange(true)) {

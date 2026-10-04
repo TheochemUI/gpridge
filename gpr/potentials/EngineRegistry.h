@@ -23,6 +23,9 @@ struct EngineRequest {
     int spin = 1;                    ///< --uma-spin (multiplicity)
     std::string library;     ///< --potential-library: overrides the table
     std::string engine_dir;  ///< --engine-dir: where the table's names live
+    /// Directory of the running executable, for the default search; empty
+    /// takes it from /proc/self/exe.
+    std::string executable_dir;
 };
 
 /// A name resolved to an engine library and the capnp params message it takes.
@@ -31,7 +34,44 @@ struct EngineBinding {
     std::string params_arm;             ///< capnp root struct, e.g. UmaParams
     std::vector<unsigned char> config;  ///< flat-array message
     std::string model_path;             ///< the model the engine will load
+    /// Directories looked in for the table's library name, in order. Empty
+    /// when the library was given explicitly.
+    std::vector<std::string> searched;
 };
+
+/// Which route a run takes to its potential, and why.
+struct OraclePathChoice {
+    bool engine = false;
+    std::string reason;
+};
+
+/// True when the registry has an engine that loads through the generic
+/// rgpot_engine_* table today (UMA).
+bool engineIsGeneric(const std::string& potential);
+
+/// Pick the route. @p requested is "engine" or "direct" as given on the
+/// command line, or empty/"auto" for the default: the engine for a potential
+/// with a generic engine, the compiled-in backend for the rest, and for all
+/// of them when the binary has no Cap'n Proto. An explicit request is always
+/// honoured; a missing engine library is then an error, never a fall back.
+OraclePathChoice selectOraclePath(const std::string& requested,
+                                  const std::string& potential);
+
+/// One startup line (gpr/StartupReport.h): "[startup] oracle path=engine
+/// potential=uma reason=\"...\"".
+std::string formatOraclePath(const OraclePathChoice& choice,
+                             const std::string& potential);
+
+/// Record the choice on the active tracking run as `oracle.path`.
+bool recordOraclePath(const OraclePathChoice& choice);
+
+/// Directories searched for a table library when no --engine-dir is given,
+/// in order: --engine-dir (listed first when present), $RGPOT_ENGINE_PATH
+/// (colon separated), the install prefix's lib and lib64 next to the
+/// executable, the executable's own directory, then the build tree's rgpot
+/// subproject below it.
+std::vector<std::string> engineSearchDirectories(const EngineRequest& request,
+                                                 const std::string& potential);
 
 /// True when the registry maps @p potential to an engine params arm.
 bool engineRegistryKnows(const std::string& potential);

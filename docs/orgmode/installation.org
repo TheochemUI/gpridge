@@ -158,6 +158,21 @@ library and =verified= or =UNVERIFIED=. A library that is not part of the build
 or that ships no stamp in the configuration (rgpot without the Rust core) is
 listed as =UNVERIFIED= with the reason, and configure prints a warning for it.
 
+** UMA engine library (run-time requirement)
+
+=gprn= and =gprd= reach UMA (=--potential uma|omol=) through the rgpot engine
+plugin =libuma_engine.so= by default, so the library is a run-time requirement
+for UMA. It is found without a flag in a packaged runtime (the install prefix's
+=lib= next to the executable, or the =subprojects/rgpot/CppCore/rgpot/UmaPot=
+directory below it) and in a development build tree; =--engine-dir=,
+=$RGPOT_ENGINE_PATH= and =--potential-library= override the search. When the
+library is not found, the run stops with an error that lists every place it
+looked; it does not fall back to the backend compiled into the binary.
+=--oracle-path direct= selects that backend explicitly for one more release.
+Potentials without a generic engine on the rgpot side (metatomic, xtb, lj,
+cuh2, mopac, nwchem, skala) keep the compiled-in backend, and the startup
+report says which path the run used.
+
 ** EESSI overlay build
 
 On hosts with =/cvmfs/software.eessi.io= available (native or through
