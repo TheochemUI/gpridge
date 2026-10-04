@@ -41,55 +41,9 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     return true;
 }
 
-inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
-                                     const Eigen::VectorXd& b)
-{
-    return L.triangularView<Eigen::Lower>().solve(b);
-}
-
-inline Eigen::VectorXd back_solve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b)
-{
-    return L.transpose().triangularView<Eigen::Upper>().solve(b);
-}
-
-inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
-{
-    return L.triangularView<Eigen::Lower>().solve(B);
-}
-
-inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
-{
-    return L.transpose().triangularView<Eigen::Upper>().solve(B);
-}
-
-inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
-    const EigenMatrix& L, const EigenMatrix& B)
-{
-    const EigenMatrix X = forward_solve_mat(L, B);
-    return X.colwise().squaredNorm().transpose();
-}
-
-inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
-{
-    EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(
-        EigenMatrix::Identity(L.rows(), L.cols()));
-    EigenMatrix invC;
-    invC.noalias() = L_inv.transpose() * L_inv;
-    return invC;
-}
-
-inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
-{
-    return A.cwiseProduct(B).sum();
-}
-
-inline double log_det_cholesky(const EigenMatrix& L)
-{
-    return L.diagonal().array().log().sum();
-}
-
 }  // namespace linalg
 }  // namespace gpr
+
+#include "DenseFactorOperations.h"
 
 #endif  // GPR_LINALG_EIGENBACKEND_H_
