@@ -103,8 +103,8 @@ TEST_F(PrecisionMatrixTest, EnergyEquivalence)
     gpr_prec.optimize(obs);
 
     // Both should have converged (or at least not failed)
-    EXPECT_FALSE(gpr_chol.failedOptimizer);
-    EXPECT_FALSE(gpr_prec.failedOptimizer);
+    EXPECT_FALSE(gpr_chol.failedOptim());
+    EXPECT_FALSE(gpr_prec.failedOptim());
 }
 
 TEST_F(PrecisionMatrixTest, PredictionEquivalence)
