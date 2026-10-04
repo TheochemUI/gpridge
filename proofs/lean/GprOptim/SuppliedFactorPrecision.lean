@@ -37,15 +37,46 @@ def precisionA : Matrix (Fin 3) (Fin 3) ℚ :=
 def precisionB : Matrix (Fin 3) (Fin 3) ℚ :=
   !![3/2, -3/16, -1/4; -3/16, 5/64, 1/16; -1/4, 1/16, 1/4]
 
-theorem first_factor_reconstructs : lowerA * lowerAᵀ = covarianceA := by decide
-theorem second_factor_reconstructs : lowerB * lowerBᵀ = covarianceB := by decide
-theorem first_precision_identity : covarianceA * precisionA = 1 := by decide
-theorem second_precision_identity : covarianceB * precisionB = 1 := by decide
+theorem first_factor_reconstructs : lowerA * lowerAᵀ = covarianceA := by
+  ext i j
+  fin_cases i <;> fin_cases j <;>
+    norm_num [lowerA, covarianceA, Matrix.mul_apply, Fin.sum_univ_three]
+
+theorem second_factor_reconstructs : lowerB * lowerBᵀ = covarianceB := by
+  ext i j
+  fin_cases i <;> fin_cases j <;>
+    norm_num [lowerB, covarianceB, Matrix.mul_apply, Fin.sum_univ_three]
+
+theorem first_precision_identity : covarianceA * precisionA = 1 := by
+  ext i j
+  fin_cases i <;> fin_cases j <;>
+    norm_num [covarianceA, precisionA, Matrix.mul_apply, Fin.sum_univ_three]
+
+theorem second_precision_identity : covarianceB * precisionB = 1 := by
+  ext i j
+  fin_cases i <;> fin_cases j <;>
+    norm_num [covarianceB, precisionB, Matrix.mul_apply, Fin.sum_univ_three]
+
 theorem covariances_do_not_commute :
-    covarianceA * covarianceB ≠ covarianceB * covarianceA := by decide
-theorem first_solution : precisionA.mulVec ![-1, -1/2, 65/2] = ![1, -1/2, 2] := by decide
-theorem second_solution : precisionB.mulVec ![1, -14, 25/2] = ![1, -1/2, 2] := by decide
+    covarianceA * covarianceB ≠ covarianceB * covarianceA := by
+  intro h
+  have selected := congrArg (fun m : Matrix (Fin 3) (Fin 3) ℚ => m 0 1) h
+  norm_num [covarianceA, covarianceB, Matrix.mul_apply, Fin.sum_univ_three] at selected
+
+theorem first_solution : precisionA.mulVec ![-1, -1/2, 65/2] = ![1, -1/2, 2] := by
+  funext i
+  fin_cases i <;>
+    norm_num [precisionA, Matrix.mulVec, dotProduct, Fin.sum_univ_three]
+
+theorem second_solution : precisionB.mulVec ![1, -14, 25/2] = ![1, -1/2, 2] := by
+  funext i
+  fin_cases i <;>
+    norm_num [precisionB, Matrix.mulVec, dotProduct, Fin.sum_univ_three]
+
 theorem stale_precision_changes_solution :
-    precisionB.mulVec ![-1, -1/2, 65/2] ≠ ![1, -1/2, 2] := by decide
+    precisionB.mulVec ![-1, -1/2, 65/2] ≠ ![1, -1/2, 2] := by
+  intro h
+  have selected := congrFun h 0
+  norm_num [precisionB, Matrix.mulVec, dotProduct, Fin.sum_univ_three] at selected
 
 end SuppliedFactorPrecision
