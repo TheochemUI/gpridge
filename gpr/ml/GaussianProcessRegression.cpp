@@ -772,6 +772,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     fps_options.metric = parameters.fps_metric.value;
     PriorBase prior_parameters;
 
+    use_precision_ = parameters.use_precision.value;
     sigma2 = parameters.gp_sigma2.value;
     jitter_sigma2 = parameters.jitter_sigma2.value;
     report_level = parameters.report_level.value;

@@ -1448,6 +1448,16 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         hssvd_trace_weighted_basis_ = &hssvd_objective_trace_weighted_basis_;
         hssvd_trace_inv_noise_ = hssvd_objective_trace_inv_noise_;
         hssvd_trace_direct_inverse_ = hssvd_objective_trace_direct_inverse_;
+    } else if (use_precision_) {
+#ifdef GPR_LINALG_SCALAPACK
+        // The replicated inverse supplies this opt-in matrix product. The
+        // distributed derivative trace keeps its own local inverse workspace.
+        const EigenMatrix precision = backend().cholesky_inverse(L);
+        alpha.noalias() = precision * permuteTrainingVector(y);
+#else
+        invC = backend().cholesky_inverse(L);
+        alpha.noalias() = invC * permuteTrainingVector(y);
+#endif
     } else {
         // Keep the SCG algebra in terms of the Cholesky factor and solves:
         // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
@@ -1469,7 +1479,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const double inverse_seconds = 0.0;
 #else
     double inverse_seconds = 0.0;
-    if (!use_hssvd_gradient) {
+    if (!use_hssvd_gradient && !use_precision_) {
         const auto inverse_start =
             profile_gradient_split ? std::chrono::steady_clock::now()
                                    : std::chrono::steady_clock::time_point{};

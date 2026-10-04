@@ -150,6 +150,17 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
     a = backend().back_solve(L, b);
 }
 
+void GaussianProcessRegression::calculatePosteriorMeanPrediction(
+    const Eigen::VectorXd& y)
+{
+    if (use_precision_) {
+        const EigenMatrix precision = backend().cholesky_inverse(L);
+        a.noalias() = precision * permuteTrainingVector(y);
+    } else {
+        calculatePosteriorMeanPrediction();
+    }
+}
+
 bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 {
     return false;
@@ -311,7 +322,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     Eigen::LLT<EigenMatrix> full_llt(K_dense);
     if (full_llt.info() != Eigen::Success) {
         calculateMeanPrediction(y);
-        calculatePosteriorMeanPrediction();
+        calculatePosteriorMeanPrediction(y);
         return;
     }
 
@@ -341,7 +352,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                 << pcg_result.final_residual
                 << "); falling back to the direct solve\n";
         calculateMeanPrediction(y);
-        calculatePosteriorMeanPrediction();
+        calculatePosteriorMeanPrediction(y);
         return;
     }
     a = permuteTrainingVector(pcg_result.x);
@@ -363,7 +374,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     }
 #else
     calculateMeanPrediction(y);
-    calculatePosteriorMeanPrediction();
+    calculatePosteriorMeanPrediction(y);
     // Calibration uses the same alpha and inverse diagonal on every backend.
     // Both vectors share the factor's training permutation; the median is
     // independent of that ordering.
