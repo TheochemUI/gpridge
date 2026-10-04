@@ -295,7 +295,6 @@ private:
         if (sym.rows() >
             static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
             return false;
-        Eigen::MatrixXd a = sym;
         const char jobz = 'V';
         const char uplo = 'L';
         const int n = static_cast<int>(sym.rows());
@@ -306,6 +305,9 @@ private:
         evecs.resize(n, n);
         std::vector<int> isuppz(static_cast<std::size_t>(std::max(1, 2 * n)));
 
+        // DSYEVR's workspace query returns allocation sizes without reading A.
+        // Populate the matrix only for the eigensolve.
+        Eigen::MatrixXd a(n, n);
         int lwork = -1;
         int liwork = -1;
         int info = 0;

@@ -1688,6 +1688,59 @@ TEST_CASE("StableBasisND: LAPACK RRR dual weights match exact posterior action",
     CHECK(quad_rel < 1e-8);
 }
 
+TEST_CASE(
+    "StableBasisND: LAPACK RRR factorization is repeatable bit for bit",
+    "[hssvd][dual][lapack]")
+{
+    // Independent factorizations must preserve the retained spectrum and
+    // basis exactly for a fixed kernel and LAPACK implementation.
+    constexpr Eigen::Index n = 64;
+    constexpr Eigen::Index r = 28;
+    std::mt19937 rng(20260605);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd Z(n, r);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < r; ++j) Z(i, j) = nd(rng);
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
+    const Eigen::MatrixXd U =
+        qr.householderQ() * Eigen::MatrixXd::Identity(n, r);
+    Eigen::VectorXd s(r);
+    for (Eigen::Index i = 0; i < r; ++i)
+        s(i) = std::pow(0.83, static_cast<double>(i));
+    // The noise-floor tail lies near the singular-value truncation threshold.
+    Eigen::MatrixXd K =
+        U * s.array().square().matrix().asDiagonal() * U.transpose();
+    K.diagonal().array() += 1.0e-13;
+    K = (0.5 * (K + K.transpose())).eval();
+
+    constexpr double sv_abs_tol = 1.0e-7;
+    gpr::StableBasisND first;
+    gpr::StableBasisND second;
+    REQUIRE(first.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-13, sv_abs_tol));
+    REQUIRE(
+        second.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-13, sv_abs_tol));
+
+    REQUIRE(first.rank() == second.rank());
+    REQUIRE(first.singularValues().size() == second.singularValues().size());
+    REQUIRE(first.leftSingularVectors().rows() ==
+            second.leftSingularVectors().rows());
+    REQUIRE(first.leftSingularVectors().cols() ==
+            second.leftSingularVectors().cols());
+    const double sv_max_abs_diff =
+        (first.singularValues() - second.singularValues())
+            .cwiseAbs()
+            .maxCoeff();
+    const double psi_max_abs_diff =
+        (first.leftSingularVectors() - second.leftSingularVectors())
+            .cwiseAbs()
+            .maxCoeff();
+    INFO("rank=" << first.rank() << " sv_max_abs_diff=" << sv_max_abs_diff
+                 << " psi_max_abs_diff=" << psi_max_abs_diff);
+    CHECK(sv_max_abs_diff == 0.0);
+    CHECK(psi_max_abs_diff == 0.0);
+    CHECK(first.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+}
+
 TEST_CASE("StableBasisND: LAPACK RRR uses value range for noise-damped tail",
           "[hssvd][dual][lapack]")
 {
