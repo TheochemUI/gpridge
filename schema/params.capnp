@@ -292,6 +292,10 @@ struct HyperparameterOptimization {
   objective @7 :HyperparameterObjective = nlml;  # --hyperparameter-objective; blockLoo was env GPR_BLOCK_LOO
   lengthScalePriors @8 :LengthScalePriors;       # was env GPR_LS_PRIOR / GPR_PC
   workflowMode @9 :HyperparameterWorkflowMode = inla; # --hyperparameter-mode
+  # Explicit selections can equal the schema default; absent selections let
+  # the driver choose the optimizer and objective associated with its profile.
+  workflowModeExplicit @10 :Bool = false;
+  objectiveExplicit @11 :Bool = false;
 
   struct ScgOptions {
     lambdaLimit @0 :Float64;                     # params.lambda_limit
