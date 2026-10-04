@@ -5,47 +5,37 @@
 # ///
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Theochem @ Haskoli Islands
-"""Why MAP/NLML is incomplete for GP saddle search, and the exact correction.
+"""Predictive-mean sensitivity and a local hyperparameter variance correction.
 
-The MAP hyperparameter point estimate reports the conditional predictive
-moments at a single theta_MAP:
+For a fixed training target y and hyperparameters theta,
 
-    mu*(theta)   = k*(theta)^T G(theta)^-1 y,
-    var*(theta)  = k**(theta) - k*(theta)^T G(theta)^-1 k*(theta),
+    mu(theta) = k(theta)^T C(theta)^-1 y,
+    v(theta)  = k**(theta) - k(theta)^T C(theta)^-1 k(theta).
 
-with G = K + sigma^2 I.  Under hyperparameter uncertainty the marginal
-predictive obeys the LAW OF TOTAL VARIANCE,
+The law of total variance is
 
-    Var[f* | data] = E_theta[ var*(theta) ]  +  Var_theta[ mu*(theta) ],
-                     ( MAP keeps this only )      ( MAP DROPS this term )
+    Var[f* | y] = E_theta[v(theta)] + Var_theta[mu(theta)].
 
-so MAP is over-confident: it discards Var_theta[mu*], the sensitivity of the
-posterior mean to theta.  A Laplace marginal theta ~ N(theta_MAP, H^-1), with
-H the NLML Hessian (exactly the object the eigenbasis-fold derivation computes),
-gives the leading correction
+A local Gaussian approximation theta ~ N(theta0, Sigma) gives the
+between-mean contribution g^T Sigma g, where g = d mu / d theta at theta0.
+For a Laplace approximation, Sigma is the inverse of the positive-definite
+Hessian of the chosen negative log posterior at its interior mode. An NLML
+Hessian represents that posterior only with a flat prior in the same
+coordinates. Ties and fixed parameters require the Hessian and sensitivity
+in their allowed subspace.
 
-    Var_theta[mu*]  ~  g^T H^-1 g,     g = d mu*/d theta,
+Adding g^T Sigma g to v(theta0) approximates only the between-mean term.
+It does not replace E_theta[v(theta)] by an equality or prove that the
+marginal variance exceeds v(theta0). The within-mean expansion contains
+one-half trace(Sigma Hessian(v)), which can have either sign and is of the
+same order in Sigma. The exact discrete-posterior counterexample below has
+a unique MAP point and marginal variance strictly below its MAP variance.
 
-and the acquisition (UCB / IMSPE) that drives oracle calls should use the
-corrected variance, not var*(theta_MAP).
-
-This script proves, using ONLY analytic kernel derivatives (no finite
-differences in production), the pieces needed to make that correction exact:
-
-  1. d mu*/d theta and d var*/d theta in closed form, with dG/dtheta = K (Had) M1
-     and dk*/dtheta the same Hadamard structure on the cross-covariance.
-     Verified against finite differences.
-  2. The dropped term g^T H^-1 g is strictly positive and uses H from the fold.
-  3. The corrected predictive variance is >= the MAP variance everywhere, i.e.
-     MAP systematically UNDER-states uncertainty -> mis-calibrated acquisition.
-  4. Conditioning: every solve goes through G = K + sigma^2 I (cond <= lam_max
-     / sigma^2) and H (SPD at a NLML min); no quantity divides by an
-     unregularized kernel, so the cond(Psi)=1 stable-basis invariant is intact.
-
-References:
-  Williams & Rasmussen, GPML, ch. 5 (marginal likelihood, predictive moments).
-  MacKay, Neural Comput. 1992 (evidence framework; why type-II is a proxy).
-  Vehtari, Gelman & Gabry, Stat. Comput. 2017, doi:10.1007/s11222-016-9696-4 (LOO).
+The checks cover the full mean derivative, finite-difference agreement,
+nonnegativity for an SPD information matrix, and that counterexample.
+They do not establish molecular calibration, a runtime bound, or fewer
+oracle calls. Solves use C = K + noise I; their numerical conditioning and
+the conditioning of the hyperparameter information matrix remain separate.
 """
 
 from __future__ import annotations
@@ -56,6 +46,7 @@ if not __debug__:
     )
 
 import numpy as np
+import sympy as sp
 
 RNG = np.random.default_rng(0xDEC0_FFEE)
 
@@ -179,8 +170,8 @@ def nlml_hessian_fd(Q, y, theta, noise):
     return 0.5 * (H + H.T)
 
 
-def part2_dropped_variance_term() -> None:
-    """g^T H^-1 g is the Var_theta[mu*] the MAP predictive discards."""
+def part2_local_between_mean_term() -> None:
+    """Check g^T H^-1 g for an SPD local information matrix."""
     N, d = 16, 3
     Q = RNG.standard_normal((N, d))
     y = RNG.standard_normal(N)
@@ -191,28 +182,31 @@ def part2_dropped_variance_term() -> None:
     print(
         f"[2] NLML Hessian eigenvalues = {evals}  (SPD at a min: {np.all(evals > 0)})"
     )
+    assert np.all(evals > 0), "local information matrix must be SPD"
     Hinv = np.linalg.inv(H)
     worst_drop = 0.0
     for _ in range(200):
         qstar = RNG.standard_normal(d) * 1.5
         st = build(Q, y, qstar, theta, noise)
         g = analytic_dmu(st, theta, Q, qstar)
-        drop = g @ (Hinv @ g)  # Var_theta[mu*]  (leading order)
+        drop = g @ (Hinv @ g)  # Linearized between-mean variance.
+        assert drop >= -1e-12
         worst_drop = max(worst_drop, drop / max(st["var"], 1e-12))
     print(
-        f"[2] OK  dropped term Var_theta[mu*]=g^T H^-1 g > 0; up to "
+        f"[2] OK  local between-mean correction g^T H^-1 g >= 0; up to "
         f"{100 * worst_drop:.1f}% of the MAP variance at off-data x*."
     )
 
 
-def part3_map_underconfident() -> None:
-    """Corrected predictive variance >= MAP variance everywhere (mis-calibration)."""
+def part3_nonnegative_local_correction() -> None:
+    """Adding a PSD quadratic form cannot decrease the chosen baseline."""
     N, d = 16, 3
     Q = RNG.standard_normal((N, d))
     y = RNG.standard_normal(N)
     theta = np.array([np.log(1.1), np.log(0.6)])
     noise = 0.05
     H = nlml_hessian_fd(Q, y, theta, noise)
+    assert np.all(np.linalg.eigvalsh(H) > 0), "local information matrix must be SPD"
     Hinv = np.linalg.inv(H)
     bad = 0
     for _ in range(500):
@@ -225,20 +219,54 @@ def part3_map_underconfident() -> None:
             bad += 1
     assert bad == 0
     print(
-        "[3] OK  corrected variance >= MAP variance at all 500 test points; "
-        "MAP systematically under-states uncertainty -> over-confident acquisition."
+        "[3] OK  baseline plus local correction >= baseline at all 500 test points; "
+        "this does not compare against the exact marginal variance."
     )
+
+
+def part4_symbolic_mean_sensitivity() -> None:
+    """Differentiate an arbitrary affine 2-by-2 covariance and cross vector."""
+    t = sp.symbols("t", real=True)
+    a, b, c, da, db, dc = sp.symbols("a b c da db dc", real=True)
+    u, v, du, dv, y0, y1 = sp.symbols("u v du dv y0 y1", real=True)
+    covariance = sp.Matrix([[a, b], [b, c]])
+    derivative = sp.Matrix([[da, db], [db, dc]])
+    cross = sp.Matrix([u, v])
+    cross_derivative = sp.Matrix([du, dv])
+    target = sp.Matrix([y0, y1])
+    alpha = covariance.inv() * target
+    mean = ((cross + t * cross_derivative).T *
+            (covariance + t * derivative).inv() * target)[0]
+    expected = (cross_derivative.T * alpha -
+                cross.T * covariance.inv() * derivative * alpha)[0]
+    assert sp.factor(sp.diff(mean, t).subs(t, 0) - expected) == 0
+    print("[4] OK  exact mean derivative includes both cross and training terms.")
+
+
+def part5_map_is_not_a_marginal_variance_bound() -> None:
+    """A scalar GP with a unique MAP amplitude disproves a general bound."""
+    # One zero-valued observation, observation-noise variance one, and query
+    # at that observation: mu(m)=0 and v(m)=m/(m+1). A discrete posterior on
+    # log amplitude has masses (1/4, 1/2, 1/4) at log(1), log(3), log(9).
+    # Its unique MAP amplitude is three; every conditional mean is zero.
+    amplitudes = [sp.Integer(1), sp.Integer(3), sp.Integer(9)]
+    weights = [sp.Rational(1, 4), sp.Rational(1, 2), sp.Rational(1, 4)]
+    marginal = sum(w * m / (m + 1) for w, m in zip(weights, amplitudes))
+    map_variance = sp.Rational(3, 4)
+    assert marginal == sp.Rational(29, 40)
+    assert marginal < map_variance
+    assert map_variance - marginal == sp.Rational(1, 40)
+    print("[5] OK  exact marginal variance 29/40 < MAP variance 3/4.")
 
 
 def main() -> int:
-    print("== Marginal predictive sensitivity: why MAP/NLML is incomplete ==")
+    print("== Predictive sensitivity and local variance propagation ==")
     part1_dmu_dvar_closed_form()
-    part2_dropped_variance_term()
-    part3_map_underconfident()
-    print(
-        "All parts verified. The fold's H feeds the law-of-total-variance "
-        "correction the acquisition needs."
-    )
+    part2_local_between_mean_term()
+    part3_nonnegative_local_correction()
+    part4_symbolic_mean_sensitivity()
+    part5_map_is_not_a_marginal_variance_bound()
+    print("Mean-sensitivity and local-variance identities verified.")
     return 0
 
 
