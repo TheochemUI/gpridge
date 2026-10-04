@@ -389,6 +389,30 @@ if linalg_backend in ['scalapack', 'slate']
             )
         endforeach
     endforeach
+    canonical_triangular_test_exe = executable(
+        'test_canonical_triangular',
+        sources: files('gpr/linalg/CanonicalTriangularTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    foreach ranks : ['1', '2', '4']
+        test(
+            'test_canonical_triangular_np' + ranks,
+            mpiexec,
+            args: [
+                '-np',
+                ranks,
+                '--oversubscribe',
+                canonical_triangular_test_exe,
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 600,
+        )
+    endforeach
     scalapack_test_exe = executable(
         'test_scalapackbackend',
         sources: files('gpr/linalg/ScalapackBackendTest.cpp'),

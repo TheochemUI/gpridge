@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+// The tile-ordered Cholesky, triangular solves and inverse must return the
+// same bits on every process grid. Each routine is compared bit for bit with a
+// serial evaluation of the same tile algorithm, on every grid shape the
+// launched rank count allows and on several block sizes and orders.
+
+#include <Eigen/Cholesky>
+#include <Eigen/Dense>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <vector>
+
+#include "gpr/linalg/CanonicalTriangular.h"
+#include "gpr/linalg/DistributedState.h"
+#include "gpr/linalg/ExactSum.h"
+
+namespace {
+
+using gpr::linalg::DistributedState;
+using Mat = Eigen::MatrixXd;
+namespace canonical = gpr::linalg::canonical;
+
+int g_failures = 0;
+int g_rank = 0;
+
+void check(bool ok, const std::string& what)
+{
+    if (ok) return;
+    ++g_failures;
+    if (g_rank == 0) std::cerr << "FAIL: " << what << "\n";
+}
+
+bool sameBits(const Mat& a, const Mat& b, int nb, bool lower_tiles_only)
+{
+    if (a.rows() != b.rows() || a.cols() != b.cols()) return false;
+    for (Eigen::Index j = 0; j < a.cols(); ++j)
+        for (Eigen::Index i = 0; i < a.rows(); ++i) {
+            if (lower_tiles_only && i / nb < j / nb) continue;
+            std::uint64_t x, y;
+            std::memcpy(&x, &a(i, j), 8);
+            std::memcpy(&y, &b(i, j), 8);
+            if (x != y) return false;
+        }
+    return true;
+}
+
+// Deterministic symmetric positive definite matrix with a moderate spread of
+// eigenvalues.
+Mat makeSpd(int n, std::uint64_t seed)
+{
+    std::uint64_t state = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+    Mat m(n, n);
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+            state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+            m(i, j) = static_cast<double>(state >> 11) /
+                          static_cast<double>(1ULL << 53) -
+                      0.5;
+        }
+    Mat a = m * m.transpose();
+    a.diagonal().array() += 0.05 * n;
+    return a;
+}
+
+int tilesOf(int n, int nb)
+{
+    return (n + nb - 1) / nb;
+}
+int span(int t, int n, int nb)
+{
+    return std::min(nb, n - t * nb);
+}
+
+// Serial evaluation of the tile Cholesky (same operations, same order).
+Mat refPotrf(Mat a, int nb)
+{
+    const int n = static_cast<int>(a.rows());
+    const int nt = tilesOf(n, nb);
+    for (int k = 0; k < nt; ++k) {
+        const int bk = span(k, n, nb);
+        Mat kk = a.block(k * nb, k * nb, bk, bk);
+        Eigen::LLT<Mat> llt(kk);
+        kk = llt.matrixL();
+        a.block(k * nb, k * nb, bk, bk) = kk;
+        const Mat upper = kk.transpose();
+        for (int i = k + 1; i < nt; ++i) {
+            const int bi = span(i, n, nb);
+            Mat t = a.block(i * nb, k * nb, bi, bk);
+            const Mat s = upper.triangularView<Eigen::Upper>()
+                              .solve<Eigen::OnTheRight>(t);
+            a.block(i * nb, k * nb, bi, bk) = s;
+        }
+        for (int i = k + 1; i < nt; ++i)
+            for (int j = k + 1; j <= i; ++j) {
+                const int bi = span(i, n, nb), bj = span(j, n, nb);
+                const Mat li = a.block(i * nb, k * nb, bi, bk);
+                const Mat lj = a.block(j * nb, k * nb, bj, bk);
+                Mat target = a.block(i * nb, j * nb, bi, bj);
+                target.noalias() -= li * lj.transpose();
+                a.block(i * nb, j * nb, bi, bj) = target;
+            }
+    }
+    return a;
+}
+
+// Serial tile triangular solve T X = B; T lower (forward) or upper.
+Mat refTrsm(const Mat& t, Mat b, int nb, bool forward, bool lower_rhs)
+{
+    const int n = static_cast<int>(t.rows());
+    const int ncols = static_cast<int>(b.cols());
+    const int nt = tilesOf(n, nb), nc = tilesOf(ncols, nb);
+    for (int s = 0; s < nt; ++s) {
+        const int k = forward ? s : nt - 1 - s;
+        const int bk = span(k, n, nb);
+        const Mat d = t.block(k * nb, k * nb, bk, bk);
+        for (int j = 0; j < nc; ++j) {
+            if (lower_rhs && j > k) continue;
+            const int bj = span(j, ncols, nb);
+            Mat x = b.block(k * nb, j * nb, bk, bj);
+            if (forward)
+                d.triangularView<Eigen::Lower>().solveInPlace(x);
+            else
+                d.triangularView<Eigen::Upper>().solveInPlace(x);
+            b.block(k * nb, j * nb, bk, bj) = x;
+        }
+        const int first = forward ? k + 1 : 0;
+        const int last = forward ? nt : k;
+        for (int i = first; i < last; ++i)
+            for (int j = 0; j < nc; ++j) {
+                if (lower_rhs && j > k) continue;
+                if (lower_rhs && j > i) continue;
+                const int bi = span(i, n, nb), bj = span(j, ncols, nb);
+                const Mat p = t.block(i * nb, k * nb, bi, bk);
+                const Mat x = b.block(k * nb, j * nb, bk, bj);
+                Mat target = b.block(i * nb, j * nb, bi, bj);
+                target.noalias() -= p * x;
+                b.block(i * nb, j * nb, bi, bj) = target;
+            }
+    }
+    return b;
+}
+
+Mat tileUpper(const Mat& l, int nb)
+{
+    const int n = static_cast<int>(l.rows());
+    Mat u = Mat::Zero(n, n);
+    const int nt = tilesOf(n, nb);
+    for (int i = 0; i < nt; ++i)
+        for (int k = i; k < nt; ++k) {
+            const int bi = span(i, n, nb), bk = span(k, n, nb);
+            Mat tile = l.block(k * nb, i * nb, bk, bi);
+            if (i == k) tile = Mat(tile.triangularView<Eigen::Lower>());
+            u.block(i * nb, k * nb, bi, bk) = tile.transpose();
+        }
+    return u;
+}
+
+void exerciseGrid(DistributedState& st, int n, int nb)
+{
+    const Mat a = makeSpd(n, static_cast<std::uint64_t>(n) * 31 + nb);
+    int desc[9];
+    std::vector<double> buffer = st.scatter(a, n, n, desc);
+
+    // Cholesky.
+    std::vector<double> factor = buffer;
+    const bool ok = canonical::potrfLower(st, factor.data(), desc, n);
+    check(ok, "potrfLower succeeds");
+    const Mat l_dist = st.gather(factor.data(), desc, n, n);
+    const Mat l_ref = refPotrf(a, nb);
+    const std::string tag = " (n=" + std::to_string(n) +
+                            " nb=" + std::to_string(nb) + " grid=" +
+                            std::to_string(st.nprow()) + "x" +
+                            std::to_string(st.npcol()) + ")";
+    check(sameBits(l_dist, l_ref, nb, true), "Cholesky matches serial tiles" + tag);
+    // Entries on and below the diagonal of the factor; the rest of the
+    // reference matrix still holds the original upper triangle.
+    const Mat tiled_lower = [&] {
+        Mat out = Mat::Zero(n, n);
+        for (int j = 0; j < n; ++j)
+            for (int i = j; i < n; ++i) out(i, j) = l_ref(i, j);
+        return out;
+    }();
+    check((tiled_lower * tiled_lower.transpose() - a).cwiseAbs().maxCoeff() <=
+              1e-11 * a.cwiseAbs().maxCoeff(),
+          "Cholesky reconstructs the matrix" + tag);
+
+    // Solves with one and several right-hand sides.
+    for (int ncols: {1, 5, nb + 3}) {
+        Mat rhs = makeSpd(std::max(n, ncols), 77).topLeftCorner(n, ncols);
+        int desc_b[9];
+        std::vector<double> work = st.scatter(rhs, n, ncols, desc_b);
+        canonical::solveLowerFactor(st, factor.data(), desc, work.data(), desc_b,
+                                    n, ncols);
+        const Mat x_dist = st.gather(work.data(), desc_b, n, ncols);
+        const Mat forward = refTrsm(tiled_lower, rhs, nb, true, false);
+        const Mat x_ref =
+            refTrsm(tileUpper(tiled_lower, nb), forward, nb, false, false);
+        check(sameBits(x_dist, x_ref, nb, false),
+              "solve matches serial tiles, ncols=" + std::to_string(ncols) + tag);
+        check((a * x_dist - rhs).cwiseAbs().maxCoeff() <=
+                  1e-9 * rhs.cwiseAbs().maxCoeff(),
+              "solve residual, ncols=" + std::to_string(ncols) + tag);
+    }
+
+    // Inverse.
+    std::vector<double> inverse;
+    canonical::choleskyInverseLower(st, factor.data(), desc, n, inverse);
+    const Mat inv_dist = st.gather(inverse.data(), desc, n, n);
+    Mat identity = Mat::Identity(n, n);
+    const Mat linv = refTrsm(tiled_lower, identity, nb, true, true);
+    const Mat inv_ref =
+        refTrsm(tileUpper(tiled_lower, nb), linv, nb, false, true);
+    check(sameBits(inv_dist, inv_ref, nb, true),
+          "inverse matches serial tiles" + tag);
+    Mat full = Mat(inv_ref.triangularView<Eigen::Lower>());
+    full = full.selfadjointView<Eigen::Lower>();
+    check((a * full - Mat::Identity(n, n)).cwiseAbs().maxCoeff() <= 1e-9,
+          "inverse residual" + tag);
+
+    // Extension of a factored leading block by a border.
+    for (int lead_tiles = 1; lead_tiles < tilesOf(n, nb); ++lead_tiles) {
+        const int lead = lead_tiles * nb;
+        std::vector<double> extended = buffer;
+        // Factor the leading block with the reference, install it, extend.
+        Mat start = a;
+        start.topLeftCorner(lead, lead) =
+            Mat(refPotrf(Mat(a.topLeftCorner(lead, lead)), nb)
+                    .triangularView<Eigen::Lower>());
+        int desc_start[9];
+        extended = st.scatter(start, n, n, desc_start);
+        check(canonical::potrfLower(st, extended.data(), desc_start, n, lead),
+              "border extension succeeds");
+        const Mat extended_dist = st.gather(extended.data(), desc_start, n, n);
+        check(sameBits(extended_dist, l_ref, nb, true),
+              "border extension matches the whole factorization" + tag);
+    }
+}
+
+void exactSumProperties()
+{
+    using gpr::linalg::ExactSum;
+    ExactSum a;
+    a.add(1e30);
+    a.add(1.0);
+    a.add(-1e30);
+    check(a.value() == 1.0, "exact sum keeps a small term between huge ones");
+    std::vector<double> values;
+    std::uint64_t state = 12345;
+    for (int i = 0; i < 4000; ++i) {
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        const double mantissa =
+            static_cast<double>(state >> 11) / static_cast<double>(1ULL << 53) -
+            0.5;
+        values.push_back(std::ldexp(mantissa, static_cast<int>(state % 120) - 60));
+    }
+    ExactSum forward, backward, split_a, split_b, merged;
+    for (double v: values) forward.add(v);
+    for (auto it = values.rbegin(); it != values.rend(); ++it) backward.add(*it);
+    for (std::size_t i = 0; i < values.size(); ++i)
+        (i % 3 ? split_a : split_b).add(values[i]);
+    merged.merge(split_a);
+    merged.merge(split_b);
+    check(forward.value() == backward.value() &&
+              forward.value() == merged.value(),
+          "exact sum independent of order and grouping");
+    // a * b enters as the rounded product plus its exact residual, so
+    // subtracting both leaves exactly zero.
+    ExactSum product;
+    const double p = 0.1 * 0.1;
+    product.addProduct(0.1, 0.1);
+    product.add(-p);
+    product.add(-std::fma(0.1, 0.1, -p));
+    check(product.value() == 0.0, "exact product keeps the residual");
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+    (void)argc;
+    (void)argv;
+    DistributedState& st = DistributedState::instance();
+    st.initialize();
+    g_rank = st.myrank();
+    const int np = st.nprocs();
+    exactSumProperties();
+    for (int nb: {13, 16}) {
+        for (int nprow = 1; nprow <= np; ++nprow) {
+            if (np % nprow != 0) continue;
+            st.configure(nb, nprow);
+            st.initialize();
+            for (int n: {1, 7, 13, 26, 40, 61, 100})
+                exerciseGrid(st, n, nb);
+        }
+    }
+    int failures = g_failures;
+    MPI_Allreduce(MPI_IN_PLACE, &failures, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    if (g_rank == 0)
+        std::cout << (failures == 0 ? "canonical triangular kernels: ok\n"
+                                    : "canonical triangular kernels: FAILED\n");
+    return failures == 0 ? 0 : 1;
+}
