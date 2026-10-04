@@ -5,39 +5,35 @@
 # ///
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Theochem @ Haskoli Islands
-"""Track B: the law-of-total-variance acquisition correction is cheap and changes sampling.
+"""Reusable predictive sensitivities and acquisition decisions on scalar GPs.
 
-scripts/derive_marginal_predictive_sensitivity.py showed the MAP predictive
-discards Var_theta[mu*(x)] = g(x)^T H^-1 g(x), up to 78% of the variance, with
-g(x) = d mu*(x)/d theta and H the NLML Hessian (the eigenbasis fold computes H).
-For the correction to be usable in the dimer/NEB acquisition it must be (1) cheap
-enough to evaluate at every candidate/image and (2) actually change which point
-the acquisition selects (otherwise it cannot move the force-call count).  This
-script proves both, using only analytic kernel derivatives.
+The local between-mean variance approximation is g(x)^T Sigma g(x), where
 
-  1. REUSABLE DECOMPOSITION.  g_m(x) = (dk*/dtheta_m)^T alpha - k*^T (G^-1 D_m alpha),
-     and z_m := G^-1 D_m alpha is a TRAINING-side N-vector independent of x.  So
-     per theta we precompute n_hp vectors z_m once (O(n_hp N^2) with the existing
-     Cholesky / fold), then each candidate costs O(n_hp N) for g(x) plus O(n_hp^2)
-     for g^T H^-1 g.  Over an n_img NEB chain: O(n_hp N^2 + n_img n_hp N + n_hp^3)
-     -- negligible against the GP covariance assembly.  Verified: the reusable
-     g(x) equals the direct per-point d mu*/d theta to 1e-10.
+    g_m(x) = (dk/dtheta_m)^T alpha - k^T z_m,
+    alpha = C^-1 y,   z_m = C^-1 (dC/dtheta_m) alpha.
 
-  2. ACQUISITION RANKING FLIPS.  argmax over candidates of the corrected variance
-     var*(x) + g(x)^T H^-1 g(x) differs from argmax of var*(x) alone on a
-     non-trivial fraction of random surrogates -- the correction is not a monotone
-     reskin of var*, so it moves the selected point and hence the oracle calls.
+The z_m vectors depend only on the fitted training state. Given a valid
+hyperparameter covariance Sigma, caching them avoids repeating those solves
+for each query. With n training channels and r free hyperparameters, dense
+solves cost O(r n^2), retained z storage costs O(r n), and a scalar query
+uses O(r n + r^2) arithmetic once its cross derivatives are available.
+These costs exclude geometry/derivative construction and obtaining Sigma.
 
-  3. CALIBRATION DIRECTION.  The correction is >= 0 everywhere (Part 3 of the
-     sensitivity script), so a variance-gated oracle SKIP (the dimer pre-oracle
-     EMD-near skip) that uses var* alone can skip a point whose mean is in fact
-     theta-sensitive (large correction) -- an over-confident skip.  The corrected
-     gate skips strictly less often, i.e. it removes exactly the bad skips.  We
-     count how many var*-skips the corrected gate retracts.
+A Laplace covariance requires the appropriate posterior Hessian first.
+Write that cost as T_H: total setup is T_H + O(r n^2 + r^3), not merely
+O(r n^2). The current directional Hessian needs r(r+1)/2 probes. Its dense
+matrix-solve trace implementation can require O(r^2 n^3) work and O(n^2)
+workspace even when the mean-sensitivity vectors are streamed. This script
+does not time that implementation or prove that the full correction is
+cheap for a molecular fit.
 
-Conditioning: z_m goes through G = K + sigma^2 I (Cholesky / fold, cond <=
-lam_max/sigma^2); H^-1 is n_hp x n_hp SPD at a NLML min.  No unregularized inverse,
-so cond(Psi)=1 is untouched.
+The numerical checks compare cached sensitivities to finite differences,
+show changes in acquisition ranking on synthetic scalar GPs, and verify
+that adding a nonnegative correction cannot create a threshold skip when
+the baseline and threshold are held fixed. A removed skip is not thereby
+proved scientifically wrong. Exact marginal variance also averages the
+conditional variance over theta; this local correction alone does not
+prove calibration or fewer force calls.
 """
 
 from __future__ import annotations
@@ -154,13 +150,12 @@ def part2_ranking_flips() -> None:
             flips += 1
     print(
         f"[2] OK  corrected-variance argmax differs from MAP-variance argmax on "
-        f"{100 * flips / trials:.0f}% of {trials} chains -> the correction MOVES the "
-        f"selected oracle point."
+        f"{100 * flips / trials:.0f}% of {trials} synthetic candidate sets."
     )
 
 
-def part3_retracts_overconfident_skips() -> None:
-    """A var*-threshold skip gate retracts skips where the mean is theta-sensitive."""
+def part3_retracts_threshold_skips() -> None:
+    """With the threshold fixed, a nonnegative correction only removes skips."""
     N, d, M = 16, 3, 200
     Q = RNG.standard_normal((N, d))
     y = RNG.standard_normal(N)
@@ -195,13 +190,13 @@ def part3_retracts_overconfident_skips() -> None:
 
 
 def main() -> int:
-    print("== Track B: corrected acquisition is cheap and changes sampling ==")
+    print("== Cached sensitivities and synthetic acquisition decisions ==")
     part1_reusable_g()
     part2_ranking_flips()
-    part3_retracts_overconfident_skips()
+    part3_retracts_threshold_skips()
     print(
-        "All parts verified. g^T H^-1 g costs O(n_hp N) per candidate with H from "
-        "the fold; it moves the selected point and removes over-confident skips."
+        "Cached sensitivity and fixed-threshold monotonicity checks verified; "
+        "Hessian construction and molecular performance are not measured."
     )
     return 0
 
