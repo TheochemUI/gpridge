@@ -41,6 +41,32 @@ ProblemSetUpTest::ProblemSetUpTest()
 
 ProblemSetUpTest::~ProblemSetUpTest() { }
 
+// Every frozen atom lies within the activation distance from the start, so
+// the whole frozen set is active and the inactive set is empty. Nothing is
+// left to activate: the call reports no change instead of failing.
+TEST_F(ProblemSetUpTest, ActivationWithEveryFrozenAtomAlreadyActive)
+{
+    gpr::AtomsConfiguration atoms_conf;
+    atoms_conf.positions.resize(1, 3 * 2);
+    atoms_conf.positions.setZero();
+    atoms_conf.atoms_mov.resize(1);
+    atoms_conf.atoms_froz_active.resize(1);
+    atoms_conf.atoms_froz_inactive.resize(0);
+    atoms_conf.atoms_mov.type.setConstant(0);
+    atoms_conf.atoms_froz_active.type.setConstant(0);
+    gpr::coord::set(atoms_conf.atoms_froz_active.positions, 0, 0,
+                    {3.0, 0.0, 0.0});
+    atoms_conf.pairtype.resize(1, 1);
+    atoms_conf.pairtype(0, 0) = 0;
+    atoms_conf.n_pt = 1;
+    gpr::Coord R_new(1, 3);
+    R_new << 0.0, 0.0, 0.0;
+
+    EXPECT_FALSE(setup.activateFrozenAtoms(R_new, 30, atoms_conf));
+    EXPECT_EQ(atoms_conf.atoms_froz_active.type.size(), 1);
+    EXPECT_EQ(atoms_conf.atoms_froz_active.positions(0, 0), 3.0);
+}
+
 TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 {
     gpr::Coord R_new;

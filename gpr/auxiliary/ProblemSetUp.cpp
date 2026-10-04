@@ -88,14 +88,15 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
     bool new_active_atoms =
         false;  // Indicator of occurrence of new active frozen atoms
 
-    //!> We let it go on if all atoms are moving; but if all the atoms are not
-    //! moving and there are no inactive atoms, we throw an error
+    //!> We let it go on if all atoms are moving. If frozen atoms exist, some
+    //! of them must be either active or inactive: all of them already active
+    //! (every frozen atom within the activation distance from the start) is a
+    //! complete state with nothing left to activate, not an error.
     if (moving_atoms->positions.size() != atoms_config.positions.size()) {
         gpr::assertMsg(
-            inactive_atoms->type.size() != 0,
-            "Error! The vector 'atomtype_froz_inactive' is empty when it "
-            "shouldn't "
-            "be!\n");
+            inactive_atoms->type.size() != 0 || active_atoms->type.size() != 0,
+            "Error! Frozen atoms exist but neither the active nor the "
+            "inactive frozen set holds any!\n");
     }
 
     // First, check that there are no clones of moving atoms among inactive
