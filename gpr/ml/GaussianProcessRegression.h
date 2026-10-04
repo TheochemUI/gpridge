@@ -4045,7 +4045,20 @@ private:
         double lengthscale_floor = 0.0;
         double kappa_max = 0.0;
         bool principled_nugget = false;
+        // Everything else that defines the minimized objective or the start.
+        ScgOptimizationSettings settings;
+        double prior_gaussian[3] = {0.0, 0.0, 0.0};
+        double prior_sqrtt[3] = {0.0, 0.0, 0.0};
+        bool optimize_sigma2 = false;
+        double constant_sigma2 = 0.0;
+        double jitter_sigma2 = 0.0;
+        GPModelProfile model_profile{};
+        bool hssvd_backend = false;
+        AtomsConfiguration atoms_config;
     };
+    // MAP gradient norm at the last fitted theta, evaluated only while the
+    // unchanged-subset skip is enabled; NaN when not evaluated.
+    double last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
     bool skip_unchanged_subset_fit_ = false;
     std::size_t unchanged_subset_fit_skips_ = 0;
     ConvergedSubsetFit converged_subset_fit_;
