@@ -27,6 +27,9 @@
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
+#ifdef USE_READCON_DB
+#include "../../../managers/io/ReadconDbAbi.h"
+#endif
 #include "BandObjectiveHelpers.h"
 
 #ifdef USE_READCON
@@ -4638,3 +4641,37 @@ TEST(GPNEBTest, LooRefitFromCollapsedSeedMovesScales)
         EXPECT_GT(*(fitted.data() + k), seed) << "length scale " << k;
     }
 }
+
+#ifdef USE_READCON_DB
+TEST(ReadconDbAbiTest, LoadedLibraryAcceptsTheHeaderStamp)
+{
+    const auto header = gpr::readcon_db_abi::headerStamp();
+    const auto library = gpr::readcon_db_abi::libraryStamp();
+    RecordProperty("header_stamp", gpr::readcon_db_abi::describe(header));
+    RecordProperty("library_stamp", gpr::readcon_db_abi::describe(library));
+    EXPECT_EQ(header.major, static_cast<std::uint32_t>(GPR_READCON_DB_ABI_MAJOR));
+    EXPECT_TRUE(gpr::readcon_db_abi::loadedLibraryMismatch().empty())
+        << gpr::readcon_db_abi::loadedLibraryMismatch();
+    EXPECT_NO_THROW(gpr::readcon_db_abi::requireCompatibleLibrary());
+}
+
+TEST(ReadconDbAbiTest, MismatchedStampsAreRefusedWithBothNamed)
+{
+    const gpr::readcon_db_abi::Stamp header{1, 2, 1};
+    EXPECT_TRUE(gpr::readcon_db_abi::mismatch(header, {1, 2, 1}, true).empty());
+    EXPECT_TRUE(gpr::readcon_db_abi::mismatch(header, {1, 4, 1}, true).empty());
+    const std::string major =
+        gpr::readcon_db_abi::mismatch(header, {2, 0, 1}, true);
+    EXPECT_NE(major.find("readcon-db.h 1.2 layout 1"), std::string::npos)
+        << major;
+    EXPECT_NE(major.find("reports 2.0 layout 1"), std::string::npos) << major;
+    const std::string layout =
+        gpr::readcon_db_abi::mismatch(header, {1, 2, 2}, true);
+    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos)
+        << layout;
+    const std::string rejected =
+        gpr::readcon_db_abi::mismatch(header, {1, 0, 1}, false);
+    EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)
+        << rejected;
+}
+#endif
