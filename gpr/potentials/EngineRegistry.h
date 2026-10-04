@@ -63,8 +63,8 @@ struct EngineReport {
 EngineReport reportEngine(const EnginePotential& engine,
                           const EngineBinding& binding);
 
-/// One line: "oracle engine: library=... abi=1 arm=UmaParams model=...
-/// sha256=...".
+/// One startup line (gpr/StartupReport.h): "[startup] engine library=...
+/// abi=1 arm=UmaParams model=... sha256=...".
 std::string formatEngineReport(const EngineReport& report);
 
 /// Write the report into the active tracking run as `engine.*` parameters,

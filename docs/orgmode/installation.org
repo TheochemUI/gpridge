@@ -151,7 +151,7 @@ stamp would not be detected. A layout stamp exported from librgpot, built from
 compiled into the header, would close that gap. A build of rgpot without the
 Rust core ships no =rgpot.h= and no stamp; the rgpot-core check is then absent.
 
-Every run records what was verified. =gprd= and =gprn= print one =[abi]= line
+Every run records what was verified. =gprd= and =gprn= print one =[startup] abi= line
 per library at start, and =gprn --dump-cli-args= prints the same lines after the
 arguments: each line gives the stamp of the header, the stamp of the loaded
 library and =verified= or =UNVERIFIED=. A library that is not part of the build
