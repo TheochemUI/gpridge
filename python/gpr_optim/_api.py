@@ -10,6 +10,7 @@ from gpr_optim._core import (
     AtomicDimer,
     DistanceMetricType,
     PotentialWrapper,
+    canonical_dimer_parameters,
 )
 
 
@@ -36,9 +37,14 @@ class _ParameterDict(dict):
 
 
 def default_parameters():
-    """Return a dict of all InputParameters with their C++ defaults.
+    """Return a dict of all InputParameters, dimer settings included.
 
-    Modify the returned dict and pass it to :func:`run_dimer`.
+    The dimer keys (separation, rotation and translation methods,
+    tolerances, phase limits) carry the values ``gprd`` runs with, from
+    :func:`gpr_optim._core.canonical_dimer_parameters`; the remaining keys
+    are neutral placeholders that a search fills in (coordinates, cell,
+    GP hyperparameters). Modify the returned dict and pass it to
+    :func:`run_dimer`.
 
     The keys correspond directly to the ``InputParameters`` struct fields
     in the C++ code.  Array-valued parameters (``R_init``, ``G_init``,
@@ -50,7 +56,7 @@ def default_parameters():
     params : dict
         A dictionary with all default parameter values.
     """
-    return _ParameterDict(
+    params = _ParameterDict(
         {
             "i_dist": 0,
             "i_run": 0,
@@ -146,6 +152,9 @@ def default_parameters():
             "amsgrad": True,
         }
     )
+    # A dict of zeros defines no dimer: the images coincide at zero separation.
+    params.update(canonical_dimer_parameters(1))
+    return params
 
 
 def preset_parameters(name="default"):
@@ -283,8 +292,9 @@ def run_dimer(
     Parameters
     ----------
     params : dict
-        Parameter dictionary.  Start from :func:`default_parameters` and
-        override the keys you need.  At a minimum you should set:
+        Parameter dictionary.  Start from :func:`default_parameters`
+        (which carries the settings ``gprd`` runs with) and override the
+        keys you need.  The keys that matter most are:
 
         - ``dimer_sep`` -- dimer separation distance
         - ``T_dimer`` -- force convergence threshold
