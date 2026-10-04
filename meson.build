@@ -42,6 +42,17 @@ gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
 
+# A shared allocator gives the library and its consumers one heap registry.
+# Its dependency propagates to executables before the compiler's libc links.
+if get_option('allocator') == 'mimalloc'
+    mimalloc_project = subproject(
+        'mimalloc',
+        default_options: ['default_library=shared', 'override=true', 'debug=false'],
+    )
+    gpr_optim_deps += mimalloc_project.get_variable('mi_dep')
+    gpr_optim_args += ['-DUSE_MIMALLOC']
+endif
+
 # Meson compiles gpr/<module> only. A second tree at the repo root with the
 # same module name is an unbuilt leftover: quoted includes from files
 # outside gpr/ resolve against -I. and silently pick the stale copy.
