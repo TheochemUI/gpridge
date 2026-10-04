@@ -487,6 +487,43 @@ TEST(RgminOptTest, PersistentRefitAtTheSamePointObservesTheChangedObjective)
     EXPECT_LT((theta - objective.center).norm(), 1e-9);
 }
 
+TEST(RgminOptTest, ColdSessionFirstTrialMovesAtMostTheInitialLogDistance)
+{
+    ObjectiveInputs inputs;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 200;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1e-10;
+    settings.common.tolerance_sol = 1e-10;
+    const Eigen::Vector2d start(30.0, 40.0);
+    // |g| at the start is about 247: the unit step along -g lands 247 units
+    // away, where the objective is 6e4 times larger than at the start.
+    const auto fit = [&](double distance, std::vector<Eigen::VectorXd>& visits,
+                         Eigen::VectorXd& theta) {
+        TrackedObjective objective;
+        funcmin::RgminOpt optimizer;
+        optimizer.setInitialLogMove(distance);
+        optimizer.setAlgorithmSettings(settings);
+        theta = start;
+        optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                           &TrackedObjective::evaluate, objective, 0.0,
+                           inputs.empty, &inputs.config);
+        EXPECT_FALSE(optimizer.failedOptim);
+        visits = objective.visits;
+    };
+    std::vector<Eigen::VectorXd> bounded, unbounded;
+    Eigen::VectorXd bounded_theta, unbounded_theta;
+    fit(1.0, bounded, bounded_theta);
+    fit(0.0, unbounded, unbounded_theta);
+    ASSERT_GE(bounded.size(), 2u);
+    ASSERT_GE(unbounded.size(), 2u);
+    EXPECT_EQ(bounded.front(), start);
+    EXPECT_LE((bounded[1] - start).norm(), 1.0 + 1e-12);
+    EXPECT_GT((unbounded[1] - start).norm(), 100.0);
+    EXPECT_LT(bounded_theta.norm(), 1e-6);
+    EXPECT_LT((bounded_theta - unbounded_theta).norm(), 1e-6);
+}
+
 struct RoundedQuadratic {
     static constexpr double opening = 1.0 / 4096.0;
     int calls = 0;
