@@ -72,6 +72,46 @@ print(gp.n_observations)
 driver; =uncertainty="map"= picks the fast MAP predict-mean arm. The
 search converges to the barrier top in about ten oracle calls.
 
+* A surface example: an adatom hop on a frozen slab
+
+Real searches freeze most of the system. =GPDimer= reads the
+constraints on the =Atoms= object: =ase.constraints.FixAtoms= freezes
+atoms, the dimer moves only the others, and the fixed atoms come back
+with exactly the coordinates they went in with. Any other constraint
+type raises a =ValueError=, because the dimer cannot honour it.
+
+Here a gold adatom sits in a hollow site of a frozen Al(100) slab with
+ASE's EMT. The hop to the neighbouring hollow passes over the bridge
+site, a first-order saddle. Start the dimer on the way to it:
+
+#+begin_src python
+import numpy as np
+from ase.build import add_adsorbate, fcc100
+from ase.calculators.emt import EMT
+from ase.constraints import FixAtoms
+from gpr_optim import GaussianProcess
+from gpr_optim.dimer import GPDimer
+
+slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
+add_adsorbate(slab, "Au", 1.9, "hollow")
+slab.pbc = [True, True, False]
+slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))  # all but the adatom
+
+hollow = slab.positions[-1].copy()
+site_spacing = slab.cell[0, 0] / 2
+slab.positions[-1, 0] += 0.6 * site_spacing  # between the hollow and the bridge
+
+dimer = GPDimer(slab, oracle=EMT(), gp=GaussianProcess(uncertainty="map"),
+                verbose=False)
+converged = dimer.run(fmax=0.05, steps=60)
+
+hop = dimer.atoms.positions[-1] - hollow
+print(converged, dimer.termination_reason, dimer.oracle_calls)
+print(f"adatom {hop[0]:.2f} A from the hollow; the bridge is at {site_spacing / 2:.2f} A")
+#+end_src
+
+The search converges to the bridge site in about ten oracle calls.
+
 * Reading what happened
 
 The dimer reports the production result through the driver and the
