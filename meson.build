@@ -46,13 +46,15 @@ fs = import('fs')
 # Its dependency propagates to executables before the compiler's libc links.
 if get_option('allocator') == 'mimalloc'
     mimalloc_options = cmake.subproject_options()
-    mimalloc_options.add_cmake_defines({
-        'MI_BUILD_SHARED': true,
-        'MI_BUILD_STATIC': false,
-        'MI_BUILD_OBJECT': false,
-        'MI_BUILD_TESTS': false,
-        'MI_OVERRIDE': true,
-    })
+    mimalloc_options.add_cmake_defines(
+        {
+            'MI_BUILD_SHARED': true,
+            'MI_BUILD_STATIC': false,
+            'MI_BUILD_OBJECT': false,
+            'MI_BUILD_TESTS': false,
+            'MI_OVERRIDE': true,
+        },
+    )
     mimalloc_project = cmake.subproject('mimalloc', options: mimalloc_options)
     gpr_optim_deps += mimalloc_project.dependency('mimalloc')
     gpr_optim_args += ['-DUSE_MIMALLOC']
@@ -876,7 +878,9 @@ if not rgmin_opt.disabled()
                     include_directories: rgmin_incdir,
                 )
             else
-                message('rgmin is provided by a parent project; its ABI is checked by static_assert at compile time')
+                message(
+                    'rgmin is provided by a parent project; its ABI is checked by static_assert at compile time',
+                )
                 rgmin_abi_major = '1'
                 rgmin_abi_minor = '28'
             endif
