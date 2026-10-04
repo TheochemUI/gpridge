@@ -137,31 +137,25 @@ if(GPR_OPTIM_USE_RGMIN OR GPR_OPTIM_BUILD_TESTS)
             "GPR_OPTIM_DLPACK_INCLUDE_DIR to the "
             "dependency pinned in subprojects/rgmin.wrap.")
     endif()
-    # The C ABI gpr_optim calls: major 1, minor 27 or newer (the minor that
-    # declares solver reuse, scaled conjugate gradients and the lowest
-    # eigenpair). Keep in step with GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
-    set(GPR_OPTIM_RGMIN_ABI_REQUIRED_MAJOR 1)
-    set(GPR_OPTIM_RGMIN_ABI_REQUIRED_MINOR 27)
-    file(STRINGS "${GPR_OPTIM_RGMIN_INCLUDE_DIR}/rgmin.h" _gpr_rgmin_abi_lines
-        REGEX "^#define RGMIN_ABI_VERSION_(MAJOR|MINOR) ")
-    set(_gpr_rgmin_found_major "")
-    set(_gpr_rgmin_found_minor "")
-    foreach(_line IN LISTS _gpr_rgmin_abi_lines)
-        if(_line MATCHES "RGMIN_ABI_VERSION_MAJOR ([0-9]+)")
-            set(_gpr_rgmin_found_major "${CMAKE_MATCH_1}")
-        elseif(_line MATCHES "RGMIN_ABI_VERSION_MINOR ([0-9]+)")
-            set(_gpr_rgmin_found_minor "${CMAKE_MATCH_1}")
-        endif()
-    endforeach()
-    if(NOT _gpr_rgmin_found_major STREQUAL GPR_OPTIM_RGMIN_ABI_REQUIRED_MAJOR OR
-       _gpr_rgmin_found_minor STREQUAL "" OR
-       _gpr_rgmin_found_minor LESS GPR_OPTIM_RGMIN_ABI_REQUIRED_MINOR)
+    # The C ABI gpr_optim calls: major 1, minor 28 or newer (28 makes
+    # rgmin_solver_rebase reset the step scale and the acceptance window).
+    # Keep in step with GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h. The header is
+    # compiled, not read as text, so any formatting of the defines works.
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_INCLUDES
+        "${GPR_OPTIM_RGMIN_INCLUDE_DIR};${GPR_OPTIM_DLPACK_INCLUDE_DIR}")
+    check_cxx_source_compiles("
+        #include <rgmin.h>
+        static_assert(RGMIN_ABI_VERSION_MAJOR == 1, \"rgmin ABI major\");
+        static_assert(RGMIN_ABI_VERSION_MINOR >= 28, \"rgmin ABI minor\");
+        int main() { return 0; }
+        " GPR_OPTIM_RGMIN_ABI_OK)
+    unset(CMAKE_REQUIRED_INCLUDES)
+    if(NOT GPR_OPTIM_RGMIN_ABI_OK)
         message(FATAL_ERROR
-            "rgmin C ABI ${GPR_OPTIM_RGMIN_ABI_REQUIRED_MAJOR}."
-            "${GPR_OPTIM_RGMIN_ABI_REQUIRED_MINOR} or a newer minor of major "
-            "${GPR_OPTIM_RGMIN_ABI_REQUIRED_MAJOR} is required; "
-            "${GPR_OPTIM_RGMIN_INCLUDE_DIR}/rgmin.h declares "
-            "${_gpr_rgmin_found_major}.${_gpr_rgmin_found_minor}.")
+            "rgmin C ABI 1.28 or a newer minor of major 1 is required; "
+            "${GPR_OPTIM_RGMIN_INCLUDE_DIR}/rgmin.h does not satisfy it. "
+            "Use the revision pinned in subprojects/rgmin.wrap.")
     endif()
     add_library(gpr_rgmin UNKNOWN IMPORTED)
     set_target_properties(gpr_rgmin PROPERTIES

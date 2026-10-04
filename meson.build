@@ -847,28 +847,37 @@ rgmin_opt = get_option('use_rgmin')
 if not rgmin_opt.disabled()
     rgmin_dep = dependency('rgmin', required: rgmin_opt.enabled())
     if rgmin_dep.found()
-        # The C ABI gpr_optim calls: major 1, minor 27 or newer (solver reuse,
-        # scaled conjugate gradients, the lowest eigenpair). Keep in step with
-        # GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
+        # The C ABI gpr_optim calls: major 1, minor 28 or newer (28 makes
+        # rgmin_solver_rebase reset the step scale and the acceptance
+        # window). Keep in step with GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
+        # The header is read through the dependency: its own include
+        # directories for the subproject, the dependency for an installed
+        # rgmin. gpr/ml/RgminAbi.h repeats the test at compile time for any
+        # other provider.
+        rgmin_cpp = meson.get_compiler('cpp')
+        rgmin_abi_prefix = '#include <rgmin.h>'
         rgmin_abi_major = ''
         rgmin_abi_minor = ''
         if rgmin_dep.type_name() == 'internal'
-            # The subproject's own header: a declared dependency cannot be
-            # handed to the compiler checks, so the two defines are read
-            # from the file.
-            rgmin_header = fs.read(
-                meson.project_source_root() / 'subprojects' / 'rgmin' / 'include' / 'rgmin.h',
-            )
-            foreach line : rgmin_header.split('\n')
-                if line.startswith('#define RGMIN_ABI_VERSION_MAJOR ')
-                    rgmin_abi_major = line.split(' ')[2].strip()
-                elif line.startswith('#define RGMIN_ABI_VERSION_MINOR ')
-                    rgmin_abi_minor = line.split(' ')[2].strip()
-                endif
-            endforeach
+            rgmin_sub = subproject('rgmin', required: false)
+            if rgmin_sub.found()
+                rgmin_incdir = rgmin_sub.get_variable('_incdir', [])
+                rgmin_abi_major = rgmin_cpp.get_define(
+                    'RGMIN_ABI_VERSION_MAJOR',
+                    prefix: rgmin_abi_prefix,
+                    include_directories: rgmin_incdir,
+                )
+                rgmin_abi_minor = rgmin_cpp.get_define(
+                    'RGMIN_ABI_VERSION_MINOR',
+                    prefix: rgmin_abi_prefix,
+                    include_directories: rgmin_incdir,
+                )
+            else
+                message('rgmin is provided by a parent project; its ABI is checked by static_assert at compile time')
+                rgmin_abi_major = '1'
+                rgmin_abi_minor = '28'
+            endif
         else
-            rgmin_abi_prefix = '#include <rgmin.h>'
-            rgmin_cpp = meson.get_compiler('cpp')
             rgmin_abi_major = rgmin_cpp.get_define(
                 'RGMIN_ABI_VERSION_MAJOR',
                 prefix: rgmin_abi_prefix,
@@ -880,9 +889,9 @@ if not rgmin_opt.disabled()
                 dependencies: rgmin_dep,
             )
         endif
-        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 27
+        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 28
             error(
-                'rgmin C ABI 1.27 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@'.format(
+                'rgmin C ABI 1.28 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
                     rgmin_abi_major,
                     rgmin_abi_minor,
                 ),

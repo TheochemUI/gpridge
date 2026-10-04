@@ -106,11 +106,13 @@ configurations run those 13 tests.
 
 ** Required rgmin ABI
 
-gpr_optim calls the rgmin C ABI of major 1 and needs minor 27 or newer: that
-minor declares solver reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
+gpr_optim calls the rgmin C ABI of major 1 and needs minor 28 or newer. Minor 27
+declares solver reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
 =rgmin_solver_pair_count=, =rgmin_solver_search_direction=), scaled conjugate
-gradients with options and the lowest eigenpair. The pinned revision in
-=subprojects/rgmin.wrap= declares minor 28 with layout revision 2.
+gradients with options and the lowest eigenpair; minor 28 makes
+=rgmin_solver_rebase= also reset the step scale and the acceptance window,
+which the persistent MAP session relies on at every warm start. The pinned
+revision in =subprojects/rgmin.wrap= declares minor 28 with layout revision 2.
 
 Three checks enforce this:
 
@@ -129,7 +131,7 @@ The other native libraries gpr_optim calls through a C interface:
 
 | Library      | Build-time check                                  | Run-time check                                            |
 |--------------+---------------------------------------------------+-----------------------------------------------------------|
-| rgmin        | Meson, CMake, =static_assert= (major 1, minor >= 27) | =rgmin_abi_compatible= and =rgmin_abi_stamp()= once       |
+| rgmin        | Meson, CMake, =static_assert= (major 1, minor >= 28) | =rgmin_abi_compatible= and =rgmin_abi_stamp()= once       |
 | readcon-core | =static_assert= (major 1, minor >= 0)             | =rkr_abi_version_*= and =rkr_abi_layout_revision()= once  |
 | rgpot engine | none; the header is vendored                      | =rgpot_engine_abi_version()= against the vendored header  |
 | rgsaddle     | =RGSADDLE_ABI_MAJOR/MINOR= check in =rgsaddle_c_abi.h= | =rgsaddle_abi_stamp= in =DestRgsaddleClient=         |
