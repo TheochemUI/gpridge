@@ -324,6 +324,10 @@ if rgpot_rpc_enabled
             'test_engine_registry',
             files('gpr/potentials/EngineRegistryTest.cpp'),
         ],
+        [
+            'test_engine_parity',
+            files('gpr/potentials/EngineParityTest.cpp'),
+        ],
     ]
 endif
 

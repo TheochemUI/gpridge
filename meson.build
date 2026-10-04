@@ -1349,6 +1349,24 @@ if get_option('with_tests')
         install_rpath: gprn_rpath,
         install: true,
     )
+    if get_option('use_rgpot_uma')
+        # Direct UMA and the engine plugin in one process, on stored
+        # reference geometries (tests/data/engine_parity).
+        executable(
+            'engine_parity',
+            files('tests/gpr/potentials/EngineParityTool.cpp'),
+            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+            link_with: gprd_link_with,
+            include_directories: include_directories('tests/gpr/potentials'),
+            cpp_args: gpr_optim_args,
+            override_options: ['cpp_std=c++20'],
+            link_language: 'cpp',
+            link_depends: openblas_uma_link_depends,
+            build_rpath: gprn_rpath,
+            install_rpath: gprn_rpath,
+            install: false,
+        )
+    endif
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         _hidden_cblas_args = [
             meson.project_source_root() / 'scripts' / 'check_openblas_hidden.py',
