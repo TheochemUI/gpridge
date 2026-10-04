@@ -3468,6 +3468,7 @@ int main(int argc, char** argv)
 
     auto cli = parseCli(argc, argv);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
+    gpr::linalg::configureTileThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");

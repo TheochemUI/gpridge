@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "LinalgThreads.h"
 
+#include "TileParallel.h"
+
 #include <Eigen/Core>
 #include <atomic>
 
@@ -35,6 +37,11 @@ void configureLinalgThreads(int threads)
     openblas_set_num_threads(1);
 #endif
     configured_threads.store(threads, std::memory_order_relaxed);
+}
+
+void configureTileThreads(int threads)
+{
+    setTileThreads(threads);
 }
 
 int affinityCpuCount() noexcept
