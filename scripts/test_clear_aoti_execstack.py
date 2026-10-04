@@ -76,7 +76,9 @@ def main() -> int:
     # 13ccdf98 publishes archives atomically and still clears PT_GNU_STACK.
     # 324153d3 is an ancestor of that pin; both trees contain the clearer.
     if "13ccdf98c25f0d61767684c7107c034f012aa9c5" not in text:
-        print("rgpot.wrap is not pinned to dest UmaPot execstack clearer", file=sys.stderr)
+        print(
+            "rgpot.wrap is not pinned to dest UmaPot execstack clearer", file=sys.stderr
+        )
         return 1
     print("test_clear_aoti_execstack: ok")
     return 0

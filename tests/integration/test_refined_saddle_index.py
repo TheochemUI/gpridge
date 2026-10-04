@@ -18,7 +18,9 @@ class QuarticModeCalculator(Calculator):
     def __init__(self, atoms, weak):
         super().__init__()
         self.center = atoms.positions.ravel().copy()
-        self.chart = np.sqrt(np.repeat(atoms.get_masses(), 3))[:, None] * vibrational_basis(atoms)
+        self.chart = np.sqrt(np.repeat(atoms.get_masses(), 3))[
+            :, None
+        ] * vibrational_basis(atoms)
         self.curvatures = np.array([-2.0, weak, 1.0])
         self.cross = 500.0
         self.oracle_calls = 0
@@ -51,8 +53,10 @@ def test_refinement_resolves_only_the_complete_positive_restriction(species, wea
 
     def measure(positions):
         rows = [calculator.energy_gradient(point) for point in positions]
-        retained.extend((point.copy(), energy, gradient.copy())
-                        for point, (energy, gradient) in zip(positions, rows))
+        retained.extend(
+            (point.copy(), energy, gradient.copy())
+            for point, (energy, gradient) in zip(positions, rows)
+        )
         return np.array([gradient for _, gradient in rows])
 
     report = analyze_saddle(atoms, refinement_evaluator=measure)
@@ -75,7 +79,9 @@ def test_refinement_rejects_nonfinite_measured_gradients():
     atoms = Atoms("H3", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
     atoms.calc = QuarticModeCalculator(atoms, 0.01)
     with pytest.raises(ValueError, match="refinement"):
-        analyze_saddle(atoms, refinement_evaluator=lambda rows: np.full_like(rows, np.nan))
+        analyze_saddle(
+            atoms, refinement_evaluator=lambda rows: np.full_like(rows, np.nan)
+        )
 
 
 @pytest.mark.parametrize("lowest", [-0.01, 0.0, 0.01])
