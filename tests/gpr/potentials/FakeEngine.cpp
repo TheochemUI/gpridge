@@ -3,9 +3,10 @@
 // See LICENSE for details.
 
 // A harmonic engine behind the rgpot engine C function table, for tests of
-// the host side. The config message is read as one native double, the spring
-// constant, so a test needs no capnp to configure it. The variance it
-// reports is fixed at 0.25, and the model-state counter counts evaluations.
+// the host side. A config message of exactly one native double is the spring
+// constant, so a test needs no capnp to configure it; a longer message is
+// accepted and ignored. The variance it reports is fixed at 0.25, and the
+// model-state counter counts evaluations.
 // A first coordinate above 1e6 fails recoverably (status 3), below -1e6
 // fatally (status -2).
 
@@ -52,7 +53,9 @@ RgpotEnginePot* rgpot_engine_create(const void* config, size_t len, char* err,
 {
     auto* pot = new (std::nothrow) RgpotEnginePot();
     if (pot == nullptr) return nullptr;
-    if (len >= sizeof(double)) std::memcpy(&pot->k, config, sizeof(double));
+    // Exactly one double is a spring constant; any longer message (a capnp
+    // params arm) leaves the default.
+    if (len == sizeof(double)) std::memcpy(&pot->k, config, sizeof(double));
     if (!(pot->k > 0.0)) {
         std::snprintf(err, errlen, "spring constant must be positive");
         delete pot;
