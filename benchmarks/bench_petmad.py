@@ -1,104 +1,118 @@
-"""ASV benchmarks for PET-MAD dimer saddle-point search.
+"""ASV and command-line benchmarks for the PET-MAD d016 saddle search.
 
-Runs the gprd binary with the PET-MAD machine-learning potential to measure
-SCG curvature mode performance (exact directional Hessian vs finite-difference
-probe) at varying MPI rank counts.
-
-Requires:
-  - petbuild-eigen or petbuild-scalapack built via scripts/setup_petbuild.sh
-  - bench_data/petmad/pos.con and bench_data/petmad/pet-mad.pt
-
-Parametrized over (curvature_mode, nprocs).
+Build with scripts/setup_petbuild.sh and prepare the d016 assets with
+scripts/prepare_petmad_assets.py. The curvature benchmark compares exact and
+finite-difference probes with fixed positions, orientation, and configuration.
 """
 
-from pathlib import Path
+import argparse
 import os
+from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKENDS = ("eigen", "scalapack", "slate")
 
 
-def _site_packages():
-    import site
-
-    return site.getsitepackages()[0]
-
-
-def _torch_version():
-    import torch
-
-    v = torch.__version__.split(".")[:2]
-    return f"{v[0]}.{v[1]}"
+def _build_dir(backend):
+    if backend not in BACKENDS:
+        raise ValueError(f"Unknown backend: {backend}")
+    override = os.environ.get(f"GPR_PETMAD_{backend.upper()}_BUILD_DIR")
+    path = Path(override) if override else Path("build") / f"petmad-{backend}"
+    return path if path.is_absolute() else REPO_ROOT / path
 
 
-def _env_for_metatomic():
-    sp = _site_packages()
-    tv = _torch_version()
-    ld_paths = [
-        f"{sp}/vesin/lib",
-        f"{sp}/torch/lib",
-        f"{sp}/metatensor/lib",
-        f"{sp}/metatensor/torch/torch-{tv}/lib",
-        f"{sp}/metatomic/torch/torch-{tv}/lib",
-        os.environ.get("LD_LIBRARY_PATH", ""),
-    ]
+def _assets():
+    path = Path(os.environ.get("GPR_PETMAD_ASSET_DIR", "bench_data/petmad"))
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    return {
+        "pos": path / "d016_pos.con",
+        "orient": path / "d016_direction.dat",
+        "config": path / "d016_params.bin",
+        "model": path / "pet-mad-s-v1.5.0.pt",
+    }
+
+
+def _require_inputs(backend):
+    build_dir = _build_dir(backend)
+    binary = build_dir / "gprd"
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        raise RuntimeError(
+            f"{binary} not executable. Run "
+            f"'pixi run -e scalapack bash scripts/setup_petbuild.sh {backend}'"
+        )
+    assets = _assets()
+    missing = [str(path) for path in assets.values() if not path.is_file()]
+    if missing:
+        raise RuntimeError(
+            "Missing PET-MAD assets: " + ", ".join(missing) + ". Run "
+            "'pixi run -e petmad-assets prepare-petmad-assets'."
+        )
+    return binary, assets
+
+
+def _env_for_metatomic(build_dir):
     env = os.environ.copy()
-    env["LD_LIBRARY_PATH"] = ":".join(p for p in ld_paths if p)
-    env["OMP_NUM_THREADS"] = "1"
+    runtime_paths = build_dir / "runtime-library-paths.txt"
+    if runtime_paths.is_file():
+        paths = [path for path in runtime_paths.read_text().splitlines() if path]
+        paths.append(env.get("LD_LIBRARY_PATH", ""))
+        env["LD_LIBRARY_PATH"] = ":".join(path for path in paths if path)
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+                 "BLIS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        env[name] = "1"
     return env
 
 
-def _run_gprd(mode, nprocs, backend, uncertainty_mode="map"):
-    build_dir = REPO_ROOT / f"petbuild-{backend}"
-    binary = build_dir / "gprd"
-    pos = REPO_ROOT / "bench_data/petmad/pos.con"
-    model = REPO_ROOT / "bench_data/petmad/pet-mad.pt"
-
-    if not binary.exists():
-        raise RuntimeError(
-            f"{binary} not found. Run 'pixi run -e scalapack build-petbuild-{backend}'"
-        )
-
-    cmd = [
-        str(binary),
-        "--pos",
-        str(pos),
-        "--potential",
-        "metatomic",
-        "--model",
-        str(model),
-        "--curvature-mode",
-        mode,
-        "--uncertainty-mode",
-        uncertainty_mode,
-    ]
+def _run_gprd(mode, nprocs, backend, uncertainty_mode="map", show_output=False):
+    if mode not in ("exact", "finite_difference"):
+        raise ValueError(f"Unknown curvature mode: {mode}")
+    if nprocs < 1:
+        raise ValueError("nprocs must be positive")
+    if backend == "eigen" and nprocs != 1:
+        raise ValueError("The Eigen benchmark uses one process; use scalapack or slate for MPI")
+    binary, assets = _require_inputs(backend)
+    cmd = [str(binary)]
+    for name, path in assets.items():
+        cmd.extend([f"--{name}", str(path)])
+    cmd.extend([
+        "--potential", "metatomic", "--curvature-mode", mode,
+        "--uncertainty-mode", uncertainty_mode,
+    ])
+    env = _env_for_metatomic(_build_dir(backend))
     if nprocs > 1:
-        cmd = ["mpirun", "-n", str(nprocs)] + cmd
-
-    env = _env_for_metatomic()
-    start = time.monotonic()
-    result = subprocess.run(
-        cmd,
-        cwd=REPO_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=600,
-    )
-    wall = time.monotonic() - start
-
-    # Extract elapsed time from gprd's own report
-    m = re.search(r"Elapsed time:\s*([0-9.]+)s", result.stdout)
-    elapsed = float(m.group(1)) if m else wall
+        mpi = ["mpirun", "--bind-to", "core", "--map-by", "core", "-np", str(nprocs)]
+        for name in ("PATH", "LD_LIBRARY_PATH", "RGSADDLE_LIBRARY", "OMP_NUM_THREADS",
+                     "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS",
+                     "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+            if name in env:
+                mpi.extend(["-x", name])
+        cmd = mpi + cmd
+    # Each invocation owns its output files; input paths are absolute.
+    with tempfile.TemporaryDirectory(prefix="gpr-petmad-") as workdir:
+        start = time.monotonic()
+        result = subprocess.run(
+            cmd, cwd=workdir, env=env, capture_output=True, text=True, timeout=600,
+        )
+        wall = time.monotonic() - start
+    if show_output or result.returncode:
+        print(result.stdout, end="")
+        if result.stderr:
+            import sys
+            print(result.stderr, end="", file=sys.stderr)
+    result.check_returncode()
+    match = re.search(r"Elapsed time:\s*([0-9.]+)s", result.stdout)
+    elapsed = float(match.group(1)) if match else wall
     return elapsed, wall
 
 
 class TimePetMadCurvature:
-    """Time PET-MAD saddle search with exact vs FD curvature at np=1,2,4."""
+    """Time exact and FD curvature using Eigen at np=1 and ScaLAPACK at np>1."""
 
     params = [["exact", "finite_difference"], [1, 2, 4]]
     param_names = ["curvature_mode", "nprocs"]
@@ -107,12 +121,7 @@ class TimePetMadCurvature:
     repeat = 3
 
     def setup(self, mode, nprocs):
-        backend = "eigen" if nprocs == 1 else "scalapack"
-        build_dir = REPO_ROOT / f"petbuild-{backend}"
-        if not (build_dir / "gprd").exists():
-            raise RuntimeError(
-                f"Build missing: {build_dir}. Run setup_petbuild.sh {backend}"
-            )
+        _require_inputs("eigen" if nprocs == 1 else "scalapack")
 
     def time_saddle_search(self, mode, nprocs):
         backend = "eigen" if nprocs == 1 else "scalapack"
@@ -120,21 +129,7 @@ class TimePetMadCurvature:
 
 
 class TimePetMadUncertainty:
-    """Time PET-MAD saddle search swept over --uncertainty-mode.
-
-    MAP is the default fast path (point-estimate predict, one Cholesky per
-    call). LAPLACE is the Rue et al. CCD mixture (1 + 2p + 2^p grid points
-    per predict, ~100x more work per call but captures hyperparameter
-    uncertainty). BMA is the dense uniform grid (kept as a reference path
-    but not plumbed through AtomicDimer; falls back to MAP at this call
-    site).
-
-    Expectation on CuH2 (216 Cu + 2 H, 7 image evaluations): MAP and
-    LAPLACE produce bit-identical saddles in comparable wall-time because
-    the dimer has few predict calls per iteration. On larger PET-MAD
-    systems with more acquisition iterations the delta can surface; the
-    parametric exists for that larger comparison.
-    """
+    """Time the d016 fixture with the selected predictive uncertainty mode."""
 
     params = [["exact", "finite_difference"], [1], ["map", "laplace", "bma"]]
     param_names = ["curvature_mode", "nprocs", "uncertainty_mode"]
@@ -143,13 +138,23 @@ class TimePetMadUncertainty:
     repeat = 3
 
     def setup(self, mode, nprocs, uncertainty_mode):
-        backend = "eigen"
-        build_dir = REPO_ROOT / f"petbuild-{backend}"
-        if not (build_dir / "gprd").exists():
-            raise RuntimeError(
-                f"Build missing: {build_dir}. Run setup_petbuild.sh {backend}"
-            )
+        _require_inputs("eigen")
 
     def time_saddle_search(self, mode, nprocs, uncertainty_mode):
-        backend = "eigen"
-        _run_gprd(mode, nprocs, backend, uncertainty_mode=uncertainty_mode)
+        _run_gprd(mode, nprocs, "eigen", uncertainty_mode=uncertainty_mode)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--curvature-mode", choices=("exact", "finite_difference"), default="exact")
+    parser.add_argument("--nprocs", type=int, default=1)
+    parser.add_argument("--backend", choices=BACKENDS, default="scalapack")
+    parser.add_argument("--uncertainty-mode", choices=("map", "laplace", "bma"), default="map")
+    args = parser.parse_args()
+    elapsed, wall = _run_gprd(args.curvature_mode, args.nprocs, args.backend,
+                              args.uncertainty_mode, show_output=True)
+    print(f"PET-MAD timing: elapsed_s={elapsed:.6f} wall_s={wall:.6f}")
+
+
+if __name__ == "__main__":
+    main()
