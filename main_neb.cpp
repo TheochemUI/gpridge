@@ -61,8 +61,8 @@
 #include "gpr/neb/DestSellaSaddle.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
-#include "gpr/neb/NEBPath.h"
 #include "gpr/neb/MetatomicSO3Policy.h"
+#include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OieOracleConsensus.h"
 #include "gpr/neb/OracleStencil.h"
@@ -251,11 +251,11 @@ struct CliArgs {
     bool config_is_toml = false;
     gpr::io::GpInitializationOverrides gp_initialization;
 #endif
-    int n_images = 8;                   // --nimages
-    std::string potential = "lj";       // --potential
-    const char* model_path = nullptr;   // --model
-    std::string nebmode = "gp_oie";     // --nebmode standard|aie|oie|gp_oie
-    bool climbing_image = true;         // --climbing-image
+    int n_images = 8;                  // --nimages
+    std::string potential = "lj";      // --potential
+    const char* model_path = nullptr;  // --model
+    std::string nebmode = "gp_oie";    // --nebmode standard|aie|oie|gp_oie
+    bool climbing_image = true;        // --climbing-image
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
     // --kernel-support-freezes-band
@@ -1385,11 +1385,12 @@ const char* mmfHandoffPolicyName(gpr::neb::MmfHandoffPolicy policy)
 // zero-argument Options that force false, exactly mirroring the old
 // hand-rolled dispatch.
 #ifdef USE_CAPNP
-template<class Enum>
+template <class Enum>
 std::string configEnumName(Enum value)
 {
     std::string result(magic_enum::enum_name(value));
-    if (result.empty()) throw std::invalid_argument("Invalid configuration enum");
+    if (result.empty())
+        throw std::invalid_argument("Invalid configuration enum");
     std::transform(result.begin(), result.end(), result.begin(),
                    [](unsigned char c) { return std::tolower(c); });
     return result;
@@ -1415,11 +1416,13 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
         strings.push_back(value);
         return strings.back().c_str();
     };
-    if (!driver_cfg.reactant.empty()) a.reactant_file = store(driver_cfg.reactant);
+    if (!driver_cfg.reactant.empty())
+        a.reactant_file = store(driver_cfg.reactant);
     if (!driver_cfg.product.empty()) a.product_file = store(driver_cfg.product);
     if (!meta_cfg.model_path.empty()) a.model_path = store(meta_cfg.model_path);
     a.output = store(driver_cfg.output);
-    if (!driver_cfg.con_output.empty()) a.con_output = store(driver_cfg.con_output);
+    if (!driver_cfg.con_output.empty())
+        a.con_output = store(driver_cfg.con_output);
     if (!driver_cfg.trace_con_output.empty())
         a.trace_con_output = store(driver_cfg.trace_con_output);
     a.gp_initialization = gpr::io::readGpInitializationOverrides(params);
@@ -1501,11 +1504,14 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.theta_shift_skip_auto = neb_cfg.theta_shift_skip_auto;
     const auto optimizer = params.getOptimizer();
     if (optimizer.getWorkflowModeExplicit() ||
-        optimizer.getWorkflowMode() != gpr::schema::HyperparameterWorkflowMode::INLA) {
-        a.hyperparameter_mode = store(configEnumName(neb_cfg.hyperparameter_mode));
+        optimizer.getWorkflowMode() !=
+            gpr::schema::HyperparameterWorkflowMode::INLA) {
+        a.hyperparameter_mode =
+            store(configEnumName(neb_cfg.hyperparameter_mode));
     }
     if (optimizer.getObjectiveExplicit() ||
-        optimizer.getObjective() != gpr::schema::HyperparameterObjective::NLML) {
+        optimizer.getObjective() !=
+            gpr::schema::HyperparameterObjective::NLML) {
         a.hyperparameter_objective =
             store(configEnumName(neb_cfg.hyperparameter_objective));
     }
@@ -1585,7 +1591,8 @@ CliArgs parseCli(int argc, char** argv)
                 gpr::io::UnifiedConfigMessage message(config_path);
                 applyConfigFileToCliArgs(message, a, str_storage);
             } catch (const std::exception& error) {
-                std::cerr << "--config " << config_path << ": " << error.what() << "\n";
+                std::cerr << "--config " << config_path << ": " << error.what()
+                          << "\n";
                 std::exit(1);
             }
         }
@@ -1823,14 +1830,15 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--gp-anneal-every", a.gp_anneal_every);
     intOpt("--gp-variance-subset", a.gp_variance_subset);
     doubleOpt("--ci-stencil-step", a.ci_stencil_step);
-    parser.add(Option("--gp-opt-tol").argName("VALUE").handler(
-        [&](std::string_view value) {
-            a.gp_opt_tol = std::atof(toStr(value).c_str());
+    parser.add(Option("--gp-opt-tol")
+                   .argName("VALUE")
+                   .handler([&](std::string_view value) {
+                       a.gp_opt_tol = std::atof(toStr(value).c_str());
 #ifdef USE_CAPNP
-            a.gp_initialization.tolerance_func = a.gp_opt_tol;
-            a.gp_initialization.tolerance_sol = a.gp_opt_tol;
+                       a.gp_initialization.tolerance_func = a.gp_opt_tol;
+                       a.gp_initialization.tolerance_sol = a.gp_opt_tol;
 #endif
-        }));
+                   }));
     doubleOpt("--theta-shift-skip-tol", a.theta_shift_skip_tol);
     boolOpt("--theta-shift-skip-auto", a.theta_shift_skip_auto);
     boolOpt("--scalefree-trust", a.scalefree_trust);
@@ -2456,13 +2464,14 @@ gpr::GPModelProfile parseModelProfile(const std::string& s)
 // Defaults mirror main.cpp lines 487-549.
 #ifdef USE_READCON
 std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
-makeGpSetup(const char* reactant_path, const char* environment_types_path,
-            bool use_prune, int scalapack_block_size, int scalapack_nprow,
-            bool profile_predict_mean, bool profile_energy_split,
-            bool profile_gradient_split, double gp_opt_tol = 1e-3,
-            int gp_report_level = 0, const char* product_path = nullptr,
-            bool reactive_types = false, bool gp_nonperiodic = false,
-            std::function<void(gpr::InputParameters&)> configure_parameters = {})
+makeGpSetup(
+    const char* reactant_path, const char* environment_types_path,
+    bool use_prune, int scalapack_block_size, int scalapack_nprow,
+    bool profile_predict_mean, bool profile_energy_split,
+    bool profile_gradient_split, double gp_opt_tol = 1e-3,
+    int gp_report_level = 0, const char* product_path = nullptr,
+    bool reactive_types = false, bool gp_nonperiodic = false,
+    std::function<void(gpr::InputParameters&)> configure_parameters = {})
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
@@ -3794,9 +3803,8 @@ int main(int argc, char** argv)
         config.mode == gpr::neb::NEBMode::GP_OIE) {
         std::function<void(gpr::InputParameters&)> configure_parameters;
 #ifdef USE_CAPNP
-        configure_parameters = [overrides = cli.gp_initialization](auto& params) {
-            overrides.apply(params);
-        };
+        configure_parameters = [overrides = cli.gp_initialization](
+                                   auto& params) { overrides.apply(params); };
 #endif
         config.gp_setup = makeGpSetup(
             cli.reactant_file, cli.gp_environment_types, cli.use_prune,
