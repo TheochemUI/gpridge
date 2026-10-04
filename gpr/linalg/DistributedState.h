@@ -245,6 +245,8 @@ public:
             L_owner_ = nullptr;
             has_inv_ = false;
             L_cache_.clear();
+            U_cache_.clear();
+            has_U_ = false;
             Inv_cache_.clear();
             L_n_ = 0;
             Inv_n_ = 0;
@@ -773,6 +775,7 @@ public:
         L_owner_ = nullptr;
         has_inv_ = false;
         has_L_lin_ = false;
+        has_U_ = false;
     }
 
     void claim_cached_L(const void* owner) noexcept
@@ -802,6 +805,7 @@ public:
         L_n_ = 0;
         has_inv_ = false;
         has_L_lin_ = false;
+        has_U_ = false;
         return snapshot;
     }
 
@@ -825,7 +829,25 @@ public:
     double* cached_L_mut()
     {
         has_L_lin_ = false;
+        // The caller may write the factor, so the transpose is stale.
+        has_U_ = false;
         return L_cache_.data();
+    }
+    // Transpose of the cached factor in the tile layout of L, built on
+    // first use after the factor changes and shared by every back
+    // substitution until then.
+    [[nodiscard]] bool has_cached_U() const noexcept
+    {
+        return has_L_ && has_U_;
+    }
+    void cache_U(std::vector<double> U)
+    {
+        U_cache_ = std::move(U);
+        has_U_ = true;
+    }
+    const double* cached_U() const
+    {
+        return U_cache_.data();
     }
     const int* cached_L_desc() const
     {
@@ -838,6 +860,7 @@ public:
     void invalidate_L()
     {
         has_L_ = false;
+        has_U_ = false;
         has_L_lin_ = false;
         L_owner_ = nullptr;
     }
@@ -1089,6 +1112,8 @@ private:
 
     // Cached Cholesky factor (distributed layout)
     std::vector<double> L_cache_;
+    std::vector<double> U_cache_;
+    bool has_U_ = false;
     int L_desc_[9] = {};
     int L_n_ = 0;
     bool has_L_ = false;
