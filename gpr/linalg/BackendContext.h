@@ -146,6 +146,11 @@ public:
         linalg::ordered_sum_bcast(data, count, distributed());
     }
 
+    void exact_sum_bcast(linalg::ExactSum* sums, int count)
+    {
+        linalg::exact_sum_bcast(sums, count, distributed());
+    }
+
     void disjoint_sum_bcast(double* data, int count)
     {
         linalg::disjoint_sum_bcast(data, count, distributed());
