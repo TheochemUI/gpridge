@@ -1168,6 +1168,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
     last_scg_fallback_used_ = false;
     last_failed_fit_improved_ = false;
+    last_failed_fit_evaluable_ = true;
+    last_fit_configurations_ =
+        static_cast<std::size_t>(std::max<Eigen::Index>(0, opt_observation.R.rows()));
     struct OneRefitMask {
         std::vector<bool>& mask;
         ~OneRefitMask()
