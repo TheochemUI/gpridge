@@ -216,6 +216,19 @@ void exerciseGrid(DistributedState& st, int n, int nb)
         check(sameBits(x_cached, x_ref, nb, false),
               "cached replica solve matches serial tiles, ncols=" +
                   std::to_string(ncols) + tag);
+
+        // A factor owned by an object keeps its own substitution cache.
+        canonical::SubstitutionCache owned;
+        for (int pass = 0; pass < 2; ++pass) {
+            int desc_o[9];
+            std::vector<double> again = st.scatter(rhs, n, ncols, desc_o);
+            canonical::solveLowerFactorCached(st, owned, factor.data(), desc,
+                                              again.data(), desc_o, n, ncols);
+            check(sameBits(st.gather(again.data(), desc_o, n, ncols), x_ref, nb,
+                           false),
+                  "owned cache solve matches serial tiles, pass " +
+                      std::to_string(pass) + tag);
+        }
     }
     st.invalidate_L();
 

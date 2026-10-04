@@ -45,6 +45,7 @@
 #define GPR_LINALG_SCALAPACK_PDPOTRF_INVERSE_H_
 
 #ifdef GPR_LINALG_SCALAPACK
+#include "CanonicalTriangular.h"
 
 #include <cstdint>
 #include <memory>
@@ -112,6 +113,7 @@ private:
     std::shared_ptr<DistributedState> state_;
     std::uint64_t grid_generation_ = 0;
     std::vector<double> L_dist_{};
+    mutable canonical::SubstitutionCache substitution_{};
     int L_desc_[9] = {};
     int n_{0};
     bool factored_{false};

@@ -245,6 +245,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     // factored_ guard rather than return numerically wrong answers.
     factored_ = false;
     L_dist_.clear();
+    substitution_.reset();
     n_ = 0;
     std::fill_n(L_desc_, 9, 0);
 
@@ -302,7 +303,8 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    canonical::solveLowerFactor(st, L_dist_.data(), L_desc_, work.data(), desc_b, n_, ncols);
+    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(), L_desc_,
+                                      work.data(), desc_b, n_, ncols);
 #endif
     return st.gather_colvector_root(work.data(), desc_b, n_);
 }
@@ -327,7 +329,8 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    canonical::solveLowerFactor(st, L_dist_.data(), L_desc_, work.data(), desc_b, n_, ncols);
+    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(), L_desc_,
+                                      work.data(), desc_b, n_, ncols);
 #endif
     return st.gather(work.data(), desc_b, n_, ncols);
 }
@@ -377,7 +380,8 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    canonical::solveLowerFactor(st, L_dist_.data(), L_desc_, work.data(), desc_a, n_, ncols);
+    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(), L_desc_,
+                                      work.data(), desc_a, n_, ncols);
 #endif
 
     const int diag_n = std::min(n_, ncols);
