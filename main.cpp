@@ -287,7 +287,7 @@ void setUpProblemFromCon(
     std::vector<int>* z_out = nullptr, std::array<double, 9>* box_out = nullptr,
     const char* seed_archive_dir = nullptr,
     const char* environment_types_path = nullptr, bool check_gradient = false,
-    bool gp_nonperiodic = false)
+    bool gp_nonperiodic = false, const char* curvature_mode = nullptr)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -301,6 +301,9 @@ void setUpProblemFromCon(
     }
     (void)config_file;
 #endif
+    if (curvature_mode && *curvature_mode) {
+        parameters.curvature_mode.value = curvature_mode;
+    }
     if (check_gradient) parameters.check_derivative.value = "true";
     parameters.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
 
@@ -2361,9 +2364,6 @@ int main(int argc, char** argv)
         parameters.lambda_limit.value = 1e16;
         parameters.lambda.value = 100.0;
         parameters.check_derivative.value = "false";
-        if (!cli.curvature_mode.empty()) {
-            parameters.curvature_mode.value = cli.curvature_mode;
-        }
 
 #ifndef USE_CAPNP
         if (hasBinaryConfigExtension(nullableCStr(cli.config_file))) {
@@ -2380,7 +2380,8 @@ int main(int argc, char** argv)
                             parameters, &archive_z, &archive_box,
                             nullableCStr(cli.gp_seed_archive),
                             nullableCStr(cli.gp_environment_types),
-                            cli.gp_fit_check_gradient, cli.gp_nonperiodic);
+                            cli.gp_fit_check_gradient, cli.gp_nonperiodic,
+                            nullableCStr(cli.curvature_mode));
         std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
                     validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);
