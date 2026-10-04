@@ -936,7 +936,7 @@ void Sexpat::trainingGradientAlphaK(
 #else
     (void)distributed;
 #endif
-    std::vector<Sum> quadratic(n_hp);
+    std::vector<linalg::ExactSum> quadratic(n_hp);
     std::vector<Sum> distance(n_hp - 1), left_linear(n_hp - 1),
         right_linear(n_hp - 1), mixed(n_hp - 1);
     std::size_t evaluated_pairs = 0;
@@ -1038,9 +1038,11 @@ void Sexpat::trainingGradientAlphaK(
     }
     if (local_pair_count != nullptr) *local_pair_count = evaluated_pairs;
 #ifdef GPR_LINALG_SCALAPACK
+    // Exact accumulators: the reduced value is the correctly rounded exact
+    // sum, whatever the number of ranks that shared the pairs.
     if (ranks > 1)
-        linalg::compensated_sum_bcast(quadratic.data(), static_cast<int>(n_hp),
-                                      selected);
+        linalg::exact_sum_bcast(quadratic.data(), static_cast<int>(n_hp),
+                                selected);
 #endif
     for (Eigen::Index h = 0; h < n_hp; ++h)
         quad_out(h) += quadratic[h].value();
