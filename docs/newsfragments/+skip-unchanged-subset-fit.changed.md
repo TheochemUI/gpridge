@@ -1,0 +1,1 @@
+A hyperparameter fit is skipped when an append leaves the farthest-point fit subset, the fitted theta, the likelihood noise and the fit configuration as the last converged fit left them (`setSkipUnchangedSubsetFit`); the new rows are conditioned at the held theta without an objective evaluation or a stationarity probe. Off by default.

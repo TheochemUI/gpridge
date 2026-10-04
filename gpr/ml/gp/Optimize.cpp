@@ -275,6 +275,64 @@ bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
     return typeid(*this) == typeid(GaussianProcessRegression);
 }
 
+namespace {
+
+bool sameMatrix(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b)
+{
+    return a.rows() == b.rows() && a.cols() == b.cols() &&
+           (a.array() == b.array()).all();
+}
+
+// An empty mask and an all-true mask describe the same fitted tangent space.
+std::vector<bool> canonicalMask(std::vector<bool> mask)
+{
+    if (std::all_of(mask.begin(), mask.end(), [](bool on) { return on; }))
+        mask.clear();
+    return mask;
+}
+
+}  // namespace
+
+bool GaussianProcessRegression::subsetFitUnchanged(
+    const Observation& fit_observation) const
+{
+    const ConvergedSubsetFit& last = converged_subset_fit_;
+    if (!skip_unchanged_subset_fit_ || !last.valid || !sexpat_cov_func ||
+        !lik_gaussian)
+        return false;
+    // Bitwise equality of the rows, the theta, the likelihood noise and the
+    // configuration that define the objective and its start.
+    return last.optimization_mode == hyperparameter_optimization_mode_ &&
+           last.objective_mode == hyperparameter_objective_mode_ &&
+           last.lengthscale_floor == lengthscale_floor_ &&
+           last.kappa_max == kappa_max_ &&
+           last.principled_nugget == principled_nugget_ &&
+           last.entry_mask == canonicalMask(scg_opt_settings.active_parameters) &&
+           last.sigma2 == lik_gaussian->getSigma2() &&
+           last.theta == sexpat_cov_func->combineParameters() &&
+           sameMatrix(last.subset.R, fit_observation.R) &&
+           sameMatrix(last.subset.E, fit_observation.E) &&
+           sameMatrix(last.subset.G, fit_observation.G);
+}
+
+void GaussianProcessRegression::recordConvergedSubsetFit(
+    const Observation& fit_observation, const std::vector<bool>& entry_mask)
+{
+    if (!skip_unchanged_subset_fit_ || !sexpat_cov_func || !lik_gaussian)
+        return;
+    ConvergedSubsetFit& last = converged_subset_fit_;
+    last.valid = true;
+    last.subset = fit_observation;
+    last.theta = sexpat_cov_func->combineParameters();
+    last.sigma2 = lik_gaussian->getSigma2();
+    last.entry_mask = canonicalMask(entry_mask);
+    last.optimization_mode = hyperparameter_optimization_mode_;
+    last.objective_mode = hyperparameter_objective_mode_;
+    last.lengthscale_floor = lengthscale_floor_;
+    last.kappa_max = kappa_max_;
+    last.principled_nugget = principled_nugget_;
+}
+
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
@@ -373,6 +431,25 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             retry_full_observation ? observation
                                    : selectOptimizationSubset(observation);
 
+        // The minimizer depends on the selected rows and the start alone: an
+        // append that leaves both as the last converged fit left them has no
+        // objective to minimize, and the new rows are conditioned below at
+        // the fitted theta.
+        if (!retry_full_observation &&
+            subsetFitUnchanged(optimization_observation)) {
+            ++unchanged_subset_fit_skips_;
+            last_fit_evaluations_ = 0;
+            last_fit_budget_evaluations_ = 0;
+            failedOptimizer = false;
+            last_failed_fit_improved_ = false;
+            if (report_level >= 1) {
+                log_man << "The fit subset is unchanged since the last "
+                           "converged fit; holding its hyperparameters.\n";
+            }
+            break;
+        }
+        const std::vector<bool> entry_mask = scg_opt_settings.active_parameters;
+
         // 2. Run the numerical optimization on the subset.
         // Pre-cache inverse distances: positions are fixed during optimization,
         // only lengthscales change.  This avoids redundant coordinate
@@ -419,6 +496,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // 3. Set the new parameters so they can be monitored.
         setParameters(optimized_parameters);
         if (retry_full_observation) break;
+        recordConvergedSubsetFit(optimization_observation, entry_mask);
 
         // 4. Monitor for instability. If it returns true, we need to retry.
         if (use_hod) {
@@ -2738,6 +2816,19 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             ? full_observation
             : selectOptimizationSubset(full_observation);
     const Observation fit_observation = fit_observation_ref;
+    // The fitted theta is already the minimizer of this subset's objective:
+    // no probe is needed, and the rows condition at the held theta.
+    if (subsetFitUnchanged(fit_observation)) {
+        ++unchanged_subset_fit_skips_;
+        last_refit_kind_ = 0;
+        last_stationarity_shift_ = 0.0;
+        if (report_level >= 1) {
+            log_man << "The fit subset is unchanged since the last converged "
+                       "fit; refreshing the posterior at fixed theta.\n";
+        }
+        updateModelWithFullData(full_observation);
+        return is_decomposed_succesfully;
+    }
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix opt_R_matrix;
     Eigen::VectorXd opt_R_indices;

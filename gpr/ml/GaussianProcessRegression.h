@@ -1898,6 +1898,24 @@ public:
     {
         return subset_failure_escalation_;
     }
+    /// Skip a hyperparameter fit whose objective the previous converged fit
+    /// already minimized. The fitted theta depends on the fit subset and the
+    /// start only: when an append leaves the selected rows unchanged and the
+    /// model still holds the theta that fit returned, the fit has nothing to
+    /// minimize and the new rows are conditioned at that theta. Default off.
+    void setSkipUnchangedSubsetFit(bool enabled) noexcept
+    {
+        skip_unchanged_subset_fit_ = enabled;
+    }
+    [[nodiscard]] bool skipUnchangedSubsetFit() const noexcept
+    {
+        return skip_unchanged_subset_fit_;
+    }
+    /// Fits skipped because the subset and the theta were unchanged.
+    [[nodiscard]] std::size_t unchangedSubsetFitSkipsForTesting() const noexcept
+    {
+        return unchanged_subset_fit_skips_;
+    }
     /// Training configurations in the objective of the last hyperparameter
     /// fit (the farthest-point subset, or every row after an escalation).
     [[nodiscard]] std::size_t lastFitConfigurationsForTesting() const noexcept
@@ -4008,6 +4026,29 @@ private:
     bool last_failed_fit_evaluable_ = true;
     bool subset_failure_escalation_ = true;
     std::size_t last_fit_configurations_ = 0;
+
+    // The objective and result of the last converged subset fit. A later fit
+    // on the same rows from the same theta under the same configuration
+    // minimizes the same function from its own minimizer.
+    struct ConvergedSubsetFit {
+        bool valid = false;
+        Observation subset;
+        Eigen::VectorXd theta;
+        double sigma2 = 0.0;
+        std::vector<bool> entry_mask;
+        HyperparameterOptimizationMode optimization_mode{};
+        HyperparameterObjectiveMode objective_mode{};
+        double lengthscale_floor = 0.0;
+        double kappa_max = 0.0;
+        bool principled_nugget = false;
+    };
+    bool skip_unchanged_subset_fit_ = false;
+    std::size_t unchanged_subset_fit_skips_ = 0;
+    ConvergedSubsetFit converged_subset_fit_;
+    [[nodiscard]] bool subsetFitUnchanged(
+        const Observation& fit_observation) const;
+    void recordConvergedSubsetFit(const Observation& fit_observation,
+                                  const std::vector<bool>& entry_mask);
 
     Index_t num_of_potential_calls;
 
