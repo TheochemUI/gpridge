@@ -61,7 +61,7 @@ else()
     # Populate only: no upstream build system or Rust target is configured.
     FetchContent_Populate(gpr_rgsaddle_headers
         GIT_REPOSITORY https://github.com/OmniPotentRPC/rgsaddle.git
-        GIT_TAG 46daad7fa3d26ec060e25789a67ac4033fa11be2
+        GIT_TAG cbdfc59dee1fce1a8ae0639d8f74738268095594
         GIT_SUBMODULES ""
     )
     set(_gpr_rgsaddle_include "${gpr_rgsaddle_headers_SOURCE_DIR}/include")
@@ -478,6 +478,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_distfuncs tests/backend/DistributionFunctionsTest.cpp)
     gpr_add_test(test_managers_io tests/managers/io/FileManagerTest.cpp)
     gpr_add_test(test_readcon_loader tests/managers/io/ReadConLoaderTest.cpp)
+    gpr_add_test(test_gprd_cli tests/gpr/GprdCliTest.cpp)
     gpr_add_test(test_lbfgs tests/gpr/optimization/LBFGSTest.cpp)
     gpr_add_test(test_irc_driver tests/gpr/irc/IRCDriverTest.cpp)
     gpr_add_test(test_eigenbackend tests/gpr/linalg/EigenBackendTest.cpp)

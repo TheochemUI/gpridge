@@ -2,7 +2,7 @@
 directory = rgsaddle-headers
 url = https://github.com/OmniPotentRPC/rgsaddle.git
 # Main ABI layouts with additive geometry session declarations.
-revision = 46daad7fa3d26ec060e25789a67ac4033fa11be2
+revision = cbdfc59dee1fce1a8ae0639d8f74738268095594
 depth = 1
 patch_directory = rgsaddle-headers
 
