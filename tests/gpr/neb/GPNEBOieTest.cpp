@@ -2280,6 +2280,40 @@ TEST(GPNEBTest, JointBandReadinessUsesForceToleranceOrNoiseFloor)
     EXPECT_EQ(readiness.acquisition_image, 1);
 }
 
+TEST(GPNEBTest, JointBandReadinessCeilingFollowsTheTotalDiagonalFloor)
+{
+    // The force ceiling is D * max(tolerance^2, noise). With D = 48,
+    // likelihood 1e-5, jitter 1e-4 and tolerance 0.005 (tolerance^2 = 2.5e-5)
+    // the likelihood alone sits under tolerance^2 and the total sits above
+    // it. A trained row's posterior force variance is just under the total,
+    // so the trace exceeds the ceiling built from the likelihood alone and
+    // meets the ceiling built from likelihood plus jitter.
+    constexpr int D = 48;
+    constexpr double likelihood = 1.0e-5;
+    constexpr double jitter = 1.0e-4;
+    constexpr double total = likelihood + jitter;
+    constexpr double tolerance = 0.005;
+
+    std::vector<gpr::neb::ObservationVariance> variance(3);
+    for (auto& image_variance: variance) {
+        image_variance.energy = 0.5 * likelihood;
+        image_variance.gradient = Eigen::VectorXd::Constant(D, 0.999 * total);
+    }
+
+    const auto likelihood_only =
+        gpr::neb::detail::assessOieBandPosteriorReadiness(
+            variance, /*energy_variance_threshold=*/0.05, tolerance,
+            likelihood);
+    EXPECT_FALSE(likelihood_only.force_resolved);
+    EXPECT_NEAR(likelihood_only.max_force_ratio,
+                0.999 * total / (tolerance * tolerance), 1.0e-9);
+
+    const auto with_jitter = gpr::neb::detail::assessOieBandPosteriorReadiness(
+        variance, /*energy_variance_threshold=*/0.05, tolerance, total);
+    EXPECT_TRUE(with_jitter.force_resolved);
+    EXPECT_NEAR(with_jitter.max_force_ratio, 0.999, 1.0e-12);
+}
+
 TEST(GPNEBTest, JointBandReadinessDoesNotReacquireCurrentObservations)
 {
     std::vector<gpr::neb::ObservationVariance> variance(5);

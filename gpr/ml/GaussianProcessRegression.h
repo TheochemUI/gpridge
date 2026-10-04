@@ -2464,6 +2464,26 @@ public:
         return sigma2;
     }
 
+    /// Physical diagonal regularisation of the training covariance: the
+    /// Gaussian likelihood variance plus the numerical jitter, both mapped
+    /// to the physical output frame. The posterior variance of a trained row
+    /// is bounded by this total, so a force-readiness ceiling built from
+    /// getSigma2() alone sits below the variance a fully resolved band can
+    /// reach whenever the jitter is not negligible.
+    [[nodiscard]] double getPhysicalTotalDiagonalRegularization() const noexcept
+    {
+        const double likelihood =
+            lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
+        const double total =
+            (std::isfinite(likelihood) && likelihood > 0.0 ? likelihood : 0.0) +
+            (std::isfinite(jitter_sigma2) && jitter_sigma2 > 0.0
+                 ? jitter_sigma2
+                 : 0.0);
+        if (!(total > 0.0))
+            return std::isfinite(sigma2) && sigma2 > 0.0 ? sigma2 : 0.0;
+        return trainingToPhysicalNoiseVariance(total);
+    }
+
     /// Fitted Gaussian likelihood noise variance sigma_n^2. This is the
     /// restricted-variance acquisition floor, not the SE signal scale
     /// SexpatCF::getMagnSigma2().
