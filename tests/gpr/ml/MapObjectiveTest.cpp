@@ -657,3 +657,54 @@ TEST(MapObjectiveTest, DirectionalCurvatureMatchesFiniteDifferenceWithRho0)
 
     EXPECT_NEAR(curv, fd_curv, 1e-4);
 }
+
+TEST(MapObjectiveTest, SelectedPriorCurvatureMatchesItsGradient)
+{
+    Eigen::VectorXd point(4);
+    point << -0.4, -0.7, 0.2, 0.6;
+    const std::vector<Eigen::VectorXd> directions = {
+        Eigen::Vector4d(1.0, 0.0, 0.0, 0.0),
+        Eigen::Vector4d(0.0, 1.0, 0.0, 0.0),
+        Eigen::Vector4d(0.0, 0.0, 1.0, 0.0),
+        Eigen::Vector4d(0.0, 0.0, 0.0, 1.0),
+        Eigen::Vector4d(0.3, -0.2, 0.5, 0.4)};
+    for (const auto mode: {gpr::MapPriorWeightMode::Full,
+                          gpr::MapPriorWeightMode::Annealed}) {
+        for (const int prior: {0, 1, 2, 3}) {
+            SCOPED_TRACE(prior);
+            MapObjectiveConfig config;
+            config.signal_variance = 0.8;
+            config.barrier_strength = 0.2;
+            config.weight_mode = mode;
+            config.prior_weight = Eigen::Vector4d(1.0, 0.0, 0.25, 0.75);
+            config.lengthscale_rho0 = Eigen::Vector3d(0.6, 1.4, 0.8);
+            config.use_configured_magn_prior = prior != 0;
+            config.magn_prior.setMu(0.3);
+            config.magn_prior.setS2(0.9);
+            config.magn_prior.setNu(3.7);
+            config.use_lognormal_magn_prior = prior == 3;
+            config.use_configured_lengthscale_prior = prior != 0;
+            config.lengthscale_prior.setMu(0.4);
+            config.lengthscale_prior.setS2(1.3);
+            config.lengthscale_prior.setNu(prior == 1 ? 0.0 : 4.2);
+            for (const auto& direction: directions) {
+                constexpr double step = 1e-5;
+                Eigen::VectorXd plus = Eigen::VectorXd::Zero(point.size());
+                Eigen::VectorXd minus = Eigen::VectorXd::Zero(point.size());
+                double plus_value = 0.0, minus_value = 0.0;
+                applyMapPenalty(point + step * direction, config, plus_value,
+                                &plus);
+                applyMapPenalty(point - step * direction, config, minus_value,
+                                &minus);
+                ASSERT_TRUE(std::isfinite(plus_value));
+                ASSERT_TRUE(std::isfinite(minus_value));
+                const double reference =
+                    (plus - minus).dot(direction) / (2.0 * step);
+                const double actual =
+                    mapPenaltyDirectionalCurvature(point, direction, config);
+                EXPECT_NEAR(actual, reference,
+                            2e-9 * std::max(1.0, std::abs(reference)));
+            }
+        }
+    }
+}
