@@ -519,6 +519,9 @@ struct CliArgs {
     // --gp-subset-failure-escalation: refit on every row after a failed
     // subset fit (true) or keep the subset estimator (false)
     bool subset_failure_escalation = true;
+    // --gp-skip-unchanged-subset-fit: hold theta when an append leaves the
+    // fit subset as the last converged fit left it
+    bool skip_unchanged_subset_fit = false;
     double kappa_max = 0.0;         // --kappa-max: machine precision default
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
@@ -1267,6 +1270,21 @@ CliArgs parseCli(int argc, char** argv)
                                "--gp-subset-failure-escalation requires true "
                                "or false");
                    }));
+    parser.add(Option("--gp-skip-unchanged-subset-fit")
+                   .argName("[BOOL]")
+                   .help("skip the hyperparameter fit when an append leaves "
+                         "the fit subset and theta as the last converged fit "
+                         "left them [true|false] (default=false)")
+                   .handler([&](std::optional<std::string_view> value) {
+                       if (!value || *value == "true" || *value == "1")
+                           args.skip_unchanged_subset_fit = true;
+                       else if (*value == "false" || *value == "0")
+                           args.skip_unchanged_subset_fit = false;
+                       else
+                           throw std::invalid_argument(
+                               "--gp-skip-unchanged-subset-fit requires true "
+                               "or false");
+                   }));
     parser.add(Option("--kappa-max")
                    .argName("K")
                    .help("condition-number cap under --principled-nugget; "
@@ -1772,6 +1790,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setHssvdBackend(cli.use_hssvd || objective_requires_hssvd);
     gp->setPrincipledNugget(cli.principled_nugget);
     gp->setSubsetFailureEscalation(cli.subset_failure_escalation);
+    gp->setSkipUnchangedSubsetFit(cli.skip_unchanged_subset_fit);
     gp->setKappaMax(cli.kappa_max);
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
                                       objective_requires_hssvd);
