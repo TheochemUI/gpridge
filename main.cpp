@@ -95,6 +95,7 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 
 #ifdef USE_READCON
 #include "readcon-core.h"
+#include "managers/io/ReadconAbi.h"
 #endif
 
 #include "thirdparty/argum.h"
@@ -308,6 +309,7 @@ void setUpProblemFromCon(
     parameters.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
 
     // Read geometry from .con file
+    ::gpr::readcon_abi::requireCompatibleLibrary();
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(con_file);
     if (!frame) {
         std::cerr << "Error: could not read .con file: " << con_file << "\n";
