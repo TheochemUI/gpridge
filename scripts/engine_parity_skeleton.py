@@ -6,11 +6,31 @@ a .con reactant/product and an optional .xyz saddle.
 
 The energies and forces are filled in by `engine_parity --write`.
 """
+
 import sys
 
-Z = {"H": 1, "He": 2, "Li": 3, "Be": 4, "B": 5, "C": 6, "N": 7, "O": 8,
-     "F": 9, "Ne": 10, "Na": 11, "Mg": 12, "Al": 13, "Si": 14, "P": 15,
-     "S": 16, "Cl": 17, "Ar": 18, "K": 19, "Ca": 20}
+Z = {
+    "H": 1,
+    "He": 2,
+    "Li": 3,
+    "Be": 4,
+    "B": 5,
+    "C": 6,
+    "N": 7,
+    "O": 8,
+    "F": 9,
+    "Ne": 10,
+    "Na": 11,
+    "Mg": 12,
+    "Al": 13,
+    "Si": 14,
+    "P": 15,
+    "S": 16,
+    "Cl": 17,
+    "Ar": 18,
+    "K": 19,
+    "Ca": 20,
+}
 BOX = [25.0, 0, 0, 0, 25.0, 0, 0, 0, 25.0]
 
 
@@ -20,8 +40,11 @@ def read_con(path):
     z, pos = [], []
     i = 0
     while i < len(lines):
-        if (i + 1 < len(lines) and lines[i].strip() in Z
-                and lines[i + 1].startswith("Coordinates of Component")):
+        if (
+            i + 1 < len(lines)
+            and lines[i].strip() in Z
+            and lines[i + 1].startswith("Coordinates of Component")
+        ):
             symbol = lines[i].strip()
             i += 2
             while i < len(lines) and len(lines[i].split()) >= 3:
@@ -49,7 +72,7 @@ def order_like(reference_z, z, pos):
     for zi in reference_z:
         k = pools[zi].pop(0)
         out_z.append(zi)
-        out_pos += pos[3 * k:3 * k + 3]
+        out_pos += pos[3 * k : 3 * k + 3]
     return out_z, out_pos
 
 
@@ -73,7 +96,11 @@ def main():
     with open(out, "w") as f:
         f.write(f"label {cell}\nmodel {model}\ncharge 0\nspin 1\n")
         for name, (z, pos) in frames:
-            f.write(f"frame {name}\nn {len(z)}\nbox " + " ".join(repr(b) for b in BOX) + "\n")
+            f.write(
+                f"frame {name}\nn {len(z)}\nbox "
+                + " ".join(repr(b) for b in BOX)
+                + "\n"
+            )
             f.write("z " + " ".join(map(str, z)) + "\n")
             f.write("pos " + " ".join(repr(p) for p in pos) + "\n")
             f.write("energy nan\nforces nan\n")
