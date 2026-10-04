@@ -264,6 +264,7 @@ add_library(gpr_optim
     gpr/potentials/PotentialWrapper.cpp
     gpr/potentials/ActiveGP.cpp
     gpr/potentials/ActiveGPPotential.cpp
+    gpr/potentials/EnginePotential.cpp
     gpr/potentials/NestedEngineOracle.cpp
     gpr/potentials/GprMeanPotential.cpp
     gpr/auxiliary/Distance.cpp
@@ -522,6 +523,14 @@ if(GPR_OPTIM_BUILD_TESTS)
     target_link_libraries(test_atomic_dimer PRIVATE ${CMAKE_DL_LIBS})
     set_tests_properties(test_atomic_dimer PROPERTIES
         ENVIRONMENT "GPR_TEST_RGSADDLE_LIBRARY=$<TARGET_FILE:escape_runtime_fixture>")
+    add_library(fake_engine SHARED tests/gpr/potentials/FakeEngine.cpp)
+    target_include_directories(fake_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(fake_engine PRIVATE cxx_std_20)
+    gpr_add_test(test_engine_potential tests/gpr/potentials/EnginePotentialTest.cpp)
+    target_link_libraries(test_engine_potential PRIVATE ${CMAKE_DL_LIBS})
+    add_dependencies(test_engine_potential fake_engine)
+    set_tests_properties(test_engine_potential PROPERTIES
+        ENVIRONMENT "GPR_FAKE_ENGINE_LIBRARY=$<TARGET_FILE:fake_engine>")
     gpr_add_test(test_dimer_integration tests/gpr/DimerIntegrationTest.cpp)
     gpr_add_test(test_ci_index_certificate tests/gpr/neb/ClimbingImageIndexCertificateTest.cpp)
     gpr_add_test(test_dest_rgsaddle_client tests/gpr/neb/DestRgsaddleClientTest.cpp)
