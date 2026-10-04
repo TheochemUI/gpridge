@@ -45,11 +45,16 @@ fs = import('fs')
 # A shared allocator gives the library and its consumers one heap registry.
 # Its dependency propagates to executables before the compiler's libc links.
 if get_option('allocator') == 'mimalloc'
-    mimalloc_project = subproject(
-        'mimalloc',
-        default_options: ['default_library=shared', 'override=true', 'debug=false'],
-    )
-    gpr_optim_deps += mimalloc_project.get_variable('mi_dep')
+    mimalloc_options = cmake.subproject_options()
+    mimalloc_options.add_cmake_defines({
+        'MI_BUILD_SHARED': true,
+        'MI_BUILD_STATIC': false,
+        'MI_BUILD_OBJECT': false,
+        'MI_BUILD_TESTS': false,
+        'MI_OVERRIDE': true,
+    })
+    mimalloc_project = cmake.subproject('mimalloc', options: mimalloc_options)
+    gpr_optim_deps += mimalloc_project.dependency('mimalloc')
     gpr_optim_args += ['-DUSE_MIMALLOC']
 endif
 

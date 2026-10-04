@@ -54,7 +54,7 @@ message(STATUS "gpr_optim readcon-core revision: ${GPR_OPTIM_READCON_REVISION}")
 
 # --- Dependencies ---
 if(GPR_OPTIM_ALLOCATOR STREQUAL "mimalloc")
-    find_package(mimalloc 3.2.7 CONFIG QUIET)
+    find_package(mimalloc 3.5.3 CONFIG QUIET)
     if(NOT TARGET mimalloc)
         enable_language(C)
         include(FetchContent)
@@ -64,8 +64,8 @@ if(GPR_OPTIM_ALLOCATOR STREQUAL "mimalloc")
         set(MI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
         set(MI_OVERRIDE ON CACHE BOOL "" FORCE)
         FetchContent_Declare(mimalloc
-            URL https://github.com/microsoft/mimalloc/archive/refs/tags/v3.2.7.tar.gz
-            URL_HASH SHA256=33621bea902711639b8f83128e64685ffc8224a65443625530747603a2d8726d)
+            URL https://github.com/microsoft/mimalloc/archive/refs/tags/v3.5.3.tar.gz
+            URL_HASH SHA256=3b4a15153a59905995f7070296ed604bb5ccc00cabb8b93446931aff77224d47)
         FetchContent_MakeAvailable(mimalloc)
     endif()
     get_target_property(_gpr_mimalloc_type mimalloc TYPE)
