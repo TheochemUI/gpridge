@@ -31,3 +31,9 @@ repos:
       files: meson\.build$
       exclude: ^subprojects/
       args: ["format", "-i"]
+    - id: newsfragments
+      name: changelog fragments are collectable
+      entry: python scripts/check_newsfragments.py
+      language: python
+      pass_filenames: false
+      always_run: true
