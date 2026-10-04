@@ -21,6 +21,7 @@
 #include "backend/Macros.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/Enums.h"
+#include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
@@ -270,6 +271,50 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
 // Validate a parameter dict without returning InputParameters to Python.
 // Throws on unknown keys or type mismatches.
 static void validate_parameters(nb::dict d) { make_input_parameters(d); }
+
+// The dimer settings gprd runs with, as a parameter dict. A dict built from
+// default_parameters() alone leaves the dimer separation, rotation and
+// translation methods and every tolerance at zero.
+static nb::dict canonical_dimer_parameters(int report_level) {
+  gpr::InputParameters p;
+  gpr::CanonicalDimerDefaultOptions options;
+  options.report_level = report_level;
+  gpr::applyCanonicalReadconDimerDefaults(p, options);
+  nb::object np = nb::module_::import_("numpy");
+  auto array = [&np](std::initializer_list<double> v) {
+    return np.attr("array")(nb::cast(std::vector<double>(v)));
+  };
+  nb::dict d;
+  d["dimer_sep"] = p.dimer_sep.value;
+  d["method_rot"] = p.method_rot.value;
+  d["method_trans"] = p.method_trans.value;
+  d["param_trans"] = array({p.param_trans.value[0], p.param_trans.value[1]});
+  d["T_dimer"] = p.T_dimer.value;
+  d["T_anglerot_init"] = p.T_anglerot_init.value;
+  d["num_iter_initrot"] = p.num_iter_initrot.value;
+  d["T_anglerot_gp"] = p.T_anglerot_gp.value;
+  d["divisor_T_dimer_gp"] = p.divisor_T_dimer_gp.value;
+  d["disp_max"] = p.disp_max.value;
+  d["ratio_at_limit"] = p.ratio_at_limit.value;
+  d["num_bigiter"] = p.num_bigiter.value;
+  d["num_iter"] = p.num_iter.value;
+  d["islarge_num_iter"] = p.islarge_num_iter.value;
+  d["dist_sp"] = array({p.dist_sp.value[0], p.dist_sp.value[1],
+                        p.dist_sp.value[2], p.dist_sp.value[3]});
+  d["report_level"] = p.report_level.value;
+  d["actdist_fro"] = static_cast<int>(p.actdist_fro.value);
+  d["es_dist_metric"] = p.es_dist_metric.value;
+  d["fps_metric"] = p.fps_metric.value;
+  d["fps_history"] = p.fps_history.value;
+  d["rot_opt"] = p.rot_opt.value;
+  d["use_prune"] = p.use_prune.value;
+  d["start_prune_at"] = p.start_prune_at.value;
+  d["nprune_vals"] = p.nprune_vals.value;
+  d["prune_threshold"] = p.prune_threshold.value;
+  d["rotation_removal_projection_threshold"] =
+      p.rotation_removal_projection_threshold.value;
+  return d;
+}
 
 // rgpot-style Python callable: (positions, atmtypes, cell) ->
 // (energy, forces[, energy_noise_rms[, force_noise_rms]]).
@@ -587,6 +632,12 @@ NB_MODULE(_core, m) {
   m.def("_validate_parameters", &validate_parameters, "d"_a,
         "Validate a parameter dict. Raises ValueError on unknown keys.");
 
+  m.def("canonical_dimer_parameters", &canonical_dimer_parameters,
+        "report_level"_a = 1,
+        "The dimer settings gprd runs with (separation, rotation and\n"
+        "translation methods, tolerances, phase limits) as a parameter dict\n"
+        "to merge into default_parameters().");
+
   // --- Atoms configuration initialization ---
   m.def("initialize_atoms_config", &initialize_atoms_config, "atoms_config"_a,
         "atom_types"_a, "R_init"_a, "actdist_fro"_a, "n_atom_types"_a,
@@ -779,8 +830,16 @@ NB_MODULE(_core, m) {
                   "AtomicDimer: the atoms configuration has no moving-atom "
                   "set; build it with make_atoms_configuration or "
                   "initialize_atoms_config before initialize()");
-            nb::gil_scoped_release release;
-            self.execute(pot);
+            {
+              nb::gil_scoped_release release;
+              self.execute(pot);
+            }
+            if (self.getRelaxationTerminationReason() ==
+                atmd::DimerRelaxationTerminationReason::InvalidParameters)
+              throw nb::value_error(
+                  "AtomicDimer: dimer_sep must be finite and positive (the "
+                  "two images of a dimer at zero separation coincide); start "
+                  "from canonical_dimer_parameters()");
           },
           "potential"_a,
           "Run the dimer optimization. Releases the GIL during computation.")
@@ -803,6 +862,30 @@ NB_MODULE(_core, m) {
            "Curvature along the dimer axis at convergence.")
       .def("get_converged", &atmd::AtomicDimer::getConverged,
            "True when the final force convergence criterion is met.")
+      .def("set_max_oracle_calls", &atmd::AtomicDimer::setMaxOracleCalls,
+           "calls"_a,
+           "Budget of true potential evaluations; the search stops "
+           "unconverged at the first phase boundary after it is spent. "
+           "Zero or less leaves the search unbounded by calls.")
+      .def(
+          "get_termination_reason",
+          [](const atmd::AtomicDimer &self) {
+            using R = atmd::DimerRelaxationTerminationReason;
+            switch (self.getRelaxationTerminationReason()) {
+            case R::ForceConverged: return "force_converged";
+            case R::MeasuredNonDescent: return "measured_non_descent";
+            case R::DegenerateProbe: return "degenerate_probe";
+            case R::UninformativeRotation: return "uninformative_rotation";
+            case R::AlignmentLoss: return "alignment_loss";
+            case R::PhaseBudget: return "iteration_budget";
+            case R::InteratomicCollapse: return "interatomic_collapse";
+            case R::OracleBudget: return "oracle_budget";
+            case R::InvalidParameters: return "invalid_parameters";
+            case R::Unspecified: break;
+            }
+            return "unspecified";
+          },
+          "Why the search stopped, as a short name.")
       .def("get_gpr_model", &atmd::AtomicDimer::getGPRModel,
            nb::rv_policy::reference_internal,
            "Internal GaussianProcessRegression model owned by the dimer.")
