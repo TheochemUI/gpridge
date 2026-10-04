@@ -483,6 +483,7 @@ struct CliArgs {
     int per_image_min_train = 3;  // --neb-per-image-min-train
     int per_image_knn = 10;       // --neb-per-image-knn
     bool disable_output_norm = false;    // --gp-no-output-norm
+    bool output_scale_floor = false;     // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;      // --gp-ff-prior-mean
     bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
@@ -953,6 +954,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-learn-noise <bool>",
      "Learn the likelihood noise as a hyperparameter (NLML objective "
      "only). Default false."},
+    {"GP model", "--gp-output-scale-floor <bool>",
+     "Floor the output standardization scale at the energy the gradient "
+     "data imply, so a near-flat energy target does not amplify the "
+     "standardized gradients. Raises a collapsing scale only. Default "
+     "false."},
     {"GP model", "--gp-no-output-norm <bool>",
      "Disable output (energy/force target) normalization. Default "
      "false."},
@@ -1520,6 +1526,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.per_image_min_train = neb_cfg.per_image_min_train;
     a.per_image_knn = neb_cfg.per_image_knn;
     a.disable_output_norm = neb_cfg.disable_output_normalization;
+    a.output_scale_floor = neb_cfg.output_scale_floor;
     a.profile_predict_mean = params.getGpr().getProfilePredictMean();
     a.profile_energy_split = params.getGpr().getProfileEnergySplit();
     a.profile_gradient_split = params.getGpr().getProfileGradientSplit();
@@ -1830,6 +1837,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
     boolOpt("--gp-fit-step-stop", a.gp_fit_step_stop);
     boolOpt("--gp-no-output-norm", a.disable_output_norm);
+    boolOpt("--gp-output-scale-floor", a.output_scale_floor);
     boolOpt("--gp-virtual-obs", a.gp_virtual_obs);
     doubleOpt("--gp-virtual-obs-noise", a.gp_virtual_obs_noise);
     boolOpt("--gp-drift-budget", a.gp_drift_budget);
@@ -2192,6 +2200,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("per_image_min_train", std::to_string(a.per_image_min_train));
     add("per_image_knn", std::to_string(a.per_image_knn));
     add("disable_output_norm", bstr(a.disable_output_norm));
+    add("output_scale_floor", bstr(a.output_scale_floor));
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
     add("gp_learn_noise", bstr(a.gp_learn_noise));
@@ -3159,6 +3168,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.per_image_min_train = cli.per_image_min_train;
     config.per_image_knn = cli.per_image_knn;
     config.disable_output_normalization = cli.disable_output_norm;
+    config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
     config.learn_likelihood_noise = cli.gp_learn_noise;

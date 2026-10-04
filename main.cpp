@@ -546,6 +546,7 @@ struct CliArgs {
     int hssvd_local_posterior_active_set_size =
         0;  // --gp-hssvd-local-posterior-active-set-size
     bool disable_output_norm = false;  // --gp-no-output-norm
+    bool output_scale_floor = false;   // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
@@ -1389,6 +1390,19 @@ CliArgs parseCli(int argc, char** argv)
                                args.disable_output_norm = false;
                        }
                    }));
+    parser.add(Option("--gp-output-scale-floor")
+                   .argName("[BOOL]")
+                   .help("floor the output standardization scale at the "
+                         "energy the gradient data imply "
+                         "[true|false] (default=false)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.output_scale_floor = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.output_scale_floor = false;
+                       }
+                   }));
     parser.add(Option("--gp-zbl-prior-mean")
                    .argName("[BOOL]")
                    .help("gp-zbl-prior-mean [true|false] (bare=true)")
@@ -1784,6 +1798,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         gp->setHssvdLocalPosteriorActiveSetSize(
             cli.hssvd_local_posterior_active_set_size);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
+    gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);

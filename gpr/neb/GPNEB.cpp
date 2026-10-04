@@ -7592,6 +7592,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdLocalPosteriorActiveSetSize(
         config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
+    gp.setOutputScaleFloor(config.output_scale_floor);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);

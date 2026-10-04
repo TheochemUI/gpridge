@@ -514,6 +514,9 @@ struct GPNEBConfig {
     // Disable output target standardization (raw E/G targets). Paired with the
     // HS-SVD backend (cond=1) to run normalization-free. --gp-no-output-norm.
     bool disable_output_normalization = false;
+    // Floor the output standardization scale at the energy the gradient
+    // data imply (GaussianProcessRegression::setOutputScaleFloor).
+    bool output_scale_floor = false;
     // Residual-GP prior mean: train on E/G minus the ZBL repulsive pair prior
     // and add it back at prediction. The kernel and HS-SVD basis are unchanged.
     bool use_zbl_prior_mean = false;
