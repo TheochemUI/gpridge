@@ -206,6 +206,42 @@ TEST(TomlConfigLoader, EmptyTablesKeepCurrentSchemaDefaults)
     EXPECT_EQ(oci.dimer_max_inner_iter, 0);
 }
 
+TEST(TomlConfigLoader, OmittedOptimizerChoicesPreserveProfileSelection)
+{
+    const auto path = writeTempToml("[gp]\nls_prior = true\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    std::remove(path.c_str());
+    gpr::neb::GPNEBConfig config;
+    config.hyperparameter_mode = gpr::HyperparameterOptimizationMode::SCG;
+    config.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOCAL_LOO;
+    gpr::io::applyNebConfigFromCapnp(
+        message.getRoot<gpr::schema::InputParameters>().asReader(), config);
+    EXPECT_EQ(config.hyperparameter_mode, gpr::HyperparameterOptimizationMode::SCG);
+    EXPECT_EQ(config.hyperparameter_objective,
+              gpr::HyperparameterObjectiveMode::LOCAL_LOO);
+    EXPECT_FALSE(config.hyperparameter_objective_explicit);
+}
+
+TEST(TomlConfigLoader, ExplicitDefaultOptimizerChoicesSurviveSerialization)
+{
+    const auto path = writeTempToml(
+        "[gp]\nhyperparameter_mode = 'inla'\nhyperparameter_objective = 'nlml'\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    std::remove(path.c_str());
+    const auto words = capnp::messageToFlatArray(message);
+    capnp::FlatArrayMessageReader binary(words.asPtr());
+    gpr::neb::GPNEBConfig config;
+    config.hyperparameter_mode = gpr::HyperparameterOptimizationMode::SCG;
+    config.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOCAL_LOO;
+    gpr::io::applyNebConfigFromCapnp(
+        binary.getRoot<gpr::schema::InputParameters>(), config);
+    EXPECT_EQ(config.hyperparameter_mode, gpr::HyperparameterOptimizationMode::INLA);
+    EXPECT_EQ(config.hyperparameter_objective, gpr::HyperparameterObjectiveMode::NLML);
+    EXPECT_TRUE(config.hyperparameter_objective_explicit);
+}
+
 TEST(TomlConfigLoader, RejectsEveryUnknownEnum)
 {
     for (const char* text:

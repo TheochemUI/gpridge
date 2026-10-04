@@ -308,10 +308,17 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     auto optimizer = params.getOptimizer();
     config.use_ls_prior =
         optimizer.getLengthScalePriors().getLengthScalePrior();
-    config.hyperparameter_mode =
-        mapHyperparameterWorkflowMode(optimizer.getWorkflowMode());
-    config.hyperparameter_objective =
-        mapHyperparameterObjective(optimizer.getObjective());
+    if (optimizer.getWorkflowModeExplicit() ||
+        optimizer.getWorkflowMode() != gpr::schema::HyperparameterWorkflowMode::INLA) {
+        config.hyperparameter_mode =
+            mapHyperparameterWorkflowMode(optimizer.getWorkflowMode());
+    }
+    if (optimizer.getObjectiveExplicit() ||
+        optimizer.getObjective() != gpr::schema::HyperparameterObjective::NLML) {
+        config.hyperparameter_objective =
+            mapHyperparameterObjective(optimizer.getObjective());
+        config.hyperparameter_objective_explicit = true;
+    }
 
     auto gpr_model = params.getGpr();
     config.disable_output_normalization =
