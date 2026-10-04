@@ -313,6 +313,8 @@ void populateGp(const toml::table& root,
         *table, "profile_gradient_split",
         [&](const auto& value) { model.setProfileGradientSplit(value); });
     auto optimizer = params.getOptimizer();
+    optimizer.setWorkflowModeExplicit(!!(*table)["hyperparameter_mode"]);
+    optimizer.setObjectiveExplicit(!!(*table)["hyperparameter_objective"]);
     setIfPresent<std::string>(
         *table, "hyperparameter_mode", [&](const auto& value) {
             optimizer.setWorkflowMode(parseHyperparameterModeToml(value));
