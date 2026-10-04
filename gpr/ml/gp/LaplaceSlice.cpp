@@ -774,6 +774,7 @@ void GaussianProcessRegression::captureFittedHyperparameterDensity(
     double target_scale, bool use_ties)
 {
     fitted_hyperparameter_density_.reset();
+    if (!retain_fitted_hyperparameter_density_) return;
     slice_laplace_state_.reset();
     if (failedOptimizer || sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
         positions.rows() <= 0 || positions.cols() <= 0 ||
@@ -848,6 +849,13 @@ void GaussianProcessRegression::captureFittedHyperparameterDensity(
     density->kappa_max = kappa_max_;
     density->model_profile = model_profile_;
     fitted_hyperparameter_density_ = std::move(density);
+}
+
+void GaussianProcessRegression::setRetainFittedHyperparameterDensity(
+    bool retain) noexcept
+{
+    retain_fitted_hyperparameter_density_ = retain;
+    if (!retain) fitted_hyperparameter_density_.reset();
 }
 
 bool GaussianProcessRegression::fittedHyperparameterInformation(

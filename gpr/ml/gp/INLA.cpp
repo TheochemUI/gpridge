@@ -484,18 +484,20 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         return false;
     }
     theta_mode = best_theta;
-    funcmin::MapObjectiveConfig density_config;
-    density_config.barrier_strength = 0.0;
-    density_config.weight_mode = MapPriorWeightMode::Annealed;
-    density_config.parameter_lower = lower;
-    density_config.parameter_upper = upper;
-    const Eigen::Index configurations = (x_ind.array() == 0.0).count();
-    const Eigen::Index dimensions = static_cast<Eigen::Index>(x_ind.maxCoeff());
-    Coord fit_positions;
-    if (dimensions > 0 && dimensions <= x.cols())
-        fit_positions = x.topLeftCorner(configurations, dimensions);
-    captureFittedHyperparameterDensity(
-        fit_positions, y, theta_mode, density_config, 1.0, false);
+    if (retain_fitted_hyperparameter_density_) {
+        funcmin::MapObjectiveConfig density_config;
+        density_config.barrier_strength = 0.0;
+        density_config.weight_mode = MapPriorWeightMode::Annealed;
+        density_config.parameter_lower = lower;
+        density_config.parameter_upper = upper;
+        const Eigen::Index configurations = (x_ind.array() == 0.0).count();
+        const Eigen::Index dimensions = static_cast<Eigen::Index>(x_ind.maxCoeff());
+        Coord fit_positions;
+        if (dimensions > 0 && dimensions <= x.cols())
+            fit_positions = x.topLeftCorner(configurations, dimensions);
+        captureFittedHyperparameterDensity(
+            fit_positions, y, theta_mode, density_config, 1.0, false);
+    }
     if (best_theta.size() == p && best_theta.allFinite() &&
         inverse_hessian.rows() == p && inverse_hessian.cols() == p &&
         inverse_hessian.allFinite()) {
