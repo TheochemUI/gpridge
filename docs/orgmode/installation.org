@@ -125,6 +125,16 @@ Three checks enforce this:
   raises an error naming the header stamp and the library stamp; there is no
   fallback.
 
+The other native libraries gpr_optim calls through a C interface:
+
+| Library      | Build-time check                                  | Run-time check                                            |
+|--------------+---------------------------------------------------+-----------------------------------------------------------|
+| rgmin        | Meson, CMake, =static_assert= (major 1, minor >= 27) | =rgmin_abi_compatible= and =rgmin_abi_stamp()= once       |
+| readcon-core | =static_assert= (major 1, minor >= 0)             | =rkr_abi_version_*= and =rkr_abi_layout_revision()= once  |
+| rgpot engine | none; the header is vendored                      | =rgpot_engine_abi_version()= against the vendored header  |
+| rgsaddle     | =RGSADDLE_ABI_MAJOR/MINOR= check in =rgsaddle_c_abi.h= | =rgsaddle_abi_stamp= in =DestRgsaddleClient=         |
+| readcon-db   | none                                              | none; the library publishes no stamp                      |
+
 ** EESSI overlay build
 
 On hosts with =/cvmfs/software.eessi.io= available (native or through
