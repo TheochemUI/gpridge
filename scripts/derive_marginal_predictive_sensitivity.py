@@ -26,7 +26,7 @@ in their allowed subspace.
 
 Adding g^T Sigma g to v(theta0) approximates only the between-mean term.
 It does not replace E_theta[v(theta)] by an equality or prove that the
-marginal variance exceeds v(theta0). The within-mean expansion contains
+marginal variance exceeds v(theta0). The expected conditional-variance expansion contains
 one-half trace(Sigma Hessian(v)), which can have either sign and is of the
 same order in Sigma. The exact discrete-posterior counterexample below has
 a unique MAP point and marginal variance strictly below its MAP variance.
