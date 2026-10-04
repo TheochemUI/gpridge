@@ -3015,6 +3015,15 @@ public:
     /// separate numerical workspace and preserves the live posterior factor.
     bool fittedHyperparameterInformation(Eigen::MatrixXd& information,
                                           Eigen::MatrixXd& directions);
+    /// Keep a snapshot of the fitted density after each hyperparameter fit so
+    /// fittedHyperparameterInformation can describe it. Off by default: a fit
+    /// then copies no rows, targets or kernel and leaves the distance cache
+    /// and the slice-Laplace state untouched.
+    void setRetainFittedHyperparameterDensity(bool retain) noexcept;
+    [[nodiscard]] bool retainsFittedHyperparameterDensity() const noexcept
+    {
+        return retain_fitted_hyperparameter_density_;
+    }
     bool assembleExactHessianLocalDense(const Eigen::VectorXd& x_ind,
                                         const EigenMatrix& x,
                                         const Eigen::VectorXd& y,
@@ -3381,6 +3390,7 @@ private:
     std::unique_ptr<SliceLaplaceState> slice_laplace_state_;
     struct FittedHyperparameterDensity;
     std::unique_ptr<FittedHyperparameterDensity> fitted_hyperparameter_density_;
+    bool retain_fitted_hyperparameter_density_ = false;
     laplace::SliceSamplerOptions slice_laplace_opts_;
     laplace::PsisLaplaceOptions psis_laplace_opts_;
     // When true, ensureSliceLaplacePosterior routes to the PSIS-Laplace
