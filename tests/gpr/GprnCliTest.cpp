@@ -630,11 +630,15 @@ struct NebConfigFixture {
     {
         char pattern[] = "/tmp/gprn-config-XXXXXX";
         const char* created = mkdtemp(pattern);
-        if (!created) throw std::runtime_error("could not create config fixture");
+        if (!created)
+            throw std::runtime_error("could not create config fixture");
         directory = created;
     }
 
-    ~NebConfigFixture() { std::filesystem::remove_all(directory); }
+    ~NebConfigFixture()
+    {
+        std::filesystem::remove_all(directory);
+    }
 
     std::string write(const char* name, const std::string& contents) const
     {
@@ -649,7 +653,8 @@ struct NebConfigFixture {
 CliArgs parseConfigArgs(std::vector<std::string> arguments)
 {
     std::vector<char*> argv;
-    for (auto& argument: arguments) argv.push_back(argument.data());
+    for (auto& argument: arguments)
+        argv.push_back(argument.data());
     return parseCli(static_cast<int>(argv.size()), argv.data());
 }
 
@@ -690,15 +695,16 @@ tol_sol = 0.007
     EXPECT_STREQ(baseline.hyperparameter_objective, "local_loo");
 
     const std::vector<std::string> flags = {
-        "--nimages", "5", "--converged-force", "0.025",
-        "--reactant", "cli-r.con", "--gp-opt-tol", "0.0004",
+        "--nimages",       "5",         "--converged-force", "0.025",
+        "--reactant",      "cli-r.con", "--gp-opt-tol",      "0.0004",
         "--mmf-max-steps", "3"};
     for (const bool config_first: {false, true}) {
         SCOPED_TRACE(config_first);
         std::vector<std::string> arguments = {"gprn"};
         if (config_first) arguments.insert(arguments.end(), {"--config", path});
         arguments.insert(arguments.end(), flags.begin(), flags.end());
-        if (!config_first) arguments.insert(arguments.end(), {"--config", path});
+        if (!config_first)
+            arguments.insert(arguments.end(), {"--config", path});
         const auto cli = parseConfigArgs(arguments);
         EXPECT_STREQ(cli.reactant_file, "cli-r.con");
         EXPECT_STREQ(cli.product_file, "file-p.con");
@@ -721,9 +727,10 @@ tol_sol = 0.007
 TEST(GprnCliTest, BinaryConfigKeepsRunSetupOnTheCommandLine)
 {
     NebConfigFixture fixture;
-    const auto source_path = fixture.write(
-        "source.toml", "[run]\nreactant = 'file-r.con'\nproduct = 'file-p.con'\n"
-                       "[band]\nnimages = 11\nspring_constant = 7.25\n");
+    const auto source_path =
+        fixture.write("source.toml",
+                      "[run]\nreactant = 'file-r.con'\nproduct = 'file-p.con'\n"
+                      "[band]\nnimages = 11\nspring_constant = 7.25\n");
     gpr::io::UnifiedConfigMessage source_message(source_path);
     capnp::MallocMessageBuilder copy;
     copy.setRoot(source_message.reader());
@@ -732,9 +739,10 @@ TEST(GprnCliTest, BinaryConfigKeepsRunSetupOnTheCommandLine)
     const auto binary_path = fixture.write(
         "params.bin", std::string(reinterpret_cast<const char*>(bytes.begin()),
                                   bytes.size()));
-    const auto cli = parseConfigArgs(
-        {"gprn", "--reactant", "cli-r.con", "--product", "cli-p.con",
-         "--nimages", "4", "--spring-constant", "2.0", "--config=" + binary_path});
+    const auto cli =
+        parseConfigArgs({"gprn", "--reactant", "cli-r.con", "--product",
+                         "cli-p.con", "--nimages", "4", "--spring-constant",
+                         "2.0", "--config=" + binary_path});
     EXPECT_FALSE(cli.config_is_toml);
     EXPECT_EQ(cli.n_images, 4);
     EXPECT_DOUBLE_EQ(cli.spring_constant, 2.0);
@@ -750,12 +758,14 @@ TEST(GprnCliTest, RepeatedTomlParsesKeepConfigurationStrings)
 {
     NebConfigFixture fixture;
     const auto first_path = fixture.write(
-        "first.TOML", "[run]\nreactant = 'input-a.con'\nproduct = 'output-a.con'\n");
+        "first.TOML",
+        "[run]\nreactant = 'input-a.con'\nproduct = 'output-a.con'\n");
     const auto first = parseConfigArgs({"gprn", "--config=" + first_path});
     EXPECT_TRUE(first.config_is_toml);
     EXPECT_STREQ(first.reactant_file, "input-a.con");
     const auto second_path = fixture.write(
-        "second.toml", "[run]\nreactant = 'input-b.con'\nproduct = 'output-b.con'\n");
+        "second.toml",
+        "[run]\nreactant = 'input-b.con'\nproduct = 'output-b.con'\n");
     const auto second = parseConfigArgs({"gprn", "--config", second_path});
     EXPECT_STREQ(second.reactant_file, "input-b.con");
     EXPECT_STREQ(first.reactant_file, "input-a.con");
@@ -775,7 +785,8 @@ TEST(GprnCliTest, EmptyGpTableKeepsClassicProfileOptimizerDefaults)
     LoadedFrame frame;
     gpr::neb::GPNEBConfig config;
     applyCliToNebConfig(cli, frame, frame, config);
-    EXPECT_EQ(config.hyperparameter_mode, gpr::HyperparameterOptimizationMode::SCG);
+    EXPECT_EQ(config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::SCG);
     EXPECT_FALSE(config.hyperparameter_objective_explicit);
     EXPECT_EQ(config.max_inner_iter_gp, 0);
     EXPECT_DOUBLE_EQ(config.spring_constant, 5.0);
@@ -786,38 +797,41 @@ TEST(GprnCliTest, EmptyGpTableKeepsClassicProfileOptimizerDefaults)
 TEST(GprnCliTest, ExplicitDefaultFileChoicesOverrideTheClassicProfile)
 {
     NebConfigFixture fixture;
-    const auto path = fixture.write(
-        "selected.toml", "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
-                         "[gp]\nhyperparameter_mode = 'inla'\n"
-                         "hyperparameter_objective = 'nlml'\n");
+    const auto path =
+        fixture.write("selected.toml",
+                      "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
+                      "[gp]\nhyperparameter_mode = 'inla'\n"
+                      "hyperparameter_objective = 'nlml'\n");
     const auto cli = parseConfigArgs(
         {"gprn", "--config", path, "--gp-model-profile", "gprd_zbl"});
     LoadedFrame frame;
     gpr::neb::GPNEBConfig config;
     applyCliToNebConfig(cli, frame, frame, config);
-    EXPECT_EQ(config.hyperparameter_mode, gpr::HyperparameterOptimizationMode::INLA);
-    EXPECT_EQ(config.hyperparameter_objective, gpr::HyperparameterObjectiveMode::NLML);
+    EXPECT_EQ(config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::INLA);
+    EXPECT_EQ(config.hyperparameter_objective,
+              gpr::HyperparameterObjectiveMode::NLML);
     EXPECT_TRUE(config.hyperparameter_objective_explicit);
 }
 
 TEST(GprnCliTest, ExplicitFileGpValuesReachTheInitializationCallback)
 {
     NebConfigFixture fixture;
-    const auto geometry = fixture.write(
-        "pos.con", "Configured GP\n0\n30 30 30\n90 90 90\n0 0\n0 0 0\n"
-                   "2\n1 2\n12.011 1.008\nC\nCoordinates of Component 1\n"
-                   "0 0 0 0 0\nH\nCoordinates of Component 2\n"
-                   "1.3 0 0 0 1\n-1.5 0 0 0 2\n");
-    const auto path = fixture.write(
-        "initialization.toml", "[gp]\ngp_sigma2 = 0.0\nnoise_sigma2 = 0.002\n"
-                               "max_iter = 17\ntol_func = 0.0006\n");
-    const auto cli = parseConfigArgs(
-        {"gprn", "--reactant", geometry, "--product", geometry,
-         "--config", path});
+    const auto geometry =
+        fixture.write("pos.con",
+                      "Configured GP\n0\n30 30 30\n90 90 90\n0 0\n0 0 0\n"
+                      "2\n1 2\n12.011 1.008\nC\nCoordinates of Component 1\n"
+                      "0 0 0 0 0\nH\nCoordinates of Component 2\n"
+                      "1.3 0 0 0 1\n-1.5 0 0 0 2\n");
+    const auto path =
+        fixture.write("initialization.toml",
+                      "[gp]\ngp_sigma2 = 0.0\nnoise_sigma2 = 0.002\n"
+                      "max_iter = 17\ntol_func = 0.0006\n");
+    const auto cli = parseConfigArgs({"gprn", "--reactant", geometry,
+                                      "--product", geometry, "--config", path});
     auto setup = makeGpSetup(
-        cli.reactant_file, nullptr, cli.use_prune,
-        cli.scalapack_block_size, cli.scalapack_nprow,
-        cli.profile_predict_mean, cli.profile_energy_split,
+        cli.reactant_file, nullptr, cli.use_prune, cli.scalapack_block_size,
+        cli.scalapack_nprow, cli.profile_predict_mean, cli.profile_energy_split,
         cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
         nullptr, false, false,
         [overrides = cli.gp_initialization](auto& parameters) {
