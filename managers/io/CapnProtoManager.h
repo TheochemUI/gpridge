@@ -11,8 +11,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <string>
 #include <optional>
+#include <string>
 
 #include "gpr/neb/MetatomicSO3Policy.h"
 #include "schema/params.capnp.h"
@@ -25,7 +25,8 @@ struct OCINEBConfig;
 
 namespace gpr::io {
 
-/// Explicit GP initialization values; omitted fields preserve the caller's defaults.
+/// Explicit GP initialization values; omitted fields preserve the caller's
+/// defaults.
 struct GpInitializationOverrides {
     std::optional<double> gp_sigma2;
     std::optional<double> jitter_sigma2;

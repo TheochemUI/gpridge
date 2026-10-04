@@ -11,15 +11,15 @@
 // pipeline together.
 
 #include <capnp/message.h>
+#include <capnp/serialize.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
-#include <array>
 #include <filesystem>
-#include <capnp/serialize.h>
+#include <fstream>
 #include <string>
 
 #include "gpr/neb/GPNEB.h"
@@ -104,8 +104,7 @@ use_prune = true
     ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
     std::remove(path.c_str());
 
-    auto params =
-        message.getRoot<gpr::schema::InputParameters>().asReader();
+    auto params = message.getRoot<gpr::schema::InputParameters>().asReader();
 
     gpr::neb::GPNEBConfig neb_cfg;
     ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(params, neb_cfg));
@@ -168,8 +167,7 @@ converged_force = 0.0514221
     ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
     std::remove(path.c_str());
 
-    auto params =
-        message.getRoot<gpr::schema::InputParameters>().asReader();
+    auto params = message.getRoot<gpr::schema::InputParameters>().asReader();
     gpr::neb::GPNEBConfig neb_cfg;
     ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(params, neb_cfg));
 
@@ -180,21 +178,20 @@ converged_force = 0.0514221
 TEST(TomlConfigLoader, MissingFileThrows)
 {
     capnp::MallocMessageBuilder message;
-    EXPECT_THROW(
-        gpr::io::loadInputParametersFromToml(
-            "/tmp/gprn_toml_test_does_not_exist.toml", message),
-        std::runtime_error);
+    EXPECT_THROW(gpr::io::loadInputParametersFromToml(
+                     "/tmp/gprn_toml_test_does_not_exist.toml", message),
+                 std::runtime_error);
 }
-
 
 TEST(TomlConfigLoader, EmptyTablesKeepCurrentSchemaDefaults)
 {
-    const auto path = writeTempToml(
-        "[band]\n[band.mmf]\n[gp]\n[gp.hssvd]\n[acquisition]\n");
+    const auto path =
+        writeTempToml("[band]\n[band.mmf]\n[gp]\n[gp.hssvd]\n[acquisition]\n");
     capnp::MallocMessageBuilder message;
     ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
     std::remove(path.c_str());
-    const auto params = message.getRoot<gpr::schema::InputParameters>().asReader();
+    const auto params =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
     gpr::neb::GPNEBConfig neb;
     gpr::io::applyNebConfigFromCapnp(params, neb);
     EXPECT_EQ(neb.acquisition, gpr::neb::AcquisitionType::TPE);
@@ -211,15 +208,15 @@ TEST(TomlConfigLoader, EmptyTablesKeepCurrentSchemaDefaults)
 
 TEST(TomlConfigLoader, RejectsEveryUnknownEnum)
 {
-    for (const char* text: {
-             "[band]\nmode = 'gp_oie_typo'\n",
-             "[acquisition]\nkind = 'tpe_typo'\n",
-             "[uncertainty]\nmode = 'map_typo'\n",
-             "[uncertainty]\nvariance_arm = 'none_typo'\n",
-             "[gp]\nhyperparameter_mode = 'scg_typo'\n",
-             "[gp]\nhyperparameter_objective = 'nlml_typo'\n",
-             "[trust]\nmetric = 'emd_typo'\n",
-             "[oracle.metatomic]\nso3_policy = 'adaptive_typo'\n"}) {
+    for (const char* text:
+         {"[band]\nmode = 'gp_oie_typo'\n",
+          "[acquisition]\nkind = 'tpe_typo'\n",
+          "[uncertainty]\nmode = 'map_typo'\n",
+          "[uncertainty]\nvariance_arm = 'none_typo'\n",
+          "[gp]\nhyperparameter_mode = 'scg_typo'\n",
+          "[gp]\nhyperparameter_objective = 'nlml_typo'\n",
+          "[trust]\nmetric = 'emd_typo'\n",
+          "[oracle.metatomic]\nso3_policy = 'adaptive_typo'\n"}) {
         SCOPED_TRACE(text);
         const auto path = writeTempToml(text);
         capnp::MallocMessageBuilder message;
@@ -231,15 +228,11 @@ TEST(TomlConfigLoader, RejectsEveryUnknownEnum)
 
 TEST(TomlConfigLoader, RejectsIncompatibleTypesAndIntegerOverflow)
 {
-    for (const char* text: {
-             "band = 'invalid'\n",
-             "[band]\nmmf = 1\n",
-             "[band]\nnimages = 2.5\n",
-             "[band]\nnimages = 4294967296\n",
-             "[band]\nclimbing_image = 'true'\n",
-             "[band]\nmode = 1\n",
-             "[run]\nseed = -1\n",
-             "[run]\nseed = 4294967296\n"}) {
+    for (const char* text:
+         {"band = 'invalid'\n", "[band]\nmmf = 1\n", "[band]\nnimages = 2.5\n",
+          "[band]\nnimages = 4294967296\n", "[band]\nclimbing_image = 'true'\n",
+          "[band]\nmode = 1\n", "[run]\nseed = -1\n",
+          "[run]\nseed = 4294967296\n"}) {
         SCOPED_TRACE(text);
         const auto path = writeTempToml(text);
         capnp::MallocMessageBuilder message;
@@ -283,7 +276,8 @@ TEST(TomlConfigLoader, UnifiedReaderPreservesBinaryAndTomlValues)
     const auto binary_path = writeTempToml("");
     {
         std::ofstream output(binary_path, std::ios::binary);
-        output.write(reinterpret_cast<const char*>(bytes.begin()), bytes.size());
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
         ASSERT_TRUE(output);
     }
     gpr::io::UnifiedConfigMessage binary(binary_path);
@@ -309,9 +303,9 @@ TEST(TomlConfigLoader, ExplicitZeroAndOmissionSurviveBinarySerialization)
     std::remove(path.c_str());
     const auto words = capnp::messageToFlatArray(message);
     capnp::FlatArrayMessageReader binary(words.asPtr());
-    for (const auto reader: {
-             message.getRoot<gpr::schema::InputParameters>().asReader(),
-             binary.getRoot<gpr::schema::InputParameters>()}) {
+    for (const auto reader:
+         {message.getRoot<gpr::schema::InputParameters>().asReader(),
+          binary.getRoot<gpr::schema::InputParameters>()}) {
         gpr::InputParameters parameters;
         parameters.gp_sigma2.value = 0.125;
         parameters.jitter_sigma2.value = 0.25;
@@ -356,7 +350,8 @@ TEST(TomlConfigLoader, MalformedBinaryReleasesDescriptorsAndMappings)
     }
     const auto descriptors = [] {
         std::size_t count = 0;
-        for (const auto& entry: std::filesystem::directory_iterator("/proc/self/fd")) {
+        for (const auto& entry:
+             std::filesystem::directory_iterator("/proc/self/fd")) {
             (void)entry;
             ++count;
         }
