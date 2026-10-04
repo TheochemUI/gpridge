@@ -14287,6 +14287,8 @@ TEST_F(PairMotionScaleTest, ColdStartUsesInverseBondLengthUnits)
 
 }  // namespace gpr::tests
 
+namespace gpr::tests {
+
 TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
 {
     const auto configuration = makePairLocalConfiguration();
@@ -14389,3 +14391,5 @@ TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
         }
     }
 }
+
+}  // namespace gpr::tests
