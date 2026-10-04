@@ -2524,6 +2524,7 @@ protected:
      *   a = L'\(L\[E_all;G_all(:)]);
      */
     void calculatePosteriorMeanPrediction();
+    void calculatePosteriorMeanPrediction(const Eigen::VectorXd& y);
 
     /**
      * @brief Posterior mean prediction w.r.t energy.
@@ -2998,6 +2999,15 @@ public:
      * Use this when the set of active/frozen atoms changes dynamically.
      */
     void updateConfiguration(const AtomsConfiguration& conf_info);
+
+    /// Select explicit precision algebra for the direct Cholesky posterior.
+    /// The inverse is materialized from the active factor at each use; it is
+    /// dense and is not retained across objective or posterior changes.
+    void setUsePrecisionMatrix(bool use) { use_precision_ = use; }
+    [[nodiscard]] bool usePrecisionMatrix() const noexcept
+    {
+        return use_precision_;
+    }
 
     // Helper for testing
     const AtomsConfiguration& getAtomsConfig() const
@@ -3961,6 +3971,7 @@ private:
     bool rff_replaces_exact_ = false;
 
 protected:
+    bool use_precision_ = false;
     EigenMatrix C;      // Auxiliary matrix
     EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;  // Auxiliary vector

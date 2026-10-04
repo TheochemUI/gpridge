@@ -333,6 +333,14 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
                                      hasTrainingCholeskyFactor(R_matrix.rows());
     if (!has_training_factor) {
         VarEG_R = V;
+    } else if (use_precision_) {
+#ifdef GPR_LINALG_SCALAPACK
+        evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+        KK = permuteTrainingRows(KK);
+#endif
+        const EigenMatrix precision = backend().cholesky_inverse(L);
+        const EigenMatrix applied = precision * KK;
+        VarEG_R = V - KK.cwiseProduct(applied).colwise().sum().transpose();
     } else {
         // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
 #ifdef GPR_LINALG_SCALAPACK
