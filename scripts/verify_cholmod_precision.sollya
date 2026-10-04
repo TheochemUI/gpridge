@@ -1,0 +1,27 @@
+dieonerrormode = on!;
+prec = 256!;
+display = decimal!;
+
+/* Dyadic fixtures from EigenBackendTest and PrecisionMatrixTest. These
+   rounded scalar products do not certify CHOLMOD's factorization error. */
+comm_ab = round(round(4*2 + 2*20, D, RN) + (-2)*(-3), D, RN);
+comm_ba = round(round(1*2 + 2*5, D, RN) + (1/2)*0, D, RN);
+print("CHECK noncommuting", round(comm_ab-comm_ba, D, RN) == 42);
+
+pa0 = round(round((345/1024)*(-1) + (-69/512)*(-1/2), D, RN) + (5/128)*(65/2), D, RN);
+pa1 = round(round((-69/512)*(-1) + (65/256)*(-1/2), D, RN) + (-1/64)*(65/2), D, RN);
+pa2 = round(round((5/128)*(-1) + (-1/64)*(-1/2), D, RN) + (1/16)*(65/2), D, RN);
+print("CHECK first_precision_solution", pa0 == 1 && pa1 == -1/2 && pa2 == 2);
+
+pb0 = round(round((3/2)*1 + (-3/16)*(-14), D, RN) + (-1/4)*(25/2), D, RN);
+pb1 = round(round((-3/16)*1 + (5/64)*(-14), D, RN) + (1/16)*(25/2), D, RN);
+pb2 = round(round((-1/4)*1 + (1/16)*(-14), D, RN) + (1/4)*(25/2), D, RN);
+print("CHECK second_precision_solution", pb0 == 1 && pb1 == -1/2 && pb2 == 2);
+
+wrong0 = round(round((3/2)*(-1) + (-3/16)*(-1/2), D, RN) + (-1/4)*(65/2), D, RN);
+print("CHECK wrong_factor_changes_solution", wrong0 == -305/32 && wrong0 != 1);
+print("CHECK physical_factor_scaling", round((-1/4)*4, D, RN) == -1
+      && round((1/8)*4, D, RN) == 1/2 && round(1*4, D, RN) == 4);
+print("CHECK positive_scaled_diagonal", 1 >= 1 && 5/4 < 4
+      && (69/4)/16 >= 1 && (69/4)/16 < 4);
+quit;
