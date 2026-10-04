@@ -21,9 +21,8 @@
 #include "TomlConfigLoader.h"
 
 namespace gpr::io {
-namespace {
 
-bool hasTomlExtension(const std::string& path)
+bool isTomlConfigPath(const std::string& path)
 {
     constexpr std::string_view extension = ".toml";
     if (path.size() < extension.size()) return false;
@@ -32,8 +31,6 @@ bool hasTomlExtension(const std::string& path)
                    [](unsigned char c) { return std::tolower(c); });
     return tail == extension;
 }
-
-}  // namespace
 
 struct UnifiedConfigMessage::BinaryStorage {
     int fd = -1;
@@ -51,7 +48,7 @@ struct UnifiedConfigMessage::BinaryStorage {
 
 UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path)
 {
-    if (hasTomlExtension(path)) {
+    if (isTomlConfigPath(path)) {
         toml_message_ = std::make_unique<capnp::MallocMessageBuilder>();
         loadInputParametersFromToml(path, *toml_message_);
         return;

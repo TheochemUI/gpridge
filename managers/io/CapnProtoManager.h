@@ -111,9 +111,9 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
 /**
  * @brief Materialize a gpr::neb::GPNEBConfig from an already-open
  *        unified-schema message. Reader-based counterpart of
- *        loadNebConfigFromCapnp, shared by the mmap'd binary path and the
- *        in-process TOML path (managers/io/TomlConfigLoader.h) so both
- *        --config spellings go through one schema-reading implementation.
+ *        loadNebConfigFromCapnp with additional driver, GP and uncertainty
+ *        controls for a file baseline. The filename-based adapter retains
+ *        the established binary override subset.
  *        Unset scalar fields use the unified schema defaults.
  *
  * @throws std::runtime_error if the message carries no NebParams (method
@@ -149,7 +149,7 @@ void applyMetatomicConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                                 NebDriverConfig& driver);
 
-/** @brief Load the MMF controls from a unified binary or TOML config. */
+/** @brief Load the binary MMF override subset, preserving uncertainty controls. */
 void loadOciMmfConfigFromCapnp(const std::string& filename,
                                gpr::neb::OCINEBConfig& config);
 

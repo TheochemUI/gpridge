@@ -14,6 +14,8 @@
 
 namespace gpr::io {
 
+[[nodiscard]] bool isTomlConfigPath(const std::string& path);
+
 /**
  * @brief Own the backing storage for a unified binary or TOML config.
  *
