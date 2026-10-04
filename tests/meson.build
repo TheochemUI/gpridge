@@ -614,7 +614,10 @@ foreach abi_minor : [13, 14]
         install: false,
     )
     rgsaddle_abi_fixtures += abi_fixture
-    test_env.set('GPR_TEST_RGSADDLE_ABI_' + abi_minor.to_string(), abi_fixture.full_path())
+    test_env.set(
+        'GPR_TEST_RGSADDLE_ABI_' + abi_minor.to_string(),
+        abi_fixture.full_path(),
+    )
 endforeach
 foreach test : test_array
     runtime_dependencies = []
