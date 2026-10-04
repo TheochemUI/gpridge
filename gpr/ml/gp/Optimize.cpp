@@ -394,7 +394,12 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             }
             setParameters(last_failed_fit_improved_ ? optimized_parameters
                                                     : fallback_parameters);
-            if (!retry_full_observation &&
+            // The estimator is fixed by the configuration, not by the outcome
+            // of the previous attempt: a subset fit that stalls keeps its
+            // objective unless the subset carries no evaluable likelihood.
+            const bool escalate =
+                subset_failure_escalation_ || !last_failed_fit_evaluable_;
+            if (escalate && !retry_full_observation &&
                 optimization_observation.E.size() < observation.E.size()) {
                 retry_full_observation = true;
                 last_warm_start_infeasible_ = false;
@@ -1778,8 +1783,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         repeated.raw_value - center.raw_value,
                         (repeated.raw_gradient - center.raw_gradient).norm());
             }
-            if (!failed || !parameters_cf.allFinite()) return failed;
-            project_lengthscales_to_domain(parameters_cf);
+            if (!failed) return failed;
             const auto objective_value = [&](const Eigen::VectorXd& theta) {
                 double value = 0.0;
                 Eigen::VectorXd gradient(theta.size());
@@ -1792,8 +1796,25 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                            ? value
                            : std::numeric_limits<double>::infinity();
             };
+            // With no feasible fitted point the input theta is the only
+            // candidate; the objective is evaluable on this data exactly
+            // when it is finite there. The probe runs only when the caller
+            // gates its all-rows retry on this answer.
+            const auto note_input_evaluability = [&]() {
+                if (!subset_failure_escalation_)
+                    last_failed_fit_evaluable_ =
+                        std::isfinite(objective_value(initial_parameters));
+            };
+            if (!parameters_cf.allFinite()) {
+                note_input_evaluability();
+                return failed;
+            }
+            project_lengthscales_to_domain(parameters_cf);
             const double fitted_value = objective_value(parameters_cf);
-            if (!std::isfinite(fitted_value)) return failed;
+            if (!std::isfinite(fitted_value)) {
+                note_input_evaluability();
+                return failed;
+            }
             const double initial_value = objective_value(initial_parameters);
             last_failed_fit_improved_ = fitted_value < initial_value;
             if (last_failed_fit_improved_ && report_level >= 1) {

@@ -1,0 +1,1 @@
+A hyperparameter fit on the farthest-point subset that does not converge keeps the subset estimator when `setSubsetFailureEscalation(false)` is set: the feasible improvement or the input theta stands, and the all-rows refit with every length scale active runs only when the subset objective is not finite at either point. The default retains the all-rows retry.
