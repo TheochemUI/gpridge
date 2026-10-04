@@ -79,9 +79,9 @@ struct Stamp {
 [[nodiscard]] inline std::string loadedLibraryMismatch()
 {
     const Stamp header = headerStamp();
-    return mismatch(header, libraryStamp(),
-                    rkrdb_abi_compatible(header.major, header.minor,
-                                         header.layout) != 0);
+    return mismatch(
+        header, libraryStamp(),
+        rkrdb_abi_compatible(header.major, header.minor, header.layout) != 0);
 }
 
 /// Checks the loaded library once, before the first readcon-db call. Throws

@@ -1088,14 +1088,14 @@ struct ActiveLearningSession {
                                  return left.first > right.first;
                              });
             std::vector<Eigen::Index> removed_rows;
-            for (std::size_t i = 0;
-                 i < candidates.size() &&
-                 static_cast<Eigen::Index>(i) < pending;
+            for (std::size_t i = 0; i < candidates.size() &&
+                                    static_cast<Eigen::Index>(i) < pending;
                  ++i)
                 removed_rows.push_back(candidates[i].second);
             std::sort(removed_rows.begin(), removed_rows.end(),
                       std::greater<>());
-            for (const Eigen::Index row: removed_rows) erase_row(row);
+            for (const Eigen::Index row: removed_rows)
+                erase_row(row);
             pending -= static_cast<Eigen::Index>(removed_rows.size());
         }
         if (pending == removed) return 0;
@@ -2601,9 +2601,8 @@ struct ActiveLearningSession {
             !gp.hasBeenOptimized() || !(force_tolerance > 0.0))
             return false;
         double force_error = 0.0, force_sd = 0.0, evidence = 0.0;
-        if (gp.measuredRowsAgreeWithPosterior(acquired, force_norm,
-                                              &force_error, &force_sd,
-                                              &evidence) !=
+        if (gp.measuredRowsAgreeWithPosterior(
+                acquired, force_norm, &force_error, &force_sd, &evidence) !=
             gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent)
             return false;
         if (evidence_refit_trigger_) {

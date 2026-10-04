@@ -48,7 +48,8 @@ void ChemfilesManager::readConfiguration(const std::string& filename,
         auto atomic_number = frame[i].atomic_number();
         *(atoms_config.atomicNrs.data() + i) =
             atomic_number ? static_cast<int>(*atomic_number) : 0;
-        atoms_config.atomic_masses(static_cast<Eigen::Index>(i)) = frame[i].mass();
+        atoms_config.atomic_masses(static_cast<Eigen::Index>(i)) =
+            frame[i].mass();
     }
 
     // Read cell dimensions

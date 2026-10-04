@@ -6,7 +6,6 @@
 #define GPR_OPTIMIZATION_STENCIL_INDEX_H_
 
 #include <Eigen/Dense>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -32,8 +31,8 @@ struct StencilIndex {
 
 /// Mass-weighted translations and rotations as columns, about the centre
 /// of mass.
-inline Eigen::MatrixXd massWeightedRigidMotions(const Eigen::VectorXd& positions,
-                                                const Eigen::VectorXd& masses)
+inline Eigen::MatrixXd massWeightedRigidMotions(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses)
 {
     const Eigen::Index n = masses.size();
     Eigen::Vector3d centre = Eigen::Vector3d::Zero();
@@ -72,10 +71,10 @@ inline StencilIndex analyzeStencilIndex(const Eigen::MatrixXd& columns,
     const Eigen::MatrixXd antisymmetric =
         (0.5 * (columns - columns.transpose())).cwiseProduct(weight);
     out.hessian = (0.5 * (columns + columns.transpose())).cwiseProduct(weight);
-    out.resolution =
-        antisymmetric.size() > 0
-            ? Eigen::JacobiSVD<Eigen::MatrixXd>(antisymmetric).singularValues()(0)
-            : 0.0;
+    out.resolution = antisymmetric.size() > 0
+                         ? Eigen::JacobiSVD<Eigen::MatrixXd>(antisymmetric)
+                               .singularValues()(0)
+                         : 0.0;
     const Eigen::MatrixXd rigid = massWeightedRigidMotions(positions, masses);
     const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
     Eigen::Index rank = 0;
@@ -90,11 +89,11 @@ inline StencilIndex analyzeStencilIndex(const Eigen::MatrixXd& columns,
     out.curvatures = spectrum.eigenvalues();
     out.modes = vibrational * spectrum.eigenvectors();
     const double scale = out.curvatures.cwiseAbs().maxCoeff();
-    out.resolution = std::max(
-        out.resolution, std::numeric_limits<double>::epsilon() *
-                            static_cast<double>(std::max<Eigen::Index>(
-                                1, out.curvatures.size())) *
-                            scale);
+    out.resolution =
+        std::max(out.resolution, std::numeric_limits<double>::epsilon() *
+                                     static_cast<double>(std::max<Eigen::Index>(
+                                         1, out.curvatures.size())) *
+                                     scale);
     out.valid = true;
     return out;
 }
@@ -127,7 +126,8 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
     const Eigen::Index k = weak.cols();
     if (k == 0 || weak.rows() != dof) return out;
     Eigen::VectorXd root(dof);
-    for (Eigen::Index i = 0; i < dof; ++i) root(i) = std::sqrt(masses(i / 3));
+    for (Eigen::Index i = 0; i < dof; ++i)
+        root(i) = std::sqrt(masses(i / 3));
     Eigen::MatrixXd directions(dof, k);
     Eigen::VectorXd norms(k);
     for (Eigen::Index j = 0; j < k; ++j) {
@@ -152,13 +152,15 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
         // Mass-weighted action of the unit mass-weighted mode.
         action.col(j) =
             ((4.0 * fine - coarse) / 3.0).cwiseQuotient(root) * norms(j);
-        truncation.col(j) = ((coarse - fine) / 3.0).cwiseQuotient(root) * norms(j);
+        truncation.col(j) =
+            ((coarse - fine) / 3.0).cwiseQuotient(root) * norms(j);
     }
     const Eigen::MatrixXd projected = weak.transpose() * action;
     const Eigen::MatrixXd symmetric = 0.5 * (projected + projected.transpose());
     const Eigen::MatrixXd projected_error = weak.transpose() * truncation;
     const Eigen::MatrixXd envelope =
-        0.5 * (projected_error.cwiseAbs() + projected_error.transpose().cwiseAbs()) +
+        0.5 * (projected_error.cwiseAbs() +
+               projected_error.transpose().cwiseAbs()) +
         (0.5 * (projected - projected.transpose())).cwiseAbs();
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(symmetric);
     if (spectrum.info() != Eigen::Success) return out;

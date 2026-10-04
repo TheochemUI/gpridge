@@ -22,8 +22,14 @@ class EngineError : public std::runtime_error {
 public:
     EngineError(std::string library, int status, const std::string& what);
 
-    [[nodiscard]] int status() const noexcept { return status_; }
-    [[nodiscard]] bool fatal() const noexcept { return status_ < 0; }
+    [[nodiscard]] int status() const noexcept
+    {
+        return status_;
+    }
+    [[nodiscard]] bool fatal() const noexcept
+    {
+        return status_ < 0;
+    }
     [[nodiscard]] const std::string& library() const noexcept
     {
         return library_;
@@ -62,7 +68,10 @@ public:
               double* variance);
 
     /// True when the engine exports `rgpot_engine_force_batch`.
-    [[nodiscard]] bool hasBatch() const noexcept { return batch_ != nullptr; }
+    [[nodiscard]] bool hasBatch() const noexcept
+    {
+        return batch_ != nullptr;
+    }
 
     /// Strided-uniform batch: @p n_systems systems of one composition.
     /// @p boxes holds 9 doubles per system.
@@ -77,7 +86,10 @@ public:
     /// the engine exports no hint entry point.
     int hint(const std::vector<unsigned char>& message, std::string& err);
 
-    [[nodiscard]] int abiVersion() const noexcept { return abi_version_; }
+    [[nodiscard]] int abiVersion() const noexcept
+    {
+        return abi_version_;
+    }
     [[nodiscard]] const std::string& library() const noexcept
     {
         return library_;
@@ -88,7 +100,10 @@ public:
         return resolved_path_;
     }
     /// True once a negative status was returned: the handle is unusable.
-    [[nodiscard]] bool dead() const noexcept { return dead_; }
+    [[nodiscard]] bool dead() const noexcept
+    {
+        return dead_;
+    }
 
     /// Adapt a shared engine handle to the host's potential interface.
     /// Positive statuses throw EngineError; negative statuses mark the

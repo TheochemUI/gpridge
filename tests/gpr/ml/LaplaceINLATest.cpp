@@ -160,11 +160,12 @@ TEST_F(LaplaceINLATest, AxialGridPreservesTheGaussianCovariance)
 {
     for (const int dimension: {1, 2, 4, 16}) {
         SCOPED_TRACE(dimension);
-        const Eigen::VectorXd center = Eigen::VectorXd::LinSpaced(
-            dimension, -0.4, 0.6);
-        Eigen::MatrixXd precision = Eigen::MatrixXd::Identity(dimension,
-                                                              dimension);
-        for (int i = 0; i < dimension; ++i) precision(i, i) = i + 1.0;
+        const Eigen::VectorXd center =
+            Eigen::VectorXd::LinSpaced(dimension, -0.4, 0.6);
+        Eigen::MatrixXd precision =
+            Eigen::MatrixXd::Identity(dimension, dimension);
+        for (int i = 0; i < dimension; ++i)
+            precision(i, i) = i + 1.0;
         if (dimension > 1)
             precision(0, dimension - 1) = precision(dimension - 1, 0) = 0.25;
         LaplaceINLA posterior;
@@ -173,8 +174,8 @@ TEST_F(LaplaceINLATest, AxialGridPreservesTheGaussianCovariance)
         posterior.buildGrid(-1.0, false);
         ASSERT_EQ(posterior.nGridPoints(), 1 + 2 * dimension);
         Eigen::VectorXd mean = Eigen::VectorXd::Zero(dimension);
-        Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(dimension,
-                                                          dimension);
+        Eigen::MatrixXd covariance =
+            Eigen::MatrixXd::Zero(dimension, dimension);
         for (int k = 0; k < posterior.nGridPoints(); ++k) {
             const Eigen::VectorXd delta = posterior.gridPoints()[k] - center;
             mean.noalias() += posterior.gridWeights()(k) * delta;
@@ -188,7 +189,8 @@ TEST_F(LaplaceINLATest, AxialGridPreservesTheGaussianCovariance)
     }
 }
 
-TEST_F(LaplaceINLATest, OneParameterGridPreservesVarianceWithoutCornerDuplicates)
+TEST_F(LaplaceINLATest,
+       OneParameterGridPreservesVarianceWithoutCornerDuplicates)
 {
     LaplaceINLA posterior;
     posterior.setTheta0(Eigen::VectorXd::Constant(1, 0.0));

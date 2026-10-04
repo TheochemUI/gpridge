@@ -3,16 +3,16 @@
 // See LICENSE for details.
 #include "AdditivePairKernel.h"
 
-#include <cmath>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-#include "../ml/PhaseTimers.h"
 #include "../linalg/CollectiveAssembly.h"
 #include "../linalg/CompensatedSum.h"
+#include "../ml/PhaseTimers.h"
 
 namespace gpr {
 

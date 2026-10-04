@@ -9,9 +9,10 @@
 // direct path.
 //
 // Environment:
-//   GPR_PARITY_DIR        directory of *.ref files (default tests/data/engine_parity)
-//   GPR_PARITY_MODEL_DIR  directory holding <model> from each file's header
-//   GPR_PARITY_ENGINE     engine library (else $RGPOT_ENGINE_PATH/libuma_engine.so)
+//   GPR_PARITY_DIR        directory of *.ref files (default
+//   tests/data/engine_parity) GPR_PARITY_MODEL_DIR  directory holding <model>
+//   from each file's header GPR_PARITY_ENGINE     engine library (else
+//   $RGPOT_ENGINE_PATH/libuma_engine.so)
 // The test skips when no model directory or engine library is given.
 
 #include <gtest/gtest.h>
@@ -44,7 +45,8 @@ TEST(EngineParity, EngineMatchesTheStoredDirectReferences)
 {
     const std::string model_dir = env("GPR_PARITY_MODEL_DIR");
     const std::string engine = env("GPR_PARITY_ENGINE");
-    if (model_dir.empty() || (engine.empty() && env("RGPOT_ENGINE_PATH").empty()))
+    if (model_dir.empty() ||
+        (engine.empty() && env("RGPOT_ENGINE_PATH").empty()))
         GTEST_SKIP() << "set GPR_PARITY_MODEL_DIR and GPR_PARITY_ENGINE";
     const std::filesystem::path dir =
         env("GPR_PARITY_DIR", "tests/data/engine_parity");

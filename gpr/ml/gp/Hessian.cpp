@@ -106,12 +106,11 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         const EigenMatrix CinvCpp = solve(Cpp);
         const Eigen::VectorXd Cp_alpha = Cp * alpha;
         const Eigen::VectorXd solved_Cp_alpha = solve(Cp_alpha);
-        curvature = 0.5 * CinvCpp.trace() -
-                    0.5 * (CinvCp.cwiseProduct(CinvCp.transpose())).sum() -
-                    0.5 * alpha.dot(Cpp * alpha) +
-                    Cp_alpha.dot(solved_Cp_alpha) -
-                    sexpat_cov_func->calculateDirectionalLogPriorCurvature(
-                        direction);
+        curvature =
+            0.5 * CinvCpp.trace() -
+            0.5 * (CinvCp.cwiseProduct(CinvCp.transpose())).sum() -
+            0.5 * alpha.dot(Cpp * alpha) + Cp_alpha.dot(solved_Cp_alpha) -
+            sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
         return std::isfinite(curvature);
     }
     EigenMatrix first, second;
@@ -280,7 +279,8 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     const int p = static_cast<int>(directions.cols());
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
-    if (p <= 0 || directions.rows() < p || !directions.allFinite()) return false;
+    if (p <= 0 || directions.rows() < p || !directions.allFinite())
+        return false;
     if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
         hyperparameter_objective_mode_ ==
             HyperparameterObjectiveMode::LOCAL_LOO) {
@@ -462,11 +462,9 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         PhaseTimers::notePeak("curvature_probe");
         if (use_hssvd_curvature) {
             double curvature = std::numeric_limits<double>::quiet_NaN();
-            return evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                                curvature,
-                                                geometry_ready
-                                                    ? &training_geometry
-                                                    : nullptr)
+            return evaluateDirectionalCurvature(
+                       x_ind, x, y, direction, curvature,
+                       geometry_ready ? &training_geometry : nullptr)
                        ? curvature
                        : std::numeric_limits<double>::quiet_NaN();
         }
@@ -476,9 +474,9 @@ bool GaussianProcessRegression::assembleHessianInDirections(
             !assembleDirectionalCovarianceDerivativesFromGeometry(
                 training_geometry, x, x_ind, uDdim, direction, first, second,
                 /*serial_per_rank=*/false)) {
-            assembleDirectionalCovarianceDerivatives(
-                x, x_ind, uDdim, direction, first, second,
-                /*serial_per_rank=*/false);
+            assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                     first, second,
+                                                     /*serial_per_rank=*/false);
         }
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();
@@ -565,8 +563,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         probe_exec.run(n_probes, probe_by_index, probe_kind, probe_ctx);
     if (report_level >= 1) {
         log_man << "[laplace-curvature-work] streamed="
-                << training_geometry.streamed
-                << " geometry_blocks="
+                << training_geometry.streamed << " geometry_blocks="
                 << training_geometry.directional_geometry_blocks_for_testing
                 << " available_blocks=" << training_geometry.blocks.size()
                 << " probes=" << n_probes << "\n";
@@ -650,9 +647,9 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
             !assembleDirectionalCovarianceDerivativesFromGeometry(
                 training_geometry, x, x_ind, uDdim, direction, first, second,
                 /*serial_per_rank=*/true)) {
-            assembleDirectionalCovarianceDerivatives(
-                x, x_ind, uDdim, direction, first, second,
-                /*serial_per_rank=*/true);
+            assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                     first, second,
+                                                     /*serial_per_rank=*/true);
         }
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();

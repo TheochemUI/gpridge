@@ -22,8 +22,8 @@ using destroy_fn = void (*)(RgpotEnginePot*);
 using force_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
                          double*, double*, double*, const double*,
                          rgpot_engine_coord_transform, void*);
-using batch_fn = int (*)(RgpotEnginePot*, long, long, const double*,
-                         const int*, double*, double*, double*, const double*,
+using batch_fn = int (*)(RgpotEnginePot*, long, long, const double*, const int*,
+                         double*, double*, double*, const double*,
                          rgpot_engine_coord_transform, void*);
 using state_fn = unsigned long long (*)(const RgpotEnginePot*);
 using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,

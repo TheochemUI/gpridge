@@ -13,6 +13,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -23,7 +24,6 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <atomic>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -116,8 +116,8 @@
 #endif
 
 #ifdef USE_READCON
-#include "readcon-core.h"
 #include "managers/io/ReadconAbi.h"
+#include "readcon-core.h"
 #endif
 
 #include "thirdparty/argum.h"
@@ -390,8 +390,8 @@ struct CliArgs {
     // --oracle-path engine|direct: reach the potential through its rgpot
     // engine plugin, or through the backend compiled into this binary.
     std::string oracle_path = "direct";
-    std::string potential_library;  // --potential-library PATH (engine path)
-    std::string engine_dir;         // --engine-dir DIR (engine path)
+    std::string potential_library;   // --potential-library PATH (engine path)
+    std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
@@ -580,21 +580,21 @@ struct CliArgs {
     // GPR_PRINCIPLED_NUGGET / GPR_KAPPA_MAX env toggles). No env vars.
     bool scalefree_trust =
         false;  // --scalefree-trust (off: image-count invariant)
-    double scalefree_tau = 0.5;           // --scalefree-tau
-    bool ls_prior = true;                 // --ls-prior (default on; Karvonen)
-    bool lognormal_magn_prior = false;    // --gp-lognormal-magn-prior
-    bool ls_seed_chemical_floor = false;  // --gp-ls-seed-chemical-floor
-    bool principled_nugget = true;        // --principled-nugget (Marchildon)
+    double scalefree_tau = 0.5;             // --scalefree-tau
+    bool ls_prior = true;                   // --ls-prior (default on; Karvonen)
+    bool lognormal_magn_prior = false;      // --gp-lognormal-magn-prior
+    bool ls_seed_chemical_floor = false;    // --gp-ls-seed-chemical-floor
+    bool principled_nugget = true;          // --principled-nugget (Marchildon)
     bool subset_failure_escalation = true;  // --gp-subset-failure-escalation
     double gp_initial_log_move = 1.0;       // --gp-initial-log-move
     bool gp_initial_log_move_session = true;  // --gp-initial-log-move-scope
-    bool skip_unchanged_subset_fit = false;  // --gp-skip-unchanged-subset-fit
-    bool evidence_refit_trigger = false;     // --gp-evidence-refit-trigger
-    double kappa_max = 0.0;               // --kappa-max
-    std::string nwchem_basis = "sto-3g";  // --nwchem-basis
-    std::string nwchem_theory = "scf";    // --nwchem-theory
-    std::string nwchem_scf_type = "rhf";  // --nwchem-scf-type
-    std::string nwchem_dft_xc;            // --nwchem-dft-xc
+    bool skip_unchanged_subset_fit = false;   // --gp-skip-unchanged-subset-fit
+    bool evidence_refit_trigger = false;      // --gp-evidence-refit-trigger
+    double kappa_max = 0.0;                   // --kappa-max
+    std::string nwchem_basis = "sto-3g";      // --nwchem-basis
+    std::string nwchem_theory = "scf";        // --nwchem-theory
+    std::string nwchem_scf_type = "rhf";      // --nwchem-scf-type
+    std::string nwchem_dft_xc;                // --nwchem-dft-xc
     double nwchem_dft_energy_convergence =
         0.0;                      // --nwchem-dft-energy-convergence
     int nwchem_charge = 0;        // --nwchem-charge
@@ -2069,7 +2069,8 @@ CliArgs parseCli(int argc, char** argv)
                "[--gp-subset-failure-escalation true|false] "
                "[--gp-skip-unchanged-subset-fit true|false] "
                "[--gp-evidence-refit-trigger true|false] "
-               "[--kappa-max <double>] [--gp-initial-log-move <double>] [--gp-initial-log-move-scope first-step|session] "
+               "[--kappa-max <double>] [--gp-initial-log-move <double>] "
+               "[--gp-initial-log-move-scope first-step|session] "
                "[--nwchem-basis <basis>] [--nwchem-theory scf|dft|b3lyp|...] "
                "[--nwchem-scf-type <rhf|uhf|rohf|xc>] "
                "[--nwchem-dft-xc <xc>] "

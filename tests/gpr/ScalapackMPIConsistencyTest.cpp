@@ -319,8 +319,8 @@ TEST_F(ScalapackMPIConsistencyTest,
         int local_calls = 0;
         pot::PotentialWrapper potential(
             [&local_calls](long atoms, const double* positions, const int*,
-                            double* forces, double* energy, double*,
-                            const double*) {
+                           double* forces, double* energy, double*,
+                           const double*) {
                 ++local_calls;
                 *energy = 0.0;
                 for (long i = 0; i < 3 * atoms; ++i) {
@@ -330,7 +330,7 @@ TEST_F(ScalapackMPIConsistencyTest,
             });
         gpr::Index_t calls = 7;
         setup.calculateGeneralPotential(atoms_config, cell, observation,
-                                         potential, calls);
+                                        potential, calls);
         EXPECT_EQ(calls, 7u + images);
         EXPECT_LE(local_calls, (images + ranks - 1) / ranks);
         int measured_calls = 0;
@@ -342,10 +342,10 @@ TEST_F(ScalapackMPIConsistencyTest,
         ASSERT_EQ(observation.G.cols(), 6);
         for (int row = 0; row < images; ++row) {
             EXPECT_DOUBLE_EQ(observation.E(row, 0),
-                              0.5 * observation.R.row(row).squaredNorm());
+                             0.5 * observation.R.row(row).squaredNorm());
             for (int column = 0; column < 6; ++column)
                 EXPECT_DOUBLE_EQ(observation.G(row, column),
-                                  observation.R(row, column));
+                                 observation.R(row, column));
         }
     }
 }

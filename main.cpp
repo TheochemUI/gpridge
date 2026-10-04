@@ -95,8 +95,8 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #endif
 
 #ifdef USE_READCON
-#include "readcon-core.h"
 #include "managers/io/ReadconAbi.h"
+#include "readcon-core.h"
 #endif
 
 #include "thirdparty/argum.h"
@@ -528,11 +528,12 @@ struct CliArgs {
     // subset fit (true) or keep the subset estimator (false)
     bool subset_failure_escalation = true;
     double gp_initial_log_move = 1.0;  // --gp-initial-log-move
-    bool gp_initial_log_move_whole_session = true;  // --gp-initial-log-move-scope
+    bool gp_initial_log_move_whole_session =
+        true;  // --gp-initial-log-move-scope
     // --gp-skip-unchanged-subset-fit: hold theta when an append leaves the
     // fit subset as the last converged fit left it
     bool skip_unchanged_subset_fit = false;
-    double kappa_max = 0.0;         // --kappa-max: machine precision default
+    double kappa_max = 0.0;  // --kappa-max: machine precision default
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
     // Spectrum-rank truncation: the fixture kernel carries 99.9

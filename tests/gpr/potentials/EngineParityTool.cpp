@@ -46,14 +46,16 @@ Evaluation direct(rgpot::UmaPot& pot, const parity::Frame& frame)
             positions(i, d) = frame.pos[3 * i + d];
     std::array<std::array<double, 3>, 3> cell{};
     for (std::size_t r = 0; r < 3; ++r)
-        for (std::size_t c = 0; c < 3; ++c) cell[r][c] = frame.box[3 * r + c];
+        for (std::size_t c = 0; c < 3; ++c)
+            cell[r][c] = frame.box[3 * r + c];
     const auto result = pot(positions, frame.z, cell);
     Evaluation out;
     out.energy = std::get<0>(result);
     const auto& forces = std::get<1>(result);
     out.forces.resize(3 * n);
     for (std::size_t i = 0; i < n; ++i)
-        for (std::size_t d = 0; d < 3; ++d) out.forces[3 * i + d] = forces(i, d);
+        for (std::size_t d = 0; d < 3; ++d)
+            out.forces[3 * i + d] = forces(i, d);
     return out;
 }
 
@@ -74,11 +76,16 @@ int main(int argc, char** argv)
     std::vector<std::string> files;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
-        if (a == "--write") write = true;
-        else if (a == "--compare") compare = true;
-        else if (a == "--models" && i + 1 < argc) models = argv[++i];
-        else if (a == "--engine" && i + 1 < argc) engine_lib = argv[++i];
-        else files.push_back(a);
+        if (a == "--write")
+            write = true;
+        else if (a == "--compare")
+            compare = true;
+        else if (a == "--models" && i + 1 < argc)
+            models = argv[++i];
+        else if (a == "--engine" && i + 1 < argc)
+            engine_lib = argv[++i];
+        else
+            files.push_back(a);
     }
     if (write == compare || files.empty() || models.empty()) {
         std::cerr << "usage: engine_parity (--write|--compare) --models DIR "
@@ -119,10 +126,10 @@ int main(int argc, char** argv)
             const Evaluation d = direct(direct_pot, frame);
             Evaluation e;
             e.forces.resize(frame.pos.size());
-            const int status = oracle->force(
-                static_cast<long>(frame.z.size()), frame.pos.data(),
-                frame.z.data(), frame.box.data(), e.forces.data(), &e.energy,
-                nullptr);
+            const int status = oracle->force(static_cast<long>(frame.z.size()),
+                                             frame.pos.data(), frame.z.data(),
+                                             frame.box.data(), e.forces.data(),
+                                             &e.energy, nullptr);
             if (status != 0) {
                 std::cerr << ref.label << "/" << frame.name
                           << ": engine status " << status << "\n";

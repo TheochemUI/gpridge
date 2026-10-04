@@ -33,8 +33,8 @@
 #include <vector>
 
 #include "gpr/linalg/MpiContext.h"
-#include "readcon-db.h"
 #include "managers/io/ReadconDbAbi.h"
+#include "readcon-db.h"
 
 namespace gpr {
 namespace neb {

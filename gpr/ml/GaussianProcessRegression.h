@@ -56,6 +56,7 @@
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 #ifdef USE_RGMIN
 #include <rgmin.h>
+
 #include "RgminAbi.h"
 #endif
 
@@ -1920,8 +1921,8 @@ public:
         return subset_failure_escalation_;
     }
     /// Largest distance, in log-hyperparameter units, the first step of a
-    /// cold rgmin MAP fit may move the parameters (RgminOpt::setInitialLogMove).
-    /// Zero leaves the first step to the solver.
+    /// cold rgmin MAP fit may move the parameters
+    /// (RgminOpt::setInitialLogMove). Zero leaves the first step to the solver.
     void setRgminInitialLogMove(double distance) noexcept
     {
         rgmin_initial_log_move_ = distance;
