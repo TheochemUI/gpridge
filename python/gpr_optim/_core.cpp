@@ -774,6 +774,11 @@ NB_MODULE(_core, m) {
       .def(
           "execute",
           [](atmd::AtomicDimer &self, pot::PotentialWrapper &pot) {
+            if (!self.hasValidAtomsConfiguration())
+              throw nb::value_error(
+                  "AtomicDimer: the atoms configuration has no moving-atom "
+                  "set; build it with make_atoms_configuration or "
+                  "initialize_atoms_config before initialize()");
             nb::gil_scoped_release release;
             self.execute(pot);
           },
