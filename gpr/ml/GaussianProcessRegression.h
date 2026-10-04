@@ -1350,6 +1350,23 @@ public:
     {
         return disable_output_normalization_;
     }
+    /// Floor the output standardization scale at the energy the gradient
+    /// data imply. A near-flat energy target has a collapsing standard
+    /// deviation, and dividing the Cartesian gradient by it amplifies the
+    /// standardized gradient targets without bound; the fixed standardized
+    /// noise then stops regularizing them. The floor is
+    /// sqrt(jitter) * rms(|G_row|) * rms(|R_row - mean R|), an energy built
+    /// from the gradient scale (eV/A), the spread of the sampled geometries
+    /// (A) and the model's own relative noise. It raises a collapsing scale
+    /// only. Default off.
+    void setOutputScaleFloor(bool enabled) noexcept
+    {
+        output_scale_floor_ = enabled;
+    }
+    [[nodiscard]] bool outputScaleFloor() const noexcept
+    {
+        return output_scale_floor_;
+    }
     /// Use the same affine output coordinates as another GP.
     ///
     /// Local and global posteriors that share kernel parameters must also
@@ -3642,6 +3659,7 @@ private:
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;
+    bool output_scale_floor_ = false;
     PriorMeanStatistic prior_mean_statistic_ = PriorMeanStatistic::Mean;
     bool use_zbl_prior_mean_ = false;
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
