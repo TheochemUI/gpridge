@@ -2006,7 +2006,8 @@ bool applyOieMeasuredClimbingImageStep(
     double conv_tol, double max_radius, double& radius,
     bool surrogate_measured_non_descent, int outer, bool verbose,
     const std::array<double, 9>& cell,
-    const gpr::geometry::ElementPairContactFloor& contact_floor);
+    const gpr::geometry::ElementPairContactFloor& contact_floor,
+    bool* marginal_progress = nullptr);
 
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
