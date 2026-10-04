@@ -1,0 +1,1 @@
+gpr_optim compares the readcon-core C ABI stamp of the loaded library with the one in the header it was built against before the first frame is read or written, and fails with both stamps named on a mismatch. A `static_assert` repeats the major and minor test at compile time.
