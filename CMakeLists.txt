@@ -211,6 +211,39 @@ if(NOT rgpot_FOUND)
     endif()
 endif()
 
+# The rgpot-core C ABI gpr_optim is written against: major 1, minor 0 or a
+# newer minor (the minor that introduced the stamp). Keep in step with
+# GPR_RGPOT_ABI_* in gpr/potentials/RgpotAbi.h. A pure C++ build ships no
+# rgpot.h and no stamp.
+find_path(GPR_OPTIM_RGPOT_CORE_INCLUDE_DIR rgpot.h
+    HINTS "${rgpot_SOURCE_DIR}/rgpot-core/include"
+          "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgpot/rgpot-core/include"
+    NO_DEFAULT_PATH)
+if(GPR_OPTIM_RGPOT_CORE_INCLUDE_DIR)
+    file(STRINGS "${GPR_OPTIM_RGPOT_CORE_INCLUDE_DIR}/rgpot.h" _gpr_rgpot_abi_lines
+        REGEX "^#define RGPOT_ABI_VERSION_(MAJOR|MINOR) ")
+    set(_gpr_rgpot_found_major "")
+    set(_gpr_rgpot_found_minor "")
+    foreach(_line IN LISTS _gpr_rgpot_abi_lines)
+        if(_line MATCHES "RGPOT_ABI_VERSION_MAJOR ([0-9]+)")
+            set(_gpr_rgpot_found_major "${CMAKE_MATCH_1}")
+        elseif(_line MATCHES "RGPOT_ABI_VERSION_MINOR ([0-9]+)")
+            set(_gpr_rgpot_found_minor "${CMAKE_MATCH_1}")
+        endif()
+    endforeach()
+    if(NOT _gpr_rgpot_found_major STREQUAL "1" OR _gpr_rgpot_found_minor STREQUAL "")
+        message(FATAL_ERROR
+            "rgpot-core C ABI 1.0 or a newer minor of major 1 is required; "
+            "${GPR_OPTIM_RGPOT_CORE_INCLUDE_DIR}/rgpot.h declares "
+            "${_gpr_rgpot_found_major}.${_gpr_rgpot_found_minor}.")
+    endif()
+else()
+    message(WARNING
+        "rgpot ABI unverified in this configuration: no rgpot-core rgpot.h "
+        "was found, so the rgpot-core stamp is neither asserted nor compared "
+        "at run time; the run-time report lists it as UNVERIFIED.")
+endif()
+
 if(GPR_OPTIM_USE_READCON)
     if(TARGET readcon-core)
         set(_gpr_readcon_target readcon-core)

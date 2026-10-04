@@ -84,6 +84,8 @@
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #endif
 #include "rgpot/LennardJones/LJPot.hpp"
+#include "gpr/AbiReport.h"
+#include "gpr/potentials/RgpotAbi.h"
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
 #include "rgpot/NWChemPot/NWChemPot.hpp"
@@ -2353,6 +2355,8 @@ void dumpCliArgs(const CliArgs& a)
 {
     for (const auto& line: cliArgLines(a))
         std::cout << line << "\n";
+    for (const auto& line: gpr::abi::reportLines())
+        std::cout << line << "\n";
 }
 
 /// Start the tracking run on the writer rank: every CLI value is a
@@ -3427,6 +3431,19 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    gpr::abi::requireAllOrExit();
+    {
+        int abi_rank = 0;
+#ifdef GPR_LINALG_SCALAPACK
+        int abi_mpi_up = 0;
+        MPI_Initialized(&abi_mpi_up);
+        if (abi_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &abi_rank);
+#endif
+        if (abi_rank == 0)
+            for (const auto& line: gpr::abi::reportLines())
+                std::cout << line << "\n";
+    }
+
 #ifndef USE_READCON
     std::cerr << "gprn requires -Duse_readcon=true at build time.\n";
     return 1;
@@ -3640,6 +3657,7 @@ int main(int argc, char** argv)
                                    adaptive_so3_transition_enabled,
                                    nwchem_config, oracle_engine, engine_request,
                                    engine_reported, log_rank] {
+        ::gpr::rgpot_abi::requireCompatibleLibrary();
         if (oracle_engine) {
             // One handle per factory call: the engine ABI makes no
             // thread-safety statement, so each rank and thread opens its own.

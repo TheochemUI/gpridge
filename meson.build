@@ -978,6 +978,32 @@ endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+# The rgpot-core C ABI gpr_optim is written against: major 1, minor 0 or a
+# newer minor (the minor that introduced the stamp). Keep in step with
+# GPR_RGPOT_ABI_* in gpr/potentials/RgpotAbi.h. Builds of rgpot without the
+# Rust core ship no rgpot.h and no stamp.
+rgpot_core_header = meson.project_source_root() / 'subprojects' / 'rgpot' / 'rgpot-core' / 'include' / 'rgpot.h'
+if fs.is_file(rgpot_core_header)
+    rgpot_abi_major = ''
+    rgpot_abi_minor = ''
+    foreach line : fs.read(rgpot_core_header).split('\n')
+        if line.startswith('#define RGPOT_ABI_VERSION_MAJOR ')
+            rgpot_abi_major = line.split(' ')[2].strip()
+        elif line.startswith('#define RGPOT_ABI_VERSION_MINOR ')
+            rgpot_abi_minor = line.split(' ')[2].strip()
+        endif
+    endforeach
+    if rgpot_abi_major != '1' or rgpot_abi_minor == ''
+        error(
+            'rgpot-core C ABI 1.0 or a newer minor of major 1 is required; subprojects/rgpot declares @0@.@1@'.format(
+                rgpot_abi_major,
+                rgpot_abi_minor,
+            ),
+        )
+    endif
+else
+    warning('rgpot ABI unverified in this configuration: subprojects/rgpot ships no rgpot-core header, so the rgpot-core stamp is neither asserted nor compared at run time; the run-time report lists it as UNVERIFIED')
+endif
 gpr_optim_deps += rgpot_dep
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
 gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
