@@ -140,6 +140,26 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                          "fit's memory.\n");
         }
     } else {
+        if (!inertial && initial_log_move > 0.0) {
+            // The objective at the start is cached by the context, so the
+            // solver's own first evaluation does not repeat it.
+            try {
+                const auto& start = ctx.evalAt(w);
+                if (start.retainable()) {
+                    double energy = start.energy;
+                    Eigen::VectorXd gradient = start.gradient;
+                    applyMapPenalty(w, map_cfg, energy, &gradient);
+                    projectMapGradient(map_cfg, gradient);
+                    const double norm = gradient.norm();
+                    if (std::isfinite(norm) && norm > 0.0)
+                        ctrl.istep = std::min(ctrl.istep, initial_log_move / norm);
+                }
+            } catch (...) {
+                // The failure latches as it would in the solver's own first
+                // evaluation, and the step loop reports it.
+                ctx.captureCallbackError("objective");
+            }
+        }
         session =
             std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
         // Hager--Zhang (2005), equations (4.1)--(4.3), uses this relative

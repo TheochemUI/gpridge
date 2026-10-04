@@ -138,6 +138,18 @@ public:
         persistent_session = keep;
         if (!keep) session.reset();
     }
+    /// Largest distance the first trial of a cold session may move the
+    /// parameters. Hyperparameters live in log coordinates, so one unit is
+    /// a factor e in a length scale or an amplitude; the objective is only
+    /// meaningful in that neighbourhood of the start. The session opens its
+    /// line search at `istep` along the raw negative gradient, a point
+    /// |g| units away, where the marginal likelihood is astronomically
+    /// large and each evaluation is a full factorization. Zero keeps the
+    /// control's own `istep`.
+    void setInitialLogMove(double distance) noexcept
+    {
+        initial_log_move = distance;
+    }
     /// Drop the retained memory: the next fit starts cold.
     void forgetSession() noexcept
     {
@@ -173,6 +185,7 @@ private:
     std::size_t memory = 0;
     double maxmove = 0.0;
     double gtol = 0.0;
+    double initial_log_move = 1.0;
     Eigen::VectorXd box_lo;
     Eigen::VectorXd box_hi;
     bool persistent_session = false;
