@@ -161,7 +161,8 @@ struct GaussianProcessRegression::LaplacePosteriorState {
 };
 
 /// Compact description of the actual fitted density. Covariance factors and
-/// hyperparameter derivative matrices are built only when information is requested.
+/// hyperparameter derivative matrices are built only when information is
+/// requested.
 struct GaussianProcessRegression::FittedHyperparameterDensity {
     Coord positions;
     Eigen::VectorXd targets;
