@@ -120,6 +120,12 @@ public:
     void quadratic(const double* alpha_i, const double* alpha_j,
                    Eigen::VectorXd& out) const;
 
+    /// Apply every derivative tile to one channel vector without materializing
+    /// the tiles. out(p, c) is the c-th component of (dK/dtheta_p) vector;
+    /// transpose=true applies each transposed tile. Workspace is O(G D).
+    void action(const double* vector, bool transpose,
+                Eigen::MatrixXd& out) const;
+
     /// Diagonal of every parameter tile: out(p, c). Meaningful for i == j,
     /// where the kernel nugget scales the diagonal.
     void diagonals(Eigen::MatrixXd& out) const;

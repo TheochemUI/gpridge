@@ -14286,3 +14286,97 @@ TEST_F(PairMotionScaleTest, ColdStartUsesInverseBondLengthUnits)
 }
 
 }  // namespace gpr::tests
+
+TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
+{
+    const auto configuration = makePairLocalConfiguration();
+    Eigen::MatrixXd left_positions(2, 9), right_positions(2, 9);
+    for (Eigen::Index i = 0; i < 2; ++i) {
+        for (Eigen::Index c = 0; c < 9; ++c) {
+            left_positions(i, c) = configuration.atoms_mov.positions(0, c) +
+                                   0.07 * std::sin(1.0 + 3.0 * i + c);
+            right_positions(i, c) = configuration.atoms_mov.positions(0, c) +
+                                    0.09 * std::cos(2.0 + 2.0 * i + c);
+        }
+    }
+    gpr::pairlocal::Geometry left, right;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(configuration, left_positions,
+                                              left));
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(configuration, right_positions,
+                                              right));
+    Eigen::VectorXd vector(10);
+    for (Eigen::Index c = 0; c < vector.size(); ++c)
+        vector(c) = std::cos(0.31 * static_cast<double>(c + 1));
+
+    for (const int mode: {0, 1, 2}) {
+        SCOPED_TRACE(mode);
+        const std::vector<Eigen::Index> groups =
+            mode == 1 ? std::vector<Eigen::Index>{0, 1, 2, 1, 2, 0}
+                      : std::vector<Eigen::Index>{};
+        Eigen::VectorXd theta(mode == 2 ? 2 : 7);
+        theta(0) = std::log(1.3);
+        for (Eigen::Index p = 1; p < theta.size(); ++p)
+            theta(p) = std::log(0.7 + 0.08 * static_cast<double>(p));
+        const auto weights =
+            gpr::pairlocal::weightsFromLogParameters(theta, left.n_pt);
+        ASSERT_TRUE(weights.valid);
+        for (const bool same_geometry: {false, true}) {
+            const auto& query = same_geometry ? left : right;
+            gpr::pairlocal::TileEvaluator evaluator(left, query, weights,
+                                                     groups);
+            for (Eigen::Index i = 0; i < 2; ++i) {
+                for (Eigen::Index j = 0; j < 2; ++j) {
+                    evaluator.prepare(i, j);
+                    for (const bool transpose: {false, true}) {
+                        Eigen::MatrixXd action;
+                        evaluator.action(vector.data(), transpose, action);
+                        ASSERT_EQ(action.rows(), evaluator.parameterCount());
+                        ASSERT_EQ(action.cols(), vector.size());
+                        for (Eigen::Index p = 0; p < action.rows(); ++p) {
+                            SCOPED_TRACE(p);
+                            Eigen::MatrixXd tile;
+                            evaluator.tile(p, tile);
+                            const Eigen::VectorXd expected =
+                                transpose ? Eigen::VectorXd(tile.transpose() * vector)
+                                          : Eigen::VectorXd(tile * vector);
+                            EXPECT_LE((action.row(p).transpose() - expected).norm(),
+                                      2e-12 * std::max(1.0, expected.norm()));
+                            constexpr double step = 2e-6;
+                            Eigen::VectorXd plus = theta, minus = theta;
+                            for (Eigen::Index fine = 0; fine < theta.size(); ++fine) {
+                                const Eigen::Index compact =
+                                    fine == 0 || groups.empty()
+                                        ? fine
+                                        : 1 + groups[static_cast<std::size_t>(fine - 1)];
+                                if (compact == p) {
+                                    plus(fine) += step;
+                                    minus(fine) -= step;
+                                }
+                            }
+                            const auto plus_weights =
+                                gpr::pairlocal::weightsFromLogParameters(plus, left.n_pt);
+                            const auto minus_weights =
+                                gpr::pairlocal::weightsFromLogParameters(minus, left.n_pt);
+                            gpr::pairlocal::TileEvaluator plus_kernel(left, query,
+                                                                        plus_weights);
+                            gpr::pairlocal::TileEvaluator minus_kernel(left, query,
+                                                                         minus_weights);
+                            plus_kernel.prepare(i, j);
+                            minus_kernel.prepare(i, j);
+                            Eigen::MatrixXd plus_tile, minus_tile;
+                            plus_kernel.tile(0, plus_tile);
+                            minus_kernel.tile(0, minus_tile);
+                            const Eigen::MatrixXd difference =
+                                (plus_tile - minus_tile) / (2.0 * step);
+                            const Eigen::VectorXd reference =
+                                transpose ? Eigen::VectorXd(difference.transpose() * vector)
+                                          : Eigen::VectorXd(difference * vector);
+                            EXPECT_LE((action.row(p).transpose() - reference).norm(),
+                                      4e-8 * std::max(1.0, reference.norm()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
