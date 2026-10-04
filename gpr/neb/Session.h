@@ -2611,7 +2611,7 @@ struct ActiveLearningSession {
             // kernel: the contradiction evidence accumulated since the last
             // fit. A broad posterior that explains its rows carries no
             // evidence against theta, so its spread alone requests no fit.
-            if (acquiredEvidenceRequestsRefit(evidence)) return false;
+            if (acquired_evidence_nats_ + evidence >= 1.0) return false;
         } else if (std::max(force_error, force_sd) >= force_tolerance) {
             // Statistical agreement with a broad posterior cannot certify
             // the force resolution. Unresolved rows retain the kernel-refit
@@ -2620,7 +2620,12 @@ struct ActiveLearningSession {
         }
         gp.clearModeRefitHint();
         conditionGPOnTrainingData();
-        return gp.isDecomposedSuccessfully();
+        if (!gp.isDecomposedSuccessfully()) return false;
+        // The batch counts against theta only once it is conditioned: a
+        // failed conditioning requests a refit, and a retried batch must not
+        // be counted twice.
+        if (evidence_refit_trigger_) acquired_evidence_nats_ += evidence;
+        return true;
     }
 
     /// Switch the refit decision of ~conditionGPOnConsistentRows~ from the
