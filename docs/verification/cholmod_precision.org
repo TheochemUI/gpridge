@@ -29,9 +29,10 @@ The default backend and the distributed factorization policies are unchanged.
 =InputParameters.use_precision= and =setUsePrecisionMatrix= default to =false=.
 When selected, the direct Cholesky posterior forms P = L^{-T} L^{-1} from its
 active factor and applies P to the actual right-hand side in factor row order.
-The direct variance path uses diag(K^T P K); the GP and Student-t data-gradient
-terms use P y. Specialized stable-basis and iterative routes keep their own
-algebra. This option does not replace their numerical policies.
+The direct variance path uses diag(K^T P K). GP and Student-t hyperparameter
+fits use the canonical Cholesky solves for alpha, so posterior representation
+does not change the rounded objective and gradient pair. Specialized
+stable-basis and iterative routes keep their own algebra.
 
 No precision matrix survives an invocation. In particular, the posterior epoch
 does not identify factors borrowed by hyperparameter objective evaluations.
