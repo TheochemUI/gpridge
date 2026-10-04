@@ -23,6 +23,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -68,6 +69,7 @@
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
+#include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/H5Dump.h"
@@ -385,6 +387,11 @@ struct CliArgs {
     // default (Trace.bandHistory = false in the unified schema).
     bool trace_band_history = false;         // --trace-band-history
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
+    // --oracle-path engine|direct: reach the potential through its rgpot
+    // engine plugin, or through the backend compiled into this binary.
+    std::string oracle_path = "direct";
+    std::string potential_library;  // --potential-library PATH (engine path)
+    std::string engine_dir;         // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
@@ -1218,6 +1225,15 @@ constexpr FlagDoc kFlagDocs[] = {
      "Metatomic or UMA execution device, cpu or cuda. Default cpu."},
     {"Oracle / potential", "--task-name <name>",
      "UMA task head. Default omol."},
+    {"Oracle / potential", "--oracle-path engine|direct",
+     "Reach the potential through its rgpot engine plugin (engine) or the "
+     "backend compiled into this binary (direct). Default direct."},
+    {"Oracle / potential", "--potential-library PATH",
+     "Engine library to load instead of the potential name's default "
+     "(--oracle-path engine)."},
+    {"Oracle / potential", "--engine-dir DIR",
+     "Directory holding the engine libraries (--oracle-path engine); "
+     "else $RGPOT_ENGINE_PATH, else the loader's search path."},
     {"Oracle / potential", "--uma-charge N", "UMA total charge. Default 0."},
     {"Oracle / potential", "--uma-spin N",
      "UMA spin multiplicity (fairchem atoms.info[\"spin\"]). Default 1."},
@@ -1960,6 +1976,19 @@ CliArgs parseCli(int argc, char** argv)
                     std::exit(1);
                 }
             }));
+    parser.add(Option("--oracle-path")
+                   .argName("VALUE")
+                   .handler([&a, toStr](std::string_view v) {
+                       const std::string value = toStr(v);
+                       if (value != "engine" && value != "direct") {
+                           std::cerr << "invalid --oracle-path: " << value
+                                     << " (expected engine or direct)\n";
+                           std::exit(1);
+                       }
+                       a.oracle_path = value;
+                   }));
+    strOpt("--potential-library", a.potential_library);
+    strOpt("--engine-dir", a.engine_dir);
     boolOpt("--oracle-ira-align", a.oracle_ira_align);
     boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
     boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
@@ -2155,6 +2184,9 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("oracle_stencil_step", dstr(a.oracle_stencil_step));
     add("trace_band_history", bstr(a.trace_band_history));
     add("trace_con_output", cstr(a.trace_con_output));
+    add("oracle_path", a.oracle_path);
+    add("potential_library", a.potential_library);
+    add("engine_dir", a.engine_dir);
     add("device", a.device);
     add("task_name", a.task_name);
     add("uma_charge", std::to_string(a.uma_charge));
@@ -3515,6 +3547,9 @@ int main(int argc, char** argv)
 #ifdef GPRN_HAS_MOPAC
     potential_available = potential_available || cli.potential == "mopac";
 #endif
+    if (cli.oracle_path == "engine") {
+        potential_available = pot::engineRegistryKnows(cli.potential);
+    }
     if (!potential_available) {
         std::cerr << "unknown potential: " << cli.potential << "\n";
         std::exit(1);
@@ -3536,6 +3571,18 @@ int main(int argc, char** argv)
     const bool metatomic_so3_probe = cli.metatomic_so3_probe;
     const bool metatomic_deterministic = cli.metatomic_deterministic;
     const NwchemPotentialConfig nwchem_config = makeNwchemPotentialConfig(cli);
+    const bool oracle_engine = cli.oracle_path == "engine";
+    pot::EngineRequest engine_request;
+    engine_request.potential = cli.potential;
+    engine_request.model_path = cli.model_path != nullptr ? cli.model_path : "";
+    engine_request.device = cli.device;
+    engine_request.task_name = cli.task_name;
+    engine_request.charge = cli.uma_charge;
+    engine_request.spin = cli.uma_spin;
+    engine_request.library = cli.potential_library;
+    engine_request.engine_dir = cli.engine_dir;
+    // The report prints once per run however many handles the factory opens.
+    auto engine_reported = std::make_shared<std::atomic<bool>>(false);
     const gpr::neb::NEBMode neb_mode = parseNebMode(cli.nebmode);
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
@@ -3562,7 +3609,42 @@ int main(int argc, char** argv)
                                    metatomic_deterministic,
                                    adaptive_so3_session,
                                    adaptive_so3_transition_enabled,
-                                   nwchem_config] {
+                                   nwchem_config, oracle_engine, engine_request,
+                                   engine_reported, log_rank] {
+        if (oracle_engine) {
+            // One handle per factory call: the engine ABI makes no
+            // thread-safety statement, so each rank and thread opens its own.
+            if (potential_name == "metatomic" &&
+                (metatomic_rotations > 0 || metatomic_so3_probe ||
+                 metatomic_uncertainty > 0.0 || metatomic_deterministic)) {
+                std::cerr << "--oracle-path engine: metatomic rotation "
+                             "averaging, probes, uncertainty and the "
+                             "determinism policy need --oracle-path direct\n";
+                std::exit(1);
+            }
+            std::string engine_error;
+            pot::EngineBinding binding;
+            std::shared_ptr<pot::EnginePotential> engine =
+                pot::openEngine(engine_request, engine_error, &binding);
+            if (!engine) {
+                std::cerr << "--oracle-path engine: " << engine_error << "\n";
+                std::exit(1);
+            }
+            if (!engine_reported->exchange(true)) {
+                const pot::EngineReport report =
+                    pot::reportEngine(*engine, binding);
+                if (log_rank == 0) {
+                    std::cout << pot::formatEngineReport(report) << "\n";
+                    pot::recordEngineProvenance(report);
+                }
+            }
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+            // The engine library maps the same libtorch this binary links, so
+            // its thread count is the one set here.
+            configureMetatomicTorchThreads();
+#endif
+            return pot::EnginePotential::wrap(std::move(engine));
+        }
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
