@@ -1,1 +1,0 @@
-`docs/cli_reference.md` now matches `CliArgs`: `--spring-constant` defaults to 5.0, `--gp-adaptive-prune` defaults to true, gprd-only `--uncertainty-aware-rotation` is gone, and the shipped gprn flags that were missing from the table are listed. `--help` matches those defaults.

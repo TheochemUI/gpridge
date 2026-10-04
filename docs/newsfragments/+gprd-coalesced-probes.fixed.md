@@ -1,0 +1,1 @@
+A `gprd` oracle row coalesced into its nearest EMD representative counts as a degenerate probe, so the degenerate-probe handback arms instead of the dimer bouncing on one representative for hundreds of outer iterations.
