@@ -72,20 +72,20 @@ struct LibraryStatus {
     out.push_back({"rgmin", "not built", "not loaded", false});
 #endif
 #ifdef USE_READCON
-    out.push_back(
-        {"readcon-core", readcon_abi::describe(readcon_abi::headerStamp()),
-         readcon_abi::describe(readcon_abi::libraryStamp()),
-         readcon_abi::mismatch(readcon_abi::headerStamp(),
-                               readcon_abi::libraryStamp())
-             .empty()});
+    out.push_back({"readcon-core",
+                   readcon_abi::describe(readcon_abi::headerStamp()),
+                   readcon_abi::describe(readcon_abi::libraryStamp()),
+                   readcon_abi::mismatch(readcon_abi::headerStamp(),
+                                         readcon_abi::libraryStamp())
+                       .empty()});
 #else
     out.push_back({"readcon-core", "not built", "not loaded", false});
 #endif
 #ifdef USE_READCON_DB
-    out.push_back(
-        {"readcon-db", readcon_db_abi::describe(readcon_db_abi::headerStamp()),
-         readcon_db_abi::describe(readcon_db_abi::libraryStamp()),
-         readcon_db_abi::loadedLibraryMismatch().empty()});
+    out.push_back({"readcon-db",
+                   readcon_db_abi::describe(readcon_db_abi::headerStamp()),
+                   readcon_db_abi::describe(readcon_db_abi::libraryStamp()),
+                   readcon_db_abi::loadedLibraryMismatch().empty()});
 #else
     out.push_back({"readcon-db", "not built", "not loaded", false});
 #endif
@@ -94,8 +94,9 @@ struct LibraryStatus {
                    rgpot_abi::describe(rgpot_abi::libraryStamp()),
                    rgpot_abi::loadedLibraryMismatch().empty()});
 #else
-    out.push_back({"rgpot-core", "no rgpot.h (rgpot built without the Rust core)",
-                   "no stamp", false});
+    out.push_back({"rgpot-core",
+                   "no rgpot.h (rgpot built without the Rust core)", "no stamp",
+                   false});
 #endif
     return out;
 }
@@ -103,7 +104,8 @@ struct LibraryStatus {
 [[nodiscard]] inline std::vector<std::string> reportLines()
 {
     std::vector<std::string> lines;
-    for (const auto& status: libraries()) lines.push_back(format(status));
+    for (const auto& status: libraries())
+        lines.push_back(format(status));
     return lines;
 }
 

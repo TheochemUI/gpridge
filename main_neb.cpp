@@ -83,9 +83,9 @@
 #define GPRN_HAS_RGPOT_CUH2 1
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #endif
-#include "rgpot/LennardJones/LJPot.hpp"
 #include "gpr/AbiReport.h"
 #include "gpr/potentials/RgpotAbi.h"
+#include "rgpot/LennardJones/LJPot.hpp"
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
 #include "rgpot/NWChemPot/NWChemPot.hpp"

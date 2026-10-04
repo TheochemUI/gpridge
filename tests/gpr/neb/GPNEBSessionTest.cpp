@@ -4701,8 +4701,7 @@ TEST(RgpotAbiTest, MismatchedStampsAreRefusedWithBothNamed)
     EXPECT_NE(major.find("reports 2.0 layout 1"), std::string::npos) << major;
     const std::string layout =
         gpr::rgpot_abi::mismatch(header, {1, 2, 2}, true);
-    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos)
-        << layout;
+    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos) << layout;
     const std::string rejected =
         gpr::rgpot_abi::mismatch(header, {1, 0, 1}, false);
     EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)
@@ -4718,8 +4717,9 @@ TEST(AbiReportTest, LinesUseTheStartupReportFormat)
         EXPECT_NE(line.find(" loaded="), std::string::npos) << line;
         EXPECT_NE(line.find(" status="), std::string::npos) << line;
     }
-    EXPECT_EQ(gpr::startup::line("engine", {{"abi", "1"}, {"arm", "UmaParams"}}),
-              "[startup] engine abi=1 arm=UmaParams");
+    EXPECT_EQ(
+        gpr::startup::line("engine", {{"abi", "1"}, {"arm", "UmaParams"}}),
+        "[startup] engine abi=1 arm=UmaParams");
 }
 
 TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)

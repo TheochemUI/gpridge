@@ -107,6 +107,6 @@ inline void requireCompatibleLibrary()
 }  // namespace gpr::rgpot_abi
 #else
 namespace gpr::rgpot_abi {
-inline void requireCompatibleLibrary() {}
+inline void requireCompatibleLibrary() { }
 }  // namespace gpr::rgpot_abi
 #endif
