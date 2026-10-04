@@ -6,7 +6,7 @@
 ./builddir/gprd --pos reactant.con --potential lj
 ```
 
-The table lists every option the executable accepts, in the order `--help` prints them. The argument placeholder and the help text are the ones `main.cpp` registers, and the type is read from the placeholder. An unrecognized option is an error that prints the usage line and exits non-zero. Options written `[BOOL]` take an optional value: a bare option sets it true, and `false` or `0` sets it false. Options written `BOOL` require a value; omitting it is an error. The flags shared with `gprn` have the same meaning there; see [cli_reference.md](cli_reference.md).
+The table lists every option the executable accepts, in the order `--help` prints them. The argument placeholder and the help text are the ones `main.cpp` registers, and the type is read from the placeholder. An unrecognized option is an error that prints the usage line and exits non-zero. Options written `[BOOL]` take an optional value: a bare option sets it true, and `false` or `0` sets it false. Options written `BOOL` require a value; omitting it is an error. The flags shared with `gprn` have the same meaning there; see `cli_reference.md`.
 
 | Option | Argument | Type | Description |
 | --- | --- | --- | --- |
