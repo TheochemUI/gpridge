@@ -4,6 +4,8 @@
 #ifndef GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 #define GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 
+#include "../../backend/Macros.h"
+
 namespace gpr::linalg {
 
 // Every operation uses the supplied physical factor. Factorization workspaces
