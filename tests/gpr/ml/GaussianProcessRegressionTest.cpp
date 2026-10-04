@@ -14392,4 +14392,135 @@ TEST(PairLocalSensitivityAction, MatchesDenseTilesAndFiniteDifferences)
     }
 }
 
+namespace {
+
+// Fit objective of the retained density: marginal likelihood with the
+// kernel's intrinsic priors, plus the selected MAP penalty.
+double fitObjective(gpr::GaussianProcessRegression& model,
+                    const Eigen::VectorXd& theta, const gpr::EigenMatrix& x,
+                    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+                    const funcmin::MapObjectiveConfig& penalty)
+{
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient objective(energy, gradient);
+    model.evaluateEnergyAndGradient(theta, x, x_ind, y, objective);
+    funcmin::applyMapPenalty(theta, penalty, energy, nullptr);
+    return energy;
+}
+
+// Central second difference of the fit objective along two coordinates.
+double objectiveMixedDifference(gpr::GaussianProcessRegression& model,
+                                const Eigen::VectorXd& theta,
+                                const gpr::EigenMatrix& x,
+                                const Eigen::VectorXd& x_ind,
+                                const Eigen::VectorXd& y,
+                                const funcmin::MapObjectiveConfig& penalty,
+                                const Eigen::VectorXd& u,
+                                const Eigen::VectorXd& v, double step)
+{
+    const auto value = [&](double a, double b) {
+        return fitObjective(model, theta + a * step * u + b * step * v, x,
+                            x_ind, y, penalty);
+    };
+    return (value(1.0, 1.0) - value(1.0, -1.0) - value(-1.0, 1.0) +
+            value(-1.0, -1.0)) /
+           (4.0 * step * step);
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       FittedHyperparameterInformationMatchesFitObjectiveCurvature)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    const Eigen::VectorXd& theta = inputs.w;
+    this->setParameters(theta);
+
+    funcmin::MapObjectiveConfig penalty;
+    penalty.barrier_strength = 0.0;
+    penalty.weight_mode = MapPriorWeightMode::Annealed;
+    penalty.parameter_lower = (theta.array() - 5.0).matrix();
+    penalty.parameter_upper = (theta.array() + 5.0).matrix();
+
+    Eigen::Index configurations = 0;
+    for (Eigen::Index i = 0; i < x1_ind.size(); ++i)
+        if (x1_ind(i) == 0.0) ++configurations;
+    const Eigen::Index dimensions =
+        static_cast<Eigen::Index>(x1_ind.maxCoeff());
+    const Coord positions = x1.topLeftCorner(configurations, dimensions);
+    this->captureFittedHyperparameterDensity(positions, inputs.y, theta,
+                                             penalty, 1.0, false);
+
+    Eigen::MatrixXd information;
+    Eigen::MatrixXd directions;
+    ASSERT_TRUE(this->fittedHyperparameterInformation(information, directions));
+    ASSERT_EQ(directions.rows(), theta.size());
+    ASSERT_EQ(directions.cols(), theta.size());
+    EXPECT_EQ((directions - Eigen::MatrixXd::Identity(theta.size(), theta.size()))
+                  .cwiseAbs()
+                  .maxCoeff(),
+              0.0);
+    EXPECT_LE((information - information.transpose()).cwiseAbs().maxCoeff(),
+              1.0e-12 * std::max(1.0, information.cwiseAbs().maxCoeff()));
+
+    for (Eigen::Index i = 0; i < theta.size(); ++i) {
+        for (Eigen::Index j = i; j < theta.size(); ++j) {
+            const Eigen::VectorXd u = directions.col(i);
+            const Eigen::VectorXd v = directions.col(j);
+            // The difference converges at second order in the step; the
+            // finer step must agree with the analytic entry at least as
+            // closely as the coarser one.
+            const double coarse = objectiveMixedDifference(
+                *this, theta, x1, x1_ind, inputs.y, penalty, u, v, 4.0e-3);
+            const double fine = objectiveMixedDifference(
+                *this, theta, x1, x1_ind, inputs.y, penalty, u, v, 2.0e-3);
+            const double entry = information(i, j);
+            SCOPED_TRACE(::testing::Message() << "entry " << i << "," << j);
+            EXPECT_LE(std::abs(fine - entry),
+                      std::abs(coarse - entry) + 1.0e-9);
+            EXPECT_NEAR(fine, entry, 1.0e-4 * std::max(1.0, std::abs(entry)));
+        }
+    }
+    // The snapshot describes the committed parameters only.
+    this->setParameters(Eigen::VectorXd(theta.array() + 1.0e-3));
+    EXPECT_FALSE(this->fittedHyperparameterInformation(information, directions));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       FittedHyperparameterInformationReducesToTheActiveParameters)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    const Eigen::VectorXd& theta = inputs.w;
+    this->setParameters(theta);
+
+    funcmin::MapObjectiveConfig penalty;
+    penalty.barrier_strength = 0.0;
+    penalty.weight_mode = MapPriorWeightMode::Annealed;
+    penalty.parameter_lower = (theta.array() - 5.0).matrix();
+    penalty.parameter_upper = (theta.array() + 5.0).matrix();
+    penalty.active_parameters = {true, false, true};
+
+    const Coord positions = x1.topLeftCorner(2, 6);
+    this->captureFittedHyperparameterDensity(positions, inputs.y, theta,
+                                             penalty, 1.0, false);
+    Eigen::MatrixXd information;
+    Eigen::MatrixXd directions;
+    ASSERT_TRUE(this->fittedHyperparameterInformation(information, directions));
+    ASSERT_EQ(directions.cols(), 2);
+    EXPECT_EQ((directions.col(0) - Eigen::VectorXd::Unit(3, 0)).norm(), 0.0);
+    EXPECT_EQ((directions.col(1) - Eigen::VectorXd::Unit(3, 2)).norm(), 0.0);
+    ASSERT_EQ(information.rows(), 2);
+    const double reference = objectiveMixedDifference(
+        *this, theta, x1, x1_ind, inputs.y, penalty,
+        Eigen::VectorXd(directions.col(0)), Eigen::VectorXd(directions.col(1)),
+        2.0e-3);
+    EXPECT_NEAR(information(0, 1), reference,
+                1.0e-4 * std::max(1.0, std::abs(reference)));
+}
+
 }  // namespace gpr::tests
