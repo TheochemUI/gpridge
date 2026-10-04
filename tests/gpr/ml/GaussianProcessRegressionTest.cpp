@@ -7068,6 +7068,83 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
 }
 
+namespace {
+
+// A converged fit on three rows, then an append that leaves the subset as it
+// was. `change` alters one fit input before the append is optimized.
+template <typename Change>
+std::size_t skipsAfterChange(const gpr::AtomsConfiguration& cfg, Change change,
+                             bool loose_step_stop = false)
+{
+    const gpr::Observation first = pairLocalObservation(cfg, 3);
+    const gpr::Observation second = pairLocalObservation(cfg, 4);
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setOptimizationSubsetHistory(3);
+    model.setSkipUnchangedSubsetFit(true);
+    if (loose_step_stop) {
+        model.setObjectiveStationaritySkipAuto(true);
+        model.setFitStepStop(true);
+        model.setFitTolerancesForTesting(1e-12, 0.5);
+    }
+    model.setOptimizationRowPool({true, true, true});
+    model.optimize(first);
+    change(model);
+    model.setOptimizationRowPool({true, true, true, false});
+    model.optimize(second);
+    return model.unchangedSubsetFitSkipsForTesting();
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipKeyCoversTheFitSettings)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    // The reference: nothing changes, the append is skipped.
+    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}), 1u);
+    // Each input that defines the minimized objective or its start refuses
+    // the skip.
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   gpr::PriorBase prior;
+                                   prior.setMu(0.5);
+                                   prior.setS2(2.0);
+                                   prior.setNu(5.0);
+                                   model.getSexpAtCovarianceFunction()
+                                       .setPriorParametersGaussian(prior);
+                               }),
+              0u);
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   model.setScgDampingLimitForTesting(1e10);
+                               }),
+              0u);
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   model.setFitTolerancesForTesting(1e-6, 1e-6);
+                               }),
+              0u);
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   model.getLikGaussian().setOptimizeSigma2(
+                                       !model.getLikGaussian()
+                                            .getOptimizeSigma2());
+                               }),
+              0u);
+}
+
+TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipRequiresTheGradientTolerance)
+{
+    // A fit that stops on the step scale with its gradient above the
+    // tolerance is not held for the next append.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {},
+                               /*loose_step_stop=*/true),
+              0u);
+}
+
 TEST_F(GaussianProcessRegressionTest, UnchangedFitSubsetSkipIsOffByDefault)
 {
     // With the policy off the same append reruns the optimizer.
