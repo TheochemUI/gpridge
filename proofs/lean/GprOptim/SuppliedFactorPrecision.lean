@@ -50,12 +50,12 @@ theorem second_factor_reconstructs : lowerB * lowerBᵀ = covarianceB := by
 theorem first_precision_identity : covarianceA * precisionA = 1 := by
   ext i j
   fin_cases i <;> fin_cases j <;>
-    norm_num [covarianceA, precisionA, Matrix.mul_apply, Matrix.one_apply, Fin.sum_univ_three]
+    norm_num [covarianceA, precisionA, Matrix.mul_apply, Matrix.one_apply, Fin.ext_iff, Fin.sum_univ_three]
 
 theorem second_precision_identity : covarianceB * precisionB = 1 := by
   ext i j
   fin_cases i <;> fin_cases j <;>
-    norm_num [covarianceB, precisionB, Matrix.mul_apply, Matrix.one_apply, Fin.sum_univ_three]
+    norm_num [covarianceB, precisionB, Matrix.mul_apply, Matrix.one_apply, Fin.ext_iff, Fin.sum_univ_three]
 
 theorem covariances_do_not_commute :
     covarianceA * covarianceB ≠ covarianceB * covarianceA := by
