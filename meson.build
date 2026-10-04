@@ -979,6 +979,8 @@ if get_option('use_capnp')
         'capnp_fileloader',
         'managers/io/CapnProtoManager.cpp',
         'managers/io/CapnProtoNebLoader.cpp',
+        'managers/io/TomlConfigLoader.cpp',
+        'managers/io/UnifiedConfigMessage.cpp',
         dependencies: [gpr_optim_deps, capnp_rpc_dep, gpr_optim_dep],
         cpp_args: gpr_optim_args,
         link_with: param_capnp,

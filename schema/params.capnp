@@ -105,6 +105,20 @@ enum UncertaintyMode {
   eb @5;           # --uncertainty-mode eb
 }
 
+# Hyperparameter workflow selected by --hyperparameter-mode.
+enum HyperparameterWorkflowMode {
+  mapLbfgs @0;
+  scg @1;
+  inla @2;
+}
+
+# Rotational averaging policy selected by --metatomic-so3-policy.
+enum MetatomicSo3Policy {
+  raw @0;
+  adaptive @1;
+  always @2;
+}
+
 # NEB driver mode. Maps to gpr::neb::NEBMode via --nebmode.
 enum NebMode {
   standard @0;  # --nebmode standard (all images evaluated, no GP)
@@ -277,6 +291,7 @@ struct HyperparameterOptimization {
   tolSol @4 :Float64;                            # params.tolerance_sol
   objective @7 :HyperparameterObjective = nlml;  # --hyperparameter-objective; blockLoo was env GPR_BLOCK_LOO
   lengthScalePriors @8 :LengthScalePriors;       # was env GPR_LS_PRIOR / GPR_PC
+  workflowMode @9 :HyperparameterWorkflowMode = inla; # --hyperparameter-mode
 
   struct ScgOptions {
     lambdaLimit @0 :Float64;                     # params.lambda_limit
@@ -340,6 +355,7 @@ struct Trace {
   # --trace-band-history (+ --trace-con for the geometry frames). Off by
   # default; recording costs O(n_outer * n_images) doubles.
   bandHistory @2 :Bool = false;
+  traceConPath @3 :Text;                 # --trace-con
 }
 
 # ---------------------------------------------------------------------
@@ -533,6 +549,26 @@ struct NebParams {
   mmf @34 :NebMmf;                        # --use-mmf / --mmf-*
 }
 
+# Presence for optional GP initialization overrides. The value fields remain
+# in GprModel and HyperparameterOptimization. This list distinguishes an
+# explicit zero from omission without changing the defaults of binary files.
+enum GpInitializationField {
+  covarianceNoise @0;
+  jitter @1;
+  likelihoodNoise @2;
+  maxIterations @3;
+  functionTolerance @4;
+  solutionTolerance @5;
+}
+
+# Metatomic oracle controls; model and device are shared top-level fields.
+struct MetatomicConfig {
+  rotations @0 :Int32 = 0;
+  so3Probe @1 :Bool = false;
+  so3Policy @2 :MetatomicSo3Policy = adaptive;
+  uncertaintyThreshold @3 :Float64 = -1.0;
+}
+
 # ---------------------------------------------------------------------
 # Top-level unified configuration
 # ---------------------------------------------------------------------
@@ -563,6 +599,8 @@ struct InputParameters {
   debug @17 :Debug;
   earlyStopping @18 :EarlyStopping;
   runSelector @19 :RunSelector;
+  metatomic @22 :MetatomicConfig;
+  gpInitializationFields @23 :List(GpInitializationField);
 
   # --- Method selection: a run is either a dimer search or a NEB. ---
   method :union {

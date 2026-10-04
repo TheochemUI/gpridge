@@ -12,7 +12,10 @@
 #include <unistd.h>
 
 #include <string>
+#include <optional>
 
+#include "gpr/neb/MetatomicSO3Policy.h"
+#include "schema/params.capnp.h"
 #include "structures/Structures.h"
 
 namespace gpr::neb {
@@ -21,6 +24,53 @@ struct OCINEBConfig;
 }  // namespace gpr::neb
 
 namespace gpr::io {
+
+/// Explicit GP initialization values; omitted fields preserve the caller's defaults.
+struct GpInitializationOverrides {
+    std::optional<double> gp_sigma2;
+    std::optional<double> jitter_sigma2;
+    std::optional<double> sigma2;
+    std::optional<int> max_iter;
+    std::optional<double> tolerance_func;
+    std::optional<double> tolerance_sol;
+
+    void apply(gpr::InputParameters& parameters) const;
+};
+
+GpInitializationOverrides readGpInitializationOverrides(
+    gpr::schema::InputParameters::Reader params);
+
+/// Metatomic oracle knobs read from a unified-schema config (capnp or TOML).
+/// Keeps the schema adapter independent of optional potential dependencies.
+struct MetatomicConfigFields {
+    std::string model_path;
+    std::string device = "cpu";
+    double uncertainty_threshold = -1.0;
+    long n_symmetry_rotations = 0;
+    bool so3_probe_scatter = false;
+    gpr::neb::MetatomicSO3Policy so3_policy =
+        gpr::neb::MetatomicSO3Policy::Adaptive;
+};
+
+/// Driver-level knobs that live outside GPNEBConfig/OCINEBConfig/
+/// MetatomicConfigFields: endpoint paths, run I/O, and the pre-GP endpoint
+/// assignment / pruning switches main_neb.cpp resolves before building the
+/// GP-NEB configs.
+struct NebDriverConfig {
+    std::string reactant;
+    std::string product;
+    std::string potential = "lj";
+    std::string output = "gpr_neb_out.h5";
+    std::string con_output;
+    std::string trace_con_output;
+    int n_images = 8;
+    unsigned int seed = 42;
+    bool endpoint_assign = true;
+    double endpoint_assign_kmax = 1.8;
+    bool midrun_realign = false;
+    bool use_prune = false;
+    bool trace_band_history = false;
+};
 
 /**
  * @brief Loads parameters by reading a memory-mapped Cap'n Proto binary file.
@@ -58,11 +108,48 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
                             gpr::neb::GPNEBConfig& config);
 
 /**
- * Apply the NebMmf block of a unified-schema Cap'n Proto binary onto an
- * OCINEB config. Called after the CLI wiring so the config file is
- * authoritative for the MMF knobs, mirroring loadNebConfigFromCapnp's
- * precedence for the NEB knobs.
+ * @brief Materialize a gpr::neb::GPNEBConfig from an already-open
+ *        unified-schema message. Reader-based counterpart of
+ *        loadNebConfigFromCapnp, shared by the mmap'd binary path and the
+ *        in-process TOML path (managers/io/TomlConfigLoader.h) so both
+ *        --config spellings go through one schema-reading implementation.
+ *        Unset scalar fields use the unified schema defaults.
+ *
+ * @throws std::runtime_error if the message carries no NebParams (method
+ *         union not set to neb).
  */
-void loadOciMmfConfigFromCapnp(const std::string& binary_filename,
-                               gpr::neb::OCINEBConfig& oci_config);
+void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                             gpr::neb::GPNEBConfig& config);
+
+/**
+ * @brief Materialize a gpr::neb::OCINEBConfig (the --use-mmf / --mmf-*
+ *        family, plus the dimer posterior-variance accept-tau gate carried
+ *        on Uncertainty) from an already-open unified-schema message.
+ *
+ * @throws std::runtime_error if the message carries no NebParams.
+ */
+void applyOciConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                             gpr::neb::OCINEBConfig& config);
+
+/**
+ * @brief Materialize the metatomic oracle knobs (model/device live on the
+ *        top-level InputParameters; rotations/so3-policy/uncertainty
+ *        threshold live on InputParameters.metatomic) from an already-open
+ *        unified-schema message.
+ */
+void applyMetatomicConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                                   MetatomicConfigFields& metatomic);
+
+/**
+ * @brief Materialize the driver-level knobs (endpoint paths, run I/O,
+ *        image count, seed, endpoint assignment / pruning switches) from an
+ *        already-open unified-schema message.
+ */
+void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                                NebDriverConfig& driver);
+
+/** @brief Load the MMF controls from a unified binary or TOML config. */
+void loadOciMmfConfigFromCapnp(const std::string& filename,
+                               gpr::neb::OCINEBConfig& config);
+
 }  // namespace gpr::io
