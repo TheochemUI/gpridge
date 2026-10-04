@@ -386,7 +386,8 @@ TEST(GprdCliTest, SeedKernelChecksElementPairAndFrozenEnvironmentIdentity)
 }
 
 #ifdef USE_READCON
-TEST(GprdCliTest, ExplicitCurvatureModeOverridesConfigurationBeforeInitialization)
+TEST(GprdCliTest,
+     ExplicitCurvatureModeOverridesConfigurationBeforeInitialization)
 {
     SeedKernelFile file("");
     std::string geometry = (file.directory / "pos.con").string();
@@ -432,22 +433,26 @@ TEST(GprdCliTest, ExplicitCurvatureModeOverridesConfigurationBeforeInitializatio
         std::string explicit_mode =
             configured == "exact" ? "finite_difference" : "exact";
         std::array<char*, 7> argv = {
-            const_cast<char*>("gprd"), const_cast<char*>("--pos"),
-            geometry.data(), const_cast<char*>("--config"), config.data(),
-            const_cast<char*>("--curvature-mode"), explicit_mode.data(),
+            const_cast<char*>("gprd"),
+            const_cast<char*>("--pos"),
+            geometry.data(),
+            const_cast<char*>("--config"),
+            config.data(),
+            const_cast<char*>("--curvature-mode"),
+            explicit_mode.data(),
         };
         for (const bool override_mode: {false, true}) {
             SCOPED_TRACE(override_mode);
-            const auto cli = parseCli(override_mode ? argv.size() : 5,
-                                      argv.data());
+            const auto cli =
+                parseCli(override_mode ? argv.size() : 5, argv.data());
             gpr::InputParameters parameters;
             gpr::applyCanonicalReadconDimerDefaults(parameters, {});
             parameters.curvature_mode.value = explicit_mode;
             atmd::AtomicDimer dimer;
-            setUpProblemFromCon(
-                cli.pos_file.c_str(), cli.config_file.c_str(), nullptr,
-                dimer, parameters, nullptr, nullptr, nullptr, nullptr,
-                false, false, nullableCStr(cli.curvature_mode));
+            setUpProblemFromCon(cli.pos_file.c_str(), cli.config_file.c_str(),
+                                nullptr, dimer, parameters, nullptr, nullptr,
+                                nullptr, nullptr, false, false,
+                                nullableCStr(cli.curvature_mode));
             EXPECT_EQ(parameters.curvature_mode.value,
                       override_mode ? explicit_mode : configured);
         }
@@ -460,9 +465,8 @@ TEST(GprdCliTest, ExplicitCurvatureModeOverridesConfigurationBeforeInitializatio
         EXPECT_THROW(
             setUpProblemFromCon(
                 invalid_cli.pos_file.c_str(), invalid_cli.config_file.c_str(),
-                nullptr, dimer, parameters, nullptr, nullptr, nullptr,
-                nullptr, false, false,
-                nullableCStr(invalid_cli.curvature_mode)),
+                nullptr, dimer, parameters, nullptr, nullptr, nullptr, nullptr,
+                false, false, nullableCStr(invalid_cli.curvature_mode)),
             std::invalid_argument);
     }
 }
@@ -668,21 +672,20 @@ TEST(GprdCliTest, ParserOwnsStringOptionValues)
 TEST(GprdCliTest, AcceptsIndependentCartesianValidationMeasurements)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    EXPECT_EXIT(
-        ([&] {
-            std::array<char*, 7> argv = {
-                const_cast<char*>("gprd"),
-                const_cast<char*>("--pos"),
-                const_cast<char*>("pos.con"),
-                const_cast<char*>("--oracle-stencil"),
-                const_cast<char*>("measurements.json"),
-                const_cast<char*>("--oracle-stencil-step"),
-                const_cast<char*>("0.0125"),
-            };
-            parseCli(static_cast<int>(argv.size()), argv.data());
-            std::exit(0);
-        }()),
-        ::testing::ExitedWithCode(0), "");
+    EXPECT_EXIT(([&] {
+                    std::array<char*, 7> argv = {
+                        const_cast<char*>("gprd"),
+                        const_cast<char*>("--pos"),
+                        const_cast<char*>("pos.con"),
+                        const_cast<char*>("--oracle-stencil"),
+                        const_cast<char*>("measurements.json"),
+                        const_cast<char*>("--oracle-stencil-step"),
+                        const_cast<char*>("0.0125"),
+                    };
+                    parseCli(static_cast<int>(argv.size()), argv.data());
+                    std::exit(0);
+                }()),
+                ::testing::ExitedWithCode(0), "");
 }
 
 TEST(GprdCliTest, RejectsInvalidCartesianValidationDisplacements)
@@ -690,24 +693,24 @@ TEST(GprdCliTest, RejectsInvalidCartesianValidationDisplacements)
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     for (const char* step: {"0", "-0.01", "nan", "inf"}) {
         SCOPED_TRACE(step);
-        EXPECT_EXIT(
-            ([&] {
-                std::array<char*, 5> argv = {
-                    const_cast<char*>("gprd"),
-                    const_cast<char*>("--oracle-stencil"),
-                    const_cast<char*>("measurements.json"),
-                    const_cast<char*>("--oracle-stencil-step"),
-                    const_cast<char*>(step),
-                };
-                try {
-                    parseCli(static_cast<int>(argv.size()), argv.data());
-                } catch (const std::invalid_argument& error) {
-                    std::cerr << error.what();
-                    std::exit(42);
-                }
-                std::exit(0);
-            }()),
-            ::testing::ExitedWithCode(42), "finite and positive");
+        EXPECT_EXIT(([&] {
+                        std::array<char*, 5> argv = {
+                            const_cast<char*>("gprd"),
+                            const_cast<char*>("--oracle-stencil"),
+                            const_cast<char*>("measurements.json"),
+                            const_cast<char*>("--oracle-stencil-step"),
+                            const_cast<char*>(step),
+                        };
+                        try {
+                            parseCli(static_cast<int>(argv.size()),
+                                     argv.data());
+                        } catch (const std::invalid_argument& error) {
+                            std::cerr << error.what();
+                            std::exit(42);
+                        }
+                        std::exit(0);
+                    }()),
+                    ::testing::ExitedWithCode(42), "finite and positive");
     }
 }
 
