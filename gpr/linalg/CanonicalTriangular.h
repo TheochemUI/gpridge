@@ -43,6 +43,7 @@
 
 #include <mpi.h>
 
+#include "TileParallel.h"
 #include "DistributedState.h"
 
 namespace gpr {
@@ -219,15 +220,12 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
         // Update: B_ij -= T_ik X_kj. One dense kernel per output tile.
         const long updates = static_cast<long>(active_rows.size()) *
                              static_cast<long>(active_cols.size());
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-        for (long u = 0; u < updates; ++u) {
+        parallelFor(updates, [&](long u) {
             const std::size_t qi = static_cast<std::size_t>(u) / active_cols.size();
             const std::size_t qj = static_cast<std::size_t>(u) % active_cols.size();
             const int i = active_rows[qi];
             const int j = active_cols[qj];
-            if (lower_rhs && j > i) continue;
+            if (lower_rhs && j > i) return;
             const int bi = g.span(i, n);
             const int bj = g.span(j, ncols);
             Eigen::Map<const Eigen::MatrixXd> p(panel.data() + row_offset[qi],
@@ -236,7 +234,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                                                 bk, bj);
             TileMap target = tileAt(B, lld_b, g, i, j, bi, bj);
             target.noalias() -= p * x;
-        }
+        });
     }
 }
 
@@ -378,10 +376,8 @@ inline Eigen::MatrixXd gramTiles(const Eigen::MatrixXd& x, int nb)
     for (int k = 0; k < row_tiles; ++k) {
         const int bk = std::min(nb, rows - k * nb);
         const Eigen::MatrixXd slab = x.middleRows(k * nb, bk);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-        for (int pair = 0; pair < col_tiles * (col_tiles + 1) / 2; ++pair) {
+        parallelFor(static_cast<long>(col_tiles) * (col_tiles + 1) / 2,
+                    [&](long pair) {
             int i = 0;
             while ((i + 1) * (i + 2) / 2 <= pair) ++i;
             const int j = pair - i * (i + 1) / 2;
@@ -390,7 +386,7 @@ inline Eigen::MatrixXd gramTiles(const Eigen::MatrixXd& x, int nb)
             gram.block(i * nb, j * nb, bi, bj).noalias() +=
                 slab.middleCols(i * nb, bi).transpose() *
                 slab.middleCols(j * nb, bj);
-        }
+        });
     }
     for (int j = 0; j < cols; ++j)
         for (int i = 0; i < j; ++i) gram(i, j) = gram(j, i);
@@ -595,10 +591,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             for (int j: panel_cols)
                 if (j <= panel_rows[q] && panel_rows[q] >= first_new)
                     pairs.emplace_back(static_cast<int>(q), j);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-        for (long u = 0; u < static_cast<long>(pairs.size()); ++u) {
+        parallelFor(static_cast<long>(pairs.size()), [&](long u) {
             const std::size_t q = static_cast<std::size_t>(pairs[u].first);
             const int i = panel_rows[q];
             const int j = pairs[u].second;
@@ -610,7 +603,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 col_panel.data() + col_slot[static_cast<std::size_t>(j)], bj, bk);
             TileMap target = tileAt(A, lld, g, i, j, bi, bj);
             target.noalias() -= li * lj.transpose();
-        }
+        });
     }
     MPI_Allreduce(MPI_IN_PLACE, &healthy, 1, MPI_INT, MPI_MIN, st.world_comm());
     return healthy != 0;

@@ -13,6 +13,7 @@
 #include "SexpatCF.h"
 
 #include "../auxiliary/MinImage.h"
+#include "../linalg/TileParallel.h"
 #include "KernelOperator.h"
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
@@ -1255,8 +1256,7 @@ void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude)
     constexpr Eigen::Index kChunk = 2048;  // multiple of the widest packet
     constexpr Eigen::Index kPacket = 8;
     const Eigen::Index chunks = (size + kChunk - 1) / kChunk;
-#pragma omp parallel for schedule(static) if (chunks > 1)
-    for (Eigen::Index c = 0; c < chunks; ++c) {
+    linalg::parallelFor(chunks, [&](long c) {
         const Eigen::Index begin = c * kChunk;
         const Eigen::Index len = std::min(kChunk, size - begin);
         const Eigen::Index padded = (len + kPacket - 1) / kPacket * kPacket;
@@ -1267,7 +1267,7 @@ void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude)
         block = (-0.5 * block).exp();
         for (Eigen::Index k = 0; k < len; ++k)
             data[begin + k] = magnitude * buffer[k];
-    }
+    });
 }
 
 }  // namespace

@@ -22,6 +22,11 @@ namespace linalg {
 /// configuration for their reproducible compiled kernels.
 void configureLinalgThreads(int threads);
 
+/// Threads one rank devotes to independent tile products of the canonical
+/// factorization and solves. Each product runs on one thread, so the values
+/// do not depend on this count.
+void configureTileThreads(int threads);
+
 }  // namespace linalg
 }  // namespace gpr
 
