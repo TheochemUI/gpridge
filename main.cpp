@@ -516,6 +516,9 @@ struct CliArgs {
         hyperparameter_objective;   // --hyperparameter-objective nlml|loo
     bool use_hssvd = true;          // --gp-hssvd: stable-basis GP solver
     bool principled_nugget = true;  // --principled-nugget: shared NEB default
+    // --gp-subset-failure-escalation: refit on every row after a failed
+    // subset fit (true) or keep the subset estimator (false)
+    bool subset_failure_escalation = true;
     double kappa_max = 0.0;         // --kappa-max: machine precision default
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
@@ -1247,6 +1250,23 @@ CliArgs parseCli(int argc, char** argv)
                            throw std::invalid_argument(
                                "--principled-nugget requires true or false");
                    }));
+    parser.add(Option("--gp-subset-failure-escalation")
+                   .argName("[BOOL]")
+                   .help("refit on every retained row after a hyperparameter "
+                         "fit on the farthest-point subset fails to converge; "
+                         "false keeps the subset estimator and escalates only "
+                         "when its objective is not evaluable "
+                         "[true|false] (default=true)")
+                   .handler([&](std::optional<std::string_view> value) {
+                       if (!value || *value == "true" || *value == "1")
+                           args.subset_failure_escalation = true;
+                       else if (*value == "false" || *value == "0")
+                           args.subset_failure_escalation = false;
+                       else
+                           throw std::invalid_argument(
+                               "--gp-subset-failure-escalation requires true "
+                               "or false");
+                   }));
     parser.add(Option("--kappa-max")
                    .argName("K")
                    .help("condition-number cap under --principled-nugget; "
@@ -1751,6 +1771,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         gpr::HyperparameterObjectiveMode::LOO;
     gp->setHssvdBackend(cli.use_hssvd || objective_requires_hssvd);
     gp->setPrincipledNugget(cli.principled_nugget);
+    gp->setSubsetFailureEscalation(cli.subset_failure_escalation);
     gp->setKappaMax(cli.kappa_max);
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
                                       objective_requires_hssvd);

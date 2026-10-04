@@ -7595,6 +7595,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     }
     gp.setLengthScaleSeedChemicalFloor(config.ls_seed_chemical_floor);
     gp.setPrincipledNugget(config.principled_nugget);
+    gp.setSubsetFailureEscalation(config.subset_failure_escalation);
     gp.setKappaMax(config.kappa_max);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);
