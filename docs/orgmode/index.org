@@ -68,6 +68,7 @@ gpr_optim project).  It provides:
    installation
    eessi_overlay
    usage
+   cli_reference
    performance
    explanation/surrogate_loop
    rpc
