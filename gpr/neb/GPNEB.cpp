@@ -3608,8 +3608,10 @@ bool applyOieMeasuredClimbingImageStep(
     double conv_tol, double max_radius, double& radius,
     bool surrogate_measured_non_descent, int outer, bool verbose,
     const std::array<double, 9>& cell,
-    const geometry::ElementPairContactFloor& contact_floor)
+    const geometry::ElementPairContactFloor& contact_floor,
+    bool* marginal_progress)
 {
+    if (marginal_progress != nullptr) *marginal_progress = false;
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
     Image& image = path.image(image_idx);
     if (!std::isfinite(radius) || radius < 0.0) return false;
@@ -3726,13 +3728,22 @@ bool applyOieMeasuredClimbingImageStep(
     session.appendObservation(image_idx, stepped, energy, gradient);
     session.refreshCovarianceCache();
     const bool accepted = stepped_force < true_force;
+    // The step is aimed at the zero of the force, so the model predicts the
+    // whole residual is removed. A step that removes less than a tenth of the
+    // force above tolerance shows the model has no predictive power at this
+    // length: only the shrinking radius made the force fall. Restoring the
+    // full radius then repeats the same sequence of rejected halvings from
+    // a point that has not moved.
+    const bool marginal =
+        accepted && (true_force - stepped_force) < 0.1 * (true_force - conv_tol);
+    if (marginal_progress != nullptr) *marginal_progress = marginal;
     if (accepted) {
         image.positions = stepped;
         image.energy = energy;
         image.gradient = gradient;
         image.evaluated = true;
         path.computeNEBForces();
-        radius = max_radius;
+        radius = marginal ? 0.0 : max_radius;
     } else {
         // The trust-region contraction; the halvings end at the coordinate
         // resolution, and a new best climb restores the radius.
@@ -14648,6 +14659,7 @@ GPNEBResult runGpOieNeb(
             double& step_radius =
                 measured_step_radius.try_emplace(conv_ci_idx, band_max_step)
                     .first->second;
+            bool marginal_step = false;
             measured_ci_step_applied =
                 detail::applyOieMeasuredClimbingImageStep(
                     path, conv_ci_idx, *session, oracle, measured_step_calls,
@@ -14655,9 +14667,10 @@ GPNEBResult runGpOieNeb(
                     config.conv_tol, band_max_step, step_radius,
                     /*surrogate_measured_non_descent=*/false, outer,
                     config.verbose && log_rank == 0, config.cell,
-                    acquisition_contact_floor);
+                    acquisition_contact_floor, &marginal_step);
             result.oracle_calls += measured_step_calls;
             result.oracle_calls_outer += measured_step_calls;
+            const double marginal_radius = step_radius;
             if (measured_ci_step_applied) {
                 // An accepted step is a measured improvement at a measured
                 // point and supersedes the climb-restart bookkeeping: the
@@ -14676,6 +14689,10 @@ GPNEBResult runGpOieNeb(
                 recovery_growth_backtrack_target.clear();
                 recordLatestClimbRestartSnapshot(conv_ci_idx,
                                                  /*from_drift=*/false);
+                // A marginal step leaves the model at the previous best
+                // climb unchanged, so its contracted radius still applies.
+                if (marginal_step)
+                    measured_step_radius[conv_ci_idx] = marginal_radius;
                 frozen_sweep = false;
                 band_stepper.reset();
             }
@@ -14762,6 +14779,7 @@ GPNEBResult runGpOieNeb(
             double& step_radius =
                 measured_step_radius.try_emplace(conv_ci_idx, band_max_step)
                     .first->second;
+            bool marginal_step = false;
             measured_ci_step_applied =
                 detail::applyOieMeasuredClimbingImageStep(
                     path, conv_ci_idx, *session, oracle, measured_step_calls,
@@ -14769,7 +14787,7 @@ GPNEBResult runGpOieNeb(
                     config.conv_tol, band_max_step, step_radius,
                     /*surrogate_measured_non_descent=*/true, outer,
                     config.verbose && log_rank == 0, config.cell,
-                    acquisition_contact_floor);
+                    acquisition_contact_floor, &marginal_step);
             result.oracle_calls += measured_step_calls;
             result.oracle_calls_outer += measured_step_calls;
             // Accepted or not, the band stands at a measured climb whose
@@ -14780,7 +14798,7 @@ GPNEBResult runGpOieNeb(
             last_outer_oracle_force = best_climb_oracle_force;
             const double retained_radius = step_radius;
             recordBestClimbRestartSnapshot(conv_ci_idx);
-            if (!measured_ci_step_applied)
+            if (!measured_ci_step_applied || marginal_step)
                 measured_step_radius[conv_ci_idx] = retained_radius;
             adjacent_mep_recovery.clear();
             recovery_stencil_anchor.clear();
