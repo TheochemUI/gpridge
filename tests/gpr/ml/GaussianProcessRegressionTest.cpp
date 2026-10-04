@@ -7024,6 +7024,71 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       UnchangedFitSubsetSkipsTheFitAndHoldsTheTheta)
+{
+    // An append whose row stays outside the fit subset leaves the objective
+    // of the last converged fit unchanged: the second optimize() runs no
+    // objective evaluation, keeps the fitted theta bit for bit, and still
+    // conditions the posterior on the appended row.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation first = pairLocalObservation(cfg, 3);
+    const gpr::Observation second = pairLocalObservation(cfg, 4);
+    ASSERT_TRUE(first.R == second.R.topRows(3));
+    ASSERT_TRUE(first.E == second.E.leftCols(3));
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setOptimizationSubsetHistory(3);
+    model.setSkipUnchangedSubsetFit(true);
+    model.setOptimizationRowPool({true, true, true});
+    model.optimize(first);
+    ASSERT_FALSE(model.failedOptim());
+    EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+    const Eigen::VectorXd fitted =
+        model.getSexpAtCovarianceFunction().combineParameters();
+
+    model.setOptimizationRowPool({true, true, true, false});
+    model.optimize(second);
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
+    EXPECT_EQ(model.lastFitEvaluationsForTesting(), 0u);
+    EXPECT_FALSE(model.failedOptim());
+    EXPECT_EQ(model.getSexpAtCovarianceFunction().combineParameters(), fitted);
+    gpr::Observation query;
+    query.R = second.R.bottomRows(1);
+    model.calculatePotential(query);
+    EXPECT_TRUE(query.E.allFinite());
+
+    // A row that enters the subset changes the objective: the fit runs.
+    model.setOptimizationRowPool({true, true, true, true});
+    model.setOptimizationSubsetHistory(4);
+    model.optimize(second);
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
+    EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
+}
+
+TEST_F(GaussianProcessRegressionTest, UnchangedFitSubsetSkipIsOffByDefault)
+{
+    // With the policy off the same append reruns the optimizer.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation first = pairLocalObservation(cfg, 3);
+    const gpr::Observation second = pairLocalObservation(cfg, 4);
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setOptimizationSubsetHistory(3);
+    EXPECT_FALSE(model.skipUnchangedSubsetFit());
+    model.setOptimizationRowPool({true, true, true});
+    model.optimize(first);
+    model.setOptimizationRowPool({true, true, true, false});
+    model.optimize(second);
+    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
+    EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        RequiredRefitRowsPreserveTheMeasuredStencil)
 {
     initialize(InputParameters{}, makeH2ZblConfig());
