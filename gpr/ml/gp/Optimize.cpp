@@ -2067,6 +2067,24 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
         }
 #endif
+        // The unchanged-subset skip may hold only a fit that met the
+        // gradient tolerance: a step-size exit is not stationarity. Every
+        // fit that ends without failing, including the rgmin retry after a
+        // stalled SCG, reports the MAP gradient norm at its parameters.
+        auto record_fit_gradient = [&]() {
+            if (!skip_unchanged_subset_fit_ || !parameters_cf.allFinite())
+                return;
+            double value = 0.0;
+            Eigen::VectorXd gradient(parameters_cf.size());
+            EnergyAndGradient result(value, gradient);
+            (objective.*callback)(parameters_cf, opt_R_matrix, opt_R_indices,
+                                  opt_energy_and_gradient, result);
+            funcmin::applyMapPenalty(parameters_cf, map_objective_config, value,
+                                     &gradient);
+            funcmin::projectMapGradient(map_objective_config, gradient);
+            if (std::isfinite(value) && gradient.allFinite())
+                last_fit_gradient_norm_ = gradient.norm();
+        };
 #ifdef USE_RGMIN
         // The MAP fit is judged by its gradient. SCG stops on its own step
         // and objective-change test with that gradient orders of magnitude
@@ -2094,6 +2112,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 log_man << "Failed rgmin MAP parameters: "
                         << parameters_cf.transpose() << "\n";
             }
+            if (!alternative.failedOptim) record_fit_gradient();
             return retain_feasible_improvement(alternative.failedOptim);
         };
         if constexpr (kUsesScg<Optimizer>) {
@@ -2160,21 +2179,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             }
         }
 #endif
-        // The unchanged-subset skip may hold only a fit that met the
-        // gradient tolerance: a step-size exit is not stationarity.
-        if (skip_unchanged_subset_fit_ && !optimizer.failedOptim &&
-            parameters_cf.allFinite()) {
-            double value = 0.0;
-            Eigen::VectorXd gradient(parameters_cf.size());
-            EnergyAndGradient result(value, gradient);
-            (objective.*callback)(parameters_cf, opt_R_matrix, opt_R_indices,
-                                  opt_energy_and_gradient, result);
-            funcmin::applyMapPenalty(parameters_cf, map_objective_config, value,
-                                     &gradient);
-            funcmin::projectMapGradient(map_objective_config, gradient);
-            if (std::isfinite(value) && gradient.allFinite())
-                last_fit_gradient_norm_ = gradient.norm();
-        }
+        if (!optimizer.failedOptim) record_fit_gradient();
         return retain_feasible_improvement(optimizer.failedOptim);
     };
 
