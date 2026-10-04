@@ -640,12 +640,15 @@ foreach test : test_array
         cpp_args: test_args,
         link_language: 'cpp',
     )
+    # Suites that run whole searches take 11 to 14 s alone and exceed meson's
+    # 30 s default when other tests share the machine.
     test(
         test.get(0),
         test_executable,
         workdir: meson.project_source_root(),
         env: test_env,
         depends: runtime_dependencies,
+        timeout: test.get(0) in ['test_gpneb', 'test_atomic_dimer'] ? 300 : 30,
     )
     if test.get(0) == 'test_gpneb' and linalg_backend in ['scalapack', 'slate']
         test(
