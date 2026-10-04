@@ -578,6 +578,8 @@ struct CliArgs {
     bool ls_seed_chemical_floor = false;  // --gp-ls-seed-chemical-floor
     bool principled_nugget = true;        // --principled-nugget (Marchildon)
     bool subset_failure_escalation = true;  // --gp-subset-failure-escalation
+    double gp_initial_log_move = 1.0;       // --gp-initial-log-move
+    bool gp_initial_log_move_session = true;  // --gp-initial-log-move-scope
     bool skip_unchanged_subset_fit = false;  // --gp-skip-unchanged-subset-fit
     bool evidence_refit_trigger = false;     // --gp-evidence-refit-trigger
     double kappa_max = 0.0;               // --kappa-max
@@ -1120,6 +1122,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "or hole, a clashing seed) carries the extra noise its own "
      "leave-one-geometry-out misfit prescribes. 0 keeps the Gaussian "
      "likelihood. Default 0."},
+    {"GP model", "--gp-initial-log-move <d>",
+     "Largest distance, in log-hyperparameter units, the first step of a "
+     "cold rgmin MAP fit may move the parameters; 0 leaves the first step "
+     "to the solver. Default 1."},
+    {"GP model", "--gp-initial-log-move-scope first-step|session",
+     "session lowers the opening step of each line search in a cold "
+     "session so its first trial moves at most --gp-initial-log-move; "
+     "first-step caps the first step of a cold fit only. Default session."},
     {"GP model", "--kappa-max <k>",
      "Condition-number cap for the kernel matrix under --principled-nugget; "
      "0 (or <=1) selects principledKappaMaxDefault. "
@@ -1546,6 +1556,9 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.ls_prior = neb_cfg.use_ls_prior;
     a.principled_nugget = neb_cfg.principled_nugget;
     a.subset_failure_escalation = neb_cfg.subset_failure_escalation;
+    a.gp_initial_log_move = neb_cfg.rgmin_initial_log_move;
+    a.gp_initial_log_move_session =
+        neb_cfg.rgmin_initial_log_move_whole_session;
     a.skip_unchanged_subset_fit = neb_cfg.skip_unchanged_subset_fit;
     a.evidence_refit_trigger = neb_cfg.evidence_refit_trigger;
     a.kappa_max = neb_cfg.kappa_max;
@@ -1870,6 +1883,19 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-skip-unchanged-subset-fit", a.skip_unchanged_subset_fit);
     boolOpt("--gp-evidence-refit-trigger", a.evidence_refit_trigger);
     doubleOpt("--kappa-max", a.kappa_max);
+    doubleOpt("--gp-initial-log-move", a.gp_initial_log_move);
+    parser.add(Option("--gp-initial-log-move-scope")
+                   .argName("SCOPE")
+                   .handler([&a](std::string_view v) {
+                       if (v == "first-step")
+                           a.gp_initial_log_move_session = false;
+                       else if (v == "session")
+                           a.gp_initial_log_move_session = true;
+                       else
+                           throw std::invalid_argument(
+                               "--gp-initial-log-move-scope requires "
+                               "first-step or session");
+                   }));
     intOpt("--scalapack-block-size", a.scalapack_block_size);
     intOpt("--scalapack-nprow", a.scalapack_nprow);
 
@@ -2006,7 +2032,7 @@ CliArgs parseCli(int argc, char** argv)
                "[--gp-subset-failure-escalation true|false] "
                "[--gp-skip-unchanged-subset-fit true|false] "
                "[--gp-evidence-refit-trigger true|false] "
-               "[--kappa-max <double>] "
+               "[--kappa-max <double>] [--gp-initial-log-move <double>] [--gp-initial-log-move-scope first-step|session] "
                "[--nwchem-basis <basis>] [--nwchem-theory scf|dft|b3lyp|...] "
                "[--nwchem-scf-type <rhf|uhf|rohf|xc>] "
                "[--nwchem-dft-xc <xc>] "
@@ -2231,6 +2257,9 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("gp_skip_unchanged_subset_fit", bstr(a.skip_unchanged_subset_fit));
     add("gp_evidence_refit_trigger", bstr(a.evidence_refit_trigger));
     add("kappa_max", dstr(a.kappa_max));
+    add("gp_initial_log_move", dstr(a.gp_initial_log_move));
+    add("gp_initial_log_move_scope",
+        a.gp_initial_log_move_session ? "session" : "first-step");
     add("nwchem_basis", a.nwchem_basis);
     add("nwchem_theory", a.nwchem_theory);
     add("nwchem_scf_type", a.nwchem_scf_type);
@@ -3223,6 +3252,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.skip_unchanged_subset_fit = cli.skip_unchanged_subset_fit;
     config.evidence_refit_trigger = cli.evidence_refit_trigger;
     config.kappa_max = cli.kappa_max;
+    config.rgmin_initial_log_move = cli.gp_initial_log_move;
+    config.rgmin_initial_log_move_whole_session =
+        cli.gp_initial_log_move_session;
 }
 #endif
 

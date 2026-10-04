@@ -140,7 +140,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                          "fit's memory.\n");
         }
     } else {
-        if (!inertial && initial_log_move > 0.0) {
+        if (!inertial && initial_log_move > 0.0 &&
+            initial_log_move_whole_session) {
             // The objective at the start is cached by the context, so the
             // solver's own first evaluation does not repeat it.
             try {
@@ -152,7 +153,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                     projectMapGradient(map_cfg, gradient);
                     const double norm = gradient.norm();
                     if (std::isfinite(norm) && norm > 0.0)
-                        ctrl.istep = std::min(ctrl.istep, initial_log_move / norm);
+                        ctrl.istep =
+                            std::min(ctrl.istep, initial_log_move / norm);
                 }
             } catch (...) {
                 // The failure latches as it would in the solver's own first
@@ -197,6 +199,19 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         session_active = active_parameters;
     }
 
+    // A cold session's first step moves at most initial_log_move: the
+    // Euclidean cap bounds the displacement of every method, and the line
+    // searches and the trust radii take their largest trial from it. The
+    // session's own opening step stays at ctrl.istep, and the cap is lifted
+    // to the caller's maxmove once the first step is taken.
+    const bool bound_first_step =
+        !reuse && !inertial && initial_log_move > 0.0 &&
+        !initial_log_move_whole_session;
+    if (bound_first_step) {
+        session->set_maxmove(maxmove > 0.0
+                                 ? std::min(maxmove, initial_log_move)
+                                 : initial_log_move);
+    }
     rgmin::Report report{};
     bool step_converged = false;
     try {
@@ -207,6 +222,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             report =
                 session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt.get());
+            if (bound_first_step && iteration == 0)
+                session->set_maxmove(maxmove > 0.0 ? maxmove : 0.0);
             if (ctx.failure.failed()) break;
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             if (settings.common.report_level >= 2) {

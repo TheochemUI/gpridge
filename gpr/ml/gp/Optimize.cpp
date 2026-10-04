@@ -1725,6 +1725,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             optimizer.setBox(parameter_lower, parameter_upper);
             optimizer.setPersistentSession(true);
+            optimizer.setInitialLogMove(rgmin_initial_log_move_);
+            optimizer.setInitialLogMoveWholeSession(
+                rgmin_initial_log_move_whole_session_);
         }
 #endif
         const Eigen::VectorXd initial_parameters = parameters_cf;

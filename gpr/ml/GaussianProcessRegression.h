@@ -1902,6 +1902,24 @@ public:
     {
         return subset_failure_escalation_;
     }
+    /// Largest distance, in log-hyperparameter units, the first step of a
+    /// cold rgmin MAP fit may move the parameters (RgminOpt::setInitialLogMove).
+    /// Zero leaves the first step to the solver.
+    void setRgminInitialLogMove(double distance) noexcept
+    {
+        rgmin_initial_log_move_ = distance;
+    }
+    [[nodiscard]] double rgminInitialLogMove() const noexcept
+    {
+        return rgmin_initial_log_move_;
+    }
+    /// True (default) lowers the opening step of the whole cold session so
+    /// its first trial moves at most the bound; false caps the first step
+    /// only.
+    void setRgminInitialLogMoveWholeSession(bool whole_session) noexcept
+    {
+        rgmin_initial_log_move_whole_session_ = whole_session;
+    }
     /// Skip a hyperparameter fit whose objective the previous converged fit
     /// already minimized. The fitted theta depends on the fit subset and the
     /// start only: when an append leaves the selected rows unchanged and the
@@ -4029,6 +4047,8 @@ private:
     // subset_failure_escalation_ is off.
     bool last_failed_fit_evaluable_ = true;
     bool subset_failure_escalation_ = true;
+    double rgmin_initial_log_move_ = 1.0;
+    bool rgmin_initial_log_move_whole_session_ = true;
     std::size_t last_fit_configurations_ = 0;
 
     // The objective and result of the last converged subset fit. A later fit
