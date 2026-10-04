@@ -248,7 +248,6 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.kappa_max = hssvd.getKappaMax();
     config.use_ls_prior =
         params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
-
 }
 
 void applyCoreOciConfig(gpr::schema::InputParameters::Reader params,

@@ -180,8 +180,10 @@ TEST(CapnpNebLoader, BinaryOverridesKeepCliOwnedSelections)
     neb.setSpringConstant(7.25);
     neb.setMode(gpr::schema::NebMode::GP_AIE);
     neb.getMmf().setUseMmf(true);
-    params.getOptimizer().setWorkflowMode(gpr::schema::HyperparameterWorkflowMode::SCG);
-    params.getOptimizer().setObjective(gpr::schema::HyperparameterObjective::LOO);
+    params.getOptimizer().setWorkflowMode(
+        gpr::schema::HyperparameterWorkflowMode::SCG);
+    params.getOptimizer().setObjective(
+        gpr::schema::HyperparameterObjective::LOO);
     params.getUncertainty().setMode(gpr::schema::UncertaintyMode::MAP);
     params.getUncertainty().setAcceptTau(0.75);
     params.getGpr().setDisableOutputNormalization(false);
@@ -190,15 +192,18 @@ TEST(CapnpNebLoader, BinaryOverridesKeepCliOwnedSelections)
 
     gpr::neb::GPNEBConfig config;
     config.hyperparameter_mode = gpr::HyperparameterOptimizationMode::INLA;
-    config.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOCAL_LOO;
+    config.hyperparameter_objective =
+        gpr::HyperparameterObjectiveMode::LOCAL_LOO;
     config.uncertainty_mode = gpr::UncertaintyMode::LAPLACE;
     config.disable_output_normalization = true;
     config.scalapack_block_size = 64;
     gpr::io::loadNebConfigFromCapnp(path, config);
     EXPECT_DOUBLE_EQ(config.spring_constant, 7.25);
     EXPECT_EQ(config.mode, gpr::neb::NEBMode::GP_AIE);
-    EXPECT_EQ(config.hyperparameter_mode, gpr::HyperparameterOptimizationMode::INLA);
-    EXPECT_EQ(config.hyperparameter_objective, gpr::HyperparameterObjectiveMode::LOCAL_LOO);
+    EXPECT_EQ(config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::INLA);
+    EXPECT_EQ(config.hyperparameter_objective,
+              gpr::HyperparameterObjectiveMode::LOCAL_LOO);
     EXPECT_EQ(config.uncertainty_mode, gpr::UncertaintyMode::LAPLACE);
     EXPECT_TRUE(config.disable_output_normalization);
     EXPECT_EQ(config.scalapack_block_size, 64);
