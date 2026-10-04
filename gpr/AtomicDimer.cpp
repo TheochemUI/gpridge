@@ -6049,6 +6049,15 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
          ++outer_iter) {
+        if (oracleBudgetSpent()) {
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::OracleBudget;
+            log_man << "Stopped the search: the oracle budget of "
+                    << max_oracle_calls_ << " calls is spent ("
+                    << getNumEvaluations() << " used) after " << outer_iter
+                    << " relaxation phases; not converged.\n";
+            break;
+        }
         log_man
             << "Outer relaxation iteration: " << outer_iter
             << " (oracle_calls=" << getNumEvaluations() << ")"
@@ -6920,6 +6929,18 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // is a Skipped-equivalent termination, alongside the alignment
         // and positive-curvature handback criteria; the OCI-NEB
         // controller restores the pre-burst CI position.
+        if (!shouldAbortDegenerateProbeBurst() &&
+            searchStalledOnDegenerateProbes()) {
+            relaxation_termination_reason_ =
+                DimerRelaxationTerminationReason::DegenerateProbe;
+            log_man << "Stopped the search: " << consecutive_degenerate_probes_
+                    << " consecutive probes added no distinct observation "
+                       "after "
+                    << outer_iter + 1
+                    << " relaxation phases; the surrogate cannot move the "
+                       "dimer here. Not converged.\n";
+            break;
+        }
         if (shouldAbortDegenerateProbeBurst()) {
             relaxation_termination_reason_ =
                 DimerRelaxationTerminationReason::DegenerateProbe;
