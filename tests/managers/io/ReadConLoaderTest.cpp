@@ -18,6 +18,7 @@
 
 #ifdef USE_READCON
 #include "readcon-core.h"
+#include "../../../managers/io/ReadconAbi.h"
 #endif
 
 namespace {
@@ -438,5 +439,39 @@ TEST(ReadConLoaderTest, EnvironmentTypeCannotMixElements)
                  std::invalid_argument);
     EXPECT_EQ(config.type.sum(), 0u);
 }
+
+
+#ifdef USE_READCON
+TEST(ReadconAbiTest, LoadedLibraryMatchesTheHeaderStamp)
+{
+    const auto header = gpr::readcon_abi::headerStamp();
+    const auto library = gpr::readcon_abi::libraryStamp();
+    RecordProperty("header_stamp", gpr::readcon_abi::describe(header));
+    RecordProperty("library_stamp", gpr::readcon_abi::describe(library));
+    EXPECT_EQ(header.major, static_cast<std::uint32_t>(GPR_READCON_ABI_MAJOR));
+    EXPECT_TRUE(gpr::readcon_abi::mismatch(header, library).empty())
+        << gpr::readcon_abi::mismatch(header, library);
+    EXPECT_NO_THROW(gpr::readcon_abi::requireCompatibleLibrary());
+}
+
+TEST(ReadconAbiTest, MismatchedStampsAreRefusedWithBothNamed)
+{
+    const gpr::readcon_abi::Stamp header{1, 2, 1};
+    EXPECT_TRUE(gpr::readcon_abi::mismatch(header, {1, 2, 1}).empty());
+    EXPECT_TRUE(gpr::readcon_abi::mismatch(header, {1, 5, 1}).empty());
+    for (const gpr::readcon_abi::Stamp library:
+         {gpr::readcon_abi::Stamp{2, 2, 1}, gpr::readcon_abi::Stamp{1, 1, 1},
+          gpr::readcon_abi::Stamp{1, 2, 2}}) {
+        const std::string message = gpr::readcon_abi::mismatch(header, library);
+        EXPECT_NE(message.find("readcon-core.h 1.2 layout 1"),
+                  std::string::npos)
+            << message;
+        EXPECT_NE(message.find("reports " +
+                               gpr::readcon_abi::describe(library)),
+                  std::string::npos)
+            << message;
+    }
+}
+#endif
 
 }  // namespace
