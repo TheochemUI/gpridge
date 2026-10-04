@@ -62,6 +62,7 @@
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/NEBPath.h"
+#include "gpr/neb/MetatomicSO3Policy.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OieOracleConsensus.h"
 #include "gpr/neb/OracleStencil.h"
@@ -72,6 +73,7 @@
 #include "managers/io/H5Dump.h"
 #ifdef USE_CAPNP
 #include "managers/io/CapnProtoManager.h"
+#include "managers/io/UnifiedConfigMessage.h"
 #endif
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
 #include "managers/io/SeedKernel.h"
@@ -135,11 +137,7 @@ using Argum::ColorScheme;
 constexpr auto colorScheme = Argum::defaultColorScheme();
 BasicColorizer<char> colorizer(colorScheme);
 
-enum class MetatomicSO3Policy {
-    Raw,
-    Adaptive,
-    Always,
-};
+using gpr::neb::MetatomicSO3Policy;
 
 // Unknown values error out instead of silently mapping to the default: a
 // misspelled mode running the wrong arm wastes an entire campaign before
@@ -247,10 +245,12 @@ struct CliArgs {
     const char* product_file = nullptr;         // --product p.con
     const char* oracle_stencil_output = nullptr;
     double oracle_stencil_step = 0.01;
-    // Unified-schema (params.capnp) binary config. When set, its NebParams +
-    // GP-conditioning blocks override the NEB knobs after CLI parsing (capnp
-    // is authoritative for the NEB config; path/potential flags still apply).
-    const char* config_file = nullptr;  // --config params.bin
+    // TOML supplies defaults; binary config overrides its NEB/MMF subset.
+    const char* config_file = nullptr;  // --config run.toml | params.bin
+#ifdef USE_CAPNP
+    bool config_is_toml = false;
+    gpr::io::GpInitializationOverrides gp_initialization;
+#endif
     int n_images = 8;                   // --nimages
     std::string potential = "lj";       // --potential
     const char* model_path = nullptr;   // --model
@@ -693,8 +693,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--reactant <r.con>",
      "Reactant endpoint geometry (required)."},
     {"NEB core", "--product <p.con>", "Product endpoint geometry (required)."},
-    {"NEB core", "--config <params.bin>",
-     "Cap'n Proto config; requires a build with use_capnp=true."},
+    {"NEB core", "--config <run.toml|params.bin>",
+     "TOML supplies defaults overridden by explicit CLI options. Binary Cap'n "
+     "Proto overrides NEB/MMF controls; run paths and GP selections stay on "
+     "the CLI. Requires use_capnp=true."},
     {"NEB core", "--nimages N",
      "Number of intermediate NEB images (excluding endpoints). "
      "Default 8 (builds 10 images: 8 interior + 2 endpoints)."},
@@ -1382,6 +1384,170 @@ const char* mmfHandoffPolicyName(gpr::neb::MmfHandoffPolicy policy)
 // truthiness (not argum's); the --no-* negation flags are separate
 // zero-argument Options that force false, exactly mirroring the old
 // hand-rolled dispatch.
+#ifdef USE_CAPNP
+template<class Enum>
+std::string configEnumName(Enum value)
+{
+    std::string result(magic_enum::enum_name(value));
+    if (result.empty()) throw std::invalid_argument("Invalid configuration enum");
+    std::transform(result.begin(), result.end(), result.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    return result;
+}
+
+// TOML values populate the CLI baseline. Argum handlers only overwrite fields
+// for options present on argv, so flag order does not change precedence.
+void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
+                              CliArgs& a, std::deque<std::string>& strings)
+{
+    auto params = msg.reader();
+
+    gpr::neb::GPNEBConfig neb_cfg;
+    gpr::io::applyNebConfigFromCapnp(params, neb_cfg);
+    gpr::neb::OCINEBConfig oci_cfg;
+    gpr::io::applyOciConfigFromCapnp(params, oci_cfg);
+    gpr::io::MetatomicConfigFields meta_cfg;
+    gpr::io::applyMetatomicConfigFromCapnp(params, meta_cfg);
+    gpr::io::NebDriverConfig driver_cfg;
+    gpr::io::applyDriverConfigFromCapnp(params, driver_cfg);
+
+    const auto store = [&](const std::string& value) {
+        strings.push_back(value);
+        return strings.back().c_str();
+    };
+    if (!driver_cfg.reactant.empty()) a.reactant_file = store(driver_cfg.reactant);
+    if (!driver_cfg.product.empty()) a.product_file = store(driver_cfg.product);
+    if (!meta_cfg.model_path.empty()) a.model_path = store(meta_cfg.model_path);
+    a.output = store(driver_cfg.output);
+    if (!driver_cfg.con_output.empty()) a.con_output = store(driver_cfg.con_output);
+    if (!driver_cfg.trace_con_output.empty())
+        a.trace_con_output = store(driver_cfg.trace_con_output);
+    a.gp_initialization = gpr::io::readGpInitializationOverrides(params);
+
+    a.potential = driver_cfg.potential;
+    a.device = meta_cfg.device;
+    a.n_images = driver_cfg.n_images;
+    a.seed = driver_cfg.seed;
+    a.endpoint_assign = driver_cfg.endpoint_assign;
+    a.endpoint_assign_kmax = driver_cfg.endpoint_assign_kmax;
+    a.midrun_realign = driver_cfg.midrun_realign;
+    a.use_prune = driver_cfg.use_prune;
+    a.trace_band_history = driver_cfg.trace_band_history;
+
+    a.metatomic_rotations = meta_cfg.n_symmetry_rotations;
+    a.metatomic_so3_probe = meta_cfg.so3_probe_scatter;
+    a.metatomic_so3_policy = meta_cfg.so3_policy;
+    a.metatomic_uncertainty = meta_cfg.uncertainty_threshold;
+
+    // ---- NEB driver knobs (GPNEBConfig) ----------------------------------
+    a.nebmode = configEnumName(neb_cfg.mode);
+    a.climbing_image = neb_cfg.climbing_image;
+    a.climbing_image_converged_only = neb_cfg.climbing_image_converged_only;
+    a.ci_activation_tol = neb_cfg.ci_activation_tol;
+    a.ci_activation_factor = neb_cfg.ci_activation_factor;
+    a.converged_force = neb_cfg.conv_tol;
+    a.max_iterations = neb_cfg.max_outer_iter;
+    a.spring_constant = neb_cfg.spring_constant;
+    a.spring_constant_min = neb_cfg.spring_constant_min;
+    a.neb_max_inner_iter = neb_cfg.max_inner_iter_gp;
+    a.lbfgs_max_move = neb_cfg.lbfgs_max_move;
+    a.lbfgs_memory = neb_cfg.lbfgs_memory;
+    a.lbfgs_inverse_curvature = neb_cfg.lbfgs_inverse_curvature;
+    a.lbfgs_finite_difference = neb_cfg.lbfgs_finite_difference;
+    a.lbfgs_auto_scale = neb_cfg.lbfgs_auto_scale;
+    a.lbfgs_angle_reset = neb_cfg.lbfgs_angle_reset;
+    a.lbfgs_distance_reset = neb_cfg.lbfgs_distance_reset;
+    a.lbfgs_sketch_history = neb_cfg.lbfgs_sketch_history;
+    a.lbfgs_sketch_seed = neb_cfg.lbfgs_sketch_seed;
+    a.lbfgs_sketch_h0_rank = neb_cfg.lbfgs_sketch_h0_rank;
+    a.lbfgs_sketch_h0_eps = neb_cfg.lbfgs_sketch_h0_eps;
+    a.reparam_period = neb_cfg.reparam_period;
+    a.reparam_tol = neb_cfg.reparam_tol;
+    a.eon_inner_mode = neb_cfg.eon_inner_mode;
+    a.use_idpp = neb_cfg.use_idpp;
+    a.use_sidpp = neb_cfg.use_sidpp;
+    a.sidpp_alpha = neb_cfg.sidpp_alpha;
+    a.sidpp_geodesic = neb_cfg.sidpp_geodesic;
+    a.use_geodesic_image_prior = neb_cfg.use_geodesic_image_prior;
+    a.use_geometric_spring = neb_cfg.use_geometric_spring;
+    a.acquisition = neb_cfg.acquisition;
+    a.use_three_phase_picker = neb_cfg.use_three_phase_picker;
+    a.seed_full_chain = neb_cfg.seed_full_chain;
+    a.evals_per_iter = neb_cfg.evals_per_iter;
+    a.uncertainty_mode = store(configEnumName(neb_cfg.uncertainty_mode));
+    a.use_psis_laplace = neb_cfg.use_psis_laplace;
+    a.use_psis_deterministic = neb_cfg.use_psis_deterministic;
+    a.use_delta_method = neb_cfg.use_delta_method;
+    a.rff_features = neb_cfg.rff_features;
+    a.use_hssvd_solver = neb_cfg.use_hssvd_solver;
+    a.use_hssvd_objective_contractions =
+        neb_cfg.use_hssvd_objective_contractions;
+    a.hssvd_dual_chop_tol = neb_cfg.hssvd_dual_chop_tol;
+    a.hssvd_dual_randomized_sketch = neb_cfg.hssvd_dual_randomized_sketch;
+    a.hssvd_dual_lapack_rrr = neb_cfg.hssvd_dual_lapack_rrr;
+    a.hssvd_local_active_set_size = neb_cfg.hssvd_local_active_set_size;
+    a.hssvd_local_posterior_active_set_size =
+        neb_cfg.hssvd_local_posterior_active_set_size;
+    a.per_image_min_train = neb_cfg.per_image_min_train;
+    a.per_image_knn = neb_cfg.per_image_knn;
+    a.disable_output_norm = neb_cfg.disable_output_normalization;
+    a.profile_predict_mean = params.getGpr().getProfilePredictMean();
+    a.profile_energy_split = params.getGpr().getProfileEnergySplit();
+    a.profile_gradient_split = params.getGpr().getProfileGradientSplit();
+    a.use_zbl_prior_mean = neb_cfg.use_zbl_prior_mean;
+    a.scalapack_block_size = neb_cfg.scalapack_block_size;
+    a.scalapack_nprow = neb_cfg.scalapack_nprow;
+    a.theta_shift_skip_tol = neb_cfg.theta_shift_skip_tol;
+    a.theta_shift_skip_auto = neb_cfg.theta_shift_skip_auto;
+    const auto optimizer = params.getOptimizer();
+    if (optimizer.getWorkflowModeExplicit() ||
+        optimizer.getWorkflowMode() != gpr::schema::HyperparameterWorkflowMode::INLA) {
+        a.hyperparameter_mode = store(configEnumName(neb_cfg.hyperparameter_mode));
+    }
+    if (optimizer.getObjectiveExplicit() ||
+        optimizer.getObjective() != gpr::schema::HyperparameterObjective::NLML) {
+        a.hyperparameter_objective =
+            store(configEnumName(neb_cfg.hyperparameter_objective));
+    }
+    a.trust_metric = configEnumName(neb_cfg.trust_metric);
+    a.use_adaptive_trust = neb_cfg.use_adaptive_trust;
+    a.trust_radius = neb_cfg.trust_radius;
+    a.trust_adaptive_A = neb_cfg.trust_adaptive_A;
+    a.trust_adaptive_floor = neb_cfg.trust_adaptive_floor;
+    a.trust_t_min = neb_cfg.trust_t_min;
+    a.inner_unc_relative = neb_cfg.inner_unc_relative;
+    a.trust_delta_explore = neb_cfg.trust_delta_explore;
+    a.trust_half_life = neb_cfg.trust_half_life;
+    a.trust_ratio_at_limit = neb_cfg.trust_ratio_at_limit;
+    a.scalefree_trust = neb_cfg.scalefree_trust;
+    a.scalefree_tau = neb_cfg.scalefree_tau;
+    a.ls_prior = neb_cfg.use_ls_prior;
+    a.principled_nugget = neb_cfg.principled_nugget;
+    a.kappa_max = neb_cfg.kappa_max;
+    a.imspe_refit_skip_relative_tol = neb_cfg.imspe_refit_skip_relative_tol;
+
+    // ---- OCINEB / MMF (OCINEBConfig) -------------------------------------
+    a.use_mmf = oci_cfg.use_mmf;
+    a.dest_minmode_dimer = oci_cfg.dest_minmode_dimer;
+    a.mmf_trigger_force = oci_cfg.trigger_force;
+    a.mmf_trigger_factor = oci_cfg.trigger_factor;
+    a.mmf_max_steps = oci_cfg.max_steps;
+    a.mmf_angle_tol = oci_cfg.alignment_cos_tol;
+    a.mmf_max_phases = oci_cfg.dimer_max_phases;
+    a.mmf_max_inner_iter = oci_cfg.dimer_max_inner_iter;
+    a.mmf_max_rot_iter = oci_cfg.dimer_max_rot_iter;
+    a.mmf_eval_image1 = oci_cfg.dimer_eval_image1;
+    a.mmf_perturb = oci_cfg.perturb_along_tangent;
+    a.mmf_keep_improving = oci_cfg.keep_force_improving_burst;
+    a.mmf_imspe_soft_threshold = oci_cfg.dimer_imspe_soft_threshold;
+    if (oci_cfg.dimer_variance_tau_abs > 0.0)
+        a.variance_accept_tau = oci_cfg.dimer_variance_tau_abs;
+    // A negative or NaN sentinel preserves the controller default.
+    if (oci_cfg.dimer_variance_tau_rel >= 0.0)
+        a.variance_accept_tau_relative = oci_cfg.dimer_variance_tau_rel;
+}
+#endif
+
 CliArgs parseCli(int argc, char** argv)
 {
     using Argum::Option;
@@ -1395,6 +1561,36 @@ CliArgs parseCli(int argc, char** argv)
     // required because the compiled-in GprnCliTest calls parseCli()
     // more than once per process.
     static std::deque<std::string> str_storage;
+
+#ifdef USE_CAPNP
+    std::string config_path;
+    bool has_config = false;
+    bool help_requested = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view argument(argv[i]);
+        if (argument == "--") break;
+        if (argument == "--help" || argument == "-h") help_requested = true;
+        if (argument == "--config" && i + 1 < argc) {
+            config_path = argv[++i];
+            has_config = true;
+        } else if (argument.starts_with("--config=")) {
+            config_path = argument.substr(std::string_view("--config=").size());
+            has_config = true;
+        }
+    }
+    if (has_config && !help_requested) {
+        a.config_is_toml = gpr::io::isTomlConfigPath(config_path);
+        if (a.config_is_toml) {
+            try {
+                gpr::io::UnifiedConfigMessage message(config_path);
+                applyConfigFileToCliArgs(message, a, str_storage);
+            } catch (const std::exception& error) {
+                std::cerr << "--config " << config_path << ": " << error.what() << "\n";
+                std::exit(1);
+            }
+        }
+    }
+#endif
 
     auto bopt = [](std::string_view v) {
         return v == "true" || v == "1" || v == "yes" || v == "on";
@@ -1627,7 +1823,14 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--gp-anneal-every", a.gp_anneal_every);
     intOpt("--gp-variance-subset", a.gp_variance_subset);
     doubleOpt("--ci-stencil-step", a.ci_stencil_step);
-    doubleOpt("--gp-opt-tol", a.gp_opt_tol);
+    parser.add(Option("--gp-opt-tol").argName("VALUE").handler(
+        [&](std::string_view value) {
+            a.gp_opt_tol = std::atof(toStr(value).c_str());
+#ifdef USE_CAPNP
+            a.gp_initialization.tolerance_func = a.gp_opt_tol;
+            a.gp_initialization.tolerance_sol = a.gp_opt_tol;
+#endif
+        }));
     doubleOpt("--theta-shift-skip-tol", a.theta_shift_skip_tol);
     boolOpt("--theta-shift-skip-auto", a.theta_shift_skip_auto);
     boolOpt("--scalefree-trust", a.scalefree_trust);
@@ -1777,7 +1980,7 @@ CliArgs parseCli(int argc, char** argv)
                "[--nwchem-dft-energy-convergence <hartree>] "
                "[--nwchem-charge <integer>] "
                "[--nwchem-multiplicity <2S+1>] "
-               "[--config params.bin]\n";
+               "[--config run.toml|params.bin]\n";
         std::exit(1);
     }
     return a;
@@ -2258,12 +2461,14 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
             bool profile_predict_mean, bool profile_energy_split,
             bool profile_gradient_split, double gp_opt_tol = 1e-3,
             int gp_report_level = 0, const char* product_path = nullptr,
-            bool reactive_types = false, bool gp_nonperiodic = false)
+            bool reactive_types = false, bool gp_nonperiodic = false,
+            std::function<void(gpr::InputParameters&)> configure_parameters = {})
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
             profile_energy_split, profile_gradient_split, gp_opt_tol,
-            gp_report_level, product_path, reactive_types, gp_nonperiodic](
+            gp_report_level, product_path, reactive_types, gp_nonperiodic,
+            configure_parameters = std::move(configure_parameters)](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -2361,6 +2566,7 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
         params.profile_predict_mean.value = profile_predict_mean;
         params.profile_energy_split.value = profile_energy_split;
         params.profile_gradient_split.value = profile_gradient_split;
+        if (configure_parameters) configure_parameters(params);
     };
 }
 #endif
@@ -3562,16 +3768,16 @@ int main(int argc, char** argv)
     }
     applyCliToNebConfig(cli, reactant, product, config);
 
-    // Unified-schema capnp override: when --config is given, the NebParams
+    // Binary config override: the NebParams
     // block (driver knobs, L-BFGS, trust, reparam), the GP-conditioning
     // blocks (HsSvd, length-scale prior), and the NebMmf block (applied
     // below, after the OCINEB CLI wiring) are authoritative -- covered
     // fields overwrite CLI flags. Run-setup paths (endpoints, potential,
     // model, device, nimages) and the GP profile/uncertainty selections
     // stay on the CLI. Guarded by USE_CAPNP; without the capnp build the
-    // flag is inert.
+    // flag reports that the build does not support config files.
 #ifdef USE_CAPNP
-    if (cli.config_file != nullptr) {
+    if (cli.config_file != nullptr && !cli.config_is_toml) {
         gpr::io::loadNebConfigFromCapnp(cli.config_file, config);
     }
 #else
@@ -3586,12 +3792,19 @@ int main(int argc, char** argv)
     // shouldn't pay the .con re-load cost.
     if (config.mode == gpr::neb::NEBMode::GP_AIE ||
         config.mode == gpr::neb::NEBMode::GP_OIE) {
+        std::function<void(gpr::InputParameters&)> configure_parameters;
+#ifdef USE_CAPNP
+        configure_parameters = [overrides = cli.gp_initialization](auto& params) {
+            overrides.apply(params);
+        };
+#endif
         config.gp_setup = makeGpSetup(
             cli.reactant_file, cli.gp_environment_types, cli.use_prune,
             cli.scalapack_block_size, cli.scalapack_nprow,
             cli.profile_predict_mean, cli.profile_energy_split,
             cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
-            cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic);
+            cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic,
+            std::move(configure_parameters));
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every
@@ -3739,10 +3952,11 @@ int main(int argc, char** argv)
     if (cli.variance_accept_tau_relative >= 0.0)
         oci_config.dimer_variance_tau_rel = cli.variance_accept_tau_relative;
     oci_config.dimer_imspe_soft_threshold = cli.mmf_imspe_soft_threshold;
+
 #ifdef USE_CAPNP
-    // The config file's NebMmf block is authoritative over the CLI wiring
+    // The binary config's NebMmf block is authoritative over the CLI wiring
     // above, mirroring loadNebConfigFromCapnp's precedence for NEB knobs.
-    if (cli.config_file != nullptr) {
+    if (cli.config_file != nullptr && !cli.config_is_toml) {
         gpr::io::loadOciMmfConfigFromCapnp(cli.config_file, oci_config);
     }
 #endif
