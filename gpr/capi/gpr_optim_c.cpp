@@ -6,6 +6,7 @@
 
 #include <Eigen/Dense>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
@@ -1047,6 +1048,15 @@ static int gpr_dimer_search_impl(
     int n_total = atoms->n_total;
     int n_moving = atoms->n_moving;
     int n_coords_mov = 3 * n_moving;
+
+    // A config that skipped gpr_dimer_config_defaults() has a zero dimer
+    // separation: the two images coincide and no search is defined.
+    if (!(config->dimer_sep > 0.0) || !std::isfinite(config->dimer_sep)) {
+        set_error(
+            "dimer_sep must be finite and positive; start from "
+            "gpr_dimer_config_defaults()");
+        return GPR_ERR_INVALID_ARG;
+    }
 
     // Build InputParameters from dimer config
     gpr::InputParameters params;

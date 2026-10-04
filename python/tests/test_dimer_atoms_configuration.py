@@ -134,7 +134,7 @@ def test_a_zero_dimer_separation_is_an_error_not_a_search(harmonic_potential):
     atoms = _cu2()
     n = 3 * len(atoms)
     params = default_parameters()
-    assert params["dimer_sep"] == 0.0
+    params["dimer_sep"] = 0.0
     empty = Observation()
     empty.R = np.zeros((0, n))
     empty.E = np.zeros((0, 1))
@@ -150,6 +150,16 @@ def test_a_zero_dimer_separation_is_an_error_not_a_search(harmonic_potential):
     with pytest.raises(ValueError, match="dimer_sep"):
         dimer.execute(PotentialWrapper(harmonic_potential))
     assert dimer.get_termination_reason() == "invalid_parameters"
+
+
+def test_default_parameters_define_a_dimer():
+    from gpr_optim._api import default_parameters, preset_parameters
+
+    for params in (default_parameters(), preset_parameters("fast")):
+        assert params["dimer_sep"] > 0.0
+        assert params["T_dimer"] > 0.0
+        assert params["method_rot"] == "LBFGS_alg"
+        assert params["num_bigiter"] > 0
 
 
 def test_canonical_dimer_parameters_complete_the_zero_defaults():
