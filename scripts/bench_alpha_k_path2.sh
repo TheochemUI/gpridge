@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Alpha-K Path 2 (per-pair predict-mean alpha-K, vissue GPOptim-ukx2)
+# Alpha-K Path 2 (per-pair predict-mean alpha-K)
 # correctness smoke on CuH2 and PETMAD MAP at np=1, then strong scaling
 # at np in {1, 2, 4, 8, 16}.
 set -euo pipefail
