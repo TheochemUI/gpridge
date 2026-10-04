@@ -258,6 +258,18 @@ if linalg_backend == 'cusolver'
     # libcudart, libcusolver, and libcublas are loaded via dlopen at runtime.
     gpulite_dep = subproject('gpulite').get_variable('gpulite_dep')
     gpr_optim_deps += gpulite_dep
+elif linalg_backend == 'cholmod'
+    gpr_optim_args += ['-DGPR_LINALG_CHOLMOD']
+    cholmod_dep = dependency('CHOLMOD', method: 'pkg-config', required: false)
+    if not cholmod_dep.found()
+        cholmod_dep = dependency(
+            'CHOLMOD',
+            method: 'cmake',
+            modules: ['SuiteSparse::CHOLMOD'],
+            required: true,
+        )
+    endif
+    gpr_optim_deps += cholmod_dep
 elif linalg_backend == 'kokkos'
     gpr_optim_args += ['-DGPR_LINALG_KOKKOS']
     gpr_optim_deps += dependency('Kokkos', method: 'cmake', required: true)
