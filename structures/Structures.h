@@ -548,6 +548,10 @@ struct InputParameters {
      */
     KeyValuePair<bool> use_prune = {"use_prune", false};
 
+    /// Materialize the direct posterior's dense precision from its active
+    /// Cholesky factor. No inverse is cached across objective evaluations.
+    KeyValuePair<bool> use_precision = {"use_precision", false};
+
     /**
      * Number of values to keep before prune begins
      */
@@ -715,6 +719,7 @@ struct InputParameters {
                 << " " << cell_dimensions.value[7] << " "
                 << cell_dimensions.value[8] << "\n";
 
+        log_man << use_precision.key << " : " << use_precision.value << "\n";
         log_man << gp_sigma2.key << " : " << gp_sigma2.value << "\n";
         log_man << jitter_sigma2.key << " : " << jitter_sigma2.value << "\n";
         log_man << optimization_alg.key << " : " << optimization_alg.value
