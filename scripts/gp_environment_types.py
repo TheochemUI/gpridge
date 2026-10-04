@@ -236,6 +236,12 @@ def complete_linkage_classes(distances, threshold):
     return labels
 
 
+# Descriptor blocks are unit-normalized, so distances are O(1); this bound
+# sits far above the rounding error of a norm and far below any distance
+# between chemically distinct environments.
+DISTANCE_NOISE = 1e-9
+
+
 def largest_gap_threshold(distances):
     """Complete-linkage radius from the largest gap in the sorted pairwise distances.
 
@@ -246,8 +252,10 @@ def largest_gap_threshold(distances):
     distances, and an upper one, the between-class distances, separated by a
     gap wider than the lower population's own range. A gap narrower than
     that range is the ordinary spacing of one population and splits nothing.
-    The radius is the largest distance below the widest such gap; without
-    one it is the largest distance, one class.
+    A gap below DISTANCE_NOISE is rounding error of the descriptor norm, not
+    a separation, so equivalent environments whose distances differ by
+    roundoff stay one class. The radius is the largest distance below the
+    widest such gap; without one it is the largest distance, one class.
     """
     distances = np.asarray(distances, dtype=float)
     values = np.unique(distances[np.triu_indices(len(distances), k=1)])
@@ -255,7 +263,7 @@ def largest_gap_threshold(distances):
         return float(values.max()) if len(values) else 0.0
     gaps = np.diff(values)
     lower_range = values[:-1] - values[0]
-    separating = gaps > lower_range
+    separating = gaps > np.maximum(lower_range, DISTANCE_NOISE)
     if not separating.any():
         return float(values[-1])
     cut = int(np.argmax(np.where(separating, gaps, -np.inf)))
