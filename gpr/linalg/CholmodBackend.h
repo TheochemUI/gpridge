@@ -10,6 +10,7 @@
 #include <limits>
 #include <utility>
 
+#include "../../backend/Macros.h"
 #include "CovarianceEquilibration.h"
 
 namespace gpr::linalg {
