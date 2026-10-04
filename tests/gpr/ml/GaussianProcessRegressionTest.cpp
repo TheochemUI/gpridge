@@ -14436,6 +14436,7 @@ TEST_F(GaussianProcessRegressionTest,
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
     this->setHssvdBackend(false);
+    this->setRetainFittedHyperparameterDensity(true);
     const Eigen::VectorXd& theta = inputs.w;
     this->setParameters(theta);
 
@@ -14495,6 +14496,7 @@ TEST_F(GaussianProcessRegressionTest,
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
     this->setHssvdBackend(false);
+    this->setRetainFittedHyperparameterDensity(true);
     const Eigen::VectorXd& theta = inputs.w;
     this->setParameters(theta);
 
@@ -14521,6 +14523,31 @@ TEST_F(GaussianProcessRegressionTest,
         2.0e-3);
     EXPECT_NEAR(information(0, 1), reference,
                 1.0e-4 * std::max(1.0, std::abs(reference)));
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       FittedHyperparameterDensityIsNotRetainedByDefault)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    EXPECT_FALSE(this->retainsFittedHyperparameterDensity());
+    this->setParameters(inputs.w);
+    funcmin::MapObjectiveConfig penalty;
+    penalty.parameter_lower = (inputs.w.array() - 5.0).matrix();
+    penalty.parameter_upper = (inputs.w.array() + 5.0).matrix();
+    const Coord positions = x1.topLeftCorner(2, 6);
+    this->captureFittedHyperparameterDensity(positions, inputs.y, inputs.w,
+                                             penalty, 1.0, false);
+    Eigen::MatrixXd information;
+    Eigen::MatrixXd directions;
+    EXPECT_FALSE(this->fittedHyperparameterInformation(information, directions));
+    this->setRetainFittedHyperparameterDensity(true);
+    this->captureFittedHyperparameterDensity(positions, inputs.y, inputs.w,
+                                             penalty, 1.0, false);
+    EXPECT_TRUE(this->fittedHyperparameterInformation(information, directions));
+    this->setRetainFittedHyperparameterDensity(false);
+    EXPECT_FALSE(this->fittedHyperparameterInformation(information, directions));
 }
 
 TEST_F(GaussianProcessRegressionTest,
