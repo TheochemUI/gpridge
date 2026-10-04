@@ -3003,7 +3003,10 @@ public:
     /// Select explicit precision algebra for the direct Cholesky posterior.
     /// The inverse is materialized from the active factor at each use; it is
     /// dense and is not retained across objective or posterior changes.
-    void setUsePrecisionMatrix(bool use) { use_precision_ = use; }
+    void setUsePrecisionMatrix(bool use)
+    {
+        use_precision_ = use;
+    }
     [[nodiscard]] bool usePrecisionMatrix() const noexcept
     {
         return use_precision_;

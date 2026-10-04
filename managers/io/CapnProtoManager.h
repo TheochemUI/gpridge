@@ -149,7 +149,8 @@ void applyMetatomicConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                                 NebDriverConfig& driver);
 
-/** @brief Load the binary MMF override subset, preserving uncertainty controls. */
+/** @brief Load the binary MMF override subset, preserving uncertainty controls.
+ */
 void loadOciMmfConfigFromCapnp(const std::string& filename,
                                gpr::neb::OCINEBConfig& config);
 

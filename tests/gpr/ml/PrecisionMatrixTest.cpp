@@ -244,7 +244,10 @@ namespace {
 
 class ExplicitPrecisionPosterior : public gpr::GaussianProcessRegression {
 public:
-    void installFactor(const gpr::EigenMatrix& lower) { L = lower; }
+    void installFactor(const gpr::EigenMatrix& lower)
+    {
+        L = lower;
+    }
     Eigen::VectorXd coefficients(const Eigen::VectorXd& rhs)
     {
         calculateMeanPrediction(rhs);
@@ -264,7 +267,7 @@ TEST(PrecisionFactorIdentity, AlternatingFactorsDoNotUseAPosteriorEpochCache)
     model.setUsePrecisionMatrix(true);
     ASSERT_TRUE(model.usePrecisionMatrix());
     const auto epoch = model.factorEpoch();
-    for (const auto* factor : {&first, &second, &first, &second}) {
+    for (const auto* factor: {&first, &second, &first, &second}) {
         model.installFactor(*factor);
         const Eigen::VectorXd rhs = *factor * factor->transpose() * expected;
         EXPECT_LT((model.coefficients(rhs) - expected).norm(), 1e-12);
