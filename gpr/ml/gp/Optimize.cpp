@@ -1011,11 +1011,12 @@ bool GaussianProcessRegression::measureModeRefitTrust(
 GaussianProcessRegression::MeasuredRowVerdict
 GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     const Observation& rows, ConvergenceNormType force_norm,
-    double* max_force_error, double* max_force_sd)
+    double* max_force_error, double* max_force_sd, double* evidence_nats)
 {
     double worst_error = 0.0, worst_sd = 0.0;
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
+    if (evidence_nats) *evidence_nats = 0.0;
     if (rows.R.rows() <= 0 || rows.G.rows() != rows.R.rows() ||
         rows.G.cols() != rows.R.cols())
         return MeasuredRowVerdict::Unmeasurable;
@@ -1047,6 +1048,7 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     }
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
+    if (evidence_nats) *evidence_nats = evidence;
     return evidence >= 1.0 ? MeasuredRowVerdict::Contradicted
                            : MeasuredRowVerdict::Consistent;
 }
