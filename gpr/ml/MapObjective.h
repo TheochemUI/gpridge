@@ -630,10 +630,9 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
     return gradient.allFinite();
 }
 
-/// Directional curvature of the default MAP prior + barrier terms along
-/// @p direction (SCG exact-curvature path). When configured priors are active
-/// the default closed-form prior curvature is omitted (data term + barriers
-/// only) so the Hessian contribution stays consistent with the active prior.
+/// Directional curvature of the selected MAP prior and barrier terms.
+/// Natural-space priors include their log-coordinate Jacobian, and tied
+/// parameters carry the same prior weights as applyMapPenalty.
 inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
                                              const Eigen::VectorXd& direction,
                                              const MapObjectiveConfig& cfg)
@@ -647,7 +646,19 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
     if (mapLogNormalMagnPriorActive(cfg) && std::isfinite(w(0))) {
         barrier_curvature += bayes_prior_weight * direction(0) * direction(0) /
                              cfg.magn_prior.getS2();
-    } else if (!mapMagnPriorActive(cfg)) {
+    } else if (mapMagnPriorActive(cfg)) {
+        const double root = std::exp(0.5 * w(0));
+        const double mu = cfg.magn_prior.getMu();
+        const double a = cfg.magn_prior.getNu() * cfg.magn_prior.getS2();
+        const double centered = root - mu;
+        const double denominator = a + centered * centered;
+        const double curvature =
+            0.25 * (cfg.magn_prior.getNu() + 1.0) * root *
+            ((2.0 * root - mu) * a - mu * centered * centered) /
+            (denominator * denominator);
+        barrier_curvature +=
+            bayes_prior_weight * curvature * direction(0) * direction(0);
+    } else {
         const double sigma_m_sq = std::exp(w(0));
         const double denom = half_cauchy_A_sq + sigma_m_sq;
         const double half_cauchy_curv =
@@ -656,7 +667,26 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
             bayes_prior_weight * half_cauchy_curv * direction(0) * direction(0);
     }
 
-    if (!mapLengthscalePriorActive(cfg)) {
+    if (mapLengthscalePriorActive(cfg)) {
+        const double mu = cfg.lengthscale_prior.getMu();
+        const double s2 = cfg.lengthscale_prior.getS2();
+        const double nu = cfg.lengthscale_prior.getNu();
+        for (Eigen::Index i = 1; i < w.size(); ++i) {
+            const double ell = std::exp(w(i));
+            double curvature = ell * (2.0 * ell - mu) / s2;
+            if (nu > 0.0) {
+                const double centered = ell - mu;
+                const double a = nu * s2;
+                const double denominator = a + centered * centered;
+                curvature = (nu + 1.0) * ell *
+                            ((2.0 * ell - mu) * a - mu * centered * centered) /
+                            (denominator * denominator);
+            }
+            barrier_curvature +=
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size()) *
+                curvature * direction(i) * direction(i);
+        }
+    } else {
         // r = ell/rho0 in place of ell (see applyMapPenalty); the constant
         // +log(rho0) energy term has zero second derivative so it drops out
         // of the curvature entirely.
@@ -669,7 +699,8 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
                                        kMapStudentTSigmaSq * r_sq /
                                        (denom_ls * denom_ls);
                 barrier_curvature +=
-                    bayes_prior_weight * ls_curv * direction(i) * direction(i);
+                    bayes_prior_weight * mapPriorWeight(cfg, i, w.size()) *
+                    ls_curv * direction(i) * direction(i);
             }
         }
     }
