@@ -1171,6 +1171,19 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     // The residual is conditioned near zero at the background's measured
     // rows, then fitted to the added observations with the background fixed.
     ScopedPhaseTimer correction_timer(PhaseTimers::correction_seconds);
+    // Phase accumulators at entry; the fit reports their growth.
+    const auto fit_started = std::chrono::steady_clock::now();
+    const double entry_objective = PhaseTimers::objective_seconds;
+    const double entry_assembly = PhaseTimers::assembly_seconds;
+    const double entry_gradient = PhaseTimers::gradient_seconds;
+    const double entry_pair = PhaseTimers::pair_objective_seconds;
+    const double entry_chart = PhaseTimers::chart_objective_seconds;
+    const double entry_support = PhaseTimers::support_seconds;
+    const double entry_support_refit = PhaseTimers::support_refit_seconds;
+    const double entry_factor = PhaseTimers::projection_factor_seconds;
+    const double entry_solve = PhaseTimers::projection_solve_seconds;
+    const double entry_residual = PhaseTimers::residual_seconds;
+    const int entry_evaluations = PhaseTimers::objective_count;
     active_kernel_evidence_.clear();
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
         active_lengths.size() !=
@@ -1503,6 +1516,34 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                 << last_active_fit_support_count_ << ", MAP " << initial_value
                 << " -> " << value << ", gradient norm " << gradient.norm()
                 << "\n";
+    if (report_level >= 1)
+        log_man << "Active posterior fit time: wall "
+                << std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - fit_started)
+                       .count()
+                << " s, evaluations "
+                << PhaseTimers::objective_count - entry_evaluations
+                << ", objective "
+                << PhaseTimers::objective_seconds - entry_objective
+                << " s, assembly "
+                << PhaseTimers::assembly_seconds - entry_assembly
+                << " s, gradient "
+                << PhaseTimers::gradient_seconds - entry_gradient
+                << " s, pair "
+                << PhaseTimers::pair_objective_seconds - entry_pair
+                << " s, chart "
+                << PhaseTimers::chart_objective_seconds - entry_chart
+                << " s, residual selection "
+                << PhaseTimers::residual_seconds - entry_residual
+                << " s, support "
+                << PhaseTimers::support_seconds - entry_support
+                << " s (refit "
+                << PhaseTimers::support_refit_seconds - entry_support_refit
+                << " s), anchor factor "
+                << PhaseTimers::projection_factor_seconds - entry_factor
+                << " s, anchor solve "
+                << PhaseTimers::projection_solve_seconds - entry_solve
+                << " s.\n";
     return true;
 }
 
