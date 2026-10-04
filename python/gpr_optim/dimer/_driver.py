@@ -82,6 +82,7 @@ class GPDimer:
         self.outer_iterations = 0
         self.energy_eV = float("nan")
         self.elapsed_s = float("nan")
+        self.termination_reason = "not_run"
 
     @property
     def warm_started(self) -> bool:
@@ -93,8 +94,20 @@ class GPDimer:
 
         return dimer_force_fn_from_calculator(self.atoms, self.oracle, gp=self.gp)
 
-    def run(self, fmax: float = 0.05, steps: int = 200) -> bool:
-        """Run dimer until convergence or step cap.
+    def run(
+        self,
+        fmax: float = 0.05,
+        steps: int = 200,
+        max_oracle_calls: Optional[int] = None,
+    ) -> bool:
+        """Run dimer until convergence or a limit.
+
+        ``fmax`` is the force criterion (eV/A) and ``steps`` bounds the
+        outer relaxation phases. ``max_oracle_calls`` optionally bounds
+        the true potential evaluations. Whichever limit is reached first
+        ends the search unconverged: ``run`` returns ``False`` and
+        :attr:`termination_reason` names the cause. A diatomic or any
+        system without a first-order saddle ends this way too.
 
         The driver invokes the C++ ``atmd::AtomicDimer`` through the
         nanobind binding, seeds it with the shared GP observations, and
@@ -112,11 +125,18 @@ class GPDimer:
         from gpr_optim._api import default_parameters
         from gpr_optim.ase_bridge import make_atoms_configuration
 
+        from gpr_optim._core import canonical_dimer_parameters
+
         n_atoms = len(self.atoms)
         params = default_parameters()
+        # default_parameters() leaves the dimer separation, the rotation and
+        # translation methods and every tolerance at zero; the search needs
+        # the settings gprd runs with.
+        params.update(canonical_dimer_parameters(1 if self.verbose else 0))
+        params["T_dimer"] = float(fmax)
+        params["num_bigiter"] = int(steps)
         params["sigma2"] = 1e-7
         params["jitter_sigma2"] = 0.0
-        params["max_iter"] = int(steps)
 
         cfg = make_atoms_configuration(
             self.atoms, gp_params={"actdist_fro": params.get("actdist_fro", -1.0)}
@@ -147,6 +167,9 @@ class GPDimer:
             if profile is not None:
                 dimer_gp.set_model_profile(profile)
 
+        if max_oracle_calls is not None:
+            dimer.set_max_oracle_calls(int(max_oracle_calls))
+
         potential = PotentialWrapper(self._make_force_callback())
 
         t0 = time.time()
@@ -171,6 +194,12 @@ class GPDimer:
         ):
             setattr(self, attr, type(getattr(self, attr))(getattr(dimer, target)()))
         self.converged = bool(dimer.get_converged())
+        reason = getattr(dimer, "get_termination_reason", None)
+        self.termination_reason = (
+            str(reason())
+            if callable(reason)
+            else ("force_converged" if self.converged else "unspecified")
+        )
 
         # Refit the shared GP on the post-Dimer observation set so
         # downstream NEB stages and free-energy analyses see a
