@@ -63,8 +63,8 @@ inline double minimumContactDistance(const Eigen::VectorXd& positions,
 /// boundary, pass through. The lower bracket always holds a feasible point.
 template <class Distance>
 Eigen::VectorXd limitPairDistanceStep(const Eigen::VectorXd& positions,
-                                     const Eigen::VectorXd& proposed,
-                                     double floor, Distance&& distance)
+                                      const Eigen::VectorXd& proposed,
+                                      double floor, Distance&& distance)
 {
     if (!(floor > 0.0)) return proposed;
     if (positions.size() != proposed.size() || !positions.allFinite())

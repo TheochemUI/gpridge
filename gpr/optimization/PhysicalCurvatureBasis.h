@@ -42,7 +42,8 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
             !config.atomic_masses.allFinite() ||
             (config.atomic_masses.array() <= 0.0).any())
             throw std::invalid_argument(
-                "physical curvature requires one positive finite mass per atom");
+                "physical curvature requires one positive finite mass per "
+                "atom");
         for (Eigen::Index atom = 0; atom < config.atomic_masses.size(); ++atom)
             excluded.middleRows(3 * atom, 3) *= config.atomic_masses(atom);
     }

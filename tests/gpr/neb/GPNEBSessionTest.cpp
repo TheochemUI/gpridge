@@ -563,15 +563,15 @@ TEST(GPNEBTest, EvidenceTriggerHoldsTheKernelForAnExplainedBroadPosterior)
     acquired.R(0, 5) += 0.15;
     session.gp.calculatePotentialDispatched(acquired);
     double sd = 0.0;
-    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(acquired, norm,
-                                                        nullptr, &sd),
-              gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
+    ASSERT_EQ(
+        session.gp.measuredRowsAgreeWithPosterior(acquired, norm, nullptr, &sd),
+        gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
     ASSERT_GT(sd, 0.0);
     acquired.G(0, 2) -= 1.5 * sd;
     acquired.G(0, 5) += 1.5 * sd;
     double evidence = 0.0;
-    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
-                  acquired, norm, nullptr, nullptr, &evidence),
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(acquired, norm, nullptr,
+                                                        nullptr, &evidence),
               gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
     ASSERT_GT(evidence, 0.0);
     ASSERT_LT(evidence, 1.0);
@@ -1961,9 +1961,8 @@ TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
             const auto [energy, gradient] = surface(position);
             session.appendObservation(position, energy, gradient);
         }
-        session.gp.setHyperparameters(session.training_obs,
-                                      session.atoms_config, false, false,
-                                      false);
+        session.gp.setHyperparameters(
+            session.training_obs, session.atoms_config, false, false, false);
         session.gp.getSexpAtCovarianceFunction()
             .getAtomisticLengthScaleRef()
             .setConstant(2.0);
@@ -1982,15 +1981,16 @@ TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
         // scaled by `progress`, whatever the step.
         gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& position) {
             const auto answer = surface(position);
-            return std::make_pair(answer.first, Eigen::VectorXd(progress *
-                                                                gradient));
+            return std::make_pair(answer.first,
+                                  Eigen::VectorXd(progress * gradient));
         };
         int calls = 0;
         radius = 1.0;
-        const bool accepted = gpr::neb::detail::applyOieMeasuredClimbingImageStep(
-            path, 1, session, oracle, calls, true, 0.01, 1.0, radius, true, 0,
-            false, {}, gpr::geometry::ElementPairContactFloor(0.0, {}),
-            &marginal);
+        const bool accepted =
+            gpr::neb::detail::applyOieMeasuredClimbingImageStep(
+                path, 1, session, oracle, calls, true, 0.01, 1.0, radius, true,
+                0, false, {}, gpr::geometry::ElementPairContactFloor(0.0, {}),
+                &marginal);
         EXPECT_EQ(calls, 1);
         EXPECT_LT(progress * true_force, true_force);
         return accepted;
@@ -4649,7 +4649,8 @@ TEST(ReadconDbAbiTest, LoadedLibraryAcceptsTheHeaderStamp)
     const auto library = gpr::readcon_db_abi::libraryStamp();
     RecordProperty("header_stamp", gpr::readcon_db_abi::describe(header));
     RecordProperty("library_stamp", gpr::readcon_db_abi::describe(library));
-    EXPECT_EQ(header.major, static_cast<std::uint32_t>(GPR_READCON_DB_ABI_MAJOR));
+    EXPECT_EQ(header.major,
+              static_cast<std::uint32_t>(GPR_READCON_DB_ABI_MAJOR));
     EXPECT_TRUE(gpr::readcon_db_abi::loadedLibraryMismatch().empty())
         << gpr::readcon_db_abi::loadedLibraryMismatch();
     EXPECT_NO_THROW(gpr::readcon_db_abi::requireCompatibleLibrary());
@@ -4667,8 +4668,7 @@ TEST(ReadconDbAbiTest, MismatchedStampsAreRefusedWithBothNamed)
     EXPECT_NE(major.find("reports 2.0 layout 1"), std::string::npos) << major;
     const std::string layout =
         gpr::readcon_db_abi::mismatch(header, {1, 2, 2}, true);
-    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos)
-        << layout;
+    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos) << layout;
     const std::string rejected =
         gpr::readcon_db_abi::mismatch(header, {1, 0, 1}, false);
     EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)

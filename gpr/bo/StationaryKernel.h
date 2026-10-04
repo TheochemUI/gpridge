@@ -279,13 +279,17 @@ template <typename Distance>
 concept SquaredDistance =
     requires(const Distance& distance, const Eigen::VectorXd& left,
              const Eigen::VectorXd& right) {
-        { distance.squared(left, right) } -> std::convertible_to<double>;
+        {
+            distance.squared(left, right)
+        } -> std::convertible_to<double>;
     };
 
 /// operator()(double) is the covariance of one squared distance.
 template <typename Radial>
 concept RadialFunction = requires(const Radial& radial, double squared) {
-    { radial(squared) } -> std::convertible_to<double>;
+    {
+        radial(squared)
+    } -> std::convertible_to<double>;
 };
 
 /// Covariance k(d(x, x')). Distance::squared and Radial::operator()(double).

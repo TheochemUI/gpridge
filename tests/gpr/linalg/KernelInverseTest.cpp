@@ -176,15 +176,13 @@ TEST(DenseLLTInverseTest, ThrowsBeforeFactorise)
     gpr::linalg::DenseLLTInverse op;
     // Wrap each [[nodiscard]] op call in a lambda so the EXPECT_THROW
     // macro discards the returned proxy without a -Wunused-result warn.
-    EXPECT_THROW(
-        { (void)op.solve(Eigen::VectorXd::Zero(2)); }, std::logic_error);
-    EXPECT_THROW(
-        { (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
-        std::logic_error);
+    EXPECT_THROW({ (void)op.solve(Eigen::VectorXd::Zero(2)); },
+                 std::logic_error);
+    EXPECT_THROW({ (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
     EXPECT_THROW({ (void)op.log_det(); }, std::logic_error);
-    EXPECT_THROW(
-        { (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
-        std::logic_error);
+    EXPECT_THROW({ (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
 }
 
 // CusolverInverse routes K^{-1} through the compile-time linalg backend
@@ -268,15 +266,13 @@ TEST(CusolverInverseTest, TraceInvTimesMatchesDirect)
 TEST(CusolverInverseTest, ThrowsBeforeFactorise)
 {
     gpr::linalg::CusolverInverse op;
-    EXPECT_THROW(
-        { (void)op.solve(Eigen::VectorXd::Zero(2)); }, std::logic_error);
-    EXPECT_THROW(
-        { (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
-        std::logic_error);
+    EXPECT_THROW({ (void)op.solve(Eigen::VectorXd::Zero(2)); },
+                 std::logic_error);
+    EXPECT_THROW({ (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
     EXPECT_THROW({ (void)op.log_det(); }, std::logic_error);
-    EXPECT_THROW(
-        { (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
-        std::logic_error);
+    EXPECT_THROW({ (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
 }
 
 #ifdef GPR_LINALG_SCALAPACK

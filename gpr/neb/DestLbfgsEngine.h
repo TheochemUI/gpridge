@@ -13,7 +13,6 @@
 #endif
 #endif
 #include <rgmin.h>
-#include "../ml/RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -24,6 +23,8 @@
 #include <numeric>
 #include <optional>
 #include <vector>
+
+#include "../ml/RgminAbi.h"
 #ifdef GPR_DEST_LBFGS_ENGINE_TEST
 #include <limits>
 #endif

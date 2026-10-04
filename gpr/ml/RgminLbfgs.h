@@ -13,12 +13,13 @@
 #endif
 #endif
 #include <rgmin.h>
-#include "RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <cstddef>
 #include <limits>
 #include <vector>
+
+#include "RgminAbi.h"
 
 namespace funcmin {
 

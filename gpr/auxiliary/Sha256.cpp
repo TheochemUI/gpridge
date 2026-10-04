@@ -68,7 +68,8 @@ void compress(std::array<std::uint32_t, 8>& h, const std::uint8_t* block)
         v[1] = v[0];
         v[0] = t1 + t2;
     }
-    for (int i = 0; i < 8; ++i) h[i] += v[i];
+    for (int i = 0; i < 8; ++i)
+        h[i] += v[i];
 }
 
 class Hasher {
@@ -95,7 +96,8 @@ public:
         const std::uint8_t pad = 0x80;
         update(&pad, 1);
         const std::uint8_t zero = 0;
-        while (fill_ != 56) update(&zero, 1);
+        while (fill_ != 56)
+            update(&zero, 1);
         std::array<std::uint8_t, 8> length{};
         for (int i = 0; i < 8; ++i) {
             length[i] = static_cast<std::uint8_t>(bits >> (56 - 8 * i));

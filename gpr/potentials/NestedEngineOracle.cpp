@@ -39,14 +39,14 @@ const std::string& NestedEngineOracle::library() const noexcept
 ActiveGP::OracleFn NestedEngineOracle::asOracle()
 {
     EnginePotential* engine = engine_.get();
-    return [engine](long n_atoms, const double* positions,
-                    const int* atomic_nrs, const double* box, double* energy,
-                    double* forces) -> int {
-        // Variance is not requested: the surrogate reports its own, and an
-        // oracle's uncertainty is not what the gate is measured in.
-        return engine->force(n_atoms, positions, atomic_nrs, box, forces,
-                             energy, nullptr);
-    };
+    return
+        [engine](long n_atoms, const double* positions, const int* atomic_nrs,
+                 const double* box, double* energy, double* forces) -> int {
+            // Variance is not requested: the surrogate reports its own, and an
+            // oracle's uncertainty is not what the gate is measured in.
+            return engine->force(n_atoms, positions, atomic_nrs, box, forces,
+                                 energy, nullptr);
+        };
 }
 
 }  // namespace pot

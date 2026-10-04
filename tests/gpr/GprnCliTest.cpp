@@ -606,8 +606,10 @@ TEST(GprnCliTest, InitialLogMoveIsSelectableAndReachesTheConfig)
 TEST(GprnCliTest, InitialLogMoveScopeSelectsTheFirstStepOnly)
 {
     std::array<char*, 7> argv = {
-        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
         const_cast<char*>("p.con"),
         const_cast<char*>("--gp-initial-log-move-scope"),
         const_cast<char*>("first-step"),

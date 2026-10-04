@@ -117,7 +117,8 @@ inline LatentGaussianEvidence latentGaussianEvidence(
     if (rounding < 1.0 && gram_error <= std::sqrt(eps)) {
         Eigen::MatrixXd precision =
             Eigen::MatrixXd::Identity(design.cols(), design.cols());
-        precision.selfadjointView<Eigen::Lower>().rankUpdate(design.transpose());
+        precision.selfadjointView<Eigen::Lower>().rankUpdate(
+            design.transpose());
         const Eigen::LLT<Eigen::MatrixXd> factor(precision);
         if (factor.info() == Eigen::Success) {
             out.mean = factor.solve(design.transpose() * observation);
@@ -130,13 +131,16 @@ inline LatentGaussianEvidence latentGaussianEvidence(
         }
     }
     const auto factor = latentGaussianFactor(design);
-    Eigen::VectorXd rhs =
-        Eigen::VectorXd::Zero(design.rows() + design.cols());
+    Eigen::VectorXd rhs = Eigen::VectorXd::Zero(design.rows() + design.cols());
     rhs.head(design.rows()) = observation;
     out.mean = factor.solve(rhs);
-    out.log_determinant =
-        2.0 * factor.matrixQR().topRows(design.cols())
-                  .diagonal().cwiseAbs().array().log().sum();
+    out.log_determinant = 2.0 * factor.matrixQR()
+                                    .topRows(design.cols())
+                                    .diagonal()
+                                    .cwiseAbs()
+                                    .array()
+                                    .log()
+                                    .sum();
     return out;
 }
 
@@ -173,13 +177,14 @@ inline ConditionedEntryErrors conditionEntryErrors(
         Eigen::VectorXd::Zero(loading.rows() + loading.cols());
     for (Eigen::Index i = 0; i < loading.rows(); ++i)
         if (precision(i) > 0.0)
-            rhs(i) = observation_scale(i) *
-                     (weighted_residual(i) / precision(i));
+            rhs(i) =
+                observation_scale(i) * (weighted_residual(i) / precision(i));
     out.mean = independent_variance.cwiseProduct(weighted_residual);
     out.mean.noalias() += attenuated * factor.solve(rhs);
     out.independent_deviation = independent_variance.array().sqrt();
-    const Eigen::MatrixXd upper =
-        factor.matrixQR().topRows(loading.cols()).triangularView<Eigen::Upper>();
+    const Eigen::MatrixXd upper = factor.matrixQR()
+                                      .topRows(loading.cols())
+                                      .triangularView<Eigen::Upper>();
     out.correlated_factor = upper.transpose()
                                 .triangularView<Eigen::Lower>()
                                 .solve(attenuated.transpose())
@@ -190,7 +195,8 @@ inline ConditionedEntryErrors conditionEntryErrors(
     // the solve so division by a small observation scale cannot amplify
     // the absolute rounding error in Q.
     if ((design.rowwise().squaredNorm().array() >= 1.0).any()) {
-        const Eigen::MatrixXd orthogonal = factor.householderQ() *
+        const Eigen::MatrixXd orthogonal =
+            factor.householderQ() *
             Eigen::MatrixXd::Identity(design.rows() + design.cols(),
                                       design.cols());
         for (Eigen::Index i = 0; i < loading.rows(); ++i)
@@ -248,7 +254,8 @@ struct StructuredEntryMarginal {
                           ? std::log1p(ratio)
                           : std::log(diagonal(i)) - std::log(noise(i));
         }
-        reduced.log_likelihood_offset = log_likelihood_offset -
+        reduced.log_likelihood_offset =
+            log_likelihood_offset -
             0.5 * (logdet + rotated.tail(rotated.size() - width).squaredNorm());
         reduced.reference_noise_logdet_offset =
             reference_noise_logdet_offset + noise.array().log().sum();
@@ -275,9 +282,8 @@ struct StructuredEntryMarginal {
             return refused;
         // The residual and latent prior norms equal r^T C^-1 r without
         // subtracting two large quadratic forms for precise observations.
-        const double quadratic =
-            (y - whitened * latent.mean).squaredNorm() +
-            latent.mean.squaredNorm();
+        const double quadratic = (y - whitened * latent.mean).squaredNorm() +
+                                 latent.mean.squaredNorm();
         double logdet = latent.log_determinant;
         for (Eigen::Index i = 0; i < diagonal.size(); ++i) {
             const double ratio = variances[2] * coupling(i) / noise(i);
@@ -292,7 +298,8 @@ struct StructuredEntryMarginal {
     double operator()(const std::vector<double>& variances) const
     {
         return normalizedLogLikelihood(variances) -
-               0.5 * (noise.array().log().sum() + reference_noise_logdet_offset);
+               0.5 *
+                   (noise.array().log().sum() + reference_noise_logdet_offset);
     }
 };
 
@@ -321,11 +328,11 @@ inline void maximizeEntryMarginal(
             total += coefficients[p][k] * variances[p];
         return total;
     };
-    const auto objective = [&](const StructuredEntryMarginal* reduced = nullptr) {
+    const auto objective = [&](const StructuredEntryMarginal* reduced =
+                                   nullptr) {
         if (reduced != nullptr)
             return reduced->normalizedLogLikelihood(variances);
-        if (joint != nullptr)
-            return joint->normalizedLogLikelihood(variances);
+        if (joint != nullptr) return joint->normalizedLogLikelihood(variances);
         double total = 0.0;
         for (std::size_t k = 0; k < entries; ++k) {
             const double variance = total_variance(k);
@@ -390,8 +397,7 @@ inline void maximizeEntryMarginal(
         // to every coordinate would carry the curvature units into rounding.
         double lo = std::log(eps), hi = 0.0;
         double x1 = hi - golden * (hi - lo), x2 = lo + golden * (hi - lo);
-        double f1 = f(upper * std::exp(x1)),
-               f2 = f(upper * std::exp(x2));
+        double f1 = f(upper * std::exp(x1)), f2 = f(upper * std::exp(x2));
         while (hi - lo > std::sqrt(eps)) {
             if (f1 < f2) {
                 lo = x1;
@@ -584,8 +590,10 @@ inline PreparedCurvatureSpectrum prepareSmoothedCurvature(
     }
     if (best_refined_precision > 0.0) best_precision = best_refined_precision;
     const auto entry_refined = [&](Eigen::Index a, Eigen::Index b) {
-        const bool a_done = a >= m || columns[static_cast<std::size_t>(a)].refined;
-        const bool b_done = b >= m || columns[static_cast<std::size_t>(b)].refined;
+        const bool a_done =
+            a >= m || columns[static_cast<std::size_t>(a)].refined;
+        const bool b_done =
+            b >= m || columns[static_cast<std::size_t>(b)].refined;
         return (a < m || b < m) && a_done && b_done;
     };
     // The surrogate's eigenbasis in the working basis: W = Q^T V. An
@@ -672,8 +680,8 @@ inline PreparedCurvatureSpectrum prepareSmoothedCurvature(
             ++entry;
         }
     }
-    auto posterior = detail::conditionEntryErrors(
-        loading, coupling_variance, precision, weighted_residual);
+    auto posterior = detail::conditionEntryErrors(loading, coupling_variance,
+                                                  precision, weighted_residual);
     auto floor_posterior = detail::conditionEntryErrors(
         loading, coupling_variance, floor_precision,
         Eigen::VectorXd::Zero(entries));
@@ -791,7 +799,8 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     linalg::disjoint_sum_bcast(drawn_floor.data(),
                                static_cast<int>(drawn_floor.size()), context);
     linalg::disjoint_sum_bcast(drawn_measured.data(),
-                               static_cast<int>(drawn_measured.size()), context);
+                               static_cast<int>(drawn_measured.size()),
+                               context);
     out.curvatures = drawn.colwise().mean().transpose();
     out.spreads.resize(d);
     out.floors.resize(d);

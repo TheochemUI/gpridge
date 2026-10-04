@@ -300,7 +300,8 @@ inline double curvatureAtWavenumber(double wavenumber,
     if (!(norm > 0.0) || !std::isfinite(norm)) return 0.0;
     double mass = 0.0;
     for (Eigen::Index atom = 0; atom < atomic_masses.size(); ++atom)
-        mass += atomic_masses(atom) * direction.segment<3>(3 * atom).squaredNorm();
+        mass +=
+            atomic_masses(atom) * direction.segment<3>(3 * atom).squaredNorm();
     // (2 pi c)^2 amu in eV/A^2 per cm^-2.
     constexpr double units = 3.6773913171220107e-06;
     return units * wavenumber * wavenumber * mass / norm;
@@ -329,7 +330,8 @@ inline CompletedSecondMode completedSecondMode(const Eigen::MatrixXd& completed,
                                                Eigen::Index k = 1)
 {
     CompletedSecondMode out;
-    if (k < 0 || completed.rows() <= k || completed.rows() != completed.cols() ||
+    if (k < 0 || completed.rows() <= k ||
+        completed.rows() != completed.cols() ||
         basis.rows() != completed.rows() || !completed.allFinite() ||
         !basis.allFinite())
         return out;

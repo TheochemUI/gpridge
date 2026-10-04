@@ -23,7 +23,6 @@
 
 #include <anneal-core.h>
 #include <rgmin.h>
-#include "RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -33,6 +32,7 @@
 #include <vector>
 
 #include "MapObjective.h"
+#include "RgminAbi.h"
 #include "RgminObjective.h"
 
 namespace funcmin {
@@ -68,23 +68,25 @@ struct AnnealStageReport {
 /// The rgmin callbacks under anneal's signature: the status values the
 /// callbacks return (success, invalid parameter, internal error) coincide.
 static_assert(static_cast<int>(RGMIN_SUCCESS) ==
-                  static_cast<int>(anneal::ANNEAL_SUCCESS) &&
-              static_cast<int>(RGMIN_INVALID_PARAMETER) ==
-                  static_cast<int>(anneal::ANNEAL_INVALID_PARAMETER) &&
-              static_cast<int>(RGMIN_INTERNAL_ERROR) ==
-                  static_cast<int>(anneal::ANNEAL_INTERNAL_ERROR),
+                      static_cast<int>(anneal::ANNEAL_SUCCESS) &&
+                  static_cast<int>(RGMIN_INVALID_PARAMETER) ==
+                      static_cast<int>(anneal::ANNEAL_INVALID_PARAMETER) &&
+                  static_cast<int>(RGMIN_INTERNAL_ERROR) ==
+                      static_cast<int>(anneal::ANNEAL_INTERNAL_ERROR),
               "rgmin and anneal status values must coincide");
 template <typename Ctx>
-anneal::anneal_status_t annealEval(void* user, const DLManagedTensorVersioned* x,
-                           double* value_out) noexcept
+anneal::anneal_status_t annealEval(void* user,
+                                   const DLManagedTensorVersioned* x,
+                                   double* value_out) noexcept
 {
     return static_cast<anneal::anneal_status_t>(
         static_cast<int>(rgminEval<Ctx>(user, x, value_out)));
 }
 
 template <typename Ctx>
-anneal::anneal_status_t annealGrad(void* user, const DLManagedTensorVersioned* x,
-                           DLManagedTensorVersioned* grad_out) noexcept
+anneal::anneal_status_t annealGrad(void* user,
+                                   const DLManagedTensorVersioned* x,
+                                   DLManagedTensorVersioned* grad_out) noexcept
 {
     return static_cast<anneal::anneal_status_t>(
         static_cast<int>(rgminGrad<Ctx>(user, x, grad_out)));
@@ -150,7 +152,8 @@ AnnealStageReport annealMapStage(
         return report;
     }
     double start_value = std::numeric_limits<double>::infinity();
-    if (annealEval<Ctx>(&ctx, xt.get(), &start_value) != anneal::ANNEAL_SUCCESS) {
+    if (annealEval<Ctx>(&ctx, xt.get(), &start_value) !=
+        anneal::ANNEAL_SUCCESS) {
         report.failed = true;
         return report;
     }
