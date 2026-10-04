@@ -5,6 +5,10 @@
 
 #include "../../gpr/dimer/Dimer.h"
 
+#ifdef USE_CAPNP
+#include "schema/gprd_params.capnp.h"
+#endif
+
 #define main gprd_main_for_test
 #include "../../main.cpp"
 #undef main
@@ -382,6 +386,87 @@ TEST(GprdCliTest, SeedKernelChecksElementPairAndFrozenEnvironmentIdentity)
 }
 
 #ifdef USE_READCON
+TEST(GprdCliTest, ExplicitCurvatureModeOverridesConfigurationBeforeInitialization)
+{
+    SeedKernelFile file("");
+    std::string geometry = (file.directory / "pos.con").string();
+    std::string config = (file.directory / "params").string();
+    std::ofstream(geometry)
+        << "Curvature configuration\n0\n30 30 30\n90 90 90\n0 0\n0 0 0\n"
+           "2\n1 2\n12.011 1.008\nC\nCoordinates of Component 1\n"
+           "0 0 0 0 0\nH\nCoordinates of Component 2\n"
+           "1.3 0 0 0 1\n-1.5 0 0 0 2\n";
+
+    for (const std::string configured: {"exact", "finite_difference"}) {
+        SCOPED_TRACE(configured);
+#ifdef USE_CAPNP
+        std::ifstream fixture("input/capnp_params.bin",
+                              std::ios::binary | std::ios::ate);
+        ASSERT_TRUE(fixture.is_open());
+        const std::streamsize size = fixture.tellg();
+        ASSERT_GT(size, 0);
+        ASSERT_EQ(size % sizeof(capnp::word), 0);
+        auto words = kj::heapArray<capnp::word>(size / sizeof(capnp::word));
+        fixture.seekg(0);
+        ASSERT_TRUE(fixture.read(reinterpret_cast<char*>(words.begin()), size));
+        capnp::FlatArrayMessageReader reader(words.asPtr());
+        capnp::MallocMessageBuilder message;
+        message.setRoot(reader.getRoot<::InputParameters>());
+        message.getRoot<::InputParameters>()
+            .getOptimizer()
+            .getScg()
+            .setCurvatureMode(configured == "exact"
+                                  ? ScgCurvatureMode::EXACT
+                                  : ScgCurvatureMode::FINITE_DIFFERENCE);
+        const auto serialized = capnp::messageToFlatArray(message);
+        const auto bytes = serialized.asBytes();
+        {
+            std::ofstream output(config, std::ios::binary);
+            output.write(reinterpret_cast<const char*>(bytes.begin()),
+                         bytes.size());
+            ASSERT_TRUE(output);
+        }
+#else
+        std::ofstream(config) << "curvature_mode = " << configured << "\n";
+#endif
+        std::string explicit_mode =
+            configured == "exact" ? "finite_difference" : "exact";
+        std::array<char*, 7> argv = {
+            const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+            geometry.data(), const_cast<char*>("--config"), config.data(),
+            const_cast<char*>("--curvature-mode"), explicit_mode.data(),
+        };
+        for (const bool override_mode: {false, true}) {
+            SCOPED_TRACE(override_mode);
+            const auto cli = parseCli(override_mode ? argv.size() : 5,
+                                      argv.data());
+            gpr::InputParameters parameters;
+            gpr::applyCanonicalReadconDimerDefaults(parameters, {});
+            parameters.curvature_mode.value = explicit_mode;
+            atmd::AtomicDimer dimer;
+            setUpProblemFromCon(
+                cli.pos_file.c_str(), cli.config_file.c_str(), nullptr,
+                dimer, parameters, nullptr, nullptr, nullptr, nullptr,
+                false, false, nullableCStr(cli.curvature_mode));
+            EXPECT_EQ(parameters.curvature_mode.value,
+                      override_mode ? explicit_mode : configured);
+        }
+
+        argv[6] = const_cast<char*>("unknown-curvature");
+        const auto invalid_cli = parseCli(argv.size(), argv.data());
+        gpr::InputParameters parameters;
+        gpr::applyCanonicalReadconDimerDefaults(parameters, {});
+        atmd::AtomicDimer dimer;
+        EXPECT_THROW(
+            setUpProblemFromCon(
+                invalid_cli.pos_file.c_str(), invalid_cli.config_file.c_str(),
+                nullptr, dimer, parameters, nullptr, nullptr, nullptr,
+                nullptr, false, false,
+                nullableCStr(invalid_cli.curvature_mode)),
+            std::invalid_argument);
+    }
+}
+
 TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
 {
     SeedKernelFile file("");
