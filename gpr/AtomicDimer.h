@@ -89,6 +89,18 @@ enum class HssvdModeSelectionPolicy : std::uint8_t {
     return limit <= 0 || phase < limit;
 }
 
+/// A search that is not a burst stops once this many consecutive probes added
+/// no distinct observation: the structural image-1 recovery has had many
+/// chances, and the outer loop would otherwise repeat the same rejected
+/// observation until the caller kills it.
+inline constexpr gpr::Index_t kMaxStalledDegenerateProbes = 30;
+
+[[nodiscard]] inline bool dimerSearchStalled(
+    gpr::Index_t consecutive_degenerate_probes) noexcept
+{
+    return consecutive_degenerate_probes >= kMaxStalledDegenerateProbes;
+}
+
 /// Kind of repeated-state terminal certificate for condition-driven dimer
 /// inner relaxation. No iteration count or fitted tolerance is involved:
 /// the map either returns to the current geometry (period-one) or to the
@@ -217,6 +229,10 @@ enum class DimerRelaxationTerminationReason {
     InteratomicCollapse,
     /// execute() rejected the atom configuration before any search step.
     InvalidAtomsConfiguration,
+    /// The caller's oracle-call budget was spent.
+    OracleBudget,
+    /// The search parameters cannot define a dimer (non-positive separation).
+    InvalidParameters,
 };
 
 /// Outcome of the first GP-surrogate relaxation action. The certificate
@@ -1767,6 +1783,18 @@ public:
     {
         abort_on_degenerate_probes_ = enabled;
     }
+    /// Caller's budget of true potential evaluations. The search stops with
+    /// DimerRelaxationTerminationReason::OracleBudget, unconverged, at the
+    /// first outer phase boundary after the count reaches it. Zero or less
+    /// leaves the search unbounded by calls.
+    void setMaxOracleCalls(gpr::Index_t calls) noexcept
+    {
+        max_oracle_calls_ = calls;
+    }
+    [[nodiscard]] gpr::Index_t maxOracleCalls() const noexcept
+    {
+        return max_oracle_calls_;
+    }
     /// Wavenumber (cm^-1) below which a mode counts as flat in the
     /// in-search index test: a measured curvature softer than this
     /// displacement's curvature at that wavenumber neither refuses the
@@ -2017,6 +2045,7 @@ private:
     bool self_owned_use_ff_prior_mean_ = false;
     double alignment_abort_tol_ = 0.0;
     bool abort_on_degenerate_probes_ = false;
+    gpr::Index_t max_oracle_calls_ = 0;
     bool abort_on_interatomic_collapse_ = false;
     bool converged_above_energy_ceiling_ = false;
     double seed_min_interatomic_ = std::numeric_limits<double>::quiet_NaN();
@@ -2149,6 +2178,14 @@ private:
         return (alignment_abort_tol_ > 0.0 || abort_on_degenerate_probes_) &&
                consecutive_degenerate_probes_ >=
                    kMaxConsecutiveDegenerateProbes;
+    }
+    [[nodiscard]] bool searchStalledOnDegenerateProbes() const noexcept
+    {
+        return dimerSearchStalled(consecutive_degenerate_probes_);
+    }
+    [[nodiscard]] bool oracleBudgetSpent() noexcept
+    {
+        return max_oracle_calls_ > 0 && getNumEvaluations() >= max_oracle_calls_;
     }
     [[nodiscard]] bool shouldProbeImage1ForDegenerateMidpoint() const noexcept
     {
