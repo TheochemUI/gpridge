@@ -1272,7 +1272,14 @@ bool SexpatCF::buildSharedKernel(
         const double inv_length_sq = std::exp(-2.0 * log_length);
         kernel_out.noalias() += inv_length_sq * q_pt;
     }
-    kernel_out.array() = std::exp(theta(0)) * (-0.5 * kernel_out.array()).exp();
+    // Elementwise libm exp: a vectorized array exp rounds body and tail lanes
+    // differently, so the value of an entry would depend on the shape of the
+    // block it was evaluated in, and hence on the process grid.
+    const double magnitude = std::exp(theta(0));
+    double* kernel_data = kernel_out.data();
+    const Eigen::Index kernel_size = kernel_out.size();
+    for (Eigen::Index k = 0; k < kernel_size; ++k)
+        kernel_data[k] = magnitude * std::exp(-0.5 * kernel_data[k]);
     return true;
 }
 
