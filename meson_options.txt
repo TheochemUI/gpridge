@@ -1,4 +1,5 @@
 option('use_mkl', type: 'boolean', value: false, description: 'Enable Intel MKL support')
+option('allocator', type: 'combo', choices: ['system', 'mimalloc'], value: 'system', description: 'Global allocator; mimalloc also enables shared scoped heaps')
 option('use_hdf5', type: 'boolean', value: true, description: 'Use HDF5 for logs')
 option('use_capnp', type: 'boolean', value: false, description: 'Use CapnProto for parameters')
 option('use_highs', type: 'boolean', value: false, description: 'Use HiGHs for EMD cost matrices')

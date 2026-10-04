@@ -107,6 +107,7 @@ test_array = [  #
     ['test_mlflow_store', files('gpr/auxiliary/MlflowFileStoreTest.cpp')],
     ['test_pair_cutoff', files('gpr/auxiliary/PairCutoffTest.cpp')],
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
+    ['test_scoped_heap', files('gpr/memory/ScopedHeapTest.cpp')],
     [
         'test_internal_coordinates',
         files('gpr/auxiliary/InternalCoordinateTest.cpp'),
