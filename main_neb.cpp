@@ -115,6 +115,7 @@
 
 #ifdef USE_READCON
 #include "readcon-core.h"
+#include "managers/io/ReadconAbi.h"
 #endif
 
 #include "thirdparty/argum.h"
@@ -2311,6 +2312,7 @@ struct LoadedFrame {
 #ifdef USE_READCON
 LoadedFrame loadCon(const char* path)
 {
+    ::gpr::readcon_abi::requireCompatibleLibrary();
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(path);
     if (!frame) {
         std::cerr << "could not read .con: " << path << "\n";
@@ -2506,6 +2508,7 @@ makeGpSetup(
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
             configure_parameters = std::move(configure_parameters)](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
+        ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
         if (!frame) {
