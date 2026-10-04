@@ -83,6 +83,7 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
     }
     std::vector<double> buf(static_cast<std::size_t>(x.size()));
     Eigen::Map<Eigen::VectorXd>(buf.data(), x.size()) = x;
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
     const RgminTensorHandle xt(
         rgmin_tensor_borrow_cpu_f64(buf.data(), buf.size()));
     if (!xt) {

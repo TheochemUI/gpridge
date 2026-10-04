@@ -56,6 +56,7 @@
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 #ifdef USE_RGMIN
 #include <rgmin.h>
+#include "RgminAbi.h"
 #endif
 
 namespace funcmin {

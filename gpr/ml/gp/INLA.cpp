@@ -28,6 +28,7 @@
 #endif
 #endif
 #include <rgmin.h>
+#include "../RgminAbi.h"
 
 #include <rgmin/optimize.hpp>
 
@@ -255,6 +256,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 
     std::vector<double> wbuf(static_cast<std::size_t>(p));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), p) = theta;
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
     const funcmin::RgminTensorHandle xt(
         rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) return false;

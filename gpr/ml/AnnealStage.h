@@ -23,6 +23,7 @@
 
 #include <anneal-core.h>
 #include <rgmin.h>
+#include "RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -141,6 +142,7 @@ AnnealStageReport annealMapStage(
     ctx.trace_evaluations = report_level >= 3;
     std::vector<double> wbuf(static_cast<std::size_t>(n));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), n) = w;
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
     const RgminTensorHandle xt(
         rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) {
