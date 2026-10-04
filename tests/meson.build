@@ -196,6 +196,7 @@ test_array = [  #
     ['test_gpneb_trust_guard', files('gpr/neb/TrustGuardTest.cpp')],
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
     # test_gpr and test_scg registered separately below with extended timeout
+    ['test_precision_matrix', files('gpr/ml/PrecisionMatrixTest.cpp')],
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
     ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
