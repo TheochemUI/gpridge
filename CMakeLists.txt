@@ -133,7 +133,7 @@ if(NOT minimage_FOUND)
     endif()
 endif()
 
-# rgpot (header-only core when pure_lib=true)
+# rgpot potential frontends and classical kernels
 find_package(rgpot QUIET)
 if(NOT rgpot_FOUND)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgpot/CMakeLists.txt")
@@ -359,9 +359,13 @@ elseif(TARGET minimage)
 endif()
 target_compile_features(gpr_optim PUBLIC cxx_std_20)
 
-if(TARGET rgpot)
-    # Public potential adapters instantiate rgpot types in consumer code.
+# Public potential adapters instantiate rgpot types in consumer code.
+if(TARGET rgpot::rgpot)
+    target_link_libraries(gpr_optim PUBLIC rgpot::rgpot)
+elseif(TARGET rgpot)
     target_link_libraries(gpr_optim PUBLIC rgpot)
+else()
+    message(FATAL_ERROR "rgpot must provide its compiled potential target")
 endif()
 
 # --- Optional features ---
