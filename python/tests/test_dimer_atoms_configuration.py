@@ -51,3 +51,113 @@ def test_gp_dimer_runs_the_first_tutorial_example():
     dimer.run(fmax=0.05, steps=200)
     assert dimer.oracle_calls > 0
     assert gp.n_observations > 0
+
+
+class _DoubleWell:
+    """Pair energy a (r - 1)^2 (r - 2)^2: minima at 1 and 2, barrier top at 1.5."""
+
+    @staticmethod
+    def make():
+        from ase.calculators.calculator import Calculator, all_changes
+
+        class DoubleWell(Calculator):
+            implemented_properties = ["energy", "forces"]
+
+            def calculate(self, atoms=None, properties=("energy",),
+                          system_changes=all_changes):
+                super().calculate(atoms, properties, system_changes)
+                d = atoms.positions[1] - atoms.positions[0]
+                r = np.linalg.norm(d)
+                u = (r - 1.0) * (r - 2.0)
+                dv = 8.0 * u * (2.0 * r - 3.0)
+                f1 = -dv * d / r
+                self.results["energy"] = 4.0 * u * u
+                self.results["forces"] = np.array([-f1, f1])
+
+        return DoubleWell()
+
+
+def _h2(separation):
+    from ase import Atoms
+
+    return Atoms(
+        "H2",
+        positions=[[0.0, 0.0, 0.0], [separation, 0.0, 0.0]],
+        cell=[10.0, 10.0, 10.0],
+        pbc=False,
+    )
+
+
+def test_gp_dimer_finds_the_barrier_top_of_a_diatomic():
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    dimer = GPDimer(
+        _h2(1.35),
+        oracle=_DoubleWell.make(),
+        gp=GaussianProcess(uncertainty="map"),
+        verbose=False,
+    )
+    assert dimer.run(fmax=0.05, steps=100) is True
+    assert dimer.termination_reason == "force_converged"
+    separation = np.linalg.norm(dimer.atoms.positions[1] - dimer.atoms.positions[0])
+    assert separation == pytest.approx(1.5, abs=0.05)
+
+
+def test_gp_dimer_without_a_saddle_stops_at_its_limits():
+    """Two Cu atoms under EMT have no first-order saddle: the run must end."""
+    from ase.calculators.emt import EMT
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    capped = GPDimer(
+        _cu2(), oracle=EMT(), gp=GaussianProcess(uncertainty="map"), verbose=False
+    )
+    capped.run(fmax=0.05, steps=3)
+    assert capped.termination_reason in {"iteration_budget", "force_converged"}
+
+    budget = GPDimer(
+        _cu2(), oracle=EMT(), gp=GaussianProcess(uncertainty="map"), verbose=False
+    )
+    assert budget.run(fmax=1e-9, steps=1000, max_oracle_calls=8) is False
+    assert budget.termination_reason == "oracle_budget"
+    assert budget.oracle_calls <= 8 + 2
+
+
+def test_a_zero_dimer_separation_is_an_error_not_a_search(harmonic_potential):
+    from gpr_optim import AtomicDimer, Observation, PotentialWrapper
+    from gpr_optim._api import default_parameters
+    from gpr_optim.ase_bridge import make_atoms_configuration
+
+    atoms = _cu2()
+    n = 3 * len(atoms)
+    params = default_parameters()
+    assert params["dimer_sep"] == 0.0
+    empty = Observation()
+    empty.R = np.zeros((0, n))
+    empty.E = np.zeros((0, 1))
+    empty.G = np.zeros((0, n))
+    middle = Observation()
+    middle.R = atoms.get_positions().reshape(1, -1)
+    middle.E = np.zeros((0, 1))
+    middle.G = np.zeros((0, n))
+    orient = np.array([[1.0, 0.0, 0.0, -1.0, 0.0, 0.0]]) / np.sqrt(2.0)
+
+    dimer = AtomicDimer()
+    dimer.initialize(params, empty, middle, orient, make_atoms_configuration(atoms))
+    with pytest.raises(ValueError, match="dimer_sep"):
+        dimer.execute(PotentialWrapper(harmonic_potential))
+    assert dimer.get_termination_reason() == "invalid_parameters"
+
+
+def test_canonical_dimer_parameters_complete_the_zero_defaults():
+    from gpr_optim._api import default_parameters
+    from gpr_optim._core import _validate_parameters, canonical_dimer_parameters
+
+    params = default_parameters()
+    params.update(canonical_dimer_parameters())
+    _validate_parameters(params)
+    assert params["dimer_sep"] > 0.0
+    assert params["T_dimer"] > 0.0
+    assert params["num_bigiter"] > 0
+    assert params["method_rot"] == "LBFGS_alg"
