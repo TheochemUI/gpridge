@@ -309,6 +309,10 @@ test_array = [  #
         files('gpr/neb/BandVarianceResolvedTest.cpp'),
     ],
     ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
+    [
+        'test_engine_potential',
+        files('gpr/potentials/EnginePotentialTest.cpp'),
+    ],
 ]
 if rgpot_rpc_enabled
     test_array += [
@@ -584,6 +588,13 @@ escape_runtime_fixture = shared_library(
     install: false,
 )
 test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
+fake_engine = shared_library(
+    'fake_engine',
+    'gpr/potentials/FakeEngine.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
 rgsaddle_abi_fixtures = []
 foreach abi_minor : [13, 14]
@@ -601,6 +612,8 @@ foreach test : test_array
     runtime_dependencies = []
     if test.get(0) == 'test_gpr_params_oracle'
         runtime_dependencies += libgpr_engine
+    elif test.get(0) == 'test_engine_potential'
+        runtime_dependencies += fake_engine
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture
     elif test.get(0) == 'test_dest_rgsaddle_client'
