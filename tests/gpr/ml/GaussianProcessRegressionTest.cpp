@@ -14410,14 +14410,11 @@ double fitObjective(gpr::GaussianProcessRegression& model,
 }
 
 // Central second difference of the fit objective along two coordinates.
-double objectiveMixedDifference(gpr::GaussianProcessRegression& model,
-                                const Eigen::VectorXd& theta,
-                                const gpr::EigenMatrix& x,
-                                const Eigen::VectorXd& x_ind,
-                                const Eigen::VectorXd& y,
-                                const funcmin::MapObjectiveConfig& penalty,
-                                const Eigen::VectorXd& u,
-                                const Eigen::VectorXd& v, double step)
+double objectiveMixedDifference(
+    gpr::GaussianProcessRegression& model, const Eigen::VectorXd& theta,
+    const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, const funcmin::MapObjectiveConfig& penalty,
+    const Eigen::VectorXd& u, const Eigen::VectorXd& v, double step)
 {
     const auto value = [&](double a, double b) {
         return fitObjective(model, theta + a * step * u + b * step * v, x,
@@ -14460,10 +14457,11 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(this->fittedHyperparameterInformation(information, directions));
     ASSERT_EQ(directions.rows(), theta.size());
     ASSERT_EQ(directions.cols(), theta.size());
-    EXPECT_EQ((directions - Eigen::MatrixXd::Identity(theta.size(), theta.size()))
-                  .cwiseAbs()
-                  .maxCoeff(),
-              0.0);
+    EXPECT_EQ(
+        (directions - Eigen::MatrixXd::Identity(theta.size(), theta.size()))
+            .cwiseAbs()
+            .maxCoeff(),
+        0.0);
     EXPECT_LE((information - information.transpose()).cwiseAbs().maxCoeff(),
               1.0e-12 * std::max(1.0, information.cwiseAbs().maxCoeff()));
 
@@ -14487,7 +14485,8 @@ TEST_F(GaussianProcessRegressionTest,
     }
     // The snapshot describes the committed parameters only.
     this->setParameters(Eigen::VectorXd(theta.array() + 1.0e-3));
-    EXPECT_FALSE(this->fittedHyperparameterInformation(information, directions));
+    EXPECT_FALSE(
+        this->fittedHyperparameterInformation(information, directions));
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -14517,10 +14516,10 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ((directions.col(0) - Eigen::VectorXd::Unit(3, 0)).norm(), 0.0);
     EXPECT_EQ((directions.col(1) - Eigen::VectorXd::Unit(3, 2)).norm(), 0.0);
     ASSERT_EQ(information.rows(), 2);
-    const double reference = objectiveMixedDifference(
-        *this, theta, x1, x1_ind, inputs.y, penalty,
-        Eigen::VectorXd(directions.col(0)), Eigen::VectorXd(directions.col(1)),
-        2.0e-3);
+    const double reference =
+        objectiveMixedDifference(*this, theta, x1, x1_ind, inputs.y, penalty,
+                                 Eigen::VectorXd(directions.col(0)),
+                                 Eigen::VectorXd(directions.col(1)), 2.0e-3);
     EXPECT_NEAR(information(0, 1), reference,
                 1.0e-4 * std::max(1.0, std::abs(reference)));
 }
@@ -14541,13 +14540,15 @@ TEST_F(GaussianProcessRegressionTest,
                                              penalty, 1.0, false);
     Eigen::MatrixXd information;
     Eigen::MatrixXd directions;
-    EXPECT_FALSE(this->fittedHyperparameterInformation(information, directions));
+    EXPECT_FALSE(
+        this->fittedHyperparameterInformation(information, directions));
     this->setRetainFittedHyperparameterDensity(true);
     this->captureFittedHyperparameterDensity(positions, inputs.y, inputs.w,
                                              penalty, 1.0, false);
     EXPECT_TRUE(this->fittedHyperparameterInformation(information, directions));
     this->setRetainFittedHyperparameterDensity(false);
-    EXPECT_FALSE(this->fittedHyperparameterInformation(information, directions));
+    EXPECT_FALSE(
+        this->fittedHyperparameterInformation(information, directions));
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -14557,8 +14558,7 @@ TEST_F(GaussianProcessRegressionTest,
     this->getLikGaussian().setSigma2(1.0e-5);
 
     this->setJitterSigma2(0.0);
-    EXPECT_DOUBLE_EQ(this->getPhysicalTotalDiagonalRegularization(),
-                     1.0e-5);
+    EXPECT_DOUBLE_EQ(this->getPhysicalTotalDiagonalRegularization(), 1.0e-5);
 
     this->setJitterSigma2(1.0e-4);
     EXPECT_DOUBLE_EQ(this->getPhysicalTotalDiagonalRegularization(), 1.1e-4);

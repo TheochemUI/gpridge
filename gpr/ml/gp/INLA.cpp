@@ -17,9 +17,9 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
+#include "../MapObjective.h"
 #include "../laplace/ScopedKernelState.h"
 #include "Helpers.h"
-#include "../MapObjective.h"
 
 #ifdef USE_RGMIN
 #if defined(__has_include)
@@ -491,12 +491,13 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         density_config.parameter_lower = lower;
         density_config.parameter_upper = upper;
         const Eigen::Index configurations = (x_ind.array() == 0.0).count();
-        const Eigen::Index dimensions = static_cast<Eigen::Index>(x_ind.maxCoeff());
+        const Eigen::Index dimensions =
+            static_cast<Eigen::Index>(x_ind.maxCoeff());
         Coord fit_positions;
         if (dimensions > 0 && dimensions <= x.cols())
             fit_positions = x.topLeftCorner(configurations, dimensions);
-        captureFittedHyperparameterDensity(
-            fit_positions, y, theta_mode, density_config, 1.0, false);
+        captureFittedHyperparameterDensity(fit_positions, y, theta_mode,
+                                           density_config, 1.0, false);
     }
     if (best_theta.size() == p && best_theta.allFinite() &&
         inverse_hessian.rows() == p && inverse_hessian.cols() == p &&

@@ -2476,9 +2476,8 @@ public:
             lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
         const double total =
             (std::isfinite(likelihood) && likelihood > 0.0 ? likelihood : 0.0) +
-            (std::isfinite(jitter_sigma2) && jitter_sigma2 > 0.0
-                 ? jitter_sigma2
-                 : 0.0);
+            (std::isfinite(jitter_sigma2) && jitter_sigma2 > 0.0 ? jitter_sigma2
+                                                                 : 0.0);
         if (!(total > 0.0))
             return std::isfinite(sigma2) && sigma2 > 0.0 ? sigma2 : 0.0;
         return trainingToPhysicalNoiseVariance(total);
@@ -3014,7 +3013,7 @@ public:
     /// Returns false without a supported interior fit snapshot. Uses a
     /// separate numerical workspace and preserves the live posterior factor.
     bool fittedHyperparameterInformation(Eigen::MatrixXd& information,
-                                          Eigen::MatrixXd& directions);
+                                         Eigen::MatrixXd& directions);
     /// Keep a snapshot of the fitted density after each hyperparameter fit so
     /// fittedHyperparameterInformation can describe it. Off by default: a fit
     /// then copies no rows, targets or kernel and leaves the distance cache
@@ -4053,8 +4052,9 @@ protected:
         const Observation& full_observation) const;
     void captureFittedHyperparameterDensity(
         const Coord& positions, const Eigen::VectorXd& targets,
-        const Eigen::VectorXd& theta, const funcmin::MapObjectiveConfig& penalty,
-        double target_scale, bool use_ties);
+        const Eigen::VectorXd& theta,
+        const funcmin::MapObjectiveConfig& penalty, double target_scale,
+        bool use_ties);
     struct OptimizationObjectiveFrame {
         double target_scale = 1.0;
         double saved_likelihood_sigma2 = 0.0;
