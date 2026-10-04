@@ -204,7 +204,20 @@ void exerciseGrid(DistributedState& st, int n, int nb)
         check((a * x_dist - rhs).cwiseAbs().maxCoeff() <=
                   1e-9 * rhs.cwiseAbs().maxCoeff(),
               "solve residual, ncols=" + std::to_string(ncols) + tag);
+
+        // The cached factor, its transpose and their row replicas give the
+        // same bits.
+        if (!st.has_cached_L() || st.cached_n() != n) st.cache_L(factor, desc, n);
+        int desc_c[9];
+        std::vector<double> cached = st.scatter(rhs, n, ncols, desc_c);
+        canonical::trsmCachedLowerFactor(st, cached.data(), desc_c, n, ncols, false);
+        canonical::trsmCachedLowerFactor(st, cached.data(), desc_c, n, ncols, true);
+        const Mat x_cached = st.gather(cached.data(), desc_c, n, ncols);
+        check(sameBits(x_cached, x_ref, nb, false),
+              "cached replica solve matches serial tiles, ncols=" +
+                  std::to_string(ncols) + tag);
     }
+    st.invalidate_L();
 
     // Inverse.
     std::vector<double> inverse;
