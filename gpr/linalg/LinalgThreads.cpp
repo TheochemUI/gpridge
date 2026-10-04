@@ -26,9 +26,13 @@ int configuredLinalgThreads() noexcept
 void configureLinalgThreads(int threads)
 {
     if (threads < 1) threads = 1;
-    Eigen::setNbThreads(threads);
+    // Eigen picks its GEMM and TRSM blocking from the thread count, which
+    // changes the summation order inside a product. Products run single
+    // threaded so that a result does not depend on the thread count; the
+    // library parallelizes across independent tiles instead.
+    Eigen::setNbThreads(1);
 #ifdef EIGEN_USE_BLAS
-    openblas_set_num_threads(threads);
+    openblas_set_num_threads(1);
 #endif
     configured_threads.store(threads, std::memory_order_relaxed);
 }
