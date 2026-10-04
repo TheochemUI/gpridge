@@ -10240,7 +10240,8 @@ GPNEBResult runGpOieNeb(
                         action_variance.force_certification_per_image,
                         uncertainty_threshold,
                         detail::effectiveModelNoiseTolerance(config),
-                        gp.getSigma2(), currentBandObservationMask());
+                        gp.getPhysicalTotalDiagonalRegularization(),
+                        currentBandObservationMask());
                 if (action_readiness.resolved()) {
                     pending_band_action.clear();
                     pending_band_action_acquisition.clear();
@@ -10318,7 +10319,8 @@ GPNEBResult runGpOieNeb(
             pre_inner_readiness = detail::assessOieBandPosteriorReadiness(
                 pre_inner_variance_probe->force_certification_per_image,
                 uncertainty_threshold,
-                detail::effectiveModelNoiseTolerance(config), gp.getSigma2(),
+                detail::effectiveModelNoiseTolerance(config),
+                gp.getPhysicalTotalDiagonalRegularization(),
                 currentBandObservationMask());
             if (!pre_inner_readiness->force_resolved) {
                 current_band_acquisition_image =
@@ -11165,7 +11167,8 @@ GPNEBResult runGpOieNeb(
                         proposal_variance.force_certification_per_image,
                         uncertainty_threshold,
                         detail::effectiveModelNoiseTolerance(config),
-                        gp.getSigma2(), currentBandObservationMask());
+                        gp.getPhysicalTotalDiagonalRegularization(),
+                        currentBandObservationMask());
                 };
                 const auto proposal_readiness = assessProposalReadiness();
                 auto proposal_decision = detail::decideOieInnerProposal(
@@ -11712,12 +11715,13 @@ GPNEBResult runGpOieNeb(
             currentBandObservationMask();
         const auto joint_readiness = detail::assessOieBandPosteriorReadiness(
             variance_probe.force_certification_per_image, uncertainty_threshold,
-            detail::effectiveModelNoiseTolerance(config), gp.getSigma2(),
-            current_band_observed);
+            detail::effectiveModelNoiseTolerance(config),
+            gp.getPhysicalTotalDiagonalRegularization(), current_band_observed);
         const auto reported_joint_readiness =
             detail::assessOieBandPosteriorReadiness(
                 variance_probe.per_image, uncertainty_threshold,
-                detail::effectiveModelNoiseTolerance(config), gp.getSigma2(),
+                detail::effectiveModelNoiseTolerance(config),
+                gp.getPhysicalTotalDiagonalRegularization(),
                 current_band_observed);
         auto imageLocalTrustDistance = [&](int image_idx,
                                            const Eigen::VectorXd& positions) {
