@@ -24,7 +24,7 @@ struct CholmodWorkspace {
     cholmod_sparse* lower = nullptr;
     bool started;
 
-    CholmodWorkspace() : started(cholmod_l_start(&common) != 0) {}
+    CholmodWorkspace() : started(cholmod_l_start(&common) != 0) { }
     CholmodWorkspace(const CholmodWorkspace&) = delete;
     CholmodWorkspace& operator=(const CholmodWorkspace&) = delete;
     ~CholmodWorkspace()
@@ -45,8 +45,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     CovarianceEquilibration scaling;
     if (!scaling.compute(C.diagonal())) return false;
     const auto n = static_cast<std::size_t>(C.rows());
-    const auto max_index = static_cast<std::size_t>(
-        std::numeric_limits<SuiteSparse_long>::max());
+    const auto max_index =
+        static_cast<std::size_t>(std::numeric_limits<SuiteSparse_long>::max());
     if (n >= max_index) return false;
     if (n == 0) {
         L.resize(0, 0);
@@ -56,7 +56,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     std::size_t entries = 0;
     for (Eigen::Index column = 0; column < C.cols(); ++column) {
         for (Eigen::Index row = column; row < C.rows(); ++row) {
-            const double value = scaling.covariance(C(row, column), row, column);
+            const double value =
+                scaling.covariance(C(row, column), row, column);
             if (!std::isfinite(value)) return false;
             if (C(row, column) != 0.0 && ++entries > max_index) return false;
         }
@@ -73,8 +74,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     common.final_ll = 1;
     common.final_pack = 1;
     common.final_monotonic = 1;
-    workspace.covariance = cholmod_l_allocate_sparse(
-        n, n, entries, 1, 1, -1, CHOLMOD_REAL, &common);
+    workspace.covariance = cholmod_l_allocate_sparse(n, n, entries, 1, 1, -1,
+                                                     CHOLMOD_REAL, &common);
     if (!workspace.covariance) return false;
     auto* column_offsets =
         static_cast<SuiteSparse_long*>(workspace.covariance->p);
@@ -102,7 +103,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
         static_cast<const SuiteSparse_long*>(workspace.factor->Perm);
     if (permutation) {
         for (std::size_t i = 0; i < n; ++i)
-            if (permutation[i] != static_cast<SuiteSparse_long>(i)) return false;
+            if (permutation[i] != static_cast<SuiteSparse_long>(i))
+                return false;
     }
     workspace.lower = cholmod_l_factor_to_sparse(workspace.factor, &common);
     if (!workspace.lower || common.status != CHOLMOD_OK ||
@@ -118,10 +120,12 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     const auto* lower_values = static_cast<const double*>(workspace.lower->x);
     EigenMatrix candidate = EigenMatrix::Zero(C.rows(), C.cols());
     for (Eigen::Index column = 0; column < C.cols(); ++column) {
-        for (auto k = lower_offsets[column]; k < lower_offsets[column + 1]; ++k) {
+        for (auto k = lower_offsets[column]; k < lower_offsets[column + 1];
+             ++k) {
             const auto row = lower_rows[k];
             if (row < column || row >= C.rows()) return false;
-            candidate(row, column) = scaling.physicalFactor(lower_values[k], row);
+            candidate(row, column) =
+                scaling.physicalFactor(lower_values[k], row);
         }
     }
     if (!candidate.allFinite() || !(candidate.diagonal().array() > 0.0).all())

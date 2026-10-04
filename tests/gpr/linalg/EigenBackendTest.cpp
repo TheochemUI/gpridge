@@ -260,30 +260,39 @@ TEST(EigenBackendTest, NoncommutingFactorsRemainIndependentAcrossNestedSolves)
     expected_b << 1.0, 0.0, 0.0, 2.0, 4.0, 0.0, 0.5, -1.0, 2.0;
     const gpr::EigenMatrix covariance_a = expected_a * expected_a.transpose();
     const gpr::EigenMatrix covariance_b = expected_b * expected_b.transpose();
-    ASSERT_GT((covariance_a * covariance_b - covariance_b * covariance_a).norm(),
-              1.0);
+    ASSERT_GT(
+        (covariance_a * covariance_b - covariance_b * covariance_a).norm(),
+        1.0);
 
     gpr::EigenMatrix result;
     ASSERT_TRUE(gpr::linalg::cholesky(covariance_a, result));
     const gpr::EigenMatrix lower_a = dense_L_for_test(result);
     EXPECT_EQ((lower_a - expected_a).squaredNorm(), 0.0);
-    EXPECT_EQ((lower_a * lower_a.transpose() - covariance_a).squaredNorm(), 0.0);
+    EXPECT_EQ((lower_a * lower_a.transpose() - covariance_a).squaredNorm(),
+              0.0);
     const Eigen::Vector3d rhs(1.0, -2.0, 0.5);
     const gpr::EigenMatrix matrix_rhs = gpr::EigenMatrix::Identity(3, 3);
     const auto check_factor = [&](const gpr::EigenMatrix& lower,
                                   const gpr::EigenMatrix& covariance) {
         EXPECT_LT((lower * gpr::linalg::forward_solve(lower, rhs) - rhs).norm(),
                   1e-12);
-        EXPECT_LT((lower.transpose() * gpr::linalg::back_solve(lower, rhs) - rhs)
+        EXPECT_LT(
+            (lower.transpose() * gpr::linalg::back_solve(lower, rhs) - rhs)
+                .norm(),
+            1e-12);
+        EXPECT_LT((lower * gpr::linalg::forward_solve_mat(lower, matrix_rhs) -
+                   matrix_rhs)
                       .norm(),
                   1e-12);
-        EXPECT_LT((lower * gpr::linalg::forward_solve_mat(lower, matrix_rhs) -
-                   matrix_rhs).norm(), 1e-12);
         EXPECT_LT((lower.transpose() *
                        gpr::linalg::back_solve_mat(lower, matrix_rhs) -
-                   matrix_rhs).norm(), 1e-12);
-        EXPECT_LT((covariance * gpr::linalg::cholesky_inverse(lower) -
-                   matrix_rhs).norm(), 1e-12);
+                   matrix_rhs)
+                      .norm(),
+                  1e-12);
+        EXPECT_LT(
+            (covariance * gpr::linalg::cholesky_inverse(lower) - matrix_rhs)
+                .norm(),
+            1e-12);
     };
     {
         gpr::EigenMatrix nested;
