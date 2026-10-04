@@ -73,9 +73,9 @@ def main() -> int:
             return 1
     wrap = Path(__file__).resolve().parents[1] / "subprojects" / "rgpot.wrap"
     text = wrap.read_text()
-    # 13ccdf98 publishes archives atomically and still clears PT_GNU_STACK.
-    # 324153d3 is an ancestor of that pin; both trees contain the clearer.
-    if "13ccdf98c25f0d61767684c7107c034f012aa9c5" not in text:
+    # cada5ed3 descends from 13ccdf98, which publishes archives atomically,
+    # and keeps the PT_GNU_STACK clearer.
+    if "cada5ed377c6b4796ec82a1beddb40aac3933c9f" not in text:
         print(
             "rgpot.wrap is not pinned to dest UmaPot execstack clearer", file=sys.stderr
         )
