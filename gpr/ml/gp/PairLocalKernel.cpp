@@ -404,8 +404,8 @@ void TileEvaluator::action(const double* vector, bool transpose,
             products.block<1, 3>(groupIndex(pair.type), 3 * pair.second) -=
                 product.transpose();
     }
-    const double energy = vector[0] +
-                          (transpose ? -g_.dot(gradient) : h_.dot(gradient));
+    const double energy =
+        vector[0] + (transpose ? -g_.dot(gradient) : h_.dot(gradient));
     out.setZero(parameterCount(), dof + 1);
     out(0, 0) = kernel_ * energy;
     out.row(0).tail(dof) = (2.0 * kernel_) * products.colwise().sum();
@@ -421,14 +421,14 @@ void TileEvaluator::action(const double* vector, bool transpose,
         out(parameter, 0) += (transpose ? 2.0 : -2.0) * kernel_ * projection;
         if (transpose) {
             out.row(parameter).tail(dof) +=
-                kernel_ * (-2.0 * energy * ht_.row(t) -
-                           2.0 * projection * h_.transpose() -
-                           4.0 * products.row(t));
+                kernel_ *
+                (-2.0 * energy * ht_.row(t) -
+                 2.0 * projection * h_.transpose() - 4.0 * products.row(t));
         } else {
             out.row(parameter).tail(dof) +=
-                kernel_ * (2.0 * energy * gt_.row(t) +
-                           2.0 * projection * g_.transpose() -
-                           4.0 * products.row(t));
+                kernel_ *
+                (2.0 * energy * gt_.row(t) + 2.0 * projection * g_.transpose() -
+                 4.0 * products.row(t));
         }
     }
 }
