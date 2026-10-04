@@ -36,7 +36,7 @@ BOX = [25.0, 0, 0, 0, 25.0, 0, 0, 0, 25.0]
 
 def read_con(path):
     """Atoms of the first frame: element line, component line, then rows."""
-    lines = [l.rstrip("\n") for l in open(path)]
+    lines = [ln.rstrip("\n") for ln in open(path)]
     z, pos = [], []
     i = 0
     while i < len(lines):
