@@ -583,6 +583,44 @@ TEST(GprnCliTest, ChemicalTypesPreserveTheSelectedChartAndHeatComponents)
 }
 #endif
 
+#ifdef USE_READCON
+TEST(GprnCliTest, InitialLogMoveIsSelectableAndReachesTheConfig)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--gp-initial-log-move"),
+        const_cast<char*>("0.25"),
+    };
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_DOUBLE_EQ(defaults.gp_initial_log_move, 1.0);
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_DOUBLE_EQ(selected.gp_initial_log_move, 0.25);
+    LoadedFrame reactant;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(selected, reactant, reactant, config);
+    EXPECT_DOUBLE_EQ(config.rgmin_initial_log_move, 0.25);
+    EXPECT_TRUE(config.rgmin_initial_log_move_whole_session);
+}
+
+TEST(GprnCliTest, InitialLogMoveScopeSelectsTheFirstStepOnly)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-initial-log-move-scope"),
+        const_cast<char*>("first-step"),
+    };
+    EXPECT_TRUE(parseCli(5, argv.data()).gp_initial_log_move_session);
+    LoadedFrame reactant;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(parseCli(argv.size(), argv.data()), reactant, reactant,
+                        config);
+    EXPECT_FALSE(config.rgmin_initial_log_move_whole_session);
+}
+#endif
+
 TEST(GprnCliTest, KappaDimerSwitchingLengthIsSelectable)
 {
     std::array<char*, 7> argv = {

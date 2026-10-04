@@ -7607,6 +7607,9 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setLengthScaleSeedChemicalFloor(config.ls_seed_chemical_floor);
     gp.setPrincipledNugget(config.principled_nugget);
     gp.setSubsetFailureEscalation(config.subset_failure_escalation);
+    gp.setRgminInitialLogMove(config.rgmin_initial_log_move);
+    gp.setRgminInitialLogMoveWholeSession(
+        config.rgmin_initial_log_move_whole_session);
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
     if (config.scalapack_block_size > 0)
