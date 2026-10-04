@@ -72,7 +72,9 @@ class _DoubleWell:
                 dv = 8.0 * u * (2.0 * r - 3.0)
                 f1 = -dv * d / r
                 self.results["energy"] = 4.0 * u * u
-                self.results["forces"] = np.array([-f1, f1])
+                forces = np.zeros((len(atoms), 3))
+                forces[0], forces[1] = -f1, f1
+                self.results["forces"] = forces
 
         return DoubleWell()
 
@@ -161,3 +163,96 @@ def test_canonical_dimer_parameters_complete_the_zero_defaults():
     assert params["T_dimer"] > 0.0
     assert params["num_bigiter"] > 0
     assert params["method_rot"] == "LBFGS_alg"
+
+
+def _h2_with_bystander(fixed_index):
+    """H2 pair (atoms 0, 1) plus a distant atom 2 the calculator ignores."""
+    from ase import Atoms
+    from ase.constraints import FixAtoms
+
+    atoms = Atoms(
+        "H3",
+        positions=[[0.0, 0.0, 0.0], [1.35, 0.0, 0.0], [0.3, 4.1, 0.2]],
+        cell=[12.0, 12.0, 12.0],
+        pbc=False,
+    )
+    atoms.set_constraint(FixAtoms(indices=fixed_index))
+    return atoms
+
+
+def test_gp_dimer_leaves_fixed_atoms_exactly_where_they_were():
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    atoms = _h2_with_bystander([0, 2])
+    before = atoms.get_positions().copy()
+    dimer = GPDimer(
+        atoms,
+        oracle=_DoubleWell.make(),
+        gp=GaussianProcess(uncertainty="map"),
+        verbose=False,
+    )
+    assert dimer.run(fmax=0.05, steps=100) is True
+    after = dimer.atoms.get_positions()
+    assert np.array_equal(after[[0, 2]], before[[0, 2]])
+    assert not np.array_equal(after[1], before[1])
+    assert np.linalg.norm(after[1] - after[0]) == pytest.approx(1.5, abs=0.05)
+    # the caller's own Atoms object is not touched
+    assert np.array_equal(atoms.get_positions(), before)
+
+
+def test_gp_dimer_refuses_a_constraint_it_cannot_honour():
+    from ase.constraints import FixBondLength
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    atoms = _h2_with_bystander([2])
+    atoms.set_constraint([*atoms.constraints, FixBondLength(0, 1)])
+    with pytest.raises(ValueError, match="FixBondLength"):
+        GPDimer(
+            atoms,
+            oracle=_DoubleWell.make(),
+            gp=GaussianProcess(uncertainty="map"),
+            verbose=False,
+        )
+
+
+def test_gp_dimer_refuses_to_fix_every_atom():
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    with pytest.raises(ValueError, match="not fixed"):
+        GPDimer(
+            _h2_with_bystander([0, 1, 2]),
+            oracle=_DoubleWell.make(),
+            gp=GaussianProcess(uncertainty="map"),
+            verbose=False,
+        )
+
+
+def test_gp_dimer_finds_the_bridge_saddle_of_an_adatom_on_a_frozen_slab():
+    from ase.build import add_adsorbate, fcc100
+    from ase.calculators.emt import EMT
+    from ase.constraints import FixAtoms
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
+    add_adsorbate(slab, "Au", 1.9, "hollow")
+    slab.pbc = [True, True, False]
+    slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
+    hollow = slab.positions[-1].copy()
+    spacing = slab.cell[0, 0] / 2
+    slab.positions[-1, 0] += 0.6 * spacing
+    fixed_before = slab.get_positions()[:-1].copy()
+
+    dimer = GPDimer(
+        slab, oracle=EMT(), gp=GaussianProcess(uncertainty="map"), verbose=False
+    )
+    assert dimer.run(fmax=0.05, steps=60) is True
+    assert dimer.termination_reason == "force_converged"
+    assert dimer.oracle_calls <= 30
+    after = dimer.atoms.get_positions()
+    assert np.array_equal(after[:-1], fixed_before)
+    # the bridge site lies half a site spacing from the hollow
+    assert (after[-1] - hollow)[0] == pytest.approx(spacing / 2, abs=0.1)
