@@ -58,6 +58,10 @@
 #include <rgmin.h>
 #endif
 
+namespace funcmin {
+struct MapObjectiveConfig;
+}
+
 namespace gpr {
 namespace detail {
 template <class Inner>
@@ -2983,6 +2987,14 @@ public:
                                      const Eigen::VectorXd& y,
                                      const Eigen::MatrixXd& directions,
                                      Eigen::MatrixXd& H);
+    /// Observed information of the retained fitting density in its free
+    /// log coordinates. Includes the selected MAP penalty and intrinsic
+    /// kernel priors, on the actual fit rows and target scale. The columns
+    /// of directions map these coordinates to packed kernel/noise parameters.
+    /// Returns false without a supported interior fit snapshot. Uses a
+    /// separate numerical workspace and preserves the live posterior factor.
+    bool fittedHyperparameterInformation(Eigen::MatrixXd& information,
+                                          Eigen::MatrixXd& directions);
     bool assembleExactHessianLocalDense(const Eigen::VectorXd& x_ind,
                                         const EigenMatrix& x,
                                         const Eigen::VectorXd& y,
@@ -3347,6 +3359,8 @@ private:
     // of line because it embeds LaplacePosteriorStamp by value.
     struct SliceLaplaceState;
     std::unique_ptr<SliceLaplaceState> slice_laplace_state_;
+    struct FittedHyperparameterDensity;
+    std::unique_ptr<FittedHyperparameterDensity> fitted_hyperparameter_density_;
     laplace::SliceSamplerOptions slice_laplace_opts_;
     laplace::PsisLaplaceOptions psis_laplace_opts_;
     // When true, ensureSliceLaplacePosterior routes to the PSIS-Laplace
@@ -4007,6 +4021,10 @@ protected:
     /// same latest-points-plus-FPS choice, without copying the observation.
     std::vector<int> selectOptimizationSubsetRows(
         const Observation& full_observation) const;
+    void captureFittedHyperparameterDensity(
+        const Coord& positions, const Eigen::VectorXd& targets,
+        const Eigen::VectorXd& theta, const funcmin::MapObjectiveConfig& penalty,
+        double target_scale, bool use_ties);
     struct OptimizationObjectiveFrame {
         double target_scale = 1.0;
         double saved_likelihood_sigma2 = 0.0;
