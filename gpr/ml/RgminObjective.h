@@ -8,6 +8,7 @@
 #ifdef USE_RGMIN
 
 #include <rgmin.h>
+#include "RgminAbi.h"
 
 #include <Eigen/Core>
 #include <cmath>

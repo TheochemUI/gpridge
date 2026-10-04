@@ -79,6 +79,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     std::vector<double> wbuf(static_cast<std::size_t>(w.size()));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size()) = w;
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
     const RgminTensorHandle xt(
         rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) {

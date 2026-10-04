@@ -13,6 +13,7 @@
 #endif
 #endif
 #include <rgmin.h>
+#include "RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <cstddef>

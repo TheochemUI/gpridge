@@ -104,6 +104,27 @@ The objective adapter executable runs 13 tests. With
 suite still needs rgmin to exercise the adapter independently, so both
 configurations run those 13 tests.
 
+** Required rgmin ABI
+
+gpr_optim calls the rgmin C ABI of major 1 and needs minor 27 or newer: that
+minor declares solver reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
+=rgmin_solver_pair_count=, =rgmin_solver_search_direction=), scaled conjugate
+gradients with options and the lowest eigenpair. The pinned revision in
+=subprojects/rgmin.wrap= declares minor 28 with layout revision 2.
+
+Three checks enforce this:
+
+- Configure time: both Meson and CMake read =RGMIN_ABI_VERSION_MAJOR= and
+  =RGMIN_ABI_VERSION_MINOR= from the =rgmin.h= they found and stop with the
+  required and the found version when the major differs or the minor is lower.
+- Compile time: =gpr/ml/RgminAbi.h= carries a =static_assert= on the same two
+  numbers.
+- Run time: before the first rgmin call, gpr_optim builds the stamp from the
+  compiled-in header, asks the loaded library through =rgmin_abi_compatible=,
+  and compares major and layout revision with =rgmin_abi_stamp()=. A mismatch
+  raises an error naming the header stamp and the library stamp; there is no
+  fallback.
+
 ** EESSI overlay build
 
 On hosts with =/cvmfs/software.eessi.io= available (native or through
