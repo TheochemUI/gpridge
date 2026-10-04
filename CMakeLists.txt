@@ -139,8 +139,8 @@ if(NOT rgpot_FOUND)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgpot/CMakeLists.txt")
         set(RGPOT_PURE_LIB ON CACHE BOOL "" FORCE)
         set(RGPOT_WITH_CACHE OFF CACHE BOOL "" FORCE)
-        set(RGPOT_WITH_TESTS OFF CACHE BOOL "" FORCE)
-        set(RGPOT_WITH_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(RGPOT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(RGPOT_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
         set(RGPOT_WITH_EIGEN ON CACHE BOOL "" FORCE)
         add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgpot
             ${CMAKE_CURRENT_BINARY_DIR}/_deps/rgpot EXCLUDE_FROM_ALL)
@@ -152,8 +152,8 @@ if(NOT rgpot_FOUND)
         )
         set(RGPOT_PURE_LIB ON CACHE BOOL "" FORCE)
         set(RGPOT_WITH_CACHE OFF CACHE BOOL "" FORCE)
-        set(RGPOT_WITH_TESTS OFF CACHE BOOL "" FORCE)
-        set(RGPOT_WITH_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(RGPOT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(RGPOT_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
         set(RGPOT_WITH_EIGEN ON CACHE BOOL "" FORCE)
         FetchContent_MakeAvailable(rgpot)
     endif()
@@ -553,8 +553,7 @@ if(GPR_OPTIM_INSTALL)
         )
     endforeach()
 
-    # Note: find_package(gpr_optim) config not generated because rgpot
-    # (fetched via FetchContent) is not installable. Downstream CMake
-    # consumers should use FetchContent + add_subdirectory instead.
+    # No find_package(gpr_optim) config is installed. Downstream CMake
+    # consumers use FetchContent or add_subdirectory.
     # The ALIAS target gpr_optim::gpr_optim works for both patterns.
 endif()
