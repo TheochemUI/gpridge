@@ -2464,6 +2464,8 @@ int main(int argc, char** argv)
                                    : cli.pos_file.substr(0, slash)) +
                               "/obs-archive";
             }
+            // A mismatched library is an error, not a disabled archive.
+            ::gpr::readcon_db_abi::requireCompatibleLibrary();
             try {
                 observation_archive =
                     std::make_unique<gpr::neb::ObservationArchive>(
