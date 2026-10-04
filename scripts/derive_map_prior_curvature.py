@@ -27,9 +27,7 @@ location = sp.Symbol("location", real=True)
 def log_curvature(expression, exponent=sp.Integer(1)):
     """Differentiate twice when value = exp(exponent * log_parameter)."""
     return sp.simplify(
-        exponent
-        * value
-        * sp.diff(exponent * value * sp.diff(expression, value), value)
+        exponent * value * sp.diff(exponent * value * sp.diff(expression, value), value)
     )
 
 
@@ -74,8 +72,7 @@ verify(
     (degrees + 1) * sp.log(1 + ratio2 / (degrees * scale2)) / 2
     - sp.log(value)
     + sp.log(anchor),
-    2 * degrees * (degrees + 1) * scale2 * ratio2
-    / (degrees * scale2 + ratio2) ** 2,
+    2 * degrees * (degrees + 1) * scale2 * ratio2 / (degrees * scale2 + ratio2) ** 2,
 )
 log_parameter = sp.Symbol("log_parameter", real=True)
 lognormal = (log_parameter - location) ** 2 / (2 * scale2)
@@ -84,8 +81,11 @@ print("configured log-normal magnitude: exact curvature identity")
 
 weight, direction = sp.symbols("weight direction", real=True)
 penalty = (degrees + 1) * sp.log(denominator) / 2 - sp.log(value)
-assert sp.simplify(
-    log_curvature(weight * penalty) * direction**2
-    - weight * student_curvature * direction**2
-) == 0
+assert (
+    sp.simplify(
+        log_curvature(weight * penalty) * direction**2
+        - weight * student_curvature * direction**2
+    )
+    == 0
+)
 print("tie-weighted directional curvature: exact identity")
