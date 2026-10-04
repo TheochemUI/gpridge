@@ -176,7 +176,6 @@ trust metric, and training-chain seeding.
 | `--gp-hssvd-local-posterior-active-set-size N` | int | 0 | Local posterior active-set size; 0 uses the default. |
 | `--neb-per-image-min-train N` | int | 3 | Minimum training points before a per-image local GP activates. |
 | `--neb-per-image-knn N` | int | 10 | Neighbor count for per-image local GP conditioning. |
-| `--gp-warm-start-max-iter N` | int | 3 | Max iterations for warm-started hyperparameter refits. |
 | `--gp-opt-tol <tol>` | double | 1e-3 | SCG function and solution tolerance for hyperparameter optimization. |
 | `--theta-shift-skip-tol <tol>` | double | 0.0 | Skip a hyperparameter refit when the shift is below this tolerance. |
 | `--theta-shift-skip-auto <bool>` | bool | false | Derive the skip tolerance automatically instead of using `--theta-shift-skip-tol`. |
