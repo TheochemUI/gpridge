@@ -28,14 +28,14 @@ matrix.
 
 ** C++ Library
 Requires:
-- C++17 compiler
+- C++20 compiler
 - Eigen >= 3.4
 - meson >= 1.10
 - cmake >= 4.2.3
 
 ** Python Bindings
 Requires:
-- Python >= 3.9
+- Python >= 3.11
 - numpy >= 2.0
 - nanobind >= 2.10
 
