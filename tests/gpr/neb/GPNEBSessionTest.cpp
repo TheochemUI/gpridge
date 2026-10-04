@@ -519,6 +519,81 @@ TEST(GPNEBTest, ConsistentBandRowsRequireResolvedForces)
     EXPECT_GT(session.gp.factorEpoch(), epoch);
 }
 
+TEST(GPNEBTest, AcquiredEvidenceAccumulatesToOneNatBeforeARefit)
+{
+    // Rows at 1.2 spreads carry (1.2^2 - 1)/2 = 0.22 nats each: four stay
+    // below one nat (0.88) and the fifth reaches it (1.10).
+    gpr::neb::ActiveLearningSession session;
+    const double row_nats = 0.5 * (1.2 * 1.2 - 1.0);
+    for (int row = 0; row < 4; ++row)
+        EXPECT_FALSE(session.acquiredEvidenceRequestsRefit(row_nats))
+            << "row " << row + 1;
+    EXPECT_NEAR(session.acquiredEvidenceNats(), 4.0 * row_nats, 1e-12);
+    EXPECT_TRUE(session.acquiredEvidenceRequestsRefit(row_nats));
+}
+
+TEST(GPNEBTest, EvidenceTriggerHoldsTheKernelForAnExplainedBroadPosterior)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    for (int row = 0; row < 5; ++row) {
+        Eigen::VectorXd position = base;
+        const double displacement = 0.1 * (row - 2);
+        position(5) += displacement;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        gradient(2) = -displacement;
+        gradient(5) = displacement;
+        session.appendObservation(position, 0.5 * displacement * displacement,
+                                  gradient);
+    }
+    session.refitGP(true);
+    constexpr auto norm = ConvergenceNormType::MAX_FORCE_ON_ATOM;
+    gpr::Observation acquired;
+    acquired.R = base.transpose();
+    acquired.R(0, 5) += 0.15;
+    session.gp.calculatePotentialDispatched(acquired);
+    double sd = 0.0;
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(acquired, norm,
+                                                        nullptr, &sd),
+              gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
+    ASSERT_GT(sd, 0.0);
+    acquired.G(0, 2) -= 1.5 * sd;
+    acquired.G(0, 5) += 1.5 * sd;
+    double evidence = 0.0;
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
+                  acquired, norm, nullptr, nullptr, &evidence),
+              gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
+    ASSERT_GT(evidence, 0.0);
+    ASSERT_LT(evidence, 1.0);
+    session.appendObservation(acquired.R.row(0).transpose(), acquired.E(0, 0),
+                              acquired.G.row(0).transpose());
+    const auto epoch = session.gp.factorEpoch();
+
+    // The force-resolution test refits: the spread exceeds the tolerance.
+    EXPECT_FALSE(session.evidenceRefitTrigger());
+    EXPECT_FALSE(
+        session.conditionGPOnConsistentRows(acquired, norm, 6, 0.5 * sd));
+    EXPECT_EQ(session.gp.factorEpoch(), epoch);
+
+    // The evidence test holds theta: the row carries under one nat.
+    session.setEvidenceRefitTrigger(true);
+    EXPECT_TRUE(
+        session.conditionGPOnConsistentRows(acquired, norm, 6, 0.5 * sd));
+    EXPECT_GT(session.gp.factorEpoch(), epoch);
+    EXPECT_NEAR(session.acquiredEvidenceNats(), evidence, 1e-12);
+
+    // A fit restarts the sum.
+    session.refitGP(false);
+    EXPECT_EQ(session.acquiredEvidenceNats(), 0.0);
+}
+
 TEST(GPNEBTest, MeasuredRowsCanResolveABroadPredictiveForceDistribution)
 {
     gpr::neb::ActiveLearningSession session;
