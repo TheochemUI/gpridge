@@ -30,6 +30,8 @@
 #ifdef USE_READCON_DB
 #include "../../../managers/io/ReadconDbAbi.h"
 #endif
+#include "../../../gpr/AbiReport.h"
+#include "../../../gpr/potentials/RgpotAbi.h"
 #include "BandObjectiveHelpers.h"
 
 #ifdef USE_READCON
@@ -4675,3 +4677,62 @@ TEST(ReadconDbAbiTest, MismatchedStampsAreRefusedWithBothNamed)
         << rejected;
 }
 #endif
+
+#ifdef GPR_RGPOT_ABI_CHECKED
+TEST(RgpotAbiTest, LoadedLibraryAcceptsTheHeaderStamp)
+{
+    const auto header = gpr::rgpot_abi::headerStamp();
+    const auto library = gpr::rgpot_abi::libraryStamp();
+    RecordProperty("header_stamp", gpr::rgpot_abi::describe(header));
+    RecordProperty("library_stamp", gpr::rgpot_abi::describe(library));
+    EXPECT_EQ(header.major, static_cast<unsigned>(GPR_RGPOT_ABI_MAJOR));
+    EXPECT_TRUE(gpr::rgpot_abi::loadedLibraryMismatch().empty())
+        << gpr::rgpot_abi::loadedLibraryMismatch();
+    EXPECT_NO_THROW(gpr::rgpot_abi::requireCompatibleLibrary());
+}
+
+TEST(RgpotAbiTest, MismatchedStampsAreRefusedWithBothNamed)
+{
+    const gpr::rgpot_abi::Stamp header{1, 2, 1};
+    EXPECT_TRUE(gpr::rgpot_abi::mismatch(header, {1, 2, 1}, true).empty());
+    EXPECT_TRUE(gpr::rgpot_abi::mismatch(header, {1, 4, 1}, true).empty());
+    const std::string major = gpr::rgpot_abi::mismatch(header, {2, 0, 1}, true);
+    EXPECT_NE(major.find("rgpot.h 1.2 layout 1"), std::string::npos) << major;
+    EXPECT_NE(major.find("reports 2.0 layout 1"), std::string::npos) << major;
+    const std::string layout =
+        gpr::rgpot_abi::mismatch(header, {1, 2, 2}, true);
+    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos)
+        << layout;
+    const std::string rejected =
+        gpr::rgpot_abi::mismatch(header, {1, 0, 1}, false);
+    EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)
+        << rejected;
+}
+#endif
+
+TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
+{
+    const auto libraries = gpr::abi::libraries();
+    ASSERT_EQ(libraries.size(), 4u);
+    EXPECT_EQ(libraries[0].name, "rgmin");
+    EXPECT_EQ(libraries[1].name, "readcon-core");
+    EXPECT_EQ(libraries[2].name, "readcon-db");
+    EXPECT_EQ(libraries[3].name, "rgpot-core");
+    for (const auto& line: gpr::abi::reportLines())
+        EXPECT_EQ(line.rfind("[abi] ", 0), 0u) << line;
+#ifdef GPR_RGPOT_ABI_CHECKED
+    EXPECT_TRUE(libraries[3].verified) << gpr::abi::format(libraries[3]);
+    EXPECT_NE(gpr::abi::format(libraries[3]).find("verified"),
+              std::string::npos);
+#else
+    EXPECT_FALSE(libraries[3].verified);
+    EXPECT_NE(gpr::abi::format(libraries[3]).find("UNVERIFIED"),
+              std::string::npos);
+    EXPECT_NE(libraries[3].header.find("no rgpot.h"), std::string::npos);
+#endif
+#ifdef USE_RGMIN
+    EXPECT_TRUE(libraries[0].verified) << gpr::abi::format(libraries[0]);
+#else
+    EXPECT_FALSE(libraries[0].verified);
+#endif
+}

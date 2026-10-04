@@ -52,6 +52,8 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 }
 #endif
 #include "rgpot/LennardJones/LJPot.hpp"
+#include "gpr/AbiReport.h"
+#include "gpr/potentials/RgpotAbi.h"
 #ifdef RGPOT_HAS_XTB
 #include "rgpot/XTBPot/XTBPot.hpp"
 #endif
@@ -2374,6 +2376,10 @@ int main(int argc, char** argv)
     gpr::MpiLifetime mpi_lifetime(argc, argv);
 
     auto cli = parseCli(argc, argv);
+    gpr::abi::requireAllOrExit();
+    if (shouldReportProcessStatus())
+        for (const auto& line: gpr::abi::reportLines())
+            std::cout << line << "\n";
 
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
@@ -2562,6 +2568,7 @@ int main(int argc, char** argv)
         attachDimerTraceCorpus(cli, atomic_dimer);
 #endif
 
+        ::gpr::rgpot_abi::requireCompatibleLibrary();
         if (cli.oracle_path == "engine") {
             pot::EngineRequest request;
             request.potential = cli.potential;
