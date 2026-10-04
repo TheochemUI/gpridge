@@ -576,6 +576,7 @@ struct CliArgs {
     bool lognormal_magn_prior = false;    // --gp-lognormal-magn-prior
     bool ls_seed_chemical_floor = false;  // --gp-ls-seed-chemical-floor
     bool principled_nugget = true;        // --principled-nugget (Marchildon)
+    bool subset_failure_escalation = true;  // --gp-subset-failure-escalation
     double kappa_max = 0.0;               // --kappa-max
     std::string nwchem_basis = "sto-3g";  // --nwchem-basis
     std::string nwchem_theory = "scf";    // --nwchem-theory
@@ -1092,6 +1093,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "moving pair otherwise seeds at ~0.003 A^-1. Default false."},
     {"GP model", "--principled-nugget <bool>",
      "Marchildon-Zingg diagonal nugget. Default true."},
+    {"GP model", "--gp-subset-failure-escalation <bool>",
+     "Refit on every retained row after a hyperparameter fit on the "
+     "farthest-point subset fails to converge. false keeps the subset "
+     "estimator and escalates only when its objective is not evaluable. "
+     "Default true."},
     {"GP model", "--gp-fit-step-stop <bool>",
      "Under the auto stationarity skip, end each hyperparameter fit when "
      "its step falls below the skip test's scale (tolerance times one plus "
@@ -1529,6 +1535,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.scalefree_tau = neb_cfg.scalefree_tau;
     a.ls_prior = neb_cfg.use_ls_prior;
     a.principled_nugget = neb_cfg.principled_nugget;
+    a.subset_failure_escalation = neb_cfg.subset_failure_escalation;
     a.kappa_max = neb_cfg.kappa_max;
     a.imspe_refit_skip_relative_tol = neb_cfg.imspe_refit_skip_relative_tol;
 
@@ -1847,6 +1854,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-lognormal-magn-prior", a.lognormal_magn_prior);
     boolOpt("--gp-ls-seed-chemical-floor", a.ls_seed_chemical_floor);
     boolOpt("--principled-nugget", a.principled_nugget);
+    boolOpt("--gp-subset-failure-escalation", a.subset_failure_escalation);
     doubleOpt("--kappa-max", a.kappa_max);
     intOpt("--scalapack-block-size", a.scalapack_block_size);
     intOpt("--scalapack-nprow", a.scalapack_nprow);
@@ -1981,6 +1989,7 @@ CliArgs parseCli(int argc, char** argv)
                "[--ls-prior true|false] "
                "[--gp-lognormal-magn-prior true|false] "
                "[--principled-nugget true|false] "
+               "[--gp-subset-failure-escalation true|false] "
                "[--kappa-max <double>] "
                "[--nwchem-basis <basis>] [--nwchem-theory scf|dft|b3lyp|...] "
                "[--nwchem-scf-type <rhf|uhf|rohf|xc>] "
@@ -2202,6 +2211,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("lognormal_magn_prior", bstr(a.lognormal_magn_prior));
     add("gp_ls_seed_chemical_floor", bstr(a.ls_seed_chemical_floor));
     add("principled_nugget", bstr(a.principled_nugget));
+    add("gp_subset_failure_escalation", bstr(a.subset_failure_escalation));
     add("kappa_max", dstr(a.kappa_max));
     add("nwchem_basis", a.nwchem_basis);
     add("nwchem_theory", a.nwchem_theory);
@@ -3189,6 +3199,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         config.rgsaddle_library = cli.rgsaddle_library;
     config.rgsaddle_refine = cli.rgsaddle_refine;
     config.principled_nugget = cli.principled_nugget;
+    config.subset_failure_escalation = cli.subset_failure_escalation;
     config.kappa_max = cli.kappa_max;
 }
 #endif

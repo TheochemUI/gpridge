@@ -654,6 +654,9 @@ struct GPNEBConfig {
     bool ls_seed_chemical_floor = false;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
+    // Refit on every retained row after a failed subset fit; false keeps the
+    // subset estimator (GaussianProcessRegression::setSubsetFailureEscalation).
+    bool subset_failure_escalation = true;
     double kappa_max = 0.0;
     int rff_features = 0;
     // Hutchinson stochastic-trace probes for the hyperparameter gradient
