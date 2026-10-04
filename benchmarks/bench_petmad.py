@@ -63,8 +63,14 @@ def _env_for_metatomic(build_dir):
         paths = [path for path in runtime_paths.read_text().splitlines() if path]
         paths.append(env.get("LD_LIBRARY_PATH", ""))
         env["LD_LIBRARY_PATH"] = ":".join(path for path in paths if path)
-    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
-                 "BLIS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    for name in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "BLIS_NUM_THREADS",
+        "VECLIB_MAXIMUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+    ):
         env[name] = "1"
     return env
 
@@ -75,21 +81,37 @@ def _run_gprd(mode, nprocs, backend, uncertainty_mode="map", show_output=False):
     if nprocs < 1:
         raise ValueError("nprocs must be positive")
     if backend == "eigen" and nprocs != 1:
-        raise ValueError("The Eigen benchmark uses one process; use scalapack or slate for MPI")
+        raise ValueError(
+            "The Eigen benchmark uses one process; use scalapack or slate for MPI"
+        )
     binary, assets = _require_inputs(backend)
     cmd = [str(binary)]
     for name, path in assets.items():
         cmd.extend([f"--{name}", str(path)])
-    cmd.extend([
-        "--potential", "metatomic", "--curvature-mode", mode,
-        "--uncertainty-mode", uncertainty_mode,
-    ])
+    cmd.extend(
+        [
+            "--potential",
+            "metatomic",
+            "--curvature-mode",
+            mode,
+            "--uncertainty-mode",
+            uncertainty_mode,
+        ]
+    )
     env = _env_for_metatomic(_build_dir(backend))
     if nprocs > 1:
         mpi = ["mpirun", "--bind-to", "core", "--map-by", "core", "-np", str(nprocs)]
-        for name in ("PATH", "LD_LIBRARY_PATH", "RGSADDLE_LIBRARY", "OMP_NUM_THREADS",
-                     "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS",
-                     "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        for name in (
+            "PATH",
+            "LD_LIBRARY_PATH",
+            "RGSADDLE_LIBRARY",
+            "OMP_NUM_THREADS",
+            "OPENBLAS_NUM_THREADS",
+            "MKL_NUM_THREADS",
+            "BLIS_NUM_THREADS",
+            "VECLIB_MAXIMUM_THREADS",
+            "NUMEXPR_NUM_THREADS",
+        ):
             if name in env:
                 mpi.extend(["-x", name])
         cmd = mpi + cmd
@@ -97,13 +119,19 @@ def _run_gprd(mode, nprocs, backend, uncertainty_mode="map", show_output=False):
     with tempfile.TemporaryDirectory(prefix="gpr-petmad-") as workdir:
         start = time.monotonic()
         result = subprocess.run(
-            cmd, cwd=workdir, env=env, capture_output=True, text=True, timeout=600,
+            cmd,
+            cwd=workdir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=600,
         )
         wall = time.monotonic() - start
     if show_output or result.returncode:
         print(result.stdout, end="")
         if result.stderr:
             import sys
+
             print(result.stderr, end="", file=sys.stderr)
     result.check_returncode()
     match = re.search(r"Elapsed time:\s*([0-9.]+)s", result.stdout)
@@ -146,13 +174,22 @@ class TimePetMadUncertainty:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--curvature-mode", choices=("exact", "finite_difference"), default="exact")
+    parser.add_argument(
+        "--curvature-mode", choices=("exact", "finite_difference"), default="exact"
+    )
     parser.add_argument("--nprocs", type=int, default=1)
     parser.add_argument("--backend", choices=BACKENDS, default="scalapack")
-    parser.add_argument("--uncertainty-mode", choices=("map", "laplace", "bma"), default="map")
+    parser.add_argument(
+        "--uncertainty-mode", choices=("map", "laplace", "bma"), default="map"
+    )
     args = parser.parse_args()
-    elapsed, wall = _run_gprd(args.curvature_mode, args.nprocs, args.backend,
-                              args.uncertainty_mode, show_output=True)
+    elapsed, wall = _run_gprd(
+        args.curvature_mode,
+        args.nprocs,
+        args.backend,
+        args.uncertainty_mode,
+        show_output=True,
+    )
     print(f"PET-MAD timing: elapsed_s={elapsed:.6f} wall_s={wall:.6f}")
 
 
