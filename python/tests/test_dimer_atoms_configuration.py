@@ -36,9 +36,7 @@ def test_execute_rejects_an_uninitialized_atoms_configuration(harmonic_potential
     orient = np.array([[1.0, 0.0, 0.0, -1.0, 0.0, 0.0]]) / np.sqrt(2.0)
 
     dimer = AtomicDimer()
-    dimer.initialize(
-        params, empty, middle, orient, atoms_config_from_ase(atoms)
-    )
+    dimer.initialize(params, empty, middle, orient, atoms_config_from_ase(atoms))
     with pytest.raises(ValueError, match="moving-atom set"):
         dimer.execute(PotentialWrapper(harmonic_potential))
 
