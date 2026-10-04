@@ -413,6 +413,22 @@ if linalg_backend in ['scalapack', 'slate']
             timeout: 600,
         )
     endforeach
+    linalg_threads_test_exe = executable(
+        'test_linalg_threads',
+        sources: files('gpr/linalg/LinalgThreadsTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    test(
+        'test_linalg_threads',
+        linalg_threads_test_exe,
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 300,
+    )
     scalapack_test_exe = executable(
         'test_scalapackbackend',
         sources: files('gpr/linalg/ScalapackBackendTest.cpp'),

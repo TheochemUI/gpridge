@@ -15,13 +15,16 @@
 
 using gpr::linalg::LocalExecutor;
 
-TEST(LocalExecutorTest, ThreadSelectionControlsTheLibraryBlasRuntime)
+TEST(LocalExecutorTest, ThreadSelectionLeavesTheLibraryBlasSingleThreaded)
 {
+    // Products inside a tile run at one BLAS thread whatever the configured
+    // thread count, so a tile's rounding does not depend on it; the
+    // configured threads run independent tiles.
     const int original = std::max(1, gpr::linalg::blasThreadCount());
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
 #ifdef EIGEN_USE_BLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #else
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
 #endif
