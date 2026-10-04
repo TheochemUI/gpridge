@@ -8,12 +8,15 @@
 // the summation order.
 
 #include <Eigen/Dense>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <stdexcept>
 #include <vector>
 
 #include "gpr/linalg/LinalgThreads.h"
+#include "gpr/linalg/TileParallel.h"
 
 namespace {
 
@@ -56,13 +59,58 @@ Results evaluate(int threads)
     return out;
 }
 
+// Every item of a parallel loop runs exactly once for any thread count, a
+// loop nested in an item runs in order on that item's thread, and an
+// exception thrown by an item reaches the caller.
+int checkTileParallel()
+{
+    int failures = 0;
+    for (int threads: {1, 2, 4}) {
+        gpr::linalg::configureTileThreads(threads);
+        for (long count: {0L, 1L, 2L, 7L, 1000L}) {
+            std::vector<std::atomic<int>> hits(static_cast<std::size_t>(count));
+            std::atomic<long> nested{0};
+            gpr::linalg::parallelFor(count, [&](long i) {
+                ++hits[static_cast<std::size_t>(i)];
+                gpr::linalg::parallelFor(3, [&](long) { ++nested; });
+            });
+            for (const auto& h: hits)
+                if (h.load() != 1) {
+                    std::cerr << "FAIL: item run " << h.load() << " times at "
+                              << threads << " threads\n";
+                    ++failures;
+                    break;
+                }
+            if (nested.load() != 3 * count) {
+                std::cerr << "FAIL: nested loop count at " << threads
+                          << " threads\n";
+                ++failures;
+            }
+        }
+        bool caught = false;
+        try {
+            gpr::linalg::parallelFor(50, [&](long i) {
+                if (i == 17) throw std::runtime_error("item failed");
+            });
+        } catch (const std::runtime_error&) {
+            caught = true;
+        }
+        if (!caught) {
+            std::cerr << "FAIL: exception lost at " << threads << " threads\n";
+            ++failures;
+        }
+    }
+    gpr::linalg::configureTileThreads(1);
+    return failures;
+}
+
 }  // namespace
 
 int main()
 {
     std::srand(7);
     const Results reference = evaluate(1);
-    int failures = 0;
+    int failures = checkTileParallel();
     for (int threads: {2, 4, 8}) {
         std::srand(7);
         const Results other = evaluate(threads);
