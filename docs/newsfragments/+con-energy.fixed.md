@@ -1,1 +1,1 @@
-Con files written by gprn (--write-con, --trace-con) carry the frame energy again: the readcon writer regenerates the metadata line from the builder, so the energy is set through the builder metadata and energy calls instead of the ignored header-line argument.
+Con files written by `gprn --write-con` and `--trace-con` carry the frame energy again. The energy is set through the readcon builder metadata instead of the header-line argument, which the writer ignores.

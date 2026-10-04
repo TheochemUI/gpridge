@@ -1,3 +1,1 @@
-GP gradient evaluation uses the same derivative assembly from training
-geometry across objective entry points, preserving consistent fits for tied
-length scales.
+The hyperparameter objective gradient assembles derivatives from the training geometry the same way at every entry point, so fits with tied length scales are consistent.

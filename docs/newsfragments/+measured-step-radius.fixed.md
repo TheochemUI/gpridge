@@ -1,1 +1,0 @@
-A measured climbing-image step that removes less than a tenth of the force above tolerance is accepted and moves the image, but leaves the image's measured-step radius at zero instead of restoring the maximum, and the zero survives the best-climb snapshot reset. The radius no longer restarts a cycle of rejected halvings from a point that has not moved.
