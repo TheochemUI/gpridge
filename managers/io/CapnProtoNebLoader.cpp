@@ -176,6 +176,100 @@ gpr::schema::NebParams::Reader requireNeb(
     return method.getNeb();
 }
 
+void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
+                        gpr::neb::GPNEBConfig& config)
+{
+    auto neb = requireNeb(params, "loadNebConfigFromCapnp");
+
+    // --- NEB driver knobs (NebParams) ------------------------------------
+    config.mode = mapMode(neb.getMode());
+    config.acquisition = mapAcquisition(neb.getAcquisition());
+    config.conv_tol = neb.getConvergedForce();
+    config.max_outer_iter = neb.getMaxIterations();
+    config.max_inner_iter_gp = neb.getMaxInnerIter();
+    config.spring_constant = neb.getSpringConstant();
+    config.spring_constant_min = neb.getSpringConstantMin();
+    config.use_geometric_spring = neb.getGeometricSpring();
+    config.climbing_image = neb.getClimbingImage();
+    config.climbing_image_converged_only = neb.getClimbingImageConvergedOnly();
+    config.ci_activation_tol = neb.getCiActivationTol();
+    config.ci_activation_factor = neb.getCiActivationFactor();
+    config.use_idpp = neb.getIdpp();
+    config.use_sidpp = neb.getSidpp();
+    config.sidpp_alpha = neb.getSidppAlpha();
+    config.sidpp_geodesic = neb.getSidppGeodesic();
+    config.use_geodesic_image_prior = neb.getGeodesicImagePrior();
+    config.use_three_phase_picker = neb.getThreePhasePicker();
+    config.seed_full_chain = neb.getSeedFullChain();
+    config.evals_per_iter = neb.getOieEvals();
+    config.per_image_min_train = neb.getPerImageMinTrain();
+    config.per_image_knn = neb.getPerImageKnn();
+    config.imspe_refit_skip_relative_tol = neb.getImspeRefitSkipRelativeTol();
+    config.theta_shift_skip_tol = neb.getThetaShiftSkipTol();
+    config.theta_shift_skip_auto = neb.getThetaShiftSkipAuto();
+    config.scalefree_trust = neb.getScalefreeTrust();
+    config.scalefree_tau = neb.getScalefreeTau();
+    config.reparam_period = neb.getReparamPeriod();
+    config.reparam_tol = neb.getReparamTol();
+    config.eon_inner_mode = neb.getEonInnerMode();
+
+    // --- L-BFGS inner-relaxation block (NebLbfgs) -------------------------
+    auto lbfgs = neb.getLbfgs();
+    config.lbfgs_max_move = lbfgs.getMaxMove();
+    config.lbfgs_memory = lbfgs.getMemory();
+    config.lbfgs_inverse_curvature = lbfgs.getInverseCurvature();
+    config.lbfgs_finite_difference = lbfgs.getFiniteDifference();
+    config.lbfgs_auto_scale = lbfgs.getAutoScale();
+    config.lbfgs_angle_reset = lbfgs.getAngleReset();
+    config.lbfgs_distance_reset = lbfgs.getDistanceReset();
+    config.lbfgs_sketch_history = lbfgs.getSketchHistory();
+    config.lbfgs_sketch_seed = lbfgs.getSketchSeed();
+    config.lbfgs_sketch_h0_rank = lbfgs.getSketchH0Rank();
+    config.lbfgs_sketch_h0_eps = lbfgs.getSketchH0Eps();
+
+    // --- Trust-region / certifier block (NebTrust) ------------------------
+    auto trust = neb.getTrust();
+    config.trust_metric = mapDistanceMetric(trust.getMetric());
+    config.use_adaptive_trust = trust.getUseAdaptive();
+    config.trust_radius = trust.getRadius();
+    config.trust_adaptive_A = trust.getAdaptiveA();
+    config.trust_adaptive_floor = trust.getAdaptiveFloor();
+    config.trust_t_min = trust.getTMin();
+    config.trust_delta_explore = trust.getDeltaExplore();
+    config.trust_half_life = trust.getHalfLife();
+    config.trust_ratio_at_limit = trust.getRatioAtLimit();
+
+    // --- Shared GP conditioning blocks -----------------------------------
+    // Principled nugget lives in HsSvd (kernel-factorization conditioning);
+    // the length-scale prior in the hyperparameter-optimizer block.
+    auto hssvd = params.getHsSvd();
+    config.use_hssvd_solver = hssvd.getUseSolver();
+    config.principled_nugget = hssvd.getPrincipledNugget();
+    config.kappa_max = hssvd.getKappaMax();
+    config.use_ls_prior =
+        params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
+
+}
+
+void applyCoreOciConfig(gpr::schema::InputParameters::Reader params,
+                        gpr::neb::OCINEBConfig& config)
+{
+    auto mmf = requireNeb(params, "loadOciMmfConfigFromCapnp").getMmf();
+    config.use_mmf = mmf.getUseMmf();
+    config.dest_minmode_dimer = mmf.getDestMinmodeDimer();
+    config.trigger_force = mmf.getTriggerForce();
+    config.trigger_factor = mmf.getTriggerFactor();
+    config.max_steps = mmf.getMaxSteps();
+    config.alignment_cos_tol = mmf.getAngleTol();
+    config.dimer_max_phases = mmf.getMaxPhases();
+    config.dimer_max_inner_iter = mmf.getMaxInnerIter();
+    config.dimer_max_rot_iter = mmf.getMaxRotIter();
+    config.dimer_eval_image1 = mmf.getEvalImage1();
+    config.perturb_along_tangent = mmf.getPerturb();
+    config.keep_force_improving_burst = mmf.getKeepImproving();
+    config.dimer_imspe_soft_threshold = mmf.getImspeSoftThreshold();
+}
+
 }  // namespace
 
 void GpInitializationOverrides::apply(gpr::InputParameters& parameters) const
@@ -224,65 +318,7 @@ GpInitializationOverrides readGpInitializationOverrides(
 void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                              gpr::neb::GPNEBConfig& config)
 {
-    auto neb = requireNeb(params, "applyNebConfigFromCapnp");
-
-    // --- NEB driver knobs (NebParams) ------------------------------------
-    config.mode = mapMode(neb.getMode());
-    config.acquisition = mapAcquisition(neb.getAcquisition());
-    config.conv_tol = neb.getConvergedForce();
-    config.max_outer_iter = neb.getMaxIterations();
-    config.max_inner_iter_gp = neb.getMaxInnerIter();
-    config.spring_constant = neb.getSpringConstant();
-    config.spring_constant_min = neb.getSpringConstantMin();
-    config.use_geometric_spring = neb.getGeometricSpring();
-    config.climbing_image = neb.getClimbingImage();
-    config.climbing_image_converged_only = neb.getClimbingImageConvergedOnly();
-    config.ci_activation_tol = neb.getCiActivationTol();
-    config.ci_activation_factor = neb.getCiActivationFactor();
-    config.use_idpp = neb.getIdpp();
-    config.use_sidpp = neb.getSidpp();
-    config.sidpp_alpha = neb.getSidppAlpha();
-    config.sidpp_geodesic = neb.getSidppGeodesic();
-    config.use_geodesic_image_prior = neb.getGeodesicImagePrior();
-    config.reparam_period = neb.getReparamPeriod();
-    config.reparam_tol = neb.getReparamTol();
-    config.eon_inner_mode = neb.getEonInnerMode();
-    config.use_three_phase_picker = neb.getThreePhasePicker();
-    config.seed_full_chain = neb.getSeedFullChain();
-    config.evals_per_iter = neb.getOieEvals();
-    config.per_image_min_train = neb.getPerImageMinTrain();
-    config.per_image_knn = neb.getPerImageKnn();
-    config.imspe_refit_skip_relative_tol = neb.getImspeRefitSkipRelativeTol();
-    config.theta_shift_skip_tol = neb.getThetaShiftSkipTol();
-    config.theta_shift_skip_auto = neb.getThetaShiftSkipAuto();
-    config.scalefree_trust = neb.getScalefreeTrust();
-    config.scalefree_tau = neb.getScalefreeTau();
-
-    // --- NEB L-BFGS inner-relaxation controls -----------------------------
-    auto lbfgs = neb.getLbfgs();
-    config.lbfgs_max_move = lbfgs.getMaxMove();
-    config.lbfgs_memory = lbfgs.getMemory();
-    config.lbfgs_inverse_curvature = lbfgs.getInverseCurvature();
-    config.lbfgs_finite_difference = lbfgs.getFiniteDifference();
-    config.lbfgs_auto_scale = lbfgs.getAutoScale();
-    config.lbfgs_angle_reset = lbfgs.getAngleReset();
-    config.lbfgs_distance_reset = lbfgs.getDistanceReset();
-    config.lbfgs_sketch_history = lbfgs.getSketchHistory();
-    config.lbfgs_sketch_seed = lbfgs.getSketchSeed();
-    config.lbfgs_sketch_h0_rank = lbfgs.getSketchH0Rank();
-    config.lbfgs_sketch_h0_eps = lbfgs.getSketchH0Eps();
-
-    // --- Trust region / certifier ------------------------------------------
-    auto trust = neb.getTrust();
-    config.trust_metric = mapDistanceMetric(trust.getMetric());
-    config.use_adaptive_trust = trust.getUseAdaptive();
-    config.trust_radius = trust.getRadius();
-    config.trust_adaptive_A = trust.getAdaptiveA();
-    config.trust_adaptive_floor = trust.getAdaptiveFloor();
-    config.trust_t_min = trust.getTMin();
-    config.trust_delta_explore = trust.getDeltaExplore();
-    config.trust_half_life = trust.getHalfLife();
-    config.trust_ratio_at_limit = trust.getRatioAtLimit();
+    applyCoreNebConfig(params, config);
 
     // --- Uncertainty / variance arm ----------------------------------------
     auto uncertainty = params.getUncertainty();
@@ -293,7 +329,6 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 
     // --- Shared GP conditioning blocks -----------------------------------
     auto hssvd = params.getHsSvd();
-    config.use_hssvd_solver = hssvd.getUseSolver();
     config.use_hssvd_objective_contractions =
         hssvd.getUseObjectiveContractions();
     config.hssvd_dual_chop_tol = hssvd.getDualChopTol();
@@ -302,12 +337,8 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     config.hssvd_local_active_set_size = hssvd.getLocalActiveSetSize();
     config.hssvd_local_posterior_active_set_size =
         hssvd.getLocalPosteriorActiveSetSize();
-    config.principled_nugget = hssvd.getPrincipledNugget();
-    config.kappa_max = hssvd.getKappaMax();
 
     auto optimizer = params.getOptimizer();
-    config.use_ls_prior =
-        optimizer.getLengthScalePriors().getLengthScalePrior();
     if (optimizer.getWorkflowModeExplicit() ||
         optimizer.getWorkflowMode() !=
             gpr::schema::HyperparameterWorkflowMode::INLA) {
@@ -341,22 +372,7 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 void applyOciConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                              gpr::neb::OCINEBConfig& config)
 {
-    auto neb = requireNeb(params, "applyOciConfigFromCapnp");
-    auto mmf = neb.getMmf();
-
-    config.use_mmf = mmf.getUseMmf();
-    config.dest_minmode_dimer = mmf.getDestMinmodeDimer();
-    config.trigger_force = mmf.getTriggerForce();
-    config.trigger_factor = mmf.getTriggerFactor();
-    config.max_steps = mmf.getMaxSteps();
-    config.alignment_cos_tol = mmf.getAngleTol();
-    config.dimer_max_phases = mmf.getMaxPhases();
-    config.dimer_max_inner_iter = mmf.getMaxInnerIter();
-    config.dimer_max_rot_iter = mmf.getMaxRotIter();
-    config.dimer_eval_image1 = mmf.getEvalImage1();
-    config.perturb_along_tangent = mmf.getPerturb();
-    config.keep_force_improving_burst = mmf.getKeepImproving();
-    config.dimer_imspe_soft_threshold = mmf.getImspeSoftThreshold();
+    applyCoreOciConfig(params, config);
 
     auto uncertainty = params.getUncertainty();
     const double accept_tau = uncertainty.getAcceptTau();
@@ -409,14 +425,14 @@ void loadNebConfigFromCapnp(const std::string& filename,
                             gpr::neb::GPNEBConfig& config)
 {
     UnifiedConfigMessage message(filename);
-    applyNebConfigFromCapnp(message.reader(), config);
+    applyCoreNebConfig(message.reader(), config);
 }
 
 void loadOciMmfConfigFromCapnp(const std::string& filename,
                                gpr::neb::OCINEBConfig& config)
 {
     UnifiedConfigMessage message(filename);
-    applyOciConfigFromCapnp(message.reader(), config);
+    applyCoreOciConfig(message.reader(), config);
 }
 
 }  // namespace gpr::io
