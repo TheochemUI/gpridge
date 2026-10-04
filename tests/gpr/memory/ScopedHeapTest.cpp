@@ -2,14 +2,14 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#include "gpr/memory/ScopedHeap.h"
-
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
+
+#include "gpr/memory/ScopedHeap.h"
 
 namespace {
 
@@ -18,10 +18,17 @@ struct alignas(128) AlignedValue {
 };
 
 struct CountedValue {
-    explicit CountedValue(int& count) : count_(&count) { ++*count_; }
-    CountedValue(const CountedValue& other) : CountedValue(*other.count_) {}
-    CountedValue(CountedValue&& other) noexcept : CountedValue(*other.count_) {}
-    ~CountedValue() { --*count_; }
+    explicit CountedValue(int& count) : count_(&count)
+    {
+        ++*count_;
+    }
+    CountedValue(const CountedValue& other) : CountedValue(*other.count_) { }
+    CountedValue(CountedValue&& other) noexcept
+        : CountedValue(*other.count_) { }
+    ~CountedValue()
+    {
+        --*count_;
+    }
     int* count_;
 };
 
@@ -34,15 +41,15 @@ TEST(ScopedHeapTest, ReturnedContainerRetainsStorageAndAlignment)
         result[1].data[7] = 42;
         return result;
     }();
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(values.data()) %
-                  alignof(AlignedValue),
-              0U);
+    EXPECT_EQ(
+        reinterpret_cast<std::uintptr_t>(values.data()) % alignof(AlignedValue),
+        0U);
     EXPECT_EQ(values[1].data[7], 42U);
     values.resize(100);
     EXPECT_EQ(values[1].data[7], 42U);
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(values.data()) %
-                  alignof(AlignedValue),
-              0U);
+    EXPECT_EQ(
+        reinterpret_cast<std::uintptr_t>(values.data()) % alignof(AlignedValue),
+        0U);
 }
 
 TEST(ScopedHeapTest, ReboundAllocatorAndMovedHandlesKeepIndependentContainers)
@@ -73,7 +80,8 @@ TEST(ScopedHeapTest, ElementDestructorsRunBeforeHeapStorageIsReleased)
     {
         auto values = heap.make_vector<CountedValue>();
         values.reserve(4);
-        for (int i = 0; i < 4; ++i) values.emplace_back(live);
+        for (int i = 0; i < 4; ++i)
+            values.emplace_back(live);
         EXPECT_EQ(live, 4);
         values.clear();
         EXPECT_EQ(live, 0);
@@ -87,9 +95,8 @@ TEST(ScopedHeapTest, AllocationSizeOverflowIsRejected)
 {
     gpr::memory::ScopedHeap heap;
     auto allocator = heap.allocator<std::uint64_t>();
-    const auto count = std::numeric_limits<std::size_t>::max() /
-                          sizeof(std::uint64_t) +
-                      1;
+    const auto count =
+        std::numeric_limits<std::size_t>::max() / sizeof(std::uint64_t) + 1;
     EXPECT_THROW((void)allocator.allocate(count), std::bad_array_new_length);
 }
 
