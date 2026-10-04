@@ -2,7 +2,7 @@
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
 # Accepted-step convergence policies use an additive C options record.
-revision = 3b79535698d9a93e48fa8cb061bdee2c7be30811
+revision = b278e86d5664209c500f8c70efe6ecda286acecd
 
 [provide]
 dependency_names = rgmin
