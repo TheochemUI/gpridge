@@ -432,6 +432,184 @@ inline void choleskyInverseLower(DistributedState& st, const double* L,
 
 
 /**
+ * Brings the border tiles (tile rows from first_new on) of a partly factored
+ * matrix to the state they have in a right-looking factorization after the
+ * panel steps 0 .. first_new - 1: every border tile (i, j) with j < first_new
+ * holds L_ij, and every border tile (i1, i2) with i2 >= first_new has received
+ * the updates of those panels, in ascending panel order. The tiles of the
+ * factored block move once, to the process rows that own border tiles, in
+ * place of a broadcast of every panel to every rank. Collective.
+ */
+inline void extendBorder(DistributedState& st,
+                         const DistributedState::TileCommunicators& comms,
+                         const TileGeometry& g, double* A, int lld, int n,
+                         int first_new, int tiles)
+{
+    const int nb = g.nb;
+    const int np = st.nprocs();
+    std::vector<char> row_has_border(static_cast<std::size_t>(g.nprow), 0);
+    std::vector<int> mine;  // border tile rows of this process row
+    for (int i = first_new; i < tiles; ++i) {
+        row_has_border[static_cast<std::size_t>(g.ownerRow(i))] = 1;
+        if (g.ownerRow(i) == g.myrow) mine.push_back(i);
+    }
+    const auto world_rank = [&](int row, int col) {
+        return comms.rank_of[static_cast<std::size_t>(row) * g.npcol + col];
+    };
+    // L_ik for k < j, replicated along the process row, one block row per
+    // border tile of this process row.
+    std::vector<Eigen::MatrixXd> xrow;
+    for (const int i: mine)
+        xrow.emplace_back(g.span(i, n), static_cast<Eigen::Index>(first_new) * nb);
+
+    std::vector<int> send_counts(np), recv_counts(np), send_displs(np),
+        recv_displs(np);
+    std::vector<double> send, recv;
+    std::vector<double> row_buffer;
+    for (int j = 0; j < first_new; ++j) {
+        const int jr = g.ownerRow(j), jc = g.ownerCol(j);
+        const auto tiles_in_column = [&](int column) {
+            int count = 0;
+            for (int k = column; k <= j; k += g.npcol) ++count;
+            return count;
+        };
+        // Tile row j of the factor goes from its owners (jr, column) to the
+        // border-owning ranks of process column jc.
+        std::fill(send_counts.begin(), send_counts.end(), 0);
+        std::fill(recv_counts.begin(), recv_counts.end(), 0);
+        for (int column = 0; column < g.npcol; ++column) {
+            const int count = tiles_in_column(column);
+            if (count == 0) continue;
+            const int source = world_rank(jr, column);
+            for (int row = 0; row < g.nprow; ++row) {
+                if (!row_has_border[static_cast<std::size_t>(row)]) continue;
+                const int target = world_rank(row, jc);
+                const int size = count * nb * nb;
+                if (source == st.myrank()) send_counts[target] = size;
+                if (target == st.myrank()) recv_counts[source] = size;
+            }
+        }
+        int send_total = 0, recv_total = 0;
+        for (int r = 0; r < np; ++r) {
+            send_displs[r] = 0;  // every target receives the same payload
+            recv_displs[r] = recv_total;
+            recv_total += recv_counts[r];
+            send_total = std::max(send_total, send_counts[r]);
+        }
+        send.assign(static_cast<std::size_t>(send_total), 0.0);
+        if (send_total > 0) {
+            std::size_t at = 0;
+            for (int k = g.mycol; k <= j; k += g.npcol) {
+                TileMap tile = tileAt(A, lld, g, j, k, nb, nb);
+                Eigen::Map<Eigen::MatrixXd> out(send.data() + at, nb, nb);
+                if (k == j)
+                    out = Eigen::MatrixXd(
+                        Eigen::MatrixXd(tile).triangularView<Eigen::Lower>());
+                else
+                    out = tile;
+                at += static_cast<std::size_t>(nb) * nb;
+            }
+        }
+        recv.assign(static_cast<std::size_t>(recv_total), 0.0);
+        MPI_Alltoallv(send.data(), send_counts.data(), send_displs.data(),
+                      MPI_DOUBLE, recv.data(), recv_counts.data(),
+                      recv_displs.data(), MPI_DOUBLE, st.world_comm());
+
+        if (!mine.empty() && g.mycol == jc) {
+            const auto factor_tile = [&](int k) {
+                const int source = world_rank(jr, g.ownerCol(k));
+                const int position = (k - g.ownerCol(k)) / g.npcol;
+                return Eigen::Map<const Eigen::MatrixXd>(
+                    recv.data() + recv_displs[source] +
+                        static_cast<std::size_t>(position) * nb * nb,
+                    nb, nb);
+            };
+            const Eigen::MatrixXd upper = factor_tile(j).transpose();
+            parallelFor(static_cast<long>(mine.size()), [&](long q) {
+                const int i = mine[static_cast<std::size_t>(q)];
+                const int bi = g.span(i, n);
+                TileMap tile = tileAt(A, lld, g, i, j, bi, nb);
+                Eigen::MatrixXd pending = tile;
+                for (int k = 0; k < j; ++k) {
+                    const Eigen::Map<const Eigen::MatrixXd> lk = factor_tile(k);
+                    pending.noalias() -=
+                        xrow[static_cast<std::size_t>(q)].middleCols(
+                            static_cast<Eigen::Index>(k) * nb, nb) *
+                        lk.transpose();
+                }
+                const Eigen::MatrixXd solved =
+                    upper.triangularView<Eigen::Upper>()
+                        .solve<Eigen::OnTheRight>(pending);
+                tile = solved;
+                xrow[static_cast<std::size_t>(q)].middleCols(
+                    static_cast<Eigen::Index>(j) * nb, nb) = solved;
+            });
+        }
+        // The solved tiles of column j reach the whole process row.
+        if (!mine.empty()) {
+            std::size_t size = 0;
+            for (const int i: mine) size += static_cast<std::size_t>(g.span(i, n)) * nb;
+            row_buffer.assign(size, 0.0);
+            if (g.mycol == jc) {
+                std::size_t at = 0;
+                for (std::size_t q = 0; q < mine.size(); ++q) {
+                    const int bi = g.span(mine[q], n);
+                    Eigen::Map<Eigen::MatrixXd>(row_buffer.data() + at, bi, nb) =
+                        xrow[q].middleCols(static_cast<Eigen::Index>(j) * nb, nb);
+                    at += static_cast<std::size_t>(bi) * nb;
+                }
+            }
+            MPI_Bcast(row_buffer.data(), static_cast<int>(size), MPI_DOUBLE, jc,
+                      comms.row);
+            if (g.mycol != jc) {
+                std::size_t at = 0;
+                for (std::size_t q = 0; q < mine.size(); ++q) {
+                    const int bi = g.span(mine[q], n);
+                    xrow[q].middleCols(static_cast<Eigen::Index>(j) * nb, nb) =
+                        Eigen::Map<const Eigen::MatrixXd>(row_buffer.data() + at,
+                                                          bi, nb);
+                    at += static_cast<std::size_t>(bi) * nb;
+                }
+            }
+        }
+    }
+
+    // Updates among the border tiles from the panels 0 .. first_new - 1, in
+    // ascending panel order. Tile (i1, i2) lives on (ownerRow(i1),
+    // ownerCol(i2)); it needs the block row of i2 from the process row that
+    // owns i2.
+    std::vector<Eigen::MatrixXd> column_rows(static_cast<std::size_t>(tiles));
+    for (int i2 = first_new; i2 < tiles; ++i2) {
+        if (g.ownerCol(i2) != g.mycol) continue;
+        Eigen::MatrixXd& block = column_rows[static_cast<std::size_t>(i2)];
+        block.resize(g.span(i2, n), static_cast<Eigen::Index>(first_new) * nb);
+        if (g.ownerRow(i2) == g.myrow) {
+            for (std::size_t q = 0; q < mine.size(); ++q)
+                if (mine[q] == i2) block = xrow[q];
+        }
+        MPI_Bcast(block.data(), static_cast<int>(block.size()), MPI_DOUBLE,
+                  g.ownerRow(i2), comms.col);
+    }
+    std::vector<std::pair<int, int>> pairs;
+    for (std::size_t q = 0; q < mine.size(); ++q)
+        for (int i2 = first_new; i2 <= mine[q]; ++i2)
+            if (g.ownerCol(i2) == g.mycol)
+                pairs.emplace_back(static_cast<int>(q), i2);
+    parallelFor(static_cast<long>(pairs.size()), [&](long u) {
+        const std::size_t q = static_cast<std::size_t>(pairs[static_cast<std::size_t>(u)].first);
+        const int i1 = mine[q];
+        const int i2 = pairs[static_cast<std::size_t>(u)].second;
+        const int b1 = g.span(i1, n), b2 = g.span(i2, n);
+        TileMap target = tileAt(A, lld, g, i1, i2, b1, b2);
+        const Eigen::MatrixXd& other = column_rows[static_cast<std::size_t>(i2)];
+        for (int j = 0; j < first_new; ++j)
+            target.noalias() -=
+                xrow[q].middleCols(static_cast<Eigen::Index>(j) * nb, nb) *
+                other.middleCols(static_cast<Eigen::Index>(j) * nb, nb).transpose();
+    });
+}
+
+/**
  * Cholesky factorization of the lower triangle of the tiled symmetric
  * positive definite matrix A, in place: on success the lower triangle holds
  * L with A = L L^T. Right-looking tile algorithm: the diagonal tile is
@@ -463,7 +641,9 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
     std::vector<std::size_t> row_offset, col_offset;
     Eigen::MatrixXd scratch;
 
-    for (int k = 0; k < tiles; ++k) {
+    if (first_new > 0 && first_new < tiles)
+        extendBorder(st, comms, g, A, lld, n, first_new, tiles);
+    for (int k = first_new; k < tiles; ++k) {
         const int kr = g.ownerRow(k);
         const int kc = g.ownerCol(k);
         const int bk = g.span(k, n);
@@ -506,26 +686,19 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             const Eigen::MatrixXd upper =
                 Eigen::Map<const Eigen::MatrixXd>(diagonal.data(), bk, bk)
                     .transpose();
-            for (std::size_t q = 0; q < panel_rows.size(); ++q) {
-                const int i = panel_rows[q];
+            parallelFor(static_cast<long>(panel_rows.size()), [&](long q) {
+                const int i = panel_rows[static_cast<std::size_t>(q)];
                 const int bi = g.span(i, n);
                 TileMap tile = tileAt(A, lld, g, i, k, bi, bk);
-                scratch = tile;
-                if (i < first_new) {
-                    // Tile of the factored block: already final.
-                    Eigen::Map<Eigen::MatrixXd>(row_panel.data() + row_offset[q],
-                                                bi, bk) = scratch;
-                    continue;
-                }
                 // X L^T = A_ik with L^T as an explicit upper factor.
                 const Eigen::MatrixXd solved_tile =
-                    upper.triangularView<Eigen::Upper>()
-                        .solve<Eigen::OnTheRight>(scratch);
-                scratch = solved_tile;
-                tile = scratch;
-                Eigen::Map<Eigen::MatrixXd>(row_panel.data() + row_offset[q],
-                                            bi, bk) = scratch;
-            }
+                    upper.triangularView<Eigen::Upper>().solve<Eigen::OnTheRight>(
+                        Eigen::MatrixXd(tile));
+                tile = solved_tile;
+                Eigen::Map<Eigen::MatrixXd>(
+                    row_panel.data() + row_offset[static_cast<std::size_t>(q)],
+                    bi, bk) = solved_tile;
+            });
         }
         if (row_size > 0)
             MPI_Bcast(row_panel.data(), static_cast<int>(row_size), MPI_DOUBLE,
