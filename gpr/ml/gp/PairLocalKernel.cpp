@@ -376,6 +376,63 @@ void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
     }
 }
 
+void TileEvaluator::action(const double* vector, bool transpose,
+                           Eigen::MatrixXd& out) const
+{
+    const Eigen::Index dof = geometry_.dof;
+    const Eigen::Index groups = s_t_.size();
+    const Eigen::Map<const Eigen::VectorXd> gradient(vector + 1, dof);
+    Eigen::MatrixXd products = Eigen::MatrixXd::Zero(groups, dof);
+    for (Eigen::Index f = 0;
+         f < static_cast<Eigen::Index>(geometry_.pairs.size()); ++f) {
+        const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
+        const double weight = weights_.inverse_square(pair.type);
+        if (weight == 0.0) continue;
+        const Eigen::Vector3d left =
+            geometry_.grad.block(i_, 3 * f, 1, 3).transpose();
+        const Eigen::Vector3d right =
+            right_.grad.block(j_, 3 * f, 1, 3).transpose();
+        Eigen::Vector3d difference = gradient.segment<3>(3 * pair.first);
+        if (pair.second >= 0)
+            difference -= gradient.segment<3>(3 * pair.second);
+        const Eigen::Vector3d product =
+            transpose ? (weight * left.dot(difference)) * right
+                      : (weight * right.dot(difference)) * left;
+        products.block<1, 3>(groupIndex(pair.type), 3 * pair.first) +=
+            product.transpose();
+        if (pair.second >= 0)
+            products.block<1, 3>(groupIndex(pair.type), 3 * pair.second) -=
+                product.transpose();
+    }
+    const double energy = vector[0] +
+                          (transpose ? -g_.dot(gradient) : h_.dot(gradient));
+    out.setZero(parameterCount(), dof + 1);
+    out(0, 0) = kernel_ * energy;
+    out.row(0).tail(dof) = (2.0 * kernel_) * products.colwise().sum();
+    if (transpose)
+        out.row(0).tail(dof) += (kernel_ * energy) * h_.transpose();
+    else
+        out.row(0).tail(dof) -= (kernel_ * energy) * g_.transpose();
+    for (Eigen::Index t = 0; t < groups; ++t) {
+        const Eigen::Index parameter = 1 + lengthIndex(t);
+        const double projection =
+            transpose ? gt_.row(t).dot(gradient) : ht_.row(t).dot(gradient);
+        out.row(parameter) += (2.0 * s_t_(t)) * out.row(0);
+        out(parameter, 0) += (transpose ? 2.0 : -2.0) * kernel_ * projection;
+        if (transpose) {
+            out.row(parameter).tail(dof) +=
+                kernel_ * (-2.0 * energy * ht_.row(t) -
+                           2.0 * projection * h_.transpose() -
+                           4.0 * products.row(t));
+        } else {
+            out.row(parameter).tail(dof) +=
+                kernel_ * (2.0 * energy * gt_.row(t) +
+                           2.0 * projection * g_.transpose() -
+                           4.0 * products.row(t));
+        }
+    }
+}
+
 void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
 {
     const Eigen::Index dof = geometry_.dof;
