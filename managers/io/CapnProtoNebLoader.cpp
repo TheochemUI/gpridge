@@ -106,7 +106,8 @@ gpr::HyperparameterOptimizationMode mapHyperparameterWorkflowMode(
         case S::INLA:
             return gpr::HyperparameterOptimizationMode::INLA;
     }
-    throw std::invalid_argument("Unknown hyperparameter workflow in configuration");
+    throw std::invalid_argument(
+        "Unknown hyperparameter workflow in configuration");
 }
 
 gpr::HyperparameterObjectiveMode mapHyperparameterObjective(
@@ -121,7 +122,8 @@ gpr::HyperparameterObjectiveMode mapHyperparameterObjective(
         case S::BLOCK_LOO:
             return gpr::HyperparameterObjectiveMode::LOCAL_LOO;
     }
-    throw std::invalid_argument("Unknown hyperparameter objective in configuration");
+    throw std::invalid_argument(
+        "Unknown hyperparameter objective in configuration");
 }
 
 gpr::neb::MetatomicSO3Policy mapSo3Policy(gpr::schema::MetatomicSo3Policy p)
@@ -135,7 +137,8 @@ gpr::neb::MetatomicSO3Policy mapSo3Policy(gpr::schema::MetatomicSo3Policy p)
         case S::ALWAYS:
             return gpr::neb::MetatomicSO3Policy::Always;
     }
-    throw std::invalid_argument("Unknown rotational averaging policy in configuration");
+    throw std::invalid_argument(
+        "Unknown rotational averaging policy in configuration");
 }
 
 // Collapses the 4-way VarianceArm enum onto the use_psis_laplace /
@@ -152,7 +155,8 @@ void applyVarianceArm(gpr::schema::VarianceArm arm,
         case S::NONE:
             break;
         default:
-            throw std::invalid_argument("Unknown variance arm in configuration");
+            throw std::invalid_argument(
+                "Unknown variance arm in configuration");
     }
     config.use_psis_laplace = (arm == S::PSIS_RANDOM);
     config.use_psis_deterministic = (arm == S::PSIS_DETERMINISTIC);

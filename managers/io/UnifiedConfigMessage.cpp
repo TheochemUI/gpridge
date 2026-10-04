@@ -77,8 +77,8 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path)
             "Configuration must contain complete Cap'n Proto words: " + path);
     }
     storage.size = static_cast<std::size_t>(file_stats.st_size);
-    void* mapped = mmap(nullptr, storage.size, PROT_READ, MAP_PRIVATE,
-                        storage.fd, 0);
+    void* mapped =
+        mmap(nullptr, storage.size, PROT_READ, MAP_PRIVATE, storage.fd, 0);
     if (mapped == MAP_FAILED) {
         throw std::runtime_error("Could not map configuration: " + path);
     }
@@ -95,7 +95,8 @@ UnifiedConfigMessage::~UnifiedConfigMessage() = default;
 gpr::schema::InputParameters::Reader UnifiedConfigMessage::reader() const
 {
     if (toml_message_) {
-        return toml_message_->getRoot<gpr::schema::InputParameters>().asReader();
+        return toml_message_->getRoot<gpr::schema::InputParameters>()
+            .asReader();
     }
     return binary_->message->getRoot<gpr::schema::InputParameters>();
 }
