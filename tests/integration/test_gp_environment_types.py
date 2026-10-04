@@ -95,6 +95,14 @@ class EnvironmentTypesTest(unittest.TestCase):
         self.assertEqual(len(set(labels)), 2)
         self.assertNotEqual(labels[0], labels[2])
 
+    def test_rounding_error_in_distances_is_not_a_gap(self):
+        noise = np.array(
+            [[0, 1e-16, 2e-16], [1e-16, 0, 3e-16], [2e-16, 3e-16, 0]], dtype=float
+        )
+        self.assertEqual(env.largest_gap_threshold(noise), 3e-16)
+        separated = np.array([[0, 1e-16, 0.5], [1e-16, 0, 0.5], [0.5, 0.5, 0]])
+        self.assertEqual(env.largest_gap_threshold(separated), 1e-16)
+
     def test_endpoint_correspondence_is_validated(self):
         frame = Atoms("OH", positions=[[0, 0, 0], [1, 0, 0]])
         with self.assertRaisesRegex(ValueError, "atom order"):
