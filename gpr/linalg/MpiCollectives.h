@@ -8,7 +8,10 @@
 #include <stdexcept>
 #include <vector>
 
+#include <algorithm>
+#include <cstdint>
 #include "CompensatedSum.h"
+#include "ExactSum.h"
 #include "MpiContext.h"
 
 namespace gpr::linalg {
@@ -114,6 +117,40 @@ inline void compensated_sum_bcast(CompensatedSum* data, int count,
     }
 #else
     (void)data;
+    throw std::logic_error("distributed reduction requires MPI");
+#endif
+}
+
+/// Replace each accumulator by the exact sum over the process group and
+/// replicate the result. Digits are integers, so the reduction is
+/// associative: the outcome does not depend on the rank count, the reduction
+/// tree or the way the addends were split over ranks.
+inline void exact_sum_bcast(ExactSum* sums, int count,
+                            const MpiContext& context)
+{
+    if (count <= 0 || context.nprocs == 1) return;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    constexpr int kDigits = ExactSum::kLimbs;
+    std::vector<std::int64_t> digits(static_cast<std::size_t>(count) * kDigits);
+    std::vector<double> nonfinite(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        sums[i].normalize();
+        std::copy_n(sums[i].limbs(), kDigits,
+                    digits.data() + static_cast<std::size_t>(i) * kDigits);
+        nonfinite[static_cast<std::size_t>(i)] = sums[i].nonfinite();
+    }
+    MPI_Allreduce(MPI_IN_PLACE, digits.data(),
+                  static_cast<int>(digits.size()), MPI_INT64_T, MPI_SUM,
+                  context.comm);
+    MPI_Allreduce(MPI_IN_PLACE, nonfinite.data(), count, MPI_DOUBLE, MPI_SUM,
+                  context.comm);
+    for (int i = 0; i < count; ++i) {
+        sums[i].assignLimbs(digits.data() +
+                            static_cast<std::size_t>(i) * kDigits);
+        sums[i].setNonfinite(nonfinite[static_cast<std::size_t>(i)]);
+    }
+#else
+    (void)sums;
     throw std::logic_error("distributed reduction requires MPI");
 #endif
 }
