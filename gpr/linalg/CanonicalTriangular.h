@@ -346,6 +346,24 @@ inline void trsmLowerFactor(DistributedState& st, const double* L,
     trsm(st, Triangle::Upper, U.data(), desc_l, B, desc_b, n, ncols, false);
 }
 
+/// Same as trsmLowerFactor for the factor cached in st: the transposed
+/// factor is built once per factorization and reused by every back
+/// substitution.
+inline void trsmCachedLowerFactor(DistributedState& st, double* B,
+                                  const int* desc_b, int n, int ncols,
+                                  bool transpose)
+{
+    if (!transpose) {
+        trsm(st, Triangle::Lower, st.cached_L(), st.cached_L_desc(), B, desc_b,
+             n, ncols, false);
+        return;
+    }
+    if (!st.has_cached_U())
+        st.cache_U(transposeFactor(st, st.cached_L(), st.cached_L_desc(), n));
+    trsm(st, Triangle::Upper, st.cached_U(), st.cached_L_desc(), B, desc_b, n,
+         ncols, false);
+}
+
 /// Gram matrix X^T X of a replicated matrix, accumulated over row tiles in
 /// ascending order with one dense product per (column tile, column tile,
 /// row tile). Every rank evaluates it from identical data in the same order,

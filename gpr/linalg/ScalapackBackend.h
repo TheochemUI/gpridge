@@ -261,8 +261,7 @@ inline void cached_trsm_left_lower(
     // task team and requires a single BLAS thread inside each task.
     // Tile-ordered substitution: the result does not depend on the grid.
     (void)fn;
-    canonical::trsmLowerFactor(st, st.cached_L(), st.cached_L_desc(), b_buf,
-                               desc_b, m, ncols, transpose);
+    canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols, transpose);
 #endif
 }
 
