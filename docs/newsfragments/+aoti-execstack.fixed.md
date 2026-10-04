@@ -1,0 +1,1 @@
+UMA AOTI ``.pt2`` packages whose ``wrapper.so`` carries an executable-stack flag (PT_GNU_STACK PF_X) now load: UmaPot clears the flag before dlopen, and ``scripts/clear_aoti_execstack.py`` rewrites existing packages. Packages exported with a read-write GNU_STACK need no change.
