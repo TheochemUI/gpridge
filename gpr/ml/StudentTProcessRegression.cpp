@@ -88,13 +88,7 @@ void StudentTProcessRegression::evaluateGradient(const EigenMatrix& x,
     double correction_factor = (1.0 - tp_scale) * 0.5;
 
     if (std::abs(correction_factor) > 1e-30) {
-        Eigen::VectorXd alpha;
-        if (use_precision_) {
-            const EigenMatrix precision = backend().cholesky_inverse(L);
-            alpha.noalias() = precision * permuteTrainingVector(y);
-        } else {
-            alpha = backend().back_solve(L, b);
-        }
+        const Eigen::VectorXd alpha = backend().back_solve(L, b);
 
         Eigen::VectorXd uDdim;
         extractUniqueIndices(x_ind, uDdim);
