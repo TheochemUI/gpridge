@@ -4710,6 +4710,18 @@ TEST(RgpotAbiTest, MismatchedStampsAreRefusedWithBothNamed)
 }
 #endif
 
+TEST(AbiReportTest, LinesUseTheStartupReportFormat)
+{
+    for (const auto& line: gpr::abi::reportLines()) {
+        EXPECT_EQ(line.rfind("[startup] abi library=", 0), 0u) << line;
+        EXPECT_NE(line.find(" header="), std::string::npos) << line;
+        EXPECT_NE(line.find(" loaded="), std::string::npos) << line;
+        EXPECT_NE(line.find(" status="), std::string::npos) << line;
+    }
+    EXPECT_EQ(gpr::startup::line("engine", {{"abi", "1"}, {"arm", "UmaParams"}}),
+              "[startup] engine abi=1 arm=UmaParams");
+}
+
 TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
 {
     const auto libraries = gpr::abi::libraries();
@@ -4719,7 +4731,7 @@ TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
     EXPECT_EQ(libraries[2].name, "readcon-db");
     EXPECT_EQ(libraries[3].name, "rgpot-core");
     for (const auto& line: gpr::abi::reportLines())
-        EXPECT_EQ(line.rfind("[abi] ", 0), 0u) << line;
+        EXPECT_EQ(line.rfind("[startup] abi ", 0), 0u) << line;
 #ifdef GPR_RGPOT_ABI_CHECKED
     EXPECT_TRUE(libraries[3].verified) << gpr::abi::format(libraries[3]);
     EXPECT_NE(gpr::abi::format(libraries[3]).find("verified"),

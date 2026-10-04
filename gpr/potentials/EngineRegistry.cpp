@@ -8,6 +8,7 @@
 
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/Sha256.h"
+#include "gpr/StartupReport.h"
 
 // The params messages come from rgpot's RPC schema, which a build without
 // the RPC arm does not generate.
@@ -178,15 +179,17 @@ EngineReport reportEngine(const EnginePotential& engine,
 
 std::string formatEngineReport(const EngineReport& report)
 {
-    std::string line = "oracle engine: library=" + report.resolved_path +
-                       " abi=" + std::to_string(report.abi_version) +
-                       " arm=" + report.params_arm;
+    std::vector<gpr::startup::Field> fields = {
+        {"library", report.resolved_path},
+        {"abi", std::to_string(report.abi_version)},
+        {"arm", report.params_arm}};
     if (!report.model_path.empty()) {
-        line +=
-            " model=" + report.model_path + " sha256=" +
-            (report.model_sha256.empty() ? "unreadable" : report.model_sha256);
+        fields.emplace_back("model", report.model_path);
+        fields.emplace_back("sha256", report.model_sha256.empty()
+                                          ? "unreadable"
+                                          : report.model_sha256);
     }
-    return line;
+    return gpr::startup::line("engine", fields);
 }
 
 bool recordEngineProvenance(const EngineReport& report)

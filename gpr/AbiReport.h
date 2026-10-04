@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "StartupReport.h"
+
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #endif
@@ -41,9 +43,19 @@ struct LibraryStatus {
 
 [[nodiscard]] inline std::string format(const LibraryStatus& status)
 {
-    return "[abi] " + status.name + ": header " + status.header +
-           ", library " + status.library + ", " +
-           (status.verified ? "verified" : "UNVERIFIED");
+    // Stamps print as "<major>.<minor>/<layout>"; a reason has no spaces.
+    const auto compact = [](std::string text) {
+        for (std::size_t at; (at = text.find(" layout ")) != std::string::npos;)
+            text.replace(at, 8, "/");
+        for (char& c: text)
+            if (c == ' ') c = '_';
+        return text;
+    };
+    return startup::line(
+        "abi", {{"library", status.name},
+                {"header", compact(status.header)},
+                {"loaded", compact(status.library)},
+                {"status", status.verified ? "verified" : "UNVERIFIED"}});
 }
 
 /// Every library gpr_optim checks, in a fixed order. A library that is not
@@ -119,7 +131,7 @@ inline void requireAllOrExit()
     try {
         requireAll();
     } catch (const std::exception& error) {
-        std::cerr << "[abi] " << error.what() << std::endl;
+        std::cerr << "[startup] abi-error " << error.what() << std::endl;
 #ifdef GPR_LINALG_SCALAPACK
         int up = 0;
         int finalized = 0;
