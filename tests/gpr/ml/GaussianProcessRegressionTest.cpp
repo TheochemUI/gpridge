@@ -14523,4 +14523,19 @@ TEST_F(GaussianProcessRegressionTest,
                 1.0e-4 * std::max(1.0, std::abs(reference)));
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       PhysicalDiagonalRegularizationAddsJitterToTheLikelihoodVariance)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    this->getLikGaussian().setSigma2(1.0e-5);
+
+    this->setJitterSigma2(0.0);
+    EXPECT_DOUBLE_EQ(this->getPhysicalTotalDiagonalRegularization(),
+                     1.0e-5);
+
+    this->setJitterSigma2(1.0e-4);
+    EXPECT_DOUBLE_EQ(this->getPhysicalTotalDiagonalRegularization(), 1.1e-4);
+    EXPECT_GT(this->getPhysicalTotalDiagonalRegularization(), 1.0e-5);
+}
+
 }  // namespace gpr::tests
