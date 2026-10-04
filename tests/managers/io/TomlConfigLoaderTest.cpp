@@ -214,10 +214,12 @@ TEST(TomlConfigLoader, OmittedOptimizerChoicesPreserveProfileSelection)
     std::remove(path.c_str());
     gpr::neb::GPNEBConfig config;
     config.hyperparameter_mode = gpr::HyperparameterOptimizationMode::SCG;
-    config.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOCAL_LOO;
+    config.hyperparameter_objective =
+        gpr::HyperparameterObjectiveMode::LOCAL_LOO;
     gpr::io::applyNebConfigFromCapnp(
         message.getRoot<gpr::schema::InputParameters>().asReader(), config);
-    EXPECT_EQ(config.hyperparameter_mode, gpr::HyperparameterOptimizationMode::SCG);
+    EXPECT_EQ(config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::SCG);
     EXPECT_EQ(config.hyperparameter_objective,
               gpr::HyperparameterObjectiveMode::LOCAL_LOO);
     EXPECT_FALSE(config.hyperparameter_objective_explicit);
@@ -226,7 +228,8 @@ TEST(TomlConfigLoader, OmittedOptimizerChoicesPreserveProfileSelection)
 TEST(TomlConfigLoader, ExplicitDefaultOptimizerChoicesSurviveSerialization)
 {
     const auto path = writeTempToml(
-        "[gp]\nhyperparameter_mode = 'inla'\nhyperparameter_objective = 'nlml'\n");
+        "[gp]\nhyperparameter_mode = 'inla'\nhyperparameter_objective = "
+        "'nlml'\n");
     capnp::MallocMessageBuilder message;
     gpr::io::loadInputParametersFromToml(path, message);
     std::remove(path.c_str());
@@ -234,11 +237,14 @@ TEST(TomlConfigLoader, ExplicitDefaultOptimizerChoicesSurviveSerialization)
     capnp::FlatArrayMessageReader binary(words.asPtr());
     gpr::neb::GPNEBConfig config;
     config.hyperparameter_mode = gpr::HyperparameterOptimizationMode::SCG;
-    config.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOCAL_LOO;
+    config.hyperparameter_objective =
+        gpr::HyperparameterObjectiveMode::LOCAL_LOO;
     gpr::io::applyNebConfigFromCapnp(
         binary.getRoot<gpr::schema::InputParameters>(), config);
-    EXPECT_EQ(config.hyperparameter_mode, gpr::HyperparameterOptimizationMode::INLA);
-    EXPECT_EQ(config.hyperparameter_objective, gpr::HyperparameterObjectiveMode::NLML);
+    EXPECT_EQ(config.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::INLA);
+    EXPECT_EQ(config.hyperparameter_objective,
+              gpr::HyperparameterObjectiveMode::NLML);
     EXPECT_TRUE(config.hyperparameter_objective_explicit);
 }
 
