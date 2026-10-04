@@ -320,6 +320,10 @@ if rgpot_rpc_enabled
             'test_gpr_params_oracle',
             files('gpr/potentials/GprParamsOracleTest.cpp'),
         ],
+        [
+            'test_engine_registry',
+            files('gpr/potentials/EngineRegistryTest.cpp'),
+        ],
     ]
 endif
 
@@ -612,7 +616,7 @@ foreach test : test_array
     runtime_dependencies = []
     if test.get(0) == 'test_gpr_params_oracle'
         runtime_dependencies += libgpr_engine
-    elif test.get(0) == 'test_engine_potential'
+    elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture

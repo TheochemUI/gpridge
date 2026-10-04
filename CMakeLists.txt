@@ -265,6 +265,7 @@ add_library(gpr_optim
     gpr/potentials/ActiveGP.cpp
     gpr/potentials/ActiveGPPotential.cpp
     gpr/potentials/EnginePotential.cpp
+    gpr/potentials/EngineRegistry.cpp
     gpr/potentials/NestedEngineOracle.cpp
     gpr/potentials/GprMeanPotential.cpp
     gpr/auxiliary/Distance.cpp
