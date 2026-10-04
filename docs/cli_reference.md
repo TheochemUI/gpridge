@@ -26,10 +26,10 @@ the trust metric, and the training-chain seeding policy -- lives together
 under "GP model" below, so the GP configuration reads as one section instead
 of being scattered across "Acquisition / OIE" and "Trust / certificates".
 
-A `params.capnp` config file (`--config`) can override many of the flags in
-the "NEB core", "Path initialization", "OCINEB / MMF burst", and part of the
-"GP model" sections below. See [configuration.md](configuration.md) for the
-precedence rules and the exact field list.
+A TOML file passed through `--config` supplies defaults that explicit CLI
+options override. A Cap'n Proto binary file overrides the covered NEB/MMF
+fields after CLI parsing. See [configuration.md](configuration.md) for an
+example, precedence rules, and the exact binary field list.
 
 ## Diagnostics
 
@@ -44,9 +44,9 @@ precedence rules and the exact field list.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--reactant <r.con>` | path | required | Reactant endpoint geometry. |
-| `--product <p.con>` | path | required | Product endpoint geometry. |
-| `--config <params.bin>` | path | none | Cap'n Proto config; requires a build with `use_capnp=true`. |
+| `--reactant <r.con>` | path | required unless supplied in TOML | Reactant endpoint geometry. |
+| `--product <p.con>` | path | required unless supplied in TOML | Product endpoint geometry. |
+| `--config <run.toml\|params.bin>` | path | none | TOML defaults or binary NEB/MMF overrides; requires a build with `use_capnp=true`. |
 | `--nimages N` | int | 8 | Number of intermediate NEB images (excluding endpoints). `--nimages 8` builds 10 images (8 interior + 2 endpoints). |
 | `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`. Unknown values exit with an error. |
 | `--climbing-image <bool>` | bool | true | Enable the climbing-image variant. |
