@@ -1002,7 +1002,9 @@ if fs.is_file(rgpot_core_header)
         )
     endif
 else
-    warning('rgpot ABI unverified in this configuration: subprojects/rgpot ships no rgpot-core header, so the rgpot-core stamp is neither asserted nor compared at run time; the run-time report lists it as UNVERIFIED')
+    warning(
+        'rgpot ABI unverified in this configuration: subprojects/rgpot ships no rgpot-core header, so the rgpot-core stamp is neither asserted nor compared at run time; the run-time report lists it as UNVERIFIED',
+    )
 endif
 gpr_optim_deps += rgpot_dep
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
