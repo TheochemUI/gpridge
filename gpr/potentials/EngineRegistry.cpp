@@ -144,8 +144,9 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
     binding.config = serialize(message);
     return true;
 #else
-    err = "the engine registry needs Cap'n Proto and the rgpot RPC arm "
-          "(-Duse_capnp=true with an rgpot potential that enables it)";
+    err =
+        "the engine registry needs Cap'n Proto and the rgpot RPC arm "
+        "(-Duse_capnp=true with an rgpot potential that enables it)";
     return false;
 #endif
 }
