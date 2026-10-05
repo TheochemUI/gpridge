@@ -135,6 +135,32 @@ TEST(EngineRegistry, NamesWithoutAShippedEngineNeedAnExplicitLibrary)
     EXPECT_NE(err.find("nonesuch"), std::string::npos) << err;
 }
 
+TEST(EngineRegistry, CpmdUsesTheStrasbourgDeck)
+{
+    pot::EngineRequest request;
+    request.potential = "cpmd";
+    pot::EngineBinding binding;
+    std::string err;
+    ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
+    EXPECT_EQ(binding.library, "libcpmd_engine.so");
+    EXPECT_EQ(binding.params_arm, "CPMDParams");
+    EXPECT_TRUE(pot::engineIsGeneric("cpmd"));
+    std::vector<capnp::word> storage;
+    auto params = read<::CPMDParams>(binding.config, storage);
+    EXPECT_EQ(std::string(params.getFunctional().cStr()), "BLYP");
+    EXPECT_DOUBLE_EQ(params.getCutOffRy(), 70.0);
+    ASSERT_EQ(params.getInputSections().size(), 2u);
+    auto pp = params.getInputSections()[1].getAtoms().getPseudopotentials();
+    ASSERT_EQ(pp.size(), 2u);
+    EXPECT_EQ(std::string(pp[0].getElement().cStr()), "Si");
+    EXPECT_EQ(pp[0].getLmax(), 2);
+    EXPECT_EQ(pp[0].getLoc(), 2);
+    EXPECT_TRUE(pp[0].getKleinmanBylander());
+    EXPECT_EQ(std::string(pp[1].getElement().cStr()), "N");
+    EXPECT_EQ(pp[1].getLmax(), 1);
+    EXPECT_EQ(pp[1].getLoc(), 1);
+}
+
 TEST(EngineRegistry, ModelsAreRequiredWhereTheEngineLoadsOne)
 {
     pot::EngineRequest request;
@@ -148,8 +174,8 @@ TEST(EngineRegistry, ModelsAreRequiredWhereTheEngineLoadsOne)
 TEST(EngineRegistry, EveryNameOpensThroughAnExplicitLibrary)
 {
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
-    for (const char* name: {"uma", "omol", "metatomic", "xtb", "gfn2", "gfnff",
-                            "lj", "cuh2", "mopac"}) {
+    for (const char* name: {"uma", "omol", "metatomic", "cpmd", "xtb", "gfn2",
+                            "gfnff", "lj", "cuh2", "mopac"}) {
         auto request = uma();
         request.potential = name;
         request.library = fakeLibrary();
