@@ -43,7 +43,7 @@ Requires:
 
 ** With pixi (recommended)
 #+begin_src bash
-git clone https://github.com/TheochemUI/gpr_optim.git
+git clone https://github.com/TheochemUI/gpridge.git
 cd gpr_optim
 
 # Build and test C++

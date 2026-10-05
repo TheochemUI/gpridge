@@ -8,7 +8,7 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
-## [0.3.0](https://github.com/theochemui/gpr_optim/tree/0.3.0) - 2026-07-24
+## [0.3.0](https://github.com/TheochemUI/gpridge/tree/0.3.0) - 2026-07-24
 
 Baker-24 reaches **24/24 barriers on reference on both CPU and CUDA** under the
 classic Cartesian joint [E,F] GP-OIE stack.
@@ -112,7 +112,7 @@ classic Cartesian joint [E,F] GP-OIE stack.
   derivative builds when a rank owns the entire observation set; bit-identical.
 
 
-## [0.2.0](https://github.com/theochemui/gpr_optim/tree/0.2.0) - 2026-03-17
+## [0.2.0](https://github.com/TheochemUI/gpridge/tree/0.2.0) - 2026-03-17
 
 ### Removed
 
