@@ -26,7 +26,7 @@ namespace pot {
 
 namespace {
 
-enum class Arm { Uma, Metatomic, Builtin, None };
+enum class Arm { Uma, Metatomic, Cpmd, Builtin, None };
 
 struct Entry {
     const char* name;
@@ -43,6 +43,9 @@ struct Entry {
 constexpr Entry kTable[] = {
     {"uma", Arm::Uma, "libuma_engine.so", "", true, "UmaPot"},
     {"omol", Arm::Uma, "libuma_engine.so", "", true, "UmaPot"},
+    // The deck is BLYP at 70 Ry. Silicon's channel is LMAX=D and LOC=D,
+    // nitrogen's is LMAX=P and LOC=P, both Kleinman-Bylander.
+    {"cpmd", Arm::Cpmd, "libcpmd_engine.so", "", true, "CPMDPot"},
     {"metatomic", Arm::Metatomic, "libmetatomic_engine.so", "", false,
      "MetatomicPot"},
     {"xtb", Arm::Builtin, "libxtb_engine.so", "xtb", false, "XTBPot"},
@@ -233,6 +236,32 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             params.setModelPath(request.model_path);
             params.setDevice(request.device);
             binding.params_arm = "MetatomicParams";
+            break;
+        }
+        case Arm::Cpmd: {
+            auto params = message.initRoot<::CPMDParams>();
+            params.setFunctional("BLYP");
+            params.setCutOffRy(70.0);
+            auto sections = params.initInputSections(2);
+            auto system = sections[0].initSystem();
+            system.setSymmetry(1);
+            system.setAngstrom(true);
+            system.setCutOffRy(70.0);
+            system.setCellAbsolute(true);
+            system.setCellDegree(true);
+            auto atoms = sections[1].initAtoms();
+            auto pp = atoms.initPseudopotentials(2);
+            pp[0].setElement("Si");
+            pp[0].setPath("Si_MT_BLYP.psp");
+            pp[0].setLmax(2);
+            pp[0].setLoc(2);
+            pp[0].setKleinmanBylander(true);
+            pp[1].setElement("N");
+            pp[1].setPath("N_MT_BLYP.psp");
+            pp[1].setLmax(1);
+            pp[1].setLoc(1);
+            pp[1].setKleinmanBylander(true);
+            binding.params_arm = "CPMDParams";
             break;
         }
         case Arm::Builtin: {

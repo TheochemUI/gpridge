@@ -1234,7 +1234,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
-     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, skala, uma, omol, "
+     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, cpmd, skala, uma, "
      "mopac, depending on build options. Default lj."},
     {"Oracle / potential", "--model <path.pt2>",
      "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 "
