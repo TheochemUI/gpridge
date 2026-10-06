@@ -13,27 +13,32 @@ class UmaEngineImportTest(unittest.TestCase):
     def test_the_calculator_imports_torch_and_sets_one_thread(self):
         text = (ROOT / "scripts/rgpot_uma_calculator.py").read_text()
         init = text.split("def __init__(", 1)[1].split("ctypes.CDLL", 1)[0]
-        self.assertLess(init.index("_fault_extension_pages("), init.index("import torch"))
+        self.assertLess(init.index("_advise_extension_pages("), init.index("import torch"))
+        self.assertNotIn("rglob", init)
+        self.assertNotIn("libtorch_cpu", init)
         self.assertIn("import torch", init)
         self.assertIn("torch.set_num_threads(1)", init)
         self.assertIn("torch.set_num_interop_threads(1)", init)
 
-    def test_extension_fault_skips_libtorch_cpu_and_reads_the_rest(self):
+    def test_extension_advice_does_not_read_libtorch_cpu(self):
+        import os
         import tempfile
 
         source = (ROOT / "scripts/rgpot_uma_calculator.py").read_text()
-        start = source.index("def _fault_extension_pages")
+        start = source.index("def _advise_extension_pages")
         end = source.index("\nclass ", start)
-        namespace = {"Path": Path}
+        namespace = {"Path": Path, "os": os}
         exec(source[start:end], namespace)
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             library = root / "lib"
             library.mkdir()
-            (library / "libtorch_cpu.so").write_bytes(b"C" * 5000)
-            (library / "libtorch_python.so").write_bytes(b"P" * 1000)
-            (root / "extra.pyc").write_bytes(b"E" * 20)
-            self.assertEqual(namespace["_fault_extension_pages"](root), 1020)
+            cpu = library / "libtorch_cpu.so"
+            cpu.write_bytes(b"C" * 5000)
+            (library / "libtorch_python.so").write_bytes(b"P" * 32)
+            before = cpu.stat().st_atime_ns
+            namespace["_advise_extension_pages"](root)
+            self.assertEqual(cpu.stat().st_atime_ns, before)
 
 
 if __name__ == "__main__":
