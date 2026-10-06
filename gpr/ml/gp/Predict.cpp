@@ -666,11 +666,14 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                     mu_G_out);
             };
 
-            if (!training_cholesky_is_distributed_) {
+            if (!training_cholesky_is_distributed_ || num_train_pts <= 64) {
                 // Fast single-rank path: no slicing, no reduce. The
                 // multi-rank slicing path copies (D + 1) * num_train_pts
                 // doubles per call into a freshly-allocated
                 // alpha_G_flat_slice, which is material at np=1.
+                // A few dozen rows are also cheaper to contract on every
+                // rank than to slice and reduce. The contraction is linear,
+                // so that local full sum is the reduced answer.
                 predict_full_training_set();
             } else {
                 auto& alpha_st = backend().distributed();
