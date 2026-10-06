@@ -76,10 +76,6 @@ A release build:
 
 ### Python
 
-    pip install gpr_optim
-
-Or from source:
-
     pixi run -e python build
 
 
