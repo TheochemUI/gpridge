@@ -299,6 +299,22 @@ module gpr_optim
       type(c_ptr), value :: r
     end subroutine
 
+    ! Dimer saddle search. config and the nullable outputs are C pointers.
+    integer(c_int) function c_gpr_dimer_search(force_fn, user_data, atoms, &
+        R_init, orient_init, config, R_obs, E_obs, G_obs, n_init_obs, &
+        R_saddle, E_saddle, orient_out, curvature, n_force_calls, &
+        n_gp_calls) bind(C, name='gpr_dimer_search')
+      import :: c_ptr, c_int, c_double, c_funptr
+      type(c_funptr), value :: force_fn
+      type(c_ptr), value :: user_data, atoms, config
+      real(c_double), intent(in) :: R_init(*), orient_init(*)
+      type(c_ptr), value :: R_obs, E_obs, G_obs
+      integer(c_int), value :: n_init_obs
+      real(c_double), intent(out) :: R_saddle(*)
+      type(c_ptr), value :: E_saddle, orient_out, curvature
+      type(c_ptr), value :: n_force_calls, n_gp_calls
+    end function
+
     ! NEB search
     type(c_ptr) function c_gpr_neb_search(oracle, user_data, R_i, R_f, &
         n_coords, n_images, config) bind(C, name='gpr_neb_search')
@@ -307,7 +323,7 @@ module gpr_optim
       type(c_ptr), value :: user_data
       real(c_double), intent(in) :: R_i(*), R_f(*)
       integer(c_int), value :: n_coords, n_images
-      type(*), intent(in) :: config  ! gpr_neb_config_t
+      type(c_ptr), value :: config
     end function
 
     ! Minimize

@@ -133,12 +133,28 @@ public:
     void enableClimbingImage();
 
     /**
-     * @brief Get the highest energy interior image, or -1 when none exists.
+     * @brief Highest finite interior energy, or -1 when none exists.
+     *
+     * A non-finite energy is not a candidate. A strict interior local
+     * maximum wins a tie at that energy over a non-strict shoulder, and
+     * loses to any strictly higher interior energy. The lowest index
+     * breaks remaining ties.
      */
     int highestEnergyImageIndex() const;
     /// Like highestEnergyImageIndex, but if ~preferred~ is still a strict
     /// interior local maximum, keep it (CI continuity on multi-saddle bands).
     int highestEnergyImageIndexPreferring(int preferred) const;
+
+    /**
+     * @brief Strict interior local maximum, else the highest finite energy.
+     *
+     * A higher shoulder that is not itself strict does not replace a
+     * lower strict maximum. Non-finite energies are not candidates.
+     * The GP-OIE candidate uses this so the seeded reaction coordinate
+     * keeps the climb. highestEnergyImageIndex remains the global maximum.
+     */
+    int highestLocalMaximumImageIndex() const;
+    int highestLocalMaximumImageIndexPreferring(int preferred) const;
 
     /// Per-degree-of-freedom force variance for image i, from the surrogate.
     /// When set, computeNEBForces removes the tangent component in the
@@ -256,9 +272,10 @@ public:
      * ~k_max~, so the relaxed band reproduces the rest lengths up to a
      * common offset, and every arc-length reparametrization places the
      * images at the cumulative rest-length fractions instead of at equal
-     * spacing. An empty vector restores the zero-rest-length
-     * energy-weighted spring and equal-spacing reparametrization. The
-     * rest lengths are the equidistribution of the chord-tangent leak
+     * spacing. The inverse-distance geodesic reparameterizer applies the
+     * same fractions along its q-space arc. An empty vector restores the
+     * zero-rest-length energy-weighted spring and equal spacing. The rest
+     * lengths are the equidistribution of the chord-tangent leak
      * (gpr::neb::detail::chordLeakSpringRestLengths).
      */
     void setSpringRestLengths(std::vector<double> rest_lengths);
@@ -296,10 +313,12 @@ public:
      * Computes cumulative arc length along the current chain, then
      * resamples each interior image at uniform arc-length spacing via
      * piecewise-linear interpolation between the original positions.
-     * Endpoints are unchanged. Image energies + gradients + cached NEB
-     * forces are zeroed because they no longer match the new positions;
-     * the caller must refresh the surrogate predictions and call
-     * computeNEBForces() before the next L-BFGS step.
+     * Endpoints are unchanged. A resampled image drops its energy, gradient,
+     * evaluated flag, posterior variance (back to +infinity), and force
+     * variance, because that state does not describe the new positions.
+     * Cached NEB forces on every intermediate image are zeroed. The caller
+     * must refresh the surrogate predictions and call computeNEBForces()
+     * before the next L-BFGS step.
      *
      * Returns the maxSpacingDeviation() measured BEFORE reparametrizing.
      *
@@ -332,9 +351,9 @@ public:
      * for IRC mass weighting it is diag(sqrt(m)).
      *
      * The segment length is ||B_i * (R_{i+1} - R_i)||. Endpoints are
-     * unchanged; interior energies, gradients, evaluated flags, and
-     * cached NEB forces are invalidated in the same way as
-     * reparametrizeByArcLength().
+     * unchanged; interior energies, gradients, evaluated flags, posterior
+     * variances, force variances, and cached NEB forces are invalidated
+     * in the same way as reparametrizeByArcLength().
      */
     double reparametrizeByMetricArcLength(
         const std::vector<Eigen::MatrixXd>& segment_metric_factors);
@@ -372,11 +391,14 @@ public:
     /**
      * @brief Redistribute the band by solving inverse-distance targets.
      *
-     * Builds q_ab(R) = 1 / ||R_a - R_b|| for every active atom pair, spaces the
-     * chain uniformly in q-space arc length, then maps each target q back to
-     * Cartesian coordinates with an SVD Gauss-Newton internal-coordinate step.
-     * This is the NEB reparameterization analogue of the geodesic internal
-     * coordinate update in Hermes et al. (doi:10.1063/5.0060146).
+     * Builds q_ab(R) = 1 / ||R_a - R_b|| for every active atom pair and
+     * spaces the chain along that q-space arc. Spring rest lengths, when
+     * set, fix the cumulative fractions; otherwise the spacing is uniform.
+     * Each target q is mapped back to Cartesian coordinates with an SVD
+     * Gauss-Newton internal-coordinate step. Moved images are invalidated
+     * like reparametrizeByArcLength(). This is the NEB reparameterization
+     * analogue of the geodesic internal coordinate update in Hermes et al.
+     * (doi:10.1063/5.0060146).
      */
     double reparametrizeByInverseDistanceGeodesicArcLength(int n_atoms);
     double reparametrizeByInverseDistanceGeodesicArcLength(
@@ -449,6 +471,8 @@ private:
     double reparametrizeFromCumulativeArc(const std::vector<double>& arc);
     double reparametrizeFromCumulativeArc(const std::vector<double>& arc,
                                           int anchor_index);
+    // The resampled point is not the point the surrogate state describes.
+    void invalidateResampledImage(int index);
 
     /**
      * @brief Compute normalized tangent at image i.
