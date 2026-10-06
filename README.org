@@ -46,11 +46,6 @@ meson setup builddir --buildtype=release --optimization=3
 :CUSTOM_ID: sec:build:python
 :END:
 #+begin_src bash
-pip install gpr_optim
-#+end_src
-
-Or from source:
-#+begin_src bash
 pixi run -e python build
 #+end_src
 

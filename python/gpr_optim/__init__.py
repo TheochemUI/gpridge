@@ -35,15 +35,18 @@ Example::
         hyperparameters='inla',
     )
 
-    # NEB: builds + fits gp
+    # NEB: builds + fits gp. Omitting model_profile leaves the library
+    # profile. This example keeps the layered chain above, so it names extended.
     images = [read('reactant.con')] + [read('reactant.con').copy()
                                         for _ in range(8)] + [read('product.con')]
-    neb = GPNEB(images, oracle=petmad, gp=gp, climb=True)
+    neb = GPNEB(images, oracle=petmad, gp=gp, climb=True,
+                model_profile='extended')
     neb.interpolate('idpp')
     neb.run(fmax=0.05, steps=500)
 
     # Dimer: SAME gp, warm-started
-    dimer = GPDimer(neb.images[neb.max_energy_image], oracle=petmad, gp=gp)
+    dimer = GPDimer(neb.images[neb.max_energy_image], oracle=petmad, gp=gp,
+                    model_profile='extended')
     dimer.run(fmax=0.01)
 
 The low-level nanobind objects (``GaussianProcessRegression``,
