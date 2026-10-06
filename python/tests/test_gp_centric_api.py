@@ -1495,7 +1495,7 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
     assert ("rff", 3) in internal_calls
     assert ("hssvd", True) in internal_calls
     assert ("no_output_norm", True) in internal_calls
-    assert ("model_profile", GPModelProfile.GPRD_ZBL) in internal_calls
+    assert not any(name == "model_profile" for name, _value in internal_calls)
     assert fit_calls == ["fit"]
     assert repr(dimer) == (
         "GPDimer(n_atoms=2, chain='lapslice+psis+delta+rff3+hssvd+nonorm', "

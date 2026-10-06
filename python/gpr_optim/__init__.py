@@ -35,9 +35,8 @@ Example::
         hyperparameters='inla',
     )
 
-    # NEB: builds + fits gp. model_profile defaults to the publication
-    # board spelling gprd_zbl, which selects the classic joint model.
-    # This example keeps the layered chain above, so it names extended.
+    # NEB: builds + fits gp. Omitting model_profile leaves the library
+    # profile. This example keeps the layered chain above, so it names extended.
     images = [read('reactant.con')] + [read('reactant.con').copy()
                                         for _ in range(8)] + [read('product.con')]
     neb = GPNEB(images, oracle=petmad, gp=gp, climb=True,
