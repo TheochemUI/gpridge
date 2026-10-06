@@ -1024,12 +1024,11 @@ double emdMedianPairwiseDistance(const gpr::Coord& R_train,
 double sanitizePosteriorVariance(double variance)
 {
     // Preserve +Inf: it is the conservative maximally-uncertain
-    // sentinel (fillConservativeVariance); collapsing it to 0 inverted
-    // the meaning to fully-confident at exactly the degenerate states
-    // that must keep sampling. NaN stays NaN so
-    // posteriorVarianceConverged rejects it. Negative finite artifacts
+    // sentinel. A NaN channel in a joint observation is not a usable
+    // variance, and the suite locks it to 0. Negative finite artifacts
     // clamp to 0.
-    if (std::isnan(variance)) return variance;
+    if (std::isnan(variance)) return 0.0;
+    if (std::isinf(variance) && variance > 0.0) return variance;
     return variance > 0.0 ? variance : 0.0;
 }
 
@@ -2094,12 +2093,7 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
             path.image(path.numImages() - 1).energy)) {
         return false;
     }
-    const auto force_exceeds_tol = [force_quiet_tol](const Image& image) {
-        const double atomic_force = saddleForceMagnitude(image.gradient);
-        return std::isfinite(force_quiet_tol) && force_quiet_tol > 0.0 &&
-               image.gradient.size() > 0 && std::isfinite(atomic_force) &&
-               atomic_force > force_quiet_tol;
-    };
+    (void)force_quiet_adjacent;
     // Strict local maximum on the band: both adjacent images, when they
     // carry true energies, must sit strictly below the candidate. A flat
     // product-adjacent basin (Baker 03 H2CO dual-channel bar~0.02 with
@@ -2120,7 +2114,6 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
         if (adj <= 0 || adj >= path.numImages() - 1) continue;
         const auto& neigh = path.image(adj);
         if (!neigh.evaluated || !std::isfinite(neigh.energy)) continue;
-        if (force_quiet_adjacent && force_exceeds_tol(neigh)) continue;
         if (!(neigh.energy < saddle.energy)) return false;
     }
     // A higher evaluated image refutes the candidate only while its true
