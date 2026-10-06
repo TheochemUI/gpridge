@@ -10280,5 +10280,110 @@ TEST_F(AtomicDimerTest, FixedThetaRefreshPreservesVarianceSupport)
     verifyFixedThetaRefreshPreservesVarianceSupport();
 }
 
+void AtomicDimerTest::verifyMeasuredEscapeFloor()
+{
+    dimer.atoms_config.positions = gpr::Coord::Zero(1, 3);
+    dimer.atoms_config.is_frozen.resize(1, 1);
+    dimer.atoms_config.is_frozen.setConstant(MOVING_ATOM);
+    dimer.atoms_config.atomicNrs.resize(1, 1);
+    dimer.atoms_config.atomicNrs.setConstant(1);
+    dimer.atoms_config.id.resize(1, 1);
+    dimer.atoms_config.id.setZero();
+    dimer.atoms_config.type.resize(1, 1);
+    dimer.atoms_config.type.setZero();
+    std::fill_n(dimer.atoms_config.cell, 9, 0.0);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1.0e-2;
+    dimer.ratio_at_limit = 0.0;
+    const double separation = std::max(dimer.dimer_sep, 1.0e-3);
+    const double floor = separation * 1.0e-3;
+    const double step = 0.05;
+    gpr::Observation midpoint;
+    midpoint.R = gpr::Coord::Zero(1, 3);
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, 3);
+    const Eigen::VectorXd escape =
+        (Eigen::VectorXd(3) << 1.0, 0.0, 0.0).finished();
+    // Downhill only inside the floor, then a wide mode that falls at once.
+    const double cases[][3] = {
+        {1.0, 0.5 / ((0.1 * floor) * (0.1 * floor)), 0.0},
+        {0.2, 1.0, 1.0},
+    };
+    for (const auto& spec: cases) {
+        const double curvature = spec[0];
+        const double quartic = spec[1];
+        const bool expect_escape = spec[2] != 0.0;
+        std::size_t calls = 0;
+        double smallest = std::numeric_limits<double>::infinity();
+        pot::PotentialWrapper oracle(
+            [&](long, const double* positions, const int*, double* forces,
+                double* energy, double*, const double*) {
+                ++calls;
+                const double q = positions[0];
+                smallest = std::min(smallest, std::abs(q));
+                const double q2 = q * q;
+                *energy = -0.5 * curvature * q2 + quartic * q2 * q2;
+                forces[0] = curvature * q - 4.0 * quartic * q2 * q;
+                forces[1] = 0.0;
+                forces[2] = 0.0;
+            });
+        gpr::Observation recovery = midpoint;
+        testing::internal::CaptureStdout();
+        testing::internal::CaptureStderr();
+        const bool escaped = dimer.descendMeasuredNegativeMode(
+            midpoint, escape, separation, step, oracle, recovery);
+        const std::string output = testing::internal::GetCapturedStdout() +
+                                   testing::internal::GetCapturedStderr();
+        EXPECT_GT(calls, 0u);
+        EXPECT_LE(calls, 40u);
+        EXPECT_GT(smallest, floor);
+        if (expect_escape) {
+            EXPECT_TRUE(escaped);
+            EXPECT_LT(recovery.E(0, 0), midpoint.E(0, 0));
+            EXPECT_GT((recovery.R - midpoint.R).norm(), floor);
+            EXPECT_NE(output.find("retaining the measured escape"),
+                      std::string::npos)
+                << output;
+        } else {
+            EXPECT_FALSE(escaped);
+            EXPECT_TRUE(atmd::dimerGeometriesCoincide(recovery.R, midpoint.R));
+            EXPECT_EQ(output.find("retaining the measured escape"),
+                      std::string::npos)
+                << output;
+            EXPECT_NE(output.find("no escape retained"), std::string::npos)
+                << output;
+        }
+    }
+}
+
+TEST_F(AtomicDimerTest, MeasuredEscapeHonorsTheSeparationFloor)
+{
+    verifyMeasuredEscapeFloor();
+}
+
+void AtomicDimerTest::verifyExecuteRejectsIncorrectAtoms()
+{
+    dimer.final_converged_ = true;
+    dimer.relaxation_termination_reason_ =
+        atmd::DimerRelaxationTerminationReason::ForceConverged;
+    dimer.atoms_config.positions = gpr::Coord::Zero(1, 3);
+    dimer.atoms_config.atoms_mov.positions.resize(0, 0);
+    dimer.atoms_config.atoms_froz_active.type.resize(0, 0);
+    int calls = 0;
+    pot::PotentialWrapper oracle(
+        [&](long, const double*, const int*, double*, double*, double*,
+            const double*) { ++calls; });
+    dimer.execute(oracle);
+    EXPECT_EQ(calls, 0);
+    EXPECT_FALSE(dimer.getConverged());
+    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::InvalidAtomsConfiguration);
+}
+
+TEST_F(AtomicDimerTest, ExecuteRejectsIncorrectAtomsConfiguration)
+{
+    verifyExecuteRejectsIncorrectAtoms();
+}
+
 } /* namespace tests */
 } /* namespace gpr */

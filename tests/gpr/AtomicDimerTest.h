@@ -187,6 +187,8 @@ public:
     void verifyFixedThetaRefreshPreservesVarianceSupport();
     void verifyHigherIndexCannotConvergeAfterRecovery(
         bool force_quiet_start = false);
+    void verifyMeasuredEscapeFloor();
+    void verifyExecuteRejectsIncorrectAtoms();
 
     atmd::AtomicDimer dimer;
 
