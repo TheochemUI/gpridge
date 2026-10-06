@@ -18,8 +18,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -100,10 +102,13 @@ void initializeDimerForStartPathTest(atmd::AtomicDimer& dimer,
                                      const bool assume_many_iterations = false)
 {
     gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
     params.num_bigiter_initloc.value = num_bigiter_initloc;
     params.num_iter.value = 5;
     params.num_bigiter.value = 5;
-    params.islarge_num_iter.value = assume_many_iterations ? 1 : 2;
+    params.islarge_num_iter.value = assume_many_iterations ? 1 : 0;
 
     gpr::Observation init_obs;
     gpr::AtomsConfiguration config;
@@ -210,7 +215,7 @@ void initializeDimerForFirstStepTrustTest(
     params.ratio_at_limit.value = 0.666666666666667;
     params.num_bigiter.value = 1;
     params.num_iter.value = inner_iteration_limit;
-    params.islarge_num_iter.value = assume_many_iterations ? 1 : 2;
+    params.islarge_num_iter.value = assume_many_iterations ? 1 : 0;
     params.gp_sigma2.value = 1e-8;
     params.jitter_sigma2.value = 1e-6;
     params.sigma2.value = 1e-8;
@@ -323,6 +328,7 @@ void initializeTriatomicDimerForHssvdTest(
     params.num_iter.value = 2;
     params.num_bigiter.value = 1;
     params.num_iter_rot_gp.value = 0;
+    params.T_anglerot_init.value = 0.0873;
     params.T_anglerot_gp.value = 0.01;
     params.gp_sigma2.value = 1e-8;
     params.jitter_sigma2.value = 1e-8;
@@ -1057,6 +1063,7 @@ void AtomicDimerTest::verifyInitialRotationResidualFit()
     params.dimer_sep.value = 0.01;
     params.T_dimer.value = 0.05;
     params.T_anglerot_init.value = 0.01;
+    params.T_anglerot_gp.value = 0.01;
     params.magnSigma2.value = 1.2;
     params.constSigma2.value = 0.3;
     params.sigma2.value = params.gp_sigma2.value = 1e-6;
@@ -1405,6 +1412,8 @@ TEST_F(AtomicDimerTest, InitializeDropsPhaseHistory)
 TEST_F(AtomicDimerTest, InitialRotationToleranceUsesConfiguredCriterion)
 {
     gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.T_anglerot_gp.value = 0.01;
     params.initrot_nogp.value = 1;
     params.num_iter_initrot.value = 0;
 
@@ -1443,6 +1452,270 @@ TEST_F(AtomicDimerTest, InitialRotationToleranceUsesConfiguredCriterion)
 
     EXPECT_DOUBLE_EQ(initialRotationStopCriterionForTest(),
                      configured_initial_rotation);
+}
+
+namespace {
+
+struct ClogCapture {
+    std::stringstream buffer;
+    std::streambuf* previous;
+    ClogCapture()
+        : previous(std::clog.rdbuf(buffer.rdbuf()))
+    {
+    }
+    ~ClogCapture()
+    {
+        std::clog.rdbuf(previous);
+    }
+    [[nodiscard]] std::string text() const
+    {
+        return buffer.str();
+    }
+};
+
+struct DimerInitFixture {
+    gpr::InputParameters params;
+    gpr::AtomsConfiguration config;
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    gpr::Coord orient;
+};
+
+DimerInitFixture makeDimerInitFixture()
+{
+    DimerInitFixture fixture;
+    fixture.params.dimer_sep.value = 0.01;
+    fixture.params.T_dimer.value = 0.2;
+    fixture.params.T_anglerot_init.value = 0.0873;
+    fixture.params.T_anglerot_gp.value = 0.01;
+    fixture.params.es_threshold.value = 1.2;
+    fixture.params.es_dist_metric.value = DistanceMetricType::EMD;
+    fixture.config.positions.resize(1, 6);
+    fixture.config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    fixture.config.is_frozen.resize(1, 2);
+    fixture.config.is_frozen.setConstant(MOVING_ATOM);
+    fixture.config.id.resize(1, 2);
+    fixture.config.id << 0, 1;
+    fixture.config.type.resize(1, 2);
+    fixture.config.type.setZero();
+    fixture.config.atomicNrs.resize(1, 2);
+    fixture.config.atomicNrs.setConstant(1);
+    fixture.config.pairtype.resize(1, 1);
+    fixture.config.pairtype(0, 0) = 0;
+    fixture.config.n_pt = 1;
+    fixture.config.atoms_mov.resize(2);
+    fixture.config.atoms_mov.type.resize(1, 2);
+    fixture.config.atoms_mov.type.setZero();
+    gpr::coord::set(fixture.config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(fixture.config.atoms_mov.positions, 0, 1, {1.0, 0.0, 0.0});
+    fixture.init_mid.R = fixture.config.positions;
+    fixture.orient.resize(1, 6);
+    fixture.orient.setZero();
+    fixture.orient(0, 0) = 1.0;
+    return fixture;
+}
+
+void initializeFixture(atmd::AtomicDimer& dimer, const DimerInitFixture& fixture)
+{
+    dimer.initialize(fixture.params, fixture.init_obs, fixture.init_mid,
+                     fixture.orient, fixture.config);
+}
+
+}  // namespace
+
+TEST_F(AtomicDimerTest, PositiveDispMaxCapsFixedTrustThreshold)
+{
+    auto fixture = makeDimerInitFixture();
+    gpr::Coord shifted(1, 6);
+    shifted << 0.0, 1.0, 0.0, 1.0, 1.0, 0.0;
+
+    fixture.params.disp_max.value = 0.0;
+    fixture.params.es_threshold.value = 1.2;
+    initializeFixture(dimer, fixture);
+    const auto open =
+        dimer.evaluateInterAtomicTrustDistance(shifted, fixture.config.positions);
+    EXPECT_DOUBLE_EQ(fixture.params.es_threshold.value, 1.2);
+    EXPECT_DOUBLE_EQ(dimer.early_params._threshold, 1.2);
+    EXPECT_DOUBLE_EQ(open.threshold, 1.2);
+    ASSERT_TRUE(std::isfinite(open.distance));
+    ASSERT_GT(open.distance, 0.0);
+
+    fixture.params.es_threshold.value = 4.0 * open.distance;
+    fixture.params.disp_max.value = 0.5 * open.distance;
+    initializeFixture(dimer, fixture);
+    EXPECT_DOUBLE_EQ(dimer.early_params._threshold, fixture.params.disp_max.value);
+    gpr::Index_t stops = 0;
+    EXPECT_TRUE(
+        isInterAtomicDistanceTooBig(shifted, fixture.config.positions, stops));
+    EXPECT_EQ(stops, static_cast<gpr::Index_t>(1));
+
+    fixture.params.es_threshold.value = 0.5 * open.distance;
+    fixture.params.disp_max.value = 4.0 * open.distance;
+    initializeFixture(dimer, fixture);
+    EXPECT_DOUBLE_EQ(dimer.early_params._threshold,
+                     fixture.params.es_threshold.value);
+    stops = 0;
+    EXPECT_TRUE(
+        isInterAtomicDistanceTooBig(shifted, fixture.config.positions, stops));
+
+    fixture.params.es_threshold.value = 2.0 * open.distance;
+    fixture.params.disp_max.value = 4.0 * open.distance;
+    initializeFixture(dimer, fixture);
+    EXPECT_DOUBLE_EQ(dimer.early_params._threshold,
+                     fixture.params.es_threshold.value);
+    stops = 0;
+    EXPECT_FALSE(
+        isInterAtomicDistanceTooBig(shifted, fixture.config.positions, stops));
+}
+
+TEST_F(AtomicDimerTest, SurrogateForceStopIgnoresUnreadMember)
+{
+    auto fixture = makeDimerInitFixture();
+    fixture.params.T_dimer.value = 0.2;
+    fixture.params.divisor_T_dimer_gp.value = 0;
+    initializeFixture(dimer, fixture);
+
+    gpr::Observation oracle;
+    EXPECT_DOUBLE_EQ(dimer.surrogateForceTolerance(oracle), 0.02);
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_gpr.force, 0.0);
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.force, 0.2);
+
+    fixture.params.divisor_T_dimer_gp.value = 10;
+    initializeFixture(dimer, fixture);
+    oracle.R = fixture.init_mid.R;
+    oracle.G.resize(1, 6);
+    oracle.G.setZero();
+    oracle.G(0, 0) = 3.0;
+    oracle.G(0, 1) = 4.0;
+    EXPECT_DOUBLE_EQ(dimer.surrogateForceTolerance(oracle), 0.5);
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_gpr.force, 0.0);
+}
+
+TEST_F(AtomicDimerTest, PositiveLargeIterationCountAssumesManyIterations)
+{
+    auto fixture = makeDimerInitFixture();
+    for (const int value: {1, 2, 5}) {
+        fixture.params.islarge_num_iter.value = value;
+        initializeFixture(dimer, fixture);
+        EXPECT_TRUE(dimer.assume_many_iterations) << value;
+    }
+    for (const int value: {0, -4}) {
+        fixture.params.islarge_num_iter.value = value;
+        initializeFixture(dimer, fixture);
+        EXPECT_FALSE(dimer.assume_many_iterations) << value;
+    }
+}
+
+TEST_F(AtomicDimerTest, RotationToleranceOutsideOpenPiIntervalIsRejected)
+{
+    auto fixture = makeDimerInitFixture();
+    fixture.params.T_anglerot_init.value = 5.0;
+    fixture.params.T_anglerot_gp.value = 0.2;
+    EXPECT_THROW(initializeFixture(dimer, fixture), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.angle_rotation, 0.0);
+
+    fixture.params.T_anglerot_init.value = 0.0873;
+    fixture.params.T_anglerot_gp.value = std::numbers::pi_v<double>;
+    EXPECT_THROW(initializeFixture(dimer, fixture), std::invalid_argument);
+
+    fixture.params.T_anglerot_gp.value = 0.0;
+    EXPECT_THROW(initializeFixture(dimer, fixture), std::invalid_argument);
+
+    fixture.params.T_anglerot_init.value = -0.01;
+    fixture.params.T_anglerot_gp.value = 0.01;
+    EXPECT_THROW(initializeFixture(dimer, fixture), std::invalid_argument);
+
+    fixture.params.T_anglerot_init.value = 0.0873;
+    fixture.params.T_anglerot_gp.value = 0.01;
+    EXPECT_NO_THROW(initializeFixture(dimer, fixture));
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_dimer.angle_rotation, 0.0873);
+    EXPECT_DOUBLE_EQ(dimer.stop_citeria_gpr.angle_rotation, 0.01);
+}
+
+TEST_F(AtomicDimerTest, NonPositiveDimerSeparationRefusesInitialization)
+{
+    auto fixture = makeDimerInitFixture();
+    for (const double separation: {0.0, -0.01,
+                                   std::numeric_limits<double>::quiet_NaN()}) {
+        fixture.params.dimer_sep.value = separation;
+        EXPECT_THROW(initializeFixture(dimer, fixture), std::invalid_argument);
+        EXPECT_DOUBLE_EQ(dimer.emd_dedup_threshold_, 0.0);
+        EXPECT_NE(dimer.emd_dedup_threshold_,
+                  std::sqrt(std::numeric_limits<double>::epsilon()));
+    }
+
+    fixture.params.dimer_sep.value = 0.01;
+    EXPECT_NO_THROW(initializeFixture(dimer, fixture));
+    EXPECT_DOUBLE_EQ(dimer.emd_dedup_threshold_, 0.02);
+    EXPECT_DOUBLE_EQ(dimer.dimer_sep, 0.01);
+}
+
+TEST_F(AtomicDimerTest, VacuumOracleCellLogsSplitWithoutRetargetingOracle)
+{
+    auto fixture = makeDimerInitFixture();
+    for (int index = 0; index < 9; ++index) {
+        fixture.params.cell_dimensions.value[index] =
+            (index % 4 == 0) ? 25.0 : 0.0;
+    }
+
+    std::string split_log;
+    {
+        ClogCapture capture;
+        initializeFixture(dimer, fixture);
+        split_log = capture.text();
+    }
+    EXPECT_NE(split_log.find("Oracle cell and GP cell differ"),
+              std::string::npos);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[0](0), 25.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[1](1), 25.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[2](2), 25.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[0](1), 0.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[0](2), 0.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[1](0), 0.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[1](2), 0.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[2](0), 0.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[2](1), 0.0);
+    for (int index = 0; index < 9; ++index)
+        EXPECT_DOUBLE_EQ(dimer.atoms_config.cell[index], 0.0) << index;
+
+    const double lattice[9] = {10.0, 0.0, 0.0, 0.0, 12.0, 0.0, 0.0, 0.0, 14.0};
+    for (int index = 0; index < 9; ++index) {
+        fixture.params.cell_dimensions.value[index] = lattice[index];
+        fixture.config.cell[index] = lattice[index];
+    }
+    std::string matched_log;
+    {
+        ClogCapture capture;
+        initializeFixture(dimer, fixture);
+        matched_log = capture.text();
+    }
+    EXPECT_EQ(matched_log.find("Oracle cell and GP cell differ"),
+              std::string::npos);
+    for (int index = 0; index < 9; ++index) {
+        EXPECT_DOUBLE_EQ(dimer.cell_dimensions[index / 3](index % 3),
+                         lattice[index]);
+        EXPECT_DOUBLE_EQ(dimer.atoms_config.cell[index], lattice[index]);
+    }
+
+    fixture.params.gp_nonperiodic.value = 1;
+    for (int index = 0; index < 9; ++index) {
+        fixture.params.cell_dimensions.value[index] =
+            (index % 4 == 0) ? 25.0 : 0.0;
+        fixture.config.cell[index] = lattice[index];
+    }
+    std::string nonperiodic_log;
+    {
+        ClogCapture capture;
+        initializeFixture(dimer, fixture);
+        nonperiodic_log = capture.text();
+    }
+    EXPECT_NE(nonperiodic_log.find("Oracle cell and GP cell differ"),
+              std::string::npos);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[0](0), 25.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[1](1), 25.0);
+    EXPECT_DOUBLE_EQ(dimer.cell_dimensions[2](2), 25.0);
+    for (int index = 0; index < 9; ++index)
+        EXPECT_DOUBLE_EQ(dimer.atoms_config.cell[index], 0.0) << index;
 }
 
 TEST_F(AtomicDimerTest, RotationalConvergenceTreatsAxisFlipAsZeroAngle)
@@ -1491,6 +1764,9 @@ TEST_F(AtomicDimerTest, FinalForceNormUsesConfiguredConvergenceNorm)
 TEST_F(AtomicDimerTest, InitializePinsNObsInitToPreBurstRows)
 {
     gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
     gpr::AtomsConfiguration config;
     config.positions.resize(1, 6);
     config.positions.setZero();
@@ -1767,6 +2043,9 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
 {
     // Setup Dimer with 1 moving atom and 1 frozen atom (initially inactive/far)
     gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
     gpr::Observation init_obs, init_mid;
     gpr::Coord orient;
     gpr::AtomsConfiguration config;
@@ -1834,6 +2113,9 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
 TEST_F(AtomicDimerTest, FixedEMDThresholdControlsRelaxationStop)
 {
     gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
     params.num_iter.value = 5;
     params.num_bigiter.value = 5;
     params.es_dist_metric.value = DistanceMetricType::EMD;
@@ -2431,6 +2713,9 @@ TEST_F(AtomicDimerTest, DenseEmdNearHigherForceKeepsTheDegenerateCount)
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
 {
     gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
     params.num_iter.value = 5;
     params.num_bigiter.value = 5;
     params.es_dist_metric.value = DistanceMetricType::EMD;
@@ -4400,6 +4685,7 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     params.initrot_nogp.value = 1;
     params.num_iter_initrot.value = 0;
     params.T_dimer.value = 1.0e-8;
+    params.T_anglerot_init.value = 0.0873;
     params.T_anglerot_gp.value = 0.01;
     params.gp_sigma2.value = 1e-8;
     params.jitter_sigma2.value = 1e-8;
