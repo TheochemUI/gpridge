@@ -215,6 +215,8 @@ enum class DimerRelaxationTerminationReason {
     AlignmentLoss,
     PhaseBudget,
     InteratomicCollapse,
+    /// execute() rejected the atom configuration before any search step.
+    InvalidAtomsConfiguration,
 };
 
 /// Outcome of the first GP-surrogate relaxation action. The certificate
@@ -841,6 +843,15 @@ private:
                                        pot::PotentialWrapper& potential,
                                        gpr::Observation& recovery,
                                        gpr::Coord* measured_mode = nullptr);
+    /// True when image 1 is an appended oracle row, not a GP endpoint.
+    [[nodiscard]] bool image1CarriesOracleGradient() const;
+    /// Measured descent along a negative mode. Halving stops at
+    /// separation*1e-3. True only when a downhill trial is retained.
+    bool descendMeasuredNegativeMode(const gpr::Observation& midpoint,
+                                     const Eigen::VectorXd& escape,
+                                     double separation, double step,
+                                     pot::PotentialWrapper& potential,
+                                     gpr::Observation& recovery);
     /// Rows the hyperparameter optimizer may select from: the search's own
     /// rows and the seed rows within its footprint. Empty selects all rows.
     std::vector<bool> hyperparameterRowPool();

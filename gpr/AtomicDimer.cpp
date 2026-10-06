@@ -2018,15 +2018,33 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                                      !gpr_model->activePosteriorRefitsEnabled();
     // Negative curvature supplies an escape direction; the measured energy
     // sets its length. Halving finds the first downhill trial down to
-    // coordinate resolution, and the displacement then doubles while the
-    // measured energy keeps falling. A weak negative mode (a curvature of
-    // -0.03 eV/A^2 descends by 4e-5 eV over 0.05 A) cannot be represented
-    // by a refit after one short step, and the dimer climbs back to the
-    // point it left; walking the mode on the true surface ends where its
-    // curvature has turned, and the retained rows span the mode.
+    // separation*1e-3, the same floor as the higher-order restart, and the
+    // displacement then doubles while the measured energy keeps falling.
+    // A weak negative mode (a curvature of -0.03 eV/A^2 descends by 4e-5 eV
+    // over 0.05 A) cannot be represented by a refit after one short step,
+    // and the dimer climbs back to the point it left; walking the mode on
+    // the true surface ends where its curvature has turned, and the retained
+    // rows span the mode. An all-uphill search is not an escape.
+    descendMeasuredNegativeMode(midpoint, escape, separation, step, potential,
+                                recovery);
+    return false;
+}
+
+bool AtomicDimer::descendMeasuredNegativeMode(
+    const gpr::Observation& midpoint, const Eigen::VectorXd& escape,
+    double separation, double step, pot::PotentialWrapper& potential,
+    gpr::Observation& recovery)
+{
+    const auto measure_retained = [&](gpr::Observation& observation) {
+        evaluateAccurateEnergyAndForce(observation, potential,
+                                       /*apply_emd_dedup=*/false);
+        broadcastObservation(observation);
+        synchronizeObservedData();
+    };
     bool escaped = false;
     last_escape_descent_calls_ = 0;
-    for (double length = step; !escaped; length *= 0.5) {
+    for (double length = step; !escaped && length > separation * 1e-3;
+         length *= 0.5) {
         bool distinct_trial = false;
         for (double sign: {-1.0, 1.0}) {
             gpr::Observation trial;
@@ -2072,6 +2090,12 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         }
         if (!distinct_trial) break;
     }
+    if (!escaped) {
+        recovery = midpoint;
+        log_man << "Second negative mode: every measured trial was uphill; "
+                   "no escape retained.\n";
+        return false;
+    }
     if (measured_trial_trust_ &&
         !dimerGeometriesCoincide(recovery.R, midpoint.R)) {
         // The measured displacement supplies a local spread for the full
@@ -2086,7 +2110,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     log_man << "Second negative mode: retaining the measured escape at "
             << (recovery.R - midpoint.R).norm()
             << " displacement for a full GP refit.\n";
-    return false;
+    return true;
 }
 
 rgsaddle_status_t AtomicDimer::orderOneSurface(
@@ -3054,8 +3078,16 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
             return -1;
         }
     };
-    gpr_rgsaddle_kappa_config_t config{
-        {GPR_RGSADDLE_ABI_MAJOR, 13}, kappa_dimer_beta_, 1e-5, 100, 12, 14};
+    // The loaded client accepts ABI minor 15 or later. Pass its minor.
+    const std::uint32_t kappa_abi_minor = std::max(
+        kappa_dimer_client_->abiMinor(),
+        gpr::neb::DestRgsaddleClient::kMinimumAbiMinor);
+    gpr_rgsaddle_kappa_config_t config{{GPR_RGSADDLE_ABI_MAJOR, kappa_abi_minor},
+                                       kappa_dimer_beta_,
+                                       1e-5,
+                                       100,
+                                       12,
+                                       14};
     gpr_rgsaddle_kappa_report_t report{};
     gpr::Coord force(1, dof);
     const int status = kappa_dimer_client_->kappaDimerForce(
@@ -5683,6 +5715,26 @@ AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
     return {true, appendObservationIfInformative(obs)};
 }
 
+bool AtomicDimer::image1CarriesOracleGradient() const
+{
+    if (image1.R.rows() != 1 || image1.G.rows() != 1 || image1.R.cols() == 0 ||
+        image1.G.cols() != image1.R.cols() || !image1.R.allFinite() ||
+        !image1.G.allFinite())
+        return false;
+    const Eigen::Index cols = image1.R.cols();
+    for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row) {
+        if (row >= all_obs.G.rows() || all_obs.R.cols() != cols ||
+            all_obs.G.cols() != cols)
+            continue;
+        if (!gpr::optim::coordinatesCoincideAtRoundoff(all_obs.R.row(row),
+                                                       image1.R.row(0)))
+            continue;
+        if ((all_obs.G.row(row) - image1.G.row(0)).squaredNorm() == 0.0)
+            return true;
+    }
+    return false;
+}
+
 void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                                           gpr::Coord& orient,
                                           pot::PotentialWrapper& potential)
@@ -5697,7 +5749,10 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
     for (outer_iter = 0; outer_iter < max_iter_init_rot.outer; ++outer_iter) {
         log_man << "Outer rotational iteration: " << outer_iter << "\n";
 
-        if (isRotationalConvergenceReached(orient, middle_point)) {
+        // A variance or IMSPE skip stores a surrogate mean in image 1 and
+        // does not append it. True-PES rotation needs the oracle gradient.
+        if (image1CarriesOracleGradient() &&
+            isRotationalConvergenceReached(orient, middle_point)) {
             log_man << "Rotated the initial dimer in " << outer_iter + 1
                     << " outer"
                        " iterations (total number of image evaluations: "
@@ -6109,7 +6164,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                         DimerRelaxationTerminationReason::ForceConverged;
                     break;
                 }
-                retain_measured_recovery(recovery);
+                // An unmoved midpoint is not a measured escape.
+                if (!dimerGeometriesCoincide(recovery.R, middle_point.R))
+                    retain_measured_recovery(recovery);
+                else
+                    measured_rotation_pending = false;
             } else {
                 // A positive Rayleigh value can mix stable and unstable
                 // modes. Independent measured actions can resolve the sign.
@@ -6645,8 +6704,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 // independently for the configured rotation criterion.
                 gpr::Observation recovery;
                 if (!resolve_terminal_index(recovery)) {
-                    retain_measured_recovery(recovery);
-                    continue;
+                    if (!dimerGeometriesCoincide(recovery.R, middle_point.R)) {
+                        retain_measured_recovery(recovery);
+                        continue;
+                    }
+                    final_force_converged = false;
                 }
             }
             bool measured_mode_converged =
@@ -6685,8 +6747,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             if (measured_mode_converged) {
                 gpr::Observation recovery;
                 if (!resolve_terminal_index(recovery)) {
-                    retain_measured_recovery(recovery);
-                    continue;
+                    if (!dimerGeometriesCoincide(recovery.R, middle_point.R)) {
+                        retain_measured_recovery(recovery);
+                        continue;
+                    }
+                    final_force_converged = false;
                 }
             }
             if (!measured_mode_converged) {
@@ -6880,6 +6945,9 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     std::pair<double, gpr::Coord> eigen_data;
 
     if (!isAtomsConfigurationCorrect()) {
+        final_converged_ = false;
+        relaxation_termination_reason_ =
+            DimerRelaxationTerminationReason::InvalidAtomsConfiguration;
         log_man
             << "Error! The structure of atoms configuration is incorrect!\n";
         return;
