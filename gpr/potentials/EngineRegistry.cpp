@@ -249,6 +249,14 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             system.setCutOffRy(70.0);
             system.setCellAbsolute(true);
             system.setCellDegree(true);
+            // 14 Angstrom cube. CELL ABSOLUTE DEGREE takes a,b,c and the angles.
+            auto cell = system.initCell(6);
+            cell.set(0, 14.0);
+            cell.set(1, 14.0);
+            cell.set(2, 14.0);
+            cell.set(3, 90.0);
+            cell.set(4, 90.0);
+            cell.set(5, 90.0);
             auto atoms = sections[1].initAtoms();
             auto pp = atoms.initPseudopotentials(2);
             pp[0].setElement("Si");
@@ -261,6 +269,9 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             pp[1].setLmax(1);
             pp[1].setLoc(1);
             pp[1].setKleinmanBylander(true);
+            // CPMDPot dlopens this calculator. libcpmd_engine.so is the rgpot
+            // plugin; libcpmdc.so is the plane-wave engine.
+            params.setEnginePath("libcpmdc.so");
             binding.params_arm = "CPMDParams";
             break;
         }
