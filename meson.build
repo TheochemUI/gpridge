@@ -1007,6 +1007,18 @@ else
     )
 endif
 gpr_optim_deps += rgpot_dep
+# The CPMD oracle dlopens this plugin. It is the rgpot engine ABI in front of
+# CPMDPot, which itself dlopens libcpmdc.so. A build without Cap'n Proto cannot
+# serialise CPMDParams, so the plugin is absent there.
+if get_option('use_capnp')
+    shared_library(
+        'cpmd_engine',
+        'gpr/potentials/CpmdEngineAbi.cc',
+        dependencies: rgpot_dep,
+        cpp_args: gpr_optim_args,
+        install: true,
+    )
+endif
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
 gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
 
