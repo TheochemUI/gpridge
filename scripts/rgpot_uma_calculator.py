@@ -6,11 +6,33 @@ from __future__ import annotations
 import ctypes
 import json
 import subprocess
+import sysconfig
 import weakref
 from pathlib import Path
 
 import numpy as np
 from ase.calculators.calculator import Calculator, all_changes
+
+
+def _fault_extension_pages(root: Path) -> int:
+    """Read the Python torch extensions into the page cache.
+
+    The search already maps libtorch_cpu. A first import still opens the
+    extension library, and that read belongs in this constructor.
+    """
+    if not root.is_dir():
+        return 0
+    total = 0
+    for path in root.rglob("*"):
+        if not path.is_file() or path.name == "libtorch_cpu.so":
+            continue
+        with path.open("rb") as stream:
+            while True:
+                block = stream.read(1024 * 1024)
+                if not block:
+                    break
+                total += len(block)
+    return total
 
 
 class UmaEngineCalculator(Calculator):
@@ -34,6 +56,7 @@ class UmaEngineCalculator(Calculator):
 
         # Importing torch first binds the engine to the Python process's
         # torch ABI. Its reductions use the campaign's single-thread policy.
+        _fault_extension_pages(Path(sysconfig.get_paths()["purelib"]) / "torch")
         import torch
 
         torch.set_num_threads(1)
