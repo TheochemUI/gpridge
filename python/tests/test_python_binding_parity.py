@@ -68,6 +68,7 @@ def test_production_baker_config_pins():
     assert production_baker_nimages() == 8
     hl = production_baker_high_level_kwargs()
     assert hl["acquisition"] == "max_variance"
+    assert hl["model_profile"] == "gprd_zbl"
     assert hl["use_mmf"] is False
 
 

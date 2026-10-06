@@ -260,6 +260,87 @@ double targetArcForImage(const std::vector<double>& s, int image_idx,
                                  static_cast<double>(N - 1 - anchor_index);
 }
 
+// Cumulative rest-length fractions of this arc, renormalised on each side of
+// an anchor so the anchor stays put. Empty when the lengths cannot be used.
+std::vector<double> restLengthSegmentTargets(
+    const std::vector<double>& s, const std::vector<double>& rest_lengths,
+    int anchor_index)
+{
+    const int N = static_cast<int>(s.size());
+    if (N < 2 || static_cast<int>(rest_lengths.size()) != N - 1) return {};
+    double total = 0.0;
+    for (double rest: rest_lengths)
+        total += rest;
+    if (!(total > 0.0) || !std::isfinite(total)) return {};
+
+    std::vector<double> fraction(static_cast<std::size_t>(N), 0.0);
+    for (int i = 1; i < N; ++i) {
+        fraction[static_cast<std::size_t>(i)] =
+            fraction[static_cast<std::size_t>(i - 1)] +
+            rest_lengths[static_cast<std::size_t>(i - 1)] / total;
+    }
+    fraction[static_cast<std::size_t>(N - 1)] = 1.0;
+
+    const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
+    const double arc_length = s[static_cast<std::size_t>(N - 1)] - s[0];
+    std::vector<double> target(static_cast<std::size_t>(N - 1), 0.0);
+    if (!keep_anchor) {
+        for (int i = 0; i < N - 1; ++i) {
+            const double piece = fraction[static_cast<std::size_t>(i + 1)] -
+                                 fraction[static_cast<std::size_t>(i)];
+            target[static_cast<std::size_t>(i)] = piece * arc_length;
+        }
+        return target;
+    }
+
+    const double left_length = s[static_cast<std::size_t>(anchor_index)] - s[0];
+    const double right_length = s[static_cast<std::size_t>(N - 1)] -
+                                s[static_cast<std::size_t>(anchor_index)];
+    const double anchor_fraction =
+        fraction[static_cast<std::size_t>(anchor_index)];
+    for (int i = 0; i < N - 1; ++i) {
+        const double piece = fraction[static_cast<std::size_t>(i + 1)] -
+                             fraction[static_cast<std::size_t>(i)];
+        const double current =
+            s[static_cast<std::size_t>(i + 1)] - s[static_cast<std::size_t>(i)];
+        if (i < anchor_index) {
+            target[static_cast<std::size_t>(i)] =
+                (anchor_fraction > 0.0) ? piece / anchor_fraction * left_length
+                                        : current;
+        } else {
+            target[static_cast<std::size_t>(i)] =
+                (anchor_fraction < 1.0)
+                    ? piece / (1.0 - anchor_fraction) * right_length
+                    : current;
+        }
+    }
+    return target;
+}
+
+double deviationFromSegmentTargets(const std::vector<double>& s,
+                                   const std::vector<double>& target)
+{
+    double max_dev = 0.0;
+    for (int i = 0; i < static_cast<int>(target.size()); ++i) {
+        const double length_target = target[static_cast<std::size_t>(i)];
+        if (length_target <= std::numeric_limits<double>::min()) continue;
+        const double length =
+            s[static_cast<std::size_t>(i + 1)] - s[static_cast<std::size_t>(i)];
+        max_dev =
+            std::max(max_dev, std::abs(length - length_target) / length_target);
+    }
+    return max_dev;
+}
+
+double cumulativeTargetArc(const std::vector<double>& s,
+                           const std::vector<double>& target, int image_idx)
+{
+    double arc = s[0];
+    for (int i = 0; i < image_idx; ++i)
+        arc += target[static_cast<std::size_t>(i)];
+    return arc;
+}
+
 }  // namespace
 
 NEBPath::NEBPath(const Eigen::VectorXd& initial,
@@ -686,32 +767,35 @@ void NEBPath::enableClimbingImage()
 
 int NEBPath::highestEnergyImageIndex() const
 {
-    // Prefer a strict interior local maximum (E[i] > E[i-1] and E[i] > E[i+1])
-    // over a non-peak high-energy shoulder. On multi-saddle bands the global
-    // argmax can sit on a plateau edge or a secondary high ridge (Baker 16
-    // hi wandered 2..8 while the TS was a single peak); locking the CI to a
-    // true local max keeps the climb on the reaction coordinate the geodesic
-    // SIDPP path seeded. Tie-break: highest energy, then lowest index.
+    // Highest finite interior energy. A non-finite value is not a
+    // candidate, and with none the result is -1. A strict interior local
+    // maximum wins only a tie at that highest energy, against a non-strict
+    // shoulder; the lowest index breaks any remaining tie. A strict local
+    // maximum does not outrank a strictly higher interior energy.
     if (numImages() <= 2) return -1;
     int best_peak = -1;
     double best_peak_e = -std::numeric_limits<double>::infinity();
-    int best_any = 1;
-    double best_any_e = images_[1].energy;
+    int best_any = -1;
+    double best_any_e = -std::numeric_limits<double>::infinity();
     for (int i = 1; i < numImages() - 1; ++i) {
         const double e = images_[i].energy;
-        if (e > best_any_e) {
+        if (!std::isfinite(e)) continue;
+        if (best_any < 0 || e > best_any_e) {
             best_any_e = e;
             best_any = i;
         }
-        const bool local_max =
-            e > images_[i - 1].energy && e > images_[i + 1].energy;
+        const double e_prev = images_[i - 1].energy;
+        const double e_next = images_[i + 1].energy;
+        const bool local_max = std::isfinite(e_prev) && std::isfinite(e_next) &&
+                               e > e_prev && e > e_next;
         if (local_max && (best_peak < 0 || e > best_peak_e ||
                           (e == best_peak_e && i < best_peak))) {
             best_peak_e = e;
             best_peak = i;
         }
     }
-    return best_peak >= 0 ? best_peak : best_any;
+    if (best_peak >= 0 && !(best_any_e > best_peak_e)) return best_peak;
+    return best_any;
 }
 
 int NEBPath::highestEnergyImageIndexPreferring(int preferred) const
@@ -730,6 +814,50 @@ int NEBPath::highestEnergyImageIndexPreferring(int preferred) const
     if (numImages() <= 2) return -1;
     const int hi = highestEnergyImageIndex();
     if (preferred > 0 && preferred < numImages() - 1 && hi > 0 &&
+        std::isfinite(images_[preferred].energy) &&
+        images_[preferred].energy >= images_[hi].energy) {
+        return preferred;
+    }
+    return hi;
+}
+
+int NEBPath::highestLocalMaximumImageIndex() const
+{
+    // A strict interior local maximum wins over a higher shoulder that
+    // is not strict. With no strict maximum, the highest finite interior
+    // energy remains. Non-finite energies are not candidates. Ties keep
+    // the highest energy, then the lowest index.
+    if (numImages() <= 2) return -1;
+    int best_peak = -1;
+    double best_peak_e = -std::numeric_limits<double>::infinity();
+    int best_any = -1;
+    double best_any_e = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < numImages() - 1; ++i) {
+        const double e = images_[i].energy;
+        if (!std::isfinite(e)) continue;
+        if (best_any < 0 || e > best_any_e) {
+            best_any_e = e;
+            best_any = i;
+        }
+        const double e_prev = images_[i - 1].energy;
+        const double e_next = images_[i + 1].energy;
+        const bool local_max = std::isfinite(e_prev) && std::isfinite(e_next) &&
+                               e > e_prev && e > e_next;
+        if (local_max && (best_peak < 0 || e > best_peak_e ||
+                          (e == best_peak_e && i < best_peak))) {
+            best_peak_e = e;
+            best_peak = i;
+        }
+    }
+    return best_peak >= 0 ? best_peak : best_any;
+}
+
+int NEBPath::highestLocalMaximumImageIndexPreferring(int preferred) const
+{
+    if (numImages() <= 2) return -1;
+    const int hi = highestLocalMaximumImageIndex();
+    if (preferred > 0 && preferred < numImages() - 1 && hi > 0 &&
+        std::isfinite(images_[preferred].energy) &&
         images_[preferred].energy >= images_[hi].energy) {
         return preferred;
     }
@@ -977,6 +1105,20 @@ std::vector<Eigen::MatrixXd> NEBPath::inverseDistanceSegmentMetricFactors(
     return factors;
 }
 
+void NEBPath::invalidateResampledImage(int index)
+{
+    const Eigen::Index dof = images_[0].positions.size();
+    images_[index].energy = 0.0;
+    if (images_[index].gradient.size() == dof) {
+        images_[index].gradient.setZero();
+    }
+    images_[index].evaluated = false;
+    images_[index].posterior_variance = std::numeric_limits<double>::infinity();
+    if (static_cast<std::size_t>(index) < force_variance_.size()) {
+        force_variance_[static_cast<std::size_t>(index)].resize(0);
+    }
+}
+
 double NEBPath::reparametrizeByInverseDistanceGeodesicArcLength(int n_atoms)
 {
     return reparametrizeByInverseDistanceGeodesicArcLength(n_atoms, {});
@@ -1021,14 +1163,23 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
     }
     const double total = s.back() - s.front();
     if (total <= std::numeric_limits<double>::min()) return 0.0;
-    const double max_dev = spacingDeviationFromCumulativeArc(s, anchor_index);
+    // Rest lengths are fractions of this q-space arc, including on each side
+    // of an anchor. Without them the chain stays equally spaced in q.
+    const std::vector<double> rest_targets =
+        restLengthSegmentTargets(s, spring_rest_lengths_, anchor_index);
+    const double max_dev =
+        rest_targets.empty()
+            ? spacingDeviationFromCumulativeArc(s, anchor_index)
+            : deviationFromSegmentTargets(s, rest_targets);
     if (max_dev <= std::sqrt(std::numeric_limits<double>::epsilon())) {
         return max_dev;
     }
 
     for (int j = 1; j < N - 1; ++j) {
         if (keep_anchor && j == anchor_index) continue;
-        const double s_target = targetArcForImage(s, j, anchor_index);
+        const double s_target = rest_targets.empty()
+                                    ? targetArcForImage(s, j, anchor_index)
+                                    : cumulativeTargetArc(s, rest_targets, j);
         int k = 0;
         while (k < N - 2 && s[static_cast<std::size_t>(k + 1)] < s_target) {
             ++k;
@@ -1049,11 +1200,7 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
                      orig[static_cast<std::size_t>(k)]);
         images_[j].positions =
             solveInverseDistanceTarget(system, start, q_target);
-        images_[j].energy = 0.0;
-        if (images_[j].gradient.size() == dof) {
-            images_[j].gradient.setZero();
-        }
-        images_[j].evaluated = false;
+        invalidateResampledImage(j);
     }
 
     for (int i = 1; i < N - 1; ++i) {
@@ -1231,11 +1378,7 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
                                  ? (s_target - s[k]) / denom
                                  : 0.0;
         images_[j].positions = orig[k] + alpha * (orig[k + 1] - orig[k]);
-        images_[j].energy = 0.0;
-        if (images_[j].gradient.size() == dof) {
-            images_[j].gradient.setZero();
-        }
-        images_[j].evaluated = false;
+        invalidateResampledImage(j);
     }
 
     // The cached NEB forces are now stale (positions moved); zero

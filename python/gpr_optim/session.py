@@ -45,6 +45,10 @@ from gpr_optim.ase_bridge import (
     neb_oracle_from_calculator,
     path_matrix_from_images,
 )
+from gpr_optim.baker_board import (
+    PUBLICATION_MODEL_PROFILE,
+    resolve_model_profile,
+)
 
 _ACQ_ALIASES = {
     "ucb": "UCB",
@@ -124,6 +128,10 @@ class GPNEBSession:
     """Step-level GP-NEB session: interpolate → prepare → compute → apply.
 
     Holds ASE images + oracle calculator + shared GaussianProcess.
+
+    ``model_profile`` is copied onto ``GPNEBConfig`` in :meth:`prepare`.
+    The default, ``None``, leaves the library profile. ``gprd_zbl`` is the
+    profile named by the Baker production board configs.
     """
 
     def __init__(
@@ -138,6 +146,7 @@ class GPNEBSession:
         use_idpp: bool = True,
         verbose: bool = True,
         acquisition: str = "ucb",
+        model_profile: Any = None,
         geometric_spring: bool = False,
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,
@@ -169,6 +178,9 @@ class GPNEBSession:
         self.use_idpp = bool(use_idpp)
         self.verbose = bool(verbose)
         self.acquisition = str(acquisition).lower()
+        # None leaves GPNEBConfig.model_profile at the library default.
+        # The default argument is the Baker production board spelling.
+        self.model_profile = model_profile
         self.geometric_spring = bool(geometric_spring)
         self.use_sidpp = bool(use_sidpp)
         self.sidpp_alpha = float(sidpp_alpha)
@@ -353,6 +365,9 @@ class GPNEBSession:
         cfg.theta_shift_skip_tol = self.theta_shift_skip_tol
         cfg.theta_shift_skip_auto = self.theta_shift_skip_auto
         cfg.acquisition = map_acquisition(self.acquisition)
+        profile = resolve_model_profile(self.model_profile)
+        if profile is not None:
+            cfg.model_profile = profile
         cfg.rgsaddle_library = self.rgsaddle_library
         self.gp.chain._apply_to_neb_config(cfg)
 
@@ -495,6 +510,7 @@ class GPNEBSession:
             use_idpp=self.use_idpp,
             verbose=self.verbose,
             acquisition=self.acquisition,
+            model_profile=self.model_profile,
             geometric_spring=self.geometric_spring,
             use_sidpp=self.use_sidpp,
             sidpp_alpha=self.sidpp_alpha,

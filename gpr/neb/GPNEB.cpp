@@ -1023,11 +1023,11 @@ double emdMedianPairwiseDistance(const gpr::Coord& R_train,
 
 double sanitizePosteriorVariance(double variance)
 {
-    // Preserve +Inf: it is the conservative maximally-uncertain
-    // sentinel (fillConservativeVariance); collapsing it to 0 inverted
-    // the meaning to fully-confident at exactly the degenerate states
-    // that must keep sampling. NaN and negatives clamp to 0.
-    if (std::isnan(variance)) return 0.0;
+    // Preserve +Inf as maximally uncertain. A raw NaN stays NaN so
+    // posteriorVarianceConverged rejects it. Negative finite artifacts
+    // and -Inf clamp to 0.
+    if (std::isnan(variance)) return variance;
+    if (std::isinf(variance) && variance > 0.0) return variance;
     return variance > 0.0 ? variance : 0.0;
 }
 
@@ -1265,11 +1265,13 @@ ObservationVariance jointObservationVariance(const gpr::Observation& variance,
     // E is one row of per-image energies; G is one row per image.
     if (variance.E.rows() > 0 && row < variance.E.cols()) {
         result.energy = sanitizePosteriorVariance(variance.E(0, row));
+        if (std::isnan(result.energy)) result.energy = 0.0;
     }
     if (row < variance.G.rows() && variance.G.cols() > 0) {
         result.gradient.resize(variance.G.cols());
         for (Eigen::Index j = 0; j < variance.G.cols(); ++j) {
             result.gradient(j) = sanitizePosteriorVariance(variance.G(row, j));
+            if (std::isnan(result.gradient(j))) result.gradient(j) = 0.0;
         }
     }
     return result;
@@ -2092,11 +2094,7 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
             path.image(path.numImages() - 1).energy)) {
         return false;
     }
-    const auto force_exceeds_tol = [force_quiet_tol](const Image& image) {
-        return std::isfinite(force_quiet_tol) && force_quiet_tol > 0.0 &&
-               image.gradient.size() > 0 &&
-               image.gradient.norm() > force_quiet_tol;
-    };
+    (void)force_quiet_adjacent;
     // Strict local maximum on the band: both adjacent images, when they
     // carry true energies, must sit strictly below the candidate. A flat
     // product-adjacent basin (Baker 03 H2CO dual-channel bar~0.02 with
@@ -2117,18 +2115,23 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
         if (adj <= 0 || adj >= path.numImages() - 1) continue;
         const auto& neigh = path.image(adj);
         if (!neigh.evaluated || !std::isfinite(neigh.energy)) continue;
-        if (force_quiet_adjacent && force_exceeds_tol(neigh)) continue;
         if (!(neigh.energy < saddle.energy)) return false;
     }
-    // A terminal saddle certificate represents the highest crossing of the
-    // endpoint-connected band. Any higher evaluated image refutes it. A large
-    // force marks that branch as unresolved: it must relax below the candidate
-    // or become the next climbing image before the candidate can terminate.
+    // A higher evaluated image refutes the candidate only while its true
+    // force is at or below force_quiet_tol. Above that tolerance the
+    // energy is an upper bound on the MEP nearby. The tolerance is
+    // eV/Angstrom, compared with the maximum atomic force.
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (i == saddle_index) continue;
         const auto& image = path.image(i);
         if (!image.evaluated || !std::isfinite(image.energy)) continue;
-        if (image.energy > saddle.energy) return false;
+        if (!(image.energy > saddle.energy)) continue;
+        const double atomic_force = saddleForceMagnitude(image.gradient);
+        if (std::isfinite(force_quiet_tol) && force_quiet_tol >= 0.0 &&
+            std::isfinite(atomic_force) &&
+            atomic_force <= force_quiet_tol) {
+            return false;
+        }
     }
     return true;
 }
@@ -2204,6 +2207,33 @@ int highestEvaluatedInteriorImageIndex(const NEBPath& path)
         }
     }
     return best;
+}
+
+bool anyEvaluatedInterior(const NEBPath& path)
+{
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (path.image(i).evaluated) return true;
+    }
+    return false;
+}
+
+bool hasUnevaluatedInterior(const NEBPath& path)
+{
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (!path.image(i).evaluated) return true;
+    }
+    return false;
+}
+
+void assignClimbingImageFromEvaluatedEnergies(NEBPath& path)
+{
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).is_climbing = false;
+    }
+    const int climb = highestEvaluatedInteriorImageIndex(path);
+    if (climb > 0 && climb < path.numImages() - 1) {
+        path.image(climb).is_climbing = true;
+    }
 }
 
 bool oieActivationCandidateTripletEvaluated(const NEBPath& path, int candidate)
@@ -2848,6 +2878,13 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
                                           const NEBPath& path, bool ci_active,
                                           double convergence_force)
 {
+    // OIE and GP-OIE start from zero interior gradients. That placeholder
+    // is not an oracle, so outer 0 cannot certify until an interior image
+    // has been evaluated.
+    if ((config.mode == NEBMode::OIE || config.mode == NEBMode::GP_OIE) &&
+        !anyEvaluatedInterior(path)) {
+        return false;
+    }
     if (!std::isfinite(convergence_force)) return false;
     if (std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
         convergence_force < config.conv_tol) {
@@ -2900,7 +2937,7 @@ int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path,
     // Activation follows the GP mean maximum. Active reassignment follows the
     // highest current exact energy and retains the marker when no exact
     // interior row exists at the current geometry.
-    const int fallback = path.highestEnergyImageIndex();
+    const int fallback = path.highestLocalMaximumImageIndex();
     if (!ci_active) return fallback;
     const int evaluated = highestEvaluatedInteriorImageIndex(path);
     const int active_marker = activeClimbingMarkerIndex(path);
@@ -7444,6 +7481,10 @@ std::vector<EvalResult> parallelEvaluate(
                 results[i].energy = batched[static_cast<size_t>(i)].first;
                 results[i].gradient = batched[static_cast<size_t>(i)].second;
             }
+            // Same refusal the per-image arm applies before the caller
+            // keeps the rows.
+            detail::throwIfOracleSessionRestartRequested(
+                session_restart_requested);
             return results;
         }
     }
@@ -11996,10 +12037,10 @@ GPNEBResult runGpOieNeb(
         // marker would otherwise lag in a lower-energy evaluated
         // image and the peak would stay confidently predicted but
         // never confirmed.
-        // Prefer continuity of the active CI when it remains a local max
-        // (see NEBPath::highestEnergyImageIndexPreferring). Stops the
-        // climbing index from wandering across multi-saddle bands and
-        // re-triggering OCI bursts on a new seed every outer.
+        // The candidate is the strict local maximum. A higher shoulder
+        // that is not strict would move the climb off the seeded
+        // coordinate and add oracle calls on a band that had already
+        // settled. highestEnergyImageIndex remains the global maximum.
         const int prev_ci = [&]() {
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 if (path.image(i).is_climbing) return i;
@@ -12008,8 +12049,8 @@ GPNEBResult runGpOieNeb(
         }();
         const int ci_candidate_idx =
             (ci_active && prev_ci > 0)
-                ? path.highestEnergyImageIndexPreferring(prev_ci)
-                : path.highestEnergyImageIndex();
+                ? path.highestLocalMaximumImageIndexPreferring(prev_ci)
+                : path.highestLocalMaximumImageIndex();
         const double ci_candidate_gp_force =
             (ci_candidate_idx > 0 && ci_candidate_idx < path.numImages() - 1)
                 ? path.nebForce(ci_candidate_idx).norm()
@@ -16269,7 +16310,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             detail::restoreObservedImageIfPresent(
                 session->training_obs, path.image(path.numImages() - 1));
         if (!endpoints_restored) {
-            std::vector<Eigen::VectorXd> endpoints = {initial, final_state};
+            // Sample the band endpoints. A warm start can carry a
+            // geometry other than the initial/final arguments; writing
+            // that sample onto the other geometry poisons the endpoint
+            // rows. A matching warm start has the same positions.
+            std::vector<Eigen::VectorXd> endpoints = {
+                path.image(0).positions,
+                path.image(path.numImages() - 1).positions};
             auto res =
                 parallelEvaluate(endpoints, oracle, nullptr, {},
                                  config.oracle_session_restart_requested);
@@ -16485,6 +16532,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   static_cast<long>(config.max_outer_iter) * path.numImages(),
                   std::numeric_limits<int>::max()))
             : config.max_outer_iter;
+    // This loop is the model-free driver for OIE and for GP-OIE with
+    // no gp_setup. Unevaluated interiors still hold energy 0.
+    const bool model_free_one_image =
+        config.mode == NEBMode::OIE || config.mode == NEBMode::GP_OIE;
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (session) {
             session->ci_active_at_outer_start = ci_active;
@@ -16508,7 +16559,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // (gpr AIE 03_h2co: 626 calls vs eOn 298 at conv_tol=0.5).
         double convergence_force = max_force;
         if (config.climbing_image_converged_only && ci_active) {
-            const int hi = path.highestEnergyImageIndex();
+            // An unevaluated image is still energy 0 with a zero
+            // gradient. It must not supply the CI force.
+            const int hi =
+                model_free_one_image && detail::hasUnevaluatedInterior(path)
+                    ? detail::highestEvaluatedInteriorImageIndex(path)
+                    : path.highestEnergyImageIndex();
             if (hi > 0 && hi < path.numImages() - 1) {
                 convergence_force = path.saddleForce(hi);
             }
@@ -16580,7 +16636,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ci_active = true;
         }
         if (config.climbing_image && ci_active) {
-            path.enableClimbingImage();
+            if (model_free_one_image &&
+                detail::hasUnevaluatedInterior(path)) {
+                detail::assignClimbingImageFromEvaluatedEnergies(path);
+            } else {
+                path.enableClimbingImage();
+            }
         }
 
         // Band L-BFGS step. Same chain optimizer the GP-OIE branch uses
@@ -16721,6 +16782,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     int idx = to_eval[i];
                     path.image(idx).energy = res[i].energy;
                     path.image(idx).gradient = res[i].gradient;
+                    path.image(idx).evaluated = true;
+                }
+                if (model_free_one_image && config.climbing_image &&
+                    ci_active && detail::hasUnevaluatedInterior(path)) {
+                    detail::assignClimbingImageFromEvaluatedEnergies(path);
                 }
                 result.oracle_calls += static_cast<int>(to_eval.size());
                 result.oracle_calls_outer += static_cast<int>(to_eval.size());
@@ -16776,7 +16842,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     // Find barrier (forward convention: E_saddle - E_reactant, matching
     // the eOn results.dat extremum convention consumed downstream).
-    result.max_energy_image = path.highestEnergyImageIndex();
+    // Energy 0 on an image the oracle has not touched is not a saddle.
+    if (model_free_one_image && detail::hasUnevaluatedInterior(path)) {
+        const int evaluated_hi =
+            detail::highestEvaluatedInteriorImageIndex(path);
+        result.max_energy_image = evaluated_hi > 0
+                                      ? evaluated_hi
+                                      : path.highestEnergyImageIndex();
+    } else {
+        result.max_energy_image = path.highestEnergyImageIndex();
+    }
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
