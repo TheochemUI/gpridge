@@ -44,7 +44,7 @@ class GPDimer:
     seed : int, default 42
     model_profile : str or GPModelProfile or None
         Forwarded to the dimer's GP via ``set_model_profile``. The
-        default ``gprd_zbl`` is the Baker production board spelling.
+        default ``None`` leaves the library profile. ``gprd_zbl`` is the Baker production board spelling.
         ``None`` leaves the library default.
     """
 
@@ -57,7 +57,7 @@ class GPDimer:
         orient: Optional[np.ndarray] = None,
         seed: int = 42,
         verbose: bool = True,
-        model_profile: Any = PUBLICATION_MODEL_PROFILE,
+        model_profile: Any = None,
     ):
         self.atoms = atoms.copy()
         self.oracle = oracle

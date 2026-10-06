@@ -48,8 +48,8 @@ Example::
     f_pred = test_atoms.get_forces()
     pred = gp.predict_with_uncertainty(test_atoms)
 
-    # Drive with NEB. The default model_profile is the publication
-    # board spelling gprd_zbl. Pass extended to keep the chain above.
+    # Drive with NEB. Omitting model_profile leaves the library profile.
+    # This example names extended to keep the chain above.
     from gpr_optim.neb import GPNEB
     neb = GPNEB(images, oracle=petmad, gp=gp, model_profile="extended")
     neb.run(fmax=0.05)
