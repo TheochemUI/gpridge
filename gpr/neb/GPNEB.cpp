@@ -2937,7 +2937,7 @@ int selectOieClimbingImageCandidateIndex(bool ci_active, const NEBPath& path,
     // Activation follows the GP mean maximum. Active reassignment follows the
     // highest current exact energy and retains the marker when no exact
     // interior row exists at the current geometry.
-    const int fallback = path.highestEnergyImageIndex();
+    const int fallback = path.highestLocalMaximumImageIndex();
     if (!ci_active) return fallback;
     const int evaluated = highestEvaluatedInteriorImageIndex(path);
     const int active_marker = activeClimbingMarkerIndex(path);
@@ -12033,10 +12033,10 @@ GPNEBResult runGpOieNeb(
         // marker would otherwise lag in a lower-energy evaluated
         // image and the peak would stay confidently predicted but
         // never confirmed.
-        // Prefer continuity of the active CI when it remains a local max
-        // (see NEBPath::highestEnergyImageIndexPreferring). Stops the
-        // climbing index from wandering across multi-saddle bands and
-        // re-triggering OCI bursts on a new seed every outer.
+        // The candidate is the strict local maximum. A higher shoulder
+        // that is not strict would move the climb off the seeded
+        // coordinate and add oracle calls on a band that had already
+        // settled. highestEnergyImageIndex remains the global maximum.
         const int prev_ci = [&]() {
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 if (path.image(i).is_climbing) return i;
@@ -12045,8 +12045,8 @@ GPNEBResult runGpOieNeb(
         }();
         const int ci_candidate_idx =
             (ci_active && prev_ci > 0)
-                ? path.highestEnergyImageIndexPreferring(prev_ci)
-                : path.highestEnergyImageIndex();
+                ? path.highestLocalMaximumImageIndexPreferring(prev_ci)
+                : path.highestLocalMaximumImageIndex();
         const double ci_candidate_gp_force =
             (ci_candidate_idx > 0 && ci_candidate_idx < path.numImages() - 1)
                 ? path.nebForce(ci_candidate_idx).norm()
