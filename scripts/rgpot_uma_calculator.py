@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
 import subprocess
 import sysconfig
 import weakref
@@ -14,25 +15,24 @@ import numpy as np
 from ase.calculators.calculator import Calculator, all_changes
 
 
-def _fault_extension_pages(root: Path) -> int:
-    """Read the Python torch extensions into the page cache.
+def _advise_extension_pages(root: Path) -> None:
+    """Ask the kernel to read the extension libraries ahead of import torch.
 
-    The search already maps libtorch_cpu. A first import still opens the
-    extension library, and that read belongs in this constructor.
+    libtorch_cpu is already mapped by the search. Re-reading it, or walking
+    the rest of the tree, makes the reference tail slower. One readahead of
+    the extension library stays inside this constructor.
     """
-    if not root.is_dir():
-        return 0
-    total = 0
-    for path in root.rglob("*"):
-        if not path.is_file() or path.name == "libtorch_cpu.so":
+    if not hasattr(os, "posix_fadvise"):
+        return
+    for name in ("lib/libtorch_python.so", "lib/libc10.so"):
+        path = root / name
+        if not path.is_file():
             continue
-        with path.open("rb") as stream:
-            while True:
-                block = stream.read(1024 * 1024)
-                if not block:
-                    break
-                total += len(block)
-    return total
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_WILLNEED)
+        finally:
+            os.close(fd)
 
 
 class UmaEngineCalculator(Calculator):
@@ -56,7 +56,7 @@ class UmaEngineCalculator(Calculator):
 
         # Importing torch first binds the engine to the Python process's
         # torch ABI. Its reductions use the campaign's single-thread policy.
-        _fault_extension_pages(Path(sysconfig.get_paths()["purelib"]) / "torch")
+        _advise_extension_pages(Path(sysconfig.get_paths()["purelib"]) / "torch")
         import torch
 
         torch.set_num_threads(1)
