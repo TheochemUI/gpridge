@@ -182,6 +182,12 @@ public:
     void verifyIndexStencilSeedsTerminalRotation();
     void verifyStationaryEnergyBoundHandback();
     void verifyHyperparameterPoolFollowsTheFootprint();
+    void verifyPositiveDispMaxCapsFixedTrustThreshold();
+    void verifySurrogateForceStopIgnoresUnreadMember();
+    void verifyPositiveLargeIterationCountAssumesManyIterations();
+    void verifyRotationToleranceOutsideOpenPiIntervalIsRejected();
+    void verifyNonPositiveDimerSeparationRefusesInitialization();
+    void verifyVacuumOracleCellLogsSplitWithoutRetargetingOracle();
     void verifyFixedThetaRefreshConditionsWithoutRebuild();
     void verifyFixedThetaRefreshUpdatesVarianceFootprint();
     void verifyFixedThetaRefreshPreservesVarianceSupport();

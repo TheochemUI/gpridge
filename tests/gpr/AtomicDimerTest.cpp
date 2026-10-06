@@ -1523,7 +1523,7 @@ void initializeFixture(atmd::AtomicDimer& dimer, const DimerInitFixture& fixture
 
 }  // namespace
 
-TEST_F(AtomicDimerTest, PositiveDispMaxCapsFixedTrustThreshold)
+void AtomicDimerTest::verifyPositiveDispMaxCapsFixedTrustThreshold()
 {
     auto fixture = makeDimerInitFixture();
     gpr::Coord shifted(1, 6);
@@ -1568,7 +1568,7 @@ TEST_F(AtomicDimerTest, PositiveDispMaxCapsFixedTrustThreshold)
         isInterAtomicDistanceTooBig(shifted, fixture.config.positions, stops));
 }
 
-TEST_F(AtomicDimerTest, SurrogateForceStopIgnoresUnreadMember)
+void AtomicDimerTest::verifySurrogateForceStopIgnoresUnreadMember()
 {
     auto fixture = makeDimerInitFixture();
     fixture.params.T_dimer.value = 0.2;
@@ -1591,7 +1591,7 @@ TEST_F(AtomicDimerTest, SurrogateForceStopIgnoresUnreadMember)
     EXPECT_DOUBLE_EQ(dimer.stop_citeria_gpr.force, 0.0);
 }
 
-TEST_F(AtomicDimerTest, PositiveLargeIterationCountAssumesManyIterations)
+void AtomicDimerTest::verifyPositiveLargeIterationCountAssumesManyIterations()
 {
     auto fixture = makeDimerInitFixture();
     for (const int value: {1, 2, 5}) {
@@ -1606,7 +1606,7 @@ TEST_F(AtomicDimerTest, PositiveLargeIterationCountAssumesManyIterations)
     }
 }
 
-TEST_F(AtomicDimerTest, RotationToleranceOutsideOpenPiIntervalIsRejected)
+void AtomicDimerTest::verifyRotationToleranceOutsideOpenPiIntervalIsRejected()
 {
     auto fixture = makeDimerInitFixture();
     fixture.params.T_anglerot_init.value = 5.0;
@@ -1632,7 +1632,7 @@ TEST_F(AtomicDimerTest, RotationToleranceOutsideOpenPiIntervalIsRejected)
     EXPECT_DOUBLE_EQ(dimer.stop_citeria_gpr.angle_rotation, 0.01);
 }
 
-TEST_F(AtomicDimerTest, NonPositiveDimerSeparationRefusesInitialization)
+void AtomicDimerTest::verifyNonPositiveDimerSeparationRefusesInitialization()
 {
     auto fixture = makeDimerInitFixture();
     for (const double separation: {0.0, -0.01,
@@ -1650,7 +1650,7 @@ TEST_F(AtomicDimerTest, NonPositiveDimerSeparationRefusesInitialization)
     EXPECT_DOUBLE_EQ(dimer.dimer_sep, 0.01);
 }
 
-TEST_F(AtomicDimerTest, VacuumOracleCellLogsSplitWithoutRetargetingOracle)
+void AtomicDimerTest::verifyVacuumOracleCellLogsSplitWithoutRetargetingOracle()
 {
     auto fixture = makeDimerInitFixture();
     for (int index = 0; index < 9; ++index) {
@@ -1716,6 +1716,36 @@ TEST_F(AtomicDimerTest, VacuumOracleCellLogsSplitWithoutRetargetingOracle)
     EXPECT_DOUBLE_EQ(dimer.cell_dimensions[2](2), 25.0);
     for (int index = 0; index < 9; ++index)
         EXPECT_DOUBLE_EQ(dimer.atoms_config.cell[index], 0.0) << index;
+}
+
+TEST_F(AtomicDimerTest, PositiveDispMaxCapsFixedTrustThreshold)
+{
+    verifyPositiveDispMaxCapsFixedTrustThreshold();
+}
+
+TEST_F(AtomicDimerTest, SurrogateForceStopIgnoresUnreadMember)
+{
+    verifySurrogateForceStopIgnoresUnreadMember();
+}
+
+TEST_F(AtomicDimerTest, PositiveLargeIterationCountAssumesManyIterations)
+{
+    verifyPositiveLargeIterationCountAssumesManyIterations();
+}
+
+TEST_F(AtomicDimerTest, RotationToleranceOutsideOpenPiIntervalIsRejected)
+{
+    verifyRotationToleranceOutsideOpenPiIntervalIsRejected();
+}
+
+TEST_F(AtomicDimerTest, NonPositiveDimerSeparationRefusesInitialization)
+{
+    verifyNonPositiveDimerSeparationRefusesInitialization();
+}
+
+TEST_F(AtomicDimerTest, VacuumOracleCellLogsSplitWithoutRetargetingOracle)
+{
+    verifyVacuumOracleCellLogsSplitWithoutRetargetingOracle();
 }
 
 TEST_F(AtomicDimerTest, RotationalConvergenceTreatsAxisFlipAsZeroAngle)
