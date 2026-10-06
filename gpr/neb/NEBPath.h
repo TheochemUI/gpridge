@@ -145,6 +145,17 @@ public:
     /// interior local maximum, keep it (CI continuity on multi-saddle bands).
     int highestEnergyImageIndexPreferring(int preferred) const;
 
+    /**
+     * @brief Strict interior local maximum, else the highest finite energy.
+     *
+     * A higher shoulder that is not itself strict does not replace a
+     * lower strict maximum. Non-finite energies are not candidates.
+     * The GP-OIE candidate uses this so the seeded reaction coordinate
+     * keeps the climb. highestEnergyImageIndex remains the global maximum.
+     */
+    int highestLocalMaximumImageIndex() const;
+    int highestLocalMaximumImageIndexPreferring(int preferred) const;
+
     /// Per-degree-of-freedom force variance for image i, from the surrogate.
     /// When set, computeNEBForces removes the tangent component in the
     /// Sigma^{-1} metric instead of the Euclidean one (UA-NEB, Yu and Wang,

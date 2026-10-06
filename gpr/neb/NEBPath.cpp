@@ -821,6 +821,49 @@ int NEBPath::highestEnergyImageIndexPreferring(int preferred) const
     return hi;
 }
 
+int NEBPath::highestLocalMaximumImageIndex() const
+{
+    // A strict interior local maximum wins over a higher shoulder that
+    // is not strict. With no strict maximum, the highest finite interior
+    // energy remains. Non-finite energies are not candidates. Ties keep
+    // the highest energy, then the lowest index.
+    if (numImages() <= 2) return -1;
+    int best_peak = -1;
+    double best_peak_e = -std::numeric_limits<double>::infinity();
+    int best_any = -1;
+    double best_any_e = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < numImages() - 1; ++i) {
+        const double e = images_[i].energy;
+        if (!std::isfinite(e)) continue;
+        if (best_any < 0 || e > best_any_e) {
+            best_any_e = e;
+            best_any = i;
+        }
+        const double e_prev = images_[i - 1].energy;
+        const double e_next = images_[i + 1].energy;
+        const bool local_max = std::isfinite(e_prev) && std::isfinite(e_next) &&
+                               e > e_prev && e > e_next;
+        if (local_max && (best_peak < 0 || e > best_peak_e ||
+                          (e == best_peak_e && i < best_peak))) {
+            best_peak_e = e;
+            best_peak = i;
+        }
+    }
+    return best_peak >= 0 ? best_peak : best_any;
+}
+
+int NEBPath::highestLocalMaximumImageIndexPreferring(int preferred) const
+{
+    if (numImages() <= 2) return -1;
+    const int hi = highestLocalMaximumImageIndex();
+    if (preferred > 0 && preferred < numImages() - 1 && hi > 0 &&
+        std::isfinite(images_[preferred].energy) &&
+        images_[preferred].energy >= images_[hi].energy) {
+        return preferred;
+    }
+    return hi;
+}
+
 EigenMatrix NEBPath::intermediatePositions() const
 {
     int n_int = numIntermediate();
