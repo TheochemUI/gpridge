@@ -114,7 +114,8 @@ from gpr_optim import production_baker_gpneb_config, production_baker_high_level
 from gpr_optim.neb import GPNEB
 
 cfg = production_baker_gpneb_config()  # GPRD_ZBL + MaxVariance + quiet
-# High-level driver (pass kwargs; driver default acquisition is historical):
+# High-level driver (pass kwargs; driver default acquisition is historical).
+# model_profile defaults to gprd_zbl, the Baker production board profile.
 neb = GPNEB(images, oracle=petmad, gp=gp, **production_baker_high_level_kwargs())
 ```
 

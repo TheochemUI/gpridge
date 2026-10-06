@@ -12,9 +12,11 @@ that keeps the historical ``GPNEB(...).run()`` API.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Sequence
+from typing import Any, List, Sequence
 
 import numpy as np
+
+from gpr_optim.baker_board import PUBLICATION_MODEL_PROFILE
 
 
 class GPNEB:
@@ -23,6 +25,12 @@ class GPNEB:
     Prefer :class:`~gpr_optim.session.GPNEBSession` when composing steps
     (interpolate / prepare / compute / apply) or overlaying pyeonclient
     Matter endpoints via ``GPNEBSession.from_matters``.
+
+    ``model_profile`` is forwarded to the session and then onto
+    ``GPNEBConfig``. The default is the Baker production board profile
+    ``gprd_zbl``. Pass ``None`` to leave the library default. Acquisition
+    stays the historical ``ucb`` default; the recorded board still passes
+    :func:`gpr_optim.baker_board.production_baker_high_level_kwargs`.
     """
 
     def __init__(
@@ -37,6 +45,7 @@ class GPNEB:
         use_idpp: bool = True,
         verbose: bool = True,
         acquisition: str = "ucb",
+        model_profile: Any = PUBLICATION_MODEL_PROFILE,
         geometric_spring: bool = False,
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,
@@ -63,6 +72,7 @@ class GPNEB:
             use_idpp=use_idpp,
             verbose=verbose,
             acquisition=acquisition,
+            model_profile=model_profile,
             geometric_spring=geometric_spring,
             use_sidpp=use_sidpp,
             sidpp_alpha=sidpp_alpha,
@@ -87,6 +97,7 @@ class GPNEB:
         self.use_idpp = self._session.use_idpp
         self.verbose = self._session.verbose
         self.acquisition = self._session.acquisition
+        self.model_profile = self._session.model_profile
         self.geometric_spring = self._session.geometric_spring
         self.use_sidpp = self._session.use_sidpp
         self.sidpp_alpha = self._session.sidpp_alpha
@@ -132,6 +143,7 @@ class GPNEB:
             use_idpp=sess.use_idpp,
             verbose=sess.verbose,
             acquisition=sess.acquisition,
+            model_profile=sess.model_profile,
             geometric_spring=sess.geometric_spring,
             use_sidpp=sess.use_sidpp,
             sidpp_alpha=sess.sidpp_alpha,
@@ -163,6 +175,7 @@ class GPNEB:
             use_idpp=sess.use_idpp,
             verbose=sess.verbose,
             acquisition=sess.acquisition,
+            model_profile=sess.model_profile,
             geometric_spring=sess.geometric_spring,
             use_sidpp=sess.use_sidpp,
             sidpp_alpha=sess.sidpp_alpha,
