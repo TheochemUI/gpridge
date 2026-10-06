@@ -157,6 +157,12 @@ TEST(EngineRegistry, CpmdUsesTheStrasbourgDeck)
     EXPECT_EQ(pp[0].getLoc(), 2);
     EXPECT_TRUE(pp[0].getKleinmanBylander());
     EXPECT_EQ(std::string(pp[1].getElement().cStr()), "N");
+    auto cell = params.getInputSections()[0].getSystem().getCell();
+    ASSERT_EQ(cell.size(), 6u);
+    EXPECT_DOUBLE_EQ(cell[0], 14.0);
+    EXPECT_DOUBLE_EQ(cell[1], 14.0);
+    EXPECT_DOUBLE_EQ(cell[2], 14.0);
+    EXPECT_EQ(std::string(params.getEnginePath().cStr()), "libcpmdc.so");
     EXPECT_EQ(pp[1].getLmax(), 1);
     EXPECT_EQ(pp[1].getLoc(), 1);
 }
