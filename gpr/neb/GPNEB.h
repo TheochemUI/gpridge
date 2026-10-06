@@ -1474,8 +1474,9 @@ enum class OieRelaxationRestartSource {
                                                   double product_energy);
 
 /// ~force_quiet_tol~: an evaluated interior image only counts as a
-/// band-maximum counterexample when its stored true gradient norm is at
-/// or below this tolerance; a non-stationary point's energy is an upper
+/// band-maximum counterexample when its maximum atomic force is at or
+/// below this tolerance. The full Euclidean norm of the stored gradient
+/// is not the comparison. A non-stationary point's energy is an upper
 /// bound on the MEP nearby and refutes nothing.
 [[nodiscard]] bool hasTruePesSaddleEnergyCertificate(
     const NEBPath& path, int saddle_index, double force_quiet_tol,
@@ -1735,6 +1736,8 @@ struct OieBandPosteriorReadiness {
     double likelihood_noise_variance,
     const std::vector<char>& image_observed_current = {});
 
+/// NaN stays NaN. +Inf stays the maximally uncertain sentinel.
+/// Negative finite values clamp to 0.
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
 /// True when the energy posterior variance sits at or below the fitted
