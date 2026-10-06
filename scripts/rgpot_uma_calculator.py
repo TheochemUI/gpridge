@@ -32,9 +32,14 @@ class UmaEngineCalculator(Calculator):
         if spin < 1:
             raise ValueError("spin must be a positive multiplicity")
 
-        # The campaign puts the torch libraries on the loader path before
-        # this process starts. Importing torch here only to set thread
-        # counts costs more than a second and does not change the energy.
+        # Importing torch first binds the engine to the Python process's
+        # torch ABI. Its reductions use the campaign's single-thread policy.
+        import torch
+
+        torch.set_num_threads(1)
+        if torch.get_num_interop_threads() != 1:
+            torch.set_num_interop_threads(1)
+
         self.model = str(Path(model).resolve(strict=True))
         self.engine = str(Path(engine).resolve(strict=True))
         config_text = (
