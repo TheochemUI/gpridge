@@ -27,8 +27,8 @@ class GPNEB:
     Matter endpoints via ``GPNEBSession.from_matters``.
 
     ``model_profile`` is forwarded to the session and then onto
-    ``GPNEBConfig``. The default is the Baker production board profile
-    ``gprd_zbl``. Pass ``None`` to leave the library default. Acquisition
+    ``GPNEBConfig``. The default ``None`` leaves the library profile.
+    Pass ``gprd_zbl`` for the Baker production board. Acquisition
     stays the historical ``ucb`` default; the recorded board still passes
     :func:`gpr_optim.baker_board.production_baker_high_level_kwargs`.
     """
@@ -45,7 +45,7 @@ class GPNEB:
         use_idpp: bool = True,
         verbose: bool = True,
         acquisition: str = "ucb",
-        model_profile: Any = PUBLICATION_MODEL_PROFILE,
+        model_profile: Any = None,
         geometric_spring: bool = False,
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,

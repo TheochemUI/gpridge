@@ -90,9 +90,9 @@ def test_saddle_helper_forwards_model_profile():
     library_default = gpr_optim.GPNEBConfig().model_profile
 
     default = GPNEB(images, oracle=calc, gp=gp, verbose=False)
-    assert default.model_profile == "gprd_zbl"
+    assert default.model_profile is None
     prepared = default.prepare(fmax=0.5, steps=1)
-    assert prepared.gpneb_config.model_profile == GPModelProfile.GPRD_ZBL
+    assert prepared.gpneb_config.model_profile == library_default
 
     chosen = GPNEB.from_endpoints(
         r,

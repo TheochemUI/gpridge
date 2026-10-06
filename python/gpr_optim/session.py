@@ -130,8 +130,8 @@ class GPNEBSession:
     Holds ASE images + oracle calculator + shared GaussianProcess.
 
     ``model_profile`` is copied onto ``GPNEBConfig`` in :meth:`prepare`.
-    The default, ``gprd_zbl``, is the profile named by the Baker
-    production board configs. Pass ``None`` to leave the library default.
+    The default, ``None``, leaves the library profile. ``gprd_zbl`` is the
+    profile named by the Baker production board configs.
     """
 
     def __init__(
@@ -146,7 +146,7 @@ class GPNEBSession:
         use_idpp: bool = True,
         verbose: bool = True,
         acquisition: str = "ucb",
-        model_profile: Any = PUBLICATION_MODEL_PROFILE,
+        model_profile: Any = None,
         geometric_spring: bool = False,
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,
