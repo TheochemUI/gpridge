@@ -1023,11 +1023,10 @@ double emdMedianPairwiseDistance(const gpr::Coord& R_train,
 
 double sanitizePosteriorVariance(double variance)
 {
-    // Preserve +Inf: it is the conservative maximally-uncertain
-    // sentinel. A NaN channel in a joint observation is not a usable
-    // variance, and the suite locks it to 0. Negative finite artifacts
-    // clamp to 0.
-    if (std::isnan(variance)) return 0.0;
+    // Preserve +Inf as maximally uncertain. A raw NaN stays NaN so
+    // posteriorVarianceConverged rejects it. Negative finite artifacts
+    // and -Inf clamp to 0.
+    if (std::isnan(variance)) return variance;
     if (std::isinf(variance) && variance > 0.0) return variance;
     return variance > 0.0 ? variance : 0.0;
 }
@@ -1266,11 +1265,13 @@ ObservationVariance jointObservationVariance(const gpr::Observation& variance,
     // E is one row of per-image energies; G is one row per image.
     if (variance.E.rows() > 0 && row < variance.E.cols()) {
         result.energy = sanitizePosteriorVariance(variance.E(0, row));
+        if (std::isnan(result.energy)) result.energy = 0.0;
     }
     if (row < variance.G.rows() && variance.G.cols() > 0) {
         result.gradient.resize(variance.G.cols());
         for (Eigen::Index j = 0; j < variance.G.cols(); ++j) {
             result.gradient(j) = sanitizePosteriorVariance(variance.G(row, j));
+            if (std::isnan(result.gradient(j))) result.gradient(j) = 0.0;
         }
     }
     return result;
