@@ -15437,22 +15437,9 @@ GPNEBResult runGpOieNeb(
                 record.add("ci_positions", ci_image.positions);
                 if (ci_image.evaluated)
                     record.add("ci_oracle_gradient", ci_image.gradient);
-                if (session) {
-                    gpr::Observation probe = makeProbe(hi);
-                    {
-                        auto model = session->acquireGlobalModel();
-                        model.gp().calculatePotentialDispatched(probe);
-                    }
-                    const Eigen::VectorXd gp_gradient =
-                        observationGradient(probe);
-                    record.add("ci_gp_gradient", gp_gradient);
-                    if (probe.E.size() > 0)
-                        record.add("ci_gp_energy", probe.E(0));
-                    if (ci_image.evaluated &&
-                        ci_image.gradient.size() == gp_gradient.size())
-                        record.add("ci_gradient_misfit",
-                                   (gp_gradient - ci_image.gradient).norm());
-                }
+                // The search already holds the climbing-image forces. A
+                // second posterior mean would repeat that predict only to
+                // decorate the trace.
             }
             tracker->appendRecord("band/outer", record);
             const long step = static_cast<long>(outer);
