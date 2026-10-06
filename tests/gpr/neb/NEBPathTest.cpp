@@ -911,4 +911,289 @@ TEST(NEBPathTest, ForceVarianceIgnoresOutOfRangeAndMismatchedSizes)
     EXPECT_EQ(path.nebForce(1), classical);
 }
 
+gpr::neb::NEBPath pathWithEnergies(const std::vector<double>& energies)
+{
+    const int n = static_cast<int>(energies.size());
+    Eigen::VectorXd initial(1);
+    Eigen::VectorXd final_state(1);
+    initial << 0.0;
+    final_state << static_cast<double>(n - 1);
+    gpr::neb::NEBPath path(initial, final_state, n - 2, 1.0);
+    for (int i = 0; i < n; ++i) {
+        path.image(i).energy = energies[static_cast<std::size_t>(i)];
+    }
+    return path;
+}
+
+void stampSurrogateState(gpr::neb::NEBPath& path, double variance)
+{
+    const Eigen::Index dof = path.image(0).positions.size();
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 1.0 + static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Constant(dof, 0.25);
+        path.image(i).evaluated = true;
+        path.image(i).posterior_variance = variance;
+        path.setForceVariance(i, Eigen::VectorXd::Constant(dof, variance));
+    }
+    path.computeNEBForces();
+}
+
+void expectClearedSurrogateState(const gpr::neb::NEBPath& path, int image)
+{
+    EXPECT_FALSE(path.image(image).evaluated) << image;
+    EXPECT_DOUBLE_EQ(path.image(image).energy, 0.0) << image;
+    EXPECT_TRUE(std::isinf(path.image(image).posterior_variance)) << image;
+    EXPECT_GT(path.image(image).posterior_variance, 0.0) << image;
+    EXPECT_FALSE(path.hasForceVariance(image)) << image;
+    EXPECT_DOUBLE_EQ(path.nebForce(image).norm(), 0.0) << image;
+}
+
+double bondInverseDistance(const gpr::neb::NEBPath& path, int image)
+{
+    return 1.0 / (path.image(image).positions.segment<3>(3) -
+                  path.image(image).positions.segment<3>(0))
+                     .norm();
+}
+
+gpr::neb::NEBPath uniformInverseDistanceBand()
+{
+    gpr::EigenMatrix image_positions(5, 6);
+    image_positions << 0.0, 0.0, 0.0, 1.0 / 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        1.0 / 0.8125, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0 / 0.625, 0.0, 0.0, 0.0, 0.0,
+        0.0, 1.0 / 0.4375, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0 / 0.25, 0.0, 0.0;
+    return gpr::neb::NEBPath(image_positions, 0.1);
+}
+
+std::vector<double> cumulativeRestFractions(const std::vector<double>& rest)
+{
+    std::vector<double> fraction(rest.size() + 1, 0.0);
+    double total = 0.0;
+    for (double length: rest)
+        total += length;
+    for (std::size_t i = 0; i < rest.size(); ++i) {
+        fraction[i + 1] = fraction[i] + rest[i] / total;
+    }
+    fraction.back() = 1.0;
+    return fraction;
+}
+
+TEST(NEBPathTest, HighestEnergyImageSkipsNanAndKeepsTheHigherFiniteImage)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    // A NaN seed is not a candidate, so the later finite plateau is visible
+    // even though no image is a strict local maximum.
+    {
+        const gpr::neb::NEBPath path =
+            pathWithEnergies({0.0, nan, 1.0, 3.0, 3.0, 0.0});
+        std::feclearexcept(FE_INVALID);
+        EXPECT_EQ(path.highestEnergyImageIndex(), 3);
+        EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    }
+
+    // The strict local maximum at image 3 is below the plateau at image 5.
+    {
+        gpr::neb::NEBPath path =
+            pathWithEnergies({0.0, nan, 0.0, 2.0, 0.0, 5.0, 5.0, 0.0});
+        EXPECT_EQ(path.highestEnergyImageIndex(), 5);
+        EXPECT_EQ(path.highestEnergyImageIndexPreferring(3), 5);
+        path.image(3).is_climbing = true;
+        path.enableClimbingImage();
+        EXPECT_TRUE(path.image(5).is_climbing);
+        EXPECT_FALSE(path.image(3).is_climbing);
+        EXPECT_FALSE(path.image(1).is_climbing);
+    }
+
+    // No finite interior energy. +infinity is not a candidate either, so a
+    // finite image past it still wins.
+    {
+        gpr::neb::NEBPath path = pathWithEnergies({1.0, nan, nan, 0.0});
+        EXPECT_EQ(path.highestEnergyImageIndex(), -1);
+        EXPECT_EQ(path.highestEnergyImageIndexPreferring(1), -1);
+        path.image(1).is_climbing = true;
+        path.enableClimbingImage();
+        EXPECT_FALSE(path.image(1).is_climbing);
+        EXPECT_FALSE(path.image(2).is_climbing);
+    }
+    {
+        const double inf = std::numeric_limits<double>::infinity();
+        gpr::neb::NEBPath path = pathWithEnergies({0.0, inf, 1.5, 0.0});
+        std::feclearexcept(FE_INVALID);
+        EXPECT_EQ(path.highestEnergyImageIndex(), 2);
+        EXPECT_EQ(path.highestEnergyImageIndexPreferring(1), 2);
+        EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
+    }
+
+    // A strict local maximum that is the unique highest energy still wins,
+    // including when another interior energy is NaN.
+    {
+        const gpr::neb::NEBPath path =
+            pathWithEnergies({0.0, nan, 1.0, 4.0, 1.0, 0.0});
+        EXPECT_EQ(path.highestEnergyImageIndex(), 3);
+    }
+
+    // At a tie the strict local maximum wins over an earlier plateau, and
+    // the lowest index wins between two strict maxima.
+    {
+        const gpr::neb::NEBPath plateau_then_peak =
+            pathWithEnergies({0.0, 5.0, 5.0, 1.0, 5.0, 1.0, 0.0});
+        EXPECT_EQ(plateau_then_peak.highestEnergyImageIndex(), 4);
+        const gpr::neb::NEBPath two_peaks =
+            pathWithEnergies({0.0, 1.0, 3.0, 1.0, 3.0, 1.0, 0.0});
+        EXPECT_EQ(two_peaks.highestEnergyImageIndex(), 2);
+    }
+
+    // Negative energies are candidates. The highest interior value wins
+    // when the top of the band is a plateau rather than a strict maximum.
+    {
+        const gpr::neb::NEBPath path =
+            pathWithEnergies({0.0, -1.0, -0.2, -0.2, 0.0});
+        EXPECT_EQ(path.highestEnergyImageIndex(), 2);
+    }
+}
+
+TEST(NEBPathTest, ReparametrizationDropsVarianceOfMovedImages)
+{
+    const double variance = 0.25;
+    gpr::EigenMatrix image_positions(5, 1);
+    image_positions << 0.0, 0.1, 1.0, 1.2, 4.0;
+
+    {
+        gpr::neb::NEBPath path(image_positions, 0.1);
+        stampSurrogateState(path, variance);
+        ASSERT_GT(path.nebForce(1).norm(), 0.0);
+        ASSERT_GT(path.reparametrizeByArcLength(), 0.0);
+        EXPECT_NEAR(path.image(1).positions(0), 1.0, 1.0e-12);
+        EXPECT_NEAR(path.image(2).positions(0), 2.0, 1.0e-12);
+        EXPECT_NEAR(path.image(3).positions(0), 3.0, 1.0e-12);
+        for (const int image: {1, 2, 3}) {
+            expectClearedSurrogateState(path, image);
+        }
+        EXPECT_DOUBLE_EQ(path.image(0).posterior_variance, variance);
+        EXPECT_DOUBLE_EQ(path.image(4).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(0));
+        EXPECT_TRUE(path.hasForceVariance(4));
+    }
+
+    {
+        gpr::neb::NEBPath path(image_positions, 0.1);
+        stampSurrogateState(path, variance);
+        path.image(2).energy = 3.5;
+        path.image(2).gradient(0) = -0.25;
+        ASSERT_GT(path.reparametrizeByArcLengthKeepingImage(2), 0.0);
+        EXPECT_NEAR(path.image(1).positions(0), 0.5, 1.0e-12);
+        EXPECT_NEAR(path.image(2).positions(0), 1.0, 1.0e-15);
+        EXPECT_NEAR(path.image(3).positions(0), 2.5, 1.0e-12);
+        EXPECT_DOUBLE_EQ(path.image(2).energy, 3.5);
+        EXPECT_DOUBLE_EQ(path.image(2).gradient(0), -0.25);
+        EXPECT_TRUE(path.image(2).evaluated);
+        EXPECT_DOUBLE_EQ(path.image(2).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(2));
+        expectClearedSurrogateState(path, 1);
+        expectClearedSurrogateState(path, 3);
+    }
+
+    {
+        gpr::neb::NEBPath path = uniformInverseDistanceBand();
+        stampSurrogateState(path, variance);
+        const double force = path.nebForce(1).norm();
+        const Eigen::VectorXd position = path.image(1).positions;
+        EXPECT_NEAR(path.reparametrizeByInverseDistanceGeodesicArcLength(2),
+                    0.0, std::sqrt(std::numeric_limits<double>::epsilon()));
+        EXPECT_TRUE(path.image(1).positions.isApprox(position, 0.0));
+        EXPECT_TRUE(path.image(1).evaluated);
+        EXPECT_DOUBLE_EQ(path.image(1).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(1));
+        EXPECT_DOUBLE_EQ(path.nebForce(1).norm(), force);
+    }
+
+    {
+        gpr::EigenMatrix moving(5, 6);
+        moving << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.1, 0.0, 0.0,
+            0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 3.5, 0.0, 0.0, 0.0,
+            0.0, 0.0, 4.0, 0.0, 0.0;
+        gpr::neb::NEBPath path(moving, 0.1);
+        stampSurrogateState(path, variance);
+        ASSERT_GT(path.reparametrizeByInverseDistanceGeodesicArcLength(2), 0.0);
+        for (const int image: {1, 2, 3}) {
+            expectClearedSurrogateState(path, image);
+        }
+        EXPECT_DOUBLE_EQ(path.image(0).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(0));
+        EXPECT_DOUBLE_EQ(path.image(4).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(4));
+    }
+}
+
+TEST(NEBPathTest,
+     InverseDistanceGeodesicReparametrizationHonorsSpringRestLengths)
+{
+    const std::vector<double> rest = {1.0, 3.0, 1.0, 1.0};
+    const std::vector<double> fraction = cumulativeRestFractions(rest);
+    const double q_tol = 1.0e-12;
+
+    {
+        gpr::neb::NEBPath path = uniformInverseDistanceBand();
+        const double q0 = bondInverseDistance(path, 0);
+        const double q_end = bondInverseDistance(path, path.numImages() - 1);
+        path.setSpringRestLengths(rest);
+        ASSERT_GT(path.reparametrizeByInverseDistanceGeodesicArcLength(2), 0.0);
+        for (int i = 1; i <= 3; ++i) {
+            const double q_expected =
+                q0 + fraction[static_cast<std::size_t>(i)] * (q_end - q0);
+            EXPECT_NEAR(bondInverseDistance(path, i), q_expected, q_tol) << i;
+        }
+        const double q_equal = q0 + 0.5 * (q_end - q0);
+        EXPECT_GT(std::abs(bondInverseDistance(path, 2) - q_equal), 1.0e-3);
+    }
+
+    {
+        gpr::neb::NEBPath path = uniformInverseDistanceBand();
+        const double q0 = bondInverseDistance(path, 0);
+        const double q_anchor = bondInverseDistance(path, 2);
+        const double q_end = bondInverseDistance(path, path.numImages() - 1);
+        path.setSpringRestLengths(rest);
+        const double variance = 0.25;
+        stampSurrogateState(path, variance);
+        const Eigen::VectorXd anchor = path.image(2).positions;
+        ASSERT_GT(
+            path.reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
+                2, {}, 2),
+            0.0);
+        EXPECT_TRUE(path.image(2).positions.isApprox(anchor, 0.0));
+        EXPECT_DOUBLE_EQ(path.image(2).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(2));
+        EXPECT_TRUE(path.image(2).evaluated);
+
+        const double left = q0 - q_anchor;
+        const double c_anchor = fraction[2];
+        const double q_left = q0 - (fraction[1] / c_anchor) * left;
+        EXPECT_NEAR(bondInverseDistance(path, 1), q_left, q_tol);
+        EXPECT_GT(std::abs(q_left - 0.8125), 1.0e-3);
+
+        const double right = q_anchor - q_end;
+        const double q_right =
+            q_anchor - ((fraction[3] - fraction[2]) / (1.0 - c_anchor)) * right;
+        EXPECT_NEAR(bondInverseDistance(path, 3), q_right, q_tol);
+        expectClearedSurrogateState(path, 1);
+        expectClearedSurrogateState(path, 3);
+    }
+
+    // Equal rest lengths are equal q-spacing, so a band that already has
+    // that spacing is left where it is, variance included.
+    {
+        gpr::neb::NEBPath path = uniformInverseDistanceBand();
+        path.setSpringRestLengths({1.0, 1.0, 1.0, 1.0});
+        const double variance = 0.125;
+        stampSurrogateState(path, variance);
+        const Eigen::VectorXd position = path.image(2).positions;
+        EXPECT_NEAR(path.reparametrizeByInverseDistanceGeodesicArcLength(2),
+                    0.0, std::sqrt(std::numeric_limits<double>::epsilon()));
+        EXPECT_TRUE(path.image(2).positions.isApprox(position, 0.0));
+        EXPECT_DOUBLE_EQ(path.image(2).posterior_variance, variance);
+        EXPECT_TRUE(path.hasForceVariance(2));
+        EXPECT_TRUE(path.image(2).evaluated);
+    }
+}
+
 }  // namespace
