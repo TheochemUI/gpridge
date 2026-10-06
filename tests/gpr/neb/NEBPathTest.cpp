@@ -997,6 +997,8 @@ TEST(NEBPathTest, HighestEnergyImageSkipsNanAndKeepsTheHigherFiniteImage)
             pathWithEnergies({0.0, nan, 0.0, 2.0, 0.0, 5.0, 5.0, 0.0});
         EXPECT_EQ(path.highestEnergyImageIndex(), 5);
         EXPECT_EQ(path.highestEnergyImageIndexPreferring(3), 5);
+        EXPECT_EQ(path.highestLocalMaximumImageIndex(), 3);
+        EXPECT_EQ(path.highestLocalMaximumImageIndexPreferring(3), 3);
         path.image(3).is_climbing = true;
         path.enableClimbingImage();
         EXPECT_TRUE(path.image(5).is_climbing);
