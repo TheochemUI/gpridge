@@ -277,6 +277,9 @@ TEST(GprdCliTest, InitializedDimerPreservesTheSeedBoundaryCondition)
         atmd::AtomicDimer source, destination;
         configureSeedKernelDimer(source);
         gpr::InputParameters parameters;
+        parameters.dimer_sep.value = 0.01;
+        parameters.T_anglerot_init.value = 0.0873;
+        parameters.T_anglerot_gp.value = 0.01;
         parameters.gp_nonperiodic.value = nonperiodic;
         parameters.magnSigma2.value = 2.0;
         parameters.constSigma2.value = 0.3;
