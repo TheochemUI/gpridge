@@ -13,9 +13,14 @@ the accumulated training set + fitted theta + layered-chain config.
 from __future__ import annotations
 
 import time
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
+
+from gpr_optim.baker_board import (
+    PUBLICATION_MODEL_PROFILE,
+    resolve_model_profile,
+)
 
 
 class GPDimer:
@@ -37,6 +42,10 @@ class GPDimer:
         Initial dimer orientation. Defaults to a deterministic
         Gaussian seeded by ``seed``.
     seed : int, default 42
+    model_profile : str or GPModelProfile or None
+        Forwarded to the dimer's GP via ``set_model_profile``. The
+        default ``gprd_zbl`` is the Baker production board spelling.
+        ``None`` leaves the library default.
     """
 
     def __init__(
@@ -48,12 +57,14 @@ class GPDimer:
         orient: Optional[np.ndarray] = None,
         seed: int = 42,
         verbose: bool = True,
+        model_profile: Any = PUBLICATION_MODEL_PROFILE,
     ):
         self.atoms = atoms.copy()
         self.oracle = oracle
         self.gp = gp
         self.seed = int(seed)
         self.verbose = bool(verbose)
+        self.model_profile = model_profile
 
         n_atoms = len(self.atoms)
         if orient is None:
@@ -130,6 +141,9 @@ class GPDimer:
         dimer_gp = dimer.get_gpr_model()
         if dimer_gp is not None:
             self.gp.chain._apply_to_gpr_model(dimer_gp)
+            profile = resolve_model_profile(self.model_profile)
+            if profile is not None:
+                dimer_gp.set_model_profile(profile)
 
         potential = PotentialWrapper(self._make_force_callback())
 

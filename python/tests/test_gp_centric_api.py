@@ -1401,6 +1401,7 @@ def test_gpdimer_run_propagates_core_convergence(monkeypatch):
 def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
     from ase import Atoms
     import gpr_optim._core as core
+    from gpr_optim import GPModelProfile
     from gpr_optim.dimer import GPDimer
     from gpr_optim.gp import GaussianProcess
     from gpr_optim.surrogate import Surrogate
@@ -1437,6 +1438,9 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
 
         def set_disable_output_normalization(self, value):
             internal_calls.append(("no_output_norm", value))
+
+        def set_model_profile(self, value):
+            internal_calls.append(("model_profile", value))
 
     class _CoreDimer:
         def initialize(self, params, init_obs, init_middle, orient, cfg):
@@ -1491,6 +1495,7 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
     assert ("rff", 3) in internal_calls
     assert ("hssvd", True) in internal_calls
     assert ("no_output_norm", True) in internal_calls
+    assert ("model_profile", GPModelProfile.GPRD_ZBL) in internal_calls
     assert fit_calls == ["fit"]
     assert repr(dimer) == (
         "GPDimer(n_atoms=2, chain='lapslice+psis+delta+rff3+hssvd+nonorm', "
