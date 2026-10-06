@@ -299,21 +299,20 @@ module gpr_optim
       type(c_ptr), value :: r
     end subroutine
 
-    ! Dimer saddle search (C symbol gpr_dimer_search).
+    ! Dimer saddle search. config and the nullable outputs are C pointers.
     integer(c_int) function c_gpr_dimer_search(force_fn, user_data, atoms, &
         R_init, orient_init, config, R_obs, E_obs, G_obs, n_init_obs, &
         R_saddle, E_saddle, orient_out, curvature, n_force_calls, &
         n_gp_calls) bind(C, name='gpr_dimer_search')
       import :: c_ptr, c_int, c_double, c_funptr
       type(c_funptr), value :: force_fn
-      type(c_ptr), value :: user_data, atoms
+      type(c_ptr), value :: user_data, atoms, config
       real(c_double), intent(in) :: R_init(*), orient_init(*)
-      type(*), intent(in) :: config  ! gpr_dimer_config_t
-      real(c_double), intent(in) :: R_obs(*), E_obs(*), G_obs(*)
+      type(c_ptr), value :: R_obs, E_obs, G_obs
       integer(c_int), value :: n_init_obs
-      real(c_double), intent(out) :: R_saddle(*), E_saddle
-      real(c_double), intent(out) :: orient_out(*), curvature
-      integer(c_int), intent(out) :: n_force_calls, n_gp_calls
+      real(c_double), intent(out) :: R_saddle(*)
+      type(c_ptr), value :: E_saddle, orient_out, curvature
+      type(c_ptr), value :: n_force_calls, n_gp_calls
     end function
 
     ! NEB search
