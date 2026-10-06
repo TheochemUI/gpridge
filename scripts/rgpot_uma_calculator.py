@@ -5,12 +5,34 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
 import subprocess
+import sysconfig
 import weakref
 from pathlib import Path
 
 import numpy as np
 from ase.calculators.calculator import Calculator, all_changes
+
+
+def _advise_extension_pages(root: Path) -> None:
+    """Ask the kernel to read the extension libraries ahead of import torch.
+
+    libtorch_cpu is already mapped by the search. Re-reading it, or walking
+    the rest of the tree, makes the reference tail slower. One readahead of
+    the extension library stays inside this constructor.
+    """
+    if not hasattr(os, "posix_fadvise"):
+        return
+    for name in ("lib/libtorch_python.so", "lib/libc10.so"):
+        path = root / name
+        if not path.is_file():
+            continue
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_WILLNEED)
+        finally:
+            os.close(fd)
 
 
 class UmaEngineCalculator(Calculator):
@@ -34,6 +56,7 @@ class UmaEngineCalculator(Calculator):
 
         # Importing torch first binds the engine to the Python process's
         # torch ABI. Its reductions use the campaign's single-thread policy.
+        _advise_extension_pages(Path(sysconfig.get_paths()["purelib"]) / "torch")
         import torch
 
         torch.set_num_threads(1)
