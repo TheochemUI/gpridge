@@ -323,7 +323,7 @@ module gpr_optim
       type(c_ptr), value :: user_data
       real(c_double), intent(in) :: R_i(*), R_f(*)
       integer(c_int), value :: n_coords, n_images
-      type(*), intent(in) :: config  ! gpr_neb_config_t
+      type(c_ptr), value :: config
     end function
 
     ! Minimize
