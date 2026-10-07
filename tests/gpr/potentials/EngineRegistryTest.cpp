@@ -149,7 +149,8 @@ TEST(EngineRegistry, CpmdUsesTheStrasbourgDeck)
     auto params = read<::CPMDParams>(binding.config, storage);
     EXPECT_EQ(std::string(params.getFunctional().cStr()), "BLYP");
     EXPECT_DOUBLE_EQ(params.getCutOffRy(), 70.0);
-    ASSERT_EQ(params.getInputSections().size(), 2u);
+    ASSERT_EQ(params.getInputSections().size(), 3u);
+    EXPECT_EQ(params.getInputSections()[2].getCpmd().getMaxIter(), 10000);
     auto pp = params.getInputSections()[1].getAtoms().getPseudopotentials();
     ASSERT_EQ(pp.size(), 2u);
     EXPECT_EQ(std::string(pp[0].getElement().cStr()), "Si");
