@@ -106,7 +106,8 @@ class PredictProduct {
     std::unique_ptr<StoredTerms> terms_;
 
 public:
-    // Independent products share a device launch without sharing an accumulator.
+    // Independent products share a device launch without sharing an
+    // accumulator.
     static void evaluateTogether(
         const std::vector<const PredictProduct*>& products,
         std::vector<double>& values);

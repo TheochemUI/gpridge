@@ -867,7 +867,8 @@ void Sexpat::predictMeanAlphaKPrepared(
         }
         if (product_mode == linalg::ProductMode::KernelFloat) {
             product_batch[0] = &mu_E_acc;
-            linalg::PredictProduct::evaluateTogether(product_batch, batch_values);
+            linalg::PredictProduct::evaluateTogether(product_batch,
+                                                     batch_values);
             mu_E_out(m) += batch_values[0];
         } else {
             mu_E_out(m) += mu_E_acc.value();
