@@ -333,7 +333,7 @@ SCHEME_II_HD double unscaleSchemeII(const SchemeIIWide& coefficient, int exponen
     return wide_unscale(coefficient, exponent);
 }
 
-SCHEME_II_HD void SchemeIIAccumulator::add(const SchemeIIWide& coefficient, int exponent)
+SCHEME_II_HD void ExactProductAccumulator::add(const SchemeIIWide& coefficient, int exponent)
 {
     Wide shifted{};
     shifted.negative = coefficient.negative;
@@ -341,6 +341,7 @@ SCHEME_II_HD void SchemeIIAccumulator::add(const SchemeIIWide& coefficient, int 
     const int word = shift / 64;
     const int bits = shift % 64;
     for (int i = 0; i < SchemeIIWide::kLimbs; ++i) {
+        if (coefficient.limb[i] == 0) continue;
         shifted.limb[word + i] |= coefficient.limb[i] << bits;
         if (bits != 0) shifted.limb[word + i + 1] |= coefficient.limb[i] >> (64 - bits);
     }
@@ -353,7 +354,7 @@ SCHEME_II_HD void SchemeIIAccumulator::add(const SchemeIIWide& coefficient, int 
     }
 }
 
-SCHEME_II_HD double SchemeIIAccumulator::value() const
+SCHEME_II_HD double ExactProductAccumulator::value() const
 {
     return wide_unscale(total, kMinExponent);
 }
@@ -398,7 +399,7 @@ SCHEME_II_HD double schemeIIProductRaw(const double* left, const double* right, 
 {
     if (length < 0 || (length > 0 && (left == nullptr || right == nullptr)))
         return scheme_ii_nan();
-    SchemeIIAccumulator total{};
+    ExactProductAccumulator total{};
     for (int offset = 0; offset < length;) {
         const int remaining = length - offset;
         const int count = remaining < SchemeIIIntegers::kMaxTerms ? remaining : SchemeIIIntegers::kMaxTerms;

@@ -175,3 +175,19 @@ TEST(OzakiSchemeI, SliceWidthKeepsTheSliceSumExact)
         EXPECT_LE(2 * width + log, 52) << length;
     }
 }
+
+TEST(OzakiSchemeI, SliceTotalsRetainCancellationResiduals)
+{
+    Eigen::VectorXd left(2), right(2);
+    left << 0x1.0000000000001p0, -1.0;
+    right << 0x1.ffffffffffffep-1, 1.0;
+    EXPECT_EQ(gpr::linalg::schemeIProduct(left, right), -0x1p-104);
+}
+
+TEST(OzakiSchemeI, SliceScalesAvoidProductOverflowAndUnderflow)
+{
+    Eigen::VectorXd left(4), right(4);
+    left << 0x1p1023, -0x1p1023, 0x1p-537, 0x1p-537;
+    right << 0x1p1023, 0x1p1023, 0x1p-538, 0x1p-538;
+    EXPECT_EQ(gpr::linalg::schemeIProduct(left, right), 0x1p-1074);
+}

@@ -102,7 +102,7 @@ SCHEME_II_HD double unscaleSchemeII(const SchemeIIWide& coefficient, int exponen
 // Windows start at least at 2*(-1126)-120 = -2372. A product is below
 // 2^2048; INT_MAX terms sum to less than 2^2079. Seventy 64-bit limbs
 // cover that whole interval, including cancellation between windows.
-struct SchemeIIAccumulator {
+struct ExactProductAccumulator {
     static constexpr int kMinExponent = -2372;
     struct Wide {
         static constexpr int kLimbs = 70;
