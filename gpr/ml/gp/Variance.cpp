@@ -817,11 +817,17 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
         prepareVarianceSubset(positions)) {
         // A functional and the joint covariance condition on the same
         // configured observations, including a caller-supplied footprint.
-        if (!varianceSubsetSolve(rows, indices, cross))
-            throw std::runtime_error("variance subset solve failed");
-        projected_variance =
+        if (!varianceSubsetCrossCovariance(rows, indices, cross))
+            throw std::runtime_error("variance subset cross covariance failed");
+        // A scalar functional needs one right-hand side: L^-1(K w) equals
+        // (L^-1 K) w. The wide contraction retains signed-stencil cancellation
+        // before the subset's distributed or local triangular solve.
+        const Eigen::VectorXd rhs =
             (cross.cast<long double>() * weights.cast<long double>())
-                .squaredNorm();
+                .cast<double>();
+        const Eigen::VectorXd solved = variance_subset_backend_->forward_solve(
+            variance_subset_factor_, rhs);
+        projected_variance = solved.cast<long double>().squaredNorm();
         ++variance_subset_queries_;
     } else if (spectral || hasTrainingCholeskyFactor(R_matrix.rows())) {
         if (!spectral ||
