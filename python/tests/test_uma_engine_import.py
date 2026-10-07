@@ -29,6 +29,13 @@ class UmaEngineImportTest(unittest.TestCase):
         self.assertNotIn("_advise_extension_pages", text)
         self.assertNotIn("posix_fadvise", text)
 
+    def test_outer_step_records_the_climbing_image_gradient(self):
+        text = (ROOT / "gpr/neb/GPNEB.cpp").read_text()
+        predict = text.index("model.gp().calculatePotentialDispatched(probe)")
+        record = text.index('record.add("ci_gp_gradient", gp_gradient)', predict)
+        self.assertLess(predict, record)
+        self.assertIn("observationGradient(probe)", text[predict:record])
+
 
 if __name__ == "__main__":
     unittest.main()
