@@ -450,6 +450,7 @@ gpr_optim_sources = files(
     'gpr/irc/IRCDriver.cpp',
     'gpr/linalg/DenseLLTInverse.cpp',
     'gpr/linalg/OzakiScheme.cpp',
+    'gpr/linalg/PredictProduct.cpp',
     'gpr/linalg/TwoStageEigen.cpp',
     'gpr/linalg/ArrowheadEigen.cpp',
     'gpr/linalg/CusolverInverse.cpp',
