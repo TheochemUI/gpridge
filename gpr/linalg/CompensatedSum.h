@@ -54,6 +54,15 @@ inline constexpr const char* kPredictSumHelp =
 double evaluateStoredProduct(const double* left, const double* right,
                              int length, ProductMode mode);
 
+struct StoredProduct {
+    const double* left;
+    const double* right;
+    int length;
+};
+
+void evaluateStoredProducts(const StoredProduct* products, int count,
+                            ProductMode mode, double* values);
+
 /// Neumaier summation with explicit product residuals. The two components
 /// remain separate across distributed reductions until the final rounding.
 struct CompensatedSum {
@@ -97,6 +106,11 @@ class PredictProduct {
     std::unique_ptr<StoredTerms> terms_;
 
 public:
+    // Independent products share a device launch without sharing an accumulator.
+    static void evaluateTogether(
+        const std::vector<const PredictProduct*>& products,
+        std::vector<double>& values);
+
     explicit PredictProduct(ProductMode mode = productMode()) : mode_(mode) { }
     PredictProduct(const PredictProduct& other)
         : mode_(other.mode_),
