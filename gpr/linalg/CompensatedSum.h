@@ -12,8 +12,8 @@ namespace gpr::linalg {
 
 enum class ProductMode { Compensated, SchemeI, SchemeII, KernelFloat };
 
-// GPR_PREDICT_SUM selects the product used by every addProduct. Unset keeps
-// the Neumaier sum. scheme1, scheme2, and kernel_float are the production trials.
+// GPR_PREDICT_SUM selects prediction contractions. Training and distributed
+// compensated accumulators keep their sum/correction representation.
 inline ProductMode productMode()
 {
     const char* value = std::getenv("GPR_PREDICT_SUM");
@@ -31,13 +31,11 @@ inline ProductMode productMode()
 inline bool selectPredictProduct(const char* value)
 {
     if (value == nullptr || value[0] == '\0' || std::strcmp(value, "compensated") == 0) {
-        unsetenv("GPR_PREDICT_SUM");
-        return true;
+        return unsetenv("GPR_PREDICT_SUM") == 0;
     }
     if (std::strcmp(value, "scheme1") == 0 || std::strcmp(value, "scheme2") == 0 ||
         std::strcmp(value, "kernel_float") == 0) {
-        setenv("GPR_PREDICT_SUM", value, 1);
-        return true;
+        return setenv("GPR_PREDICT_SUM", value, 1) == 0;
     }
     return false;
 }
@@ -57,29 +55,6 @@ struct CompensatedSum {
     double sum = 0.0;
     double corr = 0.0;
 
-    struct StoredTerms {
-        std::vector<double> left;
-        std::vector<double> right;
-    };
-    std::unique_ptr<StoredTerms> terms;
-
-    CompensatedSum() = default;
-    CompensatedSum(const CompensatedSum& other) : sum(other.sum), corr(other.corr)
-    {
-        if (other.terms) terms = std::make_unique<StoredTerms>(*other.terms);
-    }
-    CompensatedSum& operator=(const CompensatedSum& other)
-    {
-        if (this != &other) {
-            sum = other.sum;
-            corr = other.corr;
-            terms = other.terms ? std::make_unique<StoredTerms>(*other.terms) : nullptr;
-        }
-        return *this;
-    }
-    CompensatedSum(CompensatedSum&&) noexcept = default;
-    CompensatedSum& operator=(CompensatedSum&&) noexcept = default;
-
     void add(double value)
     {
         const double next = sum + value;
@@ -90,15 +65,9 @@ struct CompensatedSum {
 
     /// TwoProductFMA (Ogita, Rump, Oishi, 2005, Algorithm 3.5).
     /// The residual is exact when no intermediate operation overflows or
-    /// underflows. An alternate GPR_PREDICT_SUM stores the factors instead.
+    /// underflows.
     void addProduct(double left, double right)
     {
-        if (productMode() != ProductMode::Compensated) {
-            if (!terms) terms = std::make_unique<StoredTerms>();
-            terms->left.push_back(left);
-            terms->right.push_back(right);
-            return;
-        }
         const double product = left * right;
         add(product);
         add(std::fma(left, right, -product));
@@ -106,12 +75,64 @@ struct CompensatedSum {
 
     double value() const
     {
-        if (terms && !terms->left.empty()) {
-            return sum + corr +
-                   evaluateStoredProduct(terms->left.data(), terms->right.data(),
-                                         static_cast<int>(terms->left.size()), productMode());
-        }
         return sum + corr;
+    }
+};
+
+// Mean contractions use Neumaier sums of rounded binary64 products by default.
+// Alternative modes retain the operands until value(). The mode is fixed for
+// the accumulator's lifetime; no environment lookup occurs inside the sum.
+class PredictProduct {
+    struct StoredTerms {
+        std::vector<double> left;
+        std::vector<double> right;
+    };
+    ProductMode mode_;
+    CompensatedSum compensated_;
+    std::unique_ptr<StoredTerms> terms_;
+
+public:
+    explicit PredictProduct(ProductMode mode = productMode()) : mode_(mode) {}
+    PredictProduct(const PredictProduct& other)
+        : mode_(other.mode_), compensated_(other.compensated_),
+          terms_(other.terms_ ? std::make_unique<StoredTerms>(*other.terms_) : nullptr) {}
+    PredictProduct& operator=(const PredictProduct& other)
+    {
+        if (this != &other) {
+            mode_ = other.mode_;
+            compensated_ = other.compensated_;
+            terms_ = other.terms_ ? std::make_unique<StoredTerms>(*other.terms_) : nullptr;
+        }
+        return *this;
+    }
+    PredictProduct(PredictProduct&&) noexcept = default;
+    PredictProduct& operator=(PredictProduct&&) noexcept = default;
+
+    void addProduct(double left, double right)
+    {
+        if (mode_ == ProductMode::Compensated) {
+            compensated_.add(left * right);
+        } else {
+            if (!terms_) terms_ = std::make_unique<StoredTerms>();
+            terms_->left.push_back(left);
+            terms_->right.push_back(right);
+        }
+    }
+
+    void clear()
+    {
+        compensated_ = {};
+        if (terms_) {
+            terms_->left.clear();
+            terms_->right.clear();
+        }
+    }
+
+    double value() const
+    {
+        if (!terms_ || terms_->left.empty()) return compensated_.value();
+        return evaluateStoredProduct(terms_->left.data(), terms_->right.data(),
+                                     static_cast<int>(terms_->left.size()), mode_);
     }
 };
 
