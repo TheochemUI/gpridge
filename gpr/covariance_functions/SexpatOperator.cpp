@@ -772,6 +772,13 @@ void Sexpat::predictMeanAlphaKPrepared(
     // cancelled low-order bits deterministically.
     std::vector<linalg::PredictProduct> A_p(
         static_cast<size_t>(n_pairs), linalg::PredictProduct(product_mode));
+    std::vector<const linalg::PredictProduct*> product_batch;
+    std::vector<double> batch_values;
+    if (product_mode == linalg::ProductMode::KernelFloat) {
+        product_batch.resize(A_p.size() + 1);
+        for (size_t p = 0; p < A_p.size(); ++p)
+            product_batch[p + 1] = &A_p[p];
+    }
     std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
 
     for (Eigen::Index m = 0; m < num_test; ++m) {
@@ -858,7 +865,13 @@ void Sexpat::predictMeanAlphaKPrepared(
                                cp_row[static_cast<size_t>(p)]);
             }
         }
-        mu_E_out(m) += mu_E_acc.value();
+        if (product_mode == linalg::ProductMode::KernelFloat) {
+            product_batch[0] = &mu_E_acc;
+            linalg::PredictProduct::evaluateTogether(product_batch, batch_values);
+            mu_E_out(m) += batch_values[0];
+        } else {
+            mu_E_out(m) += mu_E_acc.value();
+        }
 
         // Reduce per pair into mu_G_out(m, d_global) for each of the 6
         // (or 3 for moving-frozen) atomic-coord slots.
@@ -874,7 +887,10 @@ void Sexpat::predictMeanAlphaKPrepared(
                 prepared.pairs[static_cast<size_t>(p)];
             const Eigen::Index row6 = p * 6;
             const double prefac =
-                2.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)].value();
+                2.0 * pinfo.inv_l2 *
+                (product_mode == linalg::ProductMode::KernelFloat
+                     ? batch_values[static_cast<size_t>(p) + 1]
+                     : A_p[static_cast<size_t>(p)].value());
             // atom_a slots
             for (int xyz = 0; xyz < 3; ++xyz) {
                 const Eigen::Index d_global =
