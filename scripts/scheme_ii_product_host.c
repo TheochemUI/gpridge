@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Theochem
 #include <cuda.h>
-#include <nvrtc.h>
-
 #include <limits.h>
+#include <nvrtc.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
