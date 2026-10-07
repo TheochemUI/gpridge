@@ -28,8 +28,17 @@ def main():
     epsilon = sp.Symbol("epsilon")
     assert sp.expand((1 + epsilon) * (1 - epsilon) - 1) == -(epsilon**2)
     assert sp.Rational(2) ** 54 + 1 - sp.Rational(2) ** 54 == 1
+    m, u = sp.symbols("m u", positive=True)
+    gamma = (m - 1) * u / (1 - (m - 1) * u)
+    assert sp.simplify(gamma / (1 - gamma) - (m - 1) * u / (1 - 2 * (m - 1) * u)) == 0
+    margin = 2 * m * u - gamma / (1 - gamma)
+    assert sp.simplify(margin * (1 - 2 * (m - 1) * u) - u * (m + 1 - 4 * m * (m - 1) * u)) == 0
+    unit = sp.Rational(1, 2**53)
+    assert 4 * (2**32 - 1) * unit < 1
+    assert 2 * (-400 - 52) > -1022
+    assert 2 * 400 + 32 < 1024
     print(
-        "coprime moduli, signed CRT bound, accumulator capacity, cancellation identities: passed"
+        "coprime moduli, signed CRT bound, accumulator capacity, cancellation identities, rounding certificate bound: passed"
     )
 
 
