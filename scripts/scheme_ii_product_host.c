@@ -1,11 +1,22 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
 #include <cuda.h>
 #include <nvrtc.h>
 
+#include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static char* read_file(const char* path, size_t* length)
+static pthread_once_t initialized = PTHREAD_ONCE_INIT;
+static CUcontext product_context;
+static CUdevice product_device;
+static CUmodule product_module;
+static CUfunction products_function;
+static int initialization_status = 2;
+
+static char* read_file(const char* path)
 {
     FILE* file = fopen(path, "rb");
     if (!file) return NULL;
@@ -14,7 +25,7 @@ static char* read_file(const char* path, size_t* length)
         return NULL;
     }
     long size = ftell(file);
-    if (size < 0) {
+    if (size < 0 || (uintmax_t)size >= SIZE_MAX) {
         fclose(file);
         return NULL;
     }
@@ -31,98 +42,178 @@ static char* read_file(const char* path, size_t* length)
     }
     text[size] = 0;
     fclose(file);
-    *length = (size_t)size;
     return text;
 }
 
-static CUfunction product_function(void)
+static char* include_option(const char* path)
 {
-    static CUfunction function = NULL;
-    static int ready = 0;
-    if (ready) return function;
-    ready = 1;
+    const size_t size = strlen(path);
+    if (size > SIZE_MAX - 3) return NULL;
+    char* option = malloc(size + 3);
+    if (option) {
+        memcpy(option, "-I", 2);
+        memcpy(option + 2, path, size + 1);
+    }
+    return option;
+}
+
+static void release_module(void)
+{
+    if (!product_context) return;
+    CUcontext previous;
+    if (cuCtxPushCurrent(product_context) == CUDA_SUCCESS) {
+        if (product_module) cuModuleUnload(product_module);
+        cuCtxPopCurrent(&previous);
+    }
+    cuDevicePrimaryCtxRelease(product_device);
+    product_context = NULL;
+    product_module = NULL;
+    products_function = NULL;
+}
+
+static void initialize_module(void)
+{
     const char* source_path = getenv("SCHEME_II_SOURCE");
-    const char* kernel_float_include = getenv("KERNEL_FLOAT_INCLUDE");
-    const char* cuda_include = getenv("CUDA_INCLUDE");
-    const char* linalg_include = getenv("LINALG_INCLUDE");
-    if (!source_path || !kernel_float_include || !cuda_include || !linalg_include)
-        return NULL;
-    size_t length = 0;
-    char* source = read_file(source_path, &length);
-    if (!source) return NULL;
-    nvrtcProgram program;
+    const char* paths[] = {getenv("KERNEL_FLOAT_INCLUDE"), getenv("CUDA_INCLUDE"),
+                          getenv("LINALG_INCLUDE")};
+    if (!source_path || !paths[0] || !paths[1] || !paths[2]) return;
+    char* source = read_file(source_path);
+    char* includes[3] = {NULL, NULL, NULL};
+    char* ptx = NULL;
+    nvrtcProgram program = NULL;
+    CUcontext previous;
+    int pushed = 0;
+    if (!source) return;
+    for (int i = 0; i < 3; ++i) {
+        includes[i] = include_option(paths[i]);
+        if (!includes[i]) goto cleanup;
+    }
     if (nvrtcCreateProgram(&program, source, "scheme_ii_product.cu", 0, NULL,
-                           NULL) != NVRTC_SUCCESS) {
-        free(source);
-        return NULL;
+                           NULL) != NVRTC_SUCCESS)
+        goto cleanup;
+    // PTX is JIT-compiled for the visible device, including architectures
+    // newer than the runtime compiler. Product proofs require separate adds.
+    const char* options[] = {"--std=c++17", "--gpu-architecture=compute_80",
+                             "--fmad=false", includes[0], includes[1], includes[2]};
+    if (nvrtcCompileProgram(program, 6, options) != NVRTC_SUCCESS) {
+        size_t size = 0;
+        if (nvrtcGetProgramLogSize(program, &size) == NVRTC_SUCCESS) {
+            char* log = calloc(size + 1, 1);
+            if (log) {
+                if (nvrtcGetProgramLog(program, log) == NVRTC_SUCCESS)
+                    fputs(log, stderr);
+                free(log);
+            }
+        }
+        goto cleanup;
     }
+    size_t size = 0;
+    if (nvrtcGetPTXSize(program, &size) != NVRTC_SUCCESS) goto cleanup;
+    ptx = malloc(size);
+    if (!ptx || nvrtcGetPTX(program, ptx) != NVRTC_SUCCESS) goto cleanup;
+    if (cuInit(0) != CUDA_SUCCESS ||
+        cuDeviceGet(&product_device, 0) != CUDA_SUCCESS ||
+        cuDevicePrimaryCtxRetain(&product_context, product_device) != CUDA_SUCCESS)
+        goto cleanup;
+    if (cuCtxPushCurrent(product_context) != CUDA_SUCCESS) goto cleanup;
+    pushed = 1;
+    if (cuModuleLoadData(&product_module, ptx) != CUDA_SUCCESS ||
+        cuModuleGetFunction(&products_function, product_module,
+                            "scheme_ii_products") != CUDA_SUCCESS)
+        goto cleanup;
+    if (atexit(release_module) != 0) goto cleanup;
+    initialization_status = 0;
+cleanup:
+    if (pushed && cuCtxPopCurrent(&previous) != CUDA_SUCCESS)
+        initialization_status = 2;
+    if (initialization_status) release_module();
+    if (program) nvrtcDestroyProgram(&program);
+    for (int i = 0; i < 3; ++i) free(includes[i]);
+    free(ptx);
     free(source);
-    char include_kernel[1024], include_cuda[1024], include_linalg[1024];
-    snprintf(include_kernel, sizeof include_kernel, "-I%s", kernel_float_include);
-    snprintf(include_cuda, sizeof include_cuda, "-I%s", cuda_include);
-    snprintf(include_linalg, sizeof include_linalg, "-I%s", linalg_include);
-    const char* options[] = {"--std=c++17", "--gpu-architecture=sm_80",
-                             include_kernel, include_cuda, include_linalg};
-    nvrtcResult compiled = nvrtcCompileProgram(program, 5, options);
-    size_t log_size = 0;
-    nvrtcGetProgramLogSize(program, &log_size);
-    char* log = calloc(log_size + 1, 1);
-    nvrtcGetProgramLog(program, log);
-    if (compiled != NVRTC_SUCCESS) {
-        fputs(log, stderr);
-        free(log);
-        return NULL;
+}
+
+int scheme_ii_products_launch_v1(const double* const* left,
+                                  const double* const* right,
+                                  const int* lengths, int count, double* out)
+{
+    if (count < 0 || (count > 0 && (!left || !right || !lengths || !out)))
+        return 1;
+    if (count == 0) return 0;
+    if ((size_t)count > SIZE_MAX / sizeof(unsigned long long) - 1) return 1;
+    size_t total = 0;
+    for (int i = 0; i < count; ++i) {
+        if (lengths[i] < 0 || (lengths[i] > 0 && (!left[i] || !right[i])) ||
+            (size_t)lengths[i] > SIZE_MAX / sizeof(double) - total)
+            return 1;
+        total += (size_t)lengths[i];
     }
-    free(log);
-    size_t cubin_size = 0;
-    nvrtcGetCUBINSize(program, &cubin_size);
-    char* cubin = malloc(cubin_size);
-    if (!cubin || nvrtcGetCUBIN(program, cubin) != NVRTC_SUCCESS) return NULL;
-    if (cuInit(0) != CUDA_SUCCESS) return NULL;
-    CUdevice device;
-    if (cuDeviceGet(&device, 0) != CUDA_SUCCESS) return NULL;
-    CUcontext context;
-    if (cuDevicePrimaryCtxRetain(&context, device) != CUDA_SUCCESS) return NULL;
-    cuCtxSetCurrent(context);
-    CUmodule module;
-    if (cuModuleLoadData(&module, cubin) != CUDA_SUCCESS) return NULL;
-    if (cuModuleGetFunction(&function, module, "scheme_ii_product") !=
-        CUDA_SUCCESS)
-        return NULL;
-    return function;
+    if (total == 0) {
+        memset(out, 0, (size_t)count * sizeof(double));
+        return 0;
+    }
+    if (pthread_once(&initialized, initialize_module) != 0 || initialization_status)
+        return 2;
+    int status = 3;
+    const size_t bytes = total * sizeof(double);
+    const size_t offset_bytes = ((size_t)count + 1) * sizeof(unsigned long long);
+    const size_t output_bytes = (size_t)count * sizeof(double);
+    double* packed_left = malloc(bytes);
+    double* packed_right = malloc(bytes);
+    double* values = malloc(output_bytes);
+    unsigned long long* offsets = malloc(offset_bytes);
+    CUdeviceptr device_left = 0, device_right = 0, device_offsets = 0, device_out = 0;
+    CUcontext previous;
+    int pushed = 0;
+    if (!packed_left || !packed_right || !values || !offsets) goto cleanup;
+    offsets[0] = 0;
+    for (int i = 0; i < count; ++i) {
+        const size_t size = (size_t)lengths[i] * sizeof(double);
+        if (size) {
+            memcpy(packed_left + offsets[i], left[i], size);
+            memcpy(packed_right + offsets[i], right[i], size);
+        }
+        offsets[i + 1] = offsets[i] + (unsigned long long)lengths[i];
+    }
+#define CHECK_CUDA(call) do { status = (int)(call); if (status) goto cleanup; } while (0)
+    CHECK_CUDA(cuCtxPushCurrent(product_context));
+    pushed = 1;
+    CHECK_CUDA(cuMemAlloc(&device_left, bytes));
+    CHECK_CUDA(cuMemAlloc(&device_right, bytes));
+    CHECK_CUDA(cuMemAlloc(&device_offsets, offset_bytes));
+    CHECK_CUDA(cuMemAlloc(&device_out, output_bytes));
+    CHECK_CUDA(cuMemcpyHtoD(device_left, packed_left, bytes));
+    CHECK_CUDA(cuMemcpyHtoD(device_right, packed_right, bytes));
+    CHECK_CUDA(cuMemcpyHtoD(device_offsets, offsets, offset_bytes));
+    void* args[] = {&device_left, &device_right, &device_offsets, &device_out};
+    CHECK_CUDA(cuLaunchKernel(products_function, (unsigned)count, 1, 1, 32, 1, 1,
+                              0, NULL, args, NULL));
+    CHECK_CUDA(cuMemcpyDtoH(values, device_out, output_bytes));
+#undef CHECK_CUDA
+cleanup:
+    if (pushed) {
+        CUdeviceptr buffers[] = {device_left, device_right, device_offsets, device_out};
+        for (int i = 0; i < 4; ++i) {
+            if (buffers[i]) {
+                const int freed = (int)cuMemFree(buffers[i]);
+                if (!status) status = freed;
+            }
+        }
+        const int popped = (int)cuCtxPopCurrent(&previous);
+        if (!status) status = popped;
+    }
+    if (!status) memcpy(out, values, output_bytes);
+    free(packed_left);
+    free(packed_right);
+    free(values);
+    free(offsets);
+    return status;
 }
 
 int scheme_ii_product_launch_v2(const double* left, const double* right, int n,
                                 double* out)
 {
-    if (out == NULL || n < 0 || (n > 0 && (left == NULL || right == NULL)))
-        return 1;
-    if (n == 0) {
-        *out = 0.0;
-        return 0;
-    }
-    CUfunction function = product_function();
-    if (function == NULL) return 2;
-    CUdeviceptr device_left = 0, device_right = 0, device_out = 0;
-    size_t bytes = sizeof(double) * (size_t)n;
-    if (cuMemAlloc(&device_left, bytes) != CUDA_SUCCESS) return 3;
-    if (cuMemAlloc(&device_right, bytes) != CUDA_SUCCESS) return 3;
-    if (cuMemAlloc(&device_out, sizeof(double)) != CUDA_SUCCESS) return 3;
-    if (cuMemcpyHtoD(device_left, left, bytes) != CUDA_SUCCESS) return 4;
-    if (cuMemcpyHtoD(device_right, right, bytes) != CUDA_SUCCESS) return 4;
-    void* args[] = {&device_left, &device_right, &n, &device_out};
-    CUresult launched =
-        cuLaunchKernel(function, 1, 1, 1, 32, 1, 1, 0, 0, args, NULL);
-    if (launched != CUDA_SUCCESS) return 5;
-    if (cuCtxSynchronize() != CUDA_SUCCESS) return 6;
-    double result = 0.0;
-    if (cuMemcpyDtoH(&result, device_out, sizeof result) != CUDA_SUCCESS)
-        return 4;
-    cuMemFree(device_left);
-    cuMemFree(device_right);
-    cuMemFree(device_out);
-    *out = result;
-    return 0;
+    return scheme_ii_products_launch_v1(&left, &right, &n, 1, out);
 }
 
 int scheme_ii_product_launch(const double* left, const double* right, int n,
