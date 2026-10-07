@@ -57,17 +57,28 @@ SchemeISlices splitSchemeI(const Eigen::Ref<const Eigen::VectorXd>& values)
         return out;
     }
 
-    int exponent = 0;
-    std::frexp(max_abs, &exponent);
     Eigen::VectorXd residual = values;
-    for (int guard = 0; guard < 64; ++guard) {
+    while (true) {
+        double residual_max = 0.0;
+        for (Eigen::Index i = 0; i < length; ++i)
+            residual_max = std::max(residual_max, std::fabs(residual(i)));
+        if (residual_max == 0.0) break;
+        int exponent = 0;
+        std::frexp(residual_max, &exponent);
         const int shift = exponent - out.bits;
         Eigen::VectorXd slice(length);
         bool any = false;
-        bool leftover = false;
         for (Eigen::Index i = 0; i < length; ++i) {
             const double value = residual(i);
             if (value == 0.0) {
+                slice(i) = 0.0;
+                continue;
+            }
+            int value_exponent = 0;
+            std::frexp(std::fabs(value), &value_exponent);
+            // A term below this slice's unit is left for a later slice.
+            // Scaling it here would overflow the exponent range.
+            if (value_exponent <= shift) {
                 slice(i) = 0.0;
                 continue;
             }
@@ -77,12 +88,9 @@ SchemeISlices splitSchemeI(const Eigen::Ref<const Eigen::VectorXd>& values)
             slice(i) = piece;
             residual(i) = value - piece;
             if (piece != 0.0) any = true;
-            if (residual(i) != 0.0) leftover = true;
         }
-        if (any) out.slices.push_back(std::move(slice));
-        if (!leftover) break;
-        exponent -= out.bits;
-        if (exponent < std::numeric_limits<double>::min_exponent) break;
+        if (!any) break;
+        out.slices.push_back(std::move(slice));
     }
     if (out.slices.empty()) out.slices.push_back(Eigen::VectorXd::Zero(length));
     return out;
