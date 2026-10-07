@@ -4,6 +4,13 @@
 #include <algorithm>
 
 #include "gpr/linalg/CompensatedSum.h"
+#include "gpr/linalg/CertifiedProduct.h"
+
+extern "C" int certified_product(const double* a, const double* b, int n,
+                                  double* out)
+{
+    return gpr::linalg::tryCertifiedProduct(a, b, n, *out);
+}
 extern "C" double product(const double* a, const double* b, int n, int mode)
 {
     return gpr::linalg::evaluateStoredProduct(

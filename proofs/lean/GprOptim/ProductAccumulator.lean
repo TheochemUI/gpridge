@@ -21,6 +21,25 @@ theorem signed_window_fits : 2 * (2:Nat)^233 < modulus := by decide
 
 theorem accumulator_fits : (2079: Int) - (-2372) < 70 * 64 := by decide
 
+/- Clearing the positive denominator in the rounding certificate's error
+factor yields this integer inequality, with 9007199254740992 = 2^53. -/
+theorem certification_factor_bound (m : Nat) (hpos : 0 < m)
+    (hcount : m ≤ 4294967296) :
+    (m - 1) * 9007199254740992 <
+      2 * m * (9007199254740992 - 2 * (m - 1)) := by
+  have hless : m - 1 < m := by omega
+  have hleft := Nat.mul_lt_mul_of_pos_right hless
+    (by decide : 0 < 9007199254740992)
+  have hscale : 9007199254740992 ≤
+      2 * (9007199254740992 - 2 * (m - 1)) := by omega
+  have hright := Nat.mul_le_mul_left m hscale
+  exact Nat.lt_of_lt_of_le hleft (by
+    simpa [Nat.mul_assoc, Nat.mul_comm, Nat.mul_left_comm] using hright)
+
+theorem certificate_grid_normal : (-1022 : Int) < 2 * (-400 - 52) := by decide
+
+theorem certificate_partials_finite : (2 * 400 + 32 : Int) < 1024 := by decide
+
 theorem signed_reconstruction_unique (a b : Int)
     (ha : -(2: Int)^233 < a ∧ a < (2: Int)^233)
     (hb : -(2: Int)^233 < b ∧ b < (2: Int)^233)
