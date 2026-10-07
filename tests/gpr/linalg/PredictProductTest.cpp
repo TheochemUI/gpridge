@@ -5,8 +5,8 @@
 #include <cstdlib>
 #include <stdexcept>
 
-#include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/CertifiedProduct.h"
+#include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/OzakiScheme.h"
 #include "../../../gpr/linalg/OzakiSchemeII.h"
 
@@ -177,8 +177,8 @@ TEST(PredictProduct, RoundingCertificateLeavesMidpointsToExactReconstruction)
     double result = -123.0;
     EXPECT_FALSE(gpr::linalg::tryCertifiedProduct(a, b, 2, result));
     EXPECT_EQ(result, -123.0);
-    for (auto mode : {gpr::linalg::ProductMode::SchemeI,
-                      gpr::linalg::ProductMode::SchemeII})
+    for (auto mode: {gpr::linalg::ProductMode::SchemeI,
+                     gpr::linalg::ProductMode::SchemeII})
         EXPECT_EQ(gpr::linalg::evaluateStoredProduct(a, b, 2, mode),
                   0x1.0000000000001p2);
 }
@@ -190,7 +190,7 @@ TEST(PredictProduct, RoundingCertificateRejectsWideExponents)
     double result = -123.0;
     EXPECT_FALSE(gpr::linalg::tryCertifiedProduct(a, b, 4, result));
     EXPECT_EQ(result, -123.0);
-    for (auto mode : {gpr::linalg::ProductMode::SchemeI,
-                      gpr::linalg::ProductMode::SchemeII})
+    for (auto mode: {gpr::linalg::ProductMode::SchemeI,
+                     gpr::linalg::ProductMode::SchemeII})
         EXPECT_EQ(gpr::linalg::evaluateStoredProduct(a, b, 4, mode), 0x1p-1074);
 }

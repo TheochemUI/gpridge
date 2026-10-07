@@ -32,7 +32,10 @@ def main():
     gamma = (m - 1) * u / (1 - (m - 1) * u)
     assert sp.simplify(gamma / (1 - gamma) - (m - 1) * u / (1 - 2 * (m - 1) * u)) == 0
     margin = 2 * m * u - gamma / (1 - gamma)
-    assert sp.simplify(margin * (1 - 2 * (m - 1) * u) - u * (m + 1 - 4 * m * (m - 1) * u)) == 0
+    assert (
+        sp.simplify(margin * (1 - 2 * (m - 1) * u) - u * (m + 1 - 4 * m * (m - 1) * u))
+        == 0
+    )
     unit = sp.Rational(1, 2**53)
     assert 4 * (2**32 - 1) * unit < 1
     assert 2 * (-400 - 52) > -1022

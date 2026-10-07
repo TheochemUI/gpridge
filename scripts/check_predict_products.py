@@ -15,7 +15,10 @@ lib = CDLL(sys.argv[1])
 lib.product.argtypes = (POINTER(c_double), POINTER(c_double), c_int, c_int)
 lib.product.restype = c_double
 lib.certified_product.argtypes = (
-    POINTER(c_double), POINTER(c_double), c_int, POINTER(c_double),
+    POINTER(c_double),
+    POINTER(c_double),
+    c_int,
+    POINTER(c_double),
 )
 lib.certified_product.restype = c_int
 lib.prediction_batch.argtypes = (
@@ -140,14 +143,26 @@ for case in certificate_cases:
     a, b = case
     n = len(a)
     observed = c_double(-123.0)
-    certified = lib.certified_product((c_double * n)(*a), (c_double * n)(*b), n, observed)
+    certified = lib.certified_product(
+        (c_double * n)(*a), (c_double * n)(*b), n, observed
+    )
     if certified:
         accepted += 1
-        assert observed.value == expected_product(case), (n, observed.value, expected_product(case))
+        assert observed.value == expected_product(case), (
+            n,
+            observed.value,
+            expected_product(case),
+        )
     else:
         assert observed.value == -123.0
     for mode in (1, 2):
         check(case, mode)
 assert 0 < accepted < len(certificate_cases)
-print("rounding certificates", accepted, "accepted of", len(certificate_cases),
-      "and both exact backends matched every rational result", flush=True)
+print(
+    "rounding certificates",
+    accepted,
+    "accepted of",
+    len(certificate_cases),
+    "and both exact backends matched every rational result",
+    flush=True,
+)
