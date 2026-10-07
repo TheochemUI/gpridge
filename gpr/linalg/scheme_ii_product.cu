@@ -1,4 +1,5 @@
 #include <cuda_runtime.h>
+#include <initializer_list>
 #include <kernel_float.h>
 
 #include "OzakiSchemeII.h"
@@ -80,30 +81,36 @@ extern "C" __global__ void scheme_ii_product(const double* left, const double* r
     for (int byte = 0; byte < static_cast<int>(sizeof(raw)); ++byte) raw[byte] = 0;
     auto* scaled = reinterpret_cast<gpr::linalg::SchemeIIIntegers*>(raw);
     auto* window = reinterpret_cast<gpr::linalg::SchemeIIIntegers*>(raw + sizeof(gpr::linalg::SchemeIIIntegers));
-    if (!gpr::linalg::scaleSchemeII(left, right, n, scaled)) {
+    if (n < 0) {
         out[0] = nan("");
         return;
     }
-    char consumed[gpr::linalg::SchemeIIIntegers::kMaxTerms] = {};
-    double partial[gpr::linalg::SchemeIIIntegers::kMaxTerms];
-    int count = 0;
-    while (gpr::linalg::takeSchemeIIWindow(*scaled, consumed, window)) {
-        uint32_t residues[gpr::linalg::kSchemeIIModulusCount];
-        for (int modulus_index = 0; modulus_index < gpr::linalg::kSchemeIIModulusCount; ++modulus_index) {
-            residues[modulus_index] = vec_modular_product(*window, gpr::linalg::schemeIIModulus(modulus_index));
+    gpr::linalg::ExactProductAccumulator total{};
+    for (int offset = 0; offset < n;) {
+        const int remaining = n - offset;
+        const int count = remaining < gpr::linalg::SchemeIIIntegers::kMaxTerms
+                              ? remaining : gpr::linalg::SchemeIIIntegers::kMaxTerms;
+        if (!gpr::linalg::scaleSchemeII(left + offset, right + offset, count, scaled)) {
+            out[0] = nan("");
+            return;
         }
-        const gpr::linalg::SchemeIIWide coefficient = gpr::linalg::crtSchemeII(residues);
-        partial[count] = gpr::linalg::unscaleSchemeII(coefficient, window->align_exp);
-        count += 1;
+        char consumed[gpr::linalg::SchemeIIIntegers::kMaxTerms] = {};
+        while (gpr::linalg::takeSchemeIIWindow(*scaled, consumed, window)) {
+            uint32_t residues[gpr::linalg::kSchemeIIModulusCount];
+            for (int i = 0; i < gpr::linalg::kSchemeIIModulusCount; ++i)
+                residues[i] = vec_modular_product(*window, gpr::linalg::schemeIIModulus(i));
+            total.add(gpr::linalg::crtSchemeII(residues), window->align_exp);
+        }
+        offset += count;
     }
-    double sum = 0.0;
-    for (int i = count - 1; i >= 0; --i) sum += partial[i];
-    out[0] = sum;
+    out[0] = total.value();
 }
 
-extern "C" int scheme_ii_product_launch(const double* left, const double* right, int n, double* out)
+// Version 2 retains integer totals across every chunk of an arbitrary-length
+// product. The entry point lets callers reject a library with rounded chunks.
+extern "C" int scheme_ii_product_launch_v2(const double* left, const double* right, int n, double* out)
 {
-    if (out == nullptr || n < 0) return 1;
+    if (out == nullptr || n < 0 || (n > 0 && (left == nullptr || right == nullptr))) return 1;
     if (n == 0) {
         *out = 0.0;
         return 0;
@@ -111,16 +118,29 @@ extern "C" int scheme_ii_product_launch(const double* left, const double* right,
     double* device_left = nullptr;
     double* device_right = nullptr;
     double* device_out = nullptr;
-    if (cudaMalloc(&device_left, sizeof(double) * static_cast<size_t>(n)) != cudaSuccess) return 2;
-    if (cudaMalloc(&device_right, sizeof(double) * static_cast<size_t>(n)) != cudaSuccess) return 2;
-    if (cudaMalloc(&device_out, sizeof(double)) != cudaSuccess) return 2;
-    cudaMemcpy(device_left, left, sizeof(double) * static_cast<size_t>(n), cudaMemcpyHostToDevice);
-    cudaMemcpy(device_right, right, sizeof(double) * static_cast<size_t>(n), cudaMemcpyHostToDevice);
-    scheme_ii_product<<<1, 32>>>(device_left, device_right, n, device_out);
-    const cudaError_t synced = cudaDeviceSynchronize();
-    cudaMemcpy(out, device_out, sizeof(double), cudaMemcpyDeviceToHost);
-    cudaFree(device_left);
-    cudaFree(device_right);
-    cudaFree(device_out);
-    return synced == cudaSuccess ? 0 : 3;
+    const size_t bytes = sizeof(double) * static_cast<size_t>(n);
+    cudaError_t status = cudaMalloc(&device_left, bytes);
+    if (status == cudaSuccess) status = cudaMalloc(&device_right, bytes);
+    if (status == cudaSuccess) status = cudaMalloc(&device_out, sizeof(double));
+    if (status == cudaSuccess) status = cudaMemcpy(device_left, left, bytes, cudaMemcpyHostToDevice);
+    if (status == cudaSuccess) status = cudaMemcpy(device_right, right, bytes, cudaMemcpyHostToDevice);
+    if (status == cudaSuccess) {
+        scheme_ii_product<<<1, 32>>>(device_left, device_right, n, device_out);
+        status = cudaGetLastError();
+    }
+    double result = 0.0;
+    if (status == cudaSuccess) status = cudaMemcpy(&result, device_out, sizeof(double), cudaMemcpyDeviceToHost);
+    for (double* buffer : {device_left, device_right, device_out}) {
+        if (buffer != nullptr) {
+            const cudaError_t freed = cudaFree(buffer);
+            if (status == cudaSuccess) status = freed;
+        }
+    }
+    if (status == cudaSuccess) *out = result;
+    return static_cast<int>(status);
+}
+
+extern "C" int scheme_ii_product_launch(const double* left, const double* right, int n, double* out)
+{
+    return scheme_ii_product_launch_v2(left, right, n, out);
 }
