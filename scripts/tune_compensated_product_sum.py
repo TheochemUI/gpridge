@@ -4,11 +4,11 @@
 The kernel is gpr/linalg/compensated_product_sum.c, the same Neumaier
 product sum as CompensatedSum::addProduct. The library steps by one term.
 
-Elja job 1837721 passed the answer check for unroll 1, 2, 4, and 8.
-Unroll 1 took 4.385 ms and was the fastest, so it is not strictly faster
-than the one-term loop the library already uses. A different unroll on
-the Cholesky predict path would move pipeline_wall_s. The default stays.
-No publication board.
+Elja job 1837722 passed the answer check for unroll 1, 2, 4, and 8.
+The reference sum took 1.395 s and tune_kernel took 1.514 s. Unroll 4
+took 4.420 ms. Unroll 1, the step the library uses, took 4.537 ms.
+Unroll 4 is strictly faster. The default stays the one-term loop because
+that change would move pipeline_wall_s. No publication board.
 """
 
 import ctypes
