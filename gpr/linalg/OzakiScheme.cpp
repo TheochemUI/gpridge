@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Theochem
 
 #include "OzakiScheme.h"
-#include "OzakiSchemeII.h"
 
 #include <algorithm>
 #include <limits>
+
+#include "OzakiSchemeII.h"
 
 namespace gpr::linalg {
 namespace {
@@ -110,9 +111,10 @@ double accumulateSchemeI(const SchemeISlices& left, const SchemeISlices& right)
     const auto normalize = [](const SchemeISlices& input) {
         std::vector<NormalizedSlice> result;
         result.reserve(input.slices.size());
-        for (const auto& slice : input.slices) {
+        for (const auto& slice: input.slices) {
             int exponent = 0;
-            if (slice.size() > 0) std::frexp(slice.cwiseAbs().maxCoeff(), &exponent);
+            if (slice.size() > 0)
+                std::frexp(slice.cwiseAbs().maxCoeff(), &exponent);
             const int unit = exponent - input.bits;
             Eigen::VectorXd values(slice.size());
             for (Eigen::Index i = 0; i < slice.size(); ++i)
@@ -124,8 +126,8 @@ double accumulateSchemeI(const SchemeISlices& left, const SchemeISlices& right)
     const auto left_normalized = normalize(left);
     const auto right_normalized = normalize(right);
     ExactProductAccumulator total;
-    for (const auto& a : left_normalized) {
-        for (const auto& b : right_normalized) {
+    for (const auto& a: left_normalized) {
+        for (const auto& b: right_normalized) {
             if (a.values.size() != b.values.size())
                 return std::numeric_limits<double>::quiet_NaN();
             // Slice integers and their partial sums fit in 52 bits. Keeping

@@ -17,12 +17,14 @@ enum class ProductMode { Compensated, SchemeI, SchemeII, KernelFloat };
 inline ProductMode productMode()
 {
     const char* value = std::getenv("GPR_PREDICT_SUM");
-    if (value == nullptr || value[0] == '\0' || std::strcmp(value, "compensated") == 0) {
+    if (value == nullptr || value[0] == '\0' ||
+        std::strcmp(value, "compensated") == 0) {
         return ProductMode::Compensated;
     }
     if (std::strcmp(value, "scheme1") == 0) return ProductMode::SchemeI;
     if (std::strcmp(value, "scheme2") == 0) return ProductMode::SchemeII;
-    if (std::strcmp(value, "kernel_float") == 0) return ProductMode::KernelFloat;
+    if (std::strcmp(value, "kernel_float") == 0)
+        return ProductMode::KernelFloat;
     return ProductMode::Compensated;
 }
 
@@ -30,10 +32,12 @@ inline ProductMode productMode()
 // variable so the product stays the Neumaier sum. Unknown names are refused.
 inline bool selectPredictProduct(const char* value)
 {
-    if (value == nullptr || value[0] == '\0' || std::strcmp(value, "compensated") == 0) {
+    if (value == nullptr || value[0] == '\0' ||
+        std::strcmp(value, "compensated") == 0) {
         return unsetenv("GPR_PREDICT_SUM") == 0;
     }
-    if (std::strcmp(value, "scheme1") == 0 || std::strcmp(value, "scheme2") == 0 ||
+    if (std::strcmp(value, "scheme1") == 0 ||
+        std::strcmp(value, "scheme2") == 0 ||
         std::strcmp(value, "kernel_float") == 0) {
         return setenv("GPR_PREDICT_SUM", value, 1) == 0;
     }
@@ -47,7 +51,8 @@ inline constexpr const char* kPredictSumHelp =
     "scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float "
     "is the Scheme II product formed with kernel_float vectors.";
 
-double evaluateStoredProduct(const double* left, const double* right, int length, ProductMode mode);
+double evaluateStoredProduct(const double* left, const double* right,
+                             int length, ProductMode mode);
 
 /// Neumaier summation with explicit product residuals. The two components
 /// remain separate across distributed reductions until the final rounding.
@@ -92,16 +97,21 @@ class PredictProduct {
     std::unique_ptr<StoredTerms> terms_;
 
 public:
-    explicit PredictProduct(ProductMode mode = productMode()) : mode_(mode) {}
+    explicit PredictProduct(ProductMode mode = productMode()) : mode_(mode) { }
     PredictProduct(const PredictProduct& other)
-        : mode_(other.mode_), compensated_(other.compensated_),
-          terms_(other.terms_ ? std::make_unique<StoredTerms>(*other.terms_) : nullptr) {}
+        : mode_(other.mode_),
+          compensated_(other.compensated_),
+          terms_(other.terms_ ? std::make_unique<StoredTerms>(*other.terms_)
+                              : nullptr)
+    {
+    }
     PredictProduct& operator=(const PredictProduct& other)
     {
         if (this != &other) {
             mode_ = other.mode_;
             compensated_ = other.compensated_;
-            terms_ = other.terms_ ? std::make_unique<StoredTerms>(*other.terms_) : nullptr;
+            terms_ = other.terms_ ? std::make_unique<StoredTerms>(*other.terms_)
+                                  : nullptr;
         }
         return *this;
     }
@@ -132,7 +142,8 @@ public:
     {
         if (!terms_ || terms_->left.empty()) return compensated_.value();
         return evaluateStoredProduct(terms_->left.data(), terms_->right.data(),
-                                     static_cast<int>(terms_->left.size()), mode_);
+                                     static_cast<int>(terms_->left.size()),
+                                     mode_);
     }
 };
 

@@ -671,7 +671,8 @@ void Sexpat::predictMeanAlphaKPrepared(
         for (Eigen::Index m = 0; m < x_test.rows(); ++m) {
             linalg::PredictProduct energy(product_mode);
             std::vector<linalg::PredictProduct> gradient(
-                product_mode == linalg::ProductMode::Compensated ? 0 : prepared.dof,
+                product_mode == linalg::ProductMode::Compensated ? 0
+                                                                 : prepared.dof,
                 linalg::PredictProduct(product_mode));
             for (Eigen::Index i = 0; i < prepared.num_train; ++i) {
                 const auto& training = prepared.cutoff_rows[i];
@@ -713,12 +714,16 @@ void Sexpat::predictMeanAlphaKPrepared(
                         const double weight =
                             a ? weights[a - training.data()] : 0.0;
                         if (product_mode != linalg::ProductMode::Compensated) {
-                            const double factor = 2.0 * inverse * (delta * coefficient + weight);
+                            const double factor =
+                                2.0 * inverse * (delta * coefficient + weight);
                             for (int xyz = 0; xyz < 3; ++xyz) {
-                                const double component = factor * b->gradient(xyz);
-                                gradient[3 * b->first + xyz].addProduct(kernel, component);
+                                const double component =
+                                    factor * b->gradient(xyz);
+                                gradient[3 * b->first + xyz].addProduct(
+                                    kernel, component);
                                 if (b->second < prepared.dof / 3)
-                                    gradient[3 * b->second + xyz].addProduct(kernel, -component);
+                                    gradient[3 * b->second + xyz].addProduct(
+                                        kernel, -component);
                             }
                             return;
                         }
@@ -765,8 +770,8 @@ void Sexpat::predictMeanAlphaKPrepared(
     // k_i*scalar_i terms whose scalar_i carry max|alpha|~1e5 and cancel to an
     // O(1) result (~6 digits). Pure-double Neumaier summation keeps the
     // cancelled low-order bits deterministically.
-    std::vector<linalg::PredictProduct> A_p(static_cast<size_t>(n_pairs),
-                                           linalg::PredictProduct(product_mode));
+    std::vector<linalg::PredictProduct> A_p(
+        static_cast<size_t>(n_pairs), linalg::PredictProduct(product_mode));
     std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
 
     for (Eigen::Index m = 0; m < num_test; ++m) {
@@ -811,7 +816,8 @@ void Sexpat::predictMeanAlphaKPrepared(
         }
 
         // Reset A_p for this test point.
-        for (auto& value : A_p) value.clear();
+        for (auto& value: A_p)
+            value.clear();
 
         linalg::PredictProduct mu_E_acc(product_mode);
         // Sum over training points.
