@@ -179,7 +179,7 @@ SCHEME_II_HD int wide_msb(const SchemeIIWide& value)
 SCHEME_II_HD uint64_t wide_extract_bits(const SchemeIIWide& value, int low, int count)
 {
     uint64_t result = 0;
-    for (int bit = 0; bit < count; ++bit) {
+    for (int bit = 0; bit < count && bit < 64; ++bit) {
         const int index = low + bit;
         if (index < 0) continue;
         const int limb = index / 64;
@@ -188,6 +188,18 @@ SCHEME_II_HD uint64_t wide_extract_bits(const SchemeIIWide& value, int low, int 
         if ((value.limb[limb] >> offset) & 1u) result |= static_cast<uint64_t>(1) << bit;
     }
     return result;
+}
+
+SCHEME_II_HD bool wide_any_low_bits(const SchemeIIWide& value, int count)
+{
+    for (int i = 0; i < SchemeIIWide::kLimbs && count > 0; ++i, count -= 64) {
+        if (count >= 64) {
+            if (value.limb[i] != 0) return true;
+        } else {
+            return (value.limb[i] & ((uint64_t(1) << count) - 1)) != 0;
+        }
+    }
+    return false;
 }
 
 SCHEME_II_HD uint32_t mod_inverse(uint32_t value, uint32_t modulus)
@@ -285,13 +297,16 @@ SCHEME_II_HD double unscaleSchemeII(const SchemeIIWide& coefficient, int exponen
 {
     if (wide_is_zero(coefficient)) return 0.0;
     const int msb = wide_msb(coefficient);
-    const int shift = msb - 52;
+    // Subnormal values round on the 2^-1074 grid, without an intermediate
+    // rounding to 53 significant bits.
+    const int subnormal_shift = exponent < -1074 ? -1074 - exponent : 0;
+    const int shift = msb - 52 > subnormal_shift ? msb - 52 : subnormal_shift;
     uint64_t mantissa = 0;
     int binary = exponent;
     if (shift > 0) {
         mantissa = wide_extract_bits(coefficient, shift, 53);
         const int round_bit = static_cast<int>(wide_extract_bits(coefficient, shift - 1, 1));
-        const int sticky = shift > 1 && wide_extract_bits(coefficient, 0, shift - 1) != 0;
+        const bool sticky = wide_any_low_bits(coefficient, shift - 1);
         if (round_bit && (sticky || (mantissa & 1ull))) ++mantissa;
         if (mantissa == (1ull << 53)) {
             mantissa >>= 1;
