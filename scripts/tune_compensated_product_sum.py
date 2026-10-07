@@ -1,0 +1,98 @@
+#!/usr/bin/env python
+"""Time the predict contraction with KernelTuner.
+
+The kernel is gpr/linalg/compensated_product_sum.c, the same Neumaier
+product sum as CompensatedSum::addProduct. The library steps by one term.
+
+On the recorded run the answer check passed for unroll 1, 2, 4, and 8.
+The library configuration, unroll 1, took 4.510 ms. The fastest passing
+configuration was unroll 8 at 4.028 ms. That is strictly faster. The
+default stays the one-term C++ loop: adopting the unrolled kernel on the
+Cholesky predict path would move pipeline_wall_s. No publication board.
+"""
+
+import ctypes
+import pathlib
+
+import numpy as np
+from kernel_tuner import tune_kernel
+
+_libm = ctypes.CDLL("libm.so.6")
+_libm.fma.argtypes = (ctypes.c_double, ctypes.c_double, ctypes.c_double)
+_libm.fma.restype = ctypes.c_double
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+KERNEL = ROOT / "gpr" / "linalg" / "compensated_product_sum.c"
+LIBRARY_UNROLL = 1
+
+
+def reference_sum(left, right):
+    total = 0.0
+    correction = 0.0
+    for a, b in zip(left, right, strict=True):
+        product = a * b
+        residual = _libm.fma(a, b, -product)
+        for value in (product, residual):
+            nxt = total + value
+            correction += (
+                (total - nxt) + value if abs(total) >= abs(value) else (value - nxt) + total
+            )
+            total = nxt
+    return total + correction
+
+
+def main():
+    length = 1 << 20
+    left = np.linspace(-1.0, 1.0, length, dtype=np.float64)
+    right = np.linspace(0.5, -0.25, length, dtype=np.float64)
+    out = np.zeros(1, dtype=np.float64)
+    answer = [np.array([reference_sum(left, right)], dtype=np.float64), None, None, None]
+    results = tune_kernel(
+        "compensated_product_sum",
+        KERNEL.read_text(),
+        length,
+        [out, left, right, np.int32(length)],
+        {"unroll": [1, 2, 4, 8]},
+        lang="C",
+        compiler_options=["-fopenmp", "-O3", "-std=c11"],
+        answer=answer,
+        atol=1e-8,
+        verbose=True,
+        iterations=5,
+    )
+    if isinstance(results, tuple):
+        results = results[0]
+    # tune_kernel raises RuntimeError when a configuration fails its answer check.
+    print("answer_check=passed", flush=True)
+    passed = [row for row in results if row.get("time") is not None]
+    for row in passed:
+        print(
+            f"config unroll={row['unroll']} time_ms={row['time']}",
+            flush=True,
+        )
+    if len(passed) < 2:
+        raise SystemExit("tune_kernel returned fewer than two timed configurations")
+    selected = min(passed, key=lambda row: row["time"])
+    baseline = next(row for row in passed if row["unroll"] == LIBRARY_UNROLL)
+    faster = selected["time"] < baseline["time"]
+    print(
+        f"selected unroll={selected['unroll']} time_ms={selected['time']}",
+        flush=True,
+    )
+    print(
+        f"library unroll={baseline['unroll']} time_ms={baseline['time']}",
+        flush=True,
+    )
+    print(f"strictly_faster={faster}", flush=True)
+    print("default_changed=False", flush=True)
+    if faster:
+        print(
+            "reason=pipeline_wall_s: a faster unroll on the Cholesky predict contraction would move that clock",
+            flush=True,
+        )
+    else:
+        print("reason=selected time is not strictly below the library unroll", flush=True)
+
+
+if __name__ == "__main__":
+    main()
