@@ -10,15 +10,11 @@
 
 namespace gpr::linalg {
 
-// At 64 and at 96 terms, the alternating pi*1e8 product has compensated
-// absolute error 2.26788e-24 and Scheme I absolute error 0 against a
-// binary128 sum. Scheme I is strictly smaller. The default stays
-// CompensatedSum::addProduct: the slice products on the Cholesky predict
-// path would move pipeline_wall_s. No publication board is required.
+// Slice products are accumulated as scaled integers and rounded once.
 
 /// Bit width of one Ozaki Scheme I slice for a product of `length` terms.
 /// Two slices of this width have an exact binary64 product, and the sum of
-/// `length` such products is exact as well.
+/// `length` such products is exact as well, with the slice scales kept separate.
 int schemeISliceBits(Eigen::Index length);
 
 struct SchemeISlices {
