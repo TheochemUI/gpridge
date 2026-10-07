@@ -9,9 +9,8 @@ extern "C" double product(const double* a, const double* b, int n, int mode)
 }
 
 extern "C" void prediction_batch(const double* const* left,
-                                  const double* const* right,
-                                  const int* lengths, int count, int mode,
-                                  double* values)
+                                 const double* const* right, const int* lengths,
+                                 int count, int mode, double* values)
 {
     std::vector<gpr::linalg::PredictProduct> products;
     products.reserve(count);

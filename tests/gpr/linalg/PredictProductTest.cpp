@@ -113,9 +113,10 @@ TEST(PredictProduct, BatchesKeepIndependentLengthsAndCancellation)
     const double b[] = {1.0, 1.0, 1.0};
     const double c[] = {2.0, 4.0};
     const double d[] = {3.0, 5.0};
-    const StoredProduct inputs[] = {{a, b, 3}, {nullptr, nullptr, 0}, {c, d, 2}};
-    for (auto mode : {ProductMode::Compensated, ProductMode::SchemeI,
-                      ProductMode::SchemeII}) {
+    const StoredProduct inputs[] = {
+        {a, b, 3}, {nullptr, nullptr, 0}, {c, d, 2}};
+    for (auto mode: {ProductMode::Compensated, ProductMode::SchemeI,
+                     ProductMode::SchemeII}) {
         double values[] = {-10.0, -20.0, -30.0};
         evaluateStoredProducts(inputs, 3, mode, values);
         EXPECT_EQ(values[0], 1.0);
@@ -127,8 +128,9 @@ TEST(PredictProduct, BatchesKeepIndependentLengthsAndCancellation)
 TEST(PredictProduct, BatchedPredictionsPreserveEachSelectedArithmetic)
 {
     using namespace gpr::linalg;
-    PredictProduct rounded(ProductMode::Compensated), exact(ProductMode::SchemeII);
-    for (auto* product : {&rounded, &exact}) {
+    PredictProduct rounded(ProductMode::Compensated),
+        exact(ProductMode::SchemeII);
+    for (auto* product: {&rounded, &exact}) {
         product->addProduct(0x1.0000000000001p0, 0x1.ffffffffffffep-1);
         product->addProduct(-1.0, 1.0);
     }
@@ -147,10 +149,12 @@ TEST(PredictProduct, InvalidBatchDoesNotOverwriteOutputs)
     const double a[] = {2.0};
     const StoredProduct inputs[] = {{a, a, 1}, {nullptr, a, 1}};
     double values[] = {11.0, 13.0};
-    EXPECT_THROW(evaluateStoredProducts(inputs, 2, ProductMode::SchemeII, values),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        evaluateStoredProducts(inputs, 2, ProductMode::SchemeII, values),
+        std::invalid_argument);
     EXPECT_EQ(values[0], 11.0);
     EXPECT_EQ(values[1], 13.0);
-    EXPECT_THROW(evaluateStoredProducts(nullptr, -1, ProductMode::SchemeII, values),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        evaluateStoredProducts(nullptr, -1, ProductMode::SchemeII, values),
+        std::invalid_argument);
 }

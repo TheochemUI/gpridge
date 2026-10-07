@@ -15,8 +15,12 @@ lib = CDLL(sys.argv[1])
 lib.product.argtypes = (POINTER(c_double), POINTER(c_double), c_int, c_int)
 lib.product.restype = c_double
 lib.prediction_batch.argtypes = (
-    POINTER(POINTER(c_double)), POINTER(POINTER(c_double)), POINTER(c_int),
-    c_int, c_int, POINTER(c_double),
+    POINTER(POINTER(c_double)),
+    POINTER(POINTER(c_double)),
+    POINTER(c_int),
+    c_int,
+    c_int,
+    POINTER(c_double),
 )
 lib.prediction_batch.restype = None
 rng = random.Random(771)
@@ -90,7 +94,12 @@ def check_batch(batch, mode):
     lib.prediction_batch(array(*left), array(*right), lengths, count, mode, values)
     for case, observed in zip(batch, values):
         expected = expected_product(case)
-        assert observed == expected, (mode, len(case[0]), expected.hex(), observed.hex())
+        assert observed == expected, (
+            mode,
+            len(case[0]),
+            expected.hex(),
+            observed.hex(),
+        )
     return count
 
 
@@ -103,7 +112,12 @@ for mode in (1, 2, 3):
     print("mode", mode, "exact rational comparisons", len(cases), "passed", flush=True)
     batch = [([], [])] + cases + [([], [])]
     assert check_batch(batch, mode) == len(batch)
-    print("mode", mode, "batched rational comparisons", len(batch), "passed", flush=True)
+    print(
+        "mode", mode, "batched rational comparisons", len(batch), "passed", flush=True
+    )
 
 with ThreadPoolExecutor(max_workers=4) as executor:
-    assert list(executor.map(lambda _: check_batch(cases, 3), range(4))) == [len(cases)] * 4
+    assert (
+        list(executor.map(lambda _: check_batch(cases, 3), range(4)))
+        == [len(cases)] * 4
+    )
