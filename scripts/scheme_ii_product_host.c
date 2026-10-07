@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Theochem
 #include <cuda.h>
 #include <nvrtc.h>
-
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -74,8 +73,8 @@ static void release_module(void)
 static void initialize_module(void)
 {
     const char* source_path = getenv("SCHEME_II_SOURCE");
-    const char* paths[] = {getenv("KERNEL_FLOAT_INCLUDE"), getenv("CUDA_INCLUDE"),
-                          getenv("LINALG_INCLUDE")};
+    const char* paths[] = {getenv("KERNEL_FLOAT_INCLUDE"),
+                           getenv("CUDA_INCLUDE"), getenv("LINALG_INCLUDE")};
     if (!source_path || !paths[0] || !paths[1] || !paths[2]) return;
     char* source = read_file(source_path);
     char* includes[3] = {NULL, NULL, NULL};
@@ -93,8 +92,9 @@ static void initialize_module(void)
         goto cleanup;
     // PTX is JIT-compiled for the visible device, including architectures
     // newer than the runtime compiler. Product proofs require separate adds.
-    const char* options[] = {"--std=c++17", "--gpu-architecture=compute_80",
-                             "--fmad=false", includes[0], includes[1], includes[2]};
+    const char* options[] = {"--std=c++17",  "--gpu-architecture=compute_80",
+                             "--fmad=false", includes[0],
+                             includes[1],    includes[2]};
     if (nvrtcCompileProgram(program, 6, options) != NVRTC_SUCCESS) {
         size_t size = 0;
         if (nvrtcGetProgramLogSize(program, &size) == NVRTC_SUCCESS) {
@@ -113,7 +113,8 @@ static void initialize_module(void)
     if (!ptx || nvrtcGetPTX(program, ptx) != NVRTC_SUCCESS) goto cleanup;
     if (cuInit(0) != CUDA_SUCCESS ||
         cuDeviceGet(&product_device, 0) != CUDA_SUCCESS ||
-        cuDevicePrimaryCtxRetain(&product_context, product_device) != CUDA_SUCCESS)
+        cuDevicePrimaryCtxRetain(&product_context, product_device) !=
+            CUDA_SUCCESS)
         goto cleanup;
     if (cuCtxPushCurrent(product_context) != CUDA_SUCCESS) goto cleanup;
     pushed = 1;
@@ -128,14 +129,15 @@ cleanup:
         initialization_status = 2;
     if (initialization_status) release_module();
     if (program) nvrtcDestroyProgram(&program);
-    for (int i = 0; i < 3; ++i) free(includes[i]);
+    for (int i = 0; i < 3; ++i)
+        free(includes[i]);
     free(ptx);
     free(source);
 }
 
 int scheme_ii_products_launch_v1(const double* const* left,
-                                  const double* const* right,
-                                  const int* lengths, int count, double* out)
+                                 const double* const* right, const int* lengths,
+                                 int count, double* out)
 {
     if (count < 0 || (count > 0 && (!left || !right || !lengths || !out)))
         return 1;
@@ -152,17 +154,20 @@ int scheme_ii_products_launch_v1(const double* const* left,
         memset(out, 0, (size_t)count * sizeof(double));
         return 0;
     }
-    if (pthread_once(&initialized, initialize_module) != 0 || initialization_status)
+    if (pthread_once(&initialized, initialize_module) != 0 ||
+        initialization_status)
         return 2;
     int status = 3;
     const size_t bytes = total * sizeof(double);
-    const size_t offset_bytes = ((size_t)count + 1) * sizeof(unsigned long long);
+    const size_t offset_bytes =
+        ((size_t)count + 1) * sizeof(unsigned long long);
     const size_t output_bytes = (size_t)count * sizeof(double);
     double* packed_left = malloc(bytes);
     double* packed_right = malloc(bytes);
     double* values = malloc(output_bytes);
     unsigned long long* offsets = malloc(offset_bytes);
-    CUdeviceptr device_left = 0, device_right = 0, device_offsets = 0, device_out = 0;
+    CUdeviceptr device_left = 0, device_right = 0, device_offsets = 0,
+                device_out = 0;
     CUcontext previous;
     int pushed = 0;
     if (!packed_left || !packed_right || !values || !offsets) goto cleanup;
@@ -175,7 +180,11 @@ int scheme_ii_products_launch_v1(const double* const* left,
         }
         offsets[i + 1] = offsets[i] + (unsigned long long)lengths[i];
     }
-#define CHECK_CUDA(call) do { status = (int)(call); if (status) goto cleanup; } while (0)
+#define CHECK_CUDA(call)          \
+    do {                          \
+        status = (int)(call);     \
+        if (status) goto cleanup; \
+    } while (0)
     CHECK_CUDA(cuCtxPushCurrent(product_context));
     pushed = 1;
     CHECK_CUDA(cuMemAlloc(&device_left, bytes));
@@ -186,13 +195,14 @@ int scheme_ii_products_launch_v1(const double* const* left,
     CHECK_CUDA(cuMemcpyHtoD(device_right, packed_right, bytes));
     CHECK_CUDA(cuMemcpyHtoD(device_offsets, offsets, offset_bytes));
     void* args[] = {&device_left, &device_right, &device_offsets, &device_out};
-    CHECK_CUDA(cuLaunchKernel(products_function, (unsigned)count, 1, 1, 32, 1, 1,
-                              0, NULL, args, NULL));
+    CHECK_CUDA(cuLaunchKernel(products_function, (unsigned)count, 1, 1, 32, 1,
+                              1, 0, NULL, args, NULL));
     CHECK_CUDA(cuMemcpyDtoH(values, device_out, output_bytes));
 #undef CHECK_CUDA
 cleanup:
     if (pushed) {
-        CUdeviceptr buffers[] = {device_left, device_right, device_offsets, device_out};
+        CUdeviceptr buffers[] = {device_left, device_right, device_offsets,
+                                 device_out};
         for (int i = 0; i < 4; ++i) {
             if (buffers[i]) {
                 const int freed = (int)cuMemFree(buffers[i]);
