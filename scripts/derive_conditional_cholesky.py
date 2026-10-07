@@ -75,10 +75,13 @@ def main():
     contracted = fitted_lower.inv() * (cross * coefficients)
     expanded = (fitted_lower.inv() * cross) * coefficients
     assert sp.simplify(contracted - expanded) == sp.zeros(2, 1)
-    assert sp.simplify(
-        contracted.dot(contracted)
-        - (coefficients.T * cross.T * fitted_anchor.inv() * cross * coefficients)[0]
-    ) == 0
+    assert (
+        sp.simplify(
+            contracted.dot(contracted)
+            - (coefficients.T * cross.T * fitted_anchor.inv() * cross * coefficients)[0]
+        )
+        == 0
+    )
     print(
         "Exact Cholesky precision, likelihood gradient and Schur identities verified."
     )
