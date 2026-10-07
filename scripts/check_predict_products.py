@@ -14,6 +14,11 @@ from concurrent.futures import ThreadPoolExecutor
 lib = CDLL(sys.argv[1])
 lib.product.argtypes = (POINTER(c_double), POINTER(c_double), c_int, c_int)
 lib.product.restype = c_double
+lib.prediction_batch.argtypes = (
+    POINTER(POINTER(c_double)), POINTER(POINTER(c_double)), POINTER(c_int),
+    c_int, c_int, POINTER(c_double),
+)
+lib.prediction_batch.restype = None
 rng = random.Random(771)
 cases = [
     ([2.0, 4.0], [3.0, 5.0]),
@@ -57,17 +62,36 @@ for n in (3, 8, 64, 96, 128, 257):
     cases.append((a, b))
 
 
+def expected_product(case):
+    a, b = case
+    exact = sum((Fraction(x) * Fraction(y) for x, y in zip(a, b)), Fraction(0))
+    try:
+        return float(exact)
+    except OverflowError:
+        return math.inf if exact > 0 else -math.inf
+
+
 def check(case, mode):
     a, b = case
     n = len(a)
-    exact = sum((Fraction(x) * Fraction(y) for x, y in zip(a, b)), Fraction(0))
-    try:
-        expected = float(exact)
-    except OverflowError:
-        expected = math.inf if exact > 0 else -math.inf
+    expected = expected_product(case)
     observed = lib.product((c_double * n)(*a), (c_double * n)(*b), n, mode)
     assert observed == expected, (mode, n, expected.hex(), observed.hex())
     return 1
+
+
+def check_batch(batch, mode):
+    left = [(c_double * len(a))(*a) for a, _ in batch]
+    right = [(c_double * len(b))(*b) for _, b in batch]
+    count = len(batch)
+    array = POINTER(c_double) * count
+    lengths = (c_int * count)(*(len(a) for a, _ in batch))
+    values = (c_double * count)()
+    lib.prediction_batch(array(*left), array(*right), lengths, count, mode, values)
+    for case, observed in zip(batch, values):
+        expected = expected_product(case)
+        assert observed == expected, (mode, len(case[0]), expected.hex(), observed.hex())
+    return count
 
 
 # Parallel first calls exercise thread-safe loading of the GPU launcher.
@@ -77,3 +101,9 @@ for mode in (1, 2, 3):
     for case in cases:
         check(case, mode)
     print("mode", mode, "exact rational comparisons", len(cases), "passed", flush=True)
+    batch = [([], [])] + cases + [([], [])]
+    assert check_batch(batch, mode) == len(batch)
+    print("mode", mode, "batched rational comparisons", len(batch), "passed", flush=True)
+
+with ThreadPoolExecutor(max_workers=4) as executor:
+    assert list(executor.map(lambda _: check_batch(cases, 3), range(4))) == [len(cases)] * 4
