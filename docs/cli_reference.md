@@ -153,6 +153,7 @@ trust metric, and training-chain seeding.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--acquisition <name>` | enum | `tpe` | One of `ucb`, `imspe`, `ei`, `max_variance`, `thompson`, `priorityCascade` (or `priority_cascade`), `tpe`, `psbax`. Unknown values exit with an error. |
+| `--predict-sum <compensated\|scheme1\|scheme2\|kernel_float>` | string | `compensated` | Predict product. `compensated` is the Neumaier sum and the default. `scheme1` is Ozaki Scheme I, `scheme2` is Ozaki Scheme II, and `kernel_float` is the Scheme II product formed with kernel_float vectors. |
 | `--gp-variance-convention <latent\|predictive>` | string | `latent` | Reported posterior variance: `latent` (nugget-free) or `predictive` (nugget included). |
 | `--uncertainty-mode <mode>` | string | `map` (when unset) | One of `map`, `laplace`, `laplace-slice` (or `laplace_slice`), `eb`, `svgd`, `bma`. Unknown non-null values exit with an error. |
 | `--hyperparameter-mode <mode>` | string | `inla` (when unset) | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. |
