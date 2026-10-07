@@ -7544,8 +7544,10 @@ std::vector<EvalResult> parallelEvaluate(
         for (int i = 0; i < n_pts; ++i)
             energies[i] = results[i].energy;
         std::vector<double> all_energies(n_pts);
+        const double energy_comm = MPI_Wtime();
         MPI_Allreduce(energies.data(), all_energies.data(), n_pts, MPI_DOUBLE,
                       MPI_SUM, MPI_COMM_WORLD);
+        gpr::PhaseTimers::communication_seconds += MPI_Wtime() - energy_comm;
         for (int i = 0; i < n_pts; ++i)
             results[i].energy = all_energies[i];
 
@@ -7555,8 +7557,10 @@ std::vector<EvalResult> parallelEvaluate(
             grads.segment(i * D, D) = results[i].gradient;
         }
         Eigen::VectorXd all_grads = Eigen::VectorXd::Zero(n_pts * D);
+        const double gradient_comm = MPI_Wtime();
         MPI_Allreduce(grads.data(), all_grads.data(), n_pts * D, MPI_DOUBLE,
                       MPI_SUM, MPI_COMM_WORLD);
+        gpr::PhaseTimers::communication_seconds += MPI_Wtime() - gradient_comm;
         for (int i = 0; i < n_pts; ++i) {
             results[i].gradient = all_grads.segment(i * D, D);
         }
