@@ -12,8 +12,7 @@ namespace gpr::linalg {
 
 inline double twoSumResidual(double a, double b, double rounded)
 {
-    return std::abs(a) >= std::abs(b) ? (a - rounded) + b
-                                     : (b - rounded) + a;
+    return std::abs(a) >= std::abs(b) ? (a - rounded) + b : (b - rounded) + a;
 }
 
 // The bounded operands keep products, FMA residuals, and all partial sums
@@ -61,8 +60,7 @@ inline bool tryCertifiedProduct(const double* left, const double* right,
     // With n <= INT_MAX this factor is strictly below 4nu = n*2^-51.
     const double infinity = std::numeric_limits<double>::infinity();
     const double bound = std::nextafter(
-        (static_cast<double>(length) * 0x1p-51) * absolute_residuals,
-        infinity);
+        (static_cast<double>(length) * 0x1p-51) * absolute_residuals, infinity);
     const double rounded = sum + correction;
     const double residual = twoSumResidual(sum, correction, rounded);
     const double previous = std::nextafter(rounded, -infinity);
