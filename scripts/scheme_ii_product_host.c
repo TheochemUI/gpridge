@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Theochem
 #include <cuda.h>
 #include <nvrtc.h>
+
+#include <limits.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -142,11 +144,14 @@ int scheme_ii_products_launch_v1(const double* const* left,
     if (count < 0 || (count > 0 && (!left || !right || !lengths || !out)))
         return 1;
     if (count == 0) return 0;
-    if ((size_t)count > SIZE_MAX / sizeof(unsigned long long) - 1) return 1;
+    if ((size_t)count > SIZE_MAX / sizeof(int) - 1 ||
+        (size_t)count > SIZE_MAX / sizeof(double))
+        return 1;
     size_t total = 0;
     for (int i = 0; i < count; ++i) {
         if (lengths[i] < 0 || (lengths[i] > 0 && (!left[i] || !right[i])) ||
-            (size_t)lengths[i] > SIZE_MAX / sizeof(double) - total)
+            (size_t)lengths[i] > SIZE_MAX / sizeof(double) - total ||
+            (size_t)lengths[i] > INT_MAX - total)
             return 1;
         total += (size_t)lengths[i];
     }
@@ -159,13 +164,12 @@ int scheme_ii_products_launch_v1(const double* const* left,
         return 2;
     int status = 3;
     const size_t bytes = total * sizeof(double);
-    const size_t offset_bytes =
-        ((size_t)count + 1) * sizeof(unsigned long long);
+    const size_t offset_bytes = ((size_t)count + 1) * sizeof(int);
     const size_t output_bytes = (size_t)count * sizeof(double);
     double* packed_left = malloc(bytes);
     double* packed_right = malloc(bytes);
     double* values = malloc(output_bytes);
-    unsigned long long* offsets = malloc(offset_bytes);
+    int* offsets = malloc(offset_bytes);
     CUdeviceptr device_left = 0, device_right = 0, device_offsets = 0,
                 device_out = 0;
     CUcontext previous;
@@ -178,7 +182,7 @@ int scheme_ii_products_launch_v1(const double* const* left,
             memcpy(packed_left + offsets[i], left[i], size);
             memcpy(packed_right + offsets[i], right[i], size);
         }
-        offsets[i + 1] = offsets[i] + (unsigned long long)lengths[i];
+        offsets[i + 1] = offsets[i] + lengths[i];
     }
 #define CHECK_CUDA(call)          \
     do {                          \
