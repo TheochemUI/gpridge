@@ -137,31 +137,25 @@ if(GPR_OPTIM_USE_RGMIN OR GPR_OPTIM_BUILD_TESTS)
             "GPR_OPTIM_DLPACK_INCLUDE_DIR to the "
             "dependency pinned in subprojects/rgmin.wrap.")
     endif()
-    # The C ABI gpr_optim calls: major 1, minor 27 or newer (the minor that
-    # declares solver reuse, scaled conjugate gradients and the lowest
-    # eigenpair). Keep in step with GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
-    set(GPR_OPTIM_RGMIN_ABI_REQUIRED_MAJOR 1)
-    set(GPR_OPTIM_RGMIN_ABI_REQUIRED_MINOR 27)
-    file(STRINGS "${GPR_OPTIM_RGMIN_INCLUDE_DIR}/rgmin.h" _gpr_rgmin_abi_lines
-        REGEX "^#define RGMIN_ABI_VERSION_(MAJOR|MINOR) ")
-    set(_gpr_rgmin_found_major "")
-    set(_gpr_rgmin_found_minor "")
-    foreach(_line IN LISTS _gpr_rgmin_abi_lines)
-        if(_line MATCHES "RGMIN_ABI_VERSION_MAJOR ([0-9]+)")
-            set(_gpr_rgmin_found_major "${CMAKE_MATCH_1}")
-        elseif(_line MATCHES "RGMIN_ABI_VERSION_MINOR ([0-9]+)")
-            set(_gpr_rgmin_found_minor "${CMAKE_MATCH_1}")
-        endif()
-    endforeach()
-    if(NOT _gpr_rgmin_found_major STREQUAL GPR_OPTIM_RGMIN_ABI_REQUIRED_MAJOR OR
-       _gpr_rgmin_found_minor STREQUAL "" OR
-       _gpr_rgmin_found_minor LESS GPR_OPTIM_RGMIN_ABI_REQUIRED_MINOR)
+    # The C ABI gpr_optim calls: major 1, minor 28 or newer (28 makes
+    # rgmin_solver_rebase reset the step scale and the acceptance window).
+    # Keep in step with GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h. The header is
+    # compiled, not read as text, so any formatting of the defines works.
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_INCLUDES
+        "${GPR_OPTIM_RGMIN_INCLUDE_DIR};${GPR_OPTIM_DLPACK_INCLUDE_DIR}")
+    check_cxx_source_compiles("
+        #include <rgmin.h>
+        static_assert(RGMIN_ABI_VERSION_MAJOR == 1, \"rgmin ABI major\");
+        static_assert(RGMIN_ABI_VERSION_MINOR >= 28, \"rgmin ABI minor\");
+        int main() { return 0; }
+        " GPR_OPTIM_RGMIN_ABI_OK)
+    unset(CMAKE_REQUIRED_INCLUDES)
+    if(NOT GPR_OPTIM_RGMIN_ABI_OK)
         message(FATAL_ERROR
-            "rgmin C ABI ${GPR_OPTIM_RGMIN_ABI_REQUIRED_MAJOR}."
-            "${GPR_OPTIM_RGMIN_ABI_REQUIRED_MINOR} or a newer minor of major "
-            "${GPR_OPTIM_RGMIN_ABI_REQUIRED_MAJOR} is required; "
-            "${GPR_OPTIM_RGMIN_INCLUDE_DIR}/rgmin.h declares "
-            "${_gpr_rgmin_found_major}.${_gpr_rgmin_found_minor}.")
+            "rgmin C ABI 1.28 or a newer minor of major 1 is required; "
+            "${GPR_OPTIM_RGMIN_INCLUDE_DIR}/rgmin.h does not satisfy it. "
+            "Use the revision pinned in subprojects/rgmin.wrap.")
     endif()
     add_library(gpr_rgmin UNKNOWN IMPORTED)
     set_target_properties(gpr_rgmin PROPERTIES
@@ -217,6 +211,39 @@ if(NOT rgpot_FOUND)
     endif()
 endif()
 
+# The rgpot-core C ABI gpr_optim is written against: major 1, minor 0 or a
+# newer minor (the minor that introduced the stamp). Keep in step with
+# GPR_RGPOT_ABI_* in gpr/potentials/RgpotAbi.h. A pure C++ build ships no
+# rgpot.h and no stamp.
+find_path(GPR_OPTIM_RGPOT_CORE_INCLUDE_DIR rgpot.h
+    HINTS "${rgpot_SOURCE_DIR}/rgpot-core/include"
+          "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgpot/rgpot-core/include"
+    NO_DEFAULT_PATH)
+if(GPR_OPTIM_RGPOT_CORE_INCLUDE_DIR)
+    file(STRINGS "${GPR_OPTIM_RGPOT_CORE_INCLUDE_DIR}/rgpot.h" _gpr_rgpot_abi_lines
+        REGEX "^#define RGPOT_ABI_VERSION_(MAJOR|MINOR) ")
+    set(_gpr_rgpot_found_major "")
+    set(_gpr_rgpot_found_minor "")
+    foreach(_line IN LISTS _gpr_rgpot_abi_lines)
+        if(_line MATCHES "RGPOT_ABI_VERSION_MAJOR ([0-9]+)")
+            set(_gpr_rgpot_found_major "${CMAKE_MATCH_1}")
+        elseif(_line MATCHES "RGPOT_ABI_VERSION_MINOR ([0-9]+)")
+            set(_gpr_rgpot_found_minor "${CMAKE_MATCH_1}")
+        endif()
+    endforeach()
+    if(NOT _gpr_rgpot_found_major STREQUAL "1" OR _gpr_rgpot_found_minor STREQUAL "")
+        message(FATAL_ERROR
+            "rgpot-core C ABI 1.0 or a newer minor of major 1 is required; "
+            "${GPR_OPTIM_RGPOT_CORE_INCLUDE_DIR}/rgpot.h declares "
+            "${_gpr_rgpot_found_major}.${_gpr_rgpot_found_minor}.")
+    endif()
+else()
+    message(WARNING
+        "rgpot ABI unverified in this configuration: no rgpot-core rgpot.h "
+        "was found, so the rgpot-core stamp is neither asserted nor compared "
+        "at run time; the run-time report lists it as UNVERIFIED.")
+endif()
+
 if(GPR_OPTIM_USE_READCON)
     if(TARGET readcon-core)
         set(_gpr_readcon_target readcon-core)
@@ -270,9 +297,12 @@ add_library(gpr_optim
     gpr/potentials/PotentialWrapper.cpp
     gpr/potentials/ActiveGP.cpp
     gpr/potentials/ActiveGPPotential.cpp
+    gpr/potentials/EnginePotential.cpp
+    gpr/potentials/EngineRegistry.cpp
     gpr/potentials/NestedEngineOracle.cpp
     gpr/potentials/GprMeanPotential.cpp
     gpr/auxiliary/Distance.cpp
+    gpr/auxiliary/Sha256.cpp
     gpr/auxiliary/CutoffNeighbors.cpp
     gpr/auxiliary/PairCutoff.cpp
     gpr/auxiliary/Gradient.cpp
@@ -528,6 +558,14 @@ if(GPR_OPTIM_BUILD_TESTS)
     target_link_libraries(test_atomic_dimer PRIVATE ${CMAKE_DL_LIBS})
     set_tests_properties(test_atomic_dimer PROPERTIES
         ENVIRONMENT "GPR_TEST_RGSADDLE_LIBRARY=$<TARGET_FILE:escape_runtime_fixture>")
+    add_library(fake_engine SHARED tests/gpr/potentials/FakeEngine.cpp)
+    target_include_directories(fake_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(fake_engine PRIVATE cxx_std_20)
+    gpr_add_test(test_engine_potential tests/gpr/potentials/EnginePotentialTest.cpp)
+    target_link_libraries(test_engine_potential PRIVATE ${CMAKE_DL_LIBS})
+    add_dependencies(test_engine_potential fake_engine)
+    set_tests_properties(test_engine_potential PROPERTIES
+        ENVIRONMENT "GPR_FAKE_ENGINE_LIBRARY=$<TARGET_FILE:fake_engine>")
     gpr_add_test(test_dimer_integration tests/gpr/DimerIntegrationTest.cpp)
     gpr_add_test(test_ci_index_certificate tests/gpr/neb/ClimbingImageIndexCertificateTest.cpp)
     gpr_add_test(test_dest_rgsaddle_client tests/gpr/neb/DestRgsaddleClientTest.cpp)

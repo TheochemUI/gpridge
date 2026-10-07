@@ -27,6 +27,11 @@
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
+#ifdef USE_READCON_DB
+#include "../../../managers/io/ReadconDbAbi.h"
+#endif
+#include "../../../gpr/AbiReport.h"
+#include "../../../gpr/potentials/RgpotAbi.h"
 #include "BandObjectiveHelpers.h"
 
 #ifdef USE_READCON
@@ -560,15 +565,15 @@ TEST(GPNEBTest, EvidenceTriggerHoldsTheKernelForAnExplainedBroadPosterior)
     acquired.R(0, 5) += 0.15;
     session.gp.calculatePotentialDispatched(acquired);
     double sd = 0.0;
-    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(acquired, norm,
-                                                        nullptr, &sd),
-              gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
+    ASSERT_EQ(
+        session.gp.measuredRowsAgreeWithPosterior(acquired, norm, nullptr, &sd),
+        gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
     ASSERT_GT(sd, 0.0);
     acquired.G(0, 2) -= 1.5 * sd;
     acquired.G(0, 5) += 1.5 * sd;
     double evidence = 0.0;
-    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(
-                  acquired, norm, nullptr, nullptr, &evidence),
+    ASSERT_EQ(session.gp.measuredRowsAgreeWithPosterior(acquired, norm, nullptr,
+                                                        nullptr, &evidence),
               gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent);
     ASSERT_GT(evidence, 0.0);
     ASSERT_LT(evidence, 1.0);
@@ -1958,9 +1963,8 @@ TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
             const auto [energy, gradient] = surface(position);
             session.appendObservation(position, energy, gradient);
         }
-        session.gp.setHyperparameters(session.training_obs,
-                                      session.atoms_config, false, false,
-                                      false);
+        session.gp.setHyperparameters(
+            session.training_obs, session.atoms_config, false, false, false);
         session.gp.getSexpAtCovarianceFunction()
             .getAtomisticLengthScaleRef()
             .setConstant(2.0);
@@ -1979,15 +1983,16 @@ TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
         // scaled by `progress`, whatever the step.
         gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& position) {
             const auto answer = surface(position);
-            return std::make_pair(answer.first, Eigen::VectorXd(progress *
-                                                                gradient));
+            return std::make_pair(answer.first,
+                                  Eigen::VectorXd(progress * gradient));
         };
         int calls = 0;
         radius = 1.0;
-        const bool accepted = gpr::neb::detail::applyOieMeasuredClimbingImageStep(
-            path, 1, session, oracle, calls, true, 0.01, 1.0, radius, true, 0,
-            false, {}, gpr::geometry::ElementPairContactFloor(0.0, {}),
-            &marginal);
+        const bool accepted =
+            gpr::neb::detail::applyOieMeasuredClimbingImageStep(
+                path, 1, session, oracle, calls, true, 0.01, 1.0, radius, true,
+                0, false, {}, gpr::geometry::ElementPairContactFloor(0.0, {}),
+                &marginal);
         EXPECT_EQ(calls, 1);
         EXPECT_LT(progress * true_force, true_force);
         return accepted;
@@ -4637,4 +4642,109 @@ TEST(GPNEBTest, LooRefitFromCollapsedSeedMovesScales)
         EXPECT_NE(*(fitted.data() + k), seed) << "length scale " << k;
         EXPECT_GT(*(fitted.data() + k), seed) << "length scale " << k;
     }
+}
+
+#ifdef USE_READCON_DB
+TEST(ReadconDbAbiTest, LoadedLibraryAcceptsTheHeaderStamp)
+{
+    const auto header = gpr::readcon_db_abi::headerStamp();
+    const auto library = gpr::readcon_db_abi::libraryStamp();
+    RecordProperty("header_stamp", gpr::readcon_db_abi::describe(header));
+    RecordProperty("library_stamp", gpr::readcon_db_abi::describe(library));
+    EXPECT_EQ(header.major,
+              static_cast<std::uint32_t>(GPR_READCON_DB_ABI_MAJOR));
+    EXPECT_TRUE(gpr::readcon_db_abi::loadedLibraryMismatch().empty())
+        << gpr::readcon_db_abi::loadedLibraryMismatch();
+    EXPECT_NO_THROW(gpr::readcon_db_abi::requireCompatibleLibrary());
+}
+
+TEST(ReadconDbAbiTest, MismatchedStampsAreRefusedWithBothNamed)
+{
+    const gpr::readcon_db_abi::Stamp header{1, 2, 1};
+    EXPECT_TRUE(gpr::readcon_db_abi::mismatch(header, {1, 2, 1}, true).empty());
+    EXPECT_TRUE(gpr::readcon_db_abi::mismatch(header, {1, 4, 1}, true).empty());
+    const std::string major =
+        gpr::readcon_db_abi::mismatch(header, {2, 0, 1}, true);
+    EXPECT_NE(major.find("readcon-db.h 1.2 layout 1"), std::string::npos)
+        << major;
+    EXPECT_NE(major.find("reports 2.0 layout 1"), std::string::npos) << major;
+    const std::string layout =
+        gpr::readcon_db_abi::mismatch(header, {1, 2, 2}, true);
+    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos) << layout;
+    const std::string rejected =
+        gpr::readcon_db_abi::mismatch(header, {1, 0, 1}, false);
+    EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)
+        << rejected;
+}
+#endif
+
+#ifdef GPR_RGPOT_ABI_CHECKED
+TEST(RgpotAbiTest, LoadedLibraryAcceptsTheHeaderStamp)
+{
+    const auto header = gpr::rgpot_abi::headerStamp();
+    const auto library = gpr::rgpot_abi::libraryStamp();
+    RecordProperty("header_stamp", gpr::rgpot_abi::describe(header));
+    RecordProperty("library_stamp", gpr::rgpot_abi::describe(library));
+    EXPECT_EQ(header.major, static_cast<unsigned>(GPR_RGPOT_ABI_MAJOR));
+    EXPECT_TRUE(gpr::rgpot_abi::loadedLibraryMismatch().empty())
+        << gpr::rgpot_abi::loadedLibraryMismatch();
+    EXPECT_NO_THROW(gpr::rgpot_abi::requireCompatibleLibrary());
+}
+
+TEST(RgpotAbiTest, MismatchedStampsAreRefusedWithBothNamed)
+{
+    const gpr::rgpot_abi::Stamp header{1, 2, 1};
+    EXPECT_TRUE(gpr::rgpot_abi::mismatch(header, {1, 2, 1}, true).empty());
+    EXPECT_TRUE(gpr::rgpot_abi::mismatch(header, {1, 4, 1}, true).empty());
+    const std::string major = gpr::rgpot_abi::mismatch(header, {2, 0, 1}, true);
+    EXPECT_NE(major.find("rgpot.h 1.2 layout 1"), std::string::npos) << major;
+    EXPECT_NE(major.find("reports 2.0 layout 1"), std::string::npos) << major;
+    const std::string layout =
+        gpr::rgpot_abi::mismatch(header, {1, 2, 2}, true);
+    EXPECT_NE(layout.find("reports 1.2 layout 2"), std::string::npos) << layout;
+    const std::string rejected =
+        gpr::rgpot_abi::mismatch(header, {1, 0, 1}, false);
+    EXPECT_NE(rejected.find("rejects the header's stamp"), std::string::npos)
+        << rejected;
+}
+#endif
+
+TEST(AbiReportTest, LinesUseTheStartupReportFormat)
+{
+    for (const auto& line: gpr::abi::reportLines()) {
+        EXPECT_EQ(line.rfind("[startup] abi library=", 0), 0u) << line;
+        EXPECT_NE(line.find(" header="), std::string::npos) << line;
+        EXPECT_NE(line.find(" loaded="), std::string::npos) << line;
+        EXPECT_NE(line.find(" status="), std::string::npos) << line;
+    }
+    EXPECT_EQ(
+        gpr::startup::line("engine", {{"abi", "1"}, {"arm", "UmaParams"}}),
+        "[startup] engine abi=1 arm=UmaParams");
+}
+
+TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
+{
+    const auto libraries = gpr::abi::libraries();
+    ASSERT_EQ(libraries.size(), 4u);
+    EXPECT_EQ(libraries[0].name, "rgmin");
+    EXPECT_EQ(libraries[1].name, "readcon-core");
+    EXPECT_EQ(libraries[2].name, "readcon-db");
+    EXPECT_EQ(libraries[3].name, "rgpot-core");
+    for (const auto& line: gpr::abi::reportLines())
+        EXPECT_EQ(line.rfind("[startup] abi ", 0), 0u) << line;
+#ifdef GPR_RGPOT_ABI_CHECKED
+    EXPECT_TRUE(libraries[3].verified) << gpr::abi::format(libraries[3]);
+    EXPECT_NE(gpr::abi::format(libraries[3]).find("verified"),
+              std::string::npos);
+#else
+    EXPECT_FALSE(libraries[3].verified);
+    EXPECT_NE(gpr::abi::format(libraries[3]).find("UNVERIFIED"),
+              std::string::npos);
+    EXPECT_NE(libraries[3].header.find("no rgpot.h"), std::string::npos);
+#endif
+#ifdef USE_RGMIN
+    EXPECT_TRUE(libraries[0].verified) << gpr::abi::format(libraries[0]);
+#else
+    EXPECT_FALSE(libraries[0].verified);
+#endif
 }

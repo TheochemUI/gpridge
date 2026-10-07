@@ -2359,7 +2359,6 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
 }
 #endif
 
-
 TEST_F(GaussianProcessRegressionTest,
        AnnealStageSearchesTheBoxBeforeTheLocalFit)
 {
@@ -7068,6 +7067,86 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
 }
 
+namespace {
+
+// A converged fit on three rows, then an append that leaves the subset as it
+// was. `change` alters one fit input before the append is optimized.
+template <typename Change>
+std::size_t skipsAfterChange(const gpr::AtomsConfiguration& cfg, Change change,
+                             bool loose_step_stop = false)
+{
+    const gpr::Observation first = pairLocalObservation(cfg, 3);
+    const gpr::Observation second = pairLocalObservation(cfg, 4);
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setOptimizationSubsetHistory(3);
+    model.setSkipUnchangedSubsetFit(true);
+    if (loose_step_stop) {
+        model.setObjectiveStationaritySkipAuto(true);
+        model.setFitStepStop(true);
+        model.setFitTolerancesForTesting(1e-12, 0.5);
+    }
+    model.setOptimizationRowPool({true, true, true});
+    model.optimize(first);
+    change(model);
+    model.setOptimizationRowPool({true, true, true, false});
+    model.optimize(second);
+    return model.unchangedSubsetFitSkipsForTesting();
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipKeyCoversTheFitSettings)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    // The reference: nothing changes, the append is skipped.
+    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
+              1u);
+    // Each input that defines the minimized objective or its start refuses
+    // the skip.
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   gpr::PriorBase prior;
+                                   prior.setMu(0.5);
+                                   prior.setS2(2.0);
+                                   prior.setNu(5.0);
+                                   model.getSexpAtCovarianceFunction()
+                                       .setPriorParametersGaussian(prior);
+                               }),
+              0u);
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   model.setScgDampingLimitForTesting(1e10);
+                               }),
+              0u);
+    EXPECT_EQ(skipsAfterChange(cfg,
+                               [](gpr::GaussianProcessRegression& model) {
+                                   model.setFitTolerancesForTesting(1e-6, 1e-6);
+                               }),
+              0u);
+    EXPECT_EQ(
+        skipsAfterChange(cfg,
+                         [](gpr::GaussianProcessRegression& model) {
+                             model.getLikGaussian().setOptimizeSigma2(
+                                 !model.getLikGaussian().getOptimizeSigma2());
+                         }),
+        0u);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       UnchangedFitSkipRequiresTheGradientTolerance)
+{
+    // A fit that stops on the step scale with its gradient above the
+    // tolerance is not held for the next append.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    EXPECT_EQ(skipsAfterChange(
+                  cfg, [](gpr::GaussianProcessRegression&) {},
+                  /*loose_step_stop=*/true),
+              0u);
+}
+
 TEST_F(GaussianProcessRegressionTest, UnchangedFitSubsetSkipIsOffByDefault)
 {
     // With the policy off the same append reruns the optimizer.
@@ -7086,6 +7165,101 @@ TEST_F(GaussianProcessRegressionTest, UnchangedFitSubsetSkipIsOffByDefault)
     model.optimize(second);
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
     EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
+}
+
+namespace {
+
+// Pair-local rows with a prescribed energy spread and the gradient scale of
+// the pair-local fixture.
+gpr::Observation scaledPairLocalRows(const gpr::AtomsConfiguration& cfg,
+                                     double energy_spread, double scale = 1.0)
+{
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = scale * energy_spread * set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) =
+                scale * set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    return observation;
+}
+
+constexpr double kScaleFloorJitter = 1e-8;
+
+void configureForScale(gpr::GaussianProcessRegression& model,
+                       const gpr::AtomsConfiguration& cfg)
+{
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = kScaleFloorJitter;
+    model.setParameters(setup);
+    model.setUseZBLPriorMean(false);
+}
+
+double standardizationScale(const gpr::AtomsConfiguration& cfg,
+                            const gpr::Observation& rows, bool floor)
+{
+    gpr::GaussianProcessRegression model;
+    configureForScale(model, cfg);
+    model.setDisableOutputNormalization(false);
+    model.setOutputScaleFloor(floor);
+    model.setHyperparameters(rows, cfg, true, true, true);
+    return model.outputScale();
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       OutputScaleFloorRaisesACollapsedEnergyScale)
+{
+    // Energies spread over 1e-9 against gradients of order one: the
+    // standardization scale collapses to the energy spread without the
+    // floor, and rises to the energy the gradient data imply with it.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation flat = scaledPairLocalRows(cfg, 1e-9);
+    gpr::GaussianProcessRegression probe;
+    configureForScale(probe, cfg);
+    const double jitter = probe.getJitterSigma2();
+    ASSERT_GT(jitter, 0.0);
+    const double off = standardizationScale(cfg, flat, false);
+    const double on = standardizationScale(cfg, flat, true);
+    EXPECT_LT(off, 1e-6);
+    const Eigen::VectorXd centroid = flat.R.colwise().mean();
+    double gradient_sumsq = 0.0, spread_sumsq = 0.0;
+    for (Eigen::Index row = 0; row < flat.R.rows(); ++row) {
+        gradient_sumsq += flat.G.row(row).squaredNorm();
+        spread_sumsq += (flat.R.row(row).transpose() - centroid).squaredNorm();
+    }
+    const double expected = std::sqrt(jitter) *
+                            std::sqrt(gradient_sumsq / flat.R.rows()) *
+                            std::sqrt(spread_sumsq / flat.R.rows());
+    EXPECT_NEAR(on, expected, 1e-12 * expected);
+    EXPECT_GT(on, 1e3 * off);
+}
+
+TEST_F(GaussianProcessRegressionTest, OutputScaleFloorLeavesAWideEnergyScale)
+{
+    // The floor only raises: a wide energy range keeps its own scale.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation wide = scaledPairLocalRows(cfg, 1e3);
+    EXPECT_EQ(standardizationScale(cfg, wide, true),
+              standardizationScale(cfg, wide, false));
+}
+
+TEST_F(GaussianProcessRegressionTest, OutputScaleFloorScalesWithTheEnergyUnit)
+{
+    // E -> cE, G -> cG sends the floored scale to c times itself.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const double unit =
+        standardizationScale(cfg, scaledPairLocalRows(cfg, 1e-9), true);
+    const double scaled =
+        standardizationScale(cfg, scaledPairLocalRows(cfg, 1e-9, 7.0), true);
+    EXPECT_NEAR(scaled, 7.0 * unit, 1e-12 * scaled);
 }
 
 TEST_F(GaussianProcessRegressionTest,

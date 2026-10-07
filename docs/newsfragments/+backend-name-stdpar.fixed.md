@@ -1,1 +1,1 @@
-gpr_backend_name() reports "stdpar" on linalg_backend=stdpar builds instead of "eigen", and the C header lists slate/stdpar.
+`gpr_backend_name()` returns `"stdpar"` on builds configured with `linalg_backend=stdpar`; in 0.3.0 it returned `"eigen"`. The C header lists `slate` and `stdpar` among the reported names.

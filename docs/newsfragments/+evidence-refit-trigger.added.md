@@ -1,0 +1,1 @@
+`ActiveLearningSession::setEvidenceRefitTrigger` conditions acquired rows that the posterior explains at the held theta until the contradiction evidence accumulated since the last hyperparameter fit reaches one nat. `measuredRowsAgreeWithPosterior` reports the evidence. Off by default.

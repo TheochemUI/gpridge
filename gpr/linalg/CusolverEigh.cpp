@@ -242,7 +242,8 @@ struct CusolverEighLib::Impl {
                 sym<cublasDgemm_t>(cublas_handle_lib, "cublasDgemm_v2");
             cublasDtrsm =
                 sym<cublasDtrsm_t>(cublas_handle_lib, "cublasDtrsm_v2");
-            cublas_symbols_loaded = cublasCreate && cublasDestroy && cublasDgemm;
+            cublas_symbols_loaded =
+                cublasCreate && cublasDestroy && cublasDgemm;
         }
 
         symbols_loaded = cudaMalloc && cudaFree && cudaMemcpy &&
@@ -569,7 +570,6 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
     cleanup();
     return ok;
 }
-
 
 bool CusolverEighLib::trsmLowerResident(std::uint64_t epoch,
                                         const Eigen::MatrixXd& L,

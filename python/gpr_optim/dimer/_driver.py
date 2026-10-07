@@ -109,8 +109,8 @@ class GPDimer:
             Observation,
             PotentialWrapper,
         )
-        from gpr_optim._adapters import atoms_config_from_ase
         from gpr_optim._api import default_parameters
+        from gpr_optim.ase_bridge import make_atoms_configuration
 
         n_atoms = len(self.atoms)
         params = default_parameters()
@@ -118,7 +118,9 @@ class GPDimer:
         params["jitter_sigma2"] = 0.0
         params["max_iter"] = int(steps)
 
-        cfg = atoms_config_from_ase(self.atoms)
+        cfg = make_atoms_configuration(
+            self.atoms, gp_params={"actdist_fro": params.get("actdist_fro", -1.0)}
+        )
         positions_flat = self.atoms.get_positions().reshape(1, -1).astype(np.float64)
         if self.gp.n_observations > 0:
             init_obs = self.gp.to_observation()

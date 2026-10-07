@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+// A harmonic engine behind the rgpot engine C function table, for tests of
+// the host side. A config message of exactly one native double is the spring
+// constant, so a test needs no capnp to configure it; a longer message is
+// accepted and ignored. The variance it reports is fixed at 0.25, and the
+// model-state counter counts evaluations.
+// A first coordinate above 1e6 fails recoverably (status 3), below -1e6
+// fatally (status -2).
+
+#define RGPOT_ENGINE_BUILD
+#include <cstdio>
+#include <cstring>
+#include <new>
+
+#include "gpr/potentials/rgpot_engine_c_abi.h"
+
+struct RgpotEnginePot {
+    double k = 1.0;
+    unsigned long long state = 0;
+    unsigned long long hints = 0;
+};
+
+namespace {
+
+int evaluate(RgpotEnginePot* pot, long n, const double* x, double* f, double* e)
+{
+    if (n > 0 && x[0] > 1.0e6) return 3;
+    if (n > 0 && x[0] < -1.0e6) return -2;
+    double energy = 0.0;
+    for (long i = 0; i < 3 * n; ++i) {
+        energy += 0.5 * pot->k * x[i] * x[i];
+        f[i] = -pot->k * x[i];
+    }
+    *e = energy;
+    ++pot->state;
+    return 0;
+}
+
+}  // namespace
+
+extern "C" {
+
+int rgpot_engine_abi_version(void)
+{
+    return RGPOT_ENGINE_ABI_VERSION;
+}
+
+int rgpot_engine_available(void)
+{
+    return 1;
+}
+
+RgpotEnginePot* rgpot_engine_create(const void* config, size_t len, char* err,
+                                    size_t errlen)
+{
+    auto* pot = new (std::nothrow) RgpotEnginePot();
+    if (pot == nullptr) return nullptr;
+    // Exactly one double is a spring constant; any longer message (a capnp
+    // params arm) leaves the default.
+    if (len == sizeof(double)) std::memcpy(&pot->k, config, sizeof(double));
+    if (!(pot->k > 0.0)) {
+        std::snprintf(err, errlen, "spring constant must be positive");
+        delete pot;
+        return nullptr;
+    }
+    return pot;
+}
+
+void rgpot_engine_destroy(RgpotEnginePot* pot)
+{
+    delete pot;
+}
+
+int rgpot_engine_force(RgpotEnginePot* pot, long n, const double* x, const int*,
+                       double* f, double* e, double* variance, const double*,
+                       rgpot_engine_coord_transform, void*)
+{
+    const int status = evaluate(pot, n, x, f, e);
+    if (status == 0 && variance != nullptr) *variance = 0.25;
+    return status;
+}
+
+int rgpot_engine_force_batch(RgpotEnginePot* pot, long systems, long n,
+                             const double* x, const int*, double* f, double* e,
+                             double* variances, const double*,
+                             rgpot_engine_coord_transform, void*)
+{
+    for (long s = 0; s < systems; ++s) {
+        const int status =
+            evaluate(pot, n, x + 3 * n * s, f + 3 * n * s, e + s);
+        if (status != 0) return status;
+        if (variances != nullptr) variances[s] = 0.25;
+    }
+    return 0;
+}
+
+unsigned long long rgpot_engine_model_state(const RgpotEnginePot* pot)
+{
+    return pot->state;
+}
+
+int rgpot_engine_hint(RgpotEnginePot* pot, const void* msg, size_t len,
+                      char* err, size_t errlen)
+{
+    if (msg == nullptr || len == 0) {
+        std::snprintf(err, errlen, "empty hint");
+        return 1;
+    }
+    ++pot->hints;
+    return 0;
+}
+
+}  // extern "C"

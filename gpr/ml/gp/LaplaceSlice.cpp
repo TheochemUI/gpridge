@@ -1288,10 +1288,8 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     if (report_level >= 1) {
         const Eigen::Index free_count = directions.cols();
         log_man << "[laplace-curvature] rows=" << energy_and_gradient.size()
-                << " parameters=" << theta_star.size()
-                << " free=" << free_count
-                << " probes=" << free_count * (free_count + 1) / 2
-                << "\n";
+                << " parameters=" << theta_star.size() << " free=" << free_count
+                << " probes=" << free_count * (free_count + 1) / 2 << "\n";
     }
     const auto curvature_start = std::chrono::steady_clock::now();
     Eigen::VectorXd y_for_curv;
@@ -1300,9 +1298,8 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     else if (b.size() > 0)
         y_for_curv = b;  // solved target fallback
     Eigen::MatrixXd H;
-    const bool hessian_ok =
-        assembleHessianInDirections(R_indices, R_matrix, y_for_curv,
-                                    directions, H);
+    const bool hessian_ok = assembleHessianInDirections(
+        R_indices, R_matrix, y_for_curv, directions, H);
     if (report_level >= 1) {
         log_man << "[laplace-curvature] seconds="
                 << std::chrono::duration<double>(

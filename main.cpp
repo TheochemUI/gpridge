@@ -29,6 +29,7 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/optimization/StencilIndex.h"
+#include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/FileManager.h"
@@ -50,6 +51,8 @@ namespace gprd::detail {
 using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 }
 #endif
+#include "gpr/AbiReport.h"
+#include "gpr/potentials/RgpotAbi.h"
 #include "rgpot/LennardJones/LJPot.hpp"
 #ifdef RGPOT_HAS_XTB
 #include "rgpot/XTBPot/XTBPot.hpp"
@@ -94,8 +97,8 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #endif
 
 #ifdef USE_READCON
-#include "readcon-core.h"
 #include "managers/io/ReadconAbi.h"
+#include "readcon-core.h"
 #endif
 
 #include "thirdparty/argum.h"
@@ -486,6 +489,13 @@ struct CliArgs {
     std::string potential =
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
     bool potential_set = false;
+    // --oracle-path engine|direct: reach the potential through its rgpot
+    // engine plugin, or through the backend compiled into this binary.
+    // "auto" (unset) takes the engine where one loads through the generic
+    // table and the compiled-in backend elsewhere.
+    std::string oracle_path = "auto";
+    std::string potential_library;   // --potential-library PATH (engine path)
+    std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
@@ -521,10 +531,13 @@ struct CliArgs {
     // --gp-subset-failure-escalation: refit on every row after a failed
     // subset fit (true) or keep the subset estimator (false)
     bool subset_failure_escalation = true;
+    double gp_initial_log_move = 1.0;  // --gp-initial-log-move
+    bool gp_initial_log_move_whole_session =
+        true;  // --gp-initial-log-move-scope
     // --gp-skip-unchanged-subset-fit: hold theta when an append leaves the
     // fit subset as the last converged fit left it
     bool skip_unchanged_subset_fit = false;
-    double kappa_max = 0.0;         // --kappa-max: machine precision default
+    double kappa_max = 0.0;  // --kappa-max: machine precision default
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
     // Spectrum-rank truncation: the fixture kernel carries 99.9
@@ -544,6 +557,7 @@ struct CliArgs {
     int hssvd_local_posterior_active_set_size =
         0;  // --gp-hssvd-local-posterior-active-set-size
     bool disable_output_norm = false;  // --gp-no-output-norm
+    bool output_scale_floor = false;   // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
@@ -931,6 +945,33 @@ CliArgs parseCli(int argc, char** argv)
                 args.potential_set = true;
             }));
     parser.add(
+        Option("--oracle-path")
+            .argName("PATH")
+            .help("engine|direct: reach the potential through its rgpot "
+                  "engine plugin or the compiled-in backend (default: the "
+                  "engine for potentials with a generic engine, UMA today)")
+            .handler([&](std::string_view value) {
+                if (value != "engine" && value != "direct")
+                    throw std::invalid_argument(
+                        "--oracle-path must be engine or direct");
+                args.oracle_path = std::string(value);
+            }));
+    parser.add(Option("--potential-library")
+                   .argName("PATH")
+                   .help("engine library to load instead of the name's "
+                         "default (engine path)")
+                   .handler([&](std::string_view value) {
+                       args.potential_library = std::string(value);
+                   }));
+    parser.add(Option("--engine-dir")
+                   .argName("DIR")
+                   .help("directory holding the engine libraries "
+                         "(engine path; else $RGPOT_ENGINE_PATH, the install "
+                         "prefix and the build tree)")
+                   .handler([&](std::string_view value) {
+                       args.engine_dir = std::string(value);
+                   }));
+    parser.add(
         Option("--device")
             .argName("DEV")
             .help("metatomic/uma device: cpu|cuda")
@@ -1287,6 +1328,37 @@ CliArgs parseCli(int argc, char** argv)
                                "--gp-skip-unchanged-subset-fit requires true "
                                "or false");
                    }));
+    parser.add(Option("--gp-initial-log-move")
+                   .argName("DISTANCE")
+                   .help("largest distance, in log-hyperparameter units, the "
+                         "first step of a cold rgmin MAP fit may move the "
+                         "parameters; 0 leaves the first step to the solver "
+                         "(default=1)")
+                   .handler([&](std::string_view value) {
+                       args.gp_initial_log_move = parseCliDouble(value);
+                       if (!std::isfinite(args.gp_initial_log_move) ||
+                           args.gp_initial_log_move < 0.0)
+                           throw std::invalid_argument(
+                               "--gp-initial-log-move requires a finite "
+                               "value >= 0");
+                   }));
+    parser.add(Option("--gp-initial-log-move-scope")
+                   .argName("SCOPE")
+                   .help("how --gp-initial-log-move is applied: session "
+                         "lowers the opening step of each line search in a "
+                         "cold session so its first trial moves at most the "
+                         "distance; first-step caps the first step of a cold "
+                         "fit only (default=session)")
+                   .handler([&](std::string_view value) {
+                       if (value == "first-step")
+                           args.gp_initial_log_move_whole_session = false;
+                       else if (value == "session")
+                           args.gp_initial_log_move_whole_session = true;
+                       else
+                           throw std::invalid_argument(
+                               "--gp-initial-log-move-scope requires "
+                               "first-step or session");
+                   }));
     parser.add(Option("--kappa-max")
                    .argName("K")
                    .help("condition-number cap under --principled-nugget; "
@@ -1354,6 +1426,19 @@ CliArgs parseCli(int argc, char** argv)
                            auto s = *v;
                            if (s == "false" || s == "0")
                                args.disable_output_norm = false;
+                       }
+                   }));
+    parser.add(Option("--gp-output-scale-floor")
+                   .argName("[BOOL]")
+                   .help("floor the output standardization scale at the "
+                         "energy the gradient data imply "
+                         "[true|false] (default=false)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.output_scale_floor = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.output_scale_floor = false;
                        }
                    }));
     parser.add(Option("--gp-zbl-prior-mean")
@@ -1751,6 +1836,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         gp->setHssvdLocalPosteriorActiveSetSize(
             cli.hssvd_local_posterior_active_set_size);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
+    gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
@@ -1792,6 +1878,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setHssvdBackend(cli.use_hssvd || objective_requires_hssvd);
     gp->setPrincipledNugget(cli.principled_nugget);
     gp->setSubsetFailureEscalation(cli.subset_failure_escalation);
+    gp->setRgminInitialLogMove(cli.gp_initial_log_move);
+    gp->setRgminInitialLogMoveWholeSession(
+        cli.gp_initial_log_move_whole_session);
     gp->setSkipUnchangedSubsetFit(cli.skip_unchanged_subset_fit);
     gp->setKappaMax(cli.kappa_max);
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
@@ -2291,6 +2380,10 @@ int main(int argc, char** argv)
     gpr::MpiLifetime mpi_lifetime(argc, argv);
 
     auto cli = parseCli(argc, argv);
+    gpr::abi::requireAllOrExit();
+    if (shouldReportProcessStatus())
+        for (const auto& line: gpr::abi::reportLines())
+            std::cout << line << "\n";
 
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
@@ -2464,6 +2557,8 @@ int main(int argc, char** argv)
                                    : cli.pos_file.substr(0, slash)) +
                               "/obs-archive";
             }
+            // A mismatched library is an error, not a disabled archive.
+            ::gpr::readcon_db_abi::requireCompatibleLibrary();
             try {
                 observation_archive =
                     std::make_unique<gpr::neb::ObservationArchive>(
@@ -2477,7 +2572,48 @@ int main(int argc, char** argv)
         attachDimerTraceCorpus(cli, atomic_dimer);
 #endif
 
-        if (cli.potential == "lj") {
+        ::gpr::rgpot_abi::requireCompatibleLibrary();
+        const pot::OraclePathChoice oracle_choice =
+            pot::selectOraclePath(cli.oracle_path, cli.potential);
+        if (shouldReportProcessStatus()) {
+            std::cout << pot::formatOraclePath(oracle_choice, cli.potential)
+                      << "\n";
+        }
+        pot::recordOraclePath(oracle_choice);
+        if (oracle_choice.engine) {
+            pot::EngineRequest request;
+            request.potential = cli.potential;
+            request.model_path = cli.model_path;
+            request.device = cli.device;
+            request.task_name = cli.task_name;
+            request.charge = cli.uma_charge;
+            request.spin = cli.uma_spin;
+            request.library = cli.potential_library;
+            request.engine_dir = cli.engine_dir;
+            std::string engine_error;
+            pot::EngineBinding binding;
+            std::shared_ptr<pot::EnginePotential> engine =
+                pot::openEngine(request, engine_error, &binding);
+            if (!engine) {
+                std::cerr << "Error: oracle path engine: " << engine_error
+                          << "\n";
+                mpi_lifetime.finalize();
+                return 1;
+            }
+            const pot::EngineReport engine_report =
+                pot::reportEngine(*engine, binding);
+            if (shouldReportProcessStatus()) {
+                std::cout << pot::formatEngineReport(engine_report) << "\n";
+            }
+            pot::recordEngineProvenance(engine_report);
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+            // The engine library maps the same libtorch this binary links, so
+            // its thread count is the one set here.
+            configureMetatomicTorchThreads();
+#endif
+            auto potential = pot::EnginePotential::wrap(engine);
+            execute_search(potential);
+        } else if (cli.potential == "lj") {
             rgpot::LJPot lj;
             auto potential = pot::PotentialWrapper::from_rgpot(lj);
             execute_search(potential);

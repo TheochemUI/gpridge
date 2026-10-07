@@ -1,5 +1,5 @@
-#include "../../data_types/EigenHelpers.h"
-#include "../../gpr/dimer/Dimer.h"
+#include "../../../data_types/EigenHelpers.h"
+#include "../../../gpr/dimer/Dimer.h"
 #include "gtest/gtest.h"
 
 namespace gpr {

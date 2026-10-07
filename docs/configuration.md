@@ -1,6 +1,6 @@
 # Configuration precedence
 
-`gprn` accepts [CLI flags](cli_reference.md) and an optional TOML or
+`gprn` accepts CLI flags (`cli_reference.md`) and an optional TOML or
 Cap'n Proto binary file passed via `--config`. Both file formats require a
 Meson build with `use_capnp=true`.
 

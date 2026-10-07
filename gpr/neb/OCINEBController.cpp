@@ -1613,13 +1613,12 @@ bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config)
 }
 
 bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config,
-                                        bool has_spectral_posterior)
+                                          bool has_spectral_posterior)
 {
     return neb_config.dimer_analytic_curvature.value_or(
-        has_spectral_posterior &&
-        (neb_config.use_hssvd_solver ||
-         neb_config.hyperparameter_objective ==
-             gpr::HyperparameterObjectiveMode::LOO));
+        has_spectral_posterior && (neb_config.use_hssvd_solver ||
+                                   neb_config.hyperparameter_objective ==
+                                       gpr::HyperparameterObjectiveMode::LOO));
 }
 
 double resolveOciForceTolerance(const OCINEBConfig& oci_config)
@@ -2748,8 +2747,9 @@ void OCINEBController::runBurstUnderSessionModelLease(
     gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
 
     gpr::AtomsConfiguration tmp;
-    const bool use_analytic_hssvd = detail::shouldUseHssvdAnalyticDimerCurvature(
-        neb_config, model.gp().hasReusableHssvdPosterior());
+    const bool use_analytic_hssvd =
+        detail::shouldUseHssvdAnalyticDimerCurvature(
+            neb_config, model.gp().hasReusableHssvdPosterior());
     gpr::InputParameters parameters =
         detail::buildDimerParameters(neb_config, cfg_, tmp, use_analytic_hssvd);
 
@@ -4834,8 +4834,9 @@ IndexEscapeResult runIndexEscapeGpDimer(
     middle_point.G = flatToCoord1xD(g_seed);
 
     gpr::AtomsConfiguration tmp;
-    const bool use_analytic_hssvd = detail::shouldUseHssvdAnalyticDimerCurvature(
-        neb_config, model.gp().hasReusableHssvdPosterior());
+    const bool use_analytic_hssvd =
+        detail::shouldUseHssvdAnalyticDimerCurvature(
+            neb_config, model.gp().hasReusableHssvdPosterior());
     gpr::InputParameters parameters = detail::buildDimerParameters(
         neb_config, oci_config, tmp, use_analytic_hssvd);
     // The standalone search takes gprd's phase budget, not the burst's
@@ -5261,8 +5262,9 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                     oracle, session, image.positions, image.energy,
                     image.gradient, cert.polish_force_target,
                     std::max(1, neb_config.n_atoms), neb_config.lbfgs_max_move,
-                    neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
-                                                     : 0.01);
+                    neb_config.ci_stencil_step > 0.0
+                        ? neb_config.ci_stencil_step
+                        : 0.01);
                 certificate_calls += polished.oracle_calls;
                 std::cout << "[ocineb] index certificate polish: force "
                           << polished.initial_max_atom_force << " -> "

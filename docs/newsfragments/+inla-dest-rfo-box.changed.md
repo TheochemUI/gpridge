@@ -1,1 +1,0 @@
-INLA posterior-mode finder uses dest Newton/RFO (`step_hess_fg`) under `set_box` on the existing log-box. Campaign meson setups pass `-Duse_rgmin=enabled` so gprd/gprn actually link dest. SCG.inl stays the SCG waist.

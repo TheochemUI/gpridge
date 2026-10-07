@@ -369,7 +369,8 @@ TEST(DestDimerRotationTest, RetainedHistoryResolvesStiffModesWithFewerQueries)
             const auto status = dimer.rotateWithImage1Evaluator(
                 center, orientation, gradients, 0.0, true, evaluate, history,
                 rotated, result.curvature, endpoint);
-            EXPECT_NE(status, dimer::Dimer::RotationStepResult::EvaluationFailed);
+            EXPECT_NE(status,
+                      dimer::Dimer::RotationStepResult::EvaluationFailed);
             if (status == dimer::Dimer::RotationStepResult::EvaluationFailed)
                 break;
             orientation = rotated;
@@ -428,8 +429,9 @@ TEST(DestDimerRotationTest, SphereRotationHonorsThePhysicalSubspace)
         image.G = linear.transpose() +
                   diagonal.cwiseProduct(image.R.row(0).transpose()).transpose();
         image.E.resize(1, 1);
-        image.E(0, 0) = linear.dot(image.R.row(0)) +
-                        0.5 * image.R.row(0).dot(image.G.row(0) - linear.transpose());
+        image.E(0, 0) =
+            linear.dot(image.R.row(0)) +
+            0.5 * image.R.row(0).dot(image.G.row(0) - linear.transpose());
         return true;
     };
     for (int step = 0; step < 8; ++step) {

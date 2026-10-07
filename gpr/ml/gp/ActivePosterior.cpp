@@ -21,9 +21,9 @@
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
-#include "../SCG.h"
 #include "../PhaseTimers.h"
 #include "../RgminOpt.h"
+#include "../SCG.h"
 #include "LaplacePosteriorTypes.h"
 
 namespace gpr {
@@ -509,7 +509,8 @@ struct ActiveFitObjective {
 
 #ifndef USE_RGMIN
     bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
-                                      const EigenMatrix&, const Eigen::VectorXd&,
+                                      const EigenMatrix&,
+                                      const Eigen::VectorXd&,
                                       const Eigen::VectorXd&, double&)
     {
         return false;
@@ -1528,16 +1529,14 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                 << " s, assembly "
                 << PhaseTimers::assembly_seconds - entry_assembly
                 << " s, gradient "
-                << PhaseTimers::gradient_seconds - entry_gradient
-                << " s, pair "
+                << PhaseTimers::gradient_seconds - entry_gradient << " s, pair "
                 << PhaseTimers::pair_objective_seconds - entry_pair
                 << " s, chart "
                 << PhaseTimers::chart_objective_seconds - entry_chart
                 << " s, residual selection "
                 << PhaseTimers::residual_seconds - entry_residual
                 << " s, support "
-                << PhaseTimers::support_seconds - entry_support
-                << " s (refit "
+                << PhaseTimers::support_seconds - entry_support << " s (refit "
                 << PhaseTimers::support_refit_seconds - entry_support_refit
                 << " s), anchor factor "
                 << PhaseTimers::projection_factor_seconds - entry_factor

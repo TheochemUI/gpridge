@@ -13,6 +13,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -68,6 +69,7 @@
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
+#include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/H5Dump.h"
@@ -81,6 +83,8 @@
 #define GPRN_HAS_RGPOT_CUH2 1
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #endif
+#include "gpr/AbiReport.h"
+#include "gpr/potentials/RgpotAbi.h"
 #include "rgpot/LennardJones/LJPot.hpp"
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
@@ -114,8 +118,8 @@
 #endif
 
 #ifdef USE_READCON
-#include "readcon-core.h"
 #include "managers/io/ReadconAbi.h"
+#include "readcon-core.h"
 #endif
 
 #include "thirdparty/argum.h"
@@ -385,6 +389,13 @@ struct CliArgs {
     // default (Trace.bandHistory = false in the unified schema).
     bool trace_band_history = false;         // --trace-band-history
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
+    // --oracle-path engine|direct: reach the potential through its rgpot
+    // engine plugin, or through the backend compiled into this binary.
+    // "auto" (unset) takes the engine where one loads through the generic
+    // table and the compiled-in backend elsewhere.
+    std::string oracle_path = "auto";
+    std::string potential_library;   // --potential-library PATH (engine path)
+    std::string engine_dir;          // --engine-dir DIR (engine path)
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
@@ -483,6 +494,7 @@ struct CliArgs {
     int per_image_min_train = 3;  // --neb-per-image-min-train
     int per_image_knn = 10;       // --neb-per-image-knn
     bool disable_output_norm = false;    // --gp-no-output-norm
+    bool output_scale_floor = false;     // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;      // --gp-ff-prior-mean
     bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
@@ -572,19 +584,21 @@ struct CliArgs {
     // GPR_PRINCIPLED_NUGGET / GPR_KAPPA_MAX env toggles). No env vars.
     bool scalefree_trust =
         false;  // --scalefree-trust (off: image-count invariant)
-    double scalefree_tau = 0.5;           // --scalefree-tau
-    bool ls_prior = true;                 // --ls-prior (default on; Karvonen)
-    bool lognormal_magn_prior = false;    // --gp-lognormal-magn-prior
-    bool ls_seed_chemical_floor = false;  // --gp-ls-seed-chemical-floor
-    bool principled_nugget = true;        // --principled-nugget (Marchildon)
+    double scalefree_tau = 0.5;             // --scalefree-tau
+    bool ls_prior = true;                   // --ls-prior (default on; Karvonen)
+    bool lognormal_magn_prior = false;      // --gp-lognormal-magn-prior
+    bool ls_seed_chemical_floor = false;    // --gp-ls-seed-chemical-floor
+    bool principled_nugget = true;          // --principled-nugget (Marchildon)
     bool subset_failure_escalation = true;  // --gp-subset-failure-escalation
-    bool skip_unchanged_subset_fit = false;  // --gp-skip-unchanged-subset-fit
-    bool evidence_refit_trigger = false;     // --gp-evidence-refit-trigger
-    double kappa_max = 0.0;               // --kappa-max
-    std::string nwchem_basis = "sto-3g";  // --nwchem-basis
-    std::string nwchem_theory = "scf";    // --nwchem-theory
-    std::string nwchem_scf_type = "rhf";  // --nwchem-scf-type
-    std::string nwchem_dft_xc;            // --nwchem-dft-xc
+    double gp_initial_log_move = 1.0;       // --gp-initial-log-move
+    bool gp_initial_log_move_session = true;  // --gp-initial-log-move-scope
+    bool skip_unchanged_subset_fit = false;   // --gp-skip-unchanged-subset-fit
+    bool evidence_refit_trigger = false;      // --gp-evidence-refit-trigger
+    double kappa_max = 0.0;                   // --kappa-max
+    std::string nwchem_basis = "sto-3g";      // --nwchem-basis
+    std::string nwchem_theory = "scf";        // --nwchem-theory
+    std::string nwchem_scf_type = "rhf";      // --nwchem-scf-type
+    std::string nwchem_dft_xc;                // --nwchem-dft-xc
     double nwchem_dft_energy_convergence =
         0.0;                      // --nwchem-dft-energy-convergence
     int nwchem_charge = 0;        // --nwchem-charge
@@ -768,6 +782,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "With a geodesic path, retract every band step in the image's "
      "internal coordinates (true) or take the Cartesian step (false). "
      "Default false."},
+    {"Path initialization", "--neb-hold-refined-spacing <bool>",
+     "A refined band attempt holds the chord-leak equidistribution spacing "
+     "through spring rest lengths; false relaxes the resampled band under "
+     "the plain springs. Default true."},
     {"Path initialization", "--relative-neighborhood-graph <bool>",
      "Build the shared internal-coordinate set from Toussaint RNG "
      "graphs instead of Gabriel graphs. Default false."},
@@ -799,6 +817,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
+    {"NEB core", "--band-leak-bound <bool>",
+     "Require the measured chord-discretization leak to meet the force "
+     "tolerance. Default false."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: dest-lbfgs (production default when dest rgmin "
      "is linked), dest-fire (dest rgmin FIRE2), dest-rgsaddle (dest "
@@ -948,9 +969,22 @@ constexpr FlagDoc kFlagDocs[] = {
      "extended."},
     {"GP model", "--gp-zbl-prior-mean <bool>",
      "Use the switched ZBL residual prior mean. Default false."},
+    {"GP model", "--gp-ff-prior-mean <bool>",
+     "Use a Morse force-field prior mean for the GP. Default false."},
+    {"GP model", "--gp-population-prior <file>",
+     "Population prior table of log length scales per element pair."},
+    {"GP model", "--gp-reactive-types <bool>",
+     "Give atoms whose covalent bond set differs between reactant and "
+     "product their own reactive atom type, so reactive pairs learn their "
+     "own length scales. Default true."},
     {"GP model", "--gp-learn-noise <bool>",
      "Learn the likelihood noise as a hyperparameter (NLML objective "
      "only). Default false."},
+    {"GP model", "--gp-output-scale-floor <bool>",
+     "Floor the output standardization scale at the energy the gradient "
+     "data imply, so a near-flat energy target does not amplify the "
+     "standardized gradients. Raises a collapsing scale only. Default "
+     "false."},
     {"GP model", "--gp-no-output-norm <bool>",
      "Disable output (energy/force target) normalization. Default "
      "false."},
@@ -1120,6 +1154,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "or hole, a clashing seed) carries the extra noise its own "
      "leave-one-geometry-out misfit prescribes. 0 keeps the Gaussian "
      "likelihood. Default 0."},
+    {"GP model", "--gp-initial-log-move <d>",
+     "Largest distance, in log-hyperparameter units, the first step of a "
+     "cold rgmin MAP fit may move the parameters; 0 leaves the first step "
+     "to the solver. Default 1."},
+    {"GP model", "--gp-initial-log-move-scope first-step|session",
+     "session lowers the opening step of each line search in a cold "
+     "session so its first trial moves at most --gp-initial-log-move; "
+     "first-step caps the first step of a cold fit only. Default session."},
     {"GP model", "--kappa-max <k>",
      "Condition-number cap for the kernel matrix under --principled-nugget; "
      "0 (or <=1) selects principledKappaMaxDefault. "
@@ -1192,7 +1234,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
-     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, skala, uma, omol, "
+     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, cpmd, skala, uma, "
      "mopac, depending on build options. Default lj."},
     {"Oracle / potential", "--model <path.pt2>",
      "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 "
@@ -1202,6 +1244,17 @@ constexpr FlagDoc kFlagDocs[] = {
      "Metatomic or UMA execution device, cpu or cuda. Default cpu."},
     {"Oracle / potential", "--task-name <name>",
      "UMA task head. Default omol."},
+    {"Oracle / potential", "--oracle-path engine|direct",
+     "Reach the potential through its rgpot engine plugin (engine) or the "
+     "backend compiled into this binary (direct). Default: the engine for "
+     "potentials with a generic engine (UMA today), direct for the rest."},
+    {"Oracle / potential", "--potential-library PATH",
+     "Engine library to load instead of the potential name's default "
+     "(engine path)."},
+    {"Oracle / potential", "--engine-dir DIR",
+     "Directory holding the engine libraries (engine path); else "
+     "$RGPOT_ENGINE_PATH, the install prefix's lib next to the executable, "
+     "the build tree's rgpot subproject, then the loader's search path."},
     {"Oracle / potential", "--uma-charge N", "UMA total charge. Default 0."},
     {"Oracle / potential", "--uma-spin N",
      "UMA spin multiplicity (fairchem atoms.info[\"spin\"]). Default 1."},
@@ -1332,6 +1385,19 @@ constexpr FlagDoc kFlagDocs[] = {
      "Time-split the energy prediction path. Default false."},
     {"Output / report", "--profile-gradient-split <bool>",
      "Time-split the gradient prediction path. Default false."},
+    {"Output / report", "--mlflow-store <dir>",
+     "Write the run to an MLflow file store (mlruns) directly from this "
+     "process."},
+    {"Output / report", "--mlflow-tracking-uri <uri>",
+     "Stream the run to a running MLflow tracking server "
+     "(http://host:port)."},
+    {"Output / report", "--mlflow-experiment <name>",
+     "MLflow experiment name."},
+    {"Output / report", "--mlflow-run-name <name>", "MLflow run name."},
+    {"Output / report", "--mlflow-tag <key=value>",
+     "MLflow run tag; repeatable."},
+    {"Output / report", "--mlflow-timeout-seconds <s>",
+     "Timeout per MLflow REST request. Default 10."},
     // -- Diagnostics ---------------------------------------------------
     {"Diagnostics", "--verbose",
      "Verbose run logging (GPNEBConfig::verbose = true). Default on. "
@@ -1510,6 +1576,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.per_image_min_train = neb_cfg.per_image_min_train;
     a.per_image_knn = neb_cfg.per_image_knn;
     a.disable_output_norm = neb_cfg.disable_output_normalization;
+    a.output_scale_floor = neb_cfg.output_scale_floor;
     a.profile_predict_mean = params.getGpr().getProfilePredictMean();
     a.profile_energy_split = params.getGpr().getProfileEnergySplit();
     a.profile_gradient_split = params.getGpr().getProfileGradientSplit();
@@ -1546,6 +1613,9 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.ls_prior = neb_cfg.use_ls_prior;
     a.principled_nugget = neb_cfg.principled_nugget;
     a.subset_failure_escalation = neb_cfg.subset_failure_escalation;
+    a.gp_initial_log_move = neb_cfg.rgmin_initial_log_move;
+    a.gp_initial_log_move_session =
+        neb_cfg.rgmin_initial_log_move_whole_session;
     a.skip_unchanged_subset_fit = neb_cfg.skip_unchanged_subset_fit;
     a.evidence_refit_trigger = neb_cfg.evidence_refit_trigger;
     a.kappa_max = neb_cfg.kappa_max;
@@ -1817,6 +1887,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
     boolOpt("--gp-fit-step-stop", a.gp_fit_step_stop);
     boolOpt("--gp-no-output-norm", a.disable_output_norm);
+    boolOpt("--gp-output-scale-floor", a.output_scale_floor);
     boolOpt("--gp-virtual-obs", a.gp_virtual_obs);
     doubleOpt("--gp-virtual-obs-noise", a.gp_virtual_obs_noise);
     boolOpt("--gp-drift-budget", a.gp_drift_budget);
@@ -1870,6 +1941,19 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-skip-unchanged-subset-fit", a.skip_unchanged_subset_fit);
     boolOpt("--gp-evidence-refit-trigger", a.evidence_refit_trigger);
     doubleOpt("--kappa-max", a.kappa_max);
+    doubleOpt("--gp-initial-log-move", a.gp_initial_log_move);
+    parser.add(Option("--gp-initial-log-move-scope")
+                   .argName("SCOPE")
+                   .handler([&a](std::string_view v) {
+                       if (v == "first-step")
+                           a.gp_initial_log_move_session = false;
+                       else if (v == "session")
+                           a.gp_initial_log_move_session = true;
+                       else
+                           throw std::invalid_argument(
+                               "--gp-initial-log-move-scope requires "
+                               "first-step or session");
+                   }));
     intOpt("--scalapack-block-size", a.scalapack_block_size);
     intOpt("--scalapack-nprow", a.scalapack_nprow);
 
@@ -1926,6 +2010,19 @@ CliArgs parseCli(int argc, char** argv)
                     std::exit(1);
                 }
             }));
+    parser.add(Option("--oracle-path")
+                   .argName("VALUE")
+                   .handler([&a, toStr](std::string_view v) {
+                       const std::string value = toStr(v);
+                       if (value != "engine" && value != "direct") {
+                           std::cerr << "invalid --oracle-path: " << value
+                                     << " (expected engine or direct)\n";
+                           std::exit(1);
+                       }
+                       a.oracle_path = value;
+                   }));
+    strOpt("--potential-library", a.potential_library);
+    strOpt("--engine-dir", a.engine_dir);
     boolOpt("--oracle-ira-align", a.oracle_ira_align);
     boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
     boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
@@ -2006,7 +2103,8 @@ CliArgs parseCli(int argc, char** argv)
                "[--gp-subset-failure-escalation true|false] "
                "[--gp-skip-unchanged-subset-fit true|false] "
                "[--gp-evidence-refit-trigger true|false] "
-               "[--kappa-max <double>] "
+               "[--kappa-max <double>] [--gp-initial-log-move <double>] "
+               "[--gp-initial-log-move-scope first-step|session] "
                "[--nwchem-basis <basis>] [--nwchem-theory scf|dft|b3lyp|...] "
                "[--nwchem-scf-type <rhf|uhf|rohf|xc>] "
                "[--nwchem-dft-xc <xc>] "
@@ -2121,6 +2219,9 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("oracle_stencil_step", dstr(a.oracle_stencil_step));
     add("trace_band_history", bstr(a.trace_band_history));
     add("trace_con_output", cstr(a.trace_con_output));
+    add("oracle_path", a.oracle_path);
+    add("potential_library", a.potential_library);
+    add("engine_dir", a.engine_dir);
     add("device", a.device);
     add("task_name", a.task_name);
     add("uma_charge", std::to_string(a.uma_charge));
@@ -2166,6 +2267,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("per_image_min_train", std::to_string(a.per_image_min_train));
     add("per_image_knn", std::to_string(a.per_image_knn));
     add("disable_output_norm", bstr(a.disable_output_norm));
+    add("output_scale_floor", bstr(a.output_scale_floor));
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
     add("gp_learn_noise", bstr(a.gp_learn_noise));
@@ -2231,6 +2333,9 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("gp_skip_unchanged_subset_fit", bstr(a.skip_unchanged_subset_fit));
     add("gp_evidence_refit_trigger", bstr(a.evidence_refit_trigger));
     add("kappa_max", dstr(a.kappa_max));
+    add("gp_initial_log_move", dstr(a.gp_initial_log_move));
+    add("gp_initial_log_move_scope",
+        a.gp_initial_log_move_session ? "session" : "first-step");
     add("nwchem_basis", a.nwchem_basis);
     add("nwchem_theory", a.nwchem_theory);
     add("nwchem_scf_type", a.nwchem_scf_type);
@@ -2253,6 +2358,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
 void dumpCliArgs(const CliArgs& a)
 {
     for (const auto& line: cliArgLines(a))
+        std::cout << line << "\n";
+    for (const auto& line: gpr::abi::reportLines())
         std::cout << line << "\n";
 }
 
@@ -3130,6 +3237,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.per_image_min_train = cli.per_image_min_train;
     config.per_image_knn = cli.per_image_knn;
     config.disable_output_normalization = cli.disable_output_norm;
+    config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
     config.learn_likelihood_noise = cli.gp_learn_noise;
@@ -3223,6 +3331,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.skip_unchanged_subset_fit = cli.skip_unchanged_subset_fit;
     config.evidence_refit_trigger = cli.evidence_refit_trigger;
     config.kappa_max = cli.kappa_max;
+    config.rgmin_initial_log_move = cli.gp_initial_log_move;
+    config.rgmin_initial_log_move_whole_session =
+        cli.gp_initial_log_move_session;
 }
 #endif
 
@@ -3322,6 +3433,19 @@ int main(int argc, char** argv)
         dumpCliArgs(cli);
         mpi_lifetime.finalize();
         return 0;
+    }
+
+    gpr::abi::requireAllOrExit();
+    {
+        int abi_rank = 0;
+#ifdef GPR_LINALG_SCALAPACK
+        int abi_mpi_up = 0;
+        MPI_Initialized(&abi_mpi_up);
+        if (abi_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &abi_rank);
+#endif
+        if (abi_rank == 0)
+            for (const auto& line: gpr::abi::reportLines())
+                std::cout << line << "\n";
     }
 
 #ifndef USE_READCON
@@ -3473,6 +3597,16 @@ int main(int argc, char** argv)
 #ifdef GPRN_HAS_MOPAC
     potential_available = potential_available || cli.potential == "mopac";
 #endif
+    const pot::OraclePathChoice oracle_choice =
+        pot::selectOraclePath(cli.oracle_path, cli.potential);
+    if (log_rank == 0) {
+        std::cout << pot::formatOraclePath(oracle_choice, cli.potential)
+                  << "\n";
+    }
+    pot::recordOraclePath(oracle_choice);
+    if (oracle_choice.engine) {
+        potential_available = pot::engineRegistryKnows(cli.potential);
+    }
     if (!potential_available) {
         std::cerr << "unknown potential: " << cli.potential << "\n";
         std::exit(1);
@@ -3494,6 +3628,18 @@ int main(int argc, char** argv)
     const bool metatomic_so3_probe = cli.metatomic_so3_probe;
     const bool metatomic_deterministic = cli.metatomic_deterministic;
     const NwchemPotentialConfig nwchem_config = makeNwchemPotentialConfig(cli);
+    const bool oracle_engine = oracle_choice.engine;
+    pot::EngineRequest engine_request;
+    engine_request.potential = cli.potential;
+    engine_request.model_path = cli.model_path != nullptr ? cli.model_path : "";
+    engine_request.device = cli.device;
+    engine_request.task_name = cli.task_name;
+    engine_request.charge = cli.uma_charge;
+    engine_request.spin = cli.uma_spin;
+    engine_request.library = cli.potential_library;
+    engine_request.engine_dir = cli.engine_dir;
+    // The report prints once per run however many handles the factory opens.
+    auto engine_reported = std::make_shared<std::atomic<bool>>(false);
     const gpr::neb::NEBMode neb_mode = parseNebMode(cli.nebmode);
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
@@ -3520,7 +3666,43 @@ int main(int argc, char** argv)
                                    metatomic_deterministic,
                                    adaptive_so3_session,
                                    adaptive_so3_transition_enabled,
-                                   nwchem_config] {
+                                   nwchem_config, oracle_engine, engine_request,
+                                   engine_reported, log_rank] {
+        ::gpr::rgpot_abi::requireCompatibleLibrary();
+        if (oracle_engine) {
+            // One handle per factory call: the engine ABI makes no
+            // thread-safety statement, so each rank and thread opens its own.
+            if (potential_name == "metatomic" &&
+                (metatomic_rotations > 0 || metatomic_so3_probe ||
+                 metatomic_uncertainty > 0.0 || metatomic_deterministic)) {
+                std::cerr << "oracle path engine: metatomic rotation "
+                             "averaging, probes, uncertainty and the "
+                             "determinism policy need --oracle-path direct\n";
+                std::exit(1);
+            }
+            std::string engine_error;
+            pot::EngineBinding binding;
+            std::shared_ptr<pot::EnginePotential> engine =
+                pot::openEngine(engine_request, engine_error, &binding);
+            if (!engine) {
+                std::cerr << "oracle path engine: " << engine_error << "\n";
+                std::exit(1);
+            }
+            if (!engine_reported->exchange(true)) {
+                const pot::EngineReport report =
+                    pot::reportEngine(*engine, binding);
+                if (log_rank == 0) {
+                    std::cout << pot::formatEngineReport(report) << "\n";
+                    pot::recordEngineProvenance(report);
+                }
+            }
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+            // The engine library maps the same libtorch this binary links, so
+            // its thread count is the one set here.
+            configureMetatomicTorchThreads();
+#endif
+            return pot::EnginePotential::wrap(std::move(engine));
+        }
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
@@ -3939,6 +4121,8 @@ int main(int argc, char** argv)
                                                       : out.substr(0, slash)) +
                           "/obs-archive";
         }
+        // A mismatched library is an error, not a disabled archive.
+        ::gpr::readcon_db_abi::requireCompatibleLibrary();
         try {
             observation_archive =
                 std::make_unique<gpr::neb::ObservationArchive>(

@@ -89,7 +89,7 @@ public:
         double out = 0.0;
         visitPairs(
             positions, [&](double pair_energy) { out += pair_energy; },
-            [](Eigen::Index, double) { });
+            [](Eigen::Index, double) {});
         return out;
     }
 
@@ -116,7 +116,7 @@ public:
         std::vector<HessianPair> pairs;
         if (!dimensionMatches(positions.size())) return pairs;
         visitPairs(
-            positions, [](double) { }, [](Eigen::Index, double) { },
+            positions, [](double) {}, [](Eigen::Index, double) {},
             [&](Eigen::Index first, Eigen::Index second,
                 const Eigen::Matrix3d& block) {
                 pairs.push_back({first, second, block});

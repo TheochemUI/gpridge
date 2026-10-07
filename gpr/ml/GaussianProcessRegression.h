@@ -56,6 +56,7 @@
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 #ifdef USE_RGMIN
 #include <rgmin.h>
+
 #include "RgminAbi.h"
 #endif
 
@@ -1350,6 +1351,23 @@ public:
     {
         return disable_output_normalization_;
     }
+    /// Floor the output standardization scale at the energy the gradient
+    /// data imply. A near-flat energy target has a collapsing standard
+    /// deviation, and dividing the Cartesian gradient by it amplifies the
+    /// standardized gradient targets without bound; the fixed standardized
+    /// noise then stops regularizing them. The floor is
+    /// sqrt(jitter) * rms(|G_row|) * rms(|R_row - mean R|), an energy built
+    /// from the gradient scale (eV/A), the spread of the sampled geometries
+    /// (A) and the model's own relative noise. It raises a collapsing scale
+    /// only. Default off.
+    void setOutputScaleFloor(bool enabled) noexcept
+    {
+        output_scale_floor_ = enabled;
+    }
+    [[nodiscard]] bool outputScaleFloor() const noexcept
+    {
+        return output_scale_floor_;
+    }
     /// Use the same affine output coordinates as another GP.
     ///
     /// Local and global posteriors that share kernel parameters must also
@@ -1901,6 +1919,24 @@ public:
     [[nodiscard]] bool subsetFailureEscalation() const noexcept
     {
         return subset_failure_escalation_;
+    }
+    /// Largest distance, in log-hyperparameter units, the first step of a
+    /// cold rgmin MAP fit may move the parameters
+    /// (RgminOpt::setInitialLogMove). Zero leaves the first step to the solver.
+    void setRgminInitialLogMove(double distance) noexcept
+    {
+        rgmin_initial_log_move_ = distance;
+    }
+    [[nodiscard]] double rgminInitialLogMove() const noexcept
+    {
+        return rgmin_initial_log_move_;
+    }
+    /// True (default) lowers the opening step of the whole cold session so
+    /// its first trial moves at most the bound; false caps the first step
+    /// only.
+    void setRgminInitialLogMoveWholeSession(bool whole_session) noexcept
+    {
+        rgmin_initial_log_move_whole_session_ = whole_session;
     }
     /// Skip a hyperparameter fit whose objective the previous converged fit
     /// already minimized. The fitted theta depends on the fit subset and the
@@ -3624,6 +3660,7 @@ private:
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;
+    bool output_scale_floor_ = false;
     PriorMeanStatistic prior_mean_statistic_ = PriorMeanStatistic::Mean;
     bool use_zbl_prior_mean_ = false;
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
@@ -4029,6 +4066,8 @@ private:
     // subset_failure_escalation_ is off.
     bool last_failed_fit_evaluable_ = true;
     bool subset_failure_escalation_ = true;
+    double rgmin_initial_log_move_ = 1.0;
+    bool rgmin_initial_log_move_whole_session_ = true;
     std::size_t last_fit_configurations_ = 0;
 
     // The objective and result of the last converged subset fit. A later fit
@@ -4045,7 +4084,20 @@ private:
         double lengthscale_floor = 0.0;
         double kappa_max = 0.0;
         bool principled_nugget = false;
+        // Everything else that defines the minimized objective or the start.
+        ScgOptimizationSettings settings;
+        double prior_gaussian[3] = {0.0, 0.0, 0.0};
+        double prior_sqrtt[3] = {0.0, 0.0, 0.0};
+        bool optimize_sigma2 = false;
+        double constant_sigma2 = 0.0;
+        double jitter_sigma2 = 0.0;
+        GPModelProfile model_profile{};
+        bool hssvd_backend = false;
+        AtomsConfiguration atoms_config;
     };
+    // MAP gradient norm at the last fitted theta, evaluated only while the
+    // unchanged-subset skip is enabled; NaN when not evaluated.
+    double last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
     bool skip_unchanged_subset_fit_ = false;
     std::size_t unchanged_subset_fit_skips_ = 0;
     ConvergedSubsetFit converged_subset_fit_;

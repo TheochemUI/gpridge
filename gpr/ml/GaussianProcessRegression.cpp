@@ -1035,7 +1035,39 @@ void GaussianProcessRegression::setHyperparameters(
         if (std::isfinite(target_variance) && target_variance > 0.0)
             sigma_E = std::sqrt(target_variance);
     }
-    const bool have_scale = std::isfinite(sigma_E) && sigma_E > 0.0;
+    // The floor depends on the training rows only: the energy scale the
+    // gradient data imply bounds the amplification of the standardized
+    // gradient targets. It is covariant under an energy rescaling E -> cE
+    // (the gradient scale and sigma_E both scale by c) and invariant under a
+    // geometry rescaling R -> aR (|G| scales by 1/a, the spread by a).
+    double scale_floor = 0.0;
+    if (output_scale_floor_ && has_energy && all_obs.R.rows() > 1 &&
+        all_obs.G.rows() == all_obs.R.rows() && all_obs.G.cols() > 0 &&
+        jitter_sigma2 > 0.0 && std::isfinite(jitter_sigma2)) {
+        double gradient_sumsq = 0.0;
+        Eigen::Index gradient_rows = 0;
+        for (Eigen::Index row = 0; row < all_obs.G.rows(); ++row) {
+            const double squared = all_obs.G.row(row).squaredNorm();
+            if (!std::isfinite(squared)) continue;
+            gradient_sumsq += squared;
+            ++gradient_rows;
+        }
+        const Eigen::VectorXd centroid = all_obs.R.colwise().mean();
+        double spread_sumsq = 0.0;
+        for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
+            spread_sumsq +=
+                (all_obs.R.row(row).transpose() - centroid).squaredNorm();
+        const double candidate =
+            std::sqrt(jitter_sigma2) *
+            std::sqrt(
+                gradient_sumsq /
+                static_cast<double>(std::max<Eigen::Index>(gradient_rows, 1))) *
+            std::sqrt(spread_sumsq / static_cast<double>(all_obs.R.rows()));
+        if (std::isfinite(candidate) && candidate > 0.0)
+            scale_floor = candidate;
+    }
+    const bool have_scale =
+        (std::isfinite(sigma_E) && sigma_E > 0.0) || scale_floor > 0.0;
     // Config-gated: the HS-SVD stable basis solves at cond=1 regardless of
     // target scale, so output standardization is optional there. Leaving raw
     // targets (y_scale_=1, y_mean_=0) exposes whether the prediction
@@ -1062,7 +1094,7 @@ void GaussianProcessRegression::setHyperparameters(
         y_scale_ = 1.0;
     } else {
         y_mean_ = mean_y;
-        y_scale_ = have_scale ? sigma_E : 1.0;
+        y_scale_ = have_scale ? std::max(sigma_E, scale_floor) : 1.0;
     }
 
     if (lik_gaussian != nullptr &&
