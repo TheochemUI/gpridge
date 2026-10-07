@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "../../../gpr/linalg/CompensatedSum.h"
+#include "../../../gpr/linalg/CertifiedProduct.h"
 #include "../../../gpr/linalg/OzakiScheme.h"
 #include "../../../gpr/linalg/OzakiSchemeII.h"
 
@@ -158,4 +159,38 @@ TEST(PredictProduct, InvalidBatchDoesNotOverwriteOutputs)
     EXPECT_THROW(
         evaluateStoredProducts(nullptr, -1, ProductMode::SchemeII, values),
         std::invalid_argument);
+}
+
+TEST(PredictProduct, RoundingCertificateAcceptsAnInteriorResult)
+{
+    const double a[] = {0x1.0000000000001p0, 1.0};
+    const double b[] = {0x1.ffffffffffffep-1, 1.0};
+    double result = -123.0;
+    ASSERT_TRUE(gpr::linalg::tryCertifiedProduct(a, b, 2, result));
+    EXPECT_EQ(result, 2.0);
+}
+
+TEST(PredictProduct, RoundingCertificateLeavesMidpointsToExactReconstruction)
+{
+    const double a[] = {0x1.0000000000001p0, 1.5};
+    const double b[] = {0x1.0000000000001p0, 2.0};
+    double result = -123.0;
+    EXPECT_FALSE(gpr::linalg::tryCertifiedProduct(a, b, 2, result));
+    EXPECT_EQ(result, -123.0);
+    for (auto mode : {gpr::linalg::ProductMode::SchemeI,
+                      gpr::linalg::ProductMode::SchemeII})
+        EXPECT_EQ(gpr::linalg::evaluateStoredProduct(a, b, 2, mode),
+                  0x1.0000000000001p2);
+}
+
+TEST(PredictProduct, RoundingCertificateRejectsWideExponents)
+{
+    const double a[] = {0x1p1023, -0x1p1023, 0x1p-537, 0x1p-537};
+    const double b[] = {0x1p1023, 0x1p1023, 0x1p-538, 0x1p-538};
+    double result = -123.0;
+    EXPECT_FALSE(gpr::linalg::tryCertifiedProduct(a, b, 4, result));
+    EXPECT_EQ(result, -123.0);
+    for (auto mode : {gpr::linalg::ProductMode::SchemeI,
+                      gpr::linalg::ProductMode::SchemeII})
+        EXPECT_EQ(gpr::linalg::evaluateStoredProduct(a, b, 4, mode), 0x1p-1074);
 }
