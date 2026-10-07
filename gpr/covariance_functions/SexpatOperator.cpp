@@ -669,7 +669,8 @@ void Sexpat::predictMeanAlphaKPrepared(
         const auto query = cutoffPairFeatures(x_test, conf_info);
         const auto& lengths = primitive_->lengthScale;
         for (Eigen::Index m = 0; m < x_test.rows(); ++m) {
-            linalg::PredictProduct energy(product_mode);
+            std::vector<double> kernel_terms;
+            std::vector<double> coefficient_terms;
             std::vector<linalg::PredictProduct> gradient(
                 static_cast<size_t>(prepared.dof),
                 linalg::PredictProduct(product_mode));
@@ -699,7 +700,8 @@ void Sexpat::predictMeanAlphaKPrepared(
                     });
                 const double kernel = magnSigma2 * std::exp(-distance.value());
                 const double coefficient = prepared.alpha_E[i] - linear.value();
-                energy.addProduct(kernel, coefficient);
+                kernel_terms.push_back(kernel);
+                coefficient_terms.push_back(coefficient);
                 forEachCutoffPair(
                     training, query[m],
                     [&](const CutoffPairFeature* a,
@@ -721,7 +723,11 @@ void Sexpat::predictMeanAlphaKPrepared(
                         }
                     });
             }
-            mu_E_out(m) += energy.value();
+            if (!kernel_terms.empty()) {
+                mu_E_out(m) += linalg::evaluateStoredProduct(
+                    kernel_terms.data(), coefficient_terms.data(),
+                    static_cast<int>(kernel_terms.size()), product_mode);
+            }
             for (Eigen::Index d = 0; d < prepared.dof; ++d)
                 mu_G_out(m, d) += gradient[d].value();
         }

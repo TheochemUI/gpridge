@@ -37,9 +37,8 @@ TEST(PredictProduct, SelectorMatchesCompensatedAndNamesEachMode)
     const double expected = neumaier.value();
 
     const auto evaluate = [&](const char* label) {
-        double result = 0.0;
-        gpr::linalg::contractPredictionMatrix(
-            left, length, 1, right, &result, gpr::linalg::productMode());
+        const double result = gpr::linalg::evaluateStoredProduct(
+            left, right, length, gpr::linalg::productMode());
         std::cout << label << result << std::endl;
         return result;
     };
