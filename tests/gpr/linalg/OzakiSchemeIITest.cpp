@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/OzakiSchemeII.h"
@@ -157,4 +158,33 @@ TEST(OzakiSchemeII, SubnormalRoundingHasNoDoubleRounding)
     EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -1075), 0x1p-1073);
     coefficient.limb[0] = (uint64_t(1) << 53) - 1;
     EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -1075), 0x1p-1022);
+}
+
+TEST(OzakiSchemeII, ChunkBoundariesDoNotRoundAwayCancellationResiduals)
+{
+    std::vector<double> left(257, 0.0), right(257, 1.0);
+    left[0] = 0x1p54;
+    left[128] = 1.0;
+    left[256] = -0x1p54;
+    EXPECT_EQ(gpr::linalg::schemeIIProductRaw(left.data(), right.data(), 257), 1.0);
+    left[128] = 0.0;
+    left[1] = 1.0;
+    EXPECT_EQ(gpr::linalg::schemeIIProductRaw(left.data(), right.data(), 257), 1.0);
+    EXPECT_EQ(gpr::linalg::evaluateStoredProduct(left.data(), right.data(), 257,
+                  gpr::linalg::ProductMode::SchemeII), 1.0);
+}
+
+TEST(OzakiSchemeII, CancellationAcrossExponentWindowsRetainsLowBits)
+{
+    const double left[] = {0x1p120, -0x1p120, 1.0, -1.0, 0x1p-60};
+    const double right[] = {1.0, 1.0, 1.0, 1.0, 1.0};
+    EXPECT_EQ(gpr::linalg::schemeIIProductRaw(left, right, 5), 0x1p-60);
+}
+
+TEST(OzakiSchemeII, RoundsOnlyAfterProductsOverflowOrUnderflowCancel)
+{
+    const double left[] = {0x1p1023, -0x1p1023, 0x1p-537, 0x1p-537};
+    const double right[] = {0x1p1023, 0x1p1023, 0x1p-538, 0x1p-538};
+    EXPECT_EQ(gpr::linalg::schemeIIProductRaw(left, right, 4), 0x1p-1074);
+    EXPECT_EQ(gpr::linalg::schemeIIProductRaw(left + 2, right + 2, 2), 0x1p-1074);
 }
