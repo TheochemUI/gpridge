@@ -15,6 +15,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--pos` | `FILE` | path | input positions file |
 | `--config` | `FILE` | path | config/parameters file (.bin etc) |
 | `--orient` | `FILE` | path | orientation file |
+| `--predict-sum` | `compensated\|scheme1\|scheme2\|kernel_float` | string | Predict product. `compensated` is the Neumaier sum and the default. `scheme1` is Ozaki Scheme I, `scheme2` is Ozaki Scheme II, and `kernel_float` is the Scheme II product formed with kernel_float vectors. |
 | `--mlflow-store` | `DIR` | path | MLflow file store directory (mlruns) written directly by this process |
 | `--mlflow-tracking-uri` | `URI` | string | running MLflow tracking server (http://host:port) the run is streamed to |
 | `--mlflow-experiment` | `NAME` | string | MLflow experiment name |
