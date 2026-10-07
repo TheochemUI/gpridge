@@ -179,6 +179,11 @@ TEST(OzakiSchemeII, CancellationAcrossExponentWindowsRetainsLowBits)
     const double left[] = {0x1p120, -0x1p120, 1.0, -1.0, 0x1p-60};
     const double right[] = {1.0, 1.0, 1.0, 1.0, 1.0};
     EXPECT_EQ(gpr::linalg::schemeIIProductRaw(left, right, 5), 0x1p-60);
+
+    const double window_left[] = {1.0, -1.0, 0x1.0000000000001p-119, -0x1p-119,
+                                  0x1p-223, 0x1p-300};
+    const double window_right[] = {1.0, 1.0, 0x1.ffffffffffffep-1, 1.0, 1.0, 1.0};
+    EXPECT_EQ(gpr::linalg::schemeIIProductRaw(window_left, window_right, 6), 0x1p-300);
 }
 
 TEST(OzakiSchemeII, RoundsOnlyAfterProductsOverflowOrUnderflowCancel)

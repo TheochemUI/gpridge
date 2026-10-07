@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Theochem
 
 #include "OzakiScheme.h"
+#include "OzakiSchemeII.h"
 
 #include <algorithm>
 #include <limits>
@@ -102,22 +103,43 @@ double accumulateSchemeI(const SchemeISlices& left, const SchemeISlices& right)
         right.slices.empty()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    std::vector<double> products;
-    products.reserve(left.slices.size() * right.slices.size());
-    for (const Eigen::VectorXd& left_slice : left.slices) {
-        for (const Eigen::VectorXd& right_slice : right.slices) {
-            const Eigen::Index length = std::min(left_slice.size(), right_slice.size());
+    struct NormalizedSlice {
+        Eigen::VectorXd values;
+        int exponent;
+    };
+    const auto normalize = [](const SchemeISlices& input) {
+        std::vector<NormalizedSlice> result;
+        result.reserve(input.slices.size());
+        for (const auto& slice : input.slices) {
+            int exponent = 0;
+            if (slice.size() > 0) std::frexp(slice.cwiseAbs().maxCoeff(), &exponent);
+            const int unit = exponent - input.bits;
+            Eigen::VectorXd values(slice.size());
+            for (Eigen::Index i = 0; i < slice.size(); ++i)
+                values(i) = std::ldexp(slice(i), -unit);
+            result.push_back({std::move(values), unit});
+        }
+        return result;
+    };
+    const auto left_normalized = normalize(left);
+    const auto right_normalized = normalize(right);
+    ExactProductAccumulator total;
+    for (const auto& a : left_normalized) {
+        for (const auto& b : right_normalized) {
+            if (a.values.size() != b.values.size())
+                return std::numeric_limits<double>::quiet_NaN();
+            // Slice integers and their partial sums fit in 52 bits. Keeping
+            // the scale separate prevents floating overflow and underflow.
             double dot = 0.0;
-            for (Eigen::Index i = 0; i < length; ++i)
-                dot += left_slice(i) * right_slice(i);
-            products.push_back(dot);
+            for (Eigen::Index i = 0; i < a.values.size(); ++i)
+                dot += a.values(i) * b.values(i);
+            SchemeIIWide coefficient{};
+            coefficient.negative = dot < 0;
+            coefficient.limb[0] = static_cast<uint64_t>(std::fabs(dot));
+            total.add(coefficient, a.exponent + b.exponent);
         }
     }
-    std::sort(products.begin(), products.end(),
-              [](double a, double b) { return std::fabs(a) < std::fabs(b); });
-    double sum = 0.0;
-    for (double product : products) sum += product;
-    return sum;
+    return total.value();
 }
 
 }  // namespace gpr::linalg
