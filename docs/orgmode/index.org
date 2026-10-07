@@ -68,6 +68,7 @@ gpr_optim project).  It provides:
    installation
    eessi_overlay
    usage
+   cli_reference
    performance
    explanation/surrogate_loop
    rpc
@@ -98,6 +99,12 @@ gpr_optim project).  It provides:
    contributing/docs
    design/cutlass_rff_kernelinverse
    design/gp_oie_state_machine
+   design/gp_execution_components
+   design/gp_module_layout
+   design/gp_neb_dimer_handoff
+   design/gp_optimizer_boundary
+   design/oie_tpe_acquisition
+   design/params_capnp
    changelog
 #+end_export
 

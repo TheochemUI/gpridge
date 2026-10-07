@@ -7,7 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "../../structures/Structures.h"
+#include "../../../structures/Structures.h"
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/FileManager.h"
 

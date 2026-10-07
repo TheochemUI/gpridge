@@ -3,8 +3,7 @@
 Single-H diffusion across a Cu(211) vicinal step edge on the eOn =cuh2= EAM
 potential (Mills-Jonsson-Schenter 1995, doi:10.1016/0039-6028(94)00731-4),
 used to expose and fix the active-frozen-set failure modes (bloat,
-stale-history, featurisation-invariance). Design + full results: GPOptim vault
-note =cuh2_step_failure_mode_design.org=; tracking: vissue GPOptim-oscz.
+stale-history, featurisation-invariance).
 
 * Pipeline
 1. =./make_geometry.py= (uv/PEP723: numpy, ase) -> =inputs/{initial,final,

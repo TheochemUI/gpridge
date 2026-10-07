@@ -1,1 +1,0 @@
-The adjacent-MEP recovery relaxes the whole interior during its probe and returns only its target image to the measured source; the band was previously held still around the target for the rest of the search.

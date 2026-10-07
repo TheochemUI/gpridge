@@ -13,7 +13,6 @@
 #endif
 #endif
 #include <rgmin.h>
-#include "RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <cstddef>
@@ -25,6 +24,7 @@
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
 #include "MapPriorBarrier.h"
+#include "RgminAbi.h"
 
 namespace funcmin {
 
@@ -138,17 +138,28 @@ public:
         persistent_session = keep;
         if (!keep) session.reset();
     }
-    /// Largest distance the first trial of a cold session may move the
+    /// Largest distance the first step of a cold session may move the
     /// parameters. Hyperparameters live in log coordinates, so one unit is
-    /// a factor e in a length scale or an amplitude; the objective is only
-    /// meaningful in that neighbourhood of the start. The session opens its
-    /// line search at `istep` along the raw negative gradient, a point
-    /// |g| units away, where the marginal likelihood is astronomically
-    /// large and each evaluation is a full factorization. Zero keeps the
-    /// control's own `istep`.
+    /// a factor e in a length scale or an amplitude, and the objective is
+    /// only meaningful near the start. The opening step of the session is
+    /// not the unit step along the negative gradient when the gradient is
+    /// large: the first step is capped through the solver's Euclidean move
+    /// cap, which the line searches and trust radii honour, and the
+    /// caller's cap is restored after it. Zero leaves the first step to the
+    /// solver.
     void setInitialLogMove(double distance) noexcept
     {
         initial_log_move = distance;
+    }
+    /// How the bound is applied. True (default): the opening step of the
+    /// session control is lowered so the first trial of a cold session moves
+    /// at most the bound, set from the gradient norm at the cold start, and
+    /// it stays lowered for the life of the session, so every line search of
+    /// the session opens there. False: only the first step of a cold session
+    /// is capped, through the solver's move cap.
+    void setInitialLogMoveWholeSession(bool whole_session) noexcept
+    {
+        initial_log_move_whole_session = whole_session;
     }
     /// Drop the retained memory: the next fit starts cold.
     void forgetSession() noexcept
@@ -186,6 +197,7 @@ private:
     double maxmove = 0.0;
     double gtol = 0.0;
     double initial_log_move = 1.0;
+    bool initial_log_move_whole_session = true;
     Eigen::VectorXd box_lo;
     Eigen::VectorXd box_hi;
     bool persistent_session = false;

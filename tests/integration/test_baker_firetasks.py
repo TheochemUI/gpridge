@@ -163,10 +163,7 @@ def test_baker_task_accepts_so3_and_acquisition_controls(monkeypatch):
         assert "metatomic_rotations" in baker.GprnBakerNebTask.optional_params
         assert "metatomic_so3_policy" in baker.GprnBakerNebTask.optional_params
         assert "acquisition" in baker.GprnBakerNebTask.optional_params
-        assert (
-            "fixed_point_measured_step"
-            in baker.GprnBakerNebTask.optional_params
-        )
+        assert "fixed_point_measured_step" in baker.GprnBakerNebTask.optional_params
 
 
 def test_run_guide_argv_pins_inner_uncertainty_halt(monkeypatch):
@@ -316,21 +313,25 @@ def test_collect_run_provenance_identifies_source_and_binary(monkeypatch, tmp_pa
         assert provenance["algorithm_sha"] == "algorithm-sha"
         assert provenance["rgpot_sha"] == "rgpot-sha"
         assert provenance["source_tracked_clean"] is True
-        assert provenance["gprn_sha256"] == hashlib.sha256(
-            b"gprn-test-binary"
-        ).hexdigest()
+        assert (
+            provenance["gprn_sha256"] == hashlib.sha256(b"gprn-test-binary").hexdigest()
+        )
         assert provenance["gprn_size"] == len(b"gprn-test-binary")
         assert provenance["gprn_mtime_ns"] == gprn.stat().st_mtime_ns
-        assert provenance["runtime_artifacts"]["libgpr_optim.so"][
-            "sha256"
-        ] == hashlib.sha256(b"gpr-optim-test-library").hexdigest()
-        assert provenance["runtime_manifest_sha256"] == hashlib.sha256(
-            json.dumps(
-                provenance["runtime_artifacts"],
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-        ).hexdigest()
+        assert (
+            provenance["runtime_artifacts"]["libgpr_optim.so"]["sha256"]
+            == hashlib.sha256(b"gpr-optim-test-library").hexdigest()
+        )
+        assert (
+            provenance["runtime_manifest_sha256"]
+            == hashlib.sha256(
+                json.dumps(
+                    provenance["runtime_artifacts"],
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode()
+            ).hexdigest()
+        )
 
 
 def test_default_baker_fixtures_are_versioned_with_the_repository(
@@ -358,9 +359,7 @@ def test_baker_fixture_override_remains_explicit(monkeypatch, tmp_path):
         assert fixtures == tmp_path / "worker"
 
 
-def test_default_petmad_model_matches_baker_barrier_baseline(
-    monkeypatch, tmp_path
-):
+def test_default_petmad_model_matches_baker_barrier_baseline(monkeypatch, tmp_path):
     monkeypatch.delenv("PETMAD_MODEL", raising=False)
     for script in BAKER_FIRETASKS_SCRIPTS:
         baker = _load_baker_firetasks(monkeypatch, script)
@@ -443,9 +442,7 @@ def test_versioned_baker_fixture_manifest_covers_campaign():
         saddle_path = fixture_root.parent / "reference_saddles" / f"{label}.xyz"
         assert saddle_path.is_file()
         assert saddle["path"] == f"reference_saddles/{label}.xyz"
-        assert saddle["sha256"] == hashlib.sha256(
-            saddle_path.read_bytes()
-        ).hexdigest()
+        assert saddle["sha256"] == hashlib.sha256(saddle_path.read_bytes()).hexdigest()
 
 
 def test_validate_run_id_accepts_unique_slug_and_rejects_path_escape(monkeypatch):

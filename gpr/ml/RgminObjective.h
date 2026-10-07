@@ -8,7 +8,6 @@
 #ifdef USE_RGMIN
 
 #include <rgmin.h>
-#include "RgminAbi.h"
 
 #include <Eigen/Core>
 #include <cmath>
@@ -26,6 +25,7 @@
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
 #include "PhaseTimers.h"
+#include "RgminAbi.h"
 
 namespace funcmin {
 

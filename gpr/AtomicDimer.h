@@ -502,6 +502,18 @@ public:
      */
     void execute(pot::PotentialWrapper& general_potential);
 
+    /**
+     * @brief Whether the atoms configuration holds the moving-atom set that
+     * execute() needs.
+     *
+     * execute() returns without searching when this is false; callers that
+     * bind the dimer to another language use it to report that as an error.
+     */
+    [[nodiscard]] bool hasValidAtomsConfiguration()
+    {
+        return isAtomsConfigurationCorrect();
+    }
+
     /* *********************************** */
     /* ************* Getters ************* */
     /* *********************************** */

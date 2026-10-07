@@ -1,1 +1,0 @@
-The rgmin dependency moves to the revision with the line-search zoom safeguard and the caller-displacement secant. The first line search of the MAP fit no longer interpolates through non-finite or incomparable trial values, so fitted hyperparameters and the search paths that depend on them can change.

@@ -8,7 +8,6 @@
 #ifdef USE_RGMIN
 
 #include <rgmin.h>
-#include "../ml/RgminAbi.h"
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -16,6 +15,7 @@
 #include <memory>
 
 #include "../../structures/Structures.h"
+#include "../ml/RgminAbi.h"
 
 namespace dimer {
 

@@ -210,6 +210,7 @@ test_array = [  #
     ['test_slice_sampler', files('gpr/ml/laplace/SliceSamplerTest.cpp')],
     ['test_psis_laplace', files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
+    ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
     [
@@ -311,12 +312,24 @@ test_array = [  #
         files('gpr/neb/BandVarianceResolvedTest.cpp'),
     ],
     ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
+    [
+        'test_engine_potential',
+        files('gpr/potentials/EnginePotentialTest.cpp'),
+    ],
 ]
 if rgpot_rpc_enabled
     test_array += [
         [
             'test_gpr_params_oracle',
             files('gpr/potentials/GprParamsOracleTest.cpp'),
+        ],
+        [
+            'test_engine_registry',
+            files('gpr/potentials/EngineRegistryTest.cpp'),
+        ],
+        [
+            'test_engine_parity',
+            files('gpr/potentials/EngineParityTest.cpp'),
         ],
     ]
 endif
@@ -586,6 +599,13 @@ escape_runtime_fixture = shared_library(
     install: false,
 )
 test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
+fake_engine = shared_library(
+    'fake_engine',
+    'gpr/potentials/FakeEngine.cpp',
+    include_directories: gpr_optim_incdirs,
+    install: false,
+)
+test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
 rgsaddle_abi_fixtures = []
 foreach abi_minor : [13, 14]
@@ -597,12 +617,17 @@ foreach abi_minor : [13, 14]
         install: false,
     )
     rgsaddle_abi_fixtures += abi_fixture
-    test_env.set('GPR_TEST_RGSADDLE_ABI_' + abi_minor.to_string(), abi_fixture.full_path())
+    test_env.set(
+        'GPR_TEST_RGSADDLE_ABI_' + abi_minor.to_string(),
+        abi_fixture.full_path(),
+    )
 endforeach
 foreach test : test_array
     runtime_dependencies = []
     if test.get(0) == 'test_gpr_params_oracle'
         runtime_dependencies += libgpr_engine
+    elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
+        runtime_dependencies += fake_engine
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture
     elif test.get(0) == 'test_dest_rgsaddle_client'
@@ -618,12 +643,15 @@ foreach test : test_array
         link_args: (test.get(0) == 'test_ozaki_scheme' or test.get(0) == 'test_ozaki_scheme_ii') ? ['-lquadmath'] : [],
         link_language: 'cpp',
     )
+    # Suites that run whole searches take 11 to 14 s alone and exceed meson's
+    # 30 s default when other tests share the machine.
     test(
         test.get(0),
         test_executable,
         workdir: meson.project_source_root(),
         env: test_env,
         depends: runtime_dependencies,
+        timeout: test.get(0) in ['test_gpneb', 'test_atomic_dimer'] ? 300 : 30,
     )
     if test.get(0) == 'test_gpneb' and linalg_backend in ['scalapack', 'slate']
         test(

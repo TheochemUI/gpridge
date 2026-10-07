@@ -33,8 +33,7 @@ double ruesDefaultF0(int p)
 // without duplicate corners, therefore has Delta = 1 / (2 * f0^2).
 double ruesDelta(int p, double f0, int n_corners)
 {
-    return 1.0 / (f0 * f0 *
-                  (2.0 + static_cast<double>(n_corners) / p));
+    return 1.0 / (f0 * f0 * (2.0 + static_cast<double>(n_corners) / p));
 }
 
 }  // namespace
@@ -51,7 +50,7 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
 }
 
 void LaplaceINLA::setHessian(const Eigen::MatrixXd& H,
-                           const Eigen::MatrixXd& parameter_directions)
+                             const Eigen::MatrixXd& parameter_directions)
 {
     if (H.rows() <= 0 || H.rows() != H.cols()) {
         throw std::invalid_argument("LaplaceINLA::setHessian: H not square");

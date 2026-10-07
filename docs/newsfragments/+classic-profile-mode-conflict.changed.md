@@ -1,1 +1,1 @@
-`--hyperparameter-mode` values other than `scg` are refused together with the classic profiles (`chemgp`, `gprd_zbl`), which fix the NLML/SCG fit; they were accepted and silently overridden.
+`gprn` and `gprd` refuse `--hyperparameter-mode` values other than `scg` together with the classic profiles (`chemgp`, `gprd_zbl`), which fix the NLML/SCG fit. In 0.3.0 the option was accepted and silently overridden.

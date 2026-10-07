@@ -1088,14 +1088,14 @@ struct ActiveLearningSession {
                                  return left.first > right.first;
                              });
             std::vector<Eigen::Index> removed_rows;
-            for (std::size_t i = 0;
-                 i < candidates.size() &&
-                 static_cast<Eigen::Index>(i) < pending;
+            for (std::size_t i = 0; i < candidates.size() &&
+                                    static_cast<Eigen::Index>(i) < pending;
                  ++i)
                 removed_rows.push_back(candidates[i].second);
             std::sort(removed_rows.begin(), removed_rows.end(),
                       std::greater<>());
-            for (const Eigen::Index row: removed_rows) erase_row(row);
+            for (const Eigen::Index row: removed_rows)
+                erase_row(row);
             pending -= static_cast<Eigen::Index>(removed_rows.size());
         }
         if (pending == removed) return 0;
@@ -2601,9 +2601,8 @@ struct ActiveLearningSession {
             !gp.hasBeenOptimized() || !(force_tolerance > 0.0))
             return false;
         double force_error = 0.0, force_sd = 0.0, evidence = 0.0;
-        if (gp.measuredRowsAgreeWithPosterior(acquired, force_norm,
-                                              &force_error, &force_sd,
-                                              &evidence) !=
+        if (gp.measuredRowsAgreeWithPosterior(
+                acquired, force_norm, &force_error, &force_sd, &evidence) !=
             gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent)
             return false;
         if (evidence_refit_trigger_) {
@@ -2611,7 +2610,7 @@ struct ActiveLearningSession {
             // kernel: the contradiction evidence accumulated since the last
             // fit. A broad posterior that explains its rows carries no
             // evidence against theta, so its spread alone requests no fit.
-            if (acquiredEvidenceRequestsRefit(evidence)) return false;
+            if (acquired_evidence_nats_ + evidence >= 1.0) return false;
         } else if (std::max(force_error, force_sd) >= force_tolerance) {
             // Statistical agreement with a broad posterior cannot certify
             // the force resolution. Unresolved rows retain the kernel-refit
@@ -2620,7 +2619,12 @@ struct ActiveLearningSession {
         }
         gp.clearModeRefitHint();
         conditionGPOnTrainingData();
-        return gp.isDecomposedSuccessfully();
+        if (!gp.isDecomposedSuccessfully()) return false;
+        // The batch counts against theta only once it is conditioned: a
+        // failed conditioning requests a refit, and a retried batch must not
+        // be counted twice.
+        if (evidence_refit_trigger_) acquired_evidence_nats_ += evidence;
+        return true;
     }
 
     /// Switch the refit decision of ~conditionGPOnConsistentRows~ from the

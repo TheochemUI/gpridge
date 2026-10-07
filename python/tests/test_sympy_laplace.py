@@ -56,14 +56,19 @@ def test_mixture_covariance_commutes_with_linear_observations():
     covariances = (sp.Matrix([[u, q], [q, v]]), sp.Matrix([[s, q], [q, t]]))
     mean = sum((w * m for w, m in zip(weights, means)), sp.zeros(2, 1))
     covariance = sum(
-        (w * (cov + (m - mean) * (m - mean).T)
-         for w, m, cov in zip(weights, means, covariances)),
+        (
+            w * (cov + (m - mean) * (m - mean).T)
+            for w, m, cov in zip(weights, means, covariances)
+        ),
         sp.zeros(2),
     )
     direction = sp.Matrix(sp.symbols("w1 w2", real=True))
     contracted = sum(
-        w * ((direction.T * cov * direction)[0] +
-             (direction.dot(m) - direction.dot(mean))**2)
+        w
+        * (
+            (direction.T * cov * direction)[0]
+            + (direction.dot(m) - direction.dot(mean)) ** 2
+        )
         for w, m, cov in zip(weights, means, covariances)
     )
     assert sp.simplify((direction.T * covariance * direction)[0] - contracted) == 0
@@ -183,7 +188,9 @@ def test_ccd_weight_matches_the_selected_corner_count():
     assert sp.simplify(solution.subs(corners, 0) - 1 / (2 * radius**2)) == 0
     center = 1 - (2 * p + corners) * solution
     assert sp.simplify(center + (2 * p + corners) * solution) == 1
-    assert sp.simplify(center.subs(corners, 0).subs(radius, sp.sqrt(p + 2))) == 2 / (p + 2)
+    assert sp.simplify(center.subs(corners, 0).subs(radius, sp.sqrt(p + 2))) == 2 / (
+        p + 2
+    )
 
 
 def test_ccd_grid_moments_p2():

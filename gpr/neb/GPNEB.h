@@ -514,6 +514,9 @@ struct GPNEBConfig {
     // Disable output target standardization (raw E/G targets). Paired with the
     // HS-SVD backend (cond=1) to run normalization-free. --gp-no-output-norm.
     bool disable_output_normalization = false;
+    // Floor the output standardization scale at the energy the gradient
+    // data imply (GaussianProcessRegression::setOutputScaleFloor).
+    bool output_scale_floor = false;
     // Residual-GP prior mean: train on E/G minus the ZBL repulsive pair prior
     // and add it back at prediction. The kernel and HS-SVD basis are unchanged.
     bool use_zbl_prior_mean = false;
@@ -657,6 +660,12 @@ struct GPNEBConfig {
     // Refit on every retained row after a failed subset fit; false keeps the
     // subset estimator (GaussianProcessRegression::setSubsetFailureEscalation).
     bool subset_failure_escalation = true;
+    // Largest first-step distance of a cold rgmin MAP fit in log-hyperparameter
+    // units; 0 leaves the first step to the solver.
+    double rgmin_initial_log_move = 1.0;
+    // True lowers the opening step of the whole cold session so its first
+    // trial moves at most the bound; false caps the first step only.
+    bool rgmin_initial_log_move_whole_session = true;
     // Hold theta when an append leaves the fit subset as the last converged
     // fit left it (GaussianProcessRegression::setSkipUnchangedSubsetFit).
     bool skip_unchanged_subset_fit = false;

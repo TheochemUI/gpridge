@@ -15,9 +15,7 @@
 #      not a client endpoint). Replace with the three published
 #      Stratum-1s and enable GeoAPI.
 #
-# Cross-reference: ~/Git/Gitlab/obsidian-notes/Software/HPC/
-#   cvmfsexec_arch_linux_eessi_mount_debug.org contains the full debug
-#   narrative. This script is the distilled idempotent form.
+# This script is the distilled idempotent form of the manual mount steps.
 #
 # Env vars:
 #   CVMFSEXEC_DIR   where to clone/build cvmfsexec (default: ~/cvmfsexec)

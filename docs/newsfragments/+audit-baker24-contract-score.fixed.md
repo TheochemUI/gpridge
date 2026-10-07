@@ -1,1 +1,0 @@
-README and howto no longer describe the July 2026 Baker board as "24/24 on reference": scored against `bench/BAKER24_CONTRACT.org` that pass converges 24/24 but is 0/24 accepted (2/24 barriers inside the CI-NEB..MMF interval, 2/24 under the FSM-RIC call target, 14/24 under the time target). The contract scorer, not "Converged: yes", is the board metric.

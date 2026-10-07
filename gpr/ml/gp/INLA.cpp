@@ -28,10 +28,10 @@
 #endif
 #endif
 #include <rgmin.h>
-#include "../RgminAbi.h"
 
 #include <rgmin/optimize.hpp>
 
+#include "../RgminAbi.h"
 #include "../RgminObjective.h"
 #endif
 

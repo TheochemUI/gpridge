@@ -61,10 +61,11 @@
 #include "structures/Structures.h"
 
 #ifdef USE_READCON
-#include "readcon-core.h"
 #include "managers/io/ReadconAbi.h"
+#include "readcon-core.h"
 #endif
 #ifdef USE_READCON_DB
+#include "managers/io/ReadconDbAbi.h"
 #include "readcon-db.h"
 #endif
 
@@ -4283,6 +4284,8 @@ void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
 void AtomicDimer::setTraceCorpus(const std::string& db_path)
 {
     trace_corpus_.reset();
+    // A mismatched library is an error, not a skipped corpus.
+    ::gpr::readcon_db_abi::requireCompatibleLibrary();
     try {
         std::filesystem::create_directories(db_path);
         trace_corpus_ = std::make_unique<readcon_db::Corpus>(db_path.c_str());

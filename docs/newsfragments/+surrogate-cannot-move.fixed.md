@@ -1,1 +1,0 @@
-A band the surrogate cannot move measures where it stands: a stationary inner exit with an open force, a kernel-support break on the first step, and an empty fixed-point selection all stage the open image at the point the surrogate reached, and a kernel-support break names its blocker ahead of any score-ranked target.
