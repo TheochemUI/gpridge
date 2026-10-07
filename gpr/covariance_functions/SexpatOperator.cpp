@@ -742,7 +742,9 @@ void Sexpat::predictMeanAlphaKPrepared(
     // k_i*scalar_i terms whose scalar_i carry max|alpha|~1e5 and cancel to an
     // O(1) result (~6 digits). Pure-double Neumaier summation keeps the
     // cancelled low-order bits deterministically.
-    std::vector<CompSum> A_p(static_cast<size_t>(n_pairs));
+    const auto product_mode = linalg::productMode();
+    std::vector<linalg::PredictProduct> A_p(static_cast<size_t>(n_pairs),
+                                           linalg::PredictProduct(product_mode));
     std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
 
     for (Eigen::Index m = 0; m < num_test; ++m) {
@@ -787,9 +789,9 @@ void Sexpat::predictMeanAlphaKPrepared(
         }
 
         // Reset A_p for this test point.
-        std::fill(A_p.begin(), A_p.end(), CompSum{});
+        for (auto& value : A_p) value.clear();
 
-        CompSum mu_E_acc;
+        linalg::PredictProduct mu_E_acc(product_mode);
         // Sum over training points.
         for (Eigen::Index i = 0; i < num_train; ++i) {
             // Compute dist_sq_i_m = 2 * Sum_p inv_l2_p * (u_p_i - v_p_m)^2
@@ -819,13 +821,13 @@ void Sexpat::predictMeanAlphaKPrepared(
             }
             const double scalar_i = scalar_acc.value();
             const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
-            mu_E_acc.add(k_i_m * scalar_i);
+            mu_E_acc.addProduct(k_i_m, scalar_i);
 
             // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[i][p]]
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
-                A_p[static_cast<size_t>(p)].add(
-                    k_i_m * (scalar_i * uv_scratch[static_cast<size_t>(p)] +
-                             cp_row[static_cast<size_t>(p)]));
+                A_p[static_cast<size_t>(p)].addProduct(
+                    k_i_m, scalar_i * uv_scratch[static_cast<size_t>(p)] +
+                               cp_row[static_cast<size_t>(p)]);
             }
         }
         mu_E_out(m) += mu_E_acc.value();
