@@ -32,7 +32,8 @@ SCHEME_II_HD uint32_t pow2_mod(int exponent, uint32_t modulus)
 
 SCHEME_II_HD uint32_t mul_mod(uint32_t left, uint32_t right, uint32_t modulus)
 {
-    return static_cast<uint32_t>((static_cast<uint64_t>(left) * right) % modulus);
+    return static_cast<uint32_t>((static_cast<uint64_t>(left) * right) %
+                                 modulus);
 }
 
 SCHEME_II_HD double scheme_ii_frexp(double value, int* exponent)
@@ -87,7 +88,7 @@ SCHEME_II_HD void split_significand(double value, int64_t* sig, int* exponent)
 template <typename Wide>
 SCHEME_II_HD bool wide_is_zero(const Wide& value)
 {
-    for (uint64_t limb : value.limb)
+    for (uint64_t limb: value.limb)
         if (limb != 0) return false;
     return true;
 }
@@ -117,7 +118,8 @@ SCHEME_II_HD SchemeIIWide wide_mul_small(SchemeIIWide value, uint32_t factor)
         const uint64_t low = value.limb[i] & 0xffffffffu;
         const uint64_t high = value.limb[i] >> 32;
         const uint64_t low_product = low * factor + (carry & 0xffffffffu);
-        const uint64_t high_product = high * factor + (carry >> 32) + (low_product >> 32);
+        const uint64_t high_product =
+            high * factor + (carry >> 32) + (low_product >> 32);
         value.limb[i] = (low_product & 0xffffffffu) | (high_product << 32);
         carry = high_product >> 32;
     }
@@ -175,7 +177,8 @@ SCHEME_II_HD int wide_msb(const Wide& value)
         if (value.limb[i] == 0) continue;
         int bit = 63;
         uint64_t word = value.limb[i];
-        while ((word & (static_cast<uint64_t>(1) << bit)) == 0) --bit;
+        while ((word & (static_cast<uint64_t>(1) << bit)) == 0)
+            --bit;
         return i * 64 + bit;
     }
     return -1;
@@ -191,7 +194,8 @@ SCHEME_II_HD uint64_t wide_extract_bits(const Wide& value, int low, int count)
         const int limb = index / 64;
         const int offset = index % 64;
         if (limb >= Wide::kLimbs) break;
-        if ((value.limb[limb] >> offset) & 1u) result |= static_cast<uint64_t>(1) << bit;
+        if ((value.limb[limb] >> offset) & 1u)
+            result |= static_cast<uint64_t>(1) << bit;
     }
     return result;
 }
@@ -242,7 +246,8 @@ SCHEME_II_HD double wide_unscale(const Wide& coefficient, int exponent)
     int binary = exponent;
     if (shift > 0) {
         mantissa = wide_extract_bits(coefficient, shift, 53);
-        const int round_bit = static_cast<int>(wide_extract_bits(coefficient, shift - 1, 1));
+        const int round_bit =
+            static_cast<int>(wide_extract_bits(coefficient, shift - 1, 1));
         const bool sticky = wide_any_low_bits(coefficient, shift - 1);
         if (round_bit && (sticky || (mantissa & 1ull))) ++mantissa;
         if (mantissa == (1ull << 53)) {
@@ -259,17 +264,20 @@ SCHEME_II_HD double wide_unscale(const Wide& coefficient, int exponent)
 
 }  // namespace
 
-SCHEME_II_HD bool scaleSchemeII(const double* left, const double* right, int length,
-                                SchemeIIIntegers* scaled)
+SCHEME_II_HD bool scaleSchemeII(const double* left, const double* right,
+                                int length, SchemeIIIntegers* scaled)
 {
-    if (scaled == nullptr || length < 0 || length > SchemeIIIntegers::kMaxTerms) return false;
+    if (scaled == nullptr || length < 0 || length > SchemeIIIntegers::kMaxTerms)
+        return false;
     scaled->length = length;
     int align = 0;
     bool have = false;
     for (int i = 0; i < length; ++i) {
-        if (!scheme_ii_isfinite(left[i]) || !scheme_ii_isfinite(right[i])) return false;
+        if (!scheme_ii_isfinite(left[i]) || !scheme_ii_isfinite(right[i]))
+            return false;
         split_significand(left[i], &scaled->left_sig[i], &scaled->left_exp[i]);
-        split_significand(right[i], &scaled->right_sig[i], &scaled->right_exp[i]);
+        split_significand(right[i], &scaled->right_sig[i],
+                          &scaled->right_exp[i]);
         if (scaled->left_sig[i] == 0 || scaled->right_sig[i] == 0) continue;
         const int product_exp = scaled->left_exp[i] + scaled->right_exp[i];
         if (!have || product_exp < align) align = product_exp;
@@ -279,12 +287,14 @@ SCHEME_II_HD bool scaleSchemeII(const double* left, const double* right, int len
     return true;
 }
 
-SCHEME_II_HD uint32_t modularProductSchemeII(const SchemeIIIntegers& scaled, uint32_t modulus)
+SCHEME_II_HD uint32_t modularProductSchemeII(const SchemeIIIntegers& scaled,
+                                             uint32_t modulus)
 {
     uint64_t acc = 0;
     for (int i = 0; i < scaled.length; ++i) {
         if (scaled.left_sig[i] == 0 || scaled.right_sig[i] == 0) continue;
-        const int shift = scaled.left_exp[i] + scaled.right_exp[i] - scaled.align_exp;
+        const int shift =
+            scaled.left_exp[i] + scaled.right_exp[i] - scaled.align_exp;
         if (shift < 0) continue;
         const uint32_t left = mod_i64(scaled.left_sig[i], modulus);
         const uint32_t right = mod_i64(scaled.right_sig[i], modulus);
@@ -306,8 +316,9 @@ SCHEME_II_HD SchemeIIWide crtSchemeII(const uint32_t* residues)
         const uint32_t current = schemeIIModulus(i);
         const uint32_t value_mod = wide_mod(value, current);
         const uint32_t modulus_mod = wide_mod(modulus, current);
-        uint32_t delta = residues[i] >= value_mod ? residues[i] - value_mod
-                                                  : current - (value_mod - residues[i]);
+        uint32_t delta = residues[i] >= value_mod
+                             ? residues[i] - value_mod
+                             : current - (value_mod - residues[i]);
         delta = mul_mod(delta, mod_inverse(modulus_mod, current), current);
         SchemeIIWide step = wide_mul_small(modulus, delta);
         value = wide_add(value, step);
@@ -328,12 +339,14 @@ SCHEME_II_HD SchemeIIWide crtSchemeII(const uint32_t* residues)
     return value;
 }
 
-SCHEME_II_HD double unscaleSchemeII(const SchemeIIWide& coefficient, int exponent)
+SCHEME_II_HD double unscaleSchemeII(const SchemeIIWide& coefficient,
+                                    int exponent)
 {
     return wide_unscale(coefficient, exponent);
 }
 
-SCHEME_II_HD void ExactProductAccumulator::add(const SchemeIIWide& coefficient, int exponent)
+SCHEME_II_HD void ExactProductAccumulator::add(const SchemeIIWide& coefficient,
+                                               int exponent)
 {
     Wide shifted{};
     shifted.negative = coefficient.negative;
@@ -343,7 +356,8 @@ SCHEME_II_HD void ExactProductAccumulator::add(const SchemeIIWide& coefficient, 
     for (int i = 0; i < SchemeIIWide::kLimbs; ++i) {
         if (coefficient.limb[i] == 0) continue;
         shifted.limb[word + i] |= coefficient.limb[i] << bits;
-        if (bits != 0) shifted.limb[word + i + 1] |= coefficient.limb[i] >> (64 - bits);
+        if (bits != 0)
+            shifted.limb[word + i + 1] |= coefficient.limb[i] >> (64 - bits);
     }
     if (total.negative == shifted.negative) {
         total = wide_add(total, shifted);
@@ -359,8 +373,8 @@ SCHEME_II_HD double ExactProductAccumulator::value() const
     return wide_unscale(total, kMinExponent);
 }
 
-SCHEME_II_HD bool takeSchemeIIWindow(const SchemeIIIntegers& scaled, char* consumed,
-                                     SchemeIIIntegers* window)
+SCHEME_II_HD bool takeSchemeIIWindow(const SchemeIIIntegers& scaled,
+                                     char* consumed, SchemeIIIntegers* window)
 {
     if (consumed == nullptr || window == nullptr) return false;
     int lead = 0;
@@ -395,22 +409,27 @@ SCHEME_II_HD bool takeSchemeIIWindow(const SchemeIIIntegers& scaled, char* consu
     return window->length > 0;
 }
 
-SCHEME_II_HD double schemeIIProductRaw(const double* left, const double* right, int length)
+SCHEME_II_HD double schemeIIProductRaw(const double* left, const double* right,
+                                       int length)
 {
     if (length < 0 || (length > 0 && (left == nullptr || right == nullptr)))
         return scheme_ii_nan();
     ExactProductAccumulator total{};
     for (int offset = 0; offset < length;) {
         const int remaining = length - offset;
-        const int count = remaining < SchemeIIIntegers::kMaxTerms ? remaining : SchemeIIIntegers::kMaxTerms;
+        const int count = remaining < SchemeIIIntegers::kMaxTerms
+                              ? remaining
+                              : SchemeIIIntegers::kMaxTerms;
         SchemeIIIntegers scaled{};
-        if (!scaleSchemeII(left + offset, right + offset, count, &scaled)) return scheme_ii_nan();
+        if (!scaleSchemeII(left + offset, right + offset, count, &scaled))
+            return scheme_ii_nan();
         char consumed[SchemeIIIntegers::kMaxTerms] = {};
         SchemeIIIntegers window{};
         while (takeSchemeIIWindow(scaled, consumed, &window)) {
             uint32_t residues[kSchemeIIModulusCount];
             for (int i = 0; i < kSchemeIIModulusCount; ++i)
-                residues[i] = modularProductSchemeII(window, schemeIIModulus(i));
+                residues[i] =
+                    modularProductSchemeII(window, schemeIIModulus(i));
             total.add(crtSchemeII(residues), window.align_exp);
         }
         offset += count;
