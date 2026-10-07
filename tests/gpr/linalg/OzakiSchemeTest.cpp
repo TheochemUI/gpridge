@@ -62,19 +62,29 @@ void report(const char* branch, Eigen::Index length, double shipped, double ozak
               << std::defaultfloat << "\n";
 }
 
-Eigen::VectorXd cancelling(Eigen::Index length, bool left_operand)
+void alternatingPi(Eigen::Index length, Eigen::VectorXd& left, Eigen::VectorXd& right)
 {
-    Eigen::VectorXd values(length);
-    for (Eigen::Index i = 0; i < length; ++i) {
-        const double fraction = static_cast<double>(i + 1) * std::ldexp(1.0, -27);
-        if (left_operand) {
-            values(i) = std::ldexp(1.0 + fraction, 28);
-        } else {
-            const double sign = (i % 2) == 0 ? 1.0 : -1.0;
-            values(i) = sign * (1.0 + fraction);
-        }
+    const double pi = std::acos(-1.0);
+    const double e = std::exp(1.0);
+    const Eigen::Index pairs = (length - 2) / 2;
+    Eigen::Index term = 0;
+    for (Eigen::Index pair = 0; pair < pairs; ++pair) {
+        left(term) = pi * 1.0e8;
+        right(term) = e;
+        ++term;
+        left(term) = -pi * 1.0e8;
+        right(term) = e;
+        ++term;
     }
-    return values;
+    while (term < length) {
+        left(term) = 0.0;
+        right(term) = 0.0;
+        ++term;
+    }
+    left(length - 2) = 1.0;
+    right(length - 2) = 1.0e-12;
+    left(length - 1) = 1.0;
+    right(length - 1) = 1.0e-12;
 }
 
 }  // namespace
@@ -88,6 +98,23 @@ TEST(OzakiSchemeI, SliceSumRebuildsTheOperand)
     for (const Eigen::VectorXd& slice : slices.slices) rebuilt += slice;
     for (Eigen::Index i = 0; i < values.size(); ++i)
         EXPECT_EQ(rebuilt(i), values(i)) << i;
+}
+
+TEST(OzakiSchemeI, WideExponentResidualIsKept)
+{
+    Eigen::VectorXd left = Eigen::VectorXd::Zero(64);
+    Eigen::VectorXd right = Eigen::VectorXd::Zero(64);
+    left(0) = std::ldexp(1.0, 1000);
+    left(1) = std::ldexp(1.0, -500);
+    right(0) = std::ldexp(1.0, -1000);
+    right(1) = std::ldexp(1.0, 500);
+    const gpr::linalg::SchemeISlices slices = gpr::linalg::splitSchemeI(left);
+    Eigen::VectorXd rebuilt = Eigen::VectorXd::Zero(left.size());
+    for (const Eigen::VectorXd& slice : slices.slices) rebuilt += slice;
+    for (Eigen::Index i = 0; i < left.size(); ++i)
+        EXPECT_EQ(rebuilt(i), left(i)) << i;
+    EXPECT_EQ(gpr::linalg::schemeIProduct(left, right), 2.0);
+    EXPECT_EQ(shippedProduct(left, right), 2.0);
 }
 
 TEST(OzakiSchemeI, OneSliceProductIsExactInBinary64)
@@ -117,26 +144,20 @@ TEST(OzakiSchemeI, RecordsErrorsOnBothTrainingSizeBranches)
     ASSERT_GT(sizes[1], 64);
     for (int branch = 0; branch < 2; ++branch) {
         const Eigen::Index length = sizes[branch];
-        const Eigen::VectorXd left = operand(length, 2, 3);
-        const Eigen::VectorXd right = operand(length, 5, 4);
+        Eigen::VectorXd left(length);
+        Eigen::VectorXd right(length);
+        alternatingPi(length, left, right);
         const double shipped = shippedProduct(left, right);
         const double ozaki = gpr::linalg::schemeIProduct(left, right);
         const __float128 reference = wideProduct(left, right);
         ASSERT_TRUE(std::isfinite(shipped));
         ASSERT_TRUE(std::isfinite(ozaki));
         ASSERT_TRUE(std::isfinite(static_cast<double>(reference)));
+        const double shipped_error = absError(shipped, reference);
+        const double ozaki_error = absError(ozaki, reference);
         report(branches[branch], length, shipped, ozaki, reference);
-
-        const Eigen::VectorXd cancel_left = cancelling(length, true);
-        const Eigen::VectorXd cancel_right = cancelling(length, false);
-        const double cancel_shipped = shippedProduct(cancel_left, cancel_right);
-        const double cancel_ozaki = gpr::linalg::schemeIProduct(cancel_left, cancel_right);
-        const __float128 cancel_reference = wideProduct(cancel_left, cancel_right);
-        ASSERT_TRUE(std::isfinite(cancel_shipped));
-        ASSERT_TRUE(std::isfinite(cancel_ozaki));
-        const std::string cancelling_branch = std::string(branches[branch]) + "_cancelling";
-        report(cancelling_branch.c_str(), length, cancel_shipped, cancel_ozaki,
-               cancel_reference);
+        EXPECT_GT(shipped_error, 0.0) << branches[branch];
+        EXPECT_LT(ozaki_error, shipped_error) << branches[branch];
     }
 }
 
