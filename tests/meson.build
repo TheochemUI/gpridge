@@ -289,6 +289,7 @@ test_array = [  #
     ['test_iterative_solver', files('gpr/linalg/IterativeSolverTest.cpp')],
     ['test_ozaki_scheme', files('gpr/linalg/OzakiSchemeTest.cpp')],
     ['test_ozaki_scheme_ii', files('gpr/linalg/OzakiSchemeIITest.cpp')],
+    ['test_predict_product', files('gpr/linalg/PredictProductTest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],

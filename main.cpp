@@ -24,6 +24,7 @@
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
 #include "gpr/neb/OCINEBController.h"
@@ -675,6 +676,20 @@ CliArgs parseCli(int argc, char** argv)
 
     using namespace Argum;
     Parser parser;
+
+    parser.add(Option("--predict-sum")
+                   .argName("compensated|scheme1|scheme2|kernel_float")
+                   .help("Predict product. compensated is the Neumaier sum and "
+                         "the default. scheme1 is Ozaki Scheme I, scheme2 is "
+                         "Ozaki Scheme II, and kernel_float is the Scheme II "
+                         "product formed with kernel_float vectors.")
+                   .handler([](std::string_view value) {
+                       const std::string text(value);
+                       if (!gpr::linalg::selectPredictProduct(text.c_str())) {
+                           std::cerr << "unknown --predict-sum " << text << "\n";
+                           std::exit(2);
+                       }
+                   }));
 
     parser.add(
         Option("--help").help("show this help message and exit").handler([&]() {

@@ -26,6 +26,29 @@ inline ProductMode productMode()
     return ProductMode::Compensated;
 }
 
+// User-facing choice for --predict-sum. Null, empty, and compensated clear the
+// variable so the product stays the Neumaier sum. Unknown names are refused.
+inline bool selectPredictProduct(const char* value)
+{
+    if (value == nullptr || value[0] == '\0' || std::strcmp(value, "compensated") == 0) {
+        unsetenv("GPR_PREDICT_SUM");
+        return true;
+    }
+    if (std::strcmp(value, "scheme1") == 0 || std::strcmp(value, "scheme2") == 0 ||
+        std::strcmp(value, "kernel_float") == 0) {
+        setenv("GPR_PREDICT_SUM", value, 1);
+        return true;
+    }
+    return false;
+}
+
+inline constexpr const char* kPredictSumOption =
+    "--predict-sum <compensated|scheme1|scheme2|kernel_float>";
+inline constexpr const char* kPredictSumHelp =
+    "Predict product. compensated is the Neumaier sum and the default. "
+    "scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float "
+    "is the Scheme II product formed with kernel_float vectors.";
+
 double evaluateStoredProduct(const double* left, const double* right, int length, ProductMode mode);
 
 /// Neumaier summation with explicit product residuals. The two components
