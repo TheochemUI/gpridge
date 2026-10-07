@@ -630,7 +630,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     const auto _t0 = std::chrono::steady_clock::now();
     accumulateCrossCovarianceMatVecLocal(
         R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2, *const_cov_fun,
-        a_unpermuted, EG_R_local, training_cholesky_is_distributed_);
+        a_unpermuted, EG_R_local, training_cholesky_is_distributed_, true);
     const auto _t1 = std::chrono::steady_clock::now();
     {
         // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6):
@@ -746,7 +746,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             accumulateCrossCovarianceMatVecLocal(
                 R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
                 *sexpat_cov_func, a_unpermuted, tmp,
-                training_cholesky_is_distributed_);
+                training_cholesky_is_distributed_, true);
             EG_R_local += tmp;
         }
     }
@@ -773,7 +773,17 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     KK = permuteTrainingRows(KK);
 
     // EG_R = KK'*a;
-    EG_R.noalias() = KK.transpose() * a;
+    const auto product_mode = linalg::productMode();
+    if (product_mode == linalg::ProductMode::Compensated) {
+        EG_R.noalias() = KK.transpose() * a;
+    } else {
+        EG_R.resize(KK.cols());
+        for (Eigen::Index col = 0; col < KK.cols(); ++col) {
+            const Eigen::VectorXd values = KK.col(col);
+            EG_R(col) = linalg::evaluateStoredProduct(values.data(), a.data(),
+                                static_cast<int>(a.size()), product_mode);
+        }
+    }
 #endif
 
     // E_R = EG_R(1:N_im,1);
