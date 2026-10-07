@@ -671,8 +671,7 @@ void Sexpat::predictMeanAlphaKPrepared(
         for (Eigen::Index m = 0; m < x_test.rows(); ++m) {
             linalg::PredictProduct energy(product_mode);
             std::vector<linalg::PredictProduct> gradient(
-                product_mode == linalg::ProductMode::Compensated ? 0
-                                                                 : prepared.dof,
+                static_cast<size_t>(prepared.dof),
                 linalg::PredictProduct(product_mode));
             for (Eigen::Index i = 0; i < prepared.num_train; ++i) {
                 const auto& training = prepared.cutoff_rows[i];
@@ -700,10 +699,7 @@ void Sexpat::predictMeanAlphaKPrepared(
                     });
                 const double kernel = magnSigma2 * std::exp(-distance.value());
                 const double coefficient = prepared.alpha_E[i] - linear.value();
-                if (product_mode == linalg::ProductMode::Compensated)
-                    mu_E_out(m) += kernel * coefficient;
-                else
-                    energy.addProduct(kernel, coefficient);
+                energy.addProduct(kernel, coefficient);
                 forEachCutoffPair(
                     training, query[m],
                     [&](const CutoffPairFeature* a,
@@ -713,36 +709,21 @@ void Sexpat::predictMeanAlphaKPrepared(
                         const double delta = (a ? a->value : 0.0) - b->value;
                         const double weight =
                             a ? weights[a - training.data()] : 0.0;
-                        if (product_mode != linalg::ProductMode::Compensated) {
-                            const double factor =
-                                2.0 * inverse * (delta * coefficient + weight);
-                            for (int xyz = 0; xyz < 3; ++xyz) {
-                                const double component =
-                                    factor * b->gradient(xyz);
-                                gradient[3 * b->first + xyz].addProduct(
-                                    kernel, component);
-                                if (b->second < prepared.dof / 3)
-                                    gradient[3 * b->second + xyz].addProduct(
-                                        kernel, -component);
-                            }
-                            return;
+                        const double factor =
+                            2.0 * inverse * (delta * coefficient + weight);
+                        for (int xyz = 0; xyz < 3; ++xyz) {
+                            const double component = factor * b->gradient(xyz);
+                            gradient[3 * b->first + xyz].addProduct(kernel,
+                                                                    component);
+                            if (b->second < prepared.dof / 3)
+                                gradient[3 * b->second + xyz].addProduct(
+                                    kernel, -component);
                         }
-                        const Eigen::RowVector3d contribution =
-                            (2.0 * kernel * inverse *
-                             (delta * coefficient + weight)) *
-                            b->gradient.transpose();
-                        mu_G_out.template block<1, 3>(m, 3 * b->first) +=
-                            contribution;
-                        if (b->second < prepared.dof / 3)
-                            mu_G_out.template block<1, 3>(m, 3 * b->second) -=
-                                contribution;
                     });
             }
-            if (product_mode != linalg::ProductMode::Compensated) {
-                mu_E_out(m) += energy.value();
-                for (Eigen::Index d = 0; d < prepared.dof; ++d)
-                    mu_G_out(m, d) += gradient[d].value();
-            }
+            mu_E_out(m) += energy.value();
+            for (Eigen::Index d = 0; d < prepared.dof; ++d)
+                mu_G_out(m, d) += gradient[d].value();
         }
         return;
     }

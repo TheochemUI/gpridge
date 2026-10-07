@@ -54,6 +54,12 @@ inline constexpr const char* kPredictSumHelp =
 double evaluateStoredProduct(const double* left, const double* right,
                              int length, ProductMode mode);
 
+// Column-major matrix-vector product. Every mode, including compensated,
+// evaluates each column with evaluateStoredProduct.
+void contractPredictionMatrix(const double* column_major, int rows, int cols,
+                              const double* coefficients, double* output,
+                              ProductMode mode);
+
 struct StoredProduct {
     const double* left;
     const double* right;
