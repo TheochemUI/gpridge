@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <iomanip>
+#include <iostream>
 #include <stdexcept>
 
 #include "../../../gpr/linalg/CertifiedProduct.h"
@@ -24,43 +26,49 @@ double throughSum(const double* left, const double* right, int length)
 
 TEST(PredictProduct, SelectorMatchesCompensatedAndNamesEachMode)
 {
-    const double left[] = {1.0, -2.0, 0.5, 4.0};
-    const double right[] = {3.0, 0.5, -8.0, 0.25};
-    const int length = 4;
+    // 2^54 + 1 - 2^54. A plain dot returns 0. The compensated sum returns 1.
+    const double left[] = {0x1p54, 1.0, -0x1p54};
+    const double right[] = {1.0, 1.0, 1.0};
+    const int length = 3;
+    std::cout << std::setprecision(17);
+    gpr::linalg::CompensatedSum neumaier;
+    for (int i = 0; i < length; ++i)
+        neumaier.addProduct(left[i], right[i]);
+    const double expected = neumaier.value();
+
+    const auto evaluate = [&](const char* label) {
+        double result = 0.0;
+        gpr::linalg::contractPredictionMatrix(
+            left, length, 1, right, &result, gpr::linalg::productMode());
+        std::cout << label << result << std::endl;
+        return result;
+    };
 
     ASSERT_TRUE(gpr::linalg::selectPredictProduct(nullptr));
     EXPECT_EQ(gpr::linalg::productMode(),
               gpr::linalg::ProductMode::Compensated);
-    gpr::linalg::CompensatedSum shipped;
-    for (int i = 0; i < length; ++i)
-        shipped.addProduct(left[i], right[i]);
-    EXPECT_EQ(throughSum(left, right, length), shipped.value());
+    const double unset = evaluate("unset_mode=compensated unset_result=");
+    EXPECT_EQ(unset, expected);
 
     ASSERT_TRUE(gpr::linalg::selectPredictProduct("scheme1"));
     EXPECT_EQ(gpr::linalg::productMode(), gpr::linalg::ProductMode::SchemeI);
-    Eigen::Map<const Eigen::VectorXd> left_terms(left, length);
-    Eigen::Map<const Eigen::VectorXd> right_terms(right, length);
-    EXPECT_EQ(throughSum(left, right, length),
-              gpr::linalg::schemeIProduct(left_terms, right_terms));
+    EXPECT_EQ(evaluate("scheme1_result="), expected);
 
     ASSERT_TRUE(gpr::linalg::selectPredictProduct("scheme2"));
     EXPECT_EQ(gpr::linalg::productMode(), gpr::linalg::ProductMode::SchemeII);
-    EXPECT_EQ(throughSum(left, right, length),
-              gpr::linalg::schemeIIProductRaw(left, right, length));
+    EXPECT_EQ(evaluate("scheme2_result="), expected);
 
     ASSERT_TRUE(gpr::linalg::selectPredictProduct("kernel_float"));
     EXPECT_EQ(gpr::linalg::productMode(),
               gpr::linalg::ProductMode::KernelFloat);
-    EXPECT_NE(gpr::linalg::productMode(),
-              gpr::linalg::ProductMode::Compensated);
-    EXPECT_NE(gpr::linalg::productMode(), gpr::linalg::ProductMode::SchemeI);
-    EXPECT_NE(gpr::linalg::productMode(), gpr::linalg::ProductMode::SchemeII);
+    EXPECT_EQ(evaluate("kernel_float_result="), expected);
 
     EXPECT_FALSE(gpr::linalg::selectPredictProduct("no-such-product"));
     ASSERT_TRUE(gpr::linalg::selectPredictProduct("compensated"));
     EXPECT_EQ(gpr::linalg::productMode(),
               gpr::linalg::ProductMode::Compensated);
-    EXPECT_EQ(throughSum(left, right, length), shipped.value());
+    EXPECT_EQ(evaluate("compensated_result="), expected);
+    EXPECT_EQ(unset, expected);
 }
 
 TEST(PredictProduct, TrainingPartsRemainValidInEveryPredictionMode)
