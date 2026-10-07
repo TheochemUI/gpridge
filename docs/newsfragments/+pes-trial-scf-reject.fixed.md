@@ -1,1 +1,1 @@
-A true-PES exception on a GP trial (mopacc SCF failure at a proposed geometry) is rejected and the last accepted midpoint is restored, instead of aborting the process.
+A true-PES exception on a GP trial (for example an SCF failure at a proposed geometry) rejects the trial and restores the last accepted midpoint instead of aborting the process.

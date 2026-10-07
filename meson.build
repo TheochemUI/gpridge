@@ -46,13 +46,15 @@ fs = import('fs')
 # Its dependency propagates to executables before the compiler's libc links.
 if get_option('allocator') == 'mimalloc'
     mimalloc_options = cmake.subproject_options()
-    mimalloc_options.add_cmake_defines({
-        'MI_BUILD_SHARED': true,
-        'MI_BUILD_STATIC': false,
-        'MI_BUILD_OBJECT': false,
-        'MI_BUILD_TESTS': false,
-        'MI_OVERRIDE': true,
-    })
+    mimalloc_options.add_cmake_defines(
+        {
+            'MI_BUILD_SHARED': true,
+            'MI_BUILD_STATIC': false,
+            'MI_BUILD_OBJECT': false,
+            'MI_BUILD_TESTS': false,
+            'MI_OVERRIDE': true,
+        },
+    )
     mimalloc_project = cmake.subproject('mimalloc', options: mimalloc_options)
     gpr_optim_deps += mimalloc_project.dependency('mimalloc')
     gpr_optim_args += ['-DUSE_MIMALLOC']
@@ -418,9 +420,12 @@ gpr_optim_sources = files(
     'gpr/potentials/PotentialWrapper.cpp',
     'gpr/potentials/ActiveGP.cpp',
     'gpr/potentials/ActiveGPPotential.cpp',
+    'gpr/potentials/EnginePotential.cpp',
+    'gpr/potentials/EngineRegistry.cpp',
     'gpr/potentials/NestedEngineOracle.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
     'gpr/auxiliary/Distance.cpp',
+    'gpr/auxiliary/Sha256.cpp',
     'gpr/auxiliary/MlflowFileStore.cpp',
     'gpr/auxiliary/CutoffNeighbors.cpp',
     'gpr/auxiliary/PairCutoff.cpp',
@@ -848,28 +853,39 @@ rgmin_opt = get_option('use_rgmin')
 if not rgmin_opt.disabled()
     rgmin_dep = dependency('rgmin', required: rgmin_opt.enabled())
     if rgmin_dep.found()
-        # The C ABI gpr_optim calls: major 1, minor 27 or newer (solver reuse,
-        # scaled conjugate gradients, the lowest eigenpair). Keep in step with
-        # GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
+        # The C ABI gpr_optim calls: major 1, minor 28 or newer (28 makes
+        # rgmin_solver_rebase reset the step scale and the acceptance
+        # window). Keep in step with GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
+        # The header is read through the dependency: its own include
+        # directories for the subproject, the dependency for an installed
+        # rgmin. gpr/ml/RgminAbi.h repeats the test at compile time for any
+        # other provider.
+        rgmin_cpp = meson.get_compiler('cpp')
+        rgmin_abi_prefix = '#include <rgmin.h>'
         rgmin_abi_major = ''
         rgmin_abi_minor = ''
         if rgmin_dep.type_name() == 'internal'
-            # The subproject's own header: a declared dependency cannot be
-            # handed to the compiler checks, so the two defines are read
-            # from the file.
-            rgmin_header = fs.read(
-                meson.project_source_root() / 'subprojects' / 'rgmin' / 'include' / 'rgmin.h',
-            )
-            foreach line : rgmin_header.split('\n')
-                if line.startswith('#define RGMIN_ABI_VERSION_MAJOR ')
-                    rgmin_abi_major = line.split(' ')[2].strip()
-                elif line.startswith('#define RGMIN_ABI_VERSION_MINOR ')
-                    rgmin_abi_minor = line.split(' ')[2].strip()
-                endif
-            endforeach
+            rgmin_sub = subproject('rgmin', required: false)
+            if rgmin_sub.found()
+                rgmin_incdir = rgmin_sub.get_variable('_incdir', [])
+                rgmin_abi_major = rgmin_cpp.get_define(
+                    'RGMIN_ABI_VERSION_MAJOR',
+                    prefix: rgmin_abi_prefix,
+                    include_directories: rgmin_incdir,
+                )
+                rgmin_abi_minor = rgmin_cpp.get_define(
+                    'RGMIN_ABI_VERSION_MINOR',
+                    prefix: rgmin_abi_prefix,
+                    include_directories: rgmin_incdir,
+                )
+            else
+                message(
+                    'rgmin is provided by a parent project; its ABI is checked by static_assert at compile time',
+                )
+                rgmin_abi_major = '1'
+                rgmin_abi_minor = '28'
+            endif
         else
-            rgmin_abi_prefix = '#include <rgmin.h>'
-            rgmin_cpp = meson.get_compiler('cpp')
             rgmin_abi_major = rgmin_cpp.get_define(
                 'RGMIN_ABI_VERSION_MAJOR',
                 prefix: rgmin_abi_prefix,
@@ -881,9 +897,9 @@ if not rgmin_opt.disabled()
                 dependencies: rgmin_dep,
             )
         endif
-        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 27
+        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 28
             error(
-                'rgmin C ABI 1.27 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@'.format(
+                'rgmin C ABI 1.28 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
                     rgmin_abi_major,
                     rgmin_abi_minor,
                 ),
@@ -963,7 +979,47 @@ endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+# The rgpot-core C ABI gpr_optim is written against: major 1, minor 0 or a
+# newer minor (the minor that introduced the stamp). Keep in step with
+# GPR_RGPOT_ABI_* in gpr/potentials/RgpotAbi.h. Builds of rgpot without the
+# Rust core ship no rgpot.h and no stamp.
+rgpot_core_header = meson.project_source_root() / 'subprojects' / 'rgpot' / 'rgpot-core' / 'include' / 'rgpot.h'
+if fs.is_file(rgpot_core_header)
+    rgpot_abi_major = ''
+    rgpot_abi_minor = ''
+    foreach line : fs.read(rgpot_core_header).split('\n')
+        if line.startswith('#define RGPOT_ABI_VERSION_MAJOR ')
+            rgpot_abi_major = line.split(' ')[2].strip()
+        elif line.startswith('#define RGPOT_ABI_VERSION_MINOR ')
+            rgpot_abi_minor = line.split(' ')[2].strip()
+        endif
+    endforeach
+    if rgpot_abi_major != '1' or rgpot_abi_minor == ''
+        error(
+            'rgpot-core C ABI 1.0 or a newer minor of major 1 is required; subprojects/rgpot declares @0@.@1@'.format(
+                rgpot_abi_major,
+                rgpot_abi_minor,
+            ),
+        )
+    endif
+else
+    warning(
+        'rgpot ABI unverified in this configuration: subprojects/rgpot ships no rgpot-core header, so the rgpot-core stamp is neither asserted nor compared at run time; the run-time report lists it as UNVERIFIED',
+    )
+endif
 gpr_optim_deps += rgpot_dep
+# The CPMD oracle dlopens this plugin. It is the rgpot engine ABI in front of
+# CPMDPot, which itself dlopens libcpmdc.so. A build without Cap'n Proto cannot
+# serialise CPMDParams, so the plugin is absent there.
+if get_option('use_capnp')
+    shared_library(
+        'cpmd_engine',
+        'gpr/potentials/CpmdEngineAbi.cc',
+        dependencies: rgpot_dep,
+        cpp_args: gpr_optim_args,
+        install: true,
+    )
+endif
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
 gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
 
@@ -1338,6 +1394,24 @@ if get_option('with_tests')
         install_rpath: gprn_rpath,
         install: true,
     )
+    if get_option('use_rgpot_uma')
+        # Direct UMA and the engine plugin in one process, on stored
+        # reference geometries (tests/data/engine_parity).
+        executable(
+            'engine_parity',
+            files('tests/gpr/potentials/EngineParityTool.cpp'),
+            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+            link_with: gprd_link_with,
+            include_directories: include_directories('tests/gpr/potentials'),
+            cpp_args: gpr_optim_args,
+            override_options: ['cpp_std=c++20'],
+            link_language: 'cpp',
+            link_depends: openblas_uma_link_depends,
+            build_rpath: gprn_rpath,
+            install_rpath: gprn_rpath,
+            install: false,
+        )
+    endif
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         _hidden_cblas_args = [
             meson.project_source_root() / 'scripts' / 'check_openblas_hidden.py',
@@ -1421,8 +1495,8 @@ if get_option('do_install')
             'AdditionalFunctionality.h',
             'AdditionalFunctionality.inl',
             'CutoffNeighbors.h',
-            'ElementPairContactFloor.h',
             'Distance.h',
+            'ElementPairContactFloor.h',
             'Gradient.h',
             'InternalCoordinates.h',
             'InverseDistanceDescriptor.h',
@@ -1446,7 +1520,10 @@ if get_option('do_install')
             'ConstantCF.h',
             'ConstantCF.inl',
             'ConstrainedChartCovariance.h',
+            'EnvironmentGpuApi.h',
+            'EnvironmentKernelWork.h',
             'FeatomicEnvironmentDescriptor.h',
+            'GaussianEnvironmentWeights.h',
             'GeodesicHeatEnergyForceKernel.h',
             'KernelOperator.h',
             'ManifoldEnergyForceKernel.h',
@@ -1455,9 +1532,6 @@ if get_option('do_install')
             'SexpatCF.inl',
             'SpeciesEnvironmentKernel.h',
             'StationaryChartKernel.h',
-            'EnvironmentGpuApi.h',
-            'EnvironmentKernelWork.h',
-            'GaussianEnvironmentWeights.h',
         ],
         'gpr/dimer': [
             'Dimer.h',
@@ -1465,23 +1539,25 @@ if get_option('do_install')
         'gpr/linalg': [
             'Backend.h',
             'BackendContext.h',
-            'LocalExecutor.h',
-            'LinalgThreads.h',
-            'EnvironmentGpuExecutor.h',
-            'CholeskyUpdate.h',
             'CholeskyPanels.h',
+            'CholeskyUpdate.h',
+            'CholmodBackend.h',
             'CompensatedSum.h',
             'OzakiScheme.h',
             'CovarianceEquilibration.h',
             'CusolverBackend.h',
+            'DenseFactorOperations.h',
             'DenseLLTInverse.h',
             'DistributedState.h',
             'EigenBackend.h',
+            'EnvironmentGpuExecutor.h',
             'KernelInverse.h',
             'KokkosBackend.h',
+            'LinalgThreads.h',
+            'LocalExecutor.h',
             'MpiCollectives.h',
-            'MpiContext.h',
             'MpiCommunicator.h',
+            'MpiContext.h',
             'MpiThreading.h',
             'ProbeExecutor.h',
             'ScalapackBackend.h',
@@ -1497,19 +1573,18 @@ if get_option('do_install')
             'Ceres.inl',
             'GaussianProcessRegression.h',
             'GaussianProcessRegression.inl',
-            'ObservationAcquisition.h',
-            'ScaleFreeTrustRegion.h',
-            'TrustRadius.h',
             'MapLBFGS.h',
             'MapLBFGS.inl',
             'MapObjective.h',
+            'MapPriorBarrier.h',
             'ModeRefitPolicy.h',
             'ObservationAcquisition.h',
-            'MapPriorBarrier.h',
             'ParamOpt.h',
             'PermutationUtils.h',
             'PhaseTimers.h',
             'RFFModel.h',
+            'RgminAbi.h',
+            'RgminObjective.h',
             'RgminOpt.h',
             'RgminOpt.inl',
             'RgminScg.h',
@@ -1518,12 +1593,6 @@ if get_option('do_install')
             'SCG.inl',
             'ScaleFreeTrustRegion.h',
             'StudentTProcessRegression.h',
-            'PhaseTimers.h',
-            'RgminObjective.h',
-            'RgminOpt.h',
-            'RgminScg.h',
-            'RgminOpt.inl',
-            'RgminScg.inl',
             'TrustRadius.h',
         ],
         'gpr/ml/gp': [
@@ -1563,16 +1632,15 @@ if get_option('do_install')
         'gpr/prior': [
             'CovalentBondPrior.h',
             'MorsePriorMean.h',
+            'PopulationPrior.h',
             'PriorBase.h',
             'PriorGaussian.h',
-            'PopulationPrior.h',
             'PriorLogNormal.h',
             'PriorLogUnif.h',
             'PriorMeanHessian.h',
             'PriorSqrtt.h',
             'PriorT.h',
             'PriorUnif.h',
-            'PopulationPrior.h',
             'ZBLPriorMean.h',
         ],
         'managers/io': [
@@ -1580,6 +1648,7 @@ if get_option('do_install')
             'FileManager.h',
             'FileManager.inl',
             'LogManager.h',
+            'ReadconDbAbi.h',
             'SeedKernel.h',
         ],
         'structures': [

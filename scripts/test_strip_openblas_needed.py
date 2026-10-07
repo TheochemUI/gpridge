@@ -41,7 +41,9 @@ def main() -> int:
                     check=True,
                 )
                 original = source.read_bytes()
-            proc = _run([sys.executable, str(SCRIPT), str(source), str(target), str(runtime)])
+            proc = _run(
+                [sys.executable, str(SCRIPT), str(source), str(target), str(runtime)]
+            )
             assert proc.returncode == 0, proc
             assert source.read_bytes() == original
             search = _run(["patchelf", "--print-rpath", str(target)])

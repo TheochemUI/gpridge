@@ -1,1 +1,0 @@
-The force-posterior readiness ceiling scales with the coordinate count, so a trace summed over every coordinate is no longer held to a per-coordinate bound; with a fixed nugget that had made every unobserved image unresolved and the band measured one image per outer.

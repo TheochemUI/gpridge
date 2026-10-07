@@ -1,1 +1,0 @@
-StationaryKernel requires a squared distance and a radial function of that distance. The check covers the value calls. A distance that returns twice the squared gap still satisfies the distance name, and its covariance is the radial of that doubled square.

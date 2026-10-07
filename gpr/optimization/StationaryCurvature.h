@@ -47,8 +47,7 @@ inline double axisStencilDirectionalCubic(
     for (Eigen::Index j = 0; j < axes.cols(); ++j) {
         const Eigen::VectorXd action = second_differences.col(j);
         coefficient += measuredCubicColumnContribution(
-            axes.col(j).dot(mode), mode.dot(action),
-            axes.col(j).dot(action));
+            axes.col(j).dot(mode), mode.dot(action), axes.col(j).dot(action));
     }
     return coefficient;
 }

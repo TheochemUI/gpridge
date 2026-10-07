@@ -69,11 +69,10 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                                  : RGMIN_SCG_ABSOLUTE_INFINITY;
 
     rgmin_report_t report{};
-    const rgmin_status_t st =
-        rgmin_minimize_scg_with_options(
-            &rgminEval<Ctx>, &rgminGrad<Ctx>,
-            ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr, &ctx, xt.get(),
-            &ctrl, &params, &options, &report);
+    const rgmin_status_t st = rgmin_minimize_scg_with_options(
+        &rgminEval<Ctx>, &rgminGrad<Ctx>,
+        ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr, &ctx, xt.get(), &ctrl,
+        &params, &options, &report);
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
         failedOptim = true;

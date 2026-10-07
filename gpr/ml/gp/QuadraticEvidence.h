@@ -24,24 +24,25 @@ inline double quadraticEvidenceGain(double gradient, double curvature,
     };
     double gain = std::max({0.0, decrease(lower_step), decrease(upper_step)});
     if (curvature > 0.0) {
-        const double step = std::clamp(-gradient / curvature,
-                                       lower_step, upper_step);
+        const double step =
+            std::clamp(-gradient / curvature, lower_step, upper_step);
         gain = std::max(gain, decrease(step));
     }
     return gain;
 }
 
 inline EvidenceScreen screenQuadraticEvidence(double gradient, double lower,
-                                               double upper, double cost,
-                                               double lower_step,
-                                               double upper_step)
+                                              double upper, double cost,
+                                              double lower_step,
+                                              double upper_step)
 {
     if (!std::isfinite(gradient) || !std::isfinite(lower) ||
-        !std::isfinite(upper) || !std::isfinite(cost) ||
-        upper < lower || cost < 0.0)
+        !std::isfinite(upper) || !std::isfinite(cost) || upper < lower ||
+        cost < 0.0)
         return EvidenceScreen::Unresolved;
     const auto gain = [=](double curvature) {
-        return quadraticEvidenceGain(gradient, curvature, lower_step, upper_step);
+        return quadraticEvidenceGain(gradient, curvature, lower_step,
+                                     upper_step);
     };
     // Increasing curvature increases the quadratic at every feasible step,
     // so its best achievable decrease is nonincreasing in curvature.

@@ -1688,9 +1688,8 @@ TEST_CASE("StableBasisND: LAPACK RRR dual weights match exact posterior action",
     CHECK(quad_rel < 1e-8);
 }
 
-TEST_CASE(
-    "StableBasisND: LAPACK RRR factorization is repeatable bit for bit",
-    "[hssvd][dual][lapack]")
+TEST_CASE("StableBasisND: LAPACK RRR factorization is repeatable bit for bit",
+          "[hssvd][dual][lapack]")
 {
     // Independent factorizations must preserve the retained spectrum and
     // basis exactly for a fixed kernel and LAPACK implementation.
@@ -1700,7 +1699,8 @@ TEST_CASE(
     std::normal_distribution<double> nd(0.0, 1.0);
     Eigen::MatrixXd Z(n, r);
     for (Eigen::Index i = 0; i < n; ++i)
-        for (Eigen::Index j = 0; j < r; ++j) Z(i, j) = nd(rng);
+        for (Eigen::Index j = 0; j < r; ++j)
+            Z(i, j) = nd(rng);
     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
     const Eigen::MatrixXd U =
         qr.householderQ() * Eigen::MatrixXd::Identity(n, r);

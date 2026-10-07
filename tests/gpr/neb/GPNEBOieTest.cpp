@@ -2998,10 +2998,10 @@ TEST(GPNEBTest, ContinuationRewardCountsOnlyImprovementOfTheBestMerit)
     EXPECT_DOUBLE_EQ(oieContinuationReward(0.65, 0.55), (0.65 - 0.55) / 0.65);
     EXPECT_DOUBLE_EQ(oieContinuationReward(0.65, 0.0), 1.0);
     EXPECT_TRUE(std::isnan(oieContinuationReward(0.0, 0.5)));
-    EXPECT_TRUE(std::isnan(oieContinuationReward(
-        std::numeric_limits<double>::infinity(), 0.5)));
-    EXPECT_TRUE(std::isnan(oieContinuationReward(
-        0.65, std::numeric_limits<double>::quiet_NaN())));
+    EXPECT_TRUE(std::isnan(
+        oieContinuationReward(std::numeric_limits<double>::infinity(), 0.5)));
+    EXPECT_TRUE(std::isnan(
+        oieContinuationReward(0.65, std::numeric_limits<double>::quiet_NaN())));
 }
 
 TEST(GPNEBTest, LowerBarrierActionRequiresPathEvidence)

@@ -3771,8 +3771,8 @@ bool applyOieMeasuredClimbingImageStep(
     // length: only the shrinking radius made the force fall. Restoring the
     // full radius then repeats the same sequence of rejected halvings from
     // a point that has not moved.
-    const bool marginal =
-        accepted && (true_force - stepped_force) < 0.1 * (true_force - conv_tol);
+    const bool marginal = accepted && (true_force - stepped_force) <
+                                          0.1 * (true_force - conv_tol);
     if (marginal_progress != nullptr) *marginal_progress = marginal;
     if (accepted) {
         image.positions = stepped;
@@ -7633,6 +7633,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdLocalPosteriorActiveSetSize(
         config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
+    gp.setOutputScaleFloor(config.output_scale_floor);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
@@ -7648,6 +7649,9 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setLengthScaleSeedChemicalFloor(config.ls_seed_chemical_floor);
     gp.setPrincipledNugget(config.principled_nugget);
     gp.setSubsetFailureEscalation(config.subset_failure_escalation);
+    gp.setRgminInitialLogMove(config.rgmin_initial_log_move);
+    gp.setRgminInitialLogMoveWholeSession(
+        config.rgmin_initial_log_move_whole_session);
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
     if (config.scalapack_block_size > 0)
@@ -14730,8 +14734,9 @@ GPNEBResult runGpOieNeb(
                 recovery_growth_backtrack_target.clear();
                 recordLatestClimbRestartSnapshot(conv_ci_idx,
                                                  /*from_drift=*/false);
-                // A marginal step leaves the model at the previous best
-                // climb unchanged, so its contracted radius still applies.
+                // A marginal step leaves the stored radius at zero, which
+                // spends the measured-step radius of this image; the zero
+                // survives the best-climb snapshot reset above.
                 if (marginal_step)
                     measured_step_radius[conv_ci_idx] = marginal_radius;
                 frozen_sweep = false;

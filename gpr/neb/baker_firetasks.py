@@ -203,7 +203,8 @@ def _runtime_artifacts(root: Path, gprn: Path) -> dict[str, dict[str, int | str]
         "rgpot/LennardJones/liblennard_jones.so": build
         / "subprojects/rgpot/CppCore/rgpot/LennardJones/liblennard_jones.so",
         "subprojects/ira/lib/libira.so": root / "subprojects/ira/lib/libira.so",
-        "subprojects/ira_stripped/libira.so": build / "subprojects/ira_stripped/libira.so",
+        "subprojects/ira_stripped/libira.so": build
+        / "subprojects/ira_stripped/libira.so",
     }
     artifacts: dict[str, dict[str, int | str]] = {}
     for name, path in candidates.items():
@@ -235,9 +236,7 @@ def collect_run_provenance(root: Path, gprn: Path) -> dict[str, Any]:
         "algorithm_sha": _git_revision(root, ALGORITHM_PATHS),
         "source_tracked_clean": _tracked_tree_clean(root),
         "rgpot_sha": _git_revision(rgpot) if rgpot.is_dir() else None,
-        "rgpot_tracked_clean": (
-            _tracked_tree_clean(rgpot) if rgpot.is_dir() else None
-        ),
+        "rgpot_tracked_clean": (_tracked_tree_clean(rgpot) if rgpot.is_dir() else None),
         "gprn_path": str(gprn),
         "gprn_sha256": _sha256(gprn),
         "gprn_size": stat.st_size,
@@ -424,13 +423,9 @@ class GprnBakerNebTask(FiretaskBase):
         np_ranks = int(self.get("np", 1))
         wall = int(self.get("wall_seconds", 3600))
         metatomic_rotations = int(self.get("metatomic_rotations", 1))
-        metatomic_so3_policy = str(
-            self.get("metatomic_so3_policy", "raw")
-        )
+        metatomic_so3_policy = str(self.get("metatomic_so3_policy", "raw"))
         metatomic_uncertainty = float(self.get("metatomic_uncertainty", 1.0))
-        metatomic_deterministic = parse_bool(
-            self.get("metatomic_deterministic", True)
-        )
+        metatomic_deterministic = parse_bool(self.get("metatomic_deterministic", True))
         acquisition = str(self.get("acquisition", "tpe"))
         rho_trust = parse_bool(self.get("rho_trust", True))
         fixed_point_measured_step = parse_bool(

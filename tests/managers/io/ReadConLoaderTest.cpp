@@ -17,8 +17,8 @@
 #include "../../../managers/io/ReadConLoader.h"
 
 #ifdef USE_READCON
-#include "readcon-core.h"
 #include "../../../managers/io/ReadconAbi.h"
+#include "readcon-core.h"
 #endif
 
 namespace {
@@ -440,7 +440,6 @@ TEST(ReadConLoaderTest, EnvironmentTypeCannotMixElements)
     EXPECT_EQ(config.type.sum(), 0u);
 }
 
-
 #ifdef USE_READCON
 TEST(ReadconAbiTest, LoadedLibraryMatchesTheHeaderStamp)
 {
@@ -466,9 +465,9 @@ TEST(ReadconAbiTest, MismatchedStampsAreRefusedWithBothNamed)
         EXPECT_NE(message.find("readcon-core.h 1.2 layout 1"),
                   std::string::npos)
             << message;
-        EXPECT_NE(message.find("reports " +
-                               gpr::readcon_abi::describe(library)),
-                  std::string::npos)
+        EXPECT_NE(
+            message.find("reports " + gpr::readcon_abi::describe(library)),
+            std::string::npos)
             << message;
     }
 }

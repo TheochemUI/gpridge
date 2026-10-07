@@ -119,10 +119,6 @@ Three fixes it applies:
 - Overwrites ~dist/etc/cvmfs/config.d/software.eessi.io.conf~ with the
   three-Stratum-1 URL list and ~CVMFS_USE_GEOAPI=yes~.
 
-Debug narrative with the original three-stacked-failures investigation
-lives in =obsidian-notes/Software/HPC/cvmfsexec_arch_linux_eessi_mount_debug.org=
-(internal).
-
 ** Full EESSI build flow
 
 #+begin_src bash
@@ -298,11 +294,4 @@ other statistical tools.
 
 * Cross-references
 
-- Upstream packaging strategy (Spack / EasyBuild / EESSI candidate assessment):
-  =obsidian-notes/Software/eOn/packaging-strategy-spack-easybuild-eessi.org=.
-- ~cvmfsexec~ mount debug (the origin of the Arch libfuse3 fix):
-  =obsidian-notes/Software/HPC/cvmfsexec_arch_linux_eessi_mount_debug.org=.
-- eOn's analogous overlay and the first-pass benchmark results that
-  motivated the gpr_optim overlay:
-  =obsidian-notes/Software/HPC/eon_eessi_overlay_session.org=.
 - In-repo overlay README: =eessi/README.md=.

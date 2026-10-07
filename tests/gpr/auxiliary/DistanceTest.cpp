@@ -1205,9 +1205,8 @@ TEST_F(DistanceTest, CubicCellPairAtHalfPlusEpsWraps)
     const double inv_cartesian = 1.0 / (L / 2.0 + eps);
     const double expected =
         std::sqrt(2.0 * (inv_short - inv_wrapped) * (inv_short - inv_wrapped));
-    const double cartesian =
-        std::sqrt(2.0 * (inv_short - inv_cartesian) *
-                  (inv_short - inv_cartesian));
+    const double cartesian = std::sqrt(2.0 * (inv_short - inv_cartesian) *
+                                       (inv_short - inv_cartesian));
     EXPECT_NEAR(dist(0, 0), expected, 1.0e-12);
     EXPECT_GT(std::abs(dist(0, 0) - cartesian), 1.0e-6);
 }
@@ -1239,7 +1238,8 @@ TEST_F(DistanceTest, CubicCellAcrossAndImagePairsMatch)
     EXPECT_NEAR(wrapped(0, 0), 0.0, 1e-12);
 
     AtomsConfiguration isolated = conf;
-    for (double& v: isolated.cell) v = 0.0;
+    for (double& v: isolated.cell)
+        v = 0.0;
     FieldMatrixd cartesian;
     distance.dist_at(across, image, isolated, lengthscale, cartesian, true);
     const double inv_across = 1.0 / (L / 2.0 + 0.1);
