@@ -287,6 +287,7 @@ test_array = [  #
     ['test_cutlass_gemm', files('gpr/linalg/CutlassGemmTest.cpp')],
     ['test_iterative_solver', files('gpr/linalg/IterativeSolverTest.cpp')],
     ['test_ozaki_scheme', files('gpr/linalg/OzakiSchemeTest.cpp')],
+    ['test_ozaki_scheme_ii', files('gpr/linalg/OzakiSchemeIITest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
@@ -614,7 +615,7 @@ foreach test : test_array
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
-        link_args: test.get(0) == 'test_ozaki_scheme' ? ['-lquadmath'] : [],
+        link_args: (test.get(0) == 'test_ozaki_scheme' or test.get(0) == 'test_ozaki_scheme_ii') ? ['-lquadmath'] : [],
         link_language: 'cpp',
     )
     test(
