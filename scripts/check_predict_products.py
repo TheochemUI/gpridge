@@ -14,6 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 lib = CDLL(sys.argv[1])
 lib.product.argtypes = (POINTER(c_double), POINTER(c_double), c_int, c_int)
 lib.product.restype = c_double
+lib.certified_product.argtypes = (
+    POINTER(c_double), POINTER(c_double), c_int, POINTER(c_double),
+)
+lib.certified_product.restype = c_int
 lib.prediction_batch.argtypes = (
     POINTER(POINTER(c_double)),
     POINTER(POINTER(c_double)),
@@ -121,3 +125,29 @@ with ThreadPoolExecutor(max_workers=4) as executor:
         list(executor.map(lambda _: check_batch(cases, 3), range(4)))
         == [len(cases)] * 4
     )
+
+# An independent rational oracle challenges both certificate decisions. Wide
+# exponent cases and rounding midpoints exercise the full exact fallback.
+certificate_cases = list(cases)
+certificate_cases.append(([1.0 + 2**-52, 1.5], [1.0 + 2**-52, 2.0]))
+for n in (2, 7, 32, 128, 257):
+    for _ in range(20):
+        a = [math.ldexp(rng.uniform(-1, 1), rng.randint(-300, 300)) for _ in range(n)]
+        b = [math.ldexp(rng.uniform(-1, 1), rng.randint(-300, 300)) for _ in range(n)]
+        certificate_cases.append((a, b))
+accepted = 0
+for case in certificate_cases:
+    a, b = case
+    n = len(a)
+    observed = c_double(-123.0)
+    certified = lib.certified_product((c_double * n)(*a), (c_double * n)(*b), n, observed)
+    if certified:
+        accepted += 1
+        assert observed.value == expected_product(case), (n, observed.value, expected_product(case))
+    else:
+        assert observed.value == -123.0
+    for mode in (1, 2):
+        check(case, mode)
+assert 0 < accepted < len(certificate_cases)
+print("rounding certificates", accepted, "accepted of", len(certificate_cases),
+      "and both exact backends matched every rational result", flush=True)
