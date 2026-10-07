@@ -1,5 +1,7 @@
+#if !defined(__CUDACC_RTC__)
 #include <cuda_runtime.h>
 #include <initializer_list>
+#endif
 #include <kernel_float.h>
 
 #include "OzakiSchemeII.h"
@@ -106,6 +108,7 @@ extern "C" __global__ void scheme_ii_product(const double* left, const double* r
     out[0] = total.value();
 }
 
+#if !defined(__CUDACC_RTC__)
 // Version 2 retains integer totals across every chunk of an arbitrary-length
 // product. The entry point lets callers reject a library with rounded chunks.
 extern "C" int scheme_ii_product_launch_v2(const double* left, const double* right, int n, double* out)
@@ -144,3 +147,4 @@ extern "C" int scheme_ii_product_launch(const double* left, const double* right,
 {
     return scheme_ii_product_launch_v2(left, right, n, out);
 }
+#endif
