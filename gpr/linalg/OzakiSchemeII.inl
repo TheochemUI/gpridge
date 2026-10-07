@@ -238,7 +238,7 @@ SCHEME_II_HD uint32_t modularProductSchemeII(const SchemeIIIntegers& scaled, uin
     for (int i = 0; i < scaled.length; ++i) {
         if (scaled.left_sig[i] == 0 || scaled.right_sig[i] == 0) continue;
         const int shift = scaled.left_exp[i] + scaled.right_exp[i] - scaled.align_exp;
-        if (shift < 0) return 0;
+        if (shift < 0) continue;
         const uint32_t left = mod_i64(scaled.left_sig[i], modulus);
         const uint32_t right = mod_i64(scaled.right_sig[i], modulus);
         uint32_t term = mul_mod(left, right, modulus);
@@ -305,15 +305,61 @@ SCHEME_II_HD double unscaleSchemeII(const SchemeIIWide& coefficient, int exponen
     return coefficient.negative ? -magnitude : magnitude;
 }
 
+SCHEME_II_HD bool takeSchemeIIWindow(const SchemeIIIntegers& scaled, char* consumed,
+                                     SchemeIIIntegers* window)
+{
+    if (consumed == nullptr || window == nullptr) return false;
+    int lead = 0;
+    bool have = false;
+    for (int i = 0; i < scaled.length; ++i) {
+        if (consumed[i]) continue;
+        if (scaled.left_sig[i] == 0 || scaled.right_sig[i] == 0) {
+            consumed[i] = 1;
+            continue;
+        }
+        const int product_exp = scaled.left_exp[i] + scaled.right_exp[i];
+        if (!have || product_exp > lead) lead = product_exp;
+        have = true;
+    }
+    if (!have) return false;
+    const int align = lead - kSchemeIIMaxShift;
+    window->length = 0;
+    window->align_exp = align;
+    for (int i = 0; i < scaled.length; ++i) {
+        if (consumed[i]) continue;
+        if (scaled.left_sig[i] == 0 || scaled.right_sig[i] == 0) continue;
+        const int product_exp = scaled.left_exp[i] + scaled.right_exp[i];
+        if (product_exp < align) continue;
+        const int slot = window->length;
+        window->left_sig[slot] = scaled.left_sig[i];
+        window->right_sig[slot] = scaled.right_sig[i];
+        window->left_exp[slot] = scaled.left_exp[i];
+        window->right_exp[slot] = scaled.right_exp[i];
+        window->length += 1;
+        consumed[i] = 1;
+    }
+    return window->length > 0;
+}
+
 SCHEME_II_HD double schemeIIProductRaw(const double* left, const double* right, int length)
 {
     SchemeIIIntegers scaled{};
     if (!scaleSchemeII(left, right, length, &scaled)) return scheme_ii_nan();
-    uint32_t residues[kSchemeIIModulusCount];
-    for (int i = 0; i < kSchemeIIModulusCount; ++i)
-        residues[i] = modularProductSchemeII(scaled, schemeIIModulus(i));
-    const SchemeIIWide coefficient = crtSchemeII(residues);
-    return unscaleSchemeII(coefficient, scaled.align_exp);
+    char consumed[SchemeIIIntegers::kMaxTerms] = {};
+    double partial[SchemeIIIntegers::kMaxTerms];
+    int count = 0;
+    for (;;) {
+        SchemeIIIntegers window{};
+        if (!takeSchemeIIWindow(scaled, consumed, &window)) break;
+        uint32_t residues[kSchemeIIModulusCount];
+        for (int i = 0; i < kSchemeIIModulusCount; ++i)
+            residues[i] = modularProductSchemeII(window, schemeIIModulus(i));
+        partial[count] = unscaleSchemeII(crtSchemeII(residues), window.align_exp);
+        count += 1;
+    }
+    double sum = 0.0;
+    for (int i = count - 1; i >= 0; --i) sum += partial[i];
+    return sum;
 }
 
 }  // namespace gpr::linalg
