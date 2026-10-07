@@ -343,16 +343,19 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     bool do_reduce, bool select_prediction_product) const
 {
     const auto product_mode = select_prediction_product
-                                  ? linalg::productMode() : linalg::ProductMode::Compensated;
-    const auto contract = [&](const auto& matrix, const Eigen::VectorXd& coefficients) {
+                                  ? linalg::productMode()
+                                  : linalg::ProductMode::Compensated;
+    const auto contract = [&](const auto& matrix,
+                              const Eigen::VectorXd& coefficients) {
         Eigen::VectorXd result(matrix.cols());
         if (product_mode == linalg::ProductMode::Compensated) {
             result.noalias() = matrix.transpose() * coefficients;
         } else {
             for (Eigen::Index col = 0; col < matrix.cols(); ++col) {
                 const Eigen::VectorXd values = matrix.col(col);
-                result(col) = linalg::evaluateStoredProduct(values.data(), coefficients.data(),
-                                      static_cast<int>(coefficients.size()), product_mode);
+                result(col) = linalg::evaluateStoredProduct(
+                    values.data(), coefficients.data(),
+                    static_cast<int>(coefficients.size()), product_mode);
             }
         }
         return result;
@@ -409,7 +412,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
             block_contribs.row(block_idx).noalias() =
                 (matrix_block.transpose() * weight_block).transpose();
         } else {
-            block_contribs.row(block_idx) = contract(matrix_block, weight_block).transpose();
+            block_contribs.row(block_idx) =
+                contract(matrix_block, weight_block).transpose();
         }
         block_cols[static_cast<size_t>(block_idx)] = col_val;
     };
