@@ -15,15 +15,10 @@
 namespace gpr::linalg {
 namespace {
 
-constexpr int kChunk = 128;
-
-double kernelFloatChunked(const double* left, const double* right, int length)
+double kernelFloatProduct(const double* left, const double* right, int length)
 {
     using Launch = int (*)(const double*, const double*, int, double*);
-    static Launch launch = nullptr;
-    static bool opened = false;
-    if (!opened) {
-        opened = true;
+    static const Launch launch = []() -> Launch {
         const char* path = std::getenv("GPR_KERNEL_FLOAT_LIB");
         if (path == nullptr || path[0] == '\0') path = "libscheme_ii_product.so";
         void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -31,21 +26,17 @@ double kernelFloatChunked(const double* left, const double* right, int length)
             std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: %s\n", dlerror());
             std::abort();
         }
-        launch = reinterpret_cast<Launch>(dlsym(library, "scheme_ii_product_launch"));
-        if (launch == nullptr) {
+        const auto entry = reinterpret_cast<Launch>(dlsym(library, "scheme_ii_product_launch_v2"));
+        if (entry == nullptr) {
             std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: %s\n", dlerror());
             std::abort();
         }
-    }
+        return entry;
+    }();
     double total = 0.0;
-    for (int offset = 0; offset < length; offset += kChunk) {
-        const int count = std::min(kChunk, length - offset);
-        double part = 0.0;
-        if (launch(left + offset, right + offset, count, &part) != 0) {
-            std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: device product failed\n");
-            std::abort();
-        }
-        total += part;
+    if (launch(left, right, length, &total) != 0) {
+        std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: device product failed\n");
+        std::abort();
     }
     return total;
 }
@@ -61,7 +52,7 @@ double evaluateStoredProduct(const double* left, const double* right, int length
         return schemeIProduct(left_terms, right_terms);
     }
     if (mode == ProductMode::SchemeII) return schemeIIProductRaw(left, right, length);
-    if (mode == ProductMode::KernelFloat) return kernelFloatChunked(left, right, length);
+    if (mode == ProductMode::KernelFloat) return kernelFloatProduct(left, right, length);
     CompensatedSum sum;
     for (int i = 0; i < length; ++i) sum.addProduct(left[i], right[i]);
     return sum.value();
