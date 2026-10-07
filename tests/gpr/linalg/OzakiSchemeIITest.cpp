@@ -131,3 +131,30 @@ TEST(OzakiSchemeII, WideRangeStaysInsideTheModulus)
     const double wide_right[] = {leading, 1.0};
     EXPECT_EQ(gpr::linalg::schemeIIProductRaw(wide_left, wide_right, 2), 0x1p+140);
 }
+
+TEST(OzakiSchemeII, RoundingIncludesStickyBitsAcrossLimbs)
+{
+    gpr::linalg::SchemeIIWide coefficient{};
+    coefficient.limb[2] = (uint64_t(1) << 62) | (uint64_t(1) << 9);
+    EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -190), 1.0);
+    coefficient.limb[1] = 2;
+    EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -190), std::nextafter(1.0, 2.0));
+    coefficient.negative = true;
+    EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -190), -std::nextafter(1.0, 2.0));
+}
+
+TEST(OzakiSchemeII, SubnormalRoundingHasNoDoubleRounding)
+{
+    gpr::linalg::SchemeIIWide coefficient{};
+    coefficient.limb[0] = uint64_t(1) << 54;
+    EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -1129), 0.0);
+    coefficient.limb[0] += 1;
+    EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -1129), 0x1p-1074);
+    coefficient.negative = true;
+    EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -1129), -0x1p-1074);
+    coefficient.negative = false;
+    coefficient.limb[0] = 3;
+    EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -1075), 0x1p-1073);
+    coefficient.limb[0] = (uint64_t(1) << 53) - 1;
+    EXPECT_EQ(gpr::linalg::unscaleSchemeII(coefficient, -1075), 0x1p-1022);
+}
