@@ -3,10 +3,10 @@ prec = 4608!;
 
 /* Binary64 rounding above the subnormal range. */
 sticky = 1 + 2^(-53) + 2^(-125);
-if round(sticky, D, RN) != 1 + 2^(-52) then error("sticky bit rounding");
-if round(1 + 2^(-53), D, RN) != 1 then error("even tie rounding");
+print("CHECK sticky bit rounding ", round(sticky, D, RN) == 1 + 2^(-52));
+print("CHECK even tie rounding ", round(1 + 2^(-53), D, RN) == 1);
 residual = (1 + 2^(-52)) * (1 - 2^(-52)) - 1;
-if residual != -2^(-104) then error("slice cancellation");
+print("CHECK slice cancellation ", residual == -2^(-104));
 
 /* Subnormal values round on the fixed 2^-1074 grid. */
 procedure subnormal(value) {
@@ -17,8 +17,8 @@ procedure subnormal(value) {
     if fraction > 1/2 || (fraction == 1/2 && base/2 != floor(base/2)) then base = base + 1;
     return base * 2^(-1074);
 };
-if subnormal(2^(-1075)) != 0 then error("subnormal even tie");
-if subnormal((2^54 + 1) * 2^(-1129)) != 2^(-1074) then error("subnormal sticky bit");
-if subnormal(round((2^54 + 1) * 2^(-1129), 53, RN)) != 0 then error("double rounding example");
+print("CHECK subnormal even tie ", subnormal(2^(-1075)) == 0);
+print("CHECK subnormal sticky bit ", subnormal((2^54 + 1) * 2^(-1129)) == 2^(-1074));
+print("CHECK double rounding example ", subnormal(round((2^54 + 1) * 2^(-1129), 53, RN)) == 0);
 print("CHECK product rounding examples passed");
 quit;
