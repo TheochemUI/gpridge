@@ -36,14 +36,13 @@ void* kernelFloatLibrary()
 template <class Launch>
 Launch kernelFloatEntry(const char* name)
 {
-        const auto entry = reinterpret_cast<Launch>(
-            dlsym(kernelFloatLibrary(), name));
-        if (entry == nullptr) {
-            std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: %s\n",
-                         dlerror());
-            std::abort();
-        }
-        return entry;
+    const auto entry =
+        reinterpret_cast<Launch>(dlsym(kernelFloatLibrary(), name));
+    if (entry == nullptr) {
+        std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: %s\n", dlerror());
+        std::abort();
+    }
+    return entry;
 }
 
 double kernelFloatProduct(const double* left, const double* right, int length)
@@ -60,10 +59,11 @@ double kernelFloatProduct(const double* left, const double* right, int length)
     return total;
 }
 
-void kernelFloatProducts(const StoredProduct* products, int count, double* values)
+void kernelFloatProducts(const StoredProduct* products, int count,
+                         double* values)
 {
     using Launch = int (*)(const double* const*, const double* const*,
-                          const int*, int, double*);
+                           const int*, int, double*);
     static const Launch launch =
         kernelFloatEntry<Launch>("scheme_ii_products_launch_v1");
     std::vector<const double*> left(count), right(count);
@@ -73,8 +73,8 @@ void kernelFloatProducts(const StoredProduct* products, int count, double* value
         right[i] = products[i].right;
         lengths[i] = products[i].length;
     }
-    const int status = launch(left.data(), right.data(), lengths.data(), count,
-                              values);
+    const int status =
+        launch(left.data(), right.data(), lengths.data(), count, values);
     if (status != 0) {
         std::fprintf(stderr,
                      "GPR_PREDICT_SUM=kernel_float: device batch failed (%d)\n",
@@ -100,8 +100,8 @@ void evaluateStoredProducts(const StoredProduct* products, int count,
         kernelFloatProducts(products, count, values);
     } else {
         for (int i = 0; i < count; ++i)
-            values[i] = evaluateStoredProduct(products[i].left, products[i].right,
-                                              products[i].length, mode);
+            values[i] = evaluateStoredProduct(
+                products[i].left, products[i].right, products[i].length, mode);
     }
 }
 
@@ -112,9 +112,11 @@ void PredictProduct::evaluateTogether(
     if (products.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
         throw std::length_error("too many prediction products");
     bool device_batch = true;
-    for (const auto* product : products) {
-        if (product == nullptr) throw std::invalid_argument("null prediction product");
-        device_batch = device_batch && product->mode_ == ProductMode::KernelFloat;
+    for (const auto* product: products) {
+        if (product == nullptr)
+            throw std::invalid_argument("null prediction product");
+        device_batch =
+            device_batch && product->mode_ == ProductMode::KernelFloat;
     }
     values.resize(products.size());
     if (!device_batch) {
@@ -124,13 +126,14 @@ void PredictProduct::evaluateTogether(
     }
     std::vector<StoredProduct> operands;
     operands.reserve(products.size());
-    for (const auto* product : products) {
+    for (const auto* product: products) {
         const auto* terms = product->terms_.get();
         if (!terms) {
             operands.push_back({nullptr, nullptr, 0});
             continue;
         }
-        if (terms->left.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+        if (terms->left.size() >
+            static_cast<size_t>(std::numeric_limits<int>::max()))
             throw std::length_error("prediction product is too long");
         operands.push_back({terms->left.data(), terms->right.data(),
                             static_cast<int>(terms->left.size())});
