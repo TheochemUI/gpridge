@@ -242,7 +242,7 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             auto params = message.initRoot<::CPMDParams>();
             params.setFunctional("BLYP");
             params.setCutOffRy(70.0);
-            auto sections = params.initInputSections(2);
+            auto sections = params.initInputSections(3);
             auto system = sections[0].initSystem();
             system.setSymmetry(1);
             system.setAngstrom(true);
@@ -269,6 +269,12 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             pp[1].setLmax(1);
             pp[1].setLoc(1);
             pp[1].setKleinmanBylander(true);
+            // OpenCPMD uses 10000 SCF steps when the deck omits MAXITER.
+            // The in-process path injects 40 when the message omits it, and
+            // that cap stops a force call before the oracle energy exists.
+            auto cpmd = sections[2].initCpmd();
+            cpmd.setOptimizeWavefunction(true);
+            cpmd.setMaxIter(10000);
             // CPMDPot dlopens this calculator. libcpmd_engine.so is the rgpot
             // plugin; libcpmdc.so is the plane-wave engine.
             params.setEnginePath("libcpmdc.so");
