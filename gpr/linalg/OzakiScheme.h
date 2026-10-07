@@ -35,7 +35,8 @@ template <typename Left, typename Right>
 double schemeIProduct(const Eigen::MatrixBase<Left>& left,
                       const Eigen::MatrixBase<Right>& right)
 {
-    if (left.rows() != right.rows() || left.cols() != right.cols()) {
+    if (left.rows() != right.rows() || left.cols() != right.cols() ||
+        left.size() > std::numeric_limits<int>::max()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
     Eigen::VectorXd left_terms(left.size());
