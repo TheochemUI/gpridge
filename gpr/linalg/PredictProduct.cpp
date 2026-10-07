@@ -17,16 +17,6 @@ namespace {
 
 constexpr int kChunk = 128;
 
-double schemeTwoChunked(const double* left, const double* right, int length)
-{
-    double total = 0.0;
-    for (int offset = 0; offset < length; offset += kChunk) {
-        const int count = std::min(kChunk, length - offset);
-        total += schemeIIProductRaw(left + offset, right + offset, count);
-    }
-    return total;
-}
-
 double kernelFloatChunked(const double* left, const double* right, int length)
 {
     using Launch = int (*)(const double*, const double*, int, double*);
@@ -70,7 +60,7 @@ double evaluateStoredProduct(const double* left, const double* right, int length
         Eigen::Map<const Eigen::VectorXd> right_terms(right, length);
         return schemeIProduct(left_terms, right_terms);
     }
-    if (mode == ProductMode::SchemeII) return schemeTwoChunked(left, right, length);
+    if (mode == ProductMode::SchemeII) return schemeIIProductRaw(left, right, length);
     if (mode == ProductMode::KernelFloat) return kernelFloatChunked(left, right, length);
     CompensatedSum sum;
     for (int i = 0; i < length; ++i) sum.addProduct(left[i], right[i]);

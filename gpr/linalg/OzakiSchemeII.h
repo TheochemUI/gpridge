@@ -7,13 +7,8 @@
 // integer with the Chinese Remainder Theorem, then unscale by the power of two.
 // This is not a significand slice split and not a cast to a wider floating type.
 //
-// At 64 and at 96 terms, the alternating pi*1e8 product has compensated
-// absolute error 2.26788e-24 and Scheme II absolute error 0 against a
-// binary128 sum. Scheme II is strictly smaller. Terms whose product
-// exponents span more than one modulus-sized window are reconstructed
-// per window and summed in binary64. The predict default stays
-// CompensatedSum::addProduct: the modular product, and the kernel_float
-// kernel that forms it, would move pipeline_wall_s.
+// Each exponent window is reconstructed exactly. Window and chunk totals
+// stay in an integer accumulator until the final binary64 rounding.
 
 #if defined(__CUDACC_RTC__)
 #ifndef UINT32_MAX
@@ -103,6 +98,24 @@ SCHEME_II_HD SchemeIIWide crtSchemeII(const uint32_t* residues);
 // coefficient * 2^exponent, rounded to binary64.
 SCHEME_II_HD double unscaleSchemeII(const SchemeIIWide& coefficient, int exponent);
 
+// Finite binary64 factors have significand exponents in [-1126, 971].
+// Windows start at least at 2*(-1126)-120 = -2372. A product is below
+// 2^2048; INT_MAX terms sum to less than 2^2079. Seventy 64-bit limbs
+// cover that whole interval, including cancellation between windows.
+struct SchemeIIAccumulator {
+    static constexpr int kMinExponent = -2372;
+    struct Wide {
+        static constexpr int kLimbs = 70;
+        uint64_t limb[kLimbs]{};
+        bool negative = false;
+    } total{};
+
+    // coefficient and exponent are the result of a bounded CRT window.
+    SCHEME_II_HD void add(const SchemeIIWide& coefficient, int exponent);
+    SCHEME_II_HD double value() const;
+};
+
+// Any nonnegative int length; storage is bounded independently of length.
 SCHEME_II_HD double schemeIIProductRaw(const double* left, const double* right, int length);
 
 }  // namespace gpr::linalg
