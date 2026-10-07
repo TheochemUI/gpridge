@@ -28,9 +28,9 @@ using int64_t = long long;
 #if defined(__CUDACC_RTC__)
 #define SCHEME_II_HD __device__
 #elif defined(__CUDACC__)
-#define SCHEME_II_HD __host__ __device__
+#define SCHEME_II_HD inline __host__ __device__
 #else
-#define SCHEME_II_HD
+#define SCHEME_II_HD inline
 #endif
 
 namespace gpr::linalg {
