@@ -3,13 +3,15 @@ import Std.Tactic
 /- Integer bounds for the product accumulator and uniqueness of the signed
 CRT window. These statements do not model the C++ implementation or kernels. -/
 
+set_option maxRecDepth 10000
+
 namespace GprOptim.ProductAccumulator
 
 def moduli : List Nat :=
   [998244353, 985661441, 975175681, 469762049, 167772161,
    1004535809, 2013265921, 1811939329]
 
-def modulus : Nat := moduli.prod
+def modulus : Nat := moduli.foldl (fun a b => a * b) 1
 
 theorem coprime_moduli : moduli.Pairwise (fun a b => Nat.gcd a b = 1) := by decide
 
