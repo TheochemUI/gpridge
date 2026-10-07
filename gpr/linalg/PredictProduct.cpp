@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "gpr/linalg/CompensatedSum.h"
+#include "gpr/linalg/CertifiedProduct.h"
 #include "gpr/linalg/OzakiScheme.h"
 #include "gpr/linalg/OzakiSchemeII.h"
 
@@ -146,6 +147,10 @@ double evaluateStoredProduct(const double* left, const double* right,
                              int length, ProductMode mode)
 {
     if (length <= 0) return 0.0;
+    if (mode == ProductMode::SchemeI || mode == ProductMode::SchemeII) {
+        double certified;
+        if (tryCertifiedProduct(left, right, length, certified)) return certified;
+    }
     if (mode == ProductMode::SchemeI) {
         Eigen::Map<const Eigen::VectorXd> left_terms(left, length);
         Eigen::Map<const Eigen::VectorXd> right_terms(right, length);
