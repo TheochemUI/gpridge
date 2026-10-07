@@ -1,3 +1,4 @@
+#include <cuda_runtime.h>
 #include <kernel_float.h>
 
 #include "OzakiSchemeII.h"
@@ -98,4 +99,28 @@ extern "C" __global__ void scheme_ii_product(const double* left, const double* r
     double sum = 0.0;
     for (int i = count - 1; i >= 0; --i) sum += partial[i];
     out[0] = sum;
+}
+
+extern "C" int scheme_ii_product_launch(const double* left, const double* right, int n, double* out)
+{
+    if (out == nullptr || n < 0) return 1;
+    if (n == 0) {
+        *out = 0.0;
+        return 0;
+    }
+    double* device_left = nullptr;
+    double* device_right = nullptr;
+    double* device_out = nullptr;
+    if (cudaMalloc(&device_left, sizeof(double) * static_cast<size_t>(n)) != cudaSuccess) return 2;
+    if (cudaMalloc(&device_right, sizeof(double) * static_cast<size_t>(n)) != cudaSuccess) return 2;
+    if (cudaMalloc(&device_out, sizeof(double)) != cudaSuccess) return 2;
+    cudaMemcpy(device_left, left, sizeof(double) * static_cast<size_t>(n), cudaMemcpyHostToDevice);
+    cudaMemcpy(device_right, right, sizeof(double) * static_cast<size_t>(n), cudaMemcpyHostToDevice);
+    scheme_ii_product<<<1, 32>>>(device_left, device_right, n, device_out);
+    const cudaError_t synced = cudaDeviceSynchronize();
+    cudaMemcpy(out, device_out, sizeof(double), cudaMemcpyDeviceToHost);
+    cudaFree(device_left);
+    cudaFree(device_right);
+    cudaFree(device_out);
+    return synced == cudaSuccess ? 0 : 3;
 }
