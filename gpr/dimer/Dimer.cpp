@@ -844,8 +844,15 @@ void Dimer::calculateOrientedRotationalForce(
         orient_rot(n) = r(n) - tmp * *(orient.data() + n);
     }
 
-    orient_rot /= orient_rot.norm();
+    // A step parallel to the mode has no perpendicular direction. Dividing
+    // by that norm would make the oriented force non-finite.
+    const double perpendicular = orient_rot.norm();
     F_rot_oriented.resize(1, (gpr::Index_t)orient_rot.rows());
+    if (!(perpendicular > 0.0) || !std::isfinite(perpendicular)) {
+        F_rot_oriented.setZero();
+        return;
+    }
+    orient_rot /= perpendicular;
 
     tmp = 0.;
     for (gpr::Index_t n = 0; n < orient_rot.rows(); ++n) {
