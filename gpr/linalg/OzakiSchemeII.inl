@@ -84,7 +84,8 @@ SCHEME_II_HD void split_significand(double value, int64_t* sig, int* exponent)
     *exponent = binary - 53;
 }
 
-SCHEME_II_HD bool wide_is_zero(const SchemeIIWide& value)
+template <typename Wide>
+SCHEME_II_HD bool wide_is_zero(const Wide& value)
 {
     for (uint64_t limb : value.limb)
         if (limb != 0) return false;
@@ -123,10 +124,11 @@ SCHEME_II_HD SchemeIIWide wide_mul_small(SchemeIIWide value, uint32_t factor)
     return value;
 }
 
-SCHEME_II_HD SchemeIIWide wide_add(SchemeIIWide left, const SchemeIIWide& right)
+template <typename Wide>
+SCHEME_II_HD Wide wide_add(Wide left, const Wide& right)
 {
     uint64_t carry = 0;
-    for (int i = 0; i < SchemeIIWide::kLimbs; ++i) {
+    for (int i = 0; i < Wide::kLimbs; ++i) {
         const uint64_t sum = left.limb[i] + right.limb[i];
         const uint64_t carry_sum = sum < left.limb[i] ? 1 : 0;
         const uint64_t with_carry = sum + carry;
@@ -137,19 +139,21 @@ SCHEME_II_HD SchemeIIWide wide_add(SchemeIIWide left, const SchemeIIWide& right)
     return left;
 }
 
-SCHEME_II_HD int wide_cmp(const SchemeIIWide& left, const SchemeIIWide& right)
+template <typename Wide>
+SCHEME_II_HD int wide_cmp(const Wide& left, const Wide& right)
 {
-    for (int i = SchemeIIWide::kLimbs - 1; i >= 0; --i) {
+    for (int i = Wide::kLimbs - 1; i >= 0; --i) {
         if (left.limb[i] < right.limb[i]) return -1;
         if (left.limb[i] > right.limb[i]) return 1;
     }
     return 0;
 }
 
-SCHEME_II_HD SchemeIIWide wide_sub(SchemeIIWide left, const SchemeIIWide& right)
+template <typename Wide>
+SCHEME_II_HD Wide wide_sub(Wide left, const Wide& right)
 {
     uint64_t borrow = 0;
-    for (int i = 0; i < SchemeIIWide::kLimbs; ++i) {
+    for (int i = 0; i < Wide::kLimbs; ++i) {
         const uint64_t base = left.limb[i];
         const uint64_t term = right.limb[i];
         uint64_t diff = base - term;
@@ -164,9 +168,10 @@ SCHEME_II_HD SchemeIIWide wide_sub(SchemeIIWide left, const SchemeIIWide& right)
     return left;
 }
 
-SCHEME_II_HD int wide_msb(const SchemeIIWide& value)
+template <typename Wide>
+SCHEME_II_HD int wide_msb(const Wide& value)
 {
-    for (int i = SchemeIIWide::kLimbs - 1; i >= 0; --i) {
+    for (int i = Wide::kLimbs - 1; i >= 0; --i) {
         if (value.limb[i] == 0) continue;
         int bit = 63;
         uint64_t word = value.limb[i];
@@ -176,7 +181,8 @@ SCHEME_II_HD int wide_msb(const SchemeIIWide& value)
     return -1;
 }
 
-SCHEME_II_HD uint64_t wide_extract_bits(const SchemeIIWide& value, int low, int count)
+template <typename Wide>
+SCHEME_II_HD uint64_t wide_extract_bits(const Wide& value, int low, int count)
 {
     uint64_t result = 0;
     for (int bit = 0; bit < count && bit < 64; ++bit) {
@@ -184,15 +190,16 @@ SCHEME_II_HD uint64_t wide_extract_bits(const SchemeIIWide& value, int low, int 
         if (index < 0) continue;
         const int limb = index / 64;
         const int offset = index % 64;
-        if (limb >= SchemeIIWide::kLimbs) break;
+        if (limb >= Wide::kLimbs) break;
         if ((value.limb[limb] >> offset) & 1u) result |= static_cast<uint64_t>(1) << bit;
     }
     return result;
 }
 
-SCHEME_II_HD bool wide_any_low_bits(const SchemeIIWide& value, int count)
+template <typename Wide>
+SCHEME_II_HD bool wide_any_low_bits(const Wide& value, int count)
 {
-    for (int i = 0; i < SchemeIIWide::kLimbs && count > 0; ++i, count -= 64) {
+    for (int i = 0; i < Wide::kLimbs && count > 0; ++i, count -= 64) {
         if (count >= 64) {
             if (value.limb[i] != 0) return true;
         } else {
@@ -220,6 +227,34 @@ SCHEME_II_HD uint32_t mod_inverse(uint32_t value, uint32_t modulus)
     int64_t inverse = old_s % static_cast<int64_t>(modulus);
     if (inverse < 0) inverse += modulus;
     return static_cast<uint32_t>(inverse);
+}
+
+template <typename Wide>
+SCHEME_II_HD double wide_unscale(const Wide& coefficient, int exponent)
+{
+    if (wide_is_zero(coefficient)) return 0.0;
+    const int msb = wide_msb(coefficient);
+    // Subnormal values round on the 2^-1074 grid, without an intermediate
+    // rounding to 53 significant bits.
+    const int subnormal_shift = exponent < -1074 ? -1074 - exponent : 0;
+    const int shift = msb - 52 > subnormal_shift ? msb - 52 : subnormal_shift;
+    uint64_t mantissa = 0;
+    int binary = exponent;
+    if (shift > 0) {
+        mantissa = wide_extract_bits(coefficient, shift, 53);
+        const int round_bit = static_cast<int>(wide_extract_bits(coefficient, shift - 1, 1));
+        const bool sticky = wide_any_low_bits(coefficient, shift - 1);
+        if (round_bit && (sticky || (mantissa & 1ull))) ++mantissa;
+        if (mantissa == (1ull << 53)) {
+            mantissa >>= 1;
+            ++binary;
+        }
+        binary += shift;
+    } else {
+        mantissa = wide_extract_bits(coefficient, 0, msb + 1);
+    }
+    double magnitude = scheme_ii_ldexp(static_cast<double>(mantissa), binary);
+    return coefficient.negative ? -magnitude : magnitude;
 }
 
 }  // namespace
@@ -295,29 +330,32 @@ SCHEME_II_HD SchemeIIWide crtSchemeII(const uint32_t* residues)
 
 SCHEME_II_HD double unscaleSchemeII(const SchemeIIWide& coefficient, int exponent)
 {
-    if (wide_is_zero(coefficient)) return 0.0;
-    const int msb = wide_msb(coefficient);
-    // Subnormal values round on the 2^-1074 grid, without an intermediate
-    // rounding to 53 significant bits.
-    const int subnormal_shift = exponent < -1074 ? -1074 - exponent : 0;
-    const int shift = msb - 52 > subnormal_shift ? msb - 52 : subnormal_shift;
-    uint64_t mantissa = 0;
-    int binary = exponent;
-    if (shift > 0) {
-        mantissa = wide_extract_bits(coefficient, shift, 53);
-        const int round_bit = static_cast<int>(wide_extract_bits(coefficient, shift - 1, 1));
-        const bool sticky = wide_any_low_bits(coefficient, shift - 1);
-        if (round_bit && (sticky || (mantissa & 1ull))) ++mantissa;
-        if (mantissa == (1ull << 53)) {
-            mantissa >>= 1;
-            ++binary;
-        }
-        binary += shift;
-    } else {
-        mantissa = wide_extract_bits(coefficient, 0, msb + 1);
+    return wide_unscale(coefficient, exponent);
+}
+
+SCHEME_II_HD void SchemeIIAccumulator::add(const SchemeIIWide& coefficient, int exponent)
+{
+    Wide shifted{};
+    shifted.negative = coefficient.negative;
+    const int shift = exponent - kMinExponent;
+    const int word = shift / 64;
+    const int bits = shift % 64;
+    for (int i = 0; i < SchemeIIWide::kLimbs; ++i) {
+        shifted.limb[word + i] |= coefficient.limb[i] << bits;
+        if (bits != 0) shifted.limb[word + i + 1] |= coefficient.limb[i] >> (64 - bits);
     }
-    double magnitude = scheme_ii_ldexp(static_cast<double>(mantissa), binary);
-    return coefficient.negative ? -magnitude : magnitude;
+    if (total.negative == shifted.negative) {
+        total = wide_add(total, shifted);
+    } else if (wide_cmp(total, shifted) >= 0) {
+        total = wide_sub(total, shifted);
+    } else {
+        total = wide_sub(shifted, total);
+    }
+}
+
+SCHEME_II_HD double SchemeIIAccumulator::value() const
+{
+    return wide_unscale(total, kMinExponent);
 }
 
 SCHEME_II_HD bool takeSchemeIIWindow(const SchemeIIIntegers& scaled, char* consumed,
@@ -358,23 +396,25 @@ SCHEME_II_HD bool takeSchemeIIWindow(const SchemeIIIntegers& scaled, char* consu
 
 SCHEME_II_HD double schemeIIProductRaw(const double* left, const double* right, int length)
 {
-    SchemeIIIntegers scaled{};
-    if (!scaleSchemeII(left, right, length, &scaled)) return scheme_ii_nan();
-    char consumed[SchemeIIIntegers::kMaxTerms] = {};
-    double partial[SchemeIIIntegers::kMaxTerms];
-    int count = 0;
-    for (;;) {
+    if (length < 0 || (length > 0 && (left == nullptr || right == nullptr)))
+        return scheme_ii_nan();
+    SchemeIIAccumulator total{};
+    for (int offset = 0; offset < length;) {
+        const int remaining = length - offset;
+        const int count = remaining < SchemeIIIntegers::kMaxTerms ? remaining : SchemeIIIntegers::kMaxTerms;
+        SchemeIIIntegers scaled{};
+        if (!scaleSchemeII(left + offset, right + offset, count, &scaled)) return scheme_ii_nan();
+        char consumed[SchemeIIIntegers::kMaxTerms] = {};
         SchemeIIIntegers window{};
-        if (!takeSchemeIIWindow(scaled, consumed, &window)) break;
-        uint32_t residues[kSchemeIIModulusCount];
-        for (int i = 0; i < kSchemeIIModulusCount; ++i)
-            residues[i] = modularProductSchemeII(window, schemeIIModulus(i));
-        partial[count] = unscaleSchemeII(crtSchemeII(residues), window.align_exp);
-        count += 1;
+        while (takeSchemeIIWindow(scaled, consumed, &window)) {
+            uint32_t residues[kSchemeIIModulusCount];
+            for (int i = 0; i < kSchemeIIModulusCount; ++i)
+                residues[i] = modularProductSchemeII(window, schemeIIModulus(i));
+            total.add(crtSchemeII(residues), window.align_exp);
+        }
+        offset += count;
     }
-    double sum = 0.0;
-    for (int i = count - 1; i >= 0; --i) sum += partial[i];
-    return sum;
+    return total.value();
 }
 
 }  // namespace gpr::linalg
