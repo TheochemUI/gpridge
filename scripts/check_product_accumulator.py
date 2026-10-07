@@ -14,7 +14,7 @@ def main():
         ["sollya", str(script)], check=True, text=True, capture_output=True
     )
     checks = [line for line in result.stdout.splitlines() if line.startswith("CHECK ")]
-    if len(checks) != 6 or any(not line.endswith(" true") for line in checks):
+    if len(checks) != 9 or any(not line.endswith(" true") for line in checks):
         raise RuntimeError(result.stdout + result.stderr)
     print(result.stdout, end="")
 
