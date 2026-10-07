@@ -8,8 +8,12 @@ import sympy as sp
 
 
 def main():
-    header = (Path(__file__).resolve().parents[1] / "gpr/linalg/OzakiSchemeII.h").read_text()
-    moduli = [sp.Integer(value) for value in re.findall(r"case \d+:\s*return (\d+)u;", header)]
+    header = (
+        Path(__file__).resolve().parents[1] / "gpr/linalg/OzakiSchemeII.h"
+    ).read_text()
+    moduli = [
+        sp.Integer(value) for value in re.findall(r"case \d+:\s*return (\d+)u;", header)
+    ]
     assert len(moduli) == 8
     assert all(sp.gcd(a, b) == 1 for i, a in enumerate(moduli) for b in moduli[i + 1 :])
     shift = int(re.search(r"kSchemeIIMaxShift = (\d+)", header).group(1))
@@ -24,7 +28,9 @@ def main():
     epsilon = sp.Symbol("epsilon")
     assert sp.expand((1 + epsilon) * (1 - epsilon) - 1) == -(epsilon**2)
     assert sp.Rational(2) ** 54 + 1 - sp.Rational(2) ** 54 == 1
-    print("coprime moduli, signed CRT bound, accumulator capacity, cancellation identities: passed")
+    print(
+        "coprime moduli, signed CRT bound, accumulator capacity, cancellation identities: passed"
+    )
 
 
 if __name__ == "__main__":

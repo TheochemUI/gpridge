@@ -780,8 +780,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         EG_R.resize(KK.cols());
         for (Eigen::Index col = 0; col < KK.cols(); ++col) {
             const Eigen::VectorXd values = KK.col(col);
-            EG_R(col) = linalg::evaluateStoredProduct(values.data(), a.data(),
-                                static_cast<int>(a.size()), product_mode);
+            EG_R(col) = linalg::evaluateStoredProduct(
+                values.data(), a.data(), static_cast<int>(a.size()),
+                product_mode);
         }
     }
 #endif

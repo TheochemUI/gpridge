@@ -471,7 +471,7 @@ TEST(KernelOperatorTest, FittedMeanUsesSelectedPredictionProduct)
     weights(0) = 0x1.0000000000001p0;
     weights(1) = -1.0;
     const auto fitted = kernel.prepareMean(training, weights);
-    for (const char* mode : {"scheme1", "scheme2"}) {
+    for (const char* mode: {"scheme1", "scheme2"}) {
         ASSERT_TRUE(gpr::linalg::selectPredictProduct(mode));
         const auto predicted = fitted(training.topRows(1));
         EXPECT_EQ(predicted(0), 0x1.ffffffffffffep-53) << mode;

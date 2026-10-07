@@ -17,11 +17,13 @@ namespace {
 // Binary128 product. A 113-bit significand holds an exact binary64 product
 // (106 bits) and the sum of the test lengths. This is not a slice split
 // and it is not the shipped Neumaier contraction.
-__float128 wideProduct(const Eigen::VectorXd& left, const Eigen::VectorXd& right)
+__float128 wideProduct(const Eigen::VectorXd& left,
+                       const Eigen::VectorXd& right)
 {
     __float128 sum = 0;
     for (Eigen::Index i = 0; i < left.size(); ++i)
-        sum += static_cast<__float128>(left(i)) * static_cast<__float128>(right(i));
+        sum += static_cast<__float128>(left(i)) *
+               static_cast<__float128>(right(i));
     return sum;
 }
 
@@ -52,17 +54,18 @@ double shippedProduct(const Eigen::VectorXd& left, const Eigen::VectorXd& right)
     return contraction.value();
 }
 
-void report(const char* branch, Eigen::Index length, double shipped, double ozaki,
-            __float128 reference)
+void report(const char* branch, Eigen::Index length, double shipped,
+            double ozaki, __float128 reference)
 {
-    std::cout << "branch " << branch << " size " << length << " shipped_abs_err "
-              << absError(shipped, reference) << " ozaki_abs_err "
-              << absError(ozaki, reference) << " shipped " << std::hexfloat << shipped
-              << " ozaki " << ozaki << " reference " << static_cast<double>(reference)
-              << std::defaultfloat << "\n";
+    std::cout << "branch " << branch << " size " << length
+              << " shipped_abs_err " << absError(shipped, reference)
+              << " ozaki_abs_err " << absError(ozaki, reference) << " shipped "
+              << std::hexfloat << shipped << " ozaki " << ozaki << " reference "
+              << static_cast<double>(reference) << std::defaultfloat << "\n";
 }
 
-void alternatingPi(Eigen::Index length, Eigen::VectorXd& left, Eigen::VectorXd& right)
+void alternatingPi(Eigen::Index length, Eigen::VectorXd& left,
+                   Eigen::VectorXd& right)
 {
     const double pi = std::acos(-1.0);
     const double e = std::exp(1.0);
@@ -95,7 +98,8 @@ TEST(OzakiSchemeI, SliceSumRebuildsTheOperand)
     const gpr::linalg::SchemeISlices slices = gpr::linalg::splitSchemeI(values);
     ASSERT_FALSE(slices.slices.empty());
     Eigen::VectorXd rebuilt = Eigen::VectorXd::Zero(values.size());
-    for (const Eigen::VectorXd& slice : slices.slices) rebuilt += slice;
+    for (const Eigen::VectorXd& slice: slices.slices)
+        rebuilt += slice;
     for (Eigen::Index i = 0; i < values.size(); ++i)
         EXPECT_EQ(rebuilt(i), values(i)) << i;
 }
@@ -110,7 +114,8 @@ TEST(OzakiSchemeI, WideExponentResidualIsKept)
     right(1) = std::ldexp(1.0, 500);
     const gpr::linalg::SchemeISlices slices = gpr::linalg::splitSchemeI(left);
     Eigen::VectorXd rebuilt = Eigen::VectorXd::Zero(left.size());
-    for (const Eigen::VectorXd& slice : slices.slices) rebuilt += slice;
+    for (const Eigen::VectorXd& slice: slices.slices)
+        rebuilt += slice;
     for (Eigen::Index i = 0; i < left.size(); ++i)
         EXPECT_EQ(rebuilt(i), left(i)) << i;
     EXPECT_EQ(gpr::linalg::schemeIProduct(left, right), 2.0);
@@ -121,8 +126,10 @@ TEST(OzakiSchemeI, OneSliceProductIsExactInBinary64)
 {
     const Eigen::VectorXd left = operand(40, 1, 2);
     const Eigen::VectorXd right = operand(40, 3, 5);
-    const gpr::linalg::SchemeISlices left_slices = gpr::linalg::splitSchemeI(left);
-    const gpr::linalg::SchemeISlices right_slices = gpr::linalg::splitSchemeI(right);
+    const gpr::linalg::SchemeISlices left_slices =
+        gpr::linalg::splitSchemeI(left);
+    const gpr::linalg::SchemeISlices right_slices =
+        gpr::linalg::splitSchemeI(right);
     ASSERT_FALSE(left_slices.slices.empty());
     ASSERT_FALSE(right_slices.slices.empty());
     const Eigen::VectorXd& a = left_slices.slices.front();
@@ -163,7 +170,7 @@ TEST(OzakiSchemeI, RecordsErrorsOnBothTrainingSizeBranches)
 
 TEST(OzakiSchemeI, SliceWidthKeepsTheSliceSumExact)
 {
-    for (Eigen::Index length : {1, 64, 65, 96}) {
+    for (Eigen::Index length: {1, 64, 65, 96}) {
         const int width = gpr::linalg::schemeISliceBits(length);
         int log = 0;
         Eigen::Index rest = length;

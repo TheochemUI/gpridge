@@ -3,7 +3,6 @@
 #pragma once
 
 #include <Eigen/Core>
-
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -14,7 +13,8 @@ namespace gpr::linalg {
 
 /// Bit width of one Ozaki Scheme I slice for a product of `length` terms.
 /// Two slices of this width have an exact binary64 product, and the sum of
-/// `length` such products is exact as well, with the slice scales kept separate.
+/// `length` such products is exact as well, with the slice scales kept
+/// separate.
 int schemeISliceBits(Eigen::Index length);
 
 struct SchemeISlices {
@@ -47,7 +47,8 @@ double schemeIProduct(const Eigen::MatrixBase<Left>& left,
             right_terms(term) = right(row, column);
         }
     }
-    return accumulateSchemeI(splitSchemeI(left_terms), splitSchemeI(right_terms));
+    return accumulateSchemeI(splitSchemeI(left_terms),
+                             splitSchemeI(right_terms));
 }
 
 }  // namespace gpr::linalg
