@@ -20,5 +20,5 @@ procedure subnormal(value) {
 print("CHECK subnormal even tie ", subnormal(2^(-1075)) == 0);
 print("CHECK subnormal sticky bit ", subnormal((2^54 + 1) * 2^(-1129)) == 2^(-1074));
 print("CHECK double rounding example ", subnormal(round((2^54 + 1) * 2^(-1129), 53, RN)) == 0);
-print("CHECK product rounding examples passed");
+print("product rounding examples passed");
 quit;

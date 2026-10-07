@@ -9,7 +9,7 @@ import sympy as sp
 
 def main():
     header = (Path(__file__).resolve().parents[1] / "gpr/linalg/OzakiSchemeII.h").read_text()
-    moduli = [sp.Integer(value) for value in re.findall(r"case \d+: return (\d+)u;", header)]
+    moduli = [sp.Integer(value) for value in re.findall(r"case \d+:\s*return (\d+)u;", header)]
     assert len(moduli) == 8
     assert all(sp.gcd(a, b) == 1 for i, a in enumerate(moduli) for b in moduli[i + 1 :])
     shift = int(re.search(r"kSchemeIIMaxShift = (\d+)", header).group(1))
