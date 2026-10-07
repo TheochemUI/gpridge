@@ -1,0 +1,22 @@
+// A signed two-point stencil through L = [[1,0],[1/2,1]].
+// The contraction in extended precision precedes the binary64 solve.
+prec = 256!;
+k00 = 1 + 2^(-52);
+k01 = 1;
+k10 = 3 + 2^(-50);
+k11 = 3;
+w = 2^20;
+exact0 = w * (k00 - k01);
+exact1 = w * (k10 - k11) - exact0 / 2;
+rhs0 = round(w*k00 - w*k01, DE, RN);
+rhs1 = round(w*k10 - w*k11, DE, RN);
+solved0 = round(rhs0, D, RN);
+solved1 = round(round(rhs1, D, RN) - solved0/2, D, RN);
+column10 = round(k10 - round(k00/2, D, RN), D, RN);
+column11 = round(k11 - round(k01/2, D, RN), D, RN);
+expanded1 = round(w*column10 - w*column11, DE, RN);
+print("first channel exact:", solved0 == exact0);
+print("contracted second channel exact:", solved1 == exact1);
+print("expanded second channel loses cancellation:", expanded1 != exact1);
+print("contracted squared norm exact:", solved0^2 + solved1^2 == exact0^2 + exact1^2);
+quit;
