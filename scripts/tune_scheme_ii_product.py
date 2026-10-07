@@ -8,13 +8,14 @@ Remainder Theorem, and unscales. VEC_LEN is the kernel_float vector length.
 The answer is a decimal sum of the binary64 products. That sum is neither
 Scheme II nor CompensatedSum::addProduct.
 
-Job 1837833 passed that check for VEC_LEN 1, 2, and 4 at block sizes 32 and
-128. VEC_LEN 2 and block_size_x 128 took 6.0427703857421875 ms. The compensated
+Job 1837984 passed that check for VEC_LEN 1, 2, and 4 at block sizes 32 and
+128. VEC_LEN 1 and block_size_x 32 took 1.6166034426007951 ms. The compensated
 product on the same 96 terms has absolute error 2.267880e-24 and took
-0.1354221946996404 ms. Scheme II matched the decimal reference, so its absolute
-error is 0. The reference sum took 0.00035992401535622776 s and tune_kernel
-took 5.972815476008691 s. The default stays the compensated sum because this
-kernel on the Cholesky path would move pipeline_wall_s. No publication board.
+0.13087802035006463 ms. Scheme II matched the decimal reference, so its
+absolute error is 0. The reference sum took 0.0003466900088824332 s and
+tune_kernel took 7.315816963993711 s. The default stays the compensated sum
+because this kernel on the Cholesky path would move pipeline_wall_s.
+No publication board.
 """
 
 import ctypes

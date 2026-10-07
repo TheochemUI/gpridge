@@ -28,8 +28,8 @@ __device__ uint32_t pow2_mod_device(int exponent, uint32_t modulus)
     return static_cast<uint32_t>(result);
 }
 
-// Modular product of the scaled integers. Chunks of VEC_LEN residues are
-// multiplied with kernel_float::vec. A negative alignment shift rejects the sum.
+// Modular product of one exponent window. Chunks of VEC_LEN residues are
+// multiplied with kernel_float::vec. A term below the window is skipped.
 __device__ uint32_t vec_modular_product(const gpr::linalg::SchemeIIIntegers& scaled, uint32_t modulus)
 {
     uint64_t acc = 0;
@@ -38,20 +38,21 @@ __device__ uint32_t vec_modular_product(const gpr::linalg::SchemeIIIntegers& sca
         residue_vec left_mod(0ull);
         residue_vec right_mod(0ull);
         unsigned long long shifts[VEC_LEN];
+        bool in_window[VEC_LEN];
         for (int lane = 0; lane < VEC_LEN; ++lane) {
-            if (scaled.left_sig[index + lane] == 0 || scaled.right_sig[index + lane] == 0) {
-                shifts[lane] = 0;
-                continue;
-            }
+            in_window[lane] = false;
+            shifts[lane] = 0;
+            if (scaled.left_sig[index + lane] == 0 || scaled.right_sig[index + lane] == 0) continue;
             const int shift = scaled.left_exp[index + lane] + scaled.right_exp[index + lane] - scaled.align_exp;
-            if (shift < 0) return 0;
+            if (shift < 0) continue;
             left_mod.set(lane, lane_residue(scaled.left_sig[index + lane], modulus));
             right_mod.set(lane, lane_residue(scaled.right_sig[index + lane], modulus));
             shifts[lane] = pow2_mod_device(shift, modulus);
+            in_window[lane] = true;
         }
         residue_vec product = left_mod * right_mod;
         for (int lane = 0; lane < VEC_LEN; ++lane) {
-            if (scaled.left_sig[index + lane] == 0 || scaled.right_sig[index + lane] == 0) continue;
+            if (!in_window[lane]) continue;
             uint64_t term = product.get(lane) % modulus;
             term = (term * shifts[lane]) % modulus;
             acc += term;
@@ -61,7 +62,7 @@ __device__ uint32_t vec_modular_product(const gpr::linalg::SchemeIIIntegers& sca
     for (; index < scaled.length; ++index) {
         if (scaled.left_sig[index] == 0 || scaled.right_sig[index] == 0) continue;
         const int shift = scaled.left_exp[index] + scaled.right_exp[index] - scaled.align_exp;
-        if (shift < 0) return 0;
+        if (shift < 0) continue;
         uint64_t term = lane_residue(scaled.left_sig[index], modulus);
         term = (term * lane_residue(scaled.right_sig[index], modulus)) % modulus;
         term = (term * pow2_mod_device(shift, modulus)) % modulus;
@@ -73,18 +74,28 @@ __device__ uint32_t vec_modular_product(const gpr::linalg::SchemeIIIntegers& sca
 
 extern "C" __global__ void scheme_ii_product(const double* left, const double* right, int n, double* out)
 {
-    __shared__ __align__(16) unsigned char raw[sizeof(gpr::linalg::SchemeIIIntegers)];
+    __shared__ __align__(16) unsigned char raw[sizeof(gpr::linalg::SchemeIIIntegers) * 2];
     if (threadIdx.x != 0 || blockIdx.x != 0) return;
     for (int byte = 0; byte < static_cast<int>(sizeof(raw)); ++byte) raw[byte] = 0;
     auto* scaled = reinterpret_cast<gpr::linalg::SchemeIIIntegers*>(raw);
+    auto* window = reinterpret_cast<gpr::linalg::SchemeIIIntegers*>(raw + sizeof(gpr::linalg::SchemeIIIntegers));
     if (!gpr::linalg::scaleSchemeII(left, right, n, scaled)) {
         out[0] = nan("");
         return;
     }
-    uint32_t residues[gpr::linalg::kSchemeIIModulusCount];
-    for (int modulus_index = 0; modulus_index < gpr::linalg::kSchemeIIModulusCount; ++modulus_index) {
-        residues[modulus_index] = vec_modular_product(*scaled, gpr::linalg::schemeIIModulus(modulus_index));
+    char consumed[gpr::linalg::SchemeIIIntegers::kMaxTerms] = {};
+    double partial[gpr::linalg::SchemeIIIntegers::kMaxTerms];
+    int count = 0;
+    while (gpr::linalg::takeSchemeIIWindow(*scaled, consumed, window)) {
+        uint32_t residues[gpr::linalg::kSchemeIIModulusCount];
+        for (int modulus_index = 0; modulus_index < gpr::linalg::kSchemeIIModulusCount; ++modulus_index) {
+            residues[modulus_index] = vec_modular_product(*window, gpr::linalg::schemeIIModulus(modulus_index));
+        }
+        const gpr::linalg::SchemeIIWide coefficient = gpr::linalg::crtSchemeII(residues);
+        partial[count] = gpr::linalg::unscaleSchemeII(coefficient, window->align_exp);
+        count += 1;
     }
-    const gpr::linalg::SchemeIIWide coefficient = gpr::linalg::crtSchemeII(residues);
-    out[0] = gpr::linalg::unscaleSchemeII(coefficient, scaled->align_exp);
+    double sum = 0.0;
+    for (int i = count - 1; i >= 0; --i) sum += partial[i];
+    out[0] = sum;
 }

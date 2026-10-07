@@ -9,7 +9,9 @@
 //
 // At 64 and at 96 terms, the alternating pi*1e8 product has compensated
 // absolute error 2.26788e-24 and Scheme II absolute error 0 against a
-// binary128 sum. Scheme II is strictly smaller. The predict default stays
+// binary128 sum. Scheme II is strictly smaller. Terms whose product
+// exponents span more than one modulus-sized window are reconstructed
+// per window and summed in binary64. The predict default stays
 // CompensatedSum::addProduct: the modular product, and the kernel_float
 // kernel that forms it, would move pipeline_wall_s.
 
@@ -34,6 +36,10 @@ using int64_t = long long;
 namespace gpr::linalg {
 
 inline constexpr int kSchemeIIModulusCount = 8;
+
+// 128 terms of 106-bit significand products, shifted by this many bits,
+// stay strictly inside the 238-bit product of schemeIIModulus().
+inline constexpr int kSchemeIIMaxShift = 120;
 
 // Pairwise-coprime moduli. Returned by value so device code does not load a
 // function-local static.
@@ -77,7 +83,13 @@ SCHEME_II_HD bool scaleSchemeII(const double* left, const double* right, int len
                                 SchemeIIIntegers* scaled);
 
 // Sum of the scaled integer products modulo one modulus.
+// A term below align_exp is left for a lower window and does not clear the sum.
 SCHEME_II_HD uint32_t modularProductSchemeII(const SchemeIIIntegers& scaled, uint32_t modulus);
+
+// Copy the leading unconsumed terms whose product exponents fit in one modulus
+// window. `consumed` has one byte per scaled term.
+SCHEME_II_HD bool takeSchemeIIWindow(const SchemeIIIntegers& scaled, char* consumed,
+                                     SchemeIIIntegers* window);
 
 struct SchemeIIWide {
     static constexpr int kLimbs = 4;

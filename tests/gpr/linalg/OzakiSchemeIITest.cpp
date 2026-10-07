@@ -117,5 +117,17 @@ TEST(OzakiSchemeII, RecordsErrorsOnBothLengths)
                   << " shipped " << std::hexfloat << shipped << " scheme_ii " << scheme_ii
                   << " reference " << static_cast<double>(reference) << std::defaultfloat << "\n";
         EXPECT_LE(scheme_error, shipped_error) << names[branch];
+        EXPECT_EQ(scheme_error, 0.0) << names[branch];
     }
+}
+
+TEST(OzakiSchemeII, WideRangeStaysInsideTheModulus)
+{
+    const double unit[] = {1.0, 1e-20};
+    EXPECT_EQ(gpr::linalg::schemeIIProductRaw(unit, unit, 2), 1.0);
+
+    const double leading = std::ldexp(1.0, 70);
+    const double wide_left[] = {leading, 1.0};
+    const double wide_right[] = {leading, 1.0};
+    EXPECT_EQ(gpr::linalg::schemeIIProductRaw(wide_left, wide_right, 2), 0x1p+140);
 }
