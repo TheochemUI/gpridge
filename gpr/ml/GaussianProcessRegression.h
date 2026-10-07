@@ -2855,7 +2855,8 @@ public:
         const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
         CovFunc& cov_func, const Eigen::VectorXd& weights,
-        Eigen::VectorXd& output, bool do_reduce = true) const;
+        Eigen::VectorXd& output, bool do_reduce = true,
+        bool select_prediction_product = false) const;
 
     /**
      * @brief Assemble the directional first and second derivatives of the
