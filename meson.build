@@ -1545,6 +1545,8 @@ if get_option('do_install')
             'CholmodBackend.h',
             'CompensatedSum.h',
             'OzakiScheme.h',
+            'OzakiSchemeII.h',
+            'OzakiSchemeII.inl',
             'CovarianceEquilibration.h',
             'CusolverBackend.h',
             'DenseFactorOperations.h',

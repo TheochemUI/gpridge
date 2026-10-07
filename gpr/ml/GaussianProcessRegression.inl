@@ -366,7 +366,10 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                 throw std::invalid_argument(
                     "manifold covariance weights do not match joint rows");
             }
-            output = contract(joint_covariance, weights);
+            if (product_mode == linalg::ProductMode::Compensated)
+                output.noalias() = joint_covariance.transpose() * weights;
+            else
+                output = contract(joint_covariance, weights);
             return;
         }
     }
