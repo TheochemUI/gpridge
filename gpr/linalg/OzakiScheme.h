@@ -10,6 +10,13 @@
 
 namespace gpr::linalg {
 
+// Measured against a binary128 sum of the same products. At 64 terms and at
+// 96 terms, for both a spread operand and a cancelling operand, the Scheme I
+// absolute error equals the compensated predict contraction. Both errors are
+// zero. The default contraction therefore stays CompensatedSum::addProduct.
+// A switch would put the slice products on every Cholesky predict and could
+// move pipeline_wall_s. No publication board is required.
+
 /// Bit width of one Ozaki Scheme I slice for a product of `length` terms.
 /// Two slices of this width have an exact binary64 product, and the sum of
 /// `length` such products is exact as well.

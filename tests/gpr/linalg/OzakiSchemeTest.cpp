@@ -7,6 +7,7 @@
 #include <Eigen/Core>
 #include <cmath>
 #include <iostream>
+#include <string>
 
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/OzakiScheme.h"
@@ -61,6 +62,21 @@ void report(const char* branch, Eigen::Index length, double shipped, double ozak
               << std::defaultfloat << "\n";
 }
 
+Eigen::VectorXd cancelling(Eigen::Index length, bool left_operand)
+{
+    Eigen::VectorXd values(length);
+    for (Eigen::Index i = 0; i < length; ++i) {
+        const double fraction = static_cast<double>(i + 1) * std::ldexp(1.0, -27);
+        if (left_operand) {
+            values(i) = std::ldexp(1.0 + fraction, 28);
+        } else {
+            const double sign = (i % 2) == 0 ? 1.0 : -1.0;
+            values(i) = sign * (1.0 + fraction);
+        }
+    }
+    return values;
+}
+
 }  // namespace
 
 TEST(OzakiSchemeI, SliceSumRebuildsTheOperand)
@@ -110,6 +126,17 @@ TEST(OzakiSchemeI, RecordsErrorsOnBothTrainingSizeBranches)
         ASSERT_TRUE(std::isfinite(ozaki));
         ASSERT_TRUE(std::isfinite(static_cast<double>(reference)));
         report(branches[branch], length, shipped, ozaki, reference);
+
+        const Eigen::VectorXd cancel_left = cancelling(length, true);
+        const Eigen::VectorXd cancel_right = cancelling(length, false);
+        const double cancel_shipped = shippedProduct(cancel_left, cancel_right);
+        const double cancel_ozaki = gpr::linalg::schemeIProduct(cancel_left, cancel_right);
+        const __float128 cancel_reference = wideProduct(cancel_left, cancel_right);
+        ASSERT_TRUE(std::isfinite(cancel_shipped));
+        ASSERT_TRUE(std::isfinite(cancel_ozaki));
+        const std::string cancelling_branch = std::string(branches[branch]) + "_cancelling";
+        report(cancelling_branch.c_str(), length, cancel_shipped, cancel_ozaki,
+               cancel_reference);
     }
 }
 
