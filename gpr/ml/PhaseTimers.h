@@ -62,6 +62,8 @@ struct PhaseTimers {
     static inline double subset_seconds = 0.0;     // FPS subset selection
     static inline double condition_seconds = 0.0;  // full-data conditioning
     static inline double cholesky_seconds = 0.0;   // dense/ScaLAPACK factor
+    /// Time spent inside MPI collectives on the GPR path.
+    static inline double communication_seconds = 0.0;
     static inline double predict_seconds = 0.0;    // surrogate predictions
     static inline int predict_count = 0;
     static inline double variance_seconds = 0.0;  // posterior variances

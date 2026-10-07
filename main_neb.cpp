@@ -55,6 +55,7 @@
 #ifdef USE_RGMIN
 #include "gpr/ml/RgminOpt.h"
 #endif
+#include "gpr/linalg/CompensatedSum.h"
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/DestMinMode.h"
 #include "gpr/neb/DestRgsaddleClient.h"
@@ -923,6 +924,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "One of ucb, imspe, ei, max_variance, thompson, priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
+    {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
+     "Predict product. compensated is the Neumaier sum and the default. "
+     "scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float "
+     "is the Scheme II product formed with kernel_float vectors."},
     {"GP model", "--gp-variance-convention <latent|predictive>",
      "Reported posterior variance: latent (nugget-free, every backend agrees) "
      "or "
@@ -1752,6 +1757,15 @@ CliArgs parseCli(int argc, char** argv)
         printGroupedHelp(argc > 0 ? argv[0] : "gprn");
         std::exit(0);
     }));
+    parser.add(Option("--predict-sum")
+                   .argName("compensated|scheme1|scheme2|kernel_float")
+                   .handler([](std::string_view value) {
+                       const std::string text(value);
+                       if (!gpr::linalg::selectPredictProduct(text.c_str())) {
+                           std::cerr << "unknown --predict-sum " << text << "\n";
+                           std::exit(2);
+                       }
+                   }));
     parser.add(Option("--quiet").handler([&] {
         a.quiet = true;
         a.verbose = false;
@@ -4481,6 +4495,8 @@ int main(int argc, char** argv)
         // hyperparameter objective (one covariance assembly and factor
         // per evaluation), the factorizations of the conditioned model,
         // the mean and variance predictions, and the residual model.
+        std::cout << "communication_seconds="
+                  << gpr::PhaseTimers::communication_seconds << "\n";
         std::cout << "GP phase times: objective "
                   << gpr::PhaseTimers::objective_seconds << "s across "
                   << gpr::PhaseTimers::objective_count
