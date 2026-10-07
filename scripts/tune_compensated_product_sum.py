@@ -13,6 +13,7 @@ No publication board.
 
 import ctypes
 import pathlib
+import time
 
 import numpy as np
 from kernel_tuner import tune_kernel
@@ -46,7 +47,12 @@ def main():
     left = np.linspace(-1.0, 1.0, length, dtype=np.float64)
     right = np.linspace(0.5, -0.25, length, dtype=np.float64)
     out = np.zeros(1, dtype=np.float64)
-    answer = [np.array([reference_sum(left, right)], dtype=np.float64), None, None, None]
+    reference_started = time.perf_counter()
+    reference = reference_sum(left, right)
+    reference_seconds = time.perf_counter() - reference_started
+    print(f"reference_seconds={reference_seconds}", flush=True)
+    answer = [np.array([reference], dtype=np.float64), None, None, None]
+    tune_started = time.perf_counter()
     results = tune_kernel(
         "compensated_product_sum",
         KERNEL.read_text(),
@@ -60,6 +66,7 @@ def main():
         verbose=True,
         iterations=5,
     )
+    print(f"tune_kernel_seconds={time.perf_counter() - tune_started}", flush=True)
     if isinstance(results, tuple):
         results = results[0]
     # tune_kernel raises RuntimeError when a configuration fails its answer check.
@@ -91,7 +98,10 @@ def main():
             flush=True,
         )
     else:
-        print("reason=selected time is not strictly below the library unroll", flush=True)
+        print(
+            "reason=pipeline_wall_s: the selected unroll is not strictly faster, and a different unroll on the Cholesky predict contraction would move that clock",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":
