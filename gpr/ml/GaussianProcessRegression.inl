@@ -347,17 +347,12 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                                   : linalg::ProductMode::Compensated;
     const auto contract = [&](const auto& matrix,
                               const Eigen::VectorXd& coefficients) {
-        Eigen::VectorXd result(matrix.cols());
-        if (product_mode == linalg::ProductMode::Compensated) {
-            result.noalias() = matrix.transpose() * coefficients;
-        } else {
-            for (Eigen::Index col = 0; col < matrix.cols(); ++col) {
-                const Eigen::VectorXd values = matrix.col(col);
-                result(col) = linalg::evaluateStoredProduct(
-                    values.data(), coefficients.data(),
-                    static_cast<int>(coefficients.size()), product_mode);
-            }
-        }
+        Eigen::MatrixXd contiguous = matrix;
+        Eigen::VectorXd result(contiguous.cols());
+        linalg::contractPredictionMatrix(
+            contiguous.data(), static_cast<int>(contiguous.rows()),
+            static_cast<int>(contiguous.cols()), coefficients.data(),
+            result.data(), product_mode);
         return result;
     };
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
@@ -369,10 +364,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                 throw std::invalid_argument(
                     "manifold covariance weights do not match joint rows");
             }
-            if (product_mode == linalg::ProductMode::Compensated)
-                output.noalias() = joint_covariance.transpose() * weights;
-            else
-                output = contract(joint_covariance, weights);
+            output = contract(joint_covariance, weights);
             return;
         }
     }
@@ -408,13 +400,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
             weights.data() + row_start, num_rep1);
 
         const auto matrix_block = !transpose_field ? field : field.transpose();
-        if (product_mode == linalg::ProductMode::Compensated) {
-            block_contribs.row(block_idx).noalias() =
-                (matrix_block.transpose() * weight_block).transpose();
-        } else {
-            block_contribs.row(block_idx) =
-                contract(matrix_block, weight_block).transpose();
-        }
+        block_contribs.row(block_idx) =
+            contract(matrix_block, weight_block).transpose();
         block_cols[static_cast<size_t>(block_idx)] = col_val;
     };
 

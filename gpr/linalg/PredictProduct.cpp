@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -141,6 +142,21 @@ void PredictProduct::evaluateTogether(
     }
     evaluateStoredProducts(operands.data(), static_cast<int>(operands.size()),
                            ProductMode::KernelFloat, values.data());
+}
+
+void contractPredictionMatrix(const double* column_major, int rows, int cols,
+                              const double* coefficients, double* output,
+                              ProductMode mode)
+{
+    if (cols < 0 || rows < 0 ||
+        (cols > 0 && (column_major == nullptr || output == nullptr)) ||
+        (rows > 0 && coefficients == nullptr))
+        throw std::invalid_argument("invalid prediction contraction");
+    for (int col = 0; col < cols; ++col) {
+        output[col] = evaluateStoredProduct(
+            column_major + static_cast<std::ptrdiff_t>(col) * rows,
+            coefficients, rows, mode);
+    }
 }
 
 double evaluateStoredProduct(const double* left, const double* right,

@@ -772,19 +772,11 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
     KK = permuteTrainingRows(KK);
 
-    // EG_R = KK'*a;
-    const auto product_mode = linalg::productMode();
-    if (product_mode == linalg::ProductMode::Compensated) {
-        EG_R.noalias() = KK.transpose() * a;
-    } else {
-        EG_R.resize(KK.cols());
-        for (Eigen::Index col = 0; col < KK.cols(); ++col) {
-            const Eigen::VectorXd values = KK.col(col);
-            EG_R(col) = linalg::evaluateStoredProduct(
-                values.data(), a.data(), static_cast<int>(a.size()),
-                product_mode);
-        }
-    }
+    // EG_R = KK'*a through the selected product, including compensated.
+    EG_R.resize(KK.cols());
+    linalg::contractPredictionMatrix(
+        KK.data(), static_cast<int>(KK.rows()), static_cast<int>(KK.cols()),
+        a.data(), EG_R.data(), linalg::productMode());
 #endif
 
     // E_R = EG_R(1:N_im,1);
