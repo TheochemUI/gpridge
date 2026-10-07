@@ -347,12 +347,13 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                                   : linalg::ProductMode::Compensated;
     const auto contract = [&](const auto& matrix,
                               const Eigen::VectorXd& coefficients) {
-        Eigen::MatrixXd contiguous = matrix;
-        Eigen::VectorXd result(contiguous.cols());
-        linalg::contractPredictionMatrix(
-            contiguous.data(), static_cast<int>(contiguous.rows()),
-            static_cast<int>(contiguous.cols()), coefficients.data(),
-            result.data(), product_mode);
+        Eigen::VectorXd result(matrix.cols());
+        for (Eigen::Index col = 0; col < matrix.cols(); ++col) {
+            const Eigen::VectorXd column = matrix.col(col);
+            result(col) = linalg::evaluateStoredProduct(
+                column.data(), coefficients.data(),
+                static_cast<int>(coefficients.size()), product_mode);
+        }
         return result;
     };
     if constexpr (std::is_same<typename std::decay<CovFunc>::type,
