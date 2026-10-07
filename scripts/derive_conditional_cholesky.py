@@ -67,6 +67,18 @@ def main():
     assert sp.simplify(from_factor - from_covariance) == 0
     for parameter in (a, b, c, u, v):
         assert sp.simplify(sp.diff(from_factor - from_covariance, parameter)) == 0
+
+    # Contracting a scalar observation functional before the triangular solve
+    # retains its posterior quadratic form and all cross-channel terms.
+    coefficients = sp.Matrix(sp.symbols("w0:3", real=True))
+    cross = sp.Matrix(2, 3, sp.symbols("k0:6", real=True))
+    contracted = fitted_lower.inv() * (cross * coefficients)
+    expanded = (fitted_lower.inv() * cross) * coefficients
+    assert sp.simplify(contracted - expanded) == sp.zeros(2, 1)
+    assert sp.simplify(
+        contracted.dot(contracted)
+        - (coefficients.T * cross.T * fitted_anchor.inv() * cross * coefficients)[0]
+    ) == 0
     print(
         "Exact Cholesky precision, likelihood gradient and Schur identities verified."
     )
