@@ -112,6 +112,36 @@ void runQuadraticRotate(dimer::Dimer& dimer, bool dest, gpr::Coord& orient_new,
 
 }  // namespace
 
+TEST(DestDimerRotationTest, ParallelRotationStepHasNoOrientedForce)
+{
+    dimer::Dimer dimer(kSep, true);
+    gpr::Coord orient(1, 3);
+    orient << 1.0, 0.0, 0.0;
+    Eigen::VectorXd along(3);
+    along << 2.0, 0.0, 0.0;
+    Eigen::VectorXd across(3);
+    across << 0.0, 1.0, 0.0;
+    gpr::Coord F_rot(1, 3);
+    F_rot << 0.0, 2.0, 0.0;
+    gpr::Coord G01 = gpr::Coord::Zero(2, 3);
+    gpr::Coord oriented;
+
+    dimer.calculateOrientedRotationalForce(orient, along, F_rot, G01, oriented);
+    ASSERT_EQ(oriented.rows(), 1);
+    ASSERT_EQ(oriented.cols(), 3);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_TRUE(std::isfinite(oriented(0, i))) << i;
+        EXPECT_EQ(oriented(0, i), 0.0) << i;
+    }
+
+    dimer.calculateOrientedRotationalForce(orient, across, F_rot, G01,
+                                           oriented);
+    ASSERT_EQ(oriented.cols(), 3);
+    EXPECT_NEAR(oriented(0, 0), 0.0, 1e-15);
+    EXPECT_NEAR(oriented(0, 1), 2.0, 1e-15);
+    EXPECT_NEAR(oriented(0, 2), 0.0, 1e-15);
+}
+
 TEST(DestDimerRotationTest, InTreeGoldenRotateForceMatlab)
 {
     dimer::Dimer dimer(kSep, true);
