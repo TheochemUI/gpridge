@@ -493,7 +493,15 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     prepareTrainingPermutation(x_ind);
     const Eigen::VectorXd constant_update = permuteTrainingVector(
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
-    if (!evaluateTrainingCovarianceMatrixFromGeometry(
+    bool distributed_covariance = false;
+#ifdef GPR_LINALG_SCALAPACK
+    std::vector<double> covariance_owned;
+    int covariance_descriptor[9];
+    if (!use_hssvd_backend_ && !use_correction_)
+        distributed_covariance = assembleTrainingCovarianceDistributedFromGeometry(
+            geom, x, x_ind, covariance_owned, covariance_descriptor);
+#endif
+    if (!distributed_covariance && !evaluateTrainingCovarianceMatrixFromGeometry(
             geom, x, x_ind, C, /*serial_per_rank=*/false,
             /*include_constant=*/false)) {
         if (profile_energy_split) {
@@ -503,9 +511,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         }
         return std::numeric_limits<double>::quiet_NaN();
     }
-    if (hasTrainingPermutation())
-        C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-    if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
+    if (distributed_covariance) {
+        C.resize(0, 0);
+    } else {
+        if (hasTrainingPermutation())
+            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
+        if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
+    }
     if (use_correction_) {
         const double K_sum = C.diagonal().sum() + constant_update.squaredNorm();
         const Eigen::Index n_ind = C.rows();
@@ -646,9 +658,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     training_cholesky_is_distributed_ = false;
 #endif
     is_decomposed_succesfully =
+#ifdef GPR_LINALG_SCALAPACK
+        (distributed_covariance
+             ? backend().cholesky_distributed(std::move(covariance_owned),
+                                               covariance_descriptor,
+                                               static_cast<int>(x.rows()), L)
+             : backend().cholesky(C, L)) &&
+#else
         backend().cholesky(C, L) &&
+#endif
         backend().cholesky_rank_update(L, constant_update);
-    if (is_decomposed_succesfully)
+    if (is_decomposed_succesfully && !distributed_covariance)
         C.noalias() += constant_update * constant_update.transpose();
 #ifdef GPR_LINALG_SCALAPACK
     if (is_decomposed_succesfully) {
