@@ -51,6 +51,13 @@ without instrumentation; profiler overhead is part of the recorded driver
 time. Report allocation and transfer costs with kernel time. TALP's MPI/OpenMP
 measurements and the application's collective timer cover different regions.
 
+=communication_seconds= measures only the energy and gradient allreduces
+that combine oracle batches. It excludes communication inside covariance
+assembly, ScaLAPACK, SLATE, and posterior evaluation. Use the TALP report for
+whole-process MPI efficiency; the oracle timer cannot establish that
+communication has negligible cost. Check the report's instrumented regions
+before interpreting its OpenMP or GPU efficiency fields.
+
 * Campaigns
 
 | Task | Matrix |
