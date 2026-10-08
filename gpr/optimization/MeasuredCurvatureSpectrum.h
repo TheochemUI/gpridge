@@ -392,8 +392,8 @@ inline CompletedSecondMode completedAdditionalNegativeMode(
     if (solver.info() != Eigen::Success || !solver.eigenvalues().allFinite())
         return out;
     const Eigen::VectorXd transverse = solver.eigenvectors().col(0);
-    Eigen::VectorXd lifted = complement * transverse -
-                             axis * (coupling.dot(transverse) / pivot);
+    Eigen::VectorXd lifted =
+        complement * transverse - axis * (coupling.dot(transverse) / pivot);
     const double lifted_norm = lifted.stableNorm();
     if (!(lifted_norm > 0.0) || !std::isfinite(lifted_norm)) return out;
     out.mode = lifted / lifted_norm;
