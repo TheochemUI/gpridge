@@ -1226,9 +1226,12 @@ TEST_F(ScalapackScalingTest, HssvdDualDistributedKernelMatchesReplicatedKernel)
         GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
     }
 
+    for (int block_size : {0, 64}) {
+        SCOPED_TRACE(block_size);
     buildProblem(5);
 
     gpr::InputParameters params;
+    params.scalapack_block_size.value = block_size;
     params.gp_sigma2.value = 1e-8;
     params.jitter_sigma2.value = 1e-6;
     params.sigma2.value = 1e-8;
@@ -1269,6 +1272,7 @@ TEST_F(ScalapackScalingTest, HssvdDualDistributedKernelMatchesReplicatedKernel)
     const double scale = std::max(1.0, replicated.cwiseAbs().maxCoeff());
     EXPECT_LE((distributed - replicated).cwiseAbs().maxCoeff(),
               1.0e4 * DBL_EPSILON * scale);
+    }
 #endif
 }
 
