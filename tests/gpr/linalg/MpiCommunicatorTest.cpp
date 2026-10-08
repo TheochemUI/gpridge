@@ -9,18 +9,18 @@
 #include "../../../gpr/covariance_functions/AdditivePairKernel.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
+#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/linalg/MpiCommunicator.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/MpiLifetime.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <Eigen/Cholesky>
 
-#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/linalg/ScalapackLib.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
-#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/PhaseTimers.h"
 #include "../../../gpr/ml/RFFModel.h"
 #endif
@@ -43,6 +43,62 @@ TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
 }
 
 #ifdef GPR_HAVE_MPI
+TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
+{
+    initializeMpi();
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
+    gpr::AtomsConfiguration conf;
+    conf.positions.resize(1, 6);
+    conf.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    conf.is_frozen.setZero(1, 2);
+    conf.id.resize(1, 2);
+    conf.id << 0, 1;
+    conf.atomicNrs.setConstant(1, 2, 1);
+    conf.type.setZero(1, 2);
+    conf.atoms_mov.resize(2);
+    conf.atoms_mov.type.setZero(1, 2);
+    conf.atoms_mov.positions = conf.positions;
+    conf.pairtype.setZero(1, 1);
+    conf.n_pt = 1;
+    const auto configure = [&](gpr::GaussianProcessRegression& model) {
+        gpr::InputParameters parameters;
+        parameters.report_level.value = 0;
+        model.initialize(parameters, conf);
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        kernel.getLengthScaleRef().resize(1, 1);
+        kernel.setLengthScale(0.7);
+        kernel.setMagnSigma2(1.7);
+        kernel.setConfInfo(conf);
+    };
+    gpr::Coord positions = gpr::Coord::Zero(4, 6);
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        positions(row, 3) = 0.9 + 0.1 * row;
+    gpr::EigenMatrix packed;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, packed, indices);
+    gpr::GaussianProcessRegression serial(self);
+    gpr::GaussianProcessRegression collective(world);
+    configure(serial);
+    configure(collective);
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(serial.prepareTrainingKernelGeometry(packed, indices, geometry));
+    ASSERT_TRUE(geometry.pair_local.valid);
+    gpr::EigenMatrix expected, actual;
+    ASSERT_TRUE(serial.evaluateTrainingCovarianceMatrixFromGeometry(
+        geometry, packed, indices, expected, true));
+    ASSERT_TRUE(collective.evaluateTrainingCovarianceMatrixFromGeometry(
+        geometry, packed, indices, actual, false));
+    EXPECT_TRUE((actual.array() == expected.array()).all());
+    // Only rank zero enters the local call, despite owning a world context.
+    if (world->view().rank == 0) {
+        ASSERT_TRUE(collective.evaluateTrainingCovarianceMatrixFromGeometry(
+            geometry, packed, indices, actual, true));
+        EXPECT_TRUE((actual.array() == expected.array()).all());
+    }
+}
+
 TEST(MpiCommunicatorTest, NativeLifetimePermitsFunneledWorkers)
 {
     initializeMpi();
