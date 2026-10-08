@@ -3202,6 +3202,26 @@ double oieCurrentTrueForceCertificate(
                                   : std::numeric_limits<double>::infinity();
 }
 
+OieBandForceSummary summarizeOieBandForces(const NEBPath& path)
+{
+    OieBandForceSummary summary;
+    summary.interior_images = std::max(0, path.numImages() - 2);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const double norm = path.nebForce(i).norm();
+        const double force = std::isfinite(norm)
+                                 ? norm
+                                 : std::numeric_limits<double>::infinity();
+        summary.max_neb_force = std::max(summary.max_neb_force, force);
+        if (!path.image(i).evaluated) continue;
+        if (summary.measured_images++ == 0)
+            summary.max_measured_neb_force = force;
+        else
+            summary.max_measured_neb_force =
+                std::max(summary.max_measured_neb_force, force);
+    }
+    return summary;
+}
+
 bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
                          double conv_tol, double inner_conv_tol,
                          const char* inner_exit)
@@ -15443,7 +15463,11 @@ GPNEBResult runGpOieNeb(
                 .add("max_gp_force", max_inner)
                 .add("ci_gp_force", ci_candidate_gp_force)
                 .add("ci_true_force", ci_force_now)
-                .add("max_oracle_force", max_oracle_force)
+                .add("max_band_force", max_oracle_force)
+                .add("max_measured_neb_force",
+                     detail::summarizeOieBandForces(path).max_measured_neb_force)
+                .add("measured_images",
+                     detail::summarizeOieBandForces(path).measured_images)
                 .add("max_variance", max_chain_var)
                 .add("measured_variance_calibration",
                      measured_variance_calibration)
@@ -15531,7 +15555,12 @@ GPNEBResult runGpOieNeb(
             tracker->logMetric("band.ci_true_force", ci_force_now, step);
             tracker->logMetric("band.ci_gp_force", ci_candidate_gp_force, step);
             tracker->logMetric("band.max_gp_force", max_inner, step);
-            tracker->logMetric("band.max_oracle_force", max_oracle_force, step);
+            tracker->logMetric("band.max_force", max_oracle_force, step);
+            const auto forces = detail::summarizeOieBandForces(path);
+            tracker->logMetric("band.max_measured_neb_force",
+                               forces.max_measured_neb_force, step);
+            tracker->logMetric("band.measured_images", forces.measured_images,
+                               step);
             tracker->logMetric("band.max_variance", max_chain_var, step);
             tracker->logMetric("band.measured_variance_calibration",
                                measured_variance_calibration, step);
@@ -15565,6 +15594,7 @@ GPNEBResult runGpOieNeb(
         if (config.verbose && log_rank == 0) {
             int hi = detail::selectOieClimbingImageIndex(ci_active, path);
             const double bar = detail::forwardBarrierEnergy(path, hi);
+            const auto forces = detail::summarizeOieBandForces(path);
             neb_log()
                 << "[gp_oie] outer=" << outer << " inner=" << inner
                 << " max_gp_F=" << max_inner
@@ -15577,7 +15607,10 @@ GPNEBResult runGpOieNeb(
                 << " lower_barrier_checked=" << (lower_barrier_checked ? 1 : 0)
                 << " lower_barrier_action="
                 << detail::oieLowerBarrierActionName(lower_barrier_action)
-                << " max_oracle_F=" << max_oracle_force
+                << " max_band_F=" << max_oracle_force
+                << " max_measured_neb_F=" << forces.max_measured_neb_force
+                << " measured_images=" << forces.measured_images
+                << " interior_images=" << forces.interior_images
                 << " max_var=" << max_chain_var << " worst=" << worst_idx
                 << " joint_energy_ratio=" << joint_readiness.max_energy_ratio
                 << " joint_force_ratio=" << joint_readiness.max_force_ratio
