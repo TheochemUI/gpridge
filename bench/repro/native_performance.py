@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 
 
@@ -30,6 +31,8 @@ def checksum(path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repro", required=True, type=Path)
+    parser.add_argument("--source-archive", type=Path,
+                        help="git source archive when running from an exported tree")
     parser.add_argument("--record", required=True, type=Path,
                         help="new JSON record outside the runner's output directory")
     parser.add_argument("--profile", choices=("none", "talp", "nsys"), default="none")
@@ -67,7 +70,17 @@ def main() -> int:
         profiler.update(executable=executable, version=subprocess.check_output(
             [executable, "--version"], text=True).strip())
     command = [sys.executable, str(script), *runner_args]
-    record = {"gpridge": revision(owner), "reproducer": revision(repro),
+    if args.source_archive is None:
+        owner_revision = revision(owner)
+    else:
+        archive = args.source_archive.resolve(strict=True)
+        with tarfile.open(archive, "r:gz") as bundle:
+            entry = bundle.extractfile("bench/repro/native_performance.py").read()
+            if entry != Path(__file__).read_bytes():
+                raise ValueError("performance entry point differs from its source archive")
+            owner_revision = {"commit": bundle.pax_headers.get("comment"),
+                              "archive": str(archive), "sha256": checksum(archive)}
+    record = {"gpridge": owner_revision, "reproducer": revision(repro),
               "entry_sha256": checksum(Path(__file__)),
               "runner_sha256": checksum(script), "profiler": profiler,
               "command": command}
