@@ -2372,7 +2372,13 @@ TEST_F(ScalapackScalingTest,
     Eigen::VectorXd x_ind;
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
     gpr_model.prepareTrainingPermutation(x_ind);
-    ASSERT_EQ(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
+    // The default computation tile is 64 rows for SLATE; ScaLAPACK uses
+    // one observation's energy and Cartesian derivative channels.
+    const int expected_block_size =
+        st.backend_kind() == gpr::linalg::DistributedBackendKind::Slate
+            ? 64
+            : static_cast<int>(x_ind.maxCoeff()) + 1;
+    ASSERT_EQ(st.block_size(), expected_block_size);
 
     gpr::EigenMatrix dense_C;
     gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C,
