@@ -56,6 +56,53 @@ int mpiRank()
 
 }  // namespace
 
+TEST(OieOracleConsensusTest, MeasuresRootSelectedPositionOnce)
+{
+    initializeMpiIfAvailable();
+    Eigen::VectorXd positions = Eigen::VectorXd::Constant(6, 1.0 + mpiRank());
+    int local_calls = 0;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+        ++local_calls;
+        return std::pair<double, Eigen::VectorXd>{x.squaredNorm(), 2.0 * x};
+    };
+    const auto [energy, gradient] =
+        gpr::neb::detail::evaluateOieOraclePosition(positions, oracle);
+    EXPECT_EQ(local_calls, mpiRank() == 0 ? 1 : 0);
+    EXPECT_DOUBLE_EQ(energy, 6.0);
+    ASSERT_EQ(gradient.size(), 6);
+    EXPECT_EQ((gradient.array() == 2.0).count(), 6);
+}
+
+TEST(OieOracleConsensusTest, SharesSinglePositionOracleRefusal)
+{
+    initializeMpiIfAvailable();
+    int local_calls = 0;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd&)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++local_calls;
+        throw std::runtime_error("measurement refused");
+    };
+    EXPECT_THROW((void)gpr::neb::detail::evaluateOieOraclePosition(
+                     Eigen::VectorXd::Zero(6), oracle),
+                 std::runtime_error);
+    EXPECT_EQ(local_calls, mpiRank() == 0 ? 1 : 0);
+}
+
+TEST(OieOracleConsensusTest, SharesSinglePositionOracleSessionRestart)
+{
+    initializeMpiIfAvailable();
+    int local_calls = 0;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd&)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++local_calls;
+        throw gpr::neb::OracleSessionRestartRequested{};
+    };
+    EXPECT_THROW((void)gpr::neb::detail::evaluateOieOraclePosition(
+                     Eigen::VectorXd::Zero(6), oracle),
+                 gpr::neb::OracleSessionRestartRequested);
+    EXPECT_EQ(local_calls, mpiRank() == 0 ? 1 : 0);
+}
+
 TEST(OieOracleConsensusTest, EvaluatesEachCartesianStencilPositionOnce)
 {
     initializeMpiIfAvailable();
