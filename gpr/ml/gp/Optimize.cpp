@@ -3367,7 +3367,7 @@ void GaussianProcessRegression::updateModelWithFullData(
                        sexpat_cov_func->getLengthScaleRef().size())
                 << "\n";
     }
-    if (report_level >= 2) {
+    if (report_level >= 2 && backend().mpi().rank == 0) {
         const auto& ls = sexpat_cov_func->getLengthScaleRef();
         std::fprintf(stderr, "[GPR_TRACE_LS] N=%lld magnSigma2=%.6g ls=[",
                      static_cast<long long>(full_observation.R.rows()),
