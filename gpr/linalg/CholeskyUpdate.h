@@ -119,7 +119,7 @@ inline bool cholesky_rank_update(
             valid = false;
             break;
         }
-        if (state.mycol() == owner_col) {
+        if (state.mycol() == owner_col && rows > 0) {
             for (int offset = 0; offset < width; ++offset) {
                 const double cosine = rotations[1 + 2 * offset];
                 const double sine = rotations[2 + 2 * offset];
