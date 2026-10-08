@@ -1057,7 +1057,7 @@ class BandRelaxationEngine;
 /// Evaluate one root-selected position once and share its energy and gradient.
 /// Every participating rank receives an oracle refusal or session restart.
 [[nodiscard]] std::pair<double, Eigen::VectorXd> evaluateOieOraclePosition(
-    const Eigen::VectorXd& positions, NEBOracle& oracle);
+    const Eigen::VectorXd& positions, const NEBOracle& oracle);
 
 [[nodiscard]] OieFixedImageLease resolveOieFixedImageLease(
     const GPNEBConfig& config, const NEBPath& path, int ci_image_idx,

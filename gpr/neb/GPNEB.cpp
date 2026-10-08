@@ -7531,7 +7531,7 @@ private:
 };
 
 std::vector<EvalResult> parallelEvaluate(
-    const std::vector<Eigen::VectorXd>& points, NEBOracle& oracle,
+    const std::vector<Eigen::VectorXd>& points, const NEBOracle& oracle,
     const std::vector<NEBOracleEvaluationContext>* contexts = nullptr,
     const std::function<void(const NEBOracleEvaluationContext&)>& context_hook =
         {},
@@ -7686,7 +7686,7 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
 }  // namespace
 
 std::pair<double, Eigen::VectorXd> detail::evaluateOieOraclePosition(
-    const Eigen::VectorXd& positions, NEBOracle& oracle)
+    const Eigen::VectorXd& positions, const NEBOracle& oracle)
 {
     const auto measured =
         parallelEvaluate({detail::broadcastRootVector(positions)}, oracle);
