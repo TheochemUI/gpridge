@@ -11267,7 +11267,8 @@ TEST(ActivePosteriorTest, SubsetMeanMatchesDenseConditionalPosterior)
     }
 }
 
-TEST(ActivePosteriorTest, SubsetFactorSurvivesActiveUpdatesAndTracksBackgroundChanges)
+TEST(ActivePosteriorTest,
+     SubsetFactorSurvivesActiveUpdatesAndTracksBackgroundChanges)
 {
     GaussianProcessRegression model;
     configureActivePosteriorModel(model);
@@ -11287,13 +11288,17 @@ TEST(ActivePosteriorTest, SubsetFactorSurvivesActiveUpdatesAndTracksBackgroundCh
         Observation query;
         query.R = h2ZblPositions(1.23);
         EigenMatrix covariance;
-        model.calculateObservationPosteriorCovariance(query.R, covariance, false);
-        model.setVarianceConvention(GaussianProcessRegression::VarianceConvention::Latent);
+        model.calculateObservationPosteriorCovariance(query.R, covariance,
+                                                      false);
+        model.setVarianceConvention(
+            GaussianProcessRegression::VarianceConvention::Latent);
         model.calculateVarianceDispatched(query);
         Eigen::VectorXd marginal;
-        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(query, marginal);
+        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+            query, marginal);
         EXPECT_LT((marginal - covariance.diagonal() *
-                                  model.reportedVarianceCalibrationFactor()).norm(),
+                                  model.reportedVarianceCalibrationFactor())
+                      .norm(),
                   2e-10);
     };
     check();
