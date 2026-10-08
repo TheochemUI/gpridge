@@ -1393,7 +1393,7 @@ enum class OieLowerBarrierAction {
 /// best merit, so a restore returns the merit to it and earns zero unless the
 /// search then measures a lower one; a decrease from a merit above the best
 /// is not an improvement for either arm. NaN when the reference is not a
-/// positive finite merit.
+/// positive finite merit or the current force is negative or nonfinite.
 [[nodiscard]] double oieContinuationReward(double best_merit_at_pull,
                                            double merit_now) noexcept;
 
@@ -1403,6 +1403,8 @@ struct OieContinuationArm {
     double reward_sum_sq = 0.0;
 };
 
+/// Draw from a uniform Beta prior updated with fractional rewards in [0, 1].
+/// The two Gamma variates are independent and consumed in a fixed order.
 [[nodiscard]] double sampleOieContinuationReward(
     const OieContinuationArm& arm, std::mt19937_64& rng);
 
