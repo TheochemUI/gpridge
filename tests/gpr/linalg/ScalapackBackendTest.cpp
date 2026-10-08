@@ -70,7 +70,11 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
     state.initialize();
     const int ranks = state.nprocs();
     const double values[] = {
-        0.0, -0.0, 1.0, -1.0, std::nextafter(1.0, 2.0),
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        std::nextafter(1.0, 2.0),
         std::numeric_limits<double>::max(),
         -std::numeric_limits<double>::max(),
         std::numeric_limits<double>::min(),
@@ -83,13 +87,14 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
         ASSERT_EQ(actual.size(), expected.size());
         if (expected.size() > 0)
             EXPECT_EQ(std::memcmp(actual.data(), expected.data(),
-                                  expected.size() * sizeof(double)), 0);
+                                  expected.size() * sizeof(double)),
+                      0);
     };
-    for (const int rows : {1, ranks, 0}) {
+    for (const int rows: {1, ranks, 0}) {
         ScopedDistributedGrid grid(4, rows);
-        for (const int n : {1, 3, 17, 130}) {
-            SCOPED_TRACE(::testing::Message() << "grid rows=" << rows
-                                             << " vector length=" << n);
+        for (const int n: {1, 3, 17, 130}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "grid rows=" << rows << " vector length=" << n);
             Eigen::VectorXd expected(n);
             for (int i = 0; i < n; ++i)
                 expected(i) = values[i % (sizeof(values) / sizeof(values[0]))];
@@ -106,10 +111,10 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
             if (ranks > 1)
                 for (int i = 0; i < n; ++i)
                     if (expected(i) == 0.0) expected(i) = 0.0;
-            const auto replicated = state.gather_colvector_root(
-                local.data(), descriptor, n, true);
-            const auto root_only = state.gather_colvector_root(
-                local.data(), descriptor, n, false);
+            const auto replicated =
+                state.gather_colvector_root(local.data(), descriptor, n, true);
+            const auto root_only =
+                state.gather_colvector_root(local.data(), descriptor, n, false);
             check(replicated, expected);
             check(root_only, state.is_root() ? expected : Eigen::VectorXd());
         }
