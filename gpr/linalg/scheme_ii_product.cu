@@ -38,9 +38,9 @@ __device__ uint32_t pow2_mod_device(int exponent, uint32_t modulus)
 
 // Groups partition chunks of VEC_LEN terms. Partial sums are residues, so
 // combining groups modulo the same modulus preserves the integer product.
-__device__ uint32_t vec_modular_product(
-    const gpr::linalg::SchemeIIIntegers& scaled, uint32_t modulus,
-    int group, int groups)
+__device__ uint32_t
+vec_modular_product(const gpr::linalg::SchemeIIIntegers& scaled,
+                    uint32_t modulus, int group, int groups)
 {
     uint64_t acc = 0;
     for (int index = group * VEC_LEN; index < scaled.length;
