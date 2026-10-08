@@ -4,12 +4,12 @@
 
 This directory is the paper-facing Snakemake reproducer for the HS-SVD
 GP-OIE/GP-OCI-OIE Baker NEB and Sella/Hermes dimer benchmark matrix. It mirrors
-the =nebmmf_repro= shape: a =pixi.toml= front door, campaign YAMLs, a
+the =nebmmf_repro= shape: a =pixi.toml= front door, campaign configuration files, a
 =workflow/Snakefile= entrypoint, and Snakemake-owned =results/= outputs.
 
 The executable benchmark rules remain in =../elja/workflow=. The reproducer
 Snakefile sets =../elja= as the Snakemake workdir, then includes the shared
-workflow so wrapper scripts, materializers, benchmark TSVs, and summary parsing
+workflow so wrapper scripts, materializers, benchmark tables, and summary parsing
 stay identical between local dry-runs and Slurm runs.
 
 * Native GP performance
@@ -137,12 +137,12 @@ Or from this directory: =pixi run flux= / =pixi run flux-scaling=.
 The overlay =config/flux_in_slurm.yaml= converts wall time to Flux
 seconds and does not change Baker nimages, PET-MAD, or tolerances.
 
-* Optional NWChem DFT arm
+* Optional density functional calculations
 
 Paper PES stays PET-MAD. The optional DFT smoke is the existing
 =../elja/examples/hermes_nwchem/= recipe (=meson -Duse_rgpot_nwchem=true=,
 runtime =NWCHEMC_LIBRARY=). Snippet: =config/hermes_nwchem_arm.yaml=.
-Submit with the same Flux launcher, not a second FireWorks LaunchPad:
+Submit with the shared Flux launcher:
 
 #+begin_src bash
 cd ../elja
