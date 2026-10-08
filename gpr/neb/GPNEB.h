@@ -1301,6 +1301,16 @@ void attachClassicGlobalManifoldChart(const GPNEBConfig& config,
     const NEBPath& path, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
+struct OieBandForceSummary {
+    double max_neb_force = 0.0;
+    double max_measured_neb_force = std::numeric_limits<double>::quiet_NaN();
+    int measured_images = 0;
+    int interior_images = 0;
+};
+
+/// Force diagnostics use current image provenance and exclude fixed endpoints.
+[[nodiscard]] OieBandForceSummary summarizeOieBandForces(const NEBPath& path);
+
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(
     bool ci_active, const char* inner_exit, int accepted_inner_steps,
     double relaxed_gp_force, bool measured_reparam_restart_protected = false);
