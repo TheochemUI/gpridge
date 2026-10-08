@@ -6,6 +6,14 @@ configfile: "examples/gpu_predict_product/config.yaml"
 
 
 rule gpu_predict_product:
+    input:
+        "../../gpr/linalg/SchemeIProduct.inl",
+        "../../gpr/linalg/PredictProduct.cpp",
+        "../../tests/gpr/linalg/PredictProductTest.cpp",
+        "../../scripts/scheme_i_product.cu",
+        "../../scripts/scheme_ii_native_product.cu",
+        "../../scripts/emulated_product_host.c",
+        "../../scripts/scheme_ii_product_host.c",
     output:
         "results/gpu-predict-product/gpu-product.log",
     resources:
