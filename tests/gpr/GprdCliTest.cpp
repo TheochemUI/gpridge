@@ -92,9 +92,9 @@ TEST(GprdCliTest, SeedArchiveUsesOneReaderForTheDimerProcessGroup)
         // the reader rank's rows and preserve their physical units.
         {
             gpr::neb::ObservationArchive archive(archive_directory.string(),
-                                                  {6, 1}, box);
-            ASSERT_TRUE(archive.append(position, -3.0 - rank,
-                                       gradient * (rank + 1)));
+                                                 {6, 1}, box);
+            ASSERT_TRUE(
+                archive.append(position, -3.0 - rank, gradient * (rank + 1)));
         }
         gpr::InputParameters parameters;
         gpr::applyCanonicalReadconDimerDefaults(parameters, {});
@@ -109,12 +109,12 @@ TEST(GprdCliTest, SeedArchiveUsesOneReaderForTheDimerProcessGroup)
         ASSERT_EQ(dimer.getInitialObservationCount(), 1u);
         EXPECT_DOUBLE_EQ(dimer.getEnergyForAllObservationPointsRef()(0, 0),
                          -3.0);
-        EXPECT_TRUE(dimer.getMidPointCoordForAllObservationPointsRef()
-                        .row(0)
-                        .isApprox(position.transpose(), 0.0));
-        EXPECT_TRUE(dimer.getGradientForAllObservationPointsRef()
-                        .row(0)
-                        .isApprox(gradient.transpose(), 0.0));
+        EXPECT_TRUE(
+            dimer.getMidPointCoordForAllObservationPointsRef().row(0).isApprox(
+                position.transpose(), 0.0));
+        EXPECT_TRUE(
+            dimer.getGradientForAllObservationPointsRef().row(0).isApprox(
+                gradient.transpose(), 0.0));
         EXPECT_EQ(z, (std::vector<int>{6, 1}));
         EXPECT_EQ(loaded_box, box);
     }
