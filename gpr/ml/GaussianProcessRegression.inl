@@ -892,11 +892,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
         bool use_cached_inverse_trace = false;
         bool release_cached_inverse_trace = false;
-        bool use_grouped_non_tile_trace = false;
+        bool use_pair_non_tile_trace = false;
         if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
-            use_grouped_non_tile_trace =
+            use_pair_non_tile_trace =
                 !serial_per_rank && !use_observation_tile_fast_path &&
-                hasTrainingPermutation() && !pair_derivative_groups.empty() &&
+                hasTrainingPermutation() &&
                 grad_geom_active && hutch_trace_W_ == nullptr &&
                 hssvd_trace_basis_ == nullptr &&
                 grad_geom_handle->pair_local.valid &&
@@ -905,7 +905,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 !alpha_k_quadratic.empty();
         }
         std::vector<linalg::CompensatedSum> cached_inverse_trace(n_hp);
-        if (use_observation_tile_fast_path || use_grouped_non_tile_trace) {
+        if (use_observation_tile_fast_path || use_pair_non_tile_trace) {
             const bool had_usable_cached_inverse =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
             {
@@ -973,9 +973,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
-        bool grouped_non_tile_trace_done = false;
+        bool pair_non_tile_trace_done = false;
         if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
-            if (use_grouped_non_tile_trace && use_cached_inverse_trace) {
+            if (use_pair_non_tile_trace && use_cached_inverse_trace) {
                 const pairlocal::Weights weights =
                     pairlocal::weightsFromLogParameters(
                         grad_geom_theta, grad_geom_handle->pair_local.n_pt);
@@ -983,7 +983,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     pairlocal::TileEvaluator evaluator(
                         grad_geom_handle->pair_local, weights,
                         pair_derivative_groups);
-                    ++pair_local_grouped_gradients_for_testing_;
+                    if (!pair_derivative_groups.empty())
+                        ++pair_local_grouped_gradients_for_testing_;
                     const Index_t tile_size = evaluator.tileSize();
                     const int block_size = _mpi_st.block_size();
                     const auto owns_axis_interval = [&](Index_t observation,
@@ -1012,6 +1013,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     // make the contraction linear across the process grid.
                     // The scratch holds one observation tile, not a gathered
                     // inverse or a derivative matrix per parameter.
+                    // An empty group map retains every fine derivative for
+                    // release screening; each uses the same inverse trace.
                     Eigen::MatrixXd owned_inverse(tile_size, tile_size);
                     Eigen::MatrixXd diag;
                     Eigen::VectorXd part;
@@ -1074,7 +1077,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                     }
-                    grouped_non_tile_trace_done = true;
+                    pair_non_tile_trace_done = true;
                 }
             }
         }
@@ -1732,7 +1735,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
             }
-        } else if (!serial_per_rank && !grouped_non_tile_trace_done) {
+        } else if (!serial_per_rank && !pair_non_tile_trace_done) {
             auto accumulate_distributed_block =
                 [&](const Index_t row_val, const Index_t col_val,
                     const FieldMatrixd& field, const Index_t elt,
