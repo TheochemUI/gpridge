@@ -406,7 +406,16 @@ void setUpProblemFromCon(
         if (std::filesystem::is_directory(seed_dir + "/training")) {
             seed_dir += "/training";
         }
-        gpr::neb::ObservationArchive seed(seed_dir, *z_out, *box_out);
+        auto seed_group = gpr::linalg::MpiContext::local();
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+        int initialized = 0;
+        MPI_Initialized(&initialized);
+        if (initialized) seed_group = gpr::linalg::MpiContext::world();
+#endif
+        // LMDB owns process-shared locks. One reader broadcasts the seed
+        // rows before the dimer enters collective model initialization.
+        gpr::neb::ObservationArchive seed(seed_dir, *z_out, *box_out,
+                                           seed_group);
         const auto rows = seed.fetchAll();
         const Eigen::Index dof = R_init.cols();
         Eigen::Index kept = 0;
@@ -433,8 +442,10 @@ void setUpProblemFromCon(
         init_observations.R.conservativeResize(kept, dof);
         init_observations.E.conservativeResize(kept, 1);
         init_observations.G.conservativeResize(kept, dof);
-        std::cerr << "Seeded " << kept << " of " << rows.size()
-                  << " archived observations from " << seed_dir << std::endl;
+        if (seed_group.rank == 0)
+            std::cerr << "Seeded " << kept << " of " << rows.size()
+                      << " archived observations from " << seed_dir
+                      << std::endl;
     }
 #else
     (void)seed_archive_dir;
