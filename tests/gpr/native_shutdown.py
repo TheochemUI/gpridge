@@ -18,8 +18,8 @@ with tempfile.TemporaryDirectory(prefix="gprn-shutdown-") as temporary:
     root = Path(temporary)
     for name, separation in (("reactant", 1.12), ("product", 1.16)):
         (root / f"{name}.con").write_text(
-            "0 0\n0 0\n20 20 20\n90 90 90\n0 0\n0 0\n1\n2\n39.948\n"
-            f"Ar\nCoordinates of Component 1\n0 0 0 0 1\n{separation} 0 0 0 2\n"
+            "0 0\n0 0\n20 20 20\n90 90 90\n0 0\n0 0\n1\n2\n1.00794\n"
+            f"H\nCoordinates of Component 1\n0 0 0 0 1\n{separation} 0 0 0 2\n"
         )
     markers = root / "exit-handlers"
     markers.mkdir()
@@ -32,7 +32,8 @@ with tempfile.TemporaryDirectory(prefix="gprn-shutdown-") as temporary:
                "--product", str(root / "product.con"), "--potential", "lj",
                "--nebmode", "gp_oie", "--nimages", "3", "--idpp", "false",
                "--climbing-image", "false", "--converged-force", "1000000",
-               "--max-iterations", "1", "--output", str(root / "band.h5")]
+               "--seed-full-chain", "true", "--max-iterations", "1",
+               "--output", str(root / "band.h5")]
     if args.launcher:
         command = [args.launcher, "-np", str(args.ranks), "--oversubscribe", *command]
     result = subprocess.run(command, capture_output=True, text=True, timeout=45)
