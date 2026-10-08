@@ -101,20 +101,39 @@ int main(int argc, char** argv)
     cuMemAlloc(&d_out, sizeof(double));
     cuMemcpyHtoD(d_left, left, sizeof left);
     cuMemcpyHtoD(d_right, right, sizeof right);
-    const char* names[] = {"dot_f64", "dot_f16", "dot_bf16"};
-    const char* labels[] = {"binary64", "half", "bfloat16"};
+    CUfunction dot_f64, dot_f16, dot_bf16;
+    if (cuModuleGetFunction(&dot_f64, module, "dot_f64") != CUDA_SUCCESS)
+        die("dot_f64");
+    if (cuModuleGetFunction(&dot_f16, module, "dot_f16") != CUDA_SUCCESS)
+        die("dot_f16");
+    if (cuModuleGetFunction(&dot_bf16, module, "dot_bf16") != CUDA_SUCCESS)
+        die("dot_bf16");
     printf("storage=binary64\n");
-    for (int i = 0; i < 3; ++i) {
-        CUfunction function;
-        if (cuModuleGetFunction(&function, module, names[i]) != CUDA_SUCCESS)
-            die(names[i]);
-        double elapsed = 0;
-        double value = 0;
-        for (int rep = 0; rep < 20; ++rep)
-            elapsed += launch_dot(function, d_left, d_right, n, d_out);
-        cuMemcpyDtoH(&value, d_out, sizeof value);
-        printf("%s_result=%.17g %s_seconds=%.9f\n", labels[i], value, labels[i],
-               elapsed / 20.0);
-    }
+
+    double binary64_seconds = 0;
+    for (int rep = 0; rep < 20; ++rep)
+        binary64_seconds += launch_dot(dot_f64, d_left, d_right, n, d_out);
+    binary64_seconds /= 20.0;
+    double binary64_value = 0;
+    cuMemcpyDtoH(&binary64_value, d_out, sizeof binary64_value);
+    printf("binary64_result=%.17g binary64_seconds=%.9f\n", binary64_value,
+           binary64_seconds);
+
+    double half_seconds = 0;
+    for (int rep = 0; rep < 20; ++rep)
+        half_seconds += launch_dot(dot_f16, d_left, d_right, n, d_out);
+    half_seconds /= 20.0;
+    double half_value = 0;
+    cuMemcpyDtoH(&half_value, d_out, sizeof half_value);
+    printf("half_result=%.17g half_seconds=%.9f\n", half_value, half_seconds);
+
+    double bfloat16_seconds = 0;
+    for (int rep = 0; rep < 20; ++rep)
+        bfloat16_seconds += launch_dot(dot_bf16, d_left, d_right, n, d_out);
+    bfloat16_seconds /= 20.0;
+    double bfloat16_value = 0;
+    cuMemcpyDtoH(&bfloat16_value, d_out, sizeof bfloat16_value);
+    printf("bfloat16_result=%.17g bfloat16_seconds=%.9f\n", bfloat16_value,
+           bfloat16_seconds);
     return 0;
 }

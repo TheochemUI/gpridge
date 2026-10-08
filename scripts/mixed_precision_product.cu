@@ -2,7 +2,9 @@
 
 // One matrix product the predict contraction already forms: a dot of two
 // binary64 vectors. The stored values stay binary64. half and bfloat16 are
-// only the kernel_float arithmetic.
+// only the kernel_float arithmetic. scripts/mixed_precision_host.c compiles
+// this file, launches dot_f64, dot_f16, and dot_bf16, and prints
+// binary64_result, half_seconds, and bfloat16_seconds.
 
 using f64_vec = kernel_float::vec<double, 4>;
 using f16_vec = kernel_float::vec<kernel_float::half_t, 4>;
