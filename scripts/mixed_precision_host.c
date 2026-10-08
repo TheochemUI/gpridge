@@ -1,6 +1,5 @@
 #include <cuda.h>
 #include <nvrtc.h>
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,8 +35,8 @@ static double seconds_since(const struct timespec* start)
     return (now.tv_sec - start->tv_sec) + 1e-9 * (now.tv_nsec - start->tv_nsec);
 }
 
-static double launch_dot(CUfunction function, CUdeviceptr left, CUdeviceptr right,
-                         int n, CUdeviceptr out)
+static double launch_dot(CUfunction function, CUdeviceptr left,
+                         CUdeviceptr right, int n, CUdeviceptr out)
 {
     void* args[] = {&left, &right, &n, &out};
     struct timespec start;
