@@ -1085,6 +1085,16 @@ GaussianProcessRegression::prepareActivePosterior(
     return state;
 }
 
+void GaussianProcessRegression::advanceActivePosteriorEpoch()
+{
+    requireActivePosteriorBackground();
+    // Conditioning the active correction leaves the fitted background and
+    // its subset covariance unchanged. Preserve only a factor that belongs
+    // to that background; selection changes still miss the subset-ID key.
+    if (variance_subset_epoch_ == factor_epoch_) ++variance_subset_epoch_;
+    ++factor_epoch_;
+}
+
 bool GaussianProcessRegression::canConditionActivePosterior(
     const Observation& full_observation) const
 {
@@ -1118,7 +1128,7 @@ bool GaussianProcessRegression::conditionActivePosterior(
     state->kernel_name = state->kernel ? "fixed" : "background";
     prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
-    ++factor_epoch_;
+    advanceActivePosteriorEpoch();
     return true;
 }
 
@@ -1506,7 +1516,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
     const Eigen::Index fit_anchor_count = last_active_fit_anchor_count_;
     const Eigen::Index anchor_count = state->conditioning.anchors.rows();
     active_posterior_ = std::move(state);
-    ++factor_epoch_;
+    advanceActivePosteriorEpoch();
     failedOptimizer = false;
     has_been_optimized_ = true;
     if (report_level >= 1)
@@ -2360,7 +2370,7 @@ bool GaussianProcessRegression::reconditionActivePosterior(
     state->fitted_theta = retained.fitted_theta;
     prepareActivePosteriorMeanExpansion(*state);
     active_posterior_ = std::move(state);
-    ++factor_epoch_;
+    advanceActivePosteriorEpoch();
     return true;
 }
 
