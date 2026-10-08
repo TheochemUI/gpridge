@@ -1907,12 +1907,12 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
         std::fprintf(stderr, "[geom]   after lik rss_mb=%.0f\n",
                      PhaseTimers::residentMegabytes());
 #else
-    (void)serial_per_rank;
     addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr,
                                x_ind, x_ind, cov_matrix);
     if (!assembleSexpatCovFromGeometry(*this, backend(), geom, *sexpat_cov_func,
-                                       x_ind, Ktemp, /*do_reduce=*/false,
-                                       /*serial_per_rank=*/false)) {
+                                       x_ind, Ktemp,
+                                       /*do_reduce=*/!serial_per_rank,
+                                       serial_per_rank)) {
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr, "[geom] fallback at apply line %d\n",
                          __LINE__);
