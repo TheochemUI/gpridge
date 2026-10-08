@@ -15426,6 +15426,7 @@ GPNEBResult runGpOieNeb(
             adjacent_mep_recovery.clear();
         }
 
+        const auto reported_forces = detail::summarizeOieBandForces(path);
         if (auto* tracker = gpr::track::activeRun(); tracker && log_rank == 0) {
             // One record per outer: the state of the surrogate and of the
             // band at the boundary, with the per-image energies and the
@@ -15462,12 +15463,11 @@ GPNEBResult runGpOieNeb(
                 .add("max_gp_force", max_inner)
                 .add("ci_gp_force", ci_candidate_gp_force)
                 .add("ci_true_force", ci_force_now)
-                .add("max_band_force", max_oracle_force)
-                .add(
-                    "max_measured_neb_force",
-                    detail::summarizeOieBandForces(path).max_measured_neb_force)
-                .add("measured_images",
-                     detail::summarizeOieBandForces(path).measured_images)
+                .add("max_band_force", reported_forces.max_neb_force)
+                .add("max_measured_neb_force",
+                     reported_forces.max_measured_neb_force)
+                .add("measured_images", reported_forces.measured_images)
+                .add("interior_images", reported_forces.interior_images)
                 .add("max_variance", max_chain_var)
                 .add("measured_variance_calibration",
                      measured_variance_calibration)
@@ -15555,12 +15555,12 @@ GPNEBResult runGpOieNeb(
             tracker->logMetric("band.ci_true_force", ci_force_now, step);
             tracker->logMetric("band.ci_gp_force", ci_candidate_gp_force, step);
             tracker->logMetric("band.max_gp_force", max_inner, step);
-            tracker->logMetric("band.max_force", max_oracle_force, step);
-            const auto forces = detail::summarizeOieBandForces(path);
-            tracker->logMetric("band.max_measured_neb_force",
-                               forces.max_measured_neb_force, step);
-            tracker->logMetric("band.measured_images", forces.measured_images,
+            tracker->logMetric("band.max_force", reported_forces.max_neb_force,
                                step);
+            tracker->logMetric("band.max_measured_neb_force",
+                               reported_forces.max_measured_neb_force, step);
+            tracker->logMetric("band.measured_images",
+                               reported_forces.measured_images, step);
             tracker->logMetric("band.max_variance", max_chain_var, step);
             tracker->logMetric("band.measured_variance_calibration",
                                measured_variance_calibration, step);
@@ -15594,7 +15594,6 @@ GPNEBResult runGpOieNeb(
         if (config.verbose && log_rank == 0) {
             int hi = detail::selectOieClimbingImageIndex(ci_active, path);
             const double bar = detail::forwardBarrierEnergy(path, hi);
-            const auto forces = detail::summarizeOieBandForces(path);
             neb_log()
                 << "[gp_oie] outer=" << outer << " inner=" << inner
                 << " max_gp_F=" << max_inner
@@ -15607,10 +15606,10 @@ GPNEBResult runGpOieNeb(
                 << " lower_barrier_checked=" << (lower_barrier_checked ? 1 : 0)
                 << " lower_barrier_action="
                 << detail::oieLowerBarrierActionName(lower_barrier_action)
-                << " max_band_F=" << max_oracle_force
-                << " max_measured_neb_F=" << forces.max_measured_neb_force
-                << " measured_images=" << forces.measured_images
-                << " interior_images=" << forces.interior_images
+                << " max_band_F=" << reported_forces.max_neb_force
+                << " max_measured_neb_F=" << reported_forces.max_measured_neb_force
+                << " measured_images=" << reported_forces.measured_images
+                << " interior_images=" << reported_forces.interior_images
                 << " max_var=" << max_chain_var << " worst=" << worst_idx
                 << " joint_energy_ratio=" << joint_readiness.max_energy_ratio
                 << " joint_force_ratio=" << joint_readiness.max_force_ratio
