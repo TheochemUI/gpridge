@@ -498,10 +498,12 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     std::vector<double> covariance_owned;
     int covariance_descriptor[9];
     if (!use_hssvd_backend_ && !use_correction_)
-        distributed_covariance = assembleTrainingCovarianceDistributedFromGeometry(
-            geom, x, x_ind, covariance_owned, covariance_descriptor);
+        distributed_covariance =
+            assembleTrainingCovarianceDistributedFromGeometry(
+                geom, x, x_ind, covariance_owned, covariance_descriptor);
 #endif
-    if (!distributed_covariance && !evaluateTrainingCovarianceMatrixFromGeometry(
+    if (!distributed_covariance &&
+        !evaluateTrainingCovarianceMatrixFromGeometry(
             geom, x, x_ind, C, /*serial_per_rank=*/false,
             /*include_constant=*/false)) {
         if (profile_energy_split) {
@@ -661,8 +663,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
         (distributed_covariance
              ? backend().cholesky_distributed(std::move(covariance_owned),
-                                               covariance_descriptor,
-                                               static_cast<int>(x.rows()), L)
+                                              covariance_descriptor,
+                                              static_cast<int>(x.rows()), L)
              : backend().cholesky(C, L)) &&
 #else
         backend().cholesky(C, L) &&

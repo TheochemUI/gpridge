@@ -1820,10 +1820,11 @@ bool GaussianProcessRegression::contractActiveCovarianceDerivatives(
 }
 
 #ifdef GPR_LINALG_SCALAPACK
-bool GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
-    const TrainingKernelGeometry& geom, const EigenMatrix& x,
-    const Eigen::VectorXd& x_ind, std::vector<double>& covariance,
-    int* descriptor)
+bool GaussianProcessRegression::
+    assembleTrainingCovarianceDistributedFromGeometry(
+        const TrainingKernelGeometry& geom, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, std::vector<double>& covariance,
+        int* descriptor)
 {
     ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
     bool usable = geom.valid && geom.n == x.rows() && x.rows() > 0 &&
@@ -1833,12 +1834,13 @@ bool GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometr
                   hasTrainingPermutation();
     pairlocal::Weights weights;
     if (usable) {
-        usable = !sexpat_cov_func->usesManifoldChart() &&
-                 !sexpat_cov_func->usesGeodesicHeatKernel() &&
-                 std::all_of(geom.blocks.begin(), geom.blocks.end(),
-                             [&](const auto& block) {
-                                 return trainingBlockGeometryUsable(geom, block);
-                             });
+        usable =
+            !sexpat_cov_func->usesManifoldChart() &&
+            !sexpat_cov_func->usesGeodesicHeatKernel() &&
+            std::all_of(geom.blocks.begin(), geom.blocks.end(),
+                        [&](const auto& block) {
+                            return trainingBlockGeometryUsable(geom, block);
+                        });
         weights = pairlocal::weightsFromLogParameters(
             sexpat_cov_func->combineParameters(), geom.pair_local.n_pt);
         usable = usable && weights.valid &&
@@ -1879,15 +1881,16 @@ bool GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometr
             if (!aligned)
                 for (Eigen::Index c = 0; c < tile && !owns; ++c)
                     for (Eigen::Index r = 0; r < tile && !owns; ++r)
-                        owns = state.owns_global_entry(i * tile + r,
-                                                       j * tile + c);
+                        owns =
+                            state.owns_global_entry(i * tile + r, j * tile + c);
             if (owns) owned.emplace_back(i, j);
         }
     }
     const Eigen::VectorXd channels =
         Eigen::VectorXd::LinSpaced(tile, 0.0, static_cast<double>(tile - 1));
-    const std::size_t workers = std::min(
-        owned.size(), static_cast<std::size_t>(backend().local().concurrency()));
+    const std::size_t workers =
+        std::min(owned.size(),
+                 static_cast<std::size_t>(backend().local().concurrency()));
     backend().local().forEach(workers, [&](std::size_t worker) {
         pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
         Eigen::MatrixXd block;
@@ -1917,16 +1920,15 @@ bool GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometr
             };
             if (aligned) {
                 Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> destination(
-                    covariance.data() + local_offset(i * tile, j * tile),
-                    tile, tile, Eigen::OuterStride<>(leading));
+                    covariance.data() + local_offset(i * tile, j * tile), tile,
+                    tile, Eigen::OuterStride<>(leading));
                 destination = values;
             } else {
                 for (Eigen::Index c = 0; c < tile; ++c)
                     for (Eigen::Index r = 0; r < tile; ++r)
-                        if (state.owns_global_entry(i * tile + r,
-                                                   j * tile + c))
-                            covariance[local_offset(i * tile + r,
-                                                    j * tile + c)] = values(r, c);
+                        if (state.owns_global_entry(i * tile + r, j * tile + c))
+                            covariance[local_offset(
+                                i * tile + r, j * tile + c)] = values(r, c);
             }
         }
     });
