@@ -20,9 +20,11 @@ __device__ double dot_f64_body(const double* left, const double* right, int n)
             right_lane.set(lane, right[index + lane]);
         }
         f64_vec product = left_lane * right_lane;
-        for (int lane = 0; lane < 4; ++lane) acc += product.get(lane);
+        for (int lane = 0; lane < 4; ++lane)
+            acc += product.get(lane);
     }
-    for (; index < n; ++index) acc += left[index] * right[index];
+    for (; index < n; ++index)
+        acc += left[index] * right[index];
     return acc;
 }
 
@@ -38,9 +40,12 @@ __device__ double dot_f16_body(const double* left, const double* right, int n)
             right_lane.set(lane, __double2half(right[index + lane]));
         }
         f16_vec product = left_lane * right_lane;
-        for (int lane = 0; lane < 4; ++lane) acc += __half2float(product.get(lane));
+        for (int lane = 0; lane < 4; ++lane)
+            acc += __half2float(product.get(lane));
     }
-    for (; index < n; ++index) acc += __half2float(__hmul(__double2half(left[index]), __double2half(right[index])));
+    for (; index < n; ++index)
+        acc += __half2float(
+            __hmul(__double2half(left[index]), __double2half(right[index])));
     return acc;
 }
 
@@ -56,29 +61,35 @@ __device__ double dot_bf16_body(const double* left, const double* right, int n)
             right_lane.set(lane, __double2bfloat16(right[index + lane]));
         }
         bf_vec product = left_lane * right_lane;
-        for (int lane = 0; lane < 4; ++lane) acc += __bfloat162float(product.get(lane));
+        for (int lane = 0; lane < 4; ++lane)
+            acc += __bfloat162float(product.get(lane));
     }
     for (; index < n; ++index) {
-        const float left_rounded = __bfloat162float(__double2bfloat16(left[index]));
-        const float right_rounded = __bfloat162float(__double2bfloat16(right[index]));
+        const float left_rounded =
+            __bfloat162float(__double2bfloat16(left[index]));
+        const float right_rounded =
+            __bfloat162float(__double2bfloat16(right[index]));
         acc += left_rounded * right_rounded;
     }
     return acc;
 }
 
-extern "C" __global__ void dot_f64(const double* left, const double* right, int n, double* out)
+extern "C" __global__ void dot_f64(const double* left, const double* right,
+                                   int n, double* out)
 {
     if (threadIdx.x != 0 || blockIdx.x != 0) return;
     out[0] = dot_f64_body(left, right, n);
 }
 
-extern "C" __global__ void dot_f16(const double* left, const double* right, int n, double* out)
+extern "C" __global__ void dot_f16(const double* left, const double* right,
+                                   int n, double* out)
 {
     if (threadIdx.x != 0 || blockIdx.x != 0) return;
     out[0] = dot_f16_body(left, right, n);
 }
 
-extern "C" __global__ void dot_bf16(const double* left, const double* right, int n, double* out)
+extern "C" __global__ void dot_bf16(const double* left, const double* right,
+                                    int n, double* out)
 {
     if (threadIdx.x != 0 || blockIdx.x != 0) return;
     out[0] = dot_bf16_body(left, right, n);
