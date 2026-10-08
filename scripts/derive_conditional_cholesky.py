@@ -82,6 +82,17 @@ def main():
         )
         == 0
     )
+    # Marginal and rectangular posterior moments share the query whitening.
+    query_cross = cross[:, :1]
+    active_cross = cross[:, 1:]
+    whitened = fitted_lower.inv() * query_cross
+    action = fitted_lower.T.inv() * whitened
+    assert sp.simplify(
+        action.T * active_cross - query_cross.T * fitted_anchor.inv() * active_cross
+    ) == sp.zeros(1, 2)
+    assert sp.simplify(
+        whitened.T * whitened - query_cross.T * fitted_anchor.inv() * query_cross
+    ) == sp.zeros(1, 1)
     print(
         "Exact Cholesky precision, likelihood gradient and Schur identities verified."
     )

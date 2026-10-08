@@ -11971,6 +11971,68 @@ TEST(ActivePosteriorTest, MarginalVarianceMatchesJointCovarianceAcrossModels)
     }
 }
 
+TEST(ActivePosteriorTest, SmallMarginalQueriesMatchJointCovarianceAfterReconditioning)
+{
+    Observation full;
+    full.R.resize(6, 6);
+    full.E.resize(6, 1);
+    full.G = Coord::Zero(6, 6);
+    for (Eigen::Index i = 0; i < 6; ++i) {
+        const double distance = 0.8 + 0.13 * i;
+        full.R.row(i) = h2ZblPositions(distance);
+        full.E(i, 0) = std::pow(distance - 1.0, 2);
+        full.G(i, 0) = -2.0 * (distance - 1.0);
+        full.G(i, 3) = -full.G(i, 0);
+    }
+    Observation background;
+    background.R = full.R.topRows(3);
+    background.E = full.E.topRows(3);
+    background.G = full.G.topRows(3);
+    for (const bool residual: {false, true}) {
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setPrincipledNugget(true);
+        model.setKappaMax(10000.0);
+        model.updateModelWithFullData(background);
+        std::shared_ptr<const KernelOperator> kernel;
+        if (residual) kernel = std::make_shared<RelativeCoordinateCorrection>();
+        for (const std::vector<int>& subset:
+             {std::vector<int>{0, 2}, std::vector<int>{1}, std::vector<int>{}}) {
+            model.setVarianceSubsetConfigurationIds(subset);
+            ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
+            for (const Eigen::Index count: {1, 2}) {
+                SCOPED_TRACE(::testing::Message()
+                             << "residual=" << residual << " query=" << count
+                             << " subset=" << subset.size());
+                Observation query;
+                query.R.resize(count, 6);
+                for (Eigen::Index row = 0; row < count; ++row)
+                    query.R.row(row) = h2ZblPositions(1.07 + 0.08 * row);
+                EigenMatrix covariance;
+                model.calculateObservationPosteriorCovariance(query.R,
+                                                              covariance, false);
+                ASSERT_TRUE(covariance.allFinite());
+                for (const auto convention:
+                     {GaussianProcessRegression::VarianceConvention::Latent,
+                      GaussianProcessRegression::VarianceConvention::Predictive}) {
+                    model.setVarianceConvention(convention);
+                    model.calculateVarianceDispatched(query);
+                    Eigen::VectorXd marginal;
+                    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+                        query, marginal);
+                    Eigen::VectorXd expected = covariance.diagonal();
+                    if (convention == GaussianProcessRegression::VarianceConvention::Predictive)
+                        expected.array() += model.getLikGaussian().getSigma2() *
+                                            model.outputScale() * model.outputScale();
+                    expected *= model.reportedVarianceCalibrationFactor();
+                    ASSERT_EQ(marginal.size(), expected.size());
+                    EXPECT_LT((marginal - expected).norm(), 2e-10);
+                }
+            }
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, MarginalQueryAvoidsResidualJointSelfMatrices)
 {
     class CountedCorrection final : public KernelOperator {
