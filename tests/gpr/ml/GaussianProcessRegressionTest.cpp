@@ -33,6 +33,7 @@
 #include "../../../gpr/prior/CovalentBondPrior.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/ml/PhaseTimers.h"
 #include "gpr/ml/gp/TiedLengthScaleObjective.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
@@ -1969,6 +1970,87 @@ TEST_F(GaussianProcessRegressionTest,
                 EXPECT_TRUE(
                     (actual_covariance.array() == expected_covariance.array())
                         .all());
+            }
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       FinePairDerivativesReuseInverseAcrossBackendTileBoundaries)
+{
+    const auto cfg = makeTiedPairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(cfg, 5, 71);
+    for (const int block_size: {3, 7, 32}) {
+        for (const bool nugget: {false, true}) {
+            SCOPED_TRACE(::testing::Message() << block_size << " " << nugget);
+            Eigen::VectorXd theta = pairLocalTheta();
+            configurePairLocalModel(*this, cfg, theta);
+            this->setScalapackBlockSize(block_size);
+            this->setPrincipledNugget(nugget);
+            this->setKappaMax(100.0);
+            this->tieLengthScaleParameters(theta);
+            gpr::TrainingKernelGeometry geometry;
+            ASSERT_TRUE(this->prepareTrainingKernelGeometry(set.x, set.x_ind,
+                                                            geometry));
+            ASSERT_TRUE(geometry.pair_local.valid);
+            gpr::TrainingKernelGeometry walked = geometry;
+            walked.pair_local = gpr::pairlocal::Geometry{};
+            std::vector<bool> partial(static_cast<std::size_t>(theta.size()),
+                                      true);
+            partial[2] = false;
+            partial[3] = false;
+            for (const auto& mask: std::vector<std::vector<bool>>{{}, partial}) {
+                this->setHyperparameterActiveMaskForTesting(mask);
+                double expected_energy = 0.0;
+                Eigen::VectorXd expected_gradient;
+                gpr::EnergyAndGradient expected(expected_energy,
+                                                expected_gradient);
+                this->evaluateEnergyAndGradientFromGeometry(
+                    theta, walked, set.x, set.x_ind, set.y, expected);
+
+                // Release screening asks for each fine derivative, including
+                // contrasts between members of a length-scale group.
+                const double inverse_before =
+                    gpr::PhaseTimers::gradient_inverse_seconds;
+                const auto grouped_before =
+                    this->pair_local_grouped_gradients_for_testing_;
+                double energy = 0.0;
+                Eigen::VectorXd gradient;
+                gpr::EnergyAndGradient actual(energy, gradient);
+                this->evaluateEnergyAndGradientFromGeometry(
+                    theta, geometry, set.x, set.x_ind, set.y, actual);
+#ifdef GPR_LINALG_SCALAPACK
+                EXPECT_GT(gpr::PhaseTimers::gradient_inverse_seconds,
+                          inverse_before);
+#endif
+                EXPECT_EQ(this->pair_local_grouped_gradients_for_testing_,
+                          grouped_before);
+                ASSERT_TRUE(std::isfinite(energy));
+                ASSERT_TRUE(gradient.allFinite());
+                EXPECT_NEAR(energy, expected_energy,
+                            1e-9 * std::max(1.0, std::abs(expected_energy)));
+                ASSERT_EQ(gradient.size(), expected_gradient.size());
+                EXPECT_LE((gradient - expected_gradient).cwiseAbs().maxCoeff(),
+                          1e-8 * std::max(1.0, expected_gradient.cwiseAbs().maxCoeff()));
+                for (Eigen::Index k = 0; k < theta.size(); ++k) {
+                    if (!mask.empty() && !mask[static_cast<std::size_t>(k)]) {
+                        EXPECT_DOUBLE_EQ(gradient(k), 0.0);
+                        continue;
+                    }
+                    Eigen::VectorXd plus = theta, minus = theta;
+                    const double step = 1e-5;
+                    plus(k) += step;
+                    minus(k) -= step;
+                    const double numeric =
+                        (this->evaluateEnergyFromGeometry(
+                             plus, geometry, set.x, set.x_ind, set.y) -
+                         this->evaluateEnergyFromGeometry(
+                             minus, geometry, set.x, set.x_ind, set.y)) /
+                        (2.0 * step);
+                    EXPECT_NEAR(gradient(k), numeric,
+                                2e-4 * std::max(1.0, std::abs(numeric)))
+                        << "parameter " << k;
+                }
             }
         }
     }
