@@ -180,6 +180,7 @@ public:
         assembleLaplaceTrainingCovarianceFromGeometry;
     using gpr::GaussianProcessRegression::
         buildLaplaceTrainingCovarianceGeometry;
+    using gpr::GaussianProcessRegression::backend;
     using gpr::GaussianProcessRegression::calculateMeanPrediction;
     using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
     using gpr::GaussianProcessRegression::calculatePotential;
@@ -202,7 +203,7 @@ public:
 
     Eigen::VectorXd posteriorMeanVectorForPrediction() const
     {
-        const Eigen::VectorXd alpha = gpr::linalg::back_solve(L, b);
+        const Eigen::VectorXd alpha = backend().back_solve(L, b);
         return hasTrainingPermutation()
                    ? gpr::unpermuteVector(alpha, training_permutation_)
                    : alpha;
@@ -236,15 +237,17 @@ public:
 
     double trainingLogDetForTesting() const
     {
-        return gpr::linalg::log_det_cholesky(L);
+        return backend().log_det_cholesky(L);
     }
 };
 
 #ifdef GPR_LINALG_SCALAPACK
 struct ResetScalapackConfig {
+    gpr::linalg::DistributedState& st =
+        gpr::linalg::DistributedState::instance();
+
     ~ResetScalapackConfig()
     {
-        auto& st = gpr::linalg::DistributedState::instance();
         st.configure(0, 0);
         st.initialize();
     }
@@ -2236,8 +2239,9 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
-    ResetScalapackConfig reset_config;
+    ExposedGaussianProcessRegression gpr_model;
+    auto& st = gpr_model.backend().distributed();
+    ResetScalapackConfig reset_config{st};
     st.configure(0, 0);
     st.initialize();
     int mpi_size = 1;
@@ -2271,7 +2275,6 @@ TEST_F(ScalapackScalingTest,
     params.scalapack_block_size.value = 4;
     params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
 
-    ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     st.initialize();
     gpr_model.setHyperparameters(obs_, cfg_);
@@ -2320,8 +2323,9 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
-    ResetScalapackConfig reset_config;
+    ExposedGaussianProcessRegression gpr_model;
+    auto& st = gpr_model.backend().distributed();
+    ResetScalapackConfig reset_config{st};
     st.configure(0, 0);
     st.initialize();
     int mpi_size = 1;
@@ -2353,7 +2357,6 @@ TEST_F(ScalapackScalingTest,
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 8;
 
-    ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setHssvdBackend(false);
     gpr_model.setHyperparameters(obs_, cfg_);
@@ -2402,8 +2405,9 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
-    ResetScalapackConfig reset_config;
+    ExposedGaussianProcessRegression gpr_model;
+    auto& st = gpr_model.backend().distributed();
+    ResetScalapackConfig reset_config{st};
     st.configure(0, 0);
     st.initialize();
     int mpi_size = 1;
@@ -2437,7 +2441,6 @@ TEST_F(ScalapackScalingTest,
     params.scalapack_block_size.value = 4;
     params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
 
-    ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     st.initialize();
     gpr_model.setHyperparameters(obs_, cfg_);
@@ -2573,8 +2576,9 @@ TEST_F(ScalapackScalingTest, DirectHssvdObjectiveContractionsMatchGeometryPath)
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
-    ResetScalapackConfig reset_config;
+    ExposedGaussianProcessRegression direct_gp;
+    auto& st = direct_gp.backend().distributed();
+    ResetScalapackConfig reset_config{st};
     st.configure(0, 0);
     st.initialize();
     int mpi_size = 1;
@@ -2610,14 +2614,13 @@ TEST_F(ScalapackScalingTest, DirectHssvdObjectiveContractionsMatchGeometryPath)
 
     auto configure_gp = [&](ExposedGaussianProcessRegression& gp) {
         gp.initialize(params, cfg_);
-        st.initialize();
+        gp.backend().distributed().initialize();
         gp.setHssvdBackend(true);
         gp.setHssvdObjectiveContractions(true);
         gp.setHssvdDualLapackRrr(true);
         gp.setHyperparameters(obs_, cfg_);
     };
 
-    ExposedGaussianProcessRegression direct_gp;
     configure_gp(direct_gp);
     ExposedGaussianProcessRegression geometry_gp;
     configure_gp(geometry_gp);
@@ -2676,8 +2679,9 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
 #elif !defined(GPR_LINALG_SLATE)
     GTEST_SKIP() << "SLATE backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
-    ResetScalapackConfig reset_config;
+    ExposedGaussianProcessRegression gpr_model;
+    auto& st = gpr_model.backend().distributed();
+    ResetScalapackConfig reset_config{st};
     st.configure(0, 0);
     st.initialize();
     int mpi_size = 1;
@@ -2711,7 +2715,6 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
     params.scalapack_block_size.value = 4;
     params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
 
-    ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     st.initialize();
     gpr_model.setHyperparameters(obs_, cfg_);
@@ -3272,7 +3275,7 @@ TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
     aux.assembleVectorFromEnergyAndGradient(obs_, y);
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = gpr::linalg::DistributedState::instance();
+    auto& st = gpr_model.backend().distributed();
     st.initialize();
     st.invalidate_inv();
 #endif
@@ -3291,7 +3294,7 @@ TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
     ASSERT_TRUE(gradient.allFinite());
 
 #ifdef GPR_LINALG_SCALAPACK
-    EXPECT_FALSE(gpr::linalg::DistributedState::instance().has_cached_inv());
+    EXPECT_FALSE(st.has_cached_inv());
 #endif
 }
 
@@ -3469,8 +3472,8 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
     int nprow = 1;
     int npcol = 1;
 #ifdef GPR_LINALG_SCALAPACK
-    nprow = gpr::linalg::DistributedState::instance().nprow();
-    npcol = gpr::linalg::DistributedState::instance().npcol();
+    nprow = gpr_model.backend().distributed().nprow();
+    npcol = gpr_model.backend().distributed().npcol();
 #endif
     std::cout << "  [Scaling] nprocs=" << nprocs << " trainstep=" << per_call_ms
               << "ms"
