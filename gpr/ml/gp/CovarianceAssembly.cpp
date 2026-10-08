@@ -1967,7 +1967,20 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
             }
         }
     } asm_report{asm_t0, x.rows(), geom.blocks.size()};
-    if (!geom.valid || geom.n != x.rows() || sexpat_cov_func == nullptr) {
+    double invalid_geometry =
+        !geom.valid || geom.n != x.rows() || x.rows() <= 0 ||
+        x.rows() > std::numeric_limits<int>::max() ||
+        x_ind.size() != x.rows() || !x_ind.allFinite() ||
+        sexpat_cov_func == nullptr || lik_gaussian == nullptr ||
+        std::any_of(geom.blocks.begin(), geom.blocks.end(),
+                    [&](const auto& block) {
+                        return !trainingBlockGeometryUsable(geom, block);
+                    });
+    // All participants reject invalid geometry before any rank enters the
+    // matrix reduction. Rank-local queries leave the factor's grid intact.
+    if (!serial_per_rank)
+        linalg::ordered_sum_bcast(&invalid_geometry, 1, backend().mpi());
+    if (invalid_geometry != 0.0) {
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr, "[geom] fallback at apply line %d\n",
                          __LINE__);
