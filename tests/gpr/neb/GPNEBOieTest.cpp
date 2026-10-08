@@ -295,14 +295,15 @@ TEST(GPNEBTest, GpOieContactRefusalDoesNotSpinOrCertifyMissingData)
     cfg.climbing_image = false;
     cfg.verbose = true;
     cfg.gp_setup = [](gpr::InputParameters& params,
-                       gpr::AtomsConfiguration& atoms) {
+                      gpr::AtomsConfiguration& atoms) {
         params = makeTwoAtomGPParams();
         params.max_iter.value = 0;
         atoms = makeTwoAtomGPConfig();
     };
     std::vector<Eigen::VectorXd> measured;
-    auto oracle = [&measured](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto oracle =
+        [&measured](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         measured.push_back(x);
         const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
         const double distance = delta.norm();
@@ -312,9 +313,9 @@ TEST(GPNEBTest, GpOieContactRefusalDoesNotSpinOrCertifyMissingData)
         return {0.5 * std::pow(distance - 2.0, 2), gradient};
     };
     gpr::neb::ActiveLearningSession session;
-    const auto result = gpr::neb::gpNEB(
-        oracle, cfg.initial_path.row(0).transpose(),
-        cfg.initial_path.row(4).transpose(), 3, cfg, &session);
+    const auto result =
+        gpr::neb::gpNEB(oracle, cfg.initial_path.row(0).transpose(),
+                        cfg.initial_path.row(4).transpose(), 3, cfg, &session);
 
     EXPECT_FALSE(result.converged);
     EXPECT_EQ(result.convergence_status,
@@ -340,7 +341,7 @@ TEST(GPNEBTest, GpOieOracleRefusalTriesOtherImagesWithoutRepeatingTheRequest)
     cfg.climbing_image = false;
     cfg.verbose = true;
     cfg.gp_setup = [](gpr::InputParameters& params,
-                       gpr::AtomsConfiguration& atoms) {
+                      gpr::AtomsConfiguration& atoms) {
         params = makeTwoAtomGPParams();
         params.max_iter.value = 0;
         atoms = makeTwoAtomGPConfig();
@@ -350,8 +351,8 @@ TEST(GPNEBTest, GpOieOracleRefusalTriesOtherImagesWithoutRepeatingTheRequest)
     Eigen::VectorXd final_state = initial;
     final_state(5) = 4.0;
     std::vector<Eigen::VectorXd> refused;
-    auto oracle = [&](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         if (!x.isApprox(initial, 1e-12) && !x.isApprox(final_state, 1e-12)) {
             for (const auto& prior: refused) {
                 EXPECT_FALSE(x.isApprox(prior, 1e-12));
@@ -387,19 +388,19 @@ TEST(GPNEBTest, UnavailableCurrentImageDoesNotBlockDistinctOffPathAcquisition)
     const std::vector<char> unavailable = {0, 0, 1, 0, 0};
     const std::vector<double> variance = {0.0, 10.0, 100.0, 1.0, 0.0};
     for (const bool sweep: {false, true}) {
-        const OieOracleTargetPlanner planner(
-            5, sweep, true, 2, observed, observed, certified, variance,
-            0.0, -1, false, true, unavailable);
+        const OieOracleTargetPlanner planner(5, sweep, true, 2, observed,
+                                             observed, certified, variance, 0.0,
+                                             -1, false, true, unavailable);
         const auto selected = planner.selectPriorityTarget({}, true, 2, 2);
         EXPECT_EQ(selected.image_index, 1);
-        EXPECT_EQ(planner.selectRequiredCurrentChainMeasurementTarget(selected,
-                                                                      2)
-                      .image_index,
-                  1);
+        EXPECT_EQ(
+            planner.selectRequiredCurrentChainMeasurementTarget(selected, 2)
+                .image_index,
+            1);
     }
-    const OieOracleTargetPlanner planner(
-        5, false, true, 2, observed, observed, certified, variance,
-        0.0, -1, false, true, unavailable);
+    const OieOracleTargetPlanner planner(5, false, true, 2, observed, observed,
+                                         certified, variance, 0.0, -1, false,
+                                         true, unavailable);
     const ProposalAcquisitionTarget off_path{2, Eigen::VectorXd::Ones(6)};
     const auto selected = planner.selectPriorityTarget(off_path, false, -1);
     EXPECT_EQ(selected.image_index, 2);
