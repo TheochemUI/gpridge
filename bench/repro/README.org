@@ -45,6 +45,12 @@ The fit writes =inputs.json=, =comparison.json=, and =corrected/fit.json=;
 TALP writes =corrected/gprd-talp.json=. Production campaigns retain separate
 band and dimer counts in each case's =result.json=.
 
+Keep these native run records as the source for benchmark tables. Read
+structures and trajectories through =readcon= and retain measured energies
+and gradients in the =readcon-db= observation archive. Use the profiler's
+own report for performance data. A table derived from these records does
+not need a second serialized copy of their contents.
+
 =fit_phase_metrics_by_rank= in =fit.json= records the fit's assembly,
 factorization, objective, gradient, subset selection, and conditioning timers
 for every rank, together with work counts and the sampled peak resident memory.
