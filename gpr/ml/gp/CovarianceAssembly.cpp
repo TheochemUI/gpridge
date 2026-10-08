@@ -1819,6 +1819,125 @@ bool GaussianProcessRegression::contractActiveCovarianceDerivatives(
     return true;
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+bool GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
+    const TrainingKernelGeometry& geom, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, std::vector<double>& covariance,
+    int* descriptor)
+{
+    ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+    bool usable = geom.valid && geom.n == x.rows() && x.rows() > 0 &&
+                  x.rows() <= std::numeric_limits<int>::max() &&
+                  x_ind.size() == x.rows() && sexpat_cov_func != nullptr &&
+                  lik_gaussian != nullptr && pairLocalCoversGeometry(geom) &&
+                  hasTrainingPermutation();
+    pairlocal::Weights weights;
+    if (usable) {
+        usable = !sexpat_cov_func->usesManifoldChart() &&
+                 !sexpat_cov_func->usesGeodesicHeatKernel() &&
+                 std::all_of(geom.blocks.begin(), geom.blocks.end(),
+                             [&](const auto& block) {
+                                 return trainingBlockGeometryUsable(geom, block);
+                             });
+        weights = pairlocal::weightsFromLogParameters(
+            sexpat_cov_func->combineParameters(), geom.pair_local.n_pt);
+        usable = usable && weights.valid &&
+                 training_permutation_.perm.size() ==
+                     static_cast<std::size_t>(x.rows());
+    }
+    const Eigen::Index tile = geom.pair_local.dof + 1;
+    const Eigen::Index configurations = geom.pair_local.n_conf;
+    if (usable) {
+        for (Eigen::Index i = 0; i < configurations && usable; ++i)
+            for (Eigen::Index channel = 0; channel < tile; ++channel)
+                if (training_permutation_.perm[i * tile + channel] !=
+                        channel * configurations + i ||
+                    x_ind(channel * configurations + i) != channel) {
+                    usable = false;
+                    break;
+                }
+    }
+    // Every rank takes the same assembly path, including a rank whose
+    // geometry has been invalidated independently of its peers.
+    double unavailable = usable ? 0.0 : 1.0;
+    backend().ordered_sum_bcast(&unavailable, 1);
+    if (unavailable != 0.0) return false;
+
+    auto& state = backend().distributed();
+    const int n = static_cast<int>(x.rows());
+    state.make_desc(n, n, descriptor);
+    const int leading = descriptor[8];
+    covariance.assign(static_cast<std::size_t>(leading) * state.local_cols(n),
+                      0.0);
+    const Eigen::VectorXd noise =
+        permuteTrainingVector(lik_gaussian->evaluateTrainingVariance(x));
+    std::vector<std::pair<Eigen::Index, Eigen::Index>> owned;
+    const bool aligned = state.block_size() == tile;
+    for (Eigen::Index i = 0; i < configurations; ++i) {
+        for (Eigen::Index j = 0; j <= i; ++j) {
+            bool owns = state.owns_global_entry(i * tile, j * tile);
+            if (!aligned)
+                for (Eigen::Index c = 0; c < tile && !owns; ++c)
+                    for (Eigen::Index r = 0; r < tile && !owns; ++r)
+                        owns = state.owns_global_entry(i * tile + r,
+                                                       j * tile + c);
+            if (owns) owned.emplace_back(i, j);
+        }
+    }
+    const Eigen::VectorXd channels =
+        Eigen::VectorXd::LinSpaced(tile, 0.0, static_cast<double>(tile - 1));
+    const std::size_t workers = std::min(
+        owned.size(), static_cast<std::size_t>(backend().local().concurrency()));
+    backend().local().forEach(workers, [&](std::size_t worker) {
+        pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
+        Eigen::MatrixXd block;
+        EigenMatrix values(tile, tile);
+        for (std::size_t k = worker; k < owned.size(); k += workers) {
+            const auto [i, j] = owned[k];
+            evaluator.prepare(i, j);
+            evaluator.tile(0, block);
+            values.setZero();
+            values.noalias() += block;
+            if (i == j) {
+                applyKernelNugget(values, n);
+                detail::addSeparatedConstantNugget(
+                    const_cov_fun.get(), channels, kernelNuggetCoefficient(n),
+                    values);
+                values.diagonal() += noise.segment(i * tile, tile);
+                if (jitter_sigma2 > 0.0)
+                    values.diagonal().array() += jitter_sigma2;
+            }
+            const auto local_offset = [&](int row, int column) {
+                const int local_row = state.local_index_for_global(
+                    row, state.block_size(), state.myrow(), state.nprow());
+                const int local_column = state.local_index_for_global(
+                    column, state.block_size(), state.mycol(), state.npcol());
+                return static_cast<std::size_t>(local_row) +
+                       static_cast<std::size_t>(local_column) * leading;
+            };
+            if (aligned) {
+                Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> destination(
+                    covariance.data() + local_offset(i * tile, j * tile),
+                    tile, tile, Eigen::OuterStride<>(leading));
+                destination = values;
+            } else {
+                for (Eigen::Index c = 0; c < tile; ++c)
+                    for (Eigen::Index r = 0; r < tile; ++r)
+                        if (state.owns_global_entry(i * tile + r,
+                                                   j * tile + c))
+                            covariance[local_offset(i * tile + r,
+                                                    j * tile + c)] = values(r, c);
+            }
+        }
+    });
+    ++distributed_training_covariance_assemblies_for_testing_;
+    ++pair_local_assemblies_for_testing_;
+    ++training_geometry_apply_calls_for_testing_;
+    is_training_cov_matrix_evaluated = true;
+    return true;
+}
+#endif
+
 bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     const TrainingKernelGeometry& geom, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix, bool serial_per_rank,
