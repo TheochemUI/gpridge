@@ -994,7 +994,7 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesDistributedState)
 #ifdef GPR_LINALG_SCALAPACK
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
-    EXPECT_EQ(gpr::linalg::DistributedState::instance().nprocs(), mpi_size);
+    EXPECT_EQ(gpr_model.backend().distributed().nprocs(), mpi_size);
 #endif
 }
 
@@ -1095,7 +1095,7 @@ TEST_F(ScalapackScalingTest,
     const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
     EXPECT_TRUE(std::isfinite(energy));
     EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
-    auto& st = gpr::linalg::DistributedState::instance();
+    auto& st = gpr_model.backend().distributed();
     EXPECT_TRUE(st.has_cached_L());
     EXPECT_EQ(st.cached_n(), x.rows());
 #endif
@@ -1755,8 +1755,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
-    st.initialize();
+    gpr::linalg::DistributedState::instance().initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
@@ -1785,6 +1784,7 @@ TEST_F(ScalapackScalingTest,
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    auto& st = gpr_model.backend().distributed();
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
@@ -1792,8 +1792,9 @@ TEST_F(ScalapackScalingTest,
     Eigen::VectorXd x_ind;
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
 
+    gpr_model.setPairLocalTiles(false);
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(gpr_model.prepareTrainingKernelGeometry(x, x_ind, geom));
+    ASSERT_TRUE(gpr_model.prepareTrainingKernelGeometry(x, x_ind, geom, true));
     ASSERT_TRUE(geom.has_per_rank_subset);
     ASSERT_TRUE(geom.rows_cols.valid);
     ASSERT_TRUE(geom.cols_rows.valid);
@@ -1914,8 +1915,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
-    st.initialize();
+    gpr::linalg::DistributedState::instance().initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
@@ -1947,6 +1947,7 @@ TEST_F(ScalapackScalingTest,
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    auto& st = gpr_model.backend().distributed();
     gpr_model.setHyperparameters(obs_, cfg_);
 
     gpr::EigenMatrix x;
@@ -1981,8 +1982,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
-    st.initialize();
+    gpr::linalg::DistributedState::instance().initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
@@ -2014,6 +2014,7 @@ TEST_F(ScalapackScalingTest,
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    auto& st = gpr_model.backend().distributed();
     gpr_model.setHyperparameters(obs_, cfg_);
 
     gpr::EigenMatrix x;
@@ -2062,8 +2063,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
-    st.initialize();
+    gpr::linalg::DistributedState::instance().initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
@@ -2095,6 +2095,7 @@ TEST_F(ScalapackScalingTest,
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    auto& st = gpr_model.backend().distributed();
     gpr_model.setHssvdBackend(false);
     gpr_model.setHyperparameters(obs_, cfg_);
 
@@ -2131,7 +2132,8 @@ TEST_F(
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::DistributedState::instance();
+    ExposedGaussianProcessRegression direct_gp;
+    auto& st = direct_gp.backend().distributed();
     st.configure(0, 0);
     st.initialize();
     int mpi_size = 1;
@@ -2167,12 +2169,11 @@ TEST_F(
 
     auto configure_gp = [&](ExposedGaussianProcessRegression& gp) {
         gp.initialize(params, cfg_);
-        st.initialize();
+        gp.backend().distributed().initialize();
         gp.setHssvdDualLapackRrr(true);
         gp.setHyperparameters(obs_, cfg_);
     };
 
-    ExposedGaussianProcessRegression direct_gp;
     configure_gp(direct_gp);
     ExposedGaussianProcessRegression geometry_gp;
     configure_gp(geometry_gp);
