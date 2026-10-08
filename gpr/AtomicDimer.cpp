@@ -1809,11 +1809,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 prior, measured_basis, measured_action);
             completed = gpr::optim::completeMeasuredHessian(
                 model_scale * prior, measured_basis, measured_action);
-            auto second = lowest_negative
-                              ? gpr::optim::completedAdditionalNegativeMode(
-                                    completed, measured_basis,
-                                    measured.modes.col(0))
-                              : gpr::optim::CompletedSecondMode{};
+            auto second =
+                lowest_negative
+                    ? gpr::optim::completedAdditionalNegativeMode(
+                          completed, measured_basis, measured.modes.col(0))
+                    : gpr::optim::CompletedSecondMode{};
             if (!second.valid)
                 second = gpr::optim::completedSecondMode(
                     completed, measured_basis, lowest_negative ? 1 : 0);
@@ -2037,10 +2037,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     return false;
 }
 
-bool AtomicDimer::descendMeasuredNegativeMode(
-    const gpr::Observation& midpoint, const Eigen::VectorXd& escape,
-    double separation, double step, pot::PotentialWrapper& potential,
-    gpr::Observation& recovery)
+bool AtomicDimer::descendMeasuredNegativeMode(const gpr::Observation& midpoint,
+                                              const Eigen::VectorXd& escape,
+                                              double separation, double step,
+                                              pot::PotentialWrapper& potential,
+                                              gpr::Observation& recovery)
 {
     const auto measure_retained = [&](gpr::Observation& observation) {
         evaluateAccurateEnergyAndForce(observation, potential,
@@ -3086,15 +3087,16 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
         }
     };
     // The loaded client accepts ABI minor 15 or later. Pass its minor.
-    const std::uint32_t kappa_abi_minor = std::max(
-        kappa_dimer_client_->abiMinor(),
-        gpr::neb::DestRgsaddleClient::kMinimumAbiMinor);
-    gpr_rgsaddle_kappa_config_t config{{GPR_RGSADDLE_ABI_MAJOR, kappa_abi_minor},
-                                       kappa_dimer_beta_,
-                                       1e-5,
-                                       100,
-                                       12,
-                                       14};
+    const std::uint32_t kappa_abi_minor =
+        std::max(kappa_dimer_client_->abiMinor(),
+                 gpr::neb::DestRgsaddleClient::kMinimumAbiMinor);
+    gpr_rgsaddle_kappa_config_t config{
+        {GPR_RGSADDLE_ABI_MAJOR, kappa_abi_minor},
+        kappa_dimer_beta_,
+        1e-5,
+        100,
+        12,
+        14};
     gpr_rgsaddle_kappa_report_t report{};
     gpr::Coord force(1, dof);
     const int status = kappa_dimer_client_->kappaDimerForce(

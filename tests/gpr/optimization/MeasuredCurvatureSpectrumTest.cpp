@@ -198,8 +198,8 @@ TEST(MeasuredCurvatureSpectrum, SchurProbeAccountsForCouplingToNegativeMode)
 TEST(MeasuredCurvatureSpectrum, SchurProbePreservesRotationAndCurvatureScale)
 {
     Eigen::Matrix4d rotation;
-    rotation << 0.6, 0.8, 0, 0, -0.8, 0.6, 0, 0,
-        0, 0, 0.8, 0.6, 0, 0, -0.6, 0.8;
+    rotation << 0.6, 0.8, 0, 0, -0.8, 0.6, 0, 0, 0, 0, 0.8, 0.6, 0, 0, -0.6,
+        0.8;
     Eigen::Matrix4d completed = Eigen::Vector4d(-1, 1, 3, -4).asDiagonal();
     completed(0, 2) = completed(2, 0) = 0.125;
     completed = (rotation * completed * rotation.transpose()).eval();
@@ -220,17 +220,21 @@ TEST(MeasuredCurvatureSpectrum, SchurProbeRefusesUnresolvedPivots)
 {
     Eigen::Matrix3d completed = Eigen::Matrix3d::Identity();
     const Eigen::MatrixXd basis = Eigen::Matrix3d::Identity().leftCols(1);
-    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(
-                     completed, basis, basis.col(0)).valid);
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(completed, basis,
+                                                             basis.col(0))
+                     .valid);
     completed(0, 0) = -std::numeric_limits<double>::epsilon();
-    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(
-                     completed, basis, basis.col(0)).valid);
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(completed, basis,
+                                                             basis.col(0))
+                     .valid);
     completed(0, 0) = -1.0;
     EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(
-                     completed, basis, Eigen::Vector3d::Zero()).valid);
+                     completed, basis, Eigen::Vector3d::Zero())
+                     .valid);
     completed(1, 1) = std::numeric_limits<double>::infinity();
-    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(
-                     completed, basis, basis.col(0)).valid);
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(completed, basis,
+                                                             basis.col(0))
+                     .valid);
 }
 
 TEST(MeasuredCurvatureSpectrum, PriorScaleCannotChangeMeasuredColumns)
