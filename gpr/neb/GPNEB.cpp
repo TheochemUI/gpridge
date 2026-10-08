@@ -1890,6 +1890,22 @@ bool shouldAcceptOieCiOnlyConvergence(bool pending_band_action_active,
     return true;
 }
 
+double oieContinuationMerit(bool ci_active,
+                            bool climbing_image_converged_only,
+                            const NEBPath& path)
+{
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    if (!ci_active || !climbing_image_converged_only) return missing;
+    const int index = selectOieClimbingImageIndex(ci_active, path);
+    if (index <= 0 || index >= path.numImages() - 1) return missing;
+    const auto& image = path.image(index);
+    if (!image.evaluated || image.gradient.size() == 0 ||
+        image.gradient.size() != image.positions.size() ||
+        !image.gradient.allFinite())
+        return missing;
+    return path.saddleForce(index);
+}
+
 double oieContinuationReward(double best_merit_at_pull,
                              double merit_now) noexcept
 {
@@ -9222,9 +9238,9 @@ GPNEBResult runGpOieNeb(
         std::numeric_limits<double>::quiet_NaN();
     std::mt19937_64 continuation_rng(
         static_cast<std::uint64_t>(config.acquisition_seed_offset) + 1U);
-    const auto continuationMerit = [&](double ci_force, double band_force) {
-        return ci_active && config.climbing_image_converged_only ? ci_force
-                                                                 : band_force;
+    const auto continuationMerit = [&]() {
+        return detail::oieContinuationMerit(
+            ci_active, config.climbing_image_converged_only, path);
     };
     auto rewardContinuationArm = [&](double merit_now) {
         if (std::isfinite(merit_now) && merit_now > 0.0)
@@ -14108,8 +14124,7 @@ GPNEBResult runGpOieNeb(
                                path.nebForce(conv_ci_idx).size() > 0)
                                   ? path.saddleForce(conv_ci_idx)
                                   : std::numeric_limits<double>::infinity();
-        rewardContinuationArm(
-            continuationMerit(ci_force_now, max_oracle_force));
+        rewardContinuationArm(continuationMerit());
         // CI-image GP fixed-point trap: the climbing image's own GP
         // NEB force has fallen below inner_conv_tol while its true
         // oracle force stays above conv_tol -- the surrogate is
@@ -14284,7 +14299,7 @@ GPNEBResult runGpOieNeb(
                     have_best_climb_positions, best_climb_ci_idx,
                     best_climb_barrier, best_climb_oracle_force, cur_bar_now,
                     current_evidence, band_spread),
-                continuationMerit(ci_force_now, max_oracle_force));
+                continuationMerit());
             if (lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&
                 detail::restoreOiePathPositions(
@@ -14559,7 +14574,7 @@ GPNEBResult runGpOieNeb(
                     have_best_climb_positions, best_climb_ci_idx,
                     best_climb_barrier, best_climb_oracle_force,
                     current_accept_barrier, current_evidence),
-                continuationMerit(ci_force_now, max_oracle_force));
+                continuationMerit());
             if (adj_perp_ok &&
                 lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&

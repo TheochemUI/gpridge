@@ -1404,6 +1404,55 @@ TEST(GPNEBTest, FixedPointMeasuredStepFollowsTrueNebForce)
     }
 }
 
+TEST(GPNEBTest, ContinuationMeritRequiresAnActiveMeasuredClimb)
+{
+    auto path = makeCoupledForceClimbingBand();
+    using gpr::neb::detail::oieContinuationMerit;
+    using gpr::neb::detail::oieContinuationReward;
+
+    EXPECT_TRUE(std::isnan(oieContinuationMerit(false, true, path)));
+    EXPECT_TRUE(std::isnan(oieContinuationMerit(true, false, path)));
+    EXPECT_DOUBLE_EQ(oieContinuationMerit(true, true, path), 1.0);
+
+    auto& climb = path.image(1);
+    gpr::Observation measured;
+    measured.R = climb.positions.transpose();
+    measured.E = EigenMatrix::Constant(1, 1, climb.energy);
+    measured.G = climb.gradient.transpose();
+    climb.evaluated = false;
+    climb.gradient.setZero();
+    const double prediction = oieContinuationMerit(true, true, path);
+    EXPECT_TRUE(std::isnan(prediction));
+    EXPECT_TRUE(std::isnan(oieContinuationReward(1.0, prediction)));
+
+    ASSERT_TRUE(
+        gpr::neb::detail::restoreObservedImageIfPresent(measured, climb));
+    EXPECT_DOUBLE_EQ(oieContinuationMerit(true, true, path), 1.0);
+    EXPECT_DOUBLE_EQ(
+        oieContinuationReward(1.0, oieContinuationMerit(true, true, path)),
+        0.0);
+
+    climb.positions(0) += 0.125;
+    climb.evaluated = false;
+    climb.gradient.setZero();
+    EXPECT_FALSE(
+        gpr::neb::detail::restoreObservedImageIfPresent(measured, climb));
+    EXPECT_TRUE(std::isnan(oieContinuationMerit(true, true, path)));
+}
+
+TEST(GPNEBTest, ContinuationMeritUsesFiniteAtomicForces)
+{
+    auto path = makeCoupledForceClimbingBand();
+    using gpr::neb::detail::oieContinuationMerit;
+    auto& climb = path.image(1);
+    climb.gradient << 0.3, 0.4, 0.0, 0.0, 0.0, 0.25;
+    EXPECT_DOUBLE_EQ(oieContinuationMerit(true, true, path), 0.5);
+    climb.gradient.setZero();
+    EXPECT_DOUBLE_EQ(oieContinuationMerit(true, true, path), 0.0);
+    climb.gradient(0) = std::numeric_limits<double>::infinity();
+    EXPECT_TRUE(std::isnan(oieContinuationMerit(true, true, path)));
+}
+
 TEST(GPNEBTest, FixedPointMeasuredCandidateMovesOnlySelectedImage)
 {
     auto path = makeHarmonicBand(3);
