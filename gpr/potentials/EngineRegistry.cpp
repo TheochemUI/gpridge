@@ -249,7 +249,8 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             system.setCutOffRy(70.0);
             system.setCellAbsolute(true);
             system.setCellDegree(true);
-            // 14 Angstrom cube. CELL ABSOLUTE DEGREE takes a,b,c and the angles.
+            // 14 Angstrom cube. CELL ABSOLUTE DEGREE takes a,b,c and the
+            // angles.
             auto cell = system.initCell(6);
             cell.set(0, 14.0);
             cell.set(1, 14.0);

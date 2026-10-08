@@ -1474,20 +1474,30 @@ if get_option('with_tests')
         )
         shutdown_args = [
             meson.project_source_root() / 'tests/gpr/native_shutdown.py',
-            '--binary', gprn, '--probe', shutdown_probe,
+            '--binary',
+            gprn,
+            '--probe',
+            shutdown_probe,
         ]
         test(
-            'test_gprn_shutdown', find_program('python3'),
-            args: shutdown_args, env: test_env, timeout: 60,
+            'test_gprn_shutdown',
+            find_program('python3'),
+            args: shutdown_args,
+            env: test_env,
+            timeout: 60,
         )
         if linalg_backend in ['scalapack', 'slate']
             test(
-                'test_gprn_shutdown_np4', find_program('python3'),
+                'test_gprn_shutdown_np4',
+                find_program('python3'),
                 args: shutdown_args + [
-                    '--launcher', find_program('mpiexec', 'mpirun').full_path(),
-                    '--ranks', '4',
+                    '--launcher',
+                    find_program('mpiexec', 'mpirun').full_path(),
+                    '--ranks',
+                    '4',
                 ],
-                env: test_env, timeout: 60,
+                env: test_env,
+                timeout: 60,
             )
         endif
     endif
