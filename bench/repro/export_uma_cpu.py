@@ -75,9 +75,10 @@ def main():
         stream.write("\n")
     started = time.monotonic()
     sys.argv = [str(exporter), *export_args]
-    code = 0
+    code = 1
     try:
         runpy.run_path(str(exporter), run_name="__main__")
+        code = 0
     except SystemExit as exc:
         code = exc.code or 0
     finally:
