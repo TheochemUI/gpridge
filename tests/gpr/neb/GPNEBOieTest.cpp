@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -325,6 +326,84 @@ TEST(GPNEBTest, GpOieContactRefusalDoesNotSpinOrCertifyMissingData)
     for (int i = 1; i < result.path->numImages() - 1; ++i) {
         EXPECT_FALSE(result.path->image(i).evaluated);
     }
+}
+
+TEST(GPNEBTest, GpOieOracleRefusalTriesOtherImagesWithoutRepeatingTheRequest)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.max_outer_iter = 16;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                       gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) = 4.0;
+    std::vector<Eigen::VectorXd> refused;
+    auto oracle = [&](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        if (!x.isApprox(initial, 1e-12) && !x.isApprox(final_state, 1e-12)) {
+            for (const auto& prior: refused) {
+                EXPECT_FALSE(x.isApprox(prior, 1e-12));
+            }
+            refused.push_back(x);
+            throw std::runtime_error("geometry outside the potential domain");
+        }
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = delta.norm();
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.0) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.0, 2), gradient};
+    };
+    gpr::neb::ActiveLearningSession session;
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg, &session);
+
+    EXPECT_FALSE(result.converged);
+    EXPECT_LT(result.outer_iterations, cfg.max_outer_iter);
+    EXPECT_GT(refused.size(), 1U);
+    EXPECT_EQ(session.training_obs.R.rows(), 2);
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        EXPECT_FALSE(result.path->image(i).evaluated);
+    }
+}
+
+TEST(GPNEBTest, UnavailableCurrentImageDoesNotBlockDistinctOffPathAcquisition)
+{
+    using namespace gpr::neb::detail;
+    const std::vector<char> observed = {1, 0, 0, 0, 1};
+    const std::vector<char> certified(5, 0);
+    const std::vector<char> unavailable = {0, 0, 1, 0, 0};
+    const std::vector<double> variance = {0.0, 10.0, 100.0, 1.0, 0.0};
+    for (const bool sweep: {false, true}) {
+        const OieOracleTargetPlanner planner(
+            5, sweep, true, 2, observed, observed, certified, variance,
+            0.0, -1, false, true, unavailable);
+        const auto selected = planner.selectPriorityTarget({}, true, 2, 2);
+        EXPECT_EQ(selected.image_index, 1);
+        EXPECT_EQ(planner.selectRequiredCurrentChainMeasurementTarget(selected,
+                                                                      2)
+                      .image_index,
+                  1);
+    }
+    const OieOracleTargetPlanner planner(
+        5, false, true, 2, observed, observed, certified, variance,
+        0.0, -1, false, true, unavailable);
+    const ProposalAcquisitionTarget off_path{2, Eigen::VectorXd::Ones(6)};
+    const auto selected = planner.selectPriorityTarget(off_path, false, -1);
+    EXPECT_EQ(selected.image_index, 2);
+    EXPECT_EQ(selected.arm, OieOracleSelectionArm::RejectedProposal);
 }
 
 TEST(GPNEBTest, ModelFreeOneImageDoesNotConvergeBeforeInteriorOracle)
