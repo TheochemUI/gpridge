@@ -3801,7 +3801,7 @@ bool applyOieMeasuredClimbingImageStep(
     double energy = std::numeric_limits<double>::quiet_NaN();
     Eigen::VectorXd gradient;
     try {
-        std::tie(energy, gradient) = oracle(stepped);
+        std::tie(energy, gradient) = evaluateOieOraclePosition(stepped, oracle);
     } catch (const OracleSessionRestartRequested&) {
         throw;
     } catch (const std::exception& error) {
@@ -7593,7 +7593,8 @@ std::vector<EvalResult> parallelEvaluate(
                 results[i].energy = e;
                 results[i].gradient = g;
             } catch (const OracleSessionRestartRequested&) {
-                throw;
+                refused = 2;
+                break;
             } catch (const std::exception& error) {
                 refused = 1;
                 if (refusal.empty()) refusal = error.what();
@@ -7614,6 +7615,7 @@ std::vector<EvalResult> parallelEvaluate(
         refused = any_refused;
     }
 #endif
+    if (refused == 2) throw OracleSessionRestartRequested{};
     if (refused)
         throw std::runtime_error(
             refusal.empty() ? "oracle refused a geometry on another rank"
@@ -7682,6 +7684,14 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
 }
 
 }  // namespace
+
+std::pair<double, Eigen::VectorXd> detail::evaluateOieOraclePosition(
+    const Eigen::VectorXd& positions, NEBOracle& oracle)
+{
+    const auto measured =
+        parallelEvaluate({detail::broadcastRootVector(positions)}, oracle);
+    return {measured.front().energy, measured.front().gradient};
+}
 
 // Wire layered-chain knobs from a GPNEBConfig onto a constructed
 // GaussianProcessRegression: hyperparameter mode/objective, uncertainty
