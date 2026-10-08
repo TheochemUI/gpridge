@@ -178,9 +178,9 @@ public:
         gpr::GaussianProcessRegression::LaplaceTrainingCovarianceGeometry;
     using gpr::GaussianProcessRegression::
         assembleLaplaceTrainingCovarianceFromGeometry;
+    using gpr::GaussianProcessRegression::backend;
     using gpr::GaussianProcessRegression::
         buildLaplaceTrainingCovarianceGeometry;
-    using gpr::GaussianProcessRegression::backend;
     using gpr::GaussianProcessRegression::calculateMeanPrediction;
     using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
     using gpr::GaussianProcessRegression::calculatePotential;
