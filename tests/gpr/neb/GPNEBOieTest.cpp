@@ -3183,6 +3183,29 @@ TEST(GPNEBTest, ContinuationWithoutAReferenceCannotFabricateAReward)
     EXPECT_DOUBLE_EQ(rewards.arm(false).reward_sum, 0.5);
 }
 
+TEST(GPNEBTest, ContinuationExploresBothArmsAfterZeroRewards)
+{
+    gpr::neb::detail::OieContinuationRewards rewards;
+    rewards.observe(1.0);
+    for (int pull = 0; pull < 4; ++pull) {
+        ASSERT_TRUE(rewards.begin(pull % 2 == 0, 1.0));
+        rewards.observe(1.0);
+    }
+    ASSERT_EQ(rewards.arm(true).pulls, 2);
+    ASSERT_EQ(rewards.arm(false).pulls, 2);
+    std::mt19937_64 rng(1);
+    int restores = 0;
+    for (int decision = 0; decision < 128; ++decision) {
+        const double restore = gpr::neb::detail::sampleOieContinuationReward(
+            rewards.arm(true), rng);
+        const double proceed = gpr::neb::detail::sampleOieContinuationReward(
+            rewards.arm(false), rng);
+        restores += restore > proceed;
+    }
+    EXPECT_GT(restores, 0);
+    EXPECT_LT(restores, 128);
+}
+
 TEST(GPNEBTest, LowerBarrierActionRequiresPathEvidence)
 {
     using gpr::neb::detail::OieLowerBarrierAction;

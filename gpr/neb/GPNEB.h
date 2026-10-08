@@ -32,6 +32,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -1401,6 +1402,9 @@ struct OieContinuationArm {
     double reward_sum = 0.0;
     double reward_sum_sq = 0.0;
 };
+
+[[nodiscard]] double sampleOieContinuationReward(
+    const OieContinuationArm& arm, std::mt19937_64& rng);
 
 /// A decision stays pending until its measured climbing force is available.
 class OieContinuationRewards {
