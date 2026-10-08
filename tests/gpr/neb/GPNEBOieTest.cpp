@@ -522,8 +522,9 @@ TEST(GPNEBTest, WarmStartOraclesBandEndpointsNotCallerArguments)
     band.row(3) << 3.0, 4.0;
 
     std::vector<Eigen::VectorXd> seen;
-    auto oracle = [&seen](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto oracle =
+        [&seen](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         seen.push_back(x);
         Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
         gradient(0) = 0.2;
@@ -568,8 +569,9 @@ TEST(GPNEBTest, MatchingWarmStartStillEvaluatesSharedEndpoints)
     band.row(2) = final_state.transpose();
 
     int calls = 0;
-    auto oracle = [&calls](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto oracle =
+        [&calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         ++calls;
         return {10.0 + x(0), Eigen::VectorXd::Zero(x.size())};
     };
@@ -612,18 +614,18 @@ TEST(GPNEBTest, BatchEvaluateChecksSessionRestartBeforeKeepingRows)
     cfg.verbose = false;
     cfg.use_idpp = false;
     cfg.oracle_session_restart_requested = [&restart]() { return restart; };
-    cfg.batch_oracle =
-        [&batch_calls, &restart](const std::vector<Eigen::VectorXd>& points) {
-            ++batch_calls;
-            restart = true;
-            std::vector<std::pair<double, Eigen::VectorXd>> rows;
-            rows.reserve(points.size());
-            for (const Eigen::VectorXd& point: points) {
-                rows.emplace_back(-8.0,
-                                  Eigen::VectorXd::Constant(point.size(), 3.0));
-            }
-            return rows;
-        };
+    cfg.batch_oracle = [&batch_calls,
+                        &restart](const std::vector<Eigen::VectorXd>& points) {
+        ++batch_calls;
+        restart = true;
+        std::vector<std::pair<double, Eigen::VectorXd>> rows;
+        rows.reserve(points.size());
+        for (const Eigen::VectorXd& point: points) {
+            rows.emplace_back(-8.0,
+                              Eigen::VectorXd::Constant(point.size(), 3.0));
+        }
+        return rows;
+    };
 
     EXPECT_THROW(gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg),
                  gpr::neb::OracleSessionRestartRequested);
