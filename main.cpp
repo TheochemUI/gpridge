@@ -698,7 +698,8 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([](std::string_view value) {
                        const std::string text(value);
                        if (!gpr::linalg::selectPredictProduct(text.c_str())) {
-                           std::cerr << "unknown --predict-sum " << text << "\n";
+                           std::cerr << "unknown --predict-sum " << text
+                                     << "\n";
                            std::exit(2);
                        }
                    }));
@@ -2177,25 +2178,29 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
         {"objective_channels", static_cast<double>(Timers::objective_channels)},
         {"gradient_count", static_cast<double>(Timers::gradient_count)},
         {"geometry_builds", static_cast<double>(Timers::geometry_builds)},
-        {"factorization_count", static_cast<double>(Timers::factorization_count)},
+        {"factorization_count",
+         static_cast<double>(Timers::factorization_count)},
         {"factorization_rows", static_cast<double>(Timers::factorization_rows)},
-        {"pair_contraction_tiles", static_cast<double>(
+        {"pair_contraction_tiles",
+         static_cast<double>(
              Timers::pair_contraction_tiles.load(std::memory_order_relaxed))},
         {"rss_peak_mb", Timers::rss_peak_mb},
     };
     std::vector<double> rank_metrics;
     rank_metrics.reserve(local_metrics.size());
-    for (const auto& metric : local_metrics) rank_metrics.push_back(metric.second);
+    for (const auto& metric: local_metrics)
+        rank_metrics.push_back(metric.second);
     std::vector<double> all_metrics = rank_metrics;
     int fit_ranks = 1;
 #ifdef GPR_LINALG_SCALAPACK
     const auto fit_context = gp->mpiContext();
     fit_ranks = fit_context.nprocs;
     if (fit_ranks > 1) {
-        all_metrics.resize(fit_context.rank == 0
-                               ? local_metrics.size() * fit_ranks : 0);
-        if (MPI_Gather(rank_metrics.data(), static_cast<int>(rank_metrics.size()),
-                       MPI_DOUBLE, all_metrics.data(),
+        all_metrics.resize(
+            fit_context.rank == 0 ? local_metrics.size() * fit_ranks : 0);
+        if (MPI_Gather(rank_metrics.data(),
+                       static_cast<int>(rank_metrics.size()), MPI_DOUBLE,
+                       all_metrics.data(),
                        static_cast<int>(rank_metrics.size()), MPI_DOUBLE, 0,
                        fit_context.comm) != MPI_SUCCESS)
             throw std::runtime_error("cannot collect GP fit phase metrics");
@@ -2780,7 +2785,7 @@ int main(int argc, char** argv)
 #else
             const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
             ::capnp::MallocMessageBuilder msg;
-            auto params = msg.initRoot< ::NWChemParams>();
+            auto params = msg.initRoot<::NWChemParams>();
             params.setBasis(cli.nwchem_basis);
             params.setTheory(recipe.theory);
             params.setScfType(recipe.scf_type);
