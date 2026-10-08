@@ -15607,7 +15607,8 @@ GPNEBResult runGpOieNeb(
                 << " lower_barrier_action="
                 << detail::oieLowerBarrierActionName(lower_barrier_action)
                 << " max_band_F=" << reported_forces.max_neb_force
-                << " max_measured_neb_F=" << reported_forces.max_measured_neb_force
+                << " max_measured_neb_F="
+                << reported_forces.max_measured_neb_force
                 << " measured_images=" << reported_forces.measured_images
                 << " interior_images=" << reported_forces.interior_images
                 << " max_var=" << max_chain_var << " worst=" << worst_idx
