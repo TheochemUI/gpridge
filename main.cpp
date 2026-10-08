@@ -27,6 +27,7 @@
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
+#include "gpr/ml/PhaseTimers.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/optimization/StencilIndex.h"
@@ -2145,11 +2146,61 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
     if (full_data) gp->setOptimizationSubsetHistory(0);
     const Eigen::VectorXd initial_parameters =
         gp->getSexpAtCovarianceFunction().combineParameters();
+    gpr::PhaseTimers::reset();
     const auto start = std::chrono::steady_clock::now();
     gp->optimize(observations);
     const double fit_seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
+    // Snapshot the fit before training-error predictions enter the timers.
+    // Scopes overlap: objective includes assembly and gradient, and condition
+    // includes the full-data factorization. Their durations are not additive.
+    using Timers = gpr::PhaseTimers;
+    const std::vector<std::pair<const char*, double>> local_metrics{
+        {"fit_seconds", fit_seconds},
+        {"assembly_seconds", Timers::assembly_seconds},
+        {"factorization_seconds", Timers::factorization_seconds},
+        {"objective_seconds", Timers::objective_seconds},
+        {"gradient_seconds", Timers::gradient_seconds},
+        {"gradient_inverse_seconds", Timers::gradient_inverse_seconds},
+        {"gradient_blocks_seconds", Timers::gradient_blocks_seconds},
+        {"gradient_accumulate_seconds", Timers::gradient_accumulate_seconds},
+        {"subset_seconds", Timers::subset_seconds},
+        {"condition_seconds", Timers::condition_seconds},
+        {"cholesky_seconds", Timers::cholesky_seconds},
+        {"pair_covariance_seconds", Timers::pair_covariance_seconds},
+        {"pair_contraction_seconds", Timers::pair_contraction_seconds},
+        {"predict_seconds", Timers::predict_seconds},
+        {"variance_seconds", Timers::variance_seconds},
+        {"objective_count", static_cast<double>(Timers::objective_count)},
+        {"objective_rows", static_cast<double>(Timers::objective_rows)},
+        {"objective_channels", static_cast<double>(Timers::objective_channels)},
+        {"gradient_count", static_cast<double>(Timers::gradient_count)},
+        {"geometry_builds", static_cast<double>(Timers::geometry_builds)},
+        {"factorization_count", static_cast<double>(Timers::factorization_count)},
+        {"factorization_rows", static_cast<double>(Timers::factorization_rows)},
+        {"pair_contraction_tiles", static_cast<double>(
+             Timers::pair_contraction_tiles.load(std::memory_order_relaxed))},
+        {"rss_peak_mb", Timers::rss_peak_mb},
+    };
+    std::vector<double> rank_metrics;
+    rank_metrics.reserve(local_metrics.size());
+    for (const auto& metric : local_metrics) rank_metrics.push_back(metric.second);
+    std::vector<double> all_metrics = rank_metrics;
+    int fit_ranks = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    const auto fit_context = gp->mpiContext();
+    fit_ranks = fit_context.nprocs;
+    if (fit_ranks > 1) {
+        all_metrics.resize(fit_context.rank == 0
+                               ? local_metrics.size() * fit_ranks : 0);
+        if (MPI_Gather(rank_metrics.data(), static_cast<int>(rank_metrics.size()),
+                       MPI_DOUBLE, all_metrics.data(),
+                       static_cast<int>(rank_metrics.size()), MPI_DOUBLE, 0,
+                       fit_context.comm) != MPI_SUCCESS)
+            throw std::runtime_error("cannot collect GP fit phase metrics");
+    }
+#endif
     const Eigen::VectorXd fitted_parameters =
         gp->getSexpAtCovarianceFunction().combineParameters();
     double energy_error2 = 0.0, force_error2 = 0.0;
@@ -2203,6 +2254,17 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
         parameters(initial_parameters);
         report << ",\n  \"fitted_log_parameters\": ";
         parameters(fitted_parameters);
+        report << ",\n  \"fit_phase_metrics_by_rank\": [";
+        for (int rank = 0; rank < fit_ranks; ++rank) {
+            if (rank) report << ',';
+            report << "\n    {\"rank\": " << rank;
+            for (std::size_t i = 0; i < local_metrics.size(); ++i) {
+                report << ", \"" << local_metrics[i].first << "\": ";
+                number(all_metrics[rank * local_metrics.size() + i]);
+            }
+            report << '}';
+        }
+        report << "\n  ]";
         report << "\n}\n";
     }
     return finite && !gp->failedOptim() && dimer.getTotalForceCalls() == 0 ? 0
