@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Cholesky>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -607,5 +608,173 @@ TEST(DisjointCovarianceReductionTest, DistributedMatchesSerialBitwise)
         << "All ranks must hold the identical training covariance";
 #endif
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+class DistributedObjectiveModel : public gpr::GaussianProcessRegression {
+public:
+    using gpr::GaussianProcessRegression::backend;
+    using gpr::GaussianProcessRegression::permuteTrainingVector;
+};
+
+class DistributedObjectiveTest : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        gpr::io::FileManager files;
+        gpr::FieldMatrixd input(14, 7);
+        files.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat", input);
+        const gpr::EigenMatrix rows = input;
+        x = rows.leftCols(6);
+        indices = rows.col(6);
+        targets = Eigen::VectorXd::LinSpaced(14, -0.2, 0.3);
+
+        gpr::AtomsConfiguration configuration;
+        configuration.atoms_froz_active.positions.resize(1, 26 * 3);
+        configuration.atoms_froz_active.type.resize(1, 26);
+        configuration.atoms_mov.type.resize(1, 2);
+        configuration.pairtype.resize(2, 2);
+        files.readFromPlainFile(
+            "tests/reference/gpr/ml/ConfigurationFrozen.dat",
+            configuration.atoms_froz_active.positions);
+        configuration.atoms_mov.type.setConstant(0);
+        configuration.atoms_froz_active.type.setConstant(1);
+        configuration.pairtype << 0, 1, 1, EMPTY;
+        configuration.n_pt = 2;
+
+        gpr::GPRSetup parameters;
+        parameters.jitter_sigma2 = 3e-5;
+        model.setParameters(parameters);
+        model.setKappaMax(1e5);
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        kernel.getLengthScaleRef().resize(1, 2);
+        kernel.getLengthScaleRef() << 0.6, 0.9;
+        kernel.setMagnSigma2(1.25);
+        kernel.setConfInfo(configuration);
+        model.getLikGaussian().setSigma2(0.02);
+        ASSERT_TRUE(model.prepareTrainingKernelGeometry(x, indices, geometry));
+        ASSERT_TRUE(geometry.pair_local.valid);
+        theta = kernel.combineParameters();
+    }
+
+    double denseObjective(const Eigen::VectorXd& parameters)
+    {
+        model.setParameters(parameters);
+        gpr::EigenMatrix covariance;
+        if (!model.evaluateTrainingCovarianceMatrixFromGeometry(
+                geometry, x, indices, covariance, true))
+            return std::numeric_limits<double>::quiet_NaN();
+        covariance.diagonal().array() += model.getJitterSigma2();
+        Eigen::LLT<gpr::EigenMatrix> factor(covariance);
+        if (factor.info() != Eigen::Success)
+            return std::numeric_limits<double>::quiet_NaN();
+        const gpr::EigenMatrix lower = factor.matrixL();
+        const Eigen::VectorXd transformed = factor.matrixL().solve(targets);
+        return 0.5 * x.rows() * std::log(2.0 * M_PI) +
+               lower.diagonal().array().log().sum() +
+               0.5 * transformed.squaredNorm() -
+               model.getConstantCovarianceFunction().calculateLogPrior() -
+               model.getSexpAtCovarianceFunction().calculateLogPrior() -
+               model.getLikGaussian().evaluateLogPrior();
+    }
+
+    DistributedObjectiveModel model;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd indices, targets, theta;
+    gpr::TrainingKernelGeometry geometry;
+};
+
+TEST_F(DistributedObjectiveTest, OwnedAssemblyMatchesFreshDenseFactor)
+{
+    for (bool nugget: {false, true}) {
+        model.setPrincipledNugget(nugget);
+        for (double constant: {0.0, 0.4}) {
+            SCOPED_TRACE(::testing::Message() << "nugget=" << nugget
+                                              << " constant=" << constant);
+            model.getConstantCovarianceFunction().setConstSigma2(constant);
+            const double actual = model.evaluateEnergyFromGeometry(
+                theta, geometry, x, indices, targets);
+            ASSERT_TRUE(std::isfinite(actual));
+            auto& state = model.backend().distributed();
+            ASSERT_TRUE(state.cached_L_owned_by(&model));
+            const int n = static_cast<int>(x.rows());
+            const gpr::EigenMatrix owned_factor = state.gather(
+                state.cached_L(), state.cached_L_desc(), n, n);
+
+            gpr::EigenMatrix covariance;
+            ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+                geometry, x, indices, covariance, true, false));
+            covariance = model.symmetricMatrixInTrainingFactorLayout(covariance);
+            covariance.diagonal().array() += model.getJitterSigma2();
+            Eigen::VectorXd update = Eigen::VectorXd::Zero(n);
+            for (int i = 0; i < n; ++i)
+                if (indices(i) == 0.0) update(i) = std::sqrt(constant);
+            update = model.permuteTrainingVector(update);
+            gpr::EigenMatrix lower;
+            ASSERT_TRUE(model.backend().cholesky(covariance, lower));
+            ASSERT_TRUE(model.backend().cholesky_rank_update(lower, update));
+            const gpr::EigenMatrix dense_factor = state.gather(
+                state.cached_L(), state.cached_L_desc(), n, n);
+            for (int column = 0; column < n; ++column)
+                for (int row = column; row < n; ++row)
+                    EXPECT_EQ(0, std::memcmp(&owned_factor(row, column),
+                                             &dense_factor(row, column),
+                                             sizeof(double)))
+                        << row << ", " << column;
+            const Eigen::VectorXd transformed = model.backend().forward_solve(
+                lower, model.permuteTrainingVector(targets));
+            const double expected =
+                0.5 * n * std::log(2.0 * M_PI) +
+                model.backend().log_det_cholesky(lower) +
+                0.5 * transformed.dot(transformed) -
+                model.getConstantCovarianceFunction().calculateLogPrior() -
+                model.getSexpAtCovarianceFunction().calculateLogPrior() -
+                model.getLikGaussian().evaluateLogPrior();
+            EXPECT_DOUBLE_EQ(actual, expected);
+        }
+    }
+}
+
+TEST_F(DistributedObjectiveTest, ObjectiveGradientMatchesDenseDifferences)
+{
+    model.getConstantCovarianceFunction().setConstSigma2(0.4);
+    for (bool nugget: {false, true}) {
+        SCOPED_TRACE(nugget);
+        model.setPrincipledNugget(nugget);
+        double objective = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient result(objective, gradient);
+        model.evaluateEnergyAndGradientFromGeometry(
+            theta, geometry, x, indices, targets, result);
+        ASSERT_EQ(gradient.size(), theta.size());
+        EXPECT_NEAR(objective, denseObjective(theta), 1e-10);
+        constexpr double step = 1e-5;
+        for (Eigen::Index parameter = 0; parameter < theta.size(); ++parameter) {
+            Eigen::VectorXd plus = theta, minus = theta;
+            plus(parameter) += step;
+            minus(parameter) -= step;
+            const double derivative =
+                (denseObjective(plus) - denseObjective(minus)) / (2.0 * step);
+            ASSERT_TRUE(std::isfinite(derivative));
+            EXPECT_NEAR(gradient(parameter), derivative,
+                        5e-6 * std::max(1.0, std::abs(derivative)))
+                << parameter;
+        }
+    }
+}
+
+TEST_F(DistributedObjectiveTest, OneInvalidRankRejectsTheCollectiveObjective)
+{
+    ASSERT_FALSE(geometry.blocks.empty());
+    if (model.mpiContext().rank == 0) geometry.blocks.front().geometry.valid = false;
+    double objective = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient result(objective, gradient);
+    model.evaluateEnergyAndGradientFromGeometry(
+        theta, geometry, x, indices, targets, result);
+    EXPECT_TRUE(std::isnan(objective));
+    ASSERT_EQ(gradient.size(), theta.size());
+    EXPECT_EQ(gradient.squaredNorm(), 0.0);
+}
+#endif
 
 }  // anonymous namespace
