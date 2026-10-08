@@ -36,14 +36,15 @@ __device__ uint32_t pow2_mod_device(int exponent, uint32_t modulus)
     return static_cast<uint32_t>(result);
 }
 
-// Modular product of one exponent window. Chunks of VEC_LEN residues are
-// multiplied with kernel_float::vec. A term below the window is skipped.
+// Groups partition chunks of VEC_LEN terms. Partial sums are residues, so
+// combining groups modulo the same modulus preserves the integer product.
 __device__ uint32_t vec_modular_product(
-    const gpr::linalg::SchemeIIIntegers& scaled, uint32_t modulus)
+    const gpr::linalg::SchemeIIIntegers& scaled, uint32_t modulus,
+    int group, int groups)
 {
     uint64_t acc = 0;
-    int index = 0;
-    for (; index + VEC_LEN <= scaled.length; index += VEC_LEN) {
+    for (int index = group * VEC_LEN; index < scaled.length;
+         index += groups * VEC_LEN) {
         residue_vec left_mod(0ull);
         residue_vec right_mod(0ull);
         unsigned long long shifts[VEC_LEN];
@@ -51,6 +52,7 @@ __device__ uint32_t vec_modular_product(
         for (int lane = 0; lane < VEC_LEN; ++lane) {
             in_window[lane] = false;
             shifts[lane] = 0;
+            if (index + lane >= scaled.length) continue;
             if (scaled.left_sig[index + lane] == 0 ||
                 scaled.right_sig[index + lane] == 0)
                 continue;
@@ -73,19 +75,6 @@ __device__ uint32_t vec_modular_product(
             if (acc >= modulus) acc -= modulus;
         }
     }
-    for (; index < scaled.length; ++index) {
-        if (scaled.left_sig[index] == 0 || scaled.right_sig[index] == 0)
-            continue;
-        const int shift =
-            scaled.left_exp[index] + scaled.right_exp[index] - scaled.align_exp;
-        if (shift < 0) continue;
-        uint64_t term = lane_residue(scaled.left_sig[index], modulus);
-        term =
-            (term * lane_residue(scaled.right_sig[index], modulus)) % modulus;
-        term = (term * pow2_mod_device(shift, modulus)) % modulus;
-        acc += term;
-        if (acc >= modulus) acc -= modulus;
-    }
     return static_cast<uint32_t>(acc);
 }
 
@@ -97,9 +86,12 @@ __device__ double block_product(const double* left, const double* right, int n)
         16) unsigned char raw[sizeof(gpr::linalg::SchemeIIIntegers) * 2];
     __shared__ char consumed[gpr::linalg::SchemeIIIntegers::kMaxTerms];
     __shared__ uint32_t residues[gpr::linalg::kSchemeIIModulusCount];
+    __shared__ uint32_t partials[32];
     __shared__ bool valid;
     __shared__ bool has_window;
-    if (n < 0) return nan("");
+    constexpr int moduli = gpr::linalg::kSchemeIIModulusCount;
+    if (n < 0 || blockDim.x < moduli) return nan("");
+    const int groups = blockDim.x < 32 ? blockDim.x / moduli : 32 / moduli;
     for (int byte = threadIdx.x; byte < static_cast<int>(sizeof(raw));
          byte += blockDim.x)
         raw[byte] = 0;
@@ -127,9 +119,21 @@ __device__ double block_product(const double* left, const double* right, int n)
                     gpr::linalg::takeSchemeIIWindow(*scaled, consumed, window);
             __syncthreads();
             if (!has_window) break;
-            if (threadIdx.x < gpr::linalg::kSchemeIIModulusCount)
-                residues[threadIdx.x] = vec_modular_product(
-                    *window, gpr::linalg::schemeIIModulus(threadIdx.x));
+            if (threadIdx.x < groups * moduli)
+                partials[threadIdx.x] = vec_modular_product(
+                    *window, gpr::linalg::schemeIIModulus(threadIdx.x % moduli),
+                    threadIdx.x / moduli, groups);
+            __syncthreads();
+            if (threadIdx.x < moduli) {
+                const uint32_t modulus =
+                    gpr::linalg::schemeIIModulus(threadIdx.x);
+                uint64_t residue = 0;
+                for (int group = 0; group < groups; ++group) {
+                    residue += partials[group * moduli + threadIdx.x];
+                    if (residue >= modulus) residue -= modulus;
+                }
+                residues[threadIdx.x] = static_cast<uint32_t>(residue);
+            }
             __syncthreads();
             if (threadIdx.x == 0)
                 total.add(gpr::linalg::crtSchemeII(residues),
