@@ -2401,7 +2401,8 @@ public:
         const std::vector<double>& per_image_var,
         double acquisition_noise_floor = 0.0, int local_recovery_image = -1,
         bool allow_replaceable_acquisition = false,
-        bool climbing_image_converged_only = false);
+        bool climbing_image_converged_only = false,
+        std::vector<char> image_acquisition_unavailable = {});
 
     [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
         const ProposalAcquisitionTarget& rejected_proposal_acquisition,
@@ -2459,6 +2460,7 @@ public:
 
 private:
     [[nodiscard]] bool isInterior(int idx) const;
+    [[nodiscard]] bool isCurrentAcquisitionAvailable(int idx) const;
     [[nodiscard]] bool isEvaluated(int idx) const;
     [[nodiscard]] bool isObservedCurrent(int idx) const;
     [[nodiscard]] bool isPosteriorCertified(int idx) const;
@@ -2481,6 +2483,9 @@ private:
     int local_recovery_image_ = -1;
     bool allow_replaceable_acquisition_ = false;
     bool climbing_image_converged_only_ = false;
+    // Refusal excludes a purchase without supplying an observation or
+    // constraining a distinct off-path proposal for the same image.
+    std::vector<char> image_acquisition_unavailable_;
     [[nodiscard]] bool clearsNoiseFloor(int idx) const;
 };
 

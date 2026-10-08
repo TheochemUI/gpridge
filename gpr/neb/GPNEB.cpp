@@ -5314,7 +5314,8 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
     const std::vector<char>& image_posterior_certified_current,
     const std::vector<double>& per_image_var, double acquisition_noise_floor,
     int local_recovery_image, bool allow_replaceable_acquisition,
-    bool climbing_image_converged_only)
+    bool climbing_image_converged_only,
+    std::vector<char> image_acquisition_unavailable)
     : n_images_(n_images),
       frozen_sweep_(frozen_sweep),
       ci_active_(ci_active),
@@ -5326,13 +5327,21 @@ OieOracleTargetPlanner::OieOracleTargetPlanner(
       acquisition_noise_floor_(acquisition_noise_floor),
       local_recovery_image_(local_recovery_image),
       allow_replaceable_acquisition_(allow_replaceable_acquisition),
-      climbing_image_converged_only_(climbing_image_converged_only)
+      climbing_image_converged_only_(climbing_image_converged_only),
+      image_acquisition_unavailable_(std::move(image_acquisition_unavailable))
 {
 }
 
 bool OieOracleTargetPlanner::isInterior(int idx) const
 {
     return idx > 0 && idx < n_images_ - 1;
+}
+
+bool OieOracleTargetPlanner::isCurrentAcquisitionAvailable(int idx) const
+{
+    return isInterior(idx) &&
+           (idx >= static_cast<int>(image_acquisition_unavailable_.size()) ||
+            !image_acquisition_unavailable_[idx]);
 }
 
 bool OieOracleTargetPlanner::isEvaluated(int idx) const
@@ -5376,21 +5385,21 @@ bool OieOracleTargetPlanner::clearsNoiseFloor(int idx) const
 int OieOracleTargetPlanner::firstUnobservedInterior() const
 {
     for (int i = 1; i < n_images_ - 1; ++i) {
-        if (!hasCurrentOracleData(i) && clearsNoiseFloor(i)) return i;
+        if (isCurrentAcquisitionAvailable(i) && !hasCurrentOracleData(i) && clearsNoiseFloor(i)) return i;
     }
     return -1;
 }
 
 int OieOracleTargetPlanner::bestVarianceTarget(int max_var_idx) const
 {
-    if (isInterior(max_var_idx) && !hasCurrentOracleData(max_var_idx) &&
+    if (isCurrentAcquisitionAvailable(max_var_idx) && !hasCurrentOracleData(max_var_idx) &&
         clearsNoiseFloor(max_var_idx)) {
         return max_var_idx;
     }
     double best = -std::numeric_limits<double>::infinity();
     int best_idx = -1;
     for (int i = 1; i < n_images_ - 1; ++i) {
-        if (hasCurrentOracleData(i)) continue;
+        if (!isCurrentAcquisitionAvailable(i) || hasCurrentOracleData(i)) continue;
         if (!clearsNoiseFloor(i)) continue;
         const double variance = i < static_cast<int>(per_image_var_.size())
                                     ? per_image_var_[i]
@@ -5443,7 +5452,8 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // Ordinary geometric drift retains its lower acquisition priority.
     if (accepted_drift.kind == OieAcceptedDriftKind::PredictionKernelBoundary &&
         isInterior(accepted_drift.image_index)) {
-        if (!hasTrueCurrentOracleData(accepted_drift.image_index)) {
+        if (isCurrentAcquisitionAvailable(accepted_drift.image_index) &&
+            !hasTrueCurrentOracleData(accepted_drift.image_index)) {
             return decision(accepted_drift.image_index,
                             OieOracleSelectionArm::PredictionKernelDrift);
         }
@@ -5458,19 +5468,19 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     }
 
     // A supported band needs a resolved posterior to activate its CI.
-    if (!ci_active_ && variance_exceeded && isInterior(variance_target)) {
+    if (!ci_active_ && variance_exceeded && isCurrentAcquisitionAvailable(variance_target)) {
         return decision(variance_target, OieOracleSelectionArm::Variance);
     }
 
     const bool activation_priority =
-        !ci_active_ && isInterior(current_chain_priority_idx) &&
+        !ci_active_ && isCurrentAcquisitionAvailable(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx);
     if (activation_priority) {
         return decision(current_chain_priority_idx,
                         OieOracleSelectionArm::ActivationPriority);
     }
 
-    if (current_chain_required && isInterior(current_chain_priority_idx) &&
+    if (current_chain_required && isCurrentAcquisitionAvailable(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx) &&
         clearsNoiseFloor(current_chain_priority_idx)) {
         if (climbing_image_converged_only_ && ci_active_ &&
@@ -5499,7 +5509,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     }
 
     if (frozen_sweep_) {
-        if (ci_active_ && isInterior(ci_idx_) &&
+        if (ci_active_ && isCurrentAcquisitionAvailable(ci_idx_) &&
             !hasTrueCurrentOracleData(ci_idx_)) {
             return decision(ci_idx_,
                             OieOracleSelectionArm::CurrentClimbingImage);
@@ -5507,7 +5517,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         double best = -std::numeric_limits<double>::infinity();
         int best_idx = -1;
         for (int i = 1; i < n_images_ - 1; ++i) {
-            if (hasTrueCurrentOracleData(i)) continue;
+            if (!isCurrentAcquisitionAvailable(i) || hasTrueCurrentOracleData(i)) continue;
             const double variance =
                 i < static_cast<int>(per_image_var_.size())
                     ? per_image_var_[i]
@@ -5521,7 +5531,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
             return decision(best_idx, OieOracleSelectionArm::FrozenSweep);
         }
         for (int i = 1; i < n_images_ - 1; ++i) {
-            if (!hasTrueCurrentOracleData(i)) {
+            if (isCurrentAcquisitionAvailable(i) && !hasTrueCurrentOracleData(i)) {
                 return decision(i, OieOracleSelectionArm::FrozenSweep);
             }
         }
@@ -5546,7 +5556,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     if (climbing_image_converged_only_ && ci_active_ &&
         !current_chain_required &&
         accepted_drift.kind == OieAcceptedDriftKind::GeometricTrustBoundary &&
-        isInterior(accepted_drift.image_index) &&
+        isCurrentAcquisitionAvailable(accepted_drift.image_index) &&
         !hasTrueCurrentOracleData(accepted_drift.image_index)) {
         return decision(accepted_drift.image_index,
                         OieOracleSelectionArm::AcceptedDrift);
@@ -5555,12 +5565,12 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // The convergence target needs its measured force before ordinary
     // uncertainty elsewhere can decide which data the supported band needs.
     // A current CI measurement releases this priority to the band certificate.
-    if (climbing_image_converged_only_ && ci_active_ && isInterior(ci_idx_)) {
+    if (climbing_image_converged_only_ && ci_active_ && isCurrentAcquisitionAvailable(ci_idx_)) {
         if (!hasTrueCurrentOracleData(ci_idx_)) {
             return decision(ci_idx_,
                             OieOracleSelectionArm::CurrentClimbingImage);
         }
-        if (isInterior(current_chain_priority_idx) &&
+        if (isCurrentAcquisitionAvailable(current_chain_priority_idx) &&
             !hasTrueCurrentOracleData(current_chain_priority_idx) &&
             clearsNoiseFloor(current_chain_priority_idx)) {
             return decision(current_chain_priority_idx,
@@ -5568,7 +5578,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
         }
     }
 
-    if (variance_exceeded && isInterior(variance_target)) {
+    if (variance_exceeded && isCurrentAcquisitionAvailable(variance_target)) {
         return decision(variance_target, OieOracleSelectionArm::Variance);
     }
 
@@ -5579,7 +5589,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // exits were drift stops, the frontier failed the floor, and the
     // climbing image was re-evaluated 267 times within 0.03 A of rows it
     // already had). A drift of any other kind keeps the floor.
-    if (isInterior(accepted_drift.image_index) &&
+    if (isCurrentAcquisitionAvailable(accepted_drift.image_index) &&
         !hasTrueCurrentOracleData(accepted_drift.image_index) &&
         (accepted_drift.kind == OieAcceptedDriftKind::GeometricTrustBoundary ||
          clearsNoiseFloor(accepted_drift.image_index))) {
@@ -5593,7 +5603,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     // Ordinary force/variance deficits are useful fallback evidence, but they
     // do not certify an action that consumes the row immediately. Posterior
     // policies may replace this target with a higher-value information query.
-    if (isInterior(current_chain_priority_idx) &&
+    if (isCurrentAcquisitionAvailable(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx) &&
         clearsNoiseFloor(current_chain_priority_idx)) {
         return decision(current_chain_priority_idx,
@@ -5601,11 +5611,11 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
     }
 
     const bool ci_needs_current_data =
-        ci_active_ && isInterior(ci_idx_) && !hasTrueCurrentOracleData(ci_idx_);
+        ci_active_ && isCurrentAcquisitionAvailable(ci_idx_) && !hasTrueCurrentOracleData(ci_idx_);
     if (ci_needs_current_data) {
         return decision(ci_idx_, OieOracleSelectionArm::CurrentClimbingImage);
     }
-    if (isInterior(variance_target)) {
+    if (isCurrentAcquisitionAvailable(variance_target)) {
         return decision(variance_target, OieOracleSelectionArm::Variance);
     }
     return decision(firstUnobservedInterior(),
@@ -5620,7 +5630,7 @@ OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
     if (!isPosteriorAcquisitionArm(arm)) return fallback;
     if (frozen_sweep_ || fallback.selectedByRejectedProposal() ||
         !isPosteriorAcquisitionReplaceableArm(fallback.arm) ||
-        !isInterior(image_index) || hasTrueCurrentOracleData(image_index)) {
+        !isCurrentAcquisitionAvailable(image_index) || hasTrueCurrentOracleData(image_index)) {
         return fallback;
     }
     return decision(image_index, arm);
@@ -5649,7 +5659,7 @@ OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
     const OieOracleTargetDecision& fallback, int image_index,
     OieAcceptedDriftTarget blocking_drift) const
 {
-    if (!isInterior(image_index)) return fallback;
+    if (!isCurrentAcquisitionAvailable(image_index)) return fallback;
     if (climbing_image_converged_only_ && ci_active_ &&
         blocking_drift.kind == OieAcceptedDriftKind::GeometricTrustBoundary &&
         isInterior(blocking_drift.image_index) &&
@@ -5675,7 +5685,7 @@ OieOracleTargetPlanner::selectRequiredCurrentChainMeasurementTarget(
 OieOracleTargetDecision OieOracleTargetPlanner::selectExpectedImprovementTarget(
     const OieOracleTargetDecision& fallback, int image_index) const
 {
-    if (!isInterior(image_index) || hasTrueCurrentOracleData(image_index)) {
+    if (!isCurrentAcquisitionAvailable(image_index) || hasTrueCurrentOracleData(image_index)) {
         return fallback;
     }
     const bool replaceable =
@@ -5697,7 +5707,7 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectSurrogateRepairTarget(
     if (measurement_owned || frozen_sweep_ || !ci_active_ ||
         !climbing_image_converged_only_ || readiness.resolved() ||
         fallback.arm != OieOracleSelectionArm::CurrentClimbingImage ||
-        fallback.image_index != ci_idx_ || !isInterior(target) ||
+        fallback.image_index != ci_idx_ || !isCurrentAcquisitionAvailable(target) ||
         target == ci_idx_ || hasTrueCurrentOracleData(target) ||
         inner_exit == nullptr ||
         oieLocalRecoverySuppressesReplaceableWork(
@@ -5741,7 +5751,7 @@ OieOracleTargetPlanner::selectForceResidualRemeasureTarget(
     const OieOracleTargetDecision& fallback, int max_force_image,
     double max_band_force, double force_tolerance) const
 {
-    if (frozen_sweep_ || !isInterior(max_force_image)) return fallback;
+    if (frozen_sweep_ || !isCurrentAcquisitionAvailable(max_force_image)) return fallback;
     if (!shouldPreferForceResidualRemeasure(fallback, max_band_force,
                                             force_tolerance)) {
         return fallback;
@@ -12116,6 +12126,11 @@ GPNEBResult runGpOieNeb(
                 image_evaluated,
                 /*require_true_handover_certificate=*/true,
                 protected_oie_ci_idx);
+        std::vector<char> image_acquisition_unavailable(path.numImages(), 0);
+        for (int i = 1; i < path.numImages() - 1; ++i) {
+            image_acquisition_unavailable[i] =
+                oracleGeometryRefused(path.image(i).positions);
+        }
         int ci_idx = current_observation_state.ci_idx;
         if (protected_oie_ci_idx < 1 && session &&
             detail::activateOracleTransitionFocalClimbingImage(
@@ -12570,7 +12585,7 @@ GPNEBResult runGpOieNeb(
             image_observed_current, image_posterior_certified_current,
             per_image_var, std::max(0.0, gp.getSigma2()), local_recovery_image,
             fixed_image_lease.allow_replaceable_acquisition,
-            config.climbing_image_converged_only);
+            config.climbing_image_converged_only, image_acquisition_unavailable);
         // A held image's boundary query retains ownership while supported
         // images relax and propose other acquisitions.
         if (held_boundary_acquisition) {
@@ -12717,7 +12732,7 @@ GPNEBResult runGpOieNeb(
                 per_image_var, std::max(0.0, gp.getSigma2()),
                 local_recovery_image,
                 fixed_image_lease.allow_replaceable_acquisition,
-                config.climbing_image_converged_only);
+                config.climbing_image_converged_only, image_acquisition_unavailable);
             local_oracle_decision = confirmation_planner.selectPriorityTarget(
                 no_rejected_action, false, -1, -1, {}, false);
             frozen_sweep = local_oracle_decision.image_index >= 0;
@@ -13112,7 +13127,10 @@ GPNEBResult runGpOieNeb(
         Observation refit_oracle_batch;
         std::vector<char> oracle_off_path_position;
         std::vector<NEBOracleEvaluationContext> oracle_context_batch;
-        bool acquisition_refused = false;
+        bool acquisition_refused =
+            std::any_of(image_acquisition_unavailable.begin(),
+                        image_acquisition_unavailable.end(),
+                        [](char unavailable) { return unavailable != 0; });
         auto appendOracleTarget = [&](int image_idx,
                                       const Eigen::VectorXd& positions,
                                       bool off_path_position,
@@ -15869,9 +15887,10 @@ GPNEBResult runGpOieNeb(
                     }
                     continue;
                 }
-                if (detail::shouldDeferOieFixedPointRecovery(
+                if (!acquisition_blocked &&
+                    detail::shouldDeferOieFixedPointRecovery(
                         local_recovery_suppresses_replaceable_work,
-                        oracle_performed && !acquisition_blocked)) {
+                        oracle_performed)) {
                     if (config.verbose && log_rank == 0) {
                         neb_log() << "[gp_oie] outer=" << outer
                                   << " fixed-point: local recovery owns image "
