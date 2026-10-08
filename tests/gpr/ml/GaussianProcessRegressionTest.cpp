@@ -11267,6 +11267,61 @@ TEST(ActivePosteriorTest, SubsetMeanMatchesDenseConditionalPosterior)
     }
 }
 
+TEST(ActivePosteriorTest, SubsetFactorSurvivesActiveUpdatesAndTracksBackgroundChanges)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation background = activePosteriorTraining();
+    model.updateModelWithFullData(background);
+    model.setVarianceSubsetConfigurationIds({0, 2});
+    Observation full = background;
+    Observation added;
+    added.R = h2ZblPositions(1.65);
+    added.E = EigenMatrix::Constant(1, 1, 0.4);
+    added.G = Coord::Zero(1, 6);
+    full.append(added);
+    const auto correction = std::make_shared<RelativeCoordinateCorrection>();
+    ASSERT_TRUE(model.conditionActivePosterior(full, correction));
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 1u);
+    const auto check = [&] {
+        Observation query;
+        query.R = h2ZblPositions(1.23);
+        EigenMatrix covariance;
+        model.calculateObservationPosteriorCovariance(query.R, covariance, false);
+        model.setVarianceConvention(GaussianProcessRegression::VarianceConvention::Latent);
+        model.calculateVarianceDispatched(query);
+        Eigen::VectorXd marginal;
+        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(query, marginal);
+        EXPECT_LT((marginal - covariance.diagonal() *
+                                  model.reportedVarianceCalibrationFactor()).norm(),
+                  2e-10);
+    };
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 1u);
+    added.R = h2ZblPositions(1.74);
+    full.append(added);
+    ASSERT_TRUE(model.refreshActivePosterior(full));
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 1u);
+
+    model.setVarianceSubsetConfigurationIds({1});
+    ASSERT_TRUE(model.refreshActivePosterior(full));
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 2u);
+
+    model.getLikGaussian().setSigma2(0.03);
+    model.updateModelWithFullData(background);
+    ASSERT_TRUE(model.conditionActivePosterior(full, correction));
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 3u);
+
+    model.getSexpAtCovarianceFunction().setLengthScale(0.85);
+    model.updateModelWithFullData(background);
+    ASSERT_TRUE(model.conditionActivePosterior(full, correction));
+    check();
+    EXPECT_EQ(model.varianceSubsetFactorizationsForTesting(), 4u);
+}
+
 TEST(ActivePosteriorTest, NearestSubsetRetainsConditioningSupport)
 {
     const Observation background = activePosteriorTraining();
