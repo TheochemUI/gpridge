@@ -2,7 +2,7 @@
 #   snakemake -s workflow/gpu_product.smk --executor slurm --jobs 1
 # The slurm executor submits the rule. This file is not an sbatch script.
 
-configfile: "examples/gpu_predict_product/config.yaml"
+configfile: "../examples/gpu_predict_product/config.yaml"
 
 
 rule gpu_predict_product:
