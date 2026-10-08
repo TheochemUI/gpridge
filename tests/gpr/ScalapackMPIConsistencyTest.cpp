@@ -688,8 +688,8 @@ TEST_F(DistributedObjectiveTest, OwnedAssemblyMatchesFreshDenseFactor)
     for (bool nugget: {false, true}) {
         model.setPrincipledNugget(nugget);
         for (double constant: {0.0, 0.4}) {
-            SCOPED_TRACE(::testing::Message() << "nugget=" << nugget
-                                              << " constant=" << constant);
+            SCOPED_TRACE(::testing::Message()
+                         << "nugget=" << nugget << " constant=" << constant);
             model.getConstantCovarianceFunction().setConstSigma2(constant);
             const double actual = model.evaluateEnergyFromGeometry(
                 theta, geometry, x, indices, targets);
@@ -697,13 +697,14 @@ TEST_F(DistributedObjectiveTest, OwnedAssemblyMatchesFreshDenseFactor)
             auto& state = model.backend().distributed();
             ASSERT_TRUE(state.cached_L_owned_by(&model));
             const int n = static_cast<int>(x.rows());
-            const gpr::EigenMatrix owned_factor = state.gather(
-                state.cached_L(), state.cached_L_desc(), n, n);
+            const gpr::EigenMatrix owned_factor =
+                state.gather(state.cached_L(), state.cached_L_desc(), n, n);
 
             gpr::EigenMatrix covariance;
             ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
                 geometry, x, indices, covariance, true, false));
-            covariance = model.symmetricMatrixInTrainingFactorLayout(covariance);
+            covariance =
+                model.symmetricMatrixInTrainingFactorLayout(covariance);
             covariance.diagonal().array() += model.getJitterSigma2();
             Eigen::VectorXd update = Eigen::VectorXd::Zero(n);
             for (int i = 0; i < n; ++i)
@@ -712,8 +713,8 @@ TEST_F(DistributedObjectiveTest, OwnedAssemblyMatchesFreshDenseFactor)
             gpr::EigenMatrix lower;
             ASSERT_TRUE(model.backend().cholesky(covariance, lower));
             ASSERT_TRUE(model.backend().cholesky_rank_update(lower, update));
-            const gpr::EigenMatrix dense_factor = state.gather(
-                state.cached_L(), state.cached_L_desc(), n, n);
+            const gpr::EigenMatrix dense_factor =
+                state.gather(state.cached_L(), state.cached_L_desc(), n, n);
             for (int column = 0; column < n; ++column)
                 for (int row = column; row < n; ++row)
                     EXPECT_EQ(0, std::memcmp(&owned_factor(row, column),
@@ -743,12 +744,13 @@ TEST_F(DistributedObjectiveTest, ObjectiveGradientMatchesDenseDifferences)
         double objective = 0.0;
         Eigen::VectorXd gradient;
         gpr::EnergyAndGradient result(objective, gradient);
-        model.evaluateEnergyAndGradientFromGeometry(
-            theta, geometry, x, indices, targets, result);
+        model.evaluateEnergyAndGradientFromGeometry(theta, geometry, x, indices,
+                                                    targets, result);
         ASSERT_EQ(gradient.size(), theta.size());
         EXPECT_NEAR(objective, denseObjective(theta), 1e-10);
         constexpr double step = 1e-5;
-        for (Eigen::Index parameter = 0; parameter < theta.size(); ++parameter) {
+        for (Eigen::Index parameter = 0; parameter < theta.size();
+             ++parameter) {
             Eigen::VectorXd plus = theta, minus = theta;
             plus(parameter) += step;
             minus(parameter) -= step;
@@ -765,12 +767,13 @@ TEST_F(DistributedObjectiveTest, ObjectiveGradientMatchesDenseDifferences)
 TEST_F(DistributedObjectiveTest, OneInvalidRankRejectsTheCollectiveObjective)
 {
     ASSERT_FALSE(geometry.blocks.empty());
-    if (model.mpiContext().rank == 0) geometry.blocks.front().geometry.valid = false;
+    if (model.mpiContext().rank == 0)
+        geometry.blocks.front().geometry.valid = false;
     double objective = 0.0;
     Eigen::VectorXd gradient;
     gpr::EnergyAndGradient result(objective, gradient);
-    model.evaluateEnergyAndGradientFromGeometry(
-        theta, geometry, x, indices, targets, result);
+    model.evaluateEnergyAndGradientFromGeometry(theta, geometry, x, indices,
+                                                targets, result);
     EXPECT_TRUE(std::isnan(objective));
     ASSERT_EQ(gradient.size(), theta.size());
     EXPECT_EQ(gradient.squaredNorm(), 0.0);
