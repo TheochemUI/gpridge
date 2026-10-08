@@ -415,7 +415,7 @@ void setUpProblemFromCon(
         // LMDB owns process-shared locks. One reader broadcasts the seed
         // rows before the dimer enters collective model initialization.
         gpr::neb::ObservationArchive seed(seed_dir, *z_out, *box_out,
-                                           seed_group);
+                                          seed_group);
         const auto rows = seed.fetchAll();
         const Eigen::Index dof = R_init.cols();
         Eigen::Index kept = 0;
