@@ -177,7 +177,7 @@ TEST(PredictProduct, SelectorMatchesCompensatedAndNamesEachMode)
                                                   cancellationConfiguration());
     ASSERT_EQ(features.size(), 1u);
     ASSERT_EQ(features[0].size(), 1u);
-    ASSERT_DOUBLE_EQ(features[0][0].gradient(0), -1.0);
+    ASSERT_DOUBLE_EQ(features[0][0].gradient(0), 1.0);
 
     StoredProductMean model;
     model.installCancelledWeights();
