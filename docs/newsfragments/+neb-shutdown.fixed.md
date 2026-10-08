@@ -1,3 +1,3 @@
-Native band searches release their search state before finalizing MPI and
-run process exit handlers. CUDA profiling buffers can therefore be written
-when the process exits.
+Native band searches release their search state before finalizing the
+Message Passing Interface (MPI) runtime. Normal shutdown runs process exit
+handlers, so profilers can write buffered results.
