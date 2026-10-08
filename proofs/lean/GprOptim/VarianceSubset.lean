@@ -45,8 +45,8 @@ theorem contract_before_solve [Fintype n] [Fintype m]
   exact Matrix.mul_assoc W B weights
 
 /-- The rectangular correction reuses the query's whitening in its action. -/
-theorem shared_forward_solve [Fintype n] (W : Matrix n n ℝ)
-    (A B : Matrix n m ℝ) :
+theorem shared_forward_solve {p : Type*} [Fintype n] (W : Matrix n n ℝ)
+    (A : Matrix n m ℝ) (B : Matrix n p ℝ) :
     (W.transpose * (W * A)).transpose * B =
       (W * A).transpose * (W * B) := by
   simp only [Matrix.transpose_mul, Matrix.transpose_transpose, Matrix.mul_assoc]
