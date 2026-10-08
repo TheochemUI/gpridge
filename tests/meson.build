@@ -438,6 +438,20 @@ if linalg_backend in ['scalapack', 'slate']
         env: test_env,
         timeout: 60,
     )
+    test(
+        'test_distributed_objective_np8',
+        mpiexec,
+        args: [
+            '-np',
+            '8',
+            '--oversubscribe',
+            mpi_consistency_exe,
+            '--gtest_filter=DistributedObjectiveTest.*',
+        ],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
 
     scaling_test_exe = executable(
         'test_scalapack_scaling',
