@@ -499,17 +499,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     std::vector<double> covariance_owned;
     int covariance_descriptor[9];
     if (!use_hssvd_backend_ && !use_correction_) {
-        const auto status =
-            assembleTrainingCovarianceDistributedFromGeometry(
-                geom, x, x_ind, covariance_owned, covariance_descriptor);
+        const auto status = assembleTrainingCovarianceDistributedFromGeometry(
+            geom, x, x_ind, covariance_owned, covariance_descriptor);
         covariance_valid = status != DistributedCovarianceStatus::Invalid;
-        distributed_covariance = status == DistributedCovarianceStatus::Assembled;
+        distributed_covariance =
+            status == DistributedCovarianceStatus::Assembled;
     }
 #endif
     if (!covariance_valid || (!distributed_covariance &&
-        !evaluateTrainingCovarianceMatrixFromGeometry(
-            geom, x, x_ind, C, /*serial_per_rank=*/false,
-            /*include_constant=*/false))) {
+                              !evaluateTrainingCovarianceMatrixFromGeometry(
+                                  geom, x, x_ind, C, /*serial_per_rank=*/false,
+                                  /*include_constant=*/false))) {
         if (profile_energy_split) {
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));
