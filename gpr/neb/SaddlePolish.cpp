@@ -438,7 +438,8 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
            !already_measured(mid.worst_position)) {
         const int ci = path.highestEnergyImageIndex();
         const double e_ci = path.image(ci).energy;
-        const auto [e_true, g_true] = oracle(mid.worst_position);
+        const auto [e_true, g_true] =
+            detail::evaluateOieOraclePosition(mid.worst_position, oracle);
         ++measured;
         if (oracle_calls != nullptr) ++(*oracle_calls);
         if (!std::isfinite(e_true) ||
@@ -496,7 +497,7 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
         const double e_ci = path.image(ci).energy;
         const Eigen::VectorXd x =
             mid.segment_position[static_cast<std::size_t>(target)];
-        const auto [e_true, g_true] = oracle(x);
+        const auto [e_true, g_true] = detail::evaluateOieOraclePosition(x, oracle);
         ++measured;
         if (oracle_calls != nullptr) ++(*oracle_calls);
         if (!std::isfinite(e_true) || g_true.size() != x.size() ||
@@ -912,7 +913,8 @@ SaddlePolishResult polishSaddleOnSurrogate(
         const double f_before = saddleForceMagnitude(g);
         for (int halving = 0; halving < 2 && !accepted; ++halving) {
             const Eigen::VectorXd x_try = x + d;
-            const auto [e_try, g_try] = oracle(x_try);
+            const auto [e_try, g_try] =
+                detail::evaluateOieOraclePosition(x_try, oracle);
             ++out.oracle_calls;
             if (g_try.size() == x.size() && g_try.allFinite()) {
                 session.appendObservation(x_try, e_try, g_try);
