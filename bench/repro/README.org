@@ -73,6 +73,17 @@ whole-process MPI efficiency; the oracle timer cannot establish that
 communication has negligible cost. Check the report's instrumented regions
 before interpreting its OpenMP or GPU efficiency fields.
 
+The GP-NEB trace's =max_band_F= is the maximum NEB force over all interior
+images, using measured gradients where available and GP predictions elsewhere.
+The =max_measured_neb_F= field includes only images measured at their current
+positions; it is =nan= when none are measured. The accompanying
+=measured_images= and =interior_images= counts show its coverage. These are
+NEB forces, including the tangent projection and spring contribution, rather
+than raw Cartesian oracle gradients. The legacy =max_oracle_F= field has the
+same mixed provenance as =max_band_F=; its name does not establish an oracle
+measurement. Use the measured climbing-image force and saddle validation for
+the convergence claim.
+
 * Campaigns
 
 | Task | Matrix |
