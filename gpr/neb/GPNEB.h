@@ -1391,6 +1391,30 @@ enum class OieLowerBarrierAction {
 [[nodiscard]] double oieContinuationReward(double best_merit_at_pull,
                                            double merit_now) noexcept;
 
+struct OieContinuationArm {
+    int pulls = 0;
+    double reward_sum = 0.0;
+    double reward_sum_sq = 0.0;
+};
+
+/// A decision stays pending until its measured climbing force is available.
+class OieContinuationRewards {
+public:
+    [[nodiscard]] bool pending() const noexcept { return selected_ >= 0; }
+    [[nodiscard]] const OieContinuationArm& arm(bool restore) const noexcept
+    {
+        return restore ? restore_ : continue_;
+    }
+    [[nodiscard]] bool begin(bool restore, double measured_merit) noexcept;
+    void observe(double measured_merit) noexcept;
+
+private:
+    OieContinuationArm continue_, restore_;
+    int selected_ = -1;
+    double best_ = std::numeric_limits<double>::infinity();
+    double reference_ = std::numeric_limits<double>::quiet_NaN();
+};
+
 /// Resolve a lower current barrier against a retained true-PES climb. A local
 /// maximum receives its adjacent MEP check before restoration; a completed MEP
 /// or second-order saddle certificate makes the lower branch authoritative.
