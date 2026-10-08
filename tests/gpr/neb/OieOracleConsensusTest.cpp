@@ -77,8 +77,8 @@ TEST(OieOracleConsensusTest, SharesSinglePositionOracleRefusal)
 {
     initializeMpiIfAvailable();
     int local_calls = 0;
-    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd&)
-        -> std::pair<double, Eigen::VectorXd> {
+    gpr::neb::NEBOracle oracle =
+        [&](const Eigen::VectorXd&) -> std::pair<double, Eigen::VectorXd> {
         ++local_calls;
         throw std::runtime_error("measurement refused");
     };
@@ -92,8 +92,8 @@ TEST(OieOracleConsensusTest, SharesSinglePositionOracleSessionRestart)
 {
     initializeMpiIfAvailable();
     int local_calls = 0;
-    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd&)
-        -> std::pair<double, Eigen::VectorXd> {
+    gpr::neb::NEBOracle oracle =
+        [&](const Eigen::VectorXd&) -> std::pair<double, Eigen::VectorXd> {
         ++local_calls;
         throw gpr::neb::OracleSessionRestartRequested{};
     };
