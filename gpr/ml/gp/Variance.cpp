@@ -768,8 +768,8 @@ void GaussianProcessRegression::
     if (canUseHssvdVariance() || left.rows() >= right.rows() ||
         !hasTrainingCholeskyFactor(R_matrix.rows()) ||
         !prepareVarianceSubset(left)) {
-        calculateBackgroundObservationPosteriorCovariance(left, diagonal,
-                                                          false, true);
+        calculateBackgroundObservationPosteriorCovariance(left, diagonal, false,
+                                                          true);
         calculateBackgroundObservationPosteriorCrossCovariance(left, right,
                                                                cross);
         return;
@@ -804,8 +804,7 @@ void GaussianProcessRegression::
     for (Eigen::Index row = 0; row < diagonal.rows(); ++row) {
         const double roundoff = std::numeric_limits<double>::epsilon() *
                                 std::max(1.0, std::abs(prior(row)));
-        if (diagonal(row, 0) < 0.0 &&
-            std::abs(diagonal(row, 0)) <= roundoff)
+        if (diagonal(row, 0) < 0.0 && std::abs(diagonal(row, 0)) <= roundoff)
             diagonal(row, 0) = 0.0;
     }
     diagonal *= outputVarianceScaleSquared();
