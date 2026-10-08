@@ -371,8 +371,8 @@ namespace {
 
 double nativeBinary64Dot(const double* left, const double* right, int length)
 {
-    double native = 0.0;
-    for (int i = 0; i < length; ++i)
+    double native = left[0] * right[0];
+    for (int i = 1; i < length; ++i)
         native += left[i] * right[i];
     return native;
 }

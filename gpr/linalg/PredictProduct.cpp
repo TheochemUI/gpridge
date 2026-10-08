@@ -55,17 +55,18 @@ bool nativeBinary64Fallback(const double* left, const double* right, int length,
                             double& native)
 {
     bool exceptional = false;
-    native = 0.0;
-    for (int i = 0; i < length; ++i) {
-        const double a = left[i];
-        const double b = right[i];
+    native = left[0] * right[0];
+    auto mark = [&](double a, double b, double product) {
         if (!std::isfinite(a) || !std::isfinite(b) ||
-            (a == 0.0 && std::signbit(a)) || (b == 0.0 && std::signbit(b)))
-            exceptional = true;
-        const double product = a * b;
-        if (!std::isfinite(product) ||
+            (a == 0.0 && std::signbit(a)) || (b == 0.0 && std::signbit(b)) ||
+            !std::isfinite(product) ||
             (product == 0.0 && std::signbit(product)))
             exceptional = true;
+    };
+    mark(left[0], right[0], native);
+    for (int i = 1; i < length; ++i) {
+        const double product = left[i] * right[i];
+        mark(left[i], right[i], product);
         native += product;
     }
     if (!std::isfinite(native) || (native == 0.0 && std::signbit(native)))
