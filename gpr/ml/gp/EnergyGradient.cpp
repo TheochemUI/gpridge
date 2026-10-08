@@ -494,18 +494,22 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const Eigen::VectorXd constant_update = permuteTrainingVector(
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
     bool distributed_covariance = false;
+    bool covariance_valid = true;
 #ifdef GPR_LINALG_SCALAPACK
     std::vector<double> covariance_owned;
     int covariance_descriptor[9];
-    if (!use_hssvd_backend_ && !use_correction_)
-        distributed_covariance =
+    if (!use_hssvd_backend_ && !use_correction_) {
+        const auto status =
             assembleTrainingCovarianceDistributedFromGeometry(
                 geom, x, x_ind, covariance_owned, covariance_descriptor);
+        covariance_valid = status != DistributedCovarianceStatus::Invalid;
+        distributed_covariance = status == DistributedCovarianceStatus::Assembled;
+    }
 #endif
-    if (!distributed_covariance &&
+    if (!covariance_valid || (!distributed_covariance &&
         !evaluateTrainingCovarianceMatrixFromGeometry(
             geom, x, x_ind, C, /*serial_per_rank=*/false,
-            /*include_constant=*/false)) {
+            /*include_constant=*/false))) {
         if (profile_energy_split) {
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));

@@ -1820,27 +1820,28 @@ bool GaussianProcessRegression::contractActiveCovarianceDerivatives(
 }
 
 #ifdef GPR_LINALG_SCALAPACK
-bool GaussianProcessRegression::
+GaussianProcessRegression::DistributedCovarianceStatus GaussianProcessRegression::
     assembleTrainingCovarianceDistributedFromGeometry(
         const TrainingKernelGeometry& geom, const EigenMatrix& x,
         const Eigen::VectorXd& x_ind, std::vector<double>& covariance,
         int* descriptor)
 {
     ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
-    bool usable = geom.valid && geom.n == x.rows() && x.rows() > 0 &&
-                  x.rows() <= std::numeric_limits<int>::max() &&
-                  x_ind.size() == x.rows() && sexpat_cov_func != nullptr &&
-                  lik_gaussian != nullptr && pairLocalCoversGeometry(geom) &&
+    const bool invalid = !geom.valid || geom.n != x.rows() || x.rows() <= 0 ||
+                         x.rows() > std::numeric_limits<int>::max() ||
+                         x_ind.size() != x.rows() || sexpat_cov_func == nullptr ||
+                         lik_gaussian == nullptr ||
+                         std::any_of(geom.blocks.begin(), geom.blocks.end(),
+                                     [&](const auto& block) {
+                                         return !trainingBlockGeometryUsable(geom, block);
+                                     });
+    bool usable = !invalid && pairLocalCoversGeometry(geom) &&
                   hasTrainingPermutation();
     pairlocal::Weights weights;
     if (usable) {
         usable =
             !sexpat_cov_func->usesManifoldChart() &&
-            !sexpat_cov_func->usesGeodesicHeatKernel() &&
-            std::all_of(geom.blocks.begin(), geom.blocks.end(),
-                        [&](const auto& block) {
-                            return trainingBlockGeometryUsable(geom, block);
-                        });
+            !sexpat_cov_func->usesGeodesicHeatKernel();
         weights = pairlocal::weightsFromLogParameters(
             sexpat_cov_func->combineParameters(), geom.pair_local.n_pt);
         usable = usable && weights.valid &&
@@ -1861,9 +1862,10 @@ bool GaussianProcessRegression::
     }
     // Every rank takes the same assembly path, including a rank whose
     // geometry has been invalidated independently of its peers.
-    double unavailable = usable ? 0.0 : 1.0;
-    backend().ordered_sum_bcast(&unavailable, 1);
-    if (unavailable != 0.0) return false;
+    double state_flags[2] = {invalid ? 1.0 : 0.0, usable ? 0.0 : 1.0};
+    backend().ordered_sum_bcast(state_flags, 2);
+    if (state_flags[0] != 0.0) return DistributedCovarianceStatus::Invalid;
+    if (state_flags[1] != 0.0) return DistributedCovarianceStatus::Unsupported;
 
     auto& state = backend().distributed();
     const int n = static_cast<int>(x.rows());
@@ -1936,7 +1938,7 @@ bool GaussianProcessRegression::
     ++pair_local_assemblies_for_testing_;
     ++training_geometry_apply_calls_for_testing_;
     is_training_cov_matrix_evaluated = true;
-    return true;
+    return DistributedCovarianceStatus::Assembled;
 }
 #endif
 
