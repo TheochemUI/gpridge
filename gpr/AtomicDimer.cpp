@@ -1809,14 +1809,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 prior, measured_basis, measured_action);
             completed = gpr::optim::completeMeasuredHessian(
                 model_scale * prior, measured_basis, measured_action);
-            auto second =
-                lowest_negative
-                    ? gpr::optim::completedAdditionalNegativeMode(
-                          completed, measured_basis, measured.modes.col(0))
-                    : gpr::optim::CompletedSecondMode{};
-            if (!second.valid)
-                second = gpr::optim::completedSecondMode(
-                    completed, measured_basis, lowest_negative ? 1 : 0);
+            const auto second = gpr::optim::completedSecondMode(
+                completed, measured_basis, lowest_negative ? 1 : 0);
             const double second_flat =
                 second.valid ? flat_curvature(physical * second.mode) : 0.0;
             const double completed_roundoff =
