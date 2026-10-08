@@ -51,3 +51,21 @@ Equivalent direct invocation:
 #+end_src
 
 Apalache checks the typed finite model plus the listed safety invariants.
+
+* Oracle refusal coverage
+
+The model's =OracleEval= action always advances to =append= and increases the
+training count. It does not model contact rejection or exceptions from the
+potential, so its termination property does not cover refused acquisitions.
+
+The native controller tests in
+[[file:../../tests/gpr/neb/GPNEBOieTest.cpp][GPNEBOieTest.cpp]] exercise these cases.
+=GpOieContactRefusalDoesNotSpinOrCertifyMissingData= requires an unconverged
+return without exhausting the outer loop or marking refused images as measured.
+=GpOieOracleRefusalTriesOtherImagesWithoutRepeatingTheRequest= requires distinct
+alternative requests and preserves the training set when every interior
+evaluation fails.
+
+A panel of successful searches exercises these conditions only if it contains
+refused acquisitions. Saddle acceptance alone does not establish coverage of
+controller failure paths.
