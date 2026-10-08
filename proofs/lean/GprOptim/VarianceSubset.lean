@@ -45,6 +45,13 @@ theorem contract_before_solve [Fintype n] [Fintype m]
   exact Matrix.mul_assoc W B weights
 
 /-- Marginal reductions retain precisely the squared norm of each column. -/
+theorem shared_forward_solve [Fintype n] (W : Matrix n n ℝ)
+    (A B : Matrix n m ℝ) :
+    (W.transpose * (W * A)).transpose * B =
+      (W * A).transpose * (W * B) := by
+  simp only [Matrix.transpose_mul, Matrix.transpose_transpose, Matrix.mul_assoc]
+
+/-- Marginal reductions retain precisely the squared norm of each column. -/
 theorem gram_diagonal [Fintype n] (B : Matrix n m ℝ) (i : m) :
     (B.transpose * B) i i = ∑ j, (B j i) ^ 2 := by
   simp only [Matrix.mul_apply, Matrix.transpose_apply, pow_two]
