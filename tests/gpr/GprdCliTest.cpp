@@ -64,6 +64,63 @@ void configureSeedKernelDimer(atmd::AtomicDimer& dimer)
 
 }  // namespace
 
+#if defined(USE_READCON) && defined(USE_READCON_DB)
+TEST(GprdCliTest, SeedArchiveUsesOneReaderForTheDimerProcessGroup)
+{
+    int rank = 0;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    gpr::linalg::DistributedState::instance().initialize();
+    rank = gpr::linalg::MpiContext::world().rank;
+#endif
+    for (const bool training_subdirectory: {false, true}) {
+        SCOPED_TRACE(training_subdirectory);
+        SeedKernelFile file("");
+        const auto geometry = (file.directory / "pos.con").string();
+        std::ofstream(geometry)
+            << "Seed archive process group\n0\n30 30 30\n90 90 90\n0 0\n"
+               "0 0 0\n2\n1 1\n12.011 1.008\nC\n"
+               "Coordinates of Component 1\n0 0 0 0 0\nH\n"
+               "Coordinates of Component 2\n1.3 0 0 0 1\n";
+        const auto archive_directory =
+            file.directory / (training_subdirectory ? "training" : "seed");
+        std::array<double, 9> box{};
+        box[0] = box[4] = box[8] = 30.0;
+        Eigen::VectorXd position(6), gradient(6);
+        position << 0, 0, 0, 1.3, 0, 0;
+        gradient << 0.1, -0.2, 0.3, -0.1, 0.2, -0.3;
+        // Each rank can see a different local corpus. The dimer must use
+        // the reader rank's rows and preserve their physical units.
+        {
+            gpr::neb::ObservationArchive archive(archive_directory.string(),
+                                                  {6, 1}, box);
+            ASSERT_TRUE(archive.append(position, -3.0 - rank,
+                                       gradient * (rank + 1)));
+        }
+        gpr::InputParameters parameters;
+        gpr::applyCanonicalReadconDimerDefaults(parameters, {});
+        atmd::AtomicDimer dimer;
+        std::vector<int> z;
+        std::array<double, 9> loaded_box{};
+        const auto seed_directory =
+            training_subdirectory ? file.directory : archive_directory;
+        setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, dimer,
+                            parameters, &z, &loaded_box,
+                            seed_directory.c_str());
+        ASSERT_EQ(dimer.getInitialObservationCount(), 1u);
+        EXPECT_DOUBLE_EQ(dimer.getEnergyForAllObservationPointsRef()(0, 0),
+                         -3.0);
+        EXPECT_TRUE(dimer.getMidPointCoordForAllObservationPointsRef()
+                        .row(0)
+                        .isApprox(position.transpose(), 0.0));
+        EXPECT_TRUE(dimer.getGradientForAllObservationPointsRef()
+                        .row(0)
+                        .isApprox(gradient.transpose(), 0.0));
+        EXPECT_EQ(z, (std::vector<int>{6, 1}));
+        EXPECT_EQ(loaded_box, box);
+    }
+}
+#endif
+
 TEST(GprdCliTest, SeedKernelRoundTripPreservesOutputUnitsAndDestinationNoise)
 {
     atmd::AtomicDimer source, destination;
