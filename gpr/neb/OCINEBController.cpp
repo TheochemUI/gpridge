@@ -3549,12 +3549,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 ++reused_oracle_phases;
             } else {
                 try {
-                    const auto true_eval = oracle(phase_pos);
+                    const auto true_eval =
+                        detail::evaluateOieOraclePosition(phase_pos, oracle);
                     true_E = true_eval.first;
                     true_G = true_eval.second;
                     true_pes_evidence_certified = true;
                     ++result.oracle_calls;
                     ++oracle_phase_queries;
+                } catch (const OracleSessionRestartRequested&) {
+                    throw;
                 } catch (...) {
                     // Preserve the phase as an uncertified fallback when the
                     // recovery oracle cannot provide its true-PES evidence.
@@ -3647,7 +3650,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             if (probe_pos.size() == savedPositions.size() &&
                 !detail::hasPosition(session.training_obs, probe_pos)) {
                 try {
-                    const auto true_eval = oracle(probe_pos);
+                    const auto true_eval =
+                        detail::evaluateOieOraclePosition(probe_pos, oracle);
                     const double probe_E = true_eval.first;
                     const Eigen::VectorXd& probe_G = true_eval.second;
                     ++result.oracle_calls;
@@ -5288,7 +5292,8 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             // the same independent index certificate. A failed recovery or
             // midpoint certificate restarts the band from the measured seed.
             const double e_refused = image.energy;
-            const auto [e_d, g_d] = oracle(cert.displaced_positions);
+            const auto [e_d, g_d] = detail::evaluateOieOraclePosition(
+                cert.displaced_positions, oracle);
             ++certificate_calls;
             if (!std::isfinite(e_d) || g_d.size() != image.positions.size() ||
                 !g_d.allFinite())
