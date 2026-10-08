@@ -2806,6 +2806,13 @@ private:
         CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce = true) const;
 
 #ifdef GPR_LINALG_SCALAPACK
+    /// Assemble owned lower blocks in factor layout, with noise and jitter.
+    /// The constant covariance is applied by the factor's rank-one update.
+    [[nodiscard]] bool assembleTrainingCovarianceDistributedFromGeometry(
+        const TrainingKernelGeometry& geom, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, std::vector<double>& covariance,
+        int* descriptor);
+
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
                                             const Eigen::VectorXd& x_ind);
 
