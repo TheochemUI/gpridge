@@ -1810,6 +1810,10 @@ public:
     {
         return variance_subset_queries_;
     }
+    [[nodiscard]] std::size_t varianceSubsetFactorizationsForTesting() const noexcept
+    {
+        return variance_subset_factorizations_;
+    }
     /// The anneal stage before the local MAP fit (AnnealStage.h): a box
     /// ensemble of `replicas` chains with `budget` work units, run on the
     /// first fit and on every `every`-th fit after it.
@@ -3209,6 +3213,7 @@ private:
         const std::shared_ptr<const KernelOperator>& pair_kernel,
         bool selected_component_only = false);
     void requireActivePosteriorBackground() const;
+    void advanceActivePosteriorEpoch();
     void calculateBackgroundPotentialDispatched(Observation& observation);
     /// A diagonal-only result is one column of global marginal variances.
     void calculateBackgroundObservationPosteriorCovariance(
@@ -4030,6 +4035,7 @@ private:
     std::shared_ptr<linalg::BackendContext> variance_subset_backend_;
     EigenMatrix variance_subset_factor_;
     std::size_t variance_subset_queries_ = 0;
+    std::size_t variance_subset_factorizations_ = 0;
     std::vector<int> variance_subset_forced_ids_;
     bool variance_subset_footprint_ = false;
     bool anneal_enabled_ = false;

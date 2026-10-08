@@ -1266,6 +1266,7 @@ bool GaussianProcessRegression::prepareVarianceSubset(
     variance_subset_indices_ = local_ind;
     variance_subset_ids_ = selected;
     variance_subset_epoch_ = factor_epoch_;
+    ++variance_subset_factorizations_;
     if (report_level >= 2)
         log_man << "Posterior variance from " << m << " of " << ntrain
                 << " configurations (" << m * repeat << " rows).\n";
