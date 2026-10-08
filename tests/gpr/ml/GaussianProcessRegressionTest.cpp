@@ -11971,7 +11971,8 @@ TEST(ActivePosteriorTest, MarginalVarianceMatchesJointCovarianceAcrossModels)
     }
 }
 
-TEST(ActivePosteriorTest, SmallMarginalQueriesMatchJointCovarianceAfterReconditioning)
+TEST(ActivePosteriorTest,
+     SmallMarginalQueriesMatchJointCovarianceAfterReconditioning)
 {
     Observation full;
     full.R.resize(6, 6);
@@ -11997,7 +11998,8 @@ TEST(ActivePosteriorTest, SmallMarginalQueriesMatchJointCovarianceAfterReconditi
         std::shared_ptr<const KernelOperator> kernel;
         if (residual) kernel = std::make_shared<RelativeCoordinateCorrection>();
         for (const std::vector<int>& subset:
-             {std::vector<int>{0, 2}, std::vector<int>{1}, std::vector<int>{}}) {
+             {std::vector<int>{0, 2}, std::vector<int>{1},
+              std::vector<int>{}}) {
             model.setVarianceSubsetConfigurationIds(subset);
             ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
             for (const Eigen::Index count: {1, 2}) {
@@ -12009,21 +12011,24 @@ TEST(ActivePosteriorTest, SmallMarginalQueriesMatchJointCovarianceAfterReconditi
                 for (Eigen::Index row = 0; row < count; ++row)
                     query.R.row(row) = h2ZblPositions(1.07 + 0.08 * row);
                 EigenMatrix covariance;
-                model.calculateObservationPosteriorCovariance(query.R,
-                                                              covariance, false);
+                model.calculateObservationPosteriorCovariance(
+                    query.R, covariance, false);
                 ASSERT_TRUE(covariance.allFinite());
                 for (const auto convention:
                      {GaussianProcessRegression::VarianceConvention::Latent,
-                      GaussianProcessRegression::VarianceConvention::Predictive}) {
+                      GaussianProcessRegression::VarianceConvention::
+                          Predictive}) {
                     model.setVarianceConvention(convention);
                     model.calculateVarianceDispatched(query);
                     Eigen::VectorXd marginal;
-                    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
-                        query, marginal);
+                    aux::AuxiliaryFunctionality{}
+                        .assembleVectorFromEnergyAndGradient(query, marginal);
                     Eigen::VectorXd expected = covariance.diagonal();
-                    if (convention == GaussianProcessRegression::VarianceConvention::Predictive)
+                    if (convention == GaussianProcessRegression::
+                                          VarianceConvention::Predictive)
                         expected.array() += model.getLikGaussian().getSigma2() *
-                                            model.outputScale() * model.outputScale();
+                                            model.outputScale() *
+                                            model.outputScale();
                     expected *= model.reportedVarianceCalibrationFactor();
                     ASSERT_EQ(marginal.size(), expected.size());
                     EXPECT_LT((marginal - expected).norm(), 2e-10);
