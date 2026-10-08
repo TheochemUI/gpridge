@@ -1820,28 +1820,28 @@ bool GaussianProcessRegression::contractActiveCovarianceDerivatives(
 }
 
 #ifdef GPR_LINALG_SCALAPACK
-GaussianProcessRegression::DistributedCovarianceStatus GaussianProcessRegression::
-    assembleTrainingCovarianceDistributedFromGeometry(
-        const TrainingKernelGeometry& geom, const EigenMatrix& x,
-        const Eigen::VectorXd& x_ind, std::vector<double>& covariance,
-        int* descriptor)
+GaussianProcessRegression::DistributedCovarianceStatus
+GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
+    const TrainingKernelGeometry& geom, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, std::vector<double>& covariance,
+    int* descriptor)
 {
     ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
-    const bool invalid = !geom.valid || geom.n != x.rows() || x.rows() <= 0 ||
-                         x.rows() > std::numeric_limits<int>::max() ||
-                         x_ind.size() != x.rows() || sexpat_cov_func == nullptr ||
-                         lik_gaussian == nullptr ||
-                         std::any_of(geom.blocks.begin(), geom.blocks.end(),
-                                     [&](const auto& block) {
-                                         return !trainingBlockGeometryUsable(geom, block);
-                                     });
-    bool usable = !invalid && pairLocalCoversGeometry(geom) &&
-                  hasTrainingPermutation();
+    const bool invalid =
+        !geom.valid || geom.n != x.rows() || x.rows() <= 0 ||
+        x.rows() > std::numeric_limits<int>::max() ||
+        x_ind.size() != x.rows() || sexpat_cov_func == nullptr ||
+        lik_gaussian == nullptr ||
+        std::any_of(geom.blocks.begin(), geom.blocks.end(),
+                    [&](const auto& block) {
+                        return !trainingBlockGeometryUsable(geom, block);
+                    });
+    bool usable =
+        !invalid && pairLocalCoversGeometry(geom) && hasTrainingPermutation();
     pairlocal::Weights weights;
     if (usable) {
-        usable =
-            !sexpat_cov_func->usesManifoldChart() &&
-            !sexpat_cov_func->usesGeodesicHeatKernel();
+        usable = !sexpat_cov_func->usesManifoldChart() &&
+                 !sexpat_cov_func->usesGeodesicHeatKernel();
         weights = pairlocal::weightsFromLogParameters(
             sexpat_cov_func->combineParameters(), geom.pair_local.n_pt);
         usable = usable && weights.valid &&
