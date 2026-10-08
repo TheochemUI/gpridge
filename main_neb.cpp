@@ -4878,9 +4878,7 @@ int main(int argc, char** argv)
                   << " (" << result.band_trace.size() << " outer records)\n";
     }
 #ifdef GPR_LINALG_SCALAPACK
-    // Synchronise on the rank-0 HDF5 write before MPI_Finalize so the other
-    // ranks do not tear down the BLACS grid (and the underlying MPI
-    // communicator) while rank 0 is still flushing the file.
+    // Every rank retains its process group until the output writer finishes.
     if (mpi_active) MPI_Barrier(MPI_COMM_WORLD);
 #endif
 
@@ -4891,19 +4889,9 @@ int main(int argc, char** argv)
         tracking_run->finish(gpr::track::MlflowRun::Status::Finished);
         gpr::track::setActiveRun(nullptr);
     }
-    mpi_lifetime.finalize();
-    const int exit_code = overall_converged && oracle_stencil_ok ? 0 : 2;
-    // All results are computed, written, and the HDF5 file is closed (the
-    // H5Dumper in writePathH5 is scope-destroyed); MPI is finalized. The
-    // remaining C++ static-destructor phase tears down dlopen'd
-    // ScaLAPACK/BLACS, libtorch, and HDF5 global state in an order that aborts
-    // (SIGABRT/134) on the distributed build -- a teardown-only failure that
-    // does not affect any output. Flush the streams and _Exit with the real
-    // code, skipping those destructors, so the process returns the convergence
-    // verdict cleanly.
-    std::cout.flush();
-    std::cerr.flush();
-    if (mpi_lifetime.borrowed()) return exit_code;
-    std::_Exit(exit_code);
+    // The search and its communicators leave scope before MpiLifetime
+    // finalizes the owned world. Normal process shutdown also releases
+    // oracle resources and flushes profiler buffers registered at exit.
+    return overall_converged && oracle_stencil_ok ? 0 : 2;
 #endif  // USE_READCON
 }
