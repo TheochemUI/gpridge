@@ -48,9 +48,9 @@ Launch kernelFloatEntry(const char* name)
     return entry;
 }
 
-// NaN, infinity, and signed zero are outside the Ozaki and kernel_float
-// products. The native binary64 dot is the fallback, including the sign of
-// zero.
+// Nonfinite operands use binary64 exception propagation. An all-zero product
+// keeps its native zero sign. Finite nonzero terms require exact accumulation
+// even when individual binary64 products overflow or underflow.
 bool nativeBinary64Fallback(const double* left, const double* right, int length,
                             double& native)
 {
@@ -58,24 +58,18 @@ bool nativeBinary64Fallback(const double* left, const double* right, int length,
         native = 0.0;
         return false;
     }
-    bool exceptional = false;
-    native = left[0] * right[0];
-    auto mark = [&](double a, double b, double product) {
-        if (!std::isfinite(a) || !std::isfinite(b) ||
-            (a == 0.0 && std::signbit(a)) || (b == 0.0 && std::signbit(b)) ||
-            !std::isfinite(product) ||
-            (product == 0.0 && std::signbit(product)))
-            exceptional = true;
-    };
-    mark(left[0], right[0], native);
-    for (int i = 1; i < length; ++i) {
-        const double product = left[i] * right[i];
-        mark(left[i], right[i], product);
-        native += product;
+    bool nonfinite = false;
+    bool all_zero = true;
+    for (int i = 0; i < length; ++i) {
+        nonfinite = nonfinite || !std::isfinite(left[i]) ||
+                    !std::isfinite(right[i]);
+        all_zero = all_zero && (left[i] == 0.0 || right[i] == 0.0);
     }
-    if (!std::isfinite(native) || (native == 0.0 && std::signbit(native)))
-        exceptional = true;
-    return exceptional;
+    if (!nonfinite && !all_zero) return false;
+    native = left[0] * right[0];
+    for (int i = 1; i < length; ++i)
+        native += left[i] * right[i];
+    return true;
 }
 
 void* emulatedProductLibrary()
