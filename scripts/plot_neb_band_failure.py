@@ -127,9 +127,7 @@ def plot(t: dict[str, np.ndarray], title: str, out: Path) -> None:
     ax = axes[1]
     _shade_active(ax, t)
     ax.semilogy(o, np.abs(t["max_band_F"]), "o-", label="band (oracle and GP)")
-    ax.semilogy(
-        o, np.abs(t["max_measured_neb_F"]), ".-", label="measured images only"
-    )
+    ax.semilogy(o, np.abs(t["max_measured_neb_F"]), ".-", label="measured images only")
     ax.semilogy(o, np.abs(t["ci_gp_F"]), "s--", alpha=0.7, label="ci_gp_F")
     for i, ex in enumerate(t["exits"]):
         if ex in ("drift", "itercap"):
