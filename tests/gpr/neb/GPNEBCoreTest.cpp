@@ -1417,7 +1417,7 @@ TEST(GPNEBTest, ContinuationMeritRequiresAnActiveMeasuredClimb)
     auto& climb = path.image(1);
     gpr::Observation measured;
     measured.R = climb.positions.transpose();
-    measured.E = EigenMatrix::Constant(1, 1, climb.energy);
+    measured.E = gpr::EigenMatrix::Constant(1, 1, climb.energy);
     measured.G = climb.gradient.transpose();
     climb.evaluated = false;
     climb.gradient.setZero();
