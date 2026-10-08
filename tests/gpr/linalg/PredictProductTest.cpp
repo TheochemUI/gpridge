@@ -415,6 +415,8 @@ TEST(PredictProduct, DeviceModesKeepCancellationAndBinary64Exceptions)
     const double overflow_right[] = {0x1p1023, 1.0};
     const double zero_left[] = {-0.0};
     const double zero_right[] = {1.0};
+    const double cancel_left[] = {0x1p1023, 0x1p1023, 1.0};
+    const double cancel_right[] = {0x1p1023, -0x1p1023, 1.0};
     const char* modes[] = {"scheme1", "scheme2", "kernel_float"};
     std::cout << std::setprecision(17);
     for (const char* mode: modes) {
@@ -432,6 +434,8 @@ TEST(PredictProduct, DeviceModesKeepCancellationAndBinary64Exceptions)
         expectBinary64Product(label, overflow_left, overflow_right, 2);
         std::snprintf(label, sizeof label, "%s_signed_zero", mode);
         expectBinary64Product(label, zero_left, zero_right, 1);
+        std::snprintf(label, sizeof label, "%s_cancel_overflow", mode);
+        expectBinary64Product(label, cancel_left, cancel_right, 3);
     }
     ASSERT_TRUE(gpr::linalg::selectPredictProduct(nullptr));
 }
