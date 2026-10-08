@@ -44,7 +44,7 @@ theorem contract_before_solve [Fintype n] [Fintype m]
     (W * B) * weights = W * (B * weights) := by
   exact Matrix.mul_assoc W B weights
 
-/-- Marginal reductions retain precisely the squared norm of each column. -/
+/-- The rectangular correction reuses the query's whitening in its action. -/
 theorem shared_forward_solve [Fintype n] (W : Matrix n n ℝ)
     (A B : Matrix n m ℝ) :
     (W.transpose * (W * A)).transpose * B =
