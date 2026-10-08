@@ -2,8 +2,8 @@ prec = 256!;
 display = decimal!;
 /* Scalar elimination and lift at three binary curvature scales. The
    matrix eigensolver and basis construction are checked in C++ tests. */
-for exponent in [-500, 0, 500] do {
-    scale = 2^exponent;
+for curvature_power in [|-500, 0, 500|] do {
+    scale = 2^curvature_power;
     a = -scale;
     b = round(scale/10, D, RN);
     d = 3*scale;
