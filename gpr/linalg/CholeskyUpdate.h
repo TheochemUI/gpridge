@@ -89,7 +89,8 @@ inline bool cholesky_rank_update(
             for (int offset = 0; offset < width; ++offset) {
                 const int j = first + offset;
                 double* column =
-                    factor + static_cast<std::size_t>(local_first_col + offset) * rows;
+                    factor +
+                    static_cast<std::size_t>(local_first_col + offset) * rows;
                 const double diagonal = column[local_first_row + offset];
                 const double radius = std::hypot(diagonal, update(j));
                 if (!(diagonal > 0.0) || !std::isfinite(radius)) {
@@ -121,7 +122,8 @@ inline bool cholesky_rank_update(
                 const double cosine = rotations[1 + 2 * offset];
                 const double sine = rotations[2 + 2 * offset];
                 double* column =
-                    factor + static_cast<std::size_t>(local_first_col + offset) * rows;
+                    factor +
+                    static_cast<std::size_t>(local_first_col + offset) * rows;
                 for (int local_row = 0; local_row < rows; ++local_row) {
                     const int i = global_rows[local_row];
                     if (i < end) continue;
