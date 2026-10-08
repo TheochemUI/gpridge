@@ -678,9 +678,9 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
     extractUniqueIndices(tile_ind, tile_uDdim);
 
     st.make_desc(nobs, nobs, desc);
-    const int local_rows = st.local_rows(nobs);
+    const int leading = desc[8];
     const int local_cols = st.local_cols(nobs);
-    kernel_dist.assign(static_cast<std::size_t>(local_rows) *
+    kernel_dist.assign(static_cast<std::size_t>(leading) *
                            static_cast<std::size_t>(local_cols),
                        0.0);
 
@@ -746,8 +746,8 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
                 Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
                     kernel_dist.data() + static_cast<std::size_t>(dist_i) +
                         static_cast<std::size_t>(dist_j) *
-                            static_cast<std::size_t>(local_rows),
-                    tile_size, tile_size, Eigen::OuterStride<>(local_rows));
+                            static_cast<std::size_t>(leading),
+                    tile_size, tile_size, Eigen::OuterStride<>(leading));
                 target = tile_cov;
                 continue;
             }
@@ -762,18 +762,22 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
                         global_j, st.block_size(), st.mycol(), st.npcol());
                     kernel_dist[static_cast<std::size_t>(dist_i) +
                                 static_cast<std::size_t>(dist_j) *
-                                    static_cast<std::size_t>(local_rows)] =
+                                    static_cast<std::size_t>(leading)] =
                         tile_cov(local_i, local_j);
                 }
             }
         }
     }
-    const bool ok = !kernel_dist.empty() && desc[2] == nobs && desc[3] == nobs;
     const bool finite =
         std::all_of(kernel_dist.begin(), kernel_dist.end(),
                     [](double value) { return std::isfinite(value); });
-    if (ok && finite) ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
-    return ok && finite;
+    // A process with no matrix entries still participates in the solve.
+    // All ranks must agree on validity before entering its collectives.
+    double invalid = !finite || desc[2] != nobs || desc[3] != nobs;
+    backend().ordered_sum_bcast(&invalid, 1);
+    if (invalid != 0.0) return false;
+    ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
+    return true;
 }
 #endif
 
