@@ -2886,10 +2886,8 @@ void GaussianProcessRegression::calculateActivePosteriorVariance(
             return;
         }
         EigenMatrix diagonal, cross;
-        calculateBackgroundObservationPosteriorCovariance(
-            observation.R, diagonal, false, true);
-        calculateBackgroundObservationPosteriorCrossCovariance(
-            observation.R, state.observations.R, cross);
+        calculateBackgroundObservationMarginalAndCrossCovariance(
+            observation.R, state.observations.R, diagonal, cross);
         variance = diagonal.col(0);
         if (state.kernel) {
             variance +=

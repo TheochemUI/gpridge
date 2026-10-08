@@ -759,6 +759,59 @@ void GaussianProcessRegression::
         covariance = (covariance * *mean_weights).eval();
 }
 
+void GaussianProcessRegression::
+    calculateBackgroundObservationMarginalAndCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& diagonal, EigenMatrix& cross)
+{
+    ensurePosteriorFactorForPrediction();
+    if (canUseHssvdVariance() || left.rows() >= right.rows() ||
+        !hasTrainingCholeskyFactor(R_matrix.rows()) ||
+        !prepareVarianceSubset(left)) {
+        calculateBackgroundObservationPosteriorCovariance(left, diagonal,
+                                                          false, true);
+        calculateBackgroundObservationPosteriorCrossCovariance(left, right,
+                                                               cross);
+        return;
+    }
+
+    aux::AuxiliaryFunctionality layout;
+    EigenMatrix left_rows, right_rows;
+    Eigen::VectorXd left_indices, right_indices;
+    layout.assembleMatrixOfRepetitiveCoordinates(left, left_rows, left_indices);
+    layout.assembleMatrixOfRepetitiveCoordinates(right, right_rows,
+                                                 right_indices);
+    EigenMatrix left_cross, right_cross;
+    if (!varianceSubsetCrossCovariance(left_rows, left_indices, left_cross) ||
+        !varianceSubsetCrossCovariance(right_rows, right_indices, right_cross))
+        throw std::runtime_error("variance subset cross covariance failed");
+
+    // Both moments use the same query columns and subset factor. Their
+    // common forward solve is W = L^-1 K(S,left); the rectangular
+    // correction is (L^-T W)^T K(S,right). Solving the smaller query side
+    // preserves the cross-covariance algorithm and its contraction order.
+    const EigenMatrix whitened = variance_subset_backend_->forward_solve_mat(
+        variance_subset_factor_, left_cross);
+    const Eigen::VectorXd prior = observationKernelDiagonal(left);
+    diagonal = prior - whitened.colwise().squaredNorm().transpose();
+    evaluateCovarianceMatrix(left_rows, right_rows, left_indices, right_indices,
+                             cross, /*serial_per_rank=*/true);
+    const EigenMatrix action = variance_subset_backend_->back_solve_mat(
+        variance_subset_factor_, whitened);
+    cross.noalias() -= action.transpose() * right_cross;
+    variance_subset_queries_ += 2;
+
+    for (Eigen::Index row = 0; row < diagonal.rows(); ++row) {
+        const double roundoff = std::numeric_limits<double>::epsilon() *
+                                std::max(1.0, std::abs(prior(row)));
+        if (diagonal(row, 0) < 0.0 &&
+            std::abs(diagonal(row, 0)) <= roundoff)
+            diagonal(row, 0) = 0.0;
+    }
+    diagonal *= outputVarianceScaleSquared();
+    cross *= outputVarianceScaleSquared();
+}
+
 void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     const EigenMatrix& positions, EigenMatrix& K_post,
     const bool allow_hssvd_local)
