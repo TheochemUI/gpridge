@@ -65,3 +65,13 @@ conditions. The model's inertia does not establish the oracle's inertia.
 The identities and regression cases do not establish production force-call
 counts or parallel efficiency;
 those require the pinned search runs in the reproducibility repository.
+
+* Production comparison
+
+The production dimer selects the sorted completion mode. Substituting the
+Schur proposal at revision =1866d4905= increased oxirane's search calls from
+734 to 1120 and its pipeline wall time from 190.39 s to 260.02 s. Both cells
+passed the physical acceptance check. These are single runs through the
+reproducibility workflow on four ranks with two threads per rank, compared
+with revision =b8dd0ed6d=. The algebraic identity does not guarantee a more
+efficient probe sequence on the true surface.
