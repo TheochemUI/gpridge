@@ -215,7 +215,11 @@ cleanup:
         const int popped = (int)cuCtxPopCurrent(&previous);
         if (!status) status = popped;
     }
-    if (!status) memcpy(out, values, output_bytes);
+    if (!status) {
+        memcpy(out, values, output_bytes);
+        printf("kernel_float_device_launch=1\n");
+        fflush(stdout);
+    }
     free(packed_left);
     free(packed_right);
     free(values);

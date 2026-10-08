@@ -2,9 +2,14 @@
 // Copyright (c) 2026 Theochem
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -360,4 +365,73 @@ TEST(PredictProduct, RoundingCertificateRejectsWideExponents)
     for (auto mode: {gpr::linalg::ProductMode::SchemeI,
                      gpr::linalg::ProductMode::SchemeII})
         EXPECT_EQ(gpr::linalg::evaluateStoredProduct(a, b, 4, mode), 0x1p-1074);
+}
+
+namespace {
+
+double nativeBinary64Dot(const double* left, const double* right, int length)
+{
+    double native = 0.0;
+    for (int i = 0; i < length; ++i)
+        native += left[i] * right[i];
+    return native;
+}
+
+std::uint64_t doubleBits(double value)
+{
+    std::uint64_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+void expectBinary64Product(const char* label, const double* left,
+                           const double* right, int length)
+{
+    const double got = gpr::linalg::evaluateStoredProduct(
+        left, right, length, gpr::linalg::productMode());
+    const double native = nativeBinary64Dot(left, right, length);
+    std::cout << label << "=0x" << std::hex << doubleBits(got) << " native=0x"
+              << doubleBits(native) << std::dec << std::endl;
+    if (std::isnan(native)) {
+        EXPECT_TRUE(std::isnan(got));
+        return;
+    }
+    EXPECT_EQ(doubleBits(got), doubleBits(native));
+}
+
+}  // namespace
+
+TEST(PredictProduct, DeviceModesKeepCancellationAndBinary64Exceptions)
+{
+    const double finite_left[] = {0x1p54, 1.0, -0x1p54};
+    const double finite_right[] = {1.0, 1.0, 1.0};
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    const double nan_left[] = {nan, 1.0};
+    const double nan_right[] = {1.0, 1.0};
+    const double inf_left[] = {infinity, 1.0};
+    const double inf_right[] = {1.0, 1.0};
+    const double overflow_left[] = {0x1p1023, 1.0};
+    const double overflow_right[] = {0x1p1023, 1.0};
+    const double zero_left[] = {-0.0};
+    const double zero_right[] = {1.0};
+    const char* modes[] = {"scheme1", "scheme2", "kernel_float"};
+    std::cout << std::setprecision(17);
+    for (const char* mode: modes) {
+        ASSERT_TRUE(gpr::linalg::selectPredictProduct(mode));
+        const double finite = gpr::linalg::evaluateStoredProduct(
+            finite_left, finite_right, 3, gpr::linalg::productMode());
+        std::cout << mode << "_finite=" << finite << std::endl;
+        EXPECT_EQ(finite, 1.0);
+        char label[64];
+        std::snprintf(label, sizeof label, "%s_nan", mode);
+        expectBinary64Product(label, nan_left, nan_right, 2);
+        std::snprintf(label, sizeof label, "%s_infinity", mode);
+        expectBinary64Product(label, inf_left, inf_right, 2);
+        std::snprintf(label, sizeof label, "%s_overflow", mode);
+        expectBinary64Product(label, overflow_left, overflow_right, 2);
+        std::snprintf(label, sizeof label, "%s_signed_zero", mode);
+        expectBinary64Product(label, zero_left, zero_right, 1);
+    }
+    ASSERT_TRUE(gpr::linalg::selectPredictProduct(nullptr));
 }
