@@ -1,5 +1,6 @@
 #if !defined(__CUDACC_RTC__)
 #include <cuda_runtime.h>
+
 #include <algorithm>
 #include <climits>
 #include <initializer_list>
@@ -37,7 +38,8 @@ __device__ uint32_t pow2_mod_device(int exponent, uint32_t modulus)
 
 // Modular product of one exponent window. Chunks of VEC_LEN residues are
 // multiplied with kernel_float::vec. A term below the window is skipped.
-__device__ uint32_t vec_modular_product(const gpr::linalg::SchemeIIIntegers& scaled, uint32_t modulus)
+__device__ uint32_t vec_modular_product(
+    const gpr::linalg::SchemeIIIntegers& scaled, uint32_t modulus)
 {
     uint64_t acc = 0;
     int index = 0;
@@ -49,11 +51,16 @@ __device__ uint32_t vec_modular_product(const gpr::linalg::SchemeIIIntegers& sca
         for (int lane = 0; lane < VEC_LEN; ++lane) {
             in_window[lane] = false;
             shifts[lane] = 0;
-            if (scaled.left_sig[index + lane] == 0 || scaled.right_sig[index + lane] == 0) continue;
-            const int shift = scaled.left_exp[index + lane] + scaled.right_exp[index + lane] - scaled.align_exp;
+            if (scaled.left_sig[index + lane] == 0 ||
+                scaled.right_sig[index + lane] == 0)
+                continue;
+            const int shift = scaled.left_exp[index + lane] +
+                              scaled.right_exp[index + lane] - scaled.align_exp;
             if (shift < 0) continue;
-            left_mod.set(lane, lane_residue(scaled.left_sig[index + lane], modulus));
-            right_mod.set(lane, lane_residue(scaled.right_sig[index + lane], modulus));
+            left_mod.set(lane,
+                         lane_residue(scaled.left_sig[index + lane], modulus));
+            right_mod.set(
+                lane, lane_residue(scaled.right_sig[index + lane], modulus));
             shifts[lane] = pow2_mod_device(shift, modulus);
             in_window[lane] = true;
         }
@@ -67,11 +74,14 @@ __device__ uint32_t vec_modular_product(const gpr::linalg::SchemeIIIntegers& sca
         }
     }
     for (; index < scaled.length; ++index) {
-        if (scaled.left_sig[index] == 0 || scaled.right_sig[index] == 0) continue;
-        const int shift = scaled.left_exp[index] + scaled.right_exp[index] - scaled.align_exp;
+        if (scaled.left_sig[index] == 0 || scaled.right_sig[index] == 0)
+            continue;
+        const int shift =
+            scaled.left_exp[index] + scaled.right_exp[index] - scaled.align_exp;
         if (shift < 0) continue;
         uint64_t term = lane_residue(scaled.left_sig[index], modulus);
-        term = (term * lane_residue(scaled.right_sig[index], modulus)) % modulus;
+        term =
+            (term * lane_residue(scaled.right_sig[index], modulus)) % modulus;
         term = (term * pow2_mod_device(shift, modulus)) % modulus;
         acc += term;
         if (acc >= modulus) acc -= modulus;
@@ -83,31 +93,38 @@ __device__ uint32_t vec_modular_product(const gpr::linalg::SchemeIIIntegers& sca
 // and the signed accumulator stays on lane zero across every exponent window.
 __device__ double block_product(const double* left, const double* right, int n)
 {
-    __shared__ __align__(16) unsigned char raw[sizeof(gpr::linalg::SchemeIIIntegers) * 2];
+    __shared__ __align__(
+        16) unsigned char raw[sizeof(gpr::linalg::SchemeIIIntegers) * 2];
     __shared__ char consumed[gpr::linalg::SchemeIIIntegers::kMaxTerms];
     __shared__ uint32_t residues[gpr::linalg::kSchemeIIModulusCount];
     __shared__ bool valid;
     __shared__ bool has_window;
     if (n < 0) return nan("");
-    for (int byte = threadIdx.x; byte < static_cast<int>(sizeof(raw)); byte += blockDim.x)
+    for (int byte = threadIdx.x; byte < static_cast<int>(sizeof(raw));
+         byte += blockDim.x)
         raw[byte] = 0;
     __syncthreads();
     auto* scaled = reinterpret_cast<gpr::linalg::SchemeIIIntegers*>(raw);
-    auto* window = reinterpret_cast<gpr::linalg::SchemeIIIntegers*>(raw + sizeof(gpr::linalg::SchemeIIIntegers));
+    auto* window = reinterpret_cast<gpr::linalg::SchemeIIIntegers*>(
+        raw + sizeof(gpr::linalg::SchemeIIIntegers));
     gpr::linalg::ExactProductAccumulator total{};
     for (int offset = 0; offset < n;) {
         const int remaining = n - offset;
         const int count = remaining < gpr::linalg::SchemeIIIntegers::kMaxTerms
-                              ? remaining : gpr::linalg::SchemeIIIntegers::kMaxTerms;
+                              ? remaining
+                              : gpr::linalg::SchemeIIIntegers::kMaxTerms;
         if (threadIdx.x == 0)
-            valid = gpr::linalg::scaleSchemeII(left + offset, right + offset, count, scaled);
-        for (int i = threadIdx.x; i < gpr::linalg::SchemeIIIntegers::kMaxTerms; i += blockDim.x)
+            valid = gpr::linalg::scaleSchemeII(left + offset, right + offset,
+                                               count, scaled);
+        for (int i = threadIdx.x; i < gpr::linalg::SchemeIIIntegers::kMaxTerms;
+             i += blockDim.x)
             consumed[i] = 0;
         __syncthreads();
         if (!valid) return nan("");
         while (true) {
             if (threadIdx.x == 0)
-                has_window = gpr::linalg::takeSchemeIIWindow(*scaled, consumed, window);
+                has_window =
+                    gpr::linalg::takeSchemeIIWindow(*scaled, consumed, window);
             __syncthreads();
             if (!has_window) break;
             if (threadIdx.x < gpr::linalg::kSchemeIIModulusCount)
@@ -115,22 +132,26 @@ __device__ double block_product(const double* left, const double* right, int n)
                     *window, gpr::linalg::schemeIIModulus(threadIdx.x));
             __syncthreads();
             if (threadIdx.x == 0)
-                total.add(gpr::linalg::crtSchemeII(residues), window->align_exp);
+                total.add(gpr::linalg::crtSchemeII(residues),
+                          window->align_exp);
         }
         offset += count;
     }
     return threadIdx.x == 0 ? total.value() : 0.0;
 }
 
-extern "C" __global__ void scheme_ii_product(const double* left, const double* right, int n, double* out)
+extern "C" __global__ void scheme_ii_product(const double* left,
+                                             const double* right, int n,
+                                             double* out)
 {
     if (blockIdx.x != 0) return;
     const double value = block_product(left, right, n);
     if (threadIdx.x == 0) out[0] = value;
 }
 
-extern "C" __global__ void scheme_ii_products(const double* left, const double* right,
-                                               const int* offsets, double* out)
+extern "C" __global__ void scheme_ii_products(const double* left,
+                                              const double* right,
+                                              const int* offsets, double* out)
 {
     const int index = blockIdx.x;
     const int start = offsets[index];
@@ -150,7 +171,10 @@ public:
     ProductWorkspace(const ProductWorkspace&) = delete;
     ProductWorkspace& operator=(const ProductWorkspace&) = delete;
 
-    ~ProductWorkspace() { release(); }
+    ~ProductWorkspace()
+    {
+        release();
+    }
 
     cudaError_t reserve(size_t bytes)
     {
@@ -193,9 +217,18 @@ public:
         return status;
     }
 
-    unsigned char* host() const { return host_; }
-    unsigned char* device() const { return device_; }
-    cudaStream_t stream() const { return stream_; }
+    unsigned char* host() const
+    {
+        return host_;
+    }
+    unsigned char* device() const
+    {
+        return device_;
+    }
+    cudaStream_t stream() const
+    {
+        return stream_;
+    }
 
 private:
     cudaError_t release()
@@ -209,10 +242,10 @@ private:
             if (status != cudaSuccess) return status;
         }
         status = cudaStreamSynchronize(stream_);
-        for (cudaError_t freed : {
-                 device_ != nullptr ? cudaFree(device_) : cudaSuccess,
-                 host_ != nullptr ? cudaFreeHost(host_) : cudaSuccess,
-                 cudaStreamDestroy(stream_)}) {
+        for (cudaError_t freed:
+             {device_ != nullptr ? cudaFree(device_) : cudaSuccess,
+              host_ != nullptr ? cudaFreeHost(host_) : cudaSuccess,
+              cudaStreamDestroy(stream_)}) {
             if (status == cudaSuccess) status = freed;
         }
         if (current != device_id_) {
@@ -263,7 +296,8 @@ extern "C" int scheme_ii_products_launch_v1(const double* const* left,
         static_cast<size_t>(count) > maximum / sizeof(double) ||
         static_cast<size_t>(count) + 1 > maximum / sizeof(int))
         return static_cast<int>(cudaErrorInvalidValue);
-    const size_t operand_bytes = 2 * sizeof(double) * static_cast<size_t>(total);
+    const size_t operand_bytes =
+        2 * sizeof(double) * static_cast<size_t>(total);
     const size_t offset_bytes = sizeof(int) * (static_cast<size_t>(count) + 1);
     const size_t result_bytes = sizeof(double) * static_cast<size_t>(count);
     if (offset_bytes > maximum - operand_bytes)
@@ -314,12 +348,15 @@ extern "C" int scheme_ii_products_launch_v1(const double* const* left,
 
 // Version 2 retains integer totals across every chunk of an arbitrary-length
 // product. The entry point lets callers reject a library with rounded chunks.
-extern "C" int scheme_ii_product_launch_v2(const double* left, const double* right, int n, double* out)
+extern "C" int scheme_ii_product_launch_v2(const double* left,
+                                           const double* right, int n,
+                                           double* out)
 {
     return scheme_ii_products_launch_v1(&left, &right, &n, 1, out);
 }
 
-extern "C" int scheme_ii_product_launch(const double* left, const double* right, int n, double* out)
+extern "C" int scheme_ii_product_launch(const double* left, const double* right,
+                                        int n, double* out)
 {
     return scheme_ii_product_launch_v2(left, right, n, out);
 }

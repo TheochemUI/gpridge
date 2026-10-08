@@ -87,15 +87,18 @@ def main():
                 expected = []
                 for row, size in enumerate(lengths):
                     for column in range(size):
-                        left[row][column] = (2.0**54, 0.125 * (worker + phase + row + 1), -(2.0**54))[
-                            column % 3
-                        ]
+                        left[row][column] = (
+                            2.0**54,
+                            0.125 * (worker + phase + row + 1),
+                            -(2.0**54),
+                        )[column % 3]
                         right[row][column] = 1 + (column % 7) * 2.0**-32
                     expected.append(
                         float(
                             sum(
                                 (
-                                    Fraction(left[row][column]) * Fraction(right[row][column])
+                                    Fraction(left[row][column])
+                                    * Fraction(right[row][column])
                                     for column in range(size)
                                 ),
                                 Fraction(0),
@@ -108,7 +111,9 @@ def main():
                 assert output[count] == sentinel
                 for row in (0, count - 1):
                     value = c_double(sentinel)
-                    assert scalar(left[row], right[row], lengths[row], byref(value)) == 0
+                    assert (
+                        scalar(left[row], right[row], lengths[row], byref(value)) == 0
+                    )
                     assert value.value == expected[row], (worker, device, phase, row)
                     checked += 1
                 current = c_int(-1)
