@@ -1462,7 +1462,7 @@ if get_option('with_tests')
         workdir: meson.project_source_root(),
         env: test_env,
     )
-    if use_readcon and host_machine.system() == 'linux'
+    if get_option('use_readcon') and host_machine.system() == 'linux'
         shutdown_probe = shared_library(
             'native_shutdown_probe',
             'tests/gpr/NativeShutdownProbe.cpp',
