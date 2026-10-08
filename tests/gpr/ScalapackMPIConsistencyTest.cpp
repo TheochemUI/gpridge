@@ -685,15 +685,26 @@ protected:
 
 TEST_F(DistributedObjectiveTest, OwnedAssemblyMatchesFreshDenseFactor)
 {
+    for (bool hssvd : {true, false}) {
+        model.setHssvdBackend(hssvd);
+        for (int block_size : {0, 4}) {
+            model.backend().distributed().configure(block_size, 0);
+            SCOPED_TRACE(::testing::Message() << "hssvd=" << hssvd
+                         << " block_size=" << block_size);
     for (bool nugget: {false, true}) {
         model.setPrincipledNugget(nugget);
         for (double constant: {0.0, 0.4}) {
             SCOPED_TRACE(::testing::Message()
                          << "nugget=" << nugget << " constant=" << constant);
             model.getConstantCovarianceFunction().setConstSigma2(constant);
+            const auto assemblies =
+                model.distributedTrainingCovarianceAssemblyCallsForTesting();
             const double actual = model.evaluateEnergyFromGeometry(
                 theta, geometry, x, indices, targets);
             ASSERT_TRUE(std::isfinite(actual));
+            if (!hssvd)
+                EXPECT_EQ(model.distributedTrainingCovarianceAssemblyCallsForTesting(),
+                          assemblies + 1);
             auto& state = model.backend().distributed();
             ASSERT_TRUE(state.cached_L_owned_by(&model));
             const int n = static_cast<int>(x.rows());
@@ -733,10 +744,18 @@ TEST_F(DistributedObjectiveTest, OwnedAssemblyMatchesFreshDenseFactor)
             EXPECT_DOUBLE_EQ(actual, expected);
         }
     }
+        }
+    }
 }
 
 TEST_F(DistributedObjectiveTest, ObjectiveGradientMatchesDenseDifferences)
 {
+    for (bool hssvd : {true, false}) {
+        model.setHssvdBackend(hssvd);
+        for (int block_size : {0, 4}) {
+            model.backend().distributed().configure(block_size, 0);
+            SCOPED_TRACE(::testing::Message() << "hssvd=" << hssvd
+                         << " block_size=" << block_size);
     model.getConstantCovarianceFunction().setConstSigma2(0.4);
     for (bool nugget: {false, true}) {
         SCOPED_TRACE(nugget);
@@ -762,10 +781,18 @@ TEST_F(DistributedObjectiveTest, ObjectiveGradientMatchesDenseDifferences)
                 << parameter;
         }
     }
+        }
+    }
 }
 
 TEST_F(DistributedObjectiveTest, OneInvalidRankRejectsTheCollectiveObjective)
 {
+    for (bool hssvd : {true, false}) {
+        model.setHssvdBackend(hssvd);
+        for (int block_size : {0, 4}) {
+            model.backend().distributed().configure(block_size, 0);
+            SCOPED_TRACE(::testing::Message() << "hssvd=" << hssvd
+                         << " block_size=" << block_size);
     ASSERT_FALSE(geometry.blocks.empty());
     if (model.mpiContext().rank == 0)
         geometry.blocks.front().geometry.valid = false;
@@ -777,6 +804,8 @@ TEST_F(DistributedObjectiveTest, OneInvalidRankRejectsTheCollectiveObjective)
     EXPECT_TRUE(std::isnan(objective));
     ASSERT_EQ(gradient.size(), theta.size());
     EXPECT_EQ(gradient.squaredNorm(), 0.0);
+        }
+    }
 }
 #endif
 
