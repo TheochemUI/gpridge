@@ -53,6 +53,6 @@ rule gpu_predict_product:
         export CUDA_INCLUDE="{params.cuda}/include"
         export LINALG_INCLUDE="{params.repo}/gpr/linalg"
         "{params.repo}/{params.build}/tests/test_predict_product" \\
-            --gtest_filter=PredictProduct.DeviceModesKeepCancellationAndBinary64Exceptions \\
+            --gtest_filter=PredictProduct.DeviceModesKeepCancellationAndBinary64Exceptions:PredictProduct.SchemeIRawKeepsAWideExponentSpan:PredictProduct.EmptyKernelFloatBatchIsZero \\
             > "{output}"
         """
