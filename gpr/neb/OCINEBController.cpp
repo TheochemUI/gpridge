@@ -3730,6 +3730,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                             result.reject_kind = MMFRejectKind::None;
                         }
                     }
+                } catch (const OracleSessionRestartRequested&) {
+                    throw;
                 } catch (...) {
                 }
             }
