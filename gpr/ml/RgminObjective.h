@@ -93,10 +93,12 @@ struct RgminNlmlCtx {
         std::size_t objective_work = 0;
         bool holder_called = false;
         bool valid = false;
+        bool gradient_ready = false;
 
         [[nodiscard]] bool retainable() const
         {
-            return valid && w.allFinite() && std::isfinite(energy) &&
+            return valid && gradient_ready && w.allFinite() &&
+                   std::isfinite(energy) &&
                    gradient.size() == w.size() && gradient.allFinite();
         }
     };
@@ -137,6 +139,7 @@ struct RgminNlmlCtx {
         request_ok_ = false;
         holder_request_ok_ = false;
         physical_ok_ = false;
+        physical_value_ok_ = false;
         seed_retained_ = false;
         return failure.capture(callback);
     }
@@ -163,7 +166,7 @@ struct RgminNlmlCtx {
         return physical_work_;
     }
 
-    const Sample& evalAt(const Eigen::VectorXd& w)
+    const Sample& evalAt(const Eigen::VectorXd& w, bool need_gradient = true)
     {
         // The budget follows a separate single-entry request cache, including
         // rejected-domain keys and numerical equality of the signs of zero.
@@ -189,8 +192,10 @@ struct RgminNlmlCtx {
         }
         if (sample != nullptr) {
             if (charge_work) logical_work_ += replayWork(*sample);
+            if (need_gradient && !sample->gradient_ready)
+                sample = &completeGradient(w);
         } else {
-            sample = &evaluate(w, charge_work);
+            sample = &evaluate(w, charge_work, need_gradient);
         }
         if (logical_miss) {
             request_ok_ = true;
@@ -237,6 +242,18 @@ private:
                 ClassName::objective_cache_miss_work
             } -> std::convertible_to<std::size_t>;
         };
+    static constexpr bool holder_splits_gradient_ =
+        requires(ClassName& model, const Eigen::VectorXd& w,
+                 const gpr::EigenMatrix& positions,
+                 const Eigen::VectorXd& indices,
+                 const Eigen::VectorXd& targets, Eigen::VectorXd& gradient) {
+            { model.canDeferGradient() } -> std::convertible_to<bool>;
+            { model.evaluateEnergy(w, positions, indices, targets) }
+                -> std::convertible_to<double>;
+            { model.evaluateGradientAfterEnergy(w, positions, indices,
+                                                 targets, gradient) }
+                -> std::convertible_to<bool>;
+        };
     const bool retain_samples_;
     bool seed_retained_;
     Sample trial_;
@@ -247,6 +264,7 @@ private:
     bool request_ok_ = false;
     bool holder_request_ok_ = false;
     bool physical_ok_ = false;
+    bool physical_value_ok_ = false;
     std::size_t logical_work_ = 0;
     std::size_t physical_work_ = 0;
 
@@ -275,9 +293,28 @@ private:
         return sample.objective_work;
     }
 
-    const Sample& evaluate(const Eigen::VectorXd& w, bool charge_work)
+    const Sample& completeGradient(const Eigen::VectorXd& w)
+    {
+        if constexpr (holder_splits_gradient_) {
+            // Only the holder's current factor can supply a pending gradient.
+            // Reading a retained sample leaves that factor in place.
+            if (physical_value_ok_ && sameRepresentedPoint(physical_w_, w) &&
+                sameRepresentedPoint(trial_.w, w) &&
+                holder.evaluateGradientAfterEnergy(w, x, x_ind, y,
+                                                     trial_.gradient)) {
+                trial_.gradient_ready = true;
+                physical_ok_ = trial_.retainable();
+                return trial_;
+            }
+        }
+        return evaluate(w, false);
+    }
+
+    const Sample& evaluate(const Eigen::VectorXd& w, bool charge_work,
+                           bool need_gradient = true)
     {
         trial_.valid = false;
+        trial_.gradient_ready = true;
         trial_.w = w;
         trial_.gradient.resize(w.size());
         trial_.objective_work = 0;
@@ -302,9 +339,21 @@ private:
                     completed ? replayWork(trial_) : trial_.objective_work;
         };
         physical_ok_ = false;
+        physical_value_ok_ = false;
         trial_.holder_called = true;
         try {
-            (holder.*func)(w, x, x_ind, y, eg);
+            bool value_only = false;
+            if constexpr (holder_splits_gradient_ && !holder_caches_samples_) {
+                value_only = !need_gradient && retain_samples_ &&
+                             holder.canDeferGradient();
+                if (value_only) {
+                    trial_.energy = holder.evaluateEnergy(w, x, x_ind, y);
+                    trial_.gradient.setConstant(
+                        std::numeric_limits<double>::quiet_NaN());
+                    trial_.gradient_ready = !std::isfinite(trial_.energy);
+                }
+            }
+            if (!value_only) (holder.*func)(w, x, x_ind, y, eg);
         } catch (...) {
             record_work(false);
             throw;
@@ -314,6 +363,7 @@ private:
         if (retain_samples_) {
             physical_w_ = w;
             physical_ok_ = trial_.retainable();
+            physical_value_ok_ = w.allFinite() && std::isfinite(trial_.energy);
         }
         if (trace_evaluations) {
             double value = trial_.energy;
@@ -322,9 +372,13 @@ private:
             std::fprintf(stderr, "[map-evaluation] value=%.17g theta=", value);
             for (Eigen::Index i = 0; i < w.size(); ++i)
                 std::fprintf(stderr, " %.17g", w(i));
-            std::fprintf(stderr, " gradient=");
-            for (Eigen::Index i = 0; i < gradient.size(); ++i)
-                std::fprintf(stderr, " %.17g", gradient(i));
+            if (trial_.gradient_ready) {
+                std::fprintf(stderr, " gradient=");
+                for (Eigen::Index i = 0; i < gradient.size(); ++i)
+                    std::fprintf(stderr, " %.17g", gradient(i));
+            } else {
+                std::fprintf(stderr, " gradient=pending");
+            }
             std::fprintf(stderr, "\n");
         }
         return trial_;
@@ -340,7 +394,7 @@ rgmin_status_t rgminEval(void* user, const DLManagedTensorVersioned* x,
     if (ctx->failure.failed()) return RGMIN_INTERNAL_ERROR;
     try {
         const Eigen::VectorXd w = tensorToVec(x);
-        const auto& sample = ctx->evalAt(w);
+        const auto& sample = ctx->evalAt(w, false);
         double energy = sample.energy;
         if (sample.gradient.size() != w.size() || !std::isfinite(energy))
             return RGMIN_SUCCESS;
