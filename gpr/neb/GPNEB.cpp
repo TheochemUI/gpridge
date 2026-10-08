@@ -1890,8 +1890,7 @@ bool shouldAcceptOieCiOnlyConvergence(bool pending_band_action_active,
     return true;
 }
 
-double oieContinuationMerit(bool ci_active,
-                            bool climbing_image_converged_only,
+double oieContinuationMerit(bool ci_active, bool climbing_image_converged_only,
                             const NEBPath& path)
 {
     const double missing = std::numeric_limits<double>::quiet_NaN();
