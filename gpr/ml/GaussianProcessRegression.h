@@ -3214,6 +3214,10 @@ private:
     void calculateBackgroundObservationPosteriorCovariance(
         const EigenMatrix& positions, EigenMatrix& covariance,
         bool allow_hssvd_local, bool diagonal_only = false);
+    /// Reuse a subset query solve for its marginal and cross covariance.
+    void calculateBackgroundObservationMarginalAndCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& diagonal, EigenMatrix& cross);
     [[nodiscard]] bool calculateObservationPosteriorCovarianceSubset(
         const EigenMatrix& positions, const EigenMatrix& query_rows,
         const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
