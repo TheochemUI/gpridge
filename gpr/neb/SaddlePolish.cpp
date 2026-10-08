@@ -497,7 +497,8 @@ BandMidpointCertificate certifyBandMidpointsMeasured(
         const double e_ci = path.image(ci).energy;
         const Eigen::VectorXd x =
             mid.segment_position[static_cast<std::size_t>(target)];
-        const auto [e_true, g_true] = detail::evaluateOieOraclePosition(x, oracle);
+        const auto [e_true, g_true] =
+            detail::evaluateOieOraclePosition(x, oracle);
         ++measured;
         if (oracle_calls != nullptr) ++(*oracle_calls);
         if (!std::isfinite(e_true) || g_true.size() != x.size() ||
