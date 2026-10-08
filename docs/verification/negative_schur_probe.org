@@ -41,7 +41,7 @@ Householder factorization and normalizes the lifted mode before computing
 its Rayleigh quotient. Two projection passes remove the measured span.
 
 A negative pivot must exceed the arithmetic guard
-64 epsilon n ||C_scaled||_F in magnitude. This is a dispatch guard, not a
+64 epsilon n ||C_scaled||_F in magnitude. The pivot threshold is a dispatch guard, not a
 proved eigensolver error bound. An unresolved pivot, nonfinite result or
 failed eigensolve returns an invalid proposal; the caller uses the sorted
 completion proposal in that case.
@@ -62,6 +62,6 @@ conditions. The model's inertia does not establish the oracle's inertia.
 - =tests/gpr/optimization/MeasuredCurvatureSpectrumTest.cpp= checks probe
   ordering, coupling, basis rotation, binary scaling and invalid pivots.
 
-Run the C++ checks and Lean on a build host. The identities and regression
-cases do not establish production force-call counts or parallel efficiency;
+The identities and regression cases do not establish production force-call
+counts or parallel efficiency;
 those require the pinned search runs in the reproducibility repository.
