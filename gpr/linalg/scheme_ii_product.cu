@@ -3,8 +3,7 @@
 #include <algorithm>
 #include <climits>
 #include <initializer_list>
-#include <new>
-#include <vector>
+#include <limits>
 #endif
 #include <kernel_float.h>
 
@@ -141,8 +140,105 @@ extern "C" __global__ void scheme_ii_products(const double* left, const double* 
 }
 
 #if !defined(__CUDACC_RTC__)
-// Host operands are packed into one transfer per side. Every output retains its
-// own exact accumulator, including cancellation across chunks of a long dot.
+namespace {
+
+// A caller thread owns one stream and one host/device pair on its current
+// device. Every launch completes on that stream before the storage is reused.
+class ProductWorkspace {
+public:
+    ProductWorkspace() = default;
+    ProductWorkspace(const ProductWorkspace&) = delete;
+    ProductWorkspace& operator=(const ProductWorkspace&) = delete;
+
+    ~ProductWorkspace() { release(); }
+
+    cudaError_t reserve(size_t bytes)
+    {
+        int current = -1;
+        cudaError_t status = cudaGetDevice(&current);
+        if (status != cudaSuccess) return status;
+        if (device_id_ != current) {
+            status = release();
+            if (status != cudaSuccess) return status;
+            status = cudaStreamCreateWithFlags(&stream_, cudaStreamNonBlocking);
+            if (status != cudaSuccess) return status;
+            device_id_ = current;
+        }
+        if (bytes <= capacity_) return cudaSuccess;
+        size_t capacity = std::max(capacity_, size_t{4096});
+        while (capacity < bytes) {
+            if (capacity > std::numeric_limits<size_t>::max() / 2) {
+                capacity = bytes;
+                break;
+            }
+            capacity *= 2;
+        }
+        void* device = nullptr;
+        void* host = nullptr;
+        status = cudaMalloc(&device, capacity);
+        if (status != cudaSuccess) return status;
+        status = cudaMallocHost(&host, capacity);
+        if (status != cudaSuccess) {
+            cudaFree(device);
+            return status;
+        }
+        if (device_ != nullptr) status = cudaFree(device_);
+        if (host_ != nullptr) {
+            const cudaError_t freed = cudaFreeHost(host_);
+            if (status == cudaSuccess) status = freed;
+        }
+        device_ = static_cast<unsigned char*>(device);
+        host_ = static_cast<unsigned char*>(host);
+        capacity_ = capacity;
+        return status;
+    }
+
+    unsigned char* host() const { return host_; }
+    unsigned char* device() const { return device_; }
+    cudaStream_t stream() const { return stream_; }
+
+private:
+    cudaError_t release()
+    {
+        if (device_id_ < 0) return cudaSuccess;
+        int current = -1;
+        cudaError_t status = cudaGetDevice(&current);
+        if (status != cudaSuccess) return status;
+        if (current != device_id_) {
+            status = cudaSetDevice(device_id_);
+            if (status != cudaSuccess) return status;
+        }
+        status = cudaStreamSynchronize(stream_);
+        for (cudaError_t freed : {
+                 device_ != nullptr ? cudaFree(device_) : cudaSuccess,
+                 host_ != nullptr ? cudaFreeHost(host_) : cudaSuccess,
+                 cudaStreamDestroy(stream_)}) {
+            if (status == cudaSuccess) status = freed;
+        }
+        if (current != device_id_) {
+            const cudaError_t restored = cudaSetDevice(current);
+            if (status == cudaSuccess) status = restored;
+        }
+        device_id_ = -1;
+        stream_ = nullptr;
+        device_ = nullptr;
+        host_ = nullptr;
+        capacity_ = 0;
+        return status;
+    }
+
+    int device_id_ = -1;
+    cudaStream_t stream_ = nullptr;
+    unsigned char* device_ = nullptr;
+    unsigned char* host_ = nullptr;
+    size_t capacity_ = 0;
+};
+
+}  // namespace
+
+// Operands and offsets share one upload. Each output has an exact accumulator,
+// including cancellation across chunks of a long dot. Pinned staging storage
+// stays alive until the stream completes, and results are published together.
 extern "C" int scheme_ii_products_launch_v1(const double* const* left,
                                             const double* const* right,
                                             const int* lengths, int count,
@@ -151,90 +247,76 @@ extern "C" int scheme_ii_products_launch_v1(const double* const* left,
     if (count < 0 || (count > 0 && (!left || !right || !lengths || !out)))
         return static_cast<int>(cudaErrorInvalidValue);
     if (count == 0) return 0;
-    try {
-        std::vector<int> offsets(static_cast<size_t>(count) + 1, 0);
-        for (int i = 0; i < count; ++i) {
-            if (lengths[i] < 0 || (lengths[i] > 0 && (!left[i] || !right[i])) ||
-                lengths[i] > INT_MAX - offsets[i])
-                return static_cast<int>(cudaErrorInvalidValue);
-            offsets[i + 1] = offsets[i] + lengths[i];
-        }
-        const int total = offsets.back();
-        if (total == 0) {
-            std::fill(out, out + count, 0.0);
-            return 0;
-        }
-        std::vector<double> packed_left(total), packed_right(total), result(count);
-        for (int i = 0; i < count; ++i) {
-            if (lengths[i] == 0) continue;
-            std::copy_n(left[i], lengths[i], packed_left.data() + offsets[i]);
-            std::copy_n(right[i], lengths[i], packed_right.data() + offsets[i]);
-        }
-        double* device_left = nullptr;
-        double* device_right = nullptr;
-        double* device_out = nullptr;
-        int* device_offsets = nullptr;
-        const size_t bytes = sizeof(double) * static_cast<size_t>(total);
-        const size_t result_bytes = sizeof(double) * static_cast<size_t>(count);
-        const size_t offset_bytes = sizeof(int) * offsets.size();
-        cudaError_t status = cudaMalloc(&device_left, bytes);
-        if (status == cudaSuccess) status = cudaMalloc(&device_right, bytes);
-        if (status == cudaSuccess) status = cudaMalloc(&device_out, result_bytes);
-        if (status == cudaSuccess) status = cudaMalloc(&device_offsets, offset_bytes);
-        if (status == cudaSuccess) status = cudaMemcpy(device_left, packed_left.data(), bytes, cudaMemcpyHostToDevice);
-        if (status == cudaSuccess) status = cudaMemcpy(device_right, packed_right.data(), bytes, cudaMemcpyHostToDevice);
-        if (status == cudaSuccess) status = cudaMemcpy(device_offsets, offsets.data(), offset_bytes, cudaMemcpyHostToDevice);
-        if (status == cudaSuccess) {
-            scheme_ii_products<<<count, 32>>>(device_left, device_right, device_offsets, device_out);
-            status = cudaGetLastError();
-        }
-        if (status == cudaSuccess) status = cudaMemcpy(result.data(), device_out, result_bytes, cudaMemcpyDeviceToHost);
-        for (void* buffer : {static_cast<void*>(device_left), static_cast<void*>(device_right),
-                             static_cast<void*>(device_out), static_cast<void*>(device_offsets)}) {
-            if (buffer != nullptr) {
-                const cudaError_t freed = cudaFree(buffer);
-                if (status == cudaSuccess) status = freed;
-            }
-        }
-        if (status == cudaSuccess) std::copy(result.begin(), result.end(), out);
-        return static_cast<int>(status);
-    } catch (const std::bad_alloc&) {
-        return static_cast<int>(cudaErrorMemoryAllocation);
+    int total = 0;
+    for (int i = 0; i < count; ++i) {
+        if (lengths[i] < 0 || (lengths[i] > 0 && (!left[i] || !right[i])) ||
+            lengths[i] > INT_MAX - total)
+            return static_cast<int>(cudaErrorInvalidValue);
+        total += lengths[i];
     }
+    if (total == 0) {
+        std::fill(out, out + count, 0.0);
+        return 0;
+    }
+    constexpr size_t maximum = std::numeric_limits<size_t>::max();
+    if (static_cast<size_t>(total) > maximum / (2 * sizeof(double)) ||
+        static_cast<size_t>(count) > maximum / sizeof(double) ||
+        static_cast<size_t>(count) + 1 > maximum / sizeof(int))
+        return static_cast<int>(cudaErrorInvalidValue);
+    const size_t operand_bytes = 2 * sizeof(double) * static_cast<size_t>(total);
+    const size_t offset_bytes = sizeof(int) * (static_cast<size_t>(count) + 1);
+    const size_t result_bytes = sizeof(double) * static_cast<size_t>(count);
+    if (offset_bytes > maximum - operand_bytes)
+        return static_cast<int>(cudaErrorInvalidValue);
+    const size_t input_bytes = operand_bytes + offset_bytes;
+    if (input_bytes > maximum - (alignof(double) - 1))
+        return static_cast<int>(cudaErrorInvalidValue);
+    const size_t result_offset =
+        (input_bytes + alignof(double) - 1) & ~(alignof(double) - 1);
+    if (result_bytes > maximum - result_offset)
+        return static_cast<int>(cudaErrorInvalidValue);
+
+    thread_local ProductWorkspace workspace;
+    cudaError_t status = workspace.reserve(result_offset + result_bytes);
+    if (status != cudaSuccess) return static_cast<int>(status);
+    auto* packed_left = reinterpret_cast<double*>(workspace.host());
+    auto* packed_right = packed_left + total;
+    auto* offsets = reinterpret_cast<int*>(workspace.host() + operand_bytes);
+    auto* result = reinterpret_cast<double*>(workspace.host() + result_offset);
+    offsets[0] = 0;
+    for (int i = 0; i < count; ++i) {
+        offsets[i + 1] = offsets[i] + lengths[i];
+        if (lengths[i] == 0) continue;
+        std::copy_n(left[i], lengths[i], packed_left + offsets[i]);
+        std::copy_n(right[i], lengths[i], packed_right + offsets[i]);
+    }
+    auto* device_left = reinterpret_cast<double*>(workspace.device());
+    auto* device_right = device_left + total;
+    auto* device_offsets =
+        reinterpret_cast<int*>(workspace.device() + operand_bytes);
+    auto* device_out =
+        reinterpret_cast<double*>(workspace.device() + result_offset);
+    status = cudaMemcpyAsync(workspace.device(), workspace.host(), input_bytes,
+                             cudaMemcpyHostToDevice, workspace.stream());
+    if (status == cudaSuccess) {
+        scheme_ii_products<<<count, 32, 0, workspace.stream()>>>(
+            device_left, device_right, device_offsets, device_out);
+        status = cudaGetLastError();
+    }
+    if (status == cudaSuccess)
+        status = cudaMemcpyAsync(result, device_out, result_bytes,
+                                 cudaMemcpyDeviceToHost, workspace.stream());
+    const cudaError_t completed = cudaStreamSynchronize(workspace.stream());
+    if (status == cudaSuccess) status = completed;
+    if (status == cudaSuccess) std::copy_n(result, count, out);
+    return static_cast<int>(status);
 }
 
 // Version 2 retains integer totals across every chunk of an arbitrary-length
 // product. The entry point lets callers reject a library with rounded chunks.
 extern "C" int scheme_ii_product_launch_v2(const double* left, const double* right, int n, double* out)
 {
-    if (out == nullptr || n < 0 || (n > 0 && (left == nullptr || right == nullptr))) return 1;
-    if (n == 0) {
-        *out = 0.0;
-        return 0;
-    }
-    double* device_left = nullptr;
-    double* device_right = nullptr;
-    double* device_out = nullptr;
-    const size_t bytes = sizeof(double) * static_cast<size_t>(n);
-    cudaError_t status = cudaMalloc(&device_left, bytes);
-    if (status == cudaSuccess) status = cudaMalloc(&device_right, bytes);
-    if (status == cudaSuccess) status = cudaMalloc(&device_out, sizeof(double));
-    if (status == cudaSuccess) status = cudaMemcpy(device_left, left, bytes, cudaMemcpyHostToDevice);
-    if (status == cudaSuccess) status = cudaMemcpy(device_right, right, bytes, cudaMemcpyHostToDevice);
-    if (status == cudaSuccess) {
-        scheme_ii_product<<<1, 32>>>(device_left, device_right, n, device_out);
-        status = cudaGetLastError();
-    }
-    double result = 0.0;
-    if (status == cudaSuccess) status = cudaMemcpy(&result, device_out, sizeof(double), cudaMemcpyDeviceToHost);
-    for (double* buffer : {device_left, device_right, device_out}) {
-        if (buffer != nullptr) {
-            const cudaError_t freed = cudaFree(buffer);
-            if (status == cudaSuccess) status = freed;
-        }
-    }
-    if (status == cudaSuccess) *out = result;
-    return static_cast<int>(status);
+    return scheme_ii_products_launch_v1(&left, &right, &n, 1, out);
 }
 
 extern "C" int scheme_ii_product_launch(const double* left, const double* right, int n, double* out)
