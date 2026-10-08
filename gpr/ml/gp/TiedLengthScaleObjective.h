@@ -41,16 +41,6 @@ private:
     };
 
 public:
-    bool canDeferGradient() const
-    {
-        if constexpr (requires(const Inner& objective) {
-                          objective.canDeferGradient();
-                      }) {
-            return inner.canDeferGradient();
-        }
-        return false;
-    }
-
     [[nodiscard]] Eigen::VectorXd tied(const Eigen::VectorXd& w) const
     {
         Eigen::VectorXd point = w;

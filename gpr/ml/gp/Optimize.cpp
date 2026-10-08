@@ -82,12 +82,6 @@ struct TrainingGeometryObjective {
     GaussianProcessRegression& gp;
     const TrainingKernelGeometry& geometry;
 
-    bool canDeferGradient() const
-    {
-        return gp.getHyperparameterObjectiveMode() ==
-               HyperparameterObjectiveMode::NLML;
-    }
-
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind,
@@ -127,10 +121,6 @@ struct TrainingGeometryObjective {
             HyperparameterObjectiveMode::LOCAL_LOO) {
             return gp.evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
         }
-        ++PhaseTimers::objective_count;
-        PhaseTimers::objective_rows += x.rows();
-        PhaseTimers::objective_channels += y.size();
-        ScopedPhaseTimer timer(PhaseTimers::objective_seconds);
         return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
     }
 
@@ -146,7 +136,6 @@ struct TrainingGeometryObjective {
                 HyperparameterObjectiveMode::LOCAL_LOO) {
             return false;
         }
-        ScopedPhaseTimer timer(PhaseTimers::objective_seconds);
         return gp.evaluateGradientAfterEnergyFromGeometry(w, geometry, x, x_ind,
                                                           y, gradient);
     }
@@ -166,12 +155,6 @@ struct TrainingGeometryObjective {
 struct CanonicalDistributedMapObjective {
     GaussianProcessRegression& gp;
     const TrainingKernelGeometry& geometry;
-
-    bool canDeferGradient() const
-    {
-        return gp.getHyperparameterObjectiveMode() ==
-               HyperparameterObjectiveMode::NLML;
-    }
 
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
@@ -233,16 +216,8 @@ struct CanonicalDistributedMapObjective {
                    HyperparameterObjectiveMode::LOCAL_LOO) {
             energy = gp.evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
         } else {
-            ++PhaseTimers::objective_count;
-            PhaseTimers::objective_rows += x.rows();
-            PhaseTimers::objective_channels += y.size();
-            ScopedPhaseTimer timer(PhaseTimers::objective_seconds);
             energy = gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
         }
-        int finite_energy = std::isfinite(energy) ? 1 : 0;
-        MPI_Allreduce(MPI_IN_PLACE, &finite_energy, 1, MPI_INT, MPI_MIN,
-                      process_group.comm);
-        if (!finite_energy) energy = std::numeric_limits<double>::quiet_NaN();
         MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, process_group.comm);
         return energy;
     }
@@ -261,7 +236,6 @@ struct CanonicalDistributedMapObjective {
         }
 
         const auto process_group = gp.mpiContext();
-        ScopedPhaseTimer timer(PhaseTimers::objective_seconds);
         bool ok = gp.evaluateGradientAfterEnergyFromGeometry(
             w, geometry, x, x_ind, y, gradient);
         int ok_int = ok ? 1 : 0;
