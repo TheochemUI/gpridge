@@ -85,7 +85,7 @@ struct TrainingGeometryObjective {
     bool canDeferGradient() const
     {
         return gp.getHyperparameterObjectiveMode() ==
-               HyperparameterObjectiveMode::MAP;
+               HyperparameterObjectiveMode::NLML;
     }
 
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
@@ -165,7 +165,7 @@ struct CanonicalDistributedMapObjective {
     bool canDeferGradient() const
     {
         return gp.getHyperparameterObjectiveMode() ==
-               HyperparameterObjectiveMode::MAP;
+               HyperparameterObjectiveMode::NLML;
     }
 
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
