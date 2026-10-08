@@ -291,13 +291,19 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     std::vector<EigenMatrix>* covariance_derivatives,
     const std::vector<Eigen::Index>* derivative_indices,
     const EigenMatrix* contraction_weight, Eigen::VectorXd* contractions,
-    bool serial_per_rank)
+    bool do_reduce, bool serial_per_rank)
 {
     const Index_t n_conf = static_cast<Index_t>(local.n_conf);
     const Index_t tile = static_cast<Index_t>(local.dof) + 1;
     const Index_t n = n_conf * tile;
     const std::size_t n_tiles = static_cast<std::size_t>(n_conf) *
                                 static_cast<std::size_t>(n_conf + 1) / 2;
+    const auto context =
+        serial_per_rank ? linalg::MpiContext::local() : workspace.mpi();
+    const auto rank = static_cast<std::size_t>(context.rank);
+    const auto ranks = static_cast<std::size_t>(context.nprocs);
+    const std::size_t owned =
+        rank < n_tiles ? 1 + (n_tiles - 1 - rank) / ranks : 0;
     const auto tile_pair = [&](std::size_t index, Index_t& i, Index_t& j) {
         // Lower triangle numbered row by row: (0,0), (1,0), (1,1), ...
         Index_t row = static_cast<Index_t>(
@@ -319,12 +325,6 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             pairlocal::TileEvaluator(local, weights).parameterCount();
         for (const auto parameter: *derivative_indices)
             if (parameter <= 0 || parameter >= parameter_count) return false;
-        const auto context =
-            serial_per_rank ? linalg::MpiContext::local() : workspace.mpi();
-        const auto rank = static_cast<std::size_t>(context.rank);
-        const auto ranks = static_cast<std::size_t>(context.nprocs);
-        const std::size_t owned =
-            rank < n_tiles ? 1 + (n_tiles - 1 - rank) / ranks : 0;
         const std::size_t workers = std::min(
             owned, static_cast<std::size_t>(workspace.local().concurrency()));
         // Each pair owns two columns, retaining the direct and transposed
@@ -391,12 +391,15 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     if (covariance_derivatives != nullptr) {
         if (derivative_indices == nullptr) return false;
         derivative_parameters = *derivative_indices;
+        const Eigen::Index parameter_count =
+            pairlocal::TileEvaluator(local, weights).parameterCount();
+        for (const auto parameter: derivative_parameters)
+            if (parameter <= 0 || parameter >= parameter_count) return false;
         covariance_derivatives->assign(1 + derivative_parameters.size(),
                                        EigenMatrix::Zero(n, n));
     }
     const std::size_t workers = std::min(
-        n_tiles, static_cast<std::size_t>(workspace.local().concurrency()));
-    std::vector<uint8_t> valid_workers(workers, 1);
+        owned, static_cast<std::size_t>(workspace.local().concurrency()));
     workspace.local().forEach(workers, [&](std::size_t worker) {
         pairlocal::TileEvaluator evaluator(local, weights);
         Eigen::MatrixXd block;
@@ -412,7 +415,9 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                 }
             }
         };
-        for (std::size_t index = worker; index < n_tiles; index += workers) {
+        for (std::size_t position = worker; position < owned;
+             position += workers) {
+            const std::size_t index = rank + position * ranks;
             Index_t i = 0, j = 0;
             tile_pair(index, i, j);
             evaluator.prepare(i, j);
@@ -420,18 +425,28 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             scatter(block, Ktemp, i, j);
             for (std::size_t k = 0; k < derivative_parameters.size(); ++k) {
                 const Eigen::Index parameter = derivative_parameters[k];
-                if (parameter <= 0 || parameter >= evaluator.parameterCount()) {
-                    valid_workers[worker] = 0;
-                    return;
-                }
                 evaluator.tile(parameter, block);
                 scatter(block, (*covariance_derivatives)[k + 1], i, j);
             }
         }
     });
-    if (std::find(valid_workers.begin(), valid_workers.end(), 0) !=
-        valid_workers.end())
-        return false;
+    if (do_reduce) {
+        // One rank owns each tile and its transpose. Summing zero-filled
+        // partial matrices preserves every computed covariance value.
+        const auto gather = [&](EigenMatrix& matrix) {
+            for (Eigen::Index offset = 0; offset < matrix.size();) {
+                const int count = static_cast<int>(std::min<Eigen::Index>(
+                    matrix.size() - offset, std::numeric_limits<int>::max()));
+                linalg::disjoint_sum_bcast(matrix.data() + offset, count,
+                                           context);
+                offset += count;
+            }
+        };
+        gather(Ktemp);
+        if (covariance_derivatives != nullptr)
+            for (std::size_t k = 1; k < covariance_derivatives->size(); ++k)
+                gather((*covariance_derivatives)[k]);
+    }
     if (covariance_derivatives != nullptr)
         covariance_derivatives->front() = Ktemp;
     return true;
@@ -467,12 +482,12 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         const pairlocal::Weights weights = pairlocal::weightsFromLogParameters(
             theta_local, geom.pair_local.n_pt);
         if (weights.valid) {
-            if (replicated != nullptr) *replicated = true;
+            if (replicated != nullptr) *replicated = do_reduce;
             ++gpr.pair_local_assemblies_for_testing_;
             return assemblePairLocalCovariance(
                 workspace, geom.pair_local, weights, Ktemp,
                 covariance_derivatives, derivative_indices, contraction_weight,
-                contractions, serial_per_rank);
+                contractions, do_reduce, serial_per_rank);
         }
         if (std::getenv("GPR_GEOM_DEBUG"))
             std::fprintf(stderr,
@@ -1872,7 +1887,6 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     // constant block and noise diagonal: disjoint support keeps the
     // Allreduce exact, and the rank-local const + lik adds reproduce
     // the single-rank assembly order bit-for-bit at every rank count.
-    // The pair-local tiles are whole on every rank and need no sum.
     if (!replicated && !serial_per_rank && _st.nprocs() > 1) {
         backend().disjoint_sum_bcast(Ktemp.data(),
                                      static_cast<int>(Ktemp.size()));
