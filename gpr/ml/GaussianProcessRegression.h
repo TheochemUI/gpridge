@@ -1810,7 +1810,8 @@ public:
     {
         return variance_subset_queries_;
     }
-    [[nodiscard]] std::size_t varianceSubsetFactorizationsForTesting() const noexcept
+    [[nodiscard]] std::size_t varianceSubsetFactorizationsForTesting()
+        const noexcept
     {
         return variance_subset_factorizations_;
     }
