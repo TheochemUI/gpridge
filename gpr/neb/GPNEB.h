@@ -1376,6 +1376,11 @@ enum class OieLowerBarrierAction {
 [[nodiscard]] const char* oieLowerBarrierActionName(
     OieLowerBarrierAction action) noexcept;
 
+/// Continuation learns from measured climbing forces in its active phase.
+/// NaN marks a missing measurement; surrogate forces carry no reward.
+[[nodiscard]] double oieContinuationMerit(
+    bool ci_active, bool climbing_image_converged_only, const NEBPath& path);
+
 /// Reward of a restore-or-continue decision: the relative improvement of the
 /// best merit measured before the decision. The retained climb holds that
 /// best merit, so a restore returns the merit to it and earns zero unless the
