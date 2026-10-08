@@ -97,6 +97,27 @@ SCHEME_I_HD int scheme_i_split(const double* values, int length, int bits,
     return count;
 }
 
+SCHEME_I_HD int scheme_i_slice_cap(const double* values, int length, int bits)
+{
+    int hi = 0;
+    int lo = 0;
+    bool any = false;
+    const int step = bits < 1 ? 1 : bits;
+    for (int i = 0; i < length; ++i) {
+        if (values[i] == 0.0 || !scheme_ii_isfinite(values[i])) continue;
+        int exponent = 0;
+        const double magnitude = values[i] < 0.0 ? -values[i] : values[i];
+        scheme_ii_frexp(magnitude, &exponent);
+        if (!any || exponent > hi) hi = exponent;
+        if (!any || exponent < lo) lo = exponent;
+        any = true;
+    }
+    if (!any) return 1;
+    const int span = hi - lo;
+    const int cap = span / step + 4;
+    return cap < 1 ? 1 : cap;
+}
+
 SCHEME_I_HD double schemeIProductRaw(const double* left, const double* right,
                                      int length)
 {
@@ -104,7 +125,11 @@ SCHEME_I_HD double schemeIProductRaw(const double* left, const double* right,
         return scheme_ii_nan();
     if (length == 0) return 0.0;
     const int bits = scheme_i_slice_bits(length);
-    constexpr int cap = 64;
+    int cap = scheme_i_slice_cap(left, length, bits);
+    const int right_cap = scheme_i_slice_cap(right, length, bits);
+    if (right_cap > cap) cap = right_cap;
+    if ((unsigned)cap > 65535u || (unsigned)length > 16777216u)
+        return scheme_ii_nan();
     double* left_slices = static_cast<double*>(
         malloc(sizeof(double) * static_cast<size_t>(cap) * length));
     double* right_slices = static_cast<double*>(

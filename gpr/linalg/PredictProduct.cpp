@@ -54,6 +54,10 @@ Launch kernelFloatEntry(const char* name)
 bool nativeBinary64Fallback(const double* left, const double* right, int length,
                             double& native)
 {
+    if (length <= 0) {
+        native = 0.0;
+        return false;
+    }
     bool exceptional = false;
     native = left[0] * right[0];
     auto mark = [&](double a, double b, double product) {
@@ -168,6 +172,7 @@ void evaluateStoredProducts(const StoredProduct* products, int count,
     if (mode == ProductMode::KernelFloat) {
         bool exceptional = false;
         for (int i = 0; i < count; ++i) {
+            if (products[i].length <= 0) continue;
             double native = 0.0;
             if (nativeBinary64Fallback(products[i].left, products[i].right,
                                        products[i].length, native))

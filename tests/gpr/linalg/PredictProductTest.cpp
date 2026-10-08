@@ -435,3 +435,43 @@ TEST(PredictProduct, DeviceModesKeepCancellationAndBinary64Exceptions)
     }
     ASSERT_TRUE(gpr::linalg::selectPredictProduct(nullptr));
 }
+
+TEST(PredictProduct, SchemeIRawKeepsAWideExponentSpan)
+{
+    constexpr int length = 73;
+    double left[length];
+    double right[length];
+    for (int i = 0; i < length; ++i) {
+        left[i] = std::ldexp(1.0, -900 + 25 * i);
+        right[i] = 1.0;
+    }
+    const double expected = 0x1.0000008000004p+900;
+    const double raw = gpr::linalg::schemeIProductRaw(left, right, length);
+    std::cout << "scheme_i_raw_wide=" << std::hexfloat << raw
+              << std::defaultfloat << std::endl;
+    EXPECT_EQ(raw, expected);
+    ASSERT_TRUE(gpr::linalg::selectPredictProduct("scheme1"));
+    const double shipped = gpr::linalg::evaluateStoredProduct(
+        left, right, length, gpr::linalg::productMode());
+    std::cout << "scheme1_wide=" << std::hexfloat << shipped
+              << std::defaultfloat << std::endl;
+    EXPECT_EQ(shipped, expected);
+    ASSERT_TRUE(gpr::linalg::selectPredictProduct(nullptr));
+}
+
+TEST(PredictProduct, EmptyKernelFloatBatchIsZero)
+{
+    const gpr::linalg::StoredProduct empty{nullptr, nullptr, 0};
+    double stored = 1.0;
+    gpr::linalg::evaluateStoredProducts(
+        &empty, 1, gpr::linalg::ProductMode::KernelFloat, &stored);
+    EXPECT_EQ(stored, 0.0);
+    gpr::linalg::PredictProduct product(gpr::linalg::ProductMode::KernelFloat);
+    const std::vector<const gpr::linalg::PredictProduct*> batch{&product};
+    std::vector<double> values{1.0};
+    gpr::linalg::PredictProduct::evaluateTogether(batch, values);
+    ASSERT_EQ(values.size(), 1u);
+    EXPECT_EQ(values[0], 0.0);
+    std::cout << "empty_kernel_float=" << stored << " together=" << values[0]
+              << std::endl;
+}
