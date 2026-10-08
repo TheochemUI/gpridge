@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <cmath>
 
 #include "../../backend/Macros.h"
@@ -67,12 +68,13 @@ inline bool cholesky_rank_update(
             global_rows.push_back(i);
     Eigen::VectorXd update = vector;
     std::vector<double> row_update(static_cast<std::size_t>(rows));
-    std::vector<double> rotations(1 + 2 * static_cast<std::size_t>(block));
+    std::vector<double> rotations(
+        1 + 2 * static_cast<std::size_t>(std::min(block, n)));
     MPI_Comm row_comm = MPI_COMM_NULL;
     MPI_Comm_split(state.world_comm(), state.myrow(), state.mycol(), &row_comm);
     double* factor = state.cached_L_mut();
     bool valid = true;
-    for (int first = 0; first < n; first += block) {
+    for (int first = 0; first < n;) {
         const int width = std::min(block, n - first);
         const int end = first + width;
         const int owner_row = (first / block) % state.nprow();
@@ -141,6 +143,7 @@ inline bool cholesky_rank_update(
         MPI_Bcast(row_update.data(), rows, MPI_DOUBLE, owner_col, row_comm);
         for (int local_row = 0; local_row < rows; ++local_row)
             update(global_rows[local_row]) = row_update[local_row];
+        first = end;
     }
     MPI_Comm_free(&row_comm);
     if (!valid) state.invalidate_L();

@@ -274,6 +274,68 @@ TEST(ScalapackBackendTest, ConstantUpdatePreservesSmallNoiseAndInverse)
     EXPECT_TRUE(state.has_cached_L());
 }
 
+TEST(ScalapackBackendTest, BlockedConstantUpdateMatchesSequentialRotations)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    for (const int grid_rows: {1, ranks, 0}) {
+        for (const int block: {1, 3, 8, 32}) {
+            ScopedDistributedGrid grid(block, grid_rows);
+            for (const int n: {1, 5, 17}) {
+                SCOPED_TRACE(::testing::Message()
+                             << "grid rows=" << grid_rows << " block=" << block
+                             << " order=" << n);
+                gpr::EigenMatrix base = gpr::EigenMatrix::Zero(n, n);
+                Eigen::VectorXd update(n);
+                for (int j = 0; j < n; ++j) {
+                    base(j, j) = 0.5 + 0.1 * j;
+                    update(j) = j % 3 == 0 ? 0.0 : 0.25 * (j % 5 - 2);
+                    for (int i = j + 1; i < n; ++i)
+                        base(i, j) = 0.02 * ((i + 3 * j) % 7 - 3);
+                }
+                int descriptor[9];
+                auto local = state.scatter(base, n, n, descriptor);
+                state.cache_L(std::move(local), descriptor, n);
+                gpr::EigenMatrix expected = base;
+                ASSERT_TRUE(gpr::linalg::rank_one_update_lower(expected, update));
+                gpr::EigenMatrix implicit;
+                ASSERT_TRUE(gpr::linalg::cholesky_rank_update(implicit, update));
+                const gpr::EigenMatrix actual = gather_cached_L(true);
+                ASSERT_EQ(actual.rows(), n);
+                ASSERT_EQ(actual.cols(), n);
+                EXPECT_EQ(std::memcmp(actual.data(), expected.data(),
+                                      static_cast<std::size_t>(n) * n * sizeof(double)),
+                          0);
+                const gpr::EigenMatrix covariance =
+                    base * base.transpose() + update * update.transpose();
+                EXPECT_LT((actual * actual.transpose() - covariance).norm(),
+                          1e-13 * covariance.norm());
+            }
+        }
+    }
+}
+
+TEST(ScalapackBackendTest, BlockedConstantUpdateInvalidatesOnAnInteriorPivot)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    for (const int grid_rows: {1, ranks, 0}) {
+        ScopedDistributedGrid grid(3, grid_rows);
+        const int n = 11;
+        gpr::EigenMatrix lower = gpr::EigenMatrix::Identity(n, n);
+        lower(4, 4) = -1.0;
+        int descriptor[9];
+        auto local = state.scatter(lower, n, n, descriptor);
+        state.cache_L(std::move(local), descriptor, n);
+        gpr::EigenMatrix implicit;
+        EXPECT_FALSE(gpr::linalg::cholesky_rank_update(
+            implicit, Eigen::VectorXd::Ones(n)));
+        EXPECT_FALSE(state.has_cached_L());
+    }
+}
+
 TEST(ScalapackBackendTest, ExplicitInverseKeepsCachedFactorAndSolvesConsistent)
 {
     ScopedDistributedGrid grid(2, 0);
