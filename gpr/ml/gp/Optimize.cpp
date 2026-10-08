@@ -82,6 +82,12 @@ struct TrainingGeometryObjective {
     GaussianProcessRegression& gp;
     const TrainingKernelGeometry& geometry;
 
+    bool canDeferGradient() const
+    {
+        return gp.getHyperparameterObjectiveMode() ==
+               HyperparameterObjectiveMode::MAP;
+    }
+
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind,
@@ -155,6 +161,12 @@ struct TrainingGeometryObjective {
 struct CanonicalDistributedMapObjective {
     GaussianProcessRegression& gp;
     const TrainingKernelGeometry& geometry;
+
+    bool canDeferGradient() const
+    {
+        return gp.getHyperparameterObjectiveMode() ==
+               HyperparameterObjectiveMode::MAP;
+    }
 
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
