@@ -6,11 +6,15 @@
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 #include "../../../gpr/linalg/CertifiedProduct.h"
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/OzakiScheme.h"
 #include "../../../gpr/linalg/OzakiSchemeII.h"
+#include "gpr/auxiliary/PairCutoff.h"
+#include "gpr/covariance_functions/SexpatCF.h"
+#include "gpr/ml/GaussianProcessRegression.h"
 
 namespace {
 
@@ -20,6 +24,140 @@ double throughSum(const double* left, const double* right, int length)
     for (int i = 0; i < length; ++i)
         sum.addProduct(left[i], right[i]);
     return sum.value();
+}
+
+// Column (2^54, 1, -2^54). A plain product with (1, 1, 1) loses the 1.
+struct CancellationColumn {
+    void calculateCovarianceMatrix(const gpr::Coord& left, gpr::Coord&,
+                                   gpr::FieldMatrixd& covariance) const
+    {
+        covariance.resize(left.rows(), 1);
+        covariance.setZero();
+        if (left.rows() != 3) return;
+        covariance(0, 0) = 0x1p54;
+        covariance(1, 0) = 1.0;
+        covariance(2, 0) = -0x1p54;
+    }
+
+    void ginput2(const gpr::Coord& left, gpr::Coord& right,
+                 gpr::FieldMatrixIdx&,
+                 std::vector<gpr::FieldMatrixd>& blocks) const
+    {
+        blocks.resize(1);
+        blocks[0] = gpr::FieldMatrixd::Zero(left.rows(), right.rows());
+    }
+
+    void ginput3(const gpr::Coord& left, gpr::Coord& right,
+                 gpr::FieldMatrixIdx&, gpr::FieldMatrixIdx&,
+                 std::vector<gpr::FieldMatrixd>& blocks) const
+    {
+        blocks.resize(1);
+        blocks[0] = gpr::FieldMatrixd::Zero(left.rows(), right.rows());
+    }
+
+    void ginput4(const gpr::Coord& left, gpr::Coord& right,
+                 gpr::FieldMatrixIdx&,
+                 std::vector<gpr::FieldMatrixd>& blocks) const
+    {
+        blocks.resize(1);
+        blocks[0] = gpr::FieldMatrixd::Zero(left.rows(), right.rows());
+    }
+};
+
+class StoredProductMean final : public gpr::GaussianProcessRegression {
+public:
+    void installCancelledWeights()
+    {
+        setHssvdBackend(false);
+        getConstantCovarianceFunction().setConstSigma2(1.0);
+        getSexpAtCovarianceFunction().setMagnSigma2(0.0);
+        R_matrix = gpr::EigenMatrix::Zero(3, 1);
+        R_indices = Eigen::VectorXd::Zero(3);
+        a.resize(3);
+        a << 0x1p54, 1.0, -0x1p54;
+    }
+
+    double predictEnergy()
+    {
+        gpr::Observation query;
+        query.R = gpr::Coord::Zero(1, 1);
+        calculatePotential(query);
+        return query.E(0, 0);
+    }
+
+    double crossCovariance()
+    {
+        CancellationColumn covariance;
+        const gpr::EigenMatrix train = gpr::EigenMatrix::Zero(3, 1);
+        const gpr::EigenMatrix query = gpr::EigenMatrix::Zero(1, 1);
+        const Eigen::VectorXd train_index = Eigen::VectorXd::Zero(3);
+        const Eigen::VectorXd query_index = Eigen::VectorXd::Zero(1);
+        Eigen::VectorXd train_unique, query_unique;
+        extractUniqueIndices(train_index, train_unique);
+        extractUniqueIndices(query_index, query_unique);
+        Eigen::VectorXd weights(3);
+        weights << 1.0, 1.0, 1.0;
+        Eigen::VectorXd output;
+        accumulateCrossCovarianceMatVecLocal(
+            train, query, train_index, train_unique, query_index, query_unique,
+            covariance, weights, output, false, true);
+        return output(0);
+    }
+};
+
+gpr::AtomsConfiguration cancellationConfiguration()
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.atoms_mov.positions = gpr::Coord::Zero(1, 6);
+    configuration.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    configuration.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    configuration.n_pt = 1;
+    configuration.pair_cutoff = 5.0;
+    configuration.pair_cutoff_width = 1.0;
+    configuration.cell[0] = configuration.cell[4] = configuration.cell[8] =
+        20.0;
+    return configuration;
+}
+
+gpr::Coord cancellationGeometry()
+{
+    gpr::Coord geometry(1, 6);
+    geometry << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    return geometry;
+}
+
+// Identical geometries make every kernel 1. Energy coefficients are the
+// cancellation triple. Length 1 and a unit separation along x turn the
+// gradient weights 2^53, 1/2, -2^53 into that same triple on one Cartesian
+// slot and its negative on the other atom.
+void sexpatCancelledMean(double& energy, double& gradient, double& opposite)
+{
+    const gpr::AtomsConfiguration configuration = cancellationConfiguration();
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(configuration);
+    primitive.setMagnSigma2(1.0);
+    primitive.setLengthScale(1.0);
+    const gpr::Sexpat kernel(primitive);
+    const gpr::Coord geometry = cancellationGeometry();
+    gpr::Coord training(3, 6);
+    training.row(0) = geometry.row(0);
+    training.row(1) = geometry.row(0);
+    training.row(2) = geometry.row(0);
+    Eigen::VectorXd alpha_energy(3);
+    alpha_energy << 0x1p54, 1.0, -0x1p54;
+    Eigen::VectorXd alpha_gradient = Eigen::VectorXd::Zero(21);
+    alpha_gradient(3) = 0x1p53;
+    alpha_gradient(4) = 0.5;
+    alpha_gradient(5) = -0x1p53;
+    Eigen::VectorXd mu_energy = Eigen::VectorXd::Zero(1);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        mu_gradient = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                    Eigen::RowMajor>::Zero(1, 6);
+    kernel.predictMeanAlphaK(training, geometry, alpha_energy, alpha_gradient,
+                             mu_energy, mu_gradient);
+    energy = mu_energy(0);
+    gradient = mu_gradient(0, 0);
+    opposite = mu_gradient(0, 3);
 }
 
 }  // namespace
@@ -35,11 +173,33 @@ TEST(PredictProduct, SelectorMatchesCompensatedAndNamesEachMode)
     for (int i = 0; i < length; ++i)
         neumaier.addProduct(left[i], right[i]);
     const double expected = neumaier.value();
+    const auto features = gpr::cutoffPairFeatures(cancellationGeometry(),
+                                                  cancellationConfiguration());
+    ASSERT_EQ(features.size(), 1u);
+    ASSERT_EQ(features[0].size(), 1u);
+    ASSERT_DOUBLE_EQ(features[0][0].gradient(0), -1.0);
 
+    StoredProductMean model;
+    model.installCancelledWeights();
     const auto evaluate = [&](const char* label) {
         const double result = gpr::linalg::evaluateStoredProduct(
             left, right, length, gpr::linalg::productMode());
-        std::cout << label << result << std::endl;
+        const double predict_energy = model.predictEnergy();
+        const double gpr_result = model.crossCovariance();
+        double sexpat_energy = 0.0;
+        double sexpat_gradient = 0.0;
+        double sexpat_opposite = 0.0;
+        sexpatCancelledMean(sexpat_energy, sexpat_gradient, sexpat_opposite);
+        std::cout << label << result << " predict_energy=" << predict_energy
+                  << " gpr_result=" << gpr_result
+                  << " sexpat_energy=" << sexpat_energy
+                  << " sexpat_gradient=" << sexpat_gradient
+                  << " sexpat_opposite=" << sexpat_opposite << std::endl;
+        EXPECT_EQ(predict_energy, expected);
+        EXPECT_EQ(gpr_result, expected);
+        EXPECT_EQ(sexpat_energy, expected);
+        EXPECT_EQ(sexpat_gradient, expected);
+        EXPECT_EQ(sexpat_opposite, -expected);
         return result;
     };
 
