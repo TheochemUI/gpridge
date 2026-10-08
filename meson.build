@@ -1364,7 +1364,7 @@ if get_option('with_tests')
         workdir: meson.project_source_root(),
         env: test_env,
     )
-    if linalg_backend in ['scalapack', 'slate'] and readcon_db_dep.found()
+    if linalg_backend in ['scalapack', 'slate'] and use_readcon_db
         test(
             'test_gprd_seed_archive_np4',
             find_program('mpiexec', 'mpirun'),
