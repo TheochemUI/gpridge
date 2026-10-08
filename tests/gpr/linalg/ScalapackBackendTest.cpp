@@ -298,14 +298,17 @@ TEST(ScalapackBackendTest, BlockedConstantUpdateMatchesSequentialRotations)
                 auto local = state.scatter(base, n, n, descriptor);
                 state.cache_L(std::move(local), descriptor, n);
                 gpr::EigenMatrix expected = base;
-                ASSERT_TRUE(gpr::linalg::rank_one_update_lower(expected, update));
+                ASSERT_TRUE(
+                    gpr::linalg::rank_one_update_lower(expected, update));
                 gpr::EigenMatrix implicit;
-                ASSERT_TRUE(gpr::linalg::cholesky_rank_update(implicit, update));
+                ASSERT_TRUE(
+                    gpr::linalg::cholesky_rank_update(implicit, update));
                 const gpr::EigenMatrix actual = gather_cached_L(true);
                 ASSERT_EQ(actual.rows(), n);
                 ASSERT_EQ(actual.cols(), n);
-                EXPECT_EQ(std::memcmp(actual.data(), expected.data(),
-                                      static_cast<std::size_t>(n) * n * sizeof(double)),
+                EXPECT_EQ(std::memcmp(
+                              actual.data(), expected.data(),
+                              static_cast<std::size_t>(n) * n * sizeof(double)),
                           0);
                 const gpr::EigenMatrix covariance =
                     base * base.transpose() + update * update.transpose();
