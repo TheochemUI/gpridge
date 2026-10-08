@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +46,71 @@ Launch kernelFloatEntry(const char* name)
         std::abort();
     }
     return entry;
+}
+
+// NaN, infinity, and signed zero are outside the Ozaki and kernel_float
+// products. The native binary64 dot is the fallback, including the sign of
+// zero.
+bool nativeBinary64Fallback(const double* left, const double* right, int length,
+                            double& native)
+{
+    bool exceptional = false;
+    native = 0.0;
+    for (int i = 0; i < length; ++i) {
+        const double a = left[i];
+        const double b = right[i];
+        if (!std::isfinite(a) || !std::isfinite(b) ||
+            (a == 0.0 && std::signbit(a)) || (b == 0.0 && std::signbit(b)))
+            exceptional = true;
+        const double product = a * b;
+        if (!std::isfinite(product) ||
+            (product == 0.0 && std::signbit(product)))
+            exceptional = true;
+        native += product;
+    }
+    if (!std::isfinite(native) || (native == 0.0 && std::signbit(native)))
+        exceptional = true;
+    return exceptional;
+}
+
+void* emulatedProductLibrary()
+{
+    static void* const handle = []() -> void* {
+        const char* path = std::getenv("GPR_EMULATED_PRODUCT_LIB");
+        if (path == nullptr || path[0] == '\0') return nullptr;
+        void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+        if (library == nullptr) {
+            std::fprintf(stderr, "GPR_EMULATED_PRODUCT_LIB: %s\n", dlerror());
+            std::abort();
+        }
+        return library;
+    }();
+    return handle;
+}
+
+template <class Launch>
+Launch emulatedEntry(const char* name)
+{
+    const auto entry =
+        reinterpret_cast<Launch>(dlsym(emulatedProductLibrary(), name));
+    if (entry == nullptr) {
+        std::fprintf(stderr, "GPR_EMULATED_PRODUCT_LIB: %s\n", dlerror());
+        std::abort();
+    }
+    return entry;
+}
+
+double deviceSchemeProduct(const char* symbol, const double* left,
+                           const double* right, int length)
+{
+    using Launch = int (*)(const double*, const double*, int, double*);
+    const Launch launch = emulatedEntry<Launch>(symbol);
+    double total = 0.0;
+    if (launch(left, right, length, &total) != 0) {
+        std::fprintf(stderr, "%s: device product failed\n", symbol);
+        std::abort();
+    }
+    return total;
 }
 
 double kernelFloatProduct(const double* left, const double* right, int length)
@@ -99,7 +165,21 @@ void evaluateStoredProducts(const StoredProduct* products, int count,
             throw std::invalid_argument("invalid operands in product batch");
     }
     if (mode == ProductMode::KernelFloat) {
-        kernelFloatProducts(products, count, values);
+        bool exceptional = false;
+        for (int i = 0; i < count; ++i) {
+            double native = 0.0;
+            if (nativeBinary64Fallback(products[i].left, products[i].right,
+                                       products[i].length, native))
+                exceptional = true;
+        }
+        if (!exceptional)
+            kernelFloatProducts(products, count, values);
+        else {
+            for (int i = 0; i < count; ++i)
+                values[i] =
+                    evaluateStoredProduct(products[i].left, products[i].right,
+                                          products[i].length, mode);
+        }
     } else {
         for (int i = 0; i < count; ++i)
             values[i] = evaluateStoredProduct(
@@ -163,18 +243,35 @@ double evaluateStoredProduct(const double* left, const double* right,
                              int length, ProductMode mode)
 {
     if (length <= 0) return 0.0;
+    const bool emulated = mode == ProductMode::SchemeI ||
+                          mode == ProductMode::SchemeII ||
+                          mode == ProductMode::KernelFloat;
+    if (emulated) {
+        double native = 0.0;
+        if (nativeBinary64Fallback(left, right, length, native)) return native;
+    }
     if (mode == ProductMode::SchemeI || mode == ProductMode::SchemeII) {
         double certified;
         if (tryCertifiedProduct(left, right, length, certified))
             return certified;
     }
+    const char* device_library = std::getenv("GPR_EMULATED_PRODUCT_LIB");
+    const bool on_device =
+        device_library != nullptr && device_library[0] != '\0';
     if (mode == ProductMode::SchemeI) {
+        if (on_device)
+            return deviceSchemeProduct("scheme_i_product_launch_v1", left,
+                                       right, length);
         Eigen::Map<const Eigen::VectorXd> left_terms(left, length);
         Eigen::Map<const Eigen::VectorXd> right_terms(right, length);
         return schemeIProduct(left_terms, right_terms);
     }
-    if (mode == ProductMode::SchemeII)
+    if (mode == ProductMode::SchemeII) {
+        if (on_device)
+            return deviceSchemeProduct("scheme_ii_native_launch_v1", left,
+                                       right, length);
         return schemeIIProductRaw(left, right, length);
+    }
     if (mode == ProductMode::KernelFloat)
         return kernelFloatProduct(left, right, length);
     CompensatedSum sum;

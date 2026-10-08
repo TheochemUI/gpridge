@@ -29,6 +29,9 @@ SchemeISlices splitSchemeI(const Eigen::Ref<const Eigen::VectorXd>& values);
 /// Sum the exact slice products. The split and this accumulation are separate.
 double accumulateSchemeI(const SchemeISlices& left, const SchemeISlices& right);
 
+/// Scheme I product of two length-n factors in term order.
+double schemeIProductRaw(const double* left, const double* right, int length);
+
 /// Scheme I product of two equally shaped operands, in the same term order
 /// as the compensated predict contraction (column, then row).
 template <typename Left, typename Right>

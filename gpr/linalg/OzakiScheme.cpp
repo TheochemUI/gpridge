@@ -4,6 +4,7 @@
 #include "OzakiScheme.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 
 #include "OzakiSchemeII.h"
@@ -143,5 +144,9 @@ double accumulateSchemeI(const SchemeISlices& left, const SchemeISlices& right)
     }
     return total.value();
 }
+
+#define SCHEME_I_HD
+#include "SchemeIProduct.inl"
+#undef SCHEME_I_HD
 
 }  // namespace gpr::linalg
