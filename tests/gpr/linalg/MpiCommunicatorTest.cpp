@@ -6,10 +6,10 @@
 #include <limits>
 #include <memory>
 
+#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/covariance_functions/AdditivePairKernel.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
-#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/linalg/MpiCommunicator.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
@@ -83,7 +83,8 @@ TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
     configure(serial);
     configure(collective);
     gpr::TrainingKernelGeometry geometry;
-    ASSERT_TRUE(serial.prepareTrainingKernelGeometry(packed, indices, geometry));
+    ASSERT_TRUE(
+        serial.prepareTrainingKernelGeometry(packed, indices, geometry));
     ASSERT_TRUE(geometry.pair_local.valid);
     gpr::EigenMatrix expected, actual;
     ASSERT_TRUE(serial.evaluateTrainingCovarianceMatrixFromGeometry(
