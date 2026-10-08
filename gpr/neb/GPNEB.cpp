@@ -7590,6 +7590,10 @@ std::vector<EvalResult> parallelEvaluate(
                                                               context);
             try {
                 auto [e, g] = oracle(points[i]);
+                if (g.size() != D) {
+                    throw std::runtime_error(
+                        "oracle gradient dimension differs from its position");
+                }
                 results[i].energy = e;
                 results[i].gradient = g;
             } catch (const OracleSessionRestartRequested&) {
