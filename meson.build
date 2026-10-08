@@ -1462,6 +1462,31 @@ if get_option('with_tests')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    if use_readcon and host_machine.system() == 'linux'
+        shutdown_probe = shared_library(
+            'native_shutdown_probe',
+            'tests/gpr/NativeShutdownProbe.cpp',
+            install: false,
+        )
+        shutdown_args = [
+            meson.project_source_root() / 'tests/gpr/native_shutdown.py',
+            '--binary', gprn, '--probe', shutdown_probe,
+        ]
+        test(
+            'test_gprn_shutdown', find_program('python3'),
+            args: shutdown_args, env: test_env, timeout: 60,
+        )
+        if linalg_backend in ['scalapack', 'slate']
+            test(
+                'test_gprn_shutdown_np4', find_program('python3'),
+                args: shutdown_args + [
+                    '--launcher', find_program('mpiexec', 'mpirun').full_path(),
+                    '--ranks', '4',
+                ],
+                env: test_env, timeout: 60,
+            )
+        endif
+    endif
 
     run_command(
         'bash',
