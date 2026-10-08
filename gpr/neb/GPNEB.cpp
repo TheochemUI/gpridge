@@ -2128,8 +2128,7 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
         if (!(image.energy > saddle.energy)) continue;
         const double atomic_force = saddleForceMagnitude(image.gradient);
         if (std::isfinite(force_quiet_tol) && force_quiet_tol >= 0.0 &&
-            std::isfinite(atomic_force) &&
-            atomic_force <= force_quiet_tol) {
+            std::isfinite(atomic_force) && atomic_force <= force_quiet_tol) {
             return false;
         }
     }
@@ -15464,8 +15463,9 @@ GPNEBResult runGpOieNeb(
                 .add("ci_gp_force", ci_candidate_gp_force)
                 .add("ci_true_force", ci_force_now)
                 .add("max_band_force", max_oracle_force)
-                .add("max_measured_neb_force",
-                     detail::summarizeOieBandForces(path).max_measured_neb_force)
+                .add(
+                    "max_measured_neb_force",
+                    detail::summarizeOieBandForces(path).max_measured_neb_force)
                 .add("measured_images",
                      detail::summarizeOieBandForces(path).measured_images)
                 .add("max_variance", max_chain_var)
@@ -16755,8 +16755,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ci_active = true;
         }
         if (config.climbing_image && ci_active) {
-            if (model_free_one_image &&
-                detail::hasUnevaluatedInterior(path)) {
+            if (model_free_one_image && detail::hasUnevaluatedInterior(path)) {
                 detail::assignClimbingImageFromEvaluatedEnergies(path);
             } else {
                 path.enableClimbingImage();
@@ -16965,9 +16964,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     if (model_free_one_image && detail::hasUnevaluatedInterior(path)) {
         const int evaluated_hi =
             detail::highestEvaluatedInteriorImageIndex(path);
-        result.max_energy_image = evaluated_hi > 0
-                                      ? evaluated_hi
-                                      : path.highestEnergyImageIndex();
+        result.max_energy_image =
+            evaluated_hi > 0 ? evaluated_hi : path.highestEnergyImageIndex();
     } else {
         result.max_energy_image = path.highestEnergyImageIndex();
     }
