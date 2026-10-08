@@ -1400,7 +1400,10 @@ struct OieContinuationArm {
 /// A decision stays pending until its measured climbing force is available.
 class OieContinuationRewards {
 public:
-    [[nodiscard]] bool pending() const noexcept { return selected_ >= 0; }
+    [[nodiscard]] bool pending() const noexcept
+    {
+        return selected_ >= 0;
+    }
     [[nodiscard]] const OieContinuationArm& arm(bool restore) const noexcept
     {
         return restore ? restore_ : continue_;
