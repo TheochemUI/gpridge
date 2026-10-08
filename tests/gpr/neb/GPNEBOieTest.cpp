@@ -3206,6 +3206,43 @@ TEST(GPNEBTest, ContinuationExploresBothArmsAfterZeroRewards)
     EXPECT_LT(restores, 128);
 }
 
+TEST(GPNEBTest, ContinuationFractionalRewardsHaveTheSpecifiedBetaMean)
+{
+    gpr::neb::detail::OieContinuationRewards rewards;
+    rewards.observe(1.0);
+    ASSERT_TRUE(rewards.begin(true, 1.0));
+    rewards.observe(0.75);
+    ASSERT_TRUE(rewards.begin(true, 0.75));
+    rewards.observe(0.5625);
+    ASSERT_DOUBLE_EQ(rewards.arm(true).reward_sum, 0.5);
+    std::mt19937_64 rng(7);
+    double sum = 0.0;
+    constexpr int draws = 16384;
+    for (int sample = 0; sample < draws; ++sample) {
+        const double reward = gpr::neb::detail::sampleOieContinuationReward(
+            rewards.arm(true), rng);
+        ASSERT_GT(reward, 0.0);
+        ASSERT_LT(reward, 1.0);
+        sum += reward;
+    }
+    EXPECT_NEAR(sum / draws, 0.375, 0.02);
+}
+
+TEST(GPNEBTest, NegativeContinuationForcesCannotSupplyAReward)
+{
+    EXPECT_TRUE(std::isnan(gpr::neb::detail::oieContinuationReward(1.0, -0.1)));
+    gpr::neb::detail::OieContinuationRewards rewards;
+    rewards.observe(1.0);
+    ASSERT_TRUE(rewards.begin(true, 1.0));
+    rewards.observe(-0.1);
+    EXPECT_TRUE(rewards.pending());
+    EXPECT_EQ(rewards.arm(true).pulls, 0);
+    rewards.observe(0.75);
+    EXPECT_FALSE(rewards.pending());
+    EXPECT_EQ(rewards.arm(true).pulls, 1);
+    EXPECT_DOUBLE_EQ(rewards.arm(true).reward_sum, 0.25);
+}
+
 TEST(GPNEBTest, LowerBarrierActionRequiresPathEvidence)
 {
     using gpr::neb::detail::OieLowerBarrierAction;
