@@ -9010,6 +9010,34 @@ GPNEBResult runGpOieNeb(
     // refused geometry is a failed measurement, not an abort: it appends
     // no row and is not asked again while an image sits on it.
     std::vector<Eigen::VectorXd> oracle_refused_geometries;
+    const geometry::ElementPairContactFloor acquisition_contact_floor =
+        config.n_atoms > 1 && config.trust_ratio_at_limit > 0.0 &&
+                config.trust_ratio_at_limit < 1.0
+            ? geometry::ElementPairContactFloor(
+                  config.trust_ratio_at_limit *
+                      std::min(geometry::minimumPairDistance(
+                                   path.image(0).positions, config.cell),
+                               geometry::minimumPairDistance(
+                                   path.image(path.numImages() - 1).positions,
+                                   config.cell)),
+                  domain_atomic_numbers)
+            : geometry::ElementPairContactFloor();
+    auto oracleGeometryRefused = [&](const Eigen::VectorXd& positions) {
+        return std::any_of(oracle_refused_geometries.begin(),
+                           oracle_refused_geometries.end(),
+                           [&](const Eigen::VectorXd& refused) {
+                               return detail::positionsCoincide(positions,
+                                                                 refused);
+                           });
+    };
+    auto oracleGeometryAdmissible = [&](const Eigen::VectorXd& positions) {
+        return !oracleGeometryRefused(positions) &&
+               !acquisition_contact_floor.violated(positions, config.cell);
+    };
+    auto rememberOracleRefusal = [&](const Eigen::VectorXd& positions) {
+        if (!oracleGeometryRefused(positions))
+            oracle_refused_geometries.push_back(positions);
+    };
     detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
     detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;
     // Barrier of the last certified-best snapshot whose restore fired
@@ -9500,6 +9528,22 @@ GPNEBResult runGpOieNeb(
 #endif
         FixedPointProposalKind fixed_point_applied_kind =
             FixedPointProposalKind::None;
+        // Every required candidate must be measurable. A refused candidate
+        // cannot acquire the evidence needed to apply a pending band.
+        for (int i = 1;
+             i + 1 < static_cast<int>(
+                         pending_fixed_point.candidate_positions.size());
+             ++i) {
+            if (pending_fixed_point.climbing_image > 0 &&
+                std::abs(i - pending_fixed_point.climbing_image) > 1)
+                continue;
+            const auto& candidate = pending_fixed_point.candidate_positions[i];
+            if (!detail::hasPosition(training_obs, candidate) &&
+                !oracleGeometryAdmissible(candidate)) {
+                pending_fixed_point.clear();
+                break;
+            }
+        }
         if (pending_band_action.active() &&
             !pending_band_action.sourceMatches(
                 interiorPositionSignature(path))) {
@@ -11845,6 +11889,7 @@ GPNEBResult runGpOieNeb(
                     [&](int i, const Eigen::VectorXd& positions) {
                         return (climbing_image > 0 &&
                                 std::abs(i - climbing_image) > 1) ||
+                               !oracleGeometryAdmissible(positions) ||
                                detail::hasPosition(training_obs, positions);
                     });
             };
@@ -12071,15 +12116,6 @@ GPNEBResult runGpOieNeb(
                 image_evaluated,
                 /*require_true_handover_certificate=*/true,
                 protected_oie_ci_idx);
-        for (int i = 1; i < path.numImages() - 1; ++i) {
-            for (const Eigen::VectorXd& refused: oracle_refused_geometries) {
-                if (detail::positionsCoincide(path.image(i).positions,
-                                              refused)) {
-                    image_observed_current[static_cast<std::size_t>(i)] = 1;
-                    break;
-                }
-            }
-        }
         int ci_idx = current_observation_state.ci_idx;
         if (protected_oie_ci_idx < 1 && session &&
             detail::activateOracleTransitionFocalClimbingImage(
@@ -13076,19 +13112,7 @@ GPNEBResult runGpOieNeb(
         Observation refit_oracle_batch;
         std::vector<char> oracle_off_path_position;
         std::vector<NEBOracleEvaluationContext> oracle_context_batch;
-        const geometry::ElementPairContactFloor acquisition_contact_floor =
-            config.n_atoms > 1 && config.trust_ratio_at_limit > 0.0 &&
-                    config.trust_ratio_at_limit < 1.0
-                ? geometry::ElementPairContactFloor(
-                      config.trust_ratio_at_limit *
-                          std::min(
-                              geometry::minimumPairDistance(
-                                  path.image(0).positions, config.cell),
-                              geometry::minimumPairDistance(
-                                  path.image(path.numImages() - 1).positions,
-                                  config.cell)),
-                      domain_atomic_numbers)
-                : geometry::ElementPairContactFloor();
+        bool acquisition_refused = false;
         auto appendOracleTarget = [&](int image_idx,
                                       const Eigen::VectorXd& positions,
                                       bool off_path_position,
@@ -13099,12 +13123,22 @@ GPNEBResult runGpOieNeb(
             if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
                 return;
             }
-            if (acquisition_contact_floor.violated(positions, config.cell)) {
-                oracle_refused_geometries.push_back(positions);
-                if (log_rank == 0)
-                    neb_log() << "[contact-domain] image=" << image_idx
-                              << " acquisition rejected before evaluation"
-                              << std::endl;
+            if (!oracleGeometryAdmissible(positions)) {
+                const bool contact_violation =
+                    acquisition_contact_floor.violated(positions, config.cell);
+                rememberOracleRefusal(positions);
+                acquisition_refused = true;
+                if (log_rank == 0) {
+                    neb_log() << (contact_violation ? "[contact-domain]"
+                                                  : "[oracle-refused]")
+                              << " image=" << image_idx
+                              << " acquisition rejected before evaluation";
+                    if (contact_violation)
+                        neb_log() << " min_contact_ratio="
+                                  << acquisition_contact_floor.minimumRatio(
+                                         positions, config.cell);
+                    neb_log() << std::endl;
+                }
                 return;
             }
             for (std::size_t i = 0; i < oracle_positions_batch.size(); ++i) {
@@ -13334,8 +13368,9 @@ GPNEBResult runGpOieNeb(
                 throw;
             } catch (const std::exception& error) {
                 oracle_refused = true;
+                acquisition_refused = true;
                 for (const Eigen::VectorXd& refused: oracle_positions_batch)
-                    oracle_refused_geometries.push_back(refused);
+                    rememberOracleRefusal(refused);
                 if (log_rank == 0) {
                     neb_log() << "[oracle-refused] outer=" << outer
                               << " geometries=" << oracle_positions_batch.size()
@@ -15702,6 +15737,18 @@ GPNEBResult runGpOieNeb(
         }
         // Non-converged outers still contribute one composition snapshot.
         push_composition_trace();
+        // A refused purchase supplies no evidence. Release actions waiting on
+        // that purchase and let fixed-point recovery select admissible data
+        // or report non-convergence when it has no remaining action.
+        const bool acquisition_blocked =
+            acquisition_refused &&
+            static_cast<long>(result.oracle_calls) == outer_start_oracle_calls;
+        if (acquisition_blocked) {
+            pending_fixed_point.clear();
+            pending_band_action.clear();
+            pending_band_action_acquisition.clear();
+            frozen_sweep = false;
+        }
         // Fixed point of the outer map: no acquisition changed the
         // path or the training set, and every image position matches
         // the outer's start bitwise, so every subsequent outer
@@ -15713,8 +15760,9 @@ GPNEBResult runGpOieNeb(
         // map. A resolved measured proposal must return to that map before
         // unchanged coordinates can establish another fixed point.
         if (!result.converged && !frozen_sweep &&
-            !skip_inner_for_pending_acquisition && !skip_inner_for_handoff &&
-            !skip_inner_after_rejected_hook &&
+            (acquisition_blocked ||
+             (!skip_inner_for_pending_acquisition && !skip_inner_for_handoff &&
+              !skip_inner_after_rejected_hook)) &&
             (worst_idx < 0 || !any_oracle_path_update) &&
             training_obs.R.rows() == outer_start_ntrain &&
             // A measurement this outer is new information even when
@@ -15823,7 +15871,7 @@ GPNEBResult runGpOieNeb(
                 }
                 if (detail::shouldDeferOieFixedPointRecovery(
                         local_recovery_suppresses_replaceable_work,
-                        oracle_performed)) {
+                        oracle_performed && !acquisition_blocked)) {
                     if (config.verbose && log_rank == 0) {
                         neb_log() << "[gp_oie] outer=" << outer
                                   << " fixed-point: local recovery owns image "
