@@ -103,6 +103,23 @@ TEST(OieOracleConsensusTest, SharesSinglePositionOracleSessionRestart)
     EXPECT_EQ(local_calls, mpiRank() == 0 ? 1 : 0);
 }
 
+TEST(OieOracleConsensusTest, SharesSinglePositionGradientDimensionRefusal)
+{
+    initializeMpiIfAvailable();
+    for (const int dimension: {5, 7}) {
+        int local_calls = 0;
+        const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd&) {
+            ++local_calls;
+            return std::pair<double, Eigen::VectorXd>{
+                0.0, Eigen::VectorXd::Ones(dimension)};
+        };
+        EXPECT_THROW((void)gpr::neb::detail::evaluateOieOraclePosition(
+                         Eigen::VectorXd::Zero(6), oracle),
+                     std::runtime_error);
+        EXPECT_EQ(local_calls, mpiRank() == 0 ? 1 : 0);
+    }
+}
+
 TEST(OieOracleConsensusTest, EvaluatesEachCartesianStencilPositionOnce)
 {
     initializeMpiIfAvailable();
