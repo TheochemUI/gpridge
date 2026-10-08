@@ -1914,6 +1914,30 @@ double oieContinuationReward(double best_merit_at_pull,
     return std::max(best_merit_at_pull - merit_now, 0.0) / best_merit_at_pull;
 }
 
+bool OieContinuationRewards::begin(bool restore, double measured_merit) noexcept
+{
+    if (pending()) return false;
+    selected_ = restore ? 1 : 0;
+    reference_ = std::isfinite(best_) ? best_ : measured_merit;
+    return true;
+}
+
+void OieContinuationRewards::observe(double measured_merit) noexcept
+{
+    if (!std::isfinite(measured_merit)) return;
+    if (measured_merit > 0.0) best_ = std::min(best_, measured_merit);
+    if (!pending()) return;
+    const double reward = oieContinuationReward(reference_, measured_merit);
+    if (std::isfinite(reward)) {
+        auto& selected = selected_ == 1 ? restore_ : continue_;
+        ++selected.pulls;
+        selected.reward_sum += reward;
+        selected.reward_sum_sq += reward * reward;
+    }
+    selected_ = -1;
+    reference_ = std::numeric_limits<double>::quiet_NaN();
+}
+
 const char* oieLowerBarrierActionName(OieLowerBarrierAction action) noexcept
 {
     switch (action) {
@@ -9225,45 +9249,22 @@ GPNEBResult runGpOieNeb(
     // each arm's mean reward under the Jeffreys prior, so a restore that
     // only reproduces the previous rejection earns nothing and stops being
     // chosen, while one that leads to a lower force keeps being chosen.
-    struct ContinuationArm {
-        int pulls = 0;
-        double reward_sum = 0.0;
-        double reward_sum_sq = 0.0;
-    };
-    ContinuationArm continue_arm, restore_arm;
-    int continuation_arm_pulled = -1;
-    double continuation_best_merit = std::numeric_limits<double>::infinity();
-    double continuation_merit_at_pull =
-        std::numeric_limits<double>::quiet_NaN();
+    detail::OieContinuationRewards continuation_rewards;
     std::mt19937_64 continuation_rng(
         static_cast<std::uint64_t>(config.acquisition_seed_offset) + 1U);
     const auto continuationMerit = [&]() {
         return detail::oieContinuationMerit(
             ci_active, config.climbing_image_converged_only, path);
     };
-    auto rewardContinuationArm = [&](double merit_now) {
-        if (std::isfinite(merit_now) && merit_now > 0.0)
-            continuation_best_merit =
-                std::min(continuation_best_merit, merit_now);
-        if (continuation_arm_pulled < 0) return;
-        if (std::isfinite(continuation_merit_at_pull) &&
-            continuation_merit_at_pull > 0.0 && std::isfinite(merit_now)) {
-            const double reward = detail::oieContinuationReward(
-                continuation_merit_at_pull, merit_now);
-            auto& arm =
-                continuation_arm_pulled == 1 ? restore_arm : continue_arm;
-            ++arm.pulls;
-            arm.reward_sum += reward;
-            arm.reward_sum_sq += reward * reward;
-        }
-        continuation_arm_pulled = -1;
-        continuation_merit_at_pull = std::numeric_limits<double>::quiet_NaN();
-    };
     auto decideRestoreByThompson = [&](detail::OieLowerBarrierAction action,
                                        double merit_now) {
         if (action != detail::OieLowerBarrierAction::RestoreCertifiedBest)
             return action;
-        const auto posterior_draw = [&](const ContinuationArm& arm) {
+        if (continuation_rewards.pending())
+            return detail::OieLowerBarrierAction::KeepCurrent;
+        const auto& continue_arm = continuation_rewards.arm(false);
+        const auto& restore_arm = continuation_rewards.arm(true);
+        const auto posterior_draw = [&](const detail::OieContinuationArm& arm) {
             const double n = static_cast<double>(arm.pulls);
             const double mean = arm.reward_sum / n;
             const double variance =
@@ -9281,11 +9282,8 @@ GPNEBResult runGpOieNeb(
             restore =
                 posterior_draw(restore_arm) > posterior_draw(continue_arm);
         }
-        continuation_arm_pulled = restore ? 1 : 0;
-        // The reference of the reward is the best merit measured so far.
-        continuation_merit_at_pull = std::isfinite(continuation_best_merit)
-                                         ? continuation_best_merit
-                                         : merit_now;
+        if (!continuation_rewards.begin(restore, merit_now))
+            return detail::OieLowerBarrierAction::KeepCurrent;
         if (config.verbose)
             neb_log() << "[gp_oie] continuation: "
                       << (restore ? "restore" : "continue")
@@ -14123,7 +14121,7 @@ GPNEBResult runGpOieNeb(
                                path.nebForce(conv_ci_idx).size() > 0)
                                   ? path.saddleForce(conv_ci_idx)
                                   : std::numeric_limits<double>::infinity();
-        rewardContinuationArm(continuationMerit());
+        continuation_rewards.observe(continuationMerit());
         // CI-image GP fixed-point trap: the climbing image's own GP
         // NEB force has fallen below inner_conv_tol while its true
         // oracle force stays above conv_tol -- the surrogate is

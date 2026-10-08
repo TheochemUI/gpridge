@@ -3133,6 +3133,54 @@ TEST(GPNEBTest, ContinuationRewardCountsOnlyImprovementOfTheBestMerit)
         oieContinuationReward(0.65, std::numeric_limits<double>::quiet_NaN())));
 }
 
+TEST(GPNEBTest, ContinuationDecisionWaitsForItsMeasuredOutcome)
+{
+    gpr::neb::detail::OieContinuationRewards rewards;
+    rewards.observe(1.0);
+    ASSERT_TRUE(rewards.begin(true, 1.0));
+
+    for (int missing = 0; missing < 3; ++missing) {
+        rewards.observe(std::numeric_limits<double>::quiet_NaN());
+        EXPECT_TRUE(rewards.pending());
+        EXPECT_FALSE(rewards.begin(false, 0.01));
+        EXPECT_FALSE(rewards.begin(true, 0.01));
+        EXPECT_EQ(rewards.arm(true).pulls, 0);
+        EXPECT_EQ(rewards.arm(false).pulls, 0);
+    }
+
+    rewards.observe(0.75);
+    EXPECT_FALSE(rewards.pending());
+    EXPECT_EQ(rewards.arm(true).pulls, 1);
+    EXPECT_DOUBLE_EQ(rewards.arm(true).reward_sum, 0.25);
+    EXPECT_DOUBLE_EQ(rewards.arm(true).reward_sum_sq, 0.0625);
+    EXPECT_EQ(rewards.arm(false).pulls, 0);
+
+    ASSERT_TRUE(rewards.begin(false, 0.75));
+    rewards.observe(1.25);
+    EXPECT_EQ(rewards.arm(false).pulls, 1);
+    EXPECT_DOUBLE_EQ(rewards.arm(false).reward_sum, 0.0);
+    ASSERT_TRUE(rewards.begin(true, 1.25));
+    rewards.observe(0.75);
+    EXPECT_EQ(rewards.arm(true).pulls, 2);
+    EXPECT_DOUBLE_EQ(rewards.arm(true).reward_sum, 0.25);
+}
+
+TEST(GPNEBTest, ContinuationWithoutAReferenceCannotFabricateAReward)
+{
+    gpr::neb::detail::OieContinuationRewards rewards;
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(rewards.begin(true, missing));
+    rewards.observe(missing);
+    EXPECT_TRUE(rewards.pending());
+    rewards.observe(0.5);
+    EXPECT_FALSE(rewards.pending());
+    EXPECT_EQ(rewards.arm(true).pulls, 0);
+    ASSERT_TRUE(rewards.begin(false, 0.5));
+    rewards.observe(0.25);
+    EXPECT_EQ(rewards.arm(false).pulls, 1);
+    EXPECT_DOUBLE_EQ(rewards.arm(false).reward_sum, 0.5);
+}
+
 TEST(GPNEBTest, LowerBarrierActionRequiresPathEvidence)
 {
     using gpr::neb::detail::OieLowerBarrierAction;
