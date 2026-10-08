@@ -957,6 +957,10 @@ if get_option('use_rgpot_uma')
     # linked while generating the schema.
     _rgpot_opts += ['with_rpc=true']
 endif
+if get_option('use_capnp') and not ('with_rpc=true' in _rgpot_opts)
+    # Engine parameter messages require rgpot's generated RPC schema.
+    _rgpot_opts += ['with_rpc=true']
+endif
 # NWChemPot lives behind rgpot's RPC schema stack (Cap'n Proto Potentials.capnp
 # + NWChemPot frontend). with_rpc builds potserv as well; that is the supported
 # public switch until rgpot exposes a lighter client-only recipe that still
