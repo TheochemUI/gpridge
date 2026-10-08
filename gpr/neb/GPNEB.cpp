@@ -1914,6 +1914,18 @@ double oieContinuationReward(double best_merit_at_pull,
     return std::max(best_merit_at_pull - merit_now, 0.0) / best_merit_at_pull;
 }
 
+double sampleOieContinuationReward(const OieContinuationArm& arm,
+                                   std::mt19937_64& rng)
+{
+    const double n = static_cast<double>(arm.pulls);
+    const double mean = arm.reward_sum / n;
+    const double variance =
+        std::max(0.0, arm.reward_sum_sq / n - mean * mean) * n / (n - 1.0);
+    if (!(variance > 0.0)) return mean;
+    std::student_t_distribution<double> student(n - 1.0);
+    return mean + std::sqrt(variance / n) * student(rng);
+}
+
 bool OieContinuationRewards::begin(bool restore, double measured_merit) noexcept
 {
     if (pending()) return false;
@@ -9278,23 +9290,15 @@ GPNEBResult runGpOieNeb(
             return detail::OieLowerBarrierAction::KeepCurrent;
         const auto& continue_arm = continuation_rewards.arm(false);
         const auto& restore_arm = continuation_rewards.arm(true);
-        const auto posterior_draw = [&](const detail::OieContinuationArm& arm) {
-            const double n = static_cast<double>(arm.pulls);
-            const double mean = arm.reward_sum / n;
-            const double variance =
-                std::max(0.0, arm.reward_sum_sq / n - mean * mean) * n /
-                (n - 1.0);
-            if (!(variance > 0.0)) return mean;
-            std::student_t_distribution<double> student(n - 1.0);
-            return mean + std::sqrt(variance / n) * student(continuation_rng);
-        };
         bool restore;
         if (continue_arm.pulls < 2 || restore_arm.pulls < 2) {
             // A posterior needs two rewards; the arm with fewer is pulled.
             restore = restore_arm.pulls <= continue_arm.pulls;
         } else {
-            restore =
-                posterior_draw(restore_arm) > posterior_draw(continue_arm);
+            restore = detail::sampleOieContinuationReward(restore_arm,
+                                                         continuation_rng) >
+                      detail::sampleOieContinuationReward(continue_arm,
+                                                         continuation_rng);
         }
         if (!continuation_rewards.begin(restore, merit_now))
             return detail::OieLowerBarrierAction::KeepCurrent;
