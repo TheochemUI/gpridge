@@ -48,9 +48,9 @@ Launch kernelFloatEntry(const char* name)
     return entry;
 }
 
-// Nonfinite operands use binary64 exception propagation. An all-zero product
-// keeps its native zero sign. Finite nonzero terms require exact accumulation
-// even when individual binary64 products overflow or underflow.
+// NaN, infinity, and signed zero, in the factors or in the native binary64
+// dot, use that dot. Finite products that overflow and then cancel are NaN
+// in binary64, so they fall back too.
 bool nativeBinary64Fallback(const double* left, const double* right, int length,
                             double& native)
 {
@@ -58,18 +58,20 @@ bool nativeBinary64Fallback(const double* left, const double* right, int length,
         native = 0.0;
         return false;
     }
-    bool nonfinite = false;
-    bool all_zero = true;
+    bool input_exception = false;
     for (int i = 0; i < length; ++i) {
-        nonfinite = nonfinite || !std::isfinite(left[i]) ||
-                    !std::isfinite(right[i]);
-        all_zero = all_zero && (left[i] == 0.0 || right[i] == 0.0);
+        const double a = left[i];
+        const double b = right[i];
+        if (!std::isfinite(a) || !std::isfinite(b) ||
+            (a == 0.0 && std::signbit(a)) || (b == 0.0 && std::signbit(b)))
+            input_exception = true;
     }
-    if (!nonfinite && !all_zero) return false;
     native = left[0] * right[0];
     for (int i = 1; i < length; ++i)
         native += left[i] * right[i];
-    return true;
+    const bool result_exception =
+        !std::isfinite(native) || (native == 0.0 && std::signbit(native));
+    return input_exception || result_exception;
 }
 
 void* emulatedProductLibrary()
