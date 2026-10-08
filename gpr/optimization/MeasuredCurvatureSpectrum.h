@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Eigen/Eigenvalues>
+#include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -311,9 +312,9 @@ inline double curvatureAtWavenumber(double wavenumber,
 /// reproduces every measured column places that curvature.
 struct CompletedSecondMode {
     bool valid = false;
-    /// The k-th lowest eigenvalue of the completion.
+    /// Curvature of the proposed unit direction in the completion.
     double curvature = std::numeric_limits<double>::infinity();
-    /// Its eigenvector.
+    /// Its unit direction.
     Eigen::VectorXd mode;
     /// Normalized part of the eigenvector outside the measured span; empty
     /// when the mode lies in the span, where the measured Ritz values
@@ -347,6 +348,63 @@ inline CompletedSecondMode completedSecondMode(const Eigen::MatrixXd& completed,
     if (norm > std::sqrt(std::numeric_limits<double>::epsilon() *
                          static_cast<double>(residual.size())))
         out.unmeasured = residual / norm;
+    out.valid = true;
+    return out;
+}
+
+/// Eliminate a measured negative direction by congruence before choosing
+/// another probe. For H = [a b^T; b D], a < 0, the remaining inertia is
+/// that of D - b b^T/a. Lifting its mode y to [-b^T y/a; y] preserves
+/// the sign of its quadratic form. This orders measurements only; the
+/// measured Ritz pair and the final oracle stencil decide the index.
+inline CompletedSecondMode completedAdditionalNegativeMode(
+    const Eigen::MatrixXd& completed, const Eigen::MatrixXd& basis,
+    const Eigen::VectorXd& negative_mode)
+{
+    CompletedSecondMode out;
+    const Eigen::Index dimension = completed.rows();
+    if (dimension < 2 || completed.cols() != dimension ||
+        basis.rows() != dimension || negative_mode.size() != dimension ||
+        !completed.allFinite() || !basis.allFinite() ||
+        !negative_mode.allFinite())
+        return out;
+    const double norm = negative_mode.stableNorm();
+    const double scale = completed.cwiseAbs().maxCoeff();
+    if (!(norm > 0.0) || !std::isfinite(norm) || !(scale > 0.0)) return out;
+    const Eigen::VectorXd axis = negative_mode / norm;
+    const Eigen::MatrixXd symmetric =
+        (0.5 * (completed / scale) + 0.5 * (completed.transpose() / scale));
+    const Eigen::VectorXd action = symmetric * axis;
+    const double pivot = axis.dot(action);
+    const double floor = 64.0 * std::numeric_limits<double>::epsilon() *
+                         dimension * symmetric.norm();
+    if (!(pivot < -floor)) return out;
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(axis);
+    const Eigen::MatrixXd orthogonal =
+        qr.householderQ() * Eigen::MatrixXd::Identity(dimension, dimension);
+    const Eigen::MatrixXd complement = orthogonal.rightCols(dimension - 1);
+    const Eigen::VectorXd coupling = complement.transpose() * action;
+    Eigen::MatrixXd schur = complement.transpose() * symmetric * complement;
+    schur.noalias() -= (coupling / pivot) * coupling.transpose();
+    schur = (0.5 * (schur + schur.transpose())).eval();
+    if (!schur.allFinite()) return out;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(schur);
+    if (solver.info() != Eigen::Success || !solver.eigenvalues().allFinite())
+        return out;
+    const Eigen::VectorXd transverse = solver.eigenvectors().col(0);
+    Eigen::VectorXd lifted = complement * transverse -
+                             axis * (coupling.dot(transverse) / pivot);
+    const double lifted_norm = lifted.stableNorm();
+    if (!(lifted_norm > 0.0) || !std::isfinite(lifted_norm)) return out;
+    out.mode = lifted / lifted_norm;
+    out.curvature = out.mode.dot(symmetric * out.mode) * scale;
+    if (!std::isfinite(out.curvature)) return CompletedSecondMode{};
+    Eigen::VectorXd residual = out.mode;
+    for (int pass = 0; pass < 2; ++pass)
+        residual -= basis * (basis.transpose() * residual).eval();
+    const double outside = residual.stableNorm();
+    if (outside > std::sqrt(std::numeric_limits<double>::epsilon() * dimension))
+        out.unmeasured = residual / outside;
     out.valid = true;
     return out;
 }
