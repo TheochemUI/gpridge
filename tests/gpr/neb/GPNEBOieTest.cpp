@@ -278,6 +278,55 @@ TEST(GPNEBTest, OIEDoesNotPreEvaluateAllIntermediates)
     EXPECT_EQ(oracle_calls, result.oracle_calls);
 }
 
+TEST(GPNEBTest, GpOieContactRefusalDoesNotSpinOrCertifyMissingData)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(5, 6);
+    cfg.initial_path.col(5) << 3.5, 0.8, 1.0, 1.2, 4.0;
+    cfg.max_outer_iter = 16;
+    cfg.max_inner_iter_gp = 1;
+    cfg.conv_tol = 0.05;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                       gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    std::vector<Eigen::VectorXd> measured;
+    auto oracle = [&measured](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        measured.push_back(x);
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = delta.norm();
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.0) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.0, 2), gradient};
+    };
+    gpr::neb::ActiveLearningSession session;
+    const auto result = gpr::neb::gpNEB(
+        oracle, cfg.initial_path.row(0).transpose(),
+        cfg.initial_path.row(4).transpose(), 3, cfg, &session);
+
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.convergence_status,
+              gpr::neb::GPNEBConvergenceStatus::NotConverged);
+    EXPECT_LT(result.outer_iterations, cfg.max_outer_iter);
+    ASSERT_EQ(measured.size(), 2U);
+    EXPECT_EQ(result.oracle_calls, 2);
+    EXPECT_EQ(session.training_obs.R.rows(), 2);
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        EXPECT_FALSE(result.path->image(i).evaluated);
+    }
+}
+
 TEST(GPNEBTest, ModelFreeOneImageDoesNotConvergeBeforeInteriorOracle)
 {
     Eigen::VectorXd initial(2), final_state(2);
