@@ -1909,7 +1909,7 @@ double oieContinuationReward(double best_merit_at_pull,
                              double merit_now) noexcept
 {
     if (!(std::isfinite(best_merit_at_pull) && best_merit_at_pull > 0.0) ||
-        !std::isfinite(merit_now))
+        !(std::isfinite(merit_now) && merit_now >= 0.0))
         return std::numeric_limits<double>::quiet_NaN();
     return std::max(best_merit_at_pull - merit_now, 0.0) / best_merit_at_pull;
 }
@@ -1917,13 +1917,14 @@ double oieContinuationReward(double best_merit_at_pull,
 double sampleOieContinuationReward(const OieContinuationArm& arm,
                                    std::mt19937_64& rng)
 {
-    const double n = static_cast<double>(arm.pulls);
-    const double mean = arm.reward_sum / n;
-    const double variance =
-        std::max(0.0, arm.reward_sum_sq / n - mean * mean) * n / (n - 1.0);
-    if (!(variance > 0.0)) return mean;
-    std::student_t_distribution<double> student(n - 1.0);
-    return mean + std::sqrt(variance / n) * student(rng);
+    // Fractional evidence for a bounded reward, with a uniform Beta prior.
+    // Every finite history retains positive density throughout (0, 1).
+    std::gamma_distribution<double> success(1.0 + arm.reward_sum, 1.0);
+    std::gamma_distribution<double> failure(
+        1.0 + static_cast<double>(arm.pulls) - arm.reward_sum, 1.0);
+    const double x = success(rng);
+    const double y = failure(rng);
+    return x / (x + y);
 }
 
 bool OieContinuationRewards::begin(bool restore, double measured_merit) noexcept
@@ -1936,7 +1937,7 @@ bool OieContinuationRewards::begin(bool restore, double measured_merit) noexcept
 
 void OieContinuationRewards::observe(double measured_merit) noexcept
 {
-    if (!std::isfinite(measured_merit)) return;
+    if (!(std::isfinite(measured_merit) && measured_merit >= 0.0)) return;
     if (measured_merit > 0.0) best_ = std::min(best_, measured_merit);
     if (!pending()) return;
     const double reward = oieContinuationReward(reference_, measured_merit);
@@ -9259,22 +9260,14 @@ GPNEBResult runGpOieNeb(
     // band can return to that measured point within an outer.
     double best_climb_ci_energy = std::numeric_limits<double>::quiet_NaN();
     Eigen::VectorXd best_climb_ci_gradient;
-    // Whether to restore the retained climb or continue from the relaxed
-    // band is a two-armed bandit with unbounded real rewards (Gagliolo and
-    // Schmidhuber, doi:10.1007/s10472-011-9228-z): each time the barrier
-    // rule proposes a restore, one arm is pulled and its reward is the
-    // relative improvement, at the next outer, of the best merit the run
-    // has measured (the climbing force). The retained climb is the
-    // snapshot that holds that best merit, so the merit after a restore
-    // returns to it by construction: a reward on the merit itself credits
-    // the restore with the increase the continue arm was just charged for
-    // and the band is thrown back each time it enters a lower channel at
-    // a transiently larger force. The improvement of the best merit is an
-    // outcome neither arm produces by its own action. The arms are chosen
-    // by Thompson sampling (Thompson 1933) from the Student-t posterior of
-    // each arm's mean reward under the Jeffreys prior, so a restore that
-    // only reproduces the previous rejection earns nothing and stops being
-    // chosen, while one that leads to a lower force keeps being chosen.
+    // Restore and continue receive rewards in [0, 1]: relative improvements
+    // of the best measured climbing force. A decision waits for its measured
+    // outcome; returning to the retained best alone earns zero. Each arm
+    // uses Beta(1 + sum(rewards), 1 + pulls - sum(rewards)), the fractional
+    // update discussed by Agrawal and Goyal (COLT 2012, section 1.2). The
+    // uniform prior retains uncertainty for repeated zero rewards. This is
+    // a sampling rule for state-dependent rewards, without a stationary
+    // bandit regret guarantee.
     detail::OieContinuationRewards continuation_rewards;
     std::mt19937_64 continuation_rng(
         static_cast<std::uint64_t>(config.acquisition_seed_offset) + 1U);
@@ -9292,13 +9285,14 @@ GPNEBResult runGpOieNeb(
         const auto& restore_arm = continuation_rewards.arm(true);
         bool restore;
         if (continue_arm.pulls < 2 || restore_arm.pulls < 2) {
-            // A posterior needs two rewards; the arm with fewer is pulled.
+            // Both arms receive two measured outcomes before sampling.
             restore = restore_arm.pulls <= continue_arm.pulls;
         } else {
-            restore = detail::sampleOieContinuationReward(restore_arm,
-                                                         continuation_rng) >
-                      detail::sampleOieContinuationReward(continue_arm,
-                                                         continuation_rng);
+            const double restore_draw = detail::sampleOieContinuationReward(
+                restore_arm, continuation_rng);
+            const double continue_draw = detail::sampleOieContinuationReward(
+                continue_arm, continuation_rng);
+            restore = restore_draw > continue_draw;
         }
         if (!continuation_rewards.begin(restore, merit_now))
             return detail::OieLowerBarrierAction::KeepCurrent;
