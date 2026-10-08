@@ -163,6 +163,76 @@ TEST(MeasuredCurvatureSpectrum, SecondModeInsideTheSpanProposesNothing)
     EXPECT_EQ(second.unmeasured.size(), 0);
 }
 
+TEST(MeasuredCurvatureSpectrum, AdditionalModeDoesNotReprobeKnownNegativeMode)
+{
+    Eigen::Matrix4d completed = Eigen::Vector4d(-1, 1, 3, -4).asDiagonal();
+    completed(0, 2) = completed(2, 0) = 0.125;
+    const Eigen::MatrixXd basis = Eigen::Matrix4d::Identity().leftCols(2);
+    const auto sorted = gpr::optim::completedSecondMode(completed, basis);
+    ASSERT_TRUE(sorted.valid);
+    ASSERT_EQ(sorted.unmeasured.size(), 4);
+    EXPECT_NEAR(std::abs(sorted.unmeasured(2)), 1.0, 1e-14);
+    const auto probe = gpr::optim::completedAdditionalNegativeMode(
+        completed, basis, basis.col(0));
+    ASSERT_TRUE(probe.valid);
+    ASSERT_EQ(probe.unmeasured.size(), 4);
+    EXPECT_NEAR(probe.curvature, -4.0, 1e-14);
+    EXPECT_NEAR(std::abs(probe.unmeasured(3)), 1.0, 1e-14);
+    EXPECT_NEAR(probe.mode.dot(completed * basis.col(0)), 0.0, 1e-14);
+}
+
+TEST(MeasuredCurvatureSpectrum, SchurProbeAccountsForCouplingToNegativeMode)
+{
+    Eigen::Matrix3d completed;
+    completed << -1, 2, 0, 2, -1, 0, 0, 0, 5;
+    const Eigen::MatrixXd basis = Eigen::Matrix3d::Identity().leftCols(1);
+    const auto probe = gpr::optim::completedAdditionalNegativeMode(
+        completed, basis, basis.col(0));
+    ASSERT_TRUE(probe.valid);
+    EXPECT_NEAR(probe.curvature, 3.0 / 5.0, 1e-14);
+    EXPECT_NEAR(probe.mode.dot(completed * basis.col(0)), 0.0, 1e-14);
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> spectrum(completed);
+    EXPECT_GT(spectrum.eigenvalues()(1), 0.0);
+}
+
+TEST(MeasuredCurvatureSpectrum, SchurProbePreservesRotationAndCurvatureScale)
+{
+    Eigen::Matrix4d rotation;
+    rotation << 0.6, 0.8, 0, 0, -0.8, 0.6, 0, 0,
+        0, 0, 0.8, 0.6, 0, 0, -0.6, 0.8;
+    Eigen::Matrix4d completed = Eigen::Vector4d(-1, 1, 3, -4).asDiagonal();
+    completed(0, 2) = completed(2, 0) = 0.125;
+    completed = (rotation * completed * rotation.transpose()).eval();
+    const Eigen::MatrixXd basis = rotation.leftCols(2);
+    for (int exponent: {-500, 0, 500}) {
+        const double scale = std::ldexp(1.0, exponent);
+        const auto probe = gpr::optim::completedAdditionalNegativeMode(
+            scale * completed, basis, -7.0 * basis.col(0));
+        ASSERT_TRUE(probe.valid);
+        ASSERT_EQ(probe.unmeasured.size(), 4);
+        EXPECT_NEAR(probe.curvature / scale, -4.0, 1e-13);
+        EXPECT_NEAR(std::abs(probe.unmeasured.dot(rotation.col(3))), 1.0,
+                    1e-13);
+    }
+}
+
+TEST(MeasuredCurvatureSpectrum, SchurProbeRefusesUnresolvedPivots)
+{
+    Eigen::Matrix3d completed = Eigen::Matrix3d::Identity();
+    const Eigen::MatrixXd basis = Eigen::Matrix3d::Identity().leftCols(1);
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(
+                     completed, basis, basis.col(0)).valid);
+    completed(0, 0) = -std::numeric_limits<double>::epsilon();
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(
+                     completed, basis, basis.col(0)).valid);
+    completed(0, 0) = -1.0;
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(
+                     completed, basis, Eigen::Vector3d::Zero()).valid);
+    completed(1, 1) = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(gpr::optim::completedAdditionalNegativeMode(
+                     completed, basis, basis.col(0)).valid);
+}
+
 TEST(MeasuredCurvatureSpectrum, PriorScaleCannotChangeMeasuredColumns)
 {
     Eigen::Matrix4d prior;
