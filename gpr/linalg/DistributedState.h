@@ -745,10 +745,9 @@ public:
             }
         }
 
-#ifdef GPR_NATIVE_REDUCTIONS
-        // Native MPI_Allreduce: rank-count-dependent reduction order, used
-        // intentionally in diagnostic builds to expose floating-point drift
-        // across process counts.
+        // Every entry has one owner; all other contributions are positive
+        // zero. The reduction preserves each finite value independently of
+        // its tree and needs no root buffer proportional to the rank count.
         if (broadcast_result) {
             MPI_Allreduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
                           MPI_SUM, gpr_comm_);
@@ -762,37 +761,6 @@ public:
         MPI_Reduce(local_full.data(), nullptr, m, MPI_DOUBLE, MPI_SUM, 0,
                    gpr_comm_);
         return Eigen::VectorXd();
-#else
-        // Deterministic sum + Bcast, mirroring linalg::ordered_sum_bcast.
-        // MPI_Gather + fixed-order long-double sum on root + MPI_Bcast keeps
-        // the trajectory bit-identical across rank counts.
-        std::vector<double> gathered;
-        if (is_root())
-            gathered.resize(static_cast<size_t>(m) *
-                            static_cast<size_t>(nprocs_));
-        MPI_Gather(local_full.data(), m, MPI_DOUBLE,
-                   is_root() ? gathered.data() : nullptr, m, MPI_DOUBLE, 0,
-                   gpr_comm_);
-
-        if (is_root()) {
-            for (int i = 0; i < m; ++i) {
-                long double accum = 0.0L;
-                for (int rank = 0; rank < nprocs_; ++rank) {
-                    accum += static_cast<long double>(
-                        gathered[static_cast<size_t>(rank) * m + i]);
-                }
-                local_full(i) = static_cast<double>(accum);
-            }
-        }
-
-        if (broadcast_result) {
-            MPI_Bcast(local_full.data(), m, MPI_DOUBLE, 0, gpr_comm_);
-            return local_full;
-        }
-
-        if (is_root()) return local_full;
-        return Eigen::VectorXd();
-#endif
     }
 
     // Cache the distributed L buffer after cholesky() for reuse in solves.

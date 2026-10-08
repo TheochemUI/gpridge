@@ -64,6 +64,58 @@ public:
 }  // namespace
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    const double values[] = {
+        0.0, -0.0, 1.0, -1.0, std::nextafter(1.0, 2.0),
+        std::numeric_limits<double>::max(),
+        -std::numeric_limits<double>::max(),
+        std::numeric_limits<double>::min(),
+        -std::numeric_limits<double>::min(),
+        std::numeric_limits<double>::denorm_min(),
+        -std::numeric_limits<double>::denorm_min(),
+    };
+    const auto check = [](const Eigen::VectorXd& actual,
+                          const Eigen::VectorXd& expected) {
+        ASSERT_EQ(actual.size(), expected.size());
+        if (expected.size() > 0)
+            EXPECT_EQ(std::memcmp(actual.data(), expected.data(),
+                                  expected.size() * sizeof(double)), 0);
+    };
+    for (const int rows : {1, ranks, 0}) {
+        ScopedDistributedGrid grid(4, rows);
+        for (const int n : {1, 3, 17, 130}) {
+            SCOPED_TRACE(::testing::Message() << "grid rows=" << rows
+                                             << " vector length=" << n);
+            Eigen::VectorXd expected(n);
+            for (int i = 0; i < n; ++i)
+                expected(i) = values[i % (sizeof(values) / sizeof(values[0]))];
+            int descriptor[9];
+            auto local = state.alloc_local(n, 1, descriptor);
+            if (state.local_cols(1) > 0) {
+                for (int row = 0; row < state.local_rows(n); ++row) {
+                    const int global = state.global_index_for_local(
+                        row, state.block_size(), state.myrow(), state.nprow());
+                    local[row] = expected(global);
+                }
+            }
+            // Summing signed zero with positive zeros produces positive zero.
+            if (ranks > 1)
+                for (int i = 0; i < n; ++i)
+                    if (expected(i) == 0.0) expected(i) = 0.0;
+            const auto replicated = state.gather_colvector_root(
+                local.data(), descriptor, n, true);
+            const auto root_only = state.gather_colvector_root(
+                local.data(), descriptor, n, false);
+            check(replicated, expected);
+            check(root_only, state.is_root() ? expected : Eigen::VectorXd());
+        }
+    }
+}
+
 TEST(ScalapackBackendTest, DenseSolvesRespectTheConfiguredWorkerBudget)
 {
     const int previous_blas = std::max(1, gpr::linalg::blasThreadCount());
