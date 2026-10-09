@@ -7382,7 +7382,7 @@ TEST_F(AtomicDimerTest, FiniteForceIndexUsesTheInputMassMetric)
 }
 
 void AtomicDimerTest::verifyIndexProbeRemovesRigidComponents(
-    bool supply_unit_masses)
+    bool supply_unit_masses, bool complete_stencil_follows)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -7440,10 +7440,22 @@ void AtomicDimerTest::verifyIndexProbeRemovesRigidComponents(
     dimer.image1.clear();
     gpr::Observation recovery;
     EXPECT_TRUE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
-                                                    oracle, recovery));
+                                                    oracle, recovery, nullptr,
+                                                    complete_stencil_follows));
     EXPECT_EQ(recovery.R, reference);
     EXPECT_GT(totalRecoveryCalls(calls), 0u);
     EXPECT_LT(rigid_probe_component, 1e-12);
+    if (complete_stencil_follows) EXPECT_EQ(totalRecoveryCalls(calls), 4u);
+}
+
+TEST_F(AtomicDimerTest, FullStencilPrecheckUsesOnlyTheMeasuredPair)
+{
+    verifyIndexProbeRemovesRigidComponents(true, true);
+}
+
+TEST_F(AtomicDimerTest, FullStencilPrecheckRemovesRigidComponentsWithoutMasses)
+{
+    verifyIndexProbeRemovesRigidComponents(false, true);
 }
 
 TEST_F(AtomicDimerTest, IndexProbesRemoveRigidComponentsWithoutAtomicMasses)
