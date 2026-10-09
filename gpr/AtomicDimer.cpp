@@ -851,10 +851,12 @@ bool AtomicDimer::retainFittedKernelForConsistentRows()
         gpr_model->isDecomposedSuccessfully())
         return true;
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    // The rows are judged against the variance the last measured trial
+    // calibrated, the same calibration the next walk stops on.
     double force_error = 0.0, force_sd = 0.0, evidence_nats = 0.0;
     const Verdict verdict = gpr_model->measuredRowsAgreeWithPosterior(
         refit_oracle_batch_, convergence_force_norm, &force_error, &force_sd,
-        &evidence_nats);
+        &evidence_nats, trial_variance_calibration_);
     if (verdict == Verdict::Unmeasurable) {
         if (gpr_model->isDecomposedSuccessfully()) return false;
         // A fitted kernel without a conditioned posterior: the archive
@@ -870,6 +872,8 @@ bool AtomicDimer::retainFittedKernelForConsistentRows()
             << refit_oracle_batch_.R.rows() << ", force error " << force_error
             << (verdict == Verdict::Consistent ? " within" : " exceeds")
             << " posterior force uncertainty " << force_sd
+            << " (variance calibration " << trial_variance_calibration_
+            << ", evidence " << evidence_nats << " nats)"
             << (verdict == Verdict::Consistent
                     ? "; retaining the fitted kernel.\n"
                     : "; refitting hyperparameters.\n");
@@ -920,12 +924,13 @@ void AtomicDimer::recordContradictionRefitOutcome(
         futile_refit_evidence_nats_ = std::numeric_limits<double>::quiet_NaN();
         return;
     }
-    // Log hyperparameters: a shift under 1e-3 changes every kernel entry by
-    // under 0.1 percent, far inside the measured force error that asked
-    // for the fit.
-    constexpr double kUnchangedShift = 1e-3;
+    // A shift the optimizer's own step tolerance calls no move.
+    const double step_tolerance = gpr_model->fitStepTolerance();
+    const double unchanged_shift =
+        std::isfinite(step_tolerance) && step_tolerance > 0.0 ? step_tolerance
+                                                              : 1e-3;
     const double shift = (theta_after - theta_before).cwiseAbs().maxCoeff();
-    if (shift > kUnchangedShift) {
+    if (shift > unchanged_shift) {
         futile_refit_evidence_nats_ = std::numeric_limits<double>::quiet_NaN();
         return;
     }

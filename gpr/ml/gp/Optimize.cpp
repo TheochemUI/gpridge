@@ -1089,7 +1089,8 @@ bool GaussianProcessRegression::measureModeRefitTrust(
 GaussianProcessRegression::MeasuredRowVerdict
 GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     const Observation& rows, ConvergenceNormType force_norm,
-    double* max_force_error, double* max_force_sd, double* evidence_nats)
+    double* max_force_error, double* max_force_sd, double* evidence_nats,
+    double variance_calibration)
 {
     double worst_error = 0.0, worst_sd = 0.0;
     if (max_force_error) *max_force_error = worst_error;
@@ -1113,6 +1114,11 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
         double row_sd = 0.0, row_error = 0.0;
         if (!measureModeRefitTrust(measured, row_sd, row_error, force_norm))
             return MeasuredRowVerdict::Unmeasurable;
+        // The spread the row is judged against is the one the caller has
+        // measured for this posterior: the reported variance times its
+        // trial calibration.
+        if (std::isfinite(variance_calibration) && variance_calibration > 1.0)
+            row_sd *= std::sqrt(variance_calibration);
         worst_error = std::max(worst_error, row_error);
         worst_sd = std::max(worst_sd, row_sd);
         if (row_error > row_sd) {
