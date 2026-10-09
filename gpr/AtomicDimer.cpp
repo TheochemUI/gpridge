@@ -2146,7 +2146,7 @@ rgsaddle_status_t AtomicDimer::orderOneSurface(
 
 bool AtomicDimer::escapeByOrderOneSaddleSession(
     const gpr::Observation& midpoint, pot::PotentialWrapper& potential,
-    gpr::Observation& recovery, bool reuse_prefit)
+    gpr::Observation& recovery)
 {
     if (!kappa_dimer_client_) {
         auto client = std::make_unique<gpr::neb::DestRgsaddleClient>();
@@ -2157,15 +2157,11 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     if (!client.hasSellaSaddle() || midpoint.R.rows() != 1 ||
         gpr_model == nullptr)
         return false;
-    // A prepared curvature fit owns the current observations and required
-    // rows. A surrogate kick introduces no new evidence. Reusing that fit
-    // preserves the curvature rows that requested it and its posterior.
-    if (!reuse_prefit || curvature_requires_full_refit_ ||
-        !hasOptimizedCurrentObservedData() ||
-        !gpr_model->isDecomposedSuccessfully()) {
-        curvature_requires_full_refit_ = true;
-        refitGPRModel(false, midpoint, gpr::Coord(), false);
-    }
+    // The surrogate carries the measured pair once it is refit on those
+    // rows; the order-one search then runs on the surrogate, and only the
+    // point it returns is measured.
+    curvature_requires_full_refit_ = true;
+    refitGPRModel(false, midpoint, gpr::Coord(), false);
     const Eigen::Index dof = midpoint.R.cols();
     const int64_t n_atoms = static_cast<int64_t>(dof / 3);
     Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
@@ -2284,9 +2280,8 @@ bool AtomicDimer::restartFromHigherOrderPoint(
         plus_side.E(0, 0) <= minus_side.E(0, 0) ? plus_side.R : minus_side.R;
     escape_hessian_ = 0.5 * (cartesian_hessian + cartesian_hessian.transpose());
     gpr::Observation recovery;
-    // The fitted posterior includes the required curvature observations.
-    if (!escapeByOrderOneSaddleSession(start, potential, recovery,
-                                       /*reuse_prefit=*/true) ||
+    // The session refits again; the rows above are already retained.
+    if (!escapeByOrderOneSaddleSession(start, potential, recovery) ||
         dimerGeometriesCoincide(recovery.R, midpoint.R)) {
         // A prefit consumes the curvature even when the surrogate stays at
         // the midpoint. Without active row checks, the escape needs a full fit.
