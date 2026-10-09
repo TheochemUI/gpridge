@@ -4,6 +4,7 @@
 #ifndef GPR_LINALG_MPI_COLLECTIVES_H_
 #define GPR_LINALG_MPI_COLLECTIVES_H_
 
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -71,21 +72,49 @@ inline void ordered_sum_bcast(double* data, int count,
 #endif
 }
 
-/// Reduce the two components of compensated contributions together.
+/// Merge compensated contributions in rank order, retaining the rounding
+/// error from adding their main sums in the resulting correction.
 inline void compensated_sum_bcast(CompensatedSum* data, int count,
                                   const MpiContext& context)
 {
     if (count <= 0 || context.nprocs == 1) return;
+    if (count > std::numeric_limits<int>::max() / 2)
+        throw std::length_error("compensated reduction exceeds MPI count");
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
     std::vector<double> parts(2 * static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) {
         parts[i] = data[i].sum;
         parts[count + i] = data[i].corr;
     }
-    ordered_sum_bcast(parts.data(), static_cast<int>(parts.size()), context);
+    std::vector<double> gathered;
+    if (context.rank == 0)
+        gathered.resize(parts.size() * static_cast<std::size_t>(context.nprocs));
+    MPI_Gather(parts.data(), static_cast<int>(parts.size()), MPI_DOUBLE,
+               context.rank == 0 ? gathered.data() : nullptr,
+               static_cast<int>(parts.size()), MPI_DOUBLE, 0, context.comm);
+    if (context.rank == 0) {
+        for (int i = 0; i < count; ++i) {
+            CompensatedSum combined;
+            for (int rank = 0; rank < context.nprocs; ++rank) {
+                const std::size_t offset =
+                    static_cast<std::size_t>(rank) * parts.size();
+                combined.add(gathered[offset + i]);
+                combined.add(gathered[offset + count + i]);
+            }
+            parts[i] = combined.sum;
+            parts[count + i] = combined.corr;
+        }
+    }
+    MPI_Bcast(parts.data(), static_cast<int>(parts.size()), MPI_DOUBLE, 0,
+              context.comm);
     for (int i = 0; i < count; ++i) {
         data[i].sum = parts[i];
         data[i].corr = parts[count + i];
     }
+#else
+    (void)data;
+    throw std::logic_error("distributed reduction requires MPI");
+#endif
 }
 
 }  // namespace gpr::linalg
