@@ -32,9 +32,10 @@ bool factorPanel(ProductMatrix panel)
 }
 
 void updateTrailing(ConstProductMatrix left, ConstProductMatrix right,
-                    ProductMatrix trailing)
+                    ProductMatrix trailing, bool partitioned = false)
 {
-    if (!tryTrainingProduct(left, right, trailing, false, true, -1.0, 1.0))
+    if (!tryTrainingProduct(left, right, trailing, false, true, -1.0, 1.0,
+                            partitioned))
         trailing.noalias() -= left * right.transpose();
 }
 }  // namespace
@@ -139,9 +140,13 @@ bool trainingCholeskyDistributed(double* lower, const int* desc, int order,
                 for (int column = column_start; column < columns; ++column)
                     right.row(column - column_start) =
                         panel.row(global_columns[column] - first);
-                updateTrailing(
-                    left, right,
-                    local.bottomRightCorner(left.rows(), right.rows()));
+                if (panel_rows - width >= 128)
+                    updateTrailing(left, right,
+                                   local.bottomRightCorner(left.rows(), right.rows()),
+                                   true);
+                else
+                    local.bottomRightCorner(left.rows(), right.rows()).noalias() -=
+                        left * right.transpose();
             }
         } catch (const std::exception& exception) {
             failed = 1;
