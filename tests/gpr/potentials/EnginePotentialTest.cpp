@@ -48,6 +48,15 @@ const int kZ[2] = {1, 1};
 
 }  // namespace
 
+TEST(EnginePotential, CudaDeviceRefusesAnEngineWithoutTorch)
+{
+    std::string err;
+    auto engine = pot::EnginePotential::open(fakeLibrary(), springConfig(1.0),
+                                             err, /*torch_cuda=*/true);
+    EXPECT_EQ(engine, nullptr);
+    EXPECT_NE(err.find("loads no libtorch_cpu"), std::string::npos) << err;
+}
+
 TEST(EnginePotential, EvaluatesEnergyForcesAndVariance)
 {
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
