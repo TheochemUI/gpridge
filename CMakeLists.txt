@@ -184,6 +184,23 @@ if(NOT minimage_FOUND)
     endif()
 endif()
 
+find_package(linkcell 0.3.7 QUIET)
+if(NOT linkcell_FOUND)
+    set(LINKCELL_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(LINKCELL_INSTALL OFF CACHE BOOL "" FORCE)
+    set(LINKCELL_WITH_GPULITE OFF CACHE BOOL "" FORCE)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/linkcell/CMakeLists.txt")
+        add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/subprojects/linkcell
+            ${CMAKE_CURRENT_BINARY_DIR}/_deps/linkcell EXCLUDE_FROM_ALL)
+    else()
+        include(FetchContent)
+        FetchContent_Declare(linkcell
+            GIT_REPOSITORY https://github.com/d-SEAMS/linkcell.git
+            GIT_TAG 3d4c4624216cb4bf1d8a389006fc8a92aebba3bc)
+        FetchContent_MakeAvailable(linkcell)
+    endif()
+endif()
+
 # rgpot potential frontends and classical kernels
 find_package(rgpot QUIET)
 if(NOT rgpot_FOUND)
@@ -427,7 +444,8 @@ if(GPR_OPTIM_ALLOCATOR STREQUAL "mimalloc")
     target_compile_definitions(gpr_optim PUBLIC USE_MIMALLOC)
 endif()
 target_link_libraries(gpr_optim PRIVATE ${CMAKE_DL_LIBS})
-# Cutoff lists use the same Vesin source and ABI as the potential frontends.
+# Periodic cutoff lists use linkcell; open axes use the potential's Vesin ABI.
+target_link_libraries(gpr_optim PRIVATE linkcell::cpp)
 if(TARGET rgpot::vesin)
     target_link_libraries(gpr_optim PRIVATE rgpot::vesin)
 else()
