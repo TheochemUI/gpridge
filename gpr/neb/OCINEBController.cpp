@@ -5198,7 +5198,8 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 oracle, session, image.positions, image.energy, image.gradient,
                 neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
                                                  : 0.01,
-                neb_config.lbfgs_max_move, neb_config.conv_tol);
+                neb_config.lbfgs_max_move, neb_config.conv_tol,
+                &neb_config.batch_oracle, neb_config.oracle_batch_chunk);
             gpr::PhaseTimers::notePeak("after_certificate");
             certificate_calls += cert.oracle_calls;
             result.ci_index_evaluated = cert.evaluated;

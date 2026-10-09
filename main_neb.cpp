@@ -4451,7 +4451,8 @@ int main(int argc, char** argv)
             gpr::neb::reduceOracleProviderCalls(oracle_calls);
         const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
             result.path->image(result.max_energy_image).positions,
-            cli.oracle_stencil_step, oracle);
+            cli.oracle_stencil_step, oracle, &config.batch_oracle,
+            config.oracle_batch_chunk);
         const int validation_calls =
             gpr::neb::reduceOracleProviderCalls(oracle_calls) - calls_before;
         oracle_call_ledger.recordValidation(validation_calls);
