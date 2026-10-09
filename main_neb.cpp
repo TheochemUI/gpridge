@@ -1766,7 +1766,8 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([](std::string_view value) {
                        const std::string text(value);
                        if (!gpr::linalg::selectPredictProduct(text.c_str())) {
-                           std::cerr << "unknown --predict-sum " << text << "\n";
+                           std::cerr << "unknown --predict-sum " << text
+                                     << "\n";
                            std::exit(2);
                        }
                    }));
