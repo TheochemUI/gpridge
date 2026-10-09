@@ -1686,14 +1686,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         enum class IndexVerdict { Undecided, IndexOne, Escape };
         IndexVerdict verdict = IndexVerdict::Undecided;
         gpr::optim::NegativeRitzPairRefinement negative_ritz_refinement;
-        gpr::optim::RefinedCurvatureActions refined_expansion_actions;
-        gpr::optim::MeasuredCurvatureSpectrum refined_expansion_spectrum;
         Eigen::MatrixXd measured_negative_pair;
         Eigen::VectorXd measured_lowest_mode;
         Eigen::MatrixXd completed;
         // A second Ritz value within the coarse resolution of zero has no
-        // sign until its pair is refined. Changed converged pairs carry
-        // their own measured bounds.
+        // sign until its pair is refined; that is done once per verdict.
         bool verdict_pair_refined = false;
         while (verdict == IndexVerdict::Undecided) {
             const Eigen::Index measured_count =
@@ -1737,7 +1734,11 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             const bool second_unresolved =
                 std::abs(measured.curvatures(1)) <=
                 std::max(measured.resolution, coarse_pair_error);
-            const auto refine_pair = [&]() -> bool {
+            if (lowest_negative &&
+                ((!verdict_pair_refined && second_unresolved) ||
+                 measured.curvatures(1) <
+                     std::min(negative_ritz_refinement.threshold,
+                              -flat_curvature(pair.col(1))))) {
                 verdict_pair_refined = true;
                 gpr::optim::RefinedCurvatureActions refined_actions;
                 gpr::Observation pair_rows;
@@ -1796,32 +1797,9 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             static_cast<std::size_t>(pair_rows.R.rows()));
                     }
                     verdict = IndexVerdict::Escape;
-                    return true;
+                    break;
                 }
                 negative_ritz_refinement.rejected(measured, refined);
-                // A positive restriction can couple to an unmeasured
-                // negative mode. Retain the accurate actions for the
-                // complement proposal, with a conservative projection of
-                // their componentwise empirical truncation errors.
-                refined_expansion_spectrum = refined;
-                refined_expansion_spectrum.modes =
-                    physical.transpose() * refined.modes;
-                refined_expansion_actions.basis =
-                    physical.transpose() * refined_actions.basis;
-                refined_expansion_actions.action =
-                    physical.transpose() * refined_actions.action;
-                refined_expansion_actions.error =
-                    physical.cwiseAbs().transpose() *
-                    refined_actions.error.cwiseAbs();
-                return true;
-            };
-            if (lowest_negative &&
-                ((!verdict_pair_refined && second_unresolved) ||
-                 measured.curvatures(1) <
-                     std::min(negative_ritz_refinement.threshold,
-                              -flat_curvature(pair.col(1))))) {
-                if (!refine_pair()) return false;
-                if (verdict == IndexVerdict::Escape) break;
             }
             // The model keeps its own unmeasured block. Its scale is fitted
             // to the measured columns first: a model softer than the
@@ -1932,25 +1910,6 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 if (whole.info() == Eigen::Success &&
                     whole.eigenvalues()(1) <
                         -std::max(completed_roundoff, second_flat)) {
-                    // Refine a changed soft pair before spending calls on
-                    // the unmeasured complement. A completion with one
-                    // negative mode needs no such extra probe.
-                    if (second_unresolved &&
-                        negative_ritz_refinement.shouldRefineConverged(
-                            measured, dimension)) {
-                        if (!refine_pair()) return false;
-                        if (verdict == IndexVerdict::Escape) break;
-                    }
-                    const Eigen::VectorXd refined_direction =
-                        gpr::optim::refinedCurvatureExpansion(
-                            measured_basis, refined_expansion_actions,
-                            refined_expansion_spectrum);
-                    if (refined_direction.size() == dimension) {
-                        log_man << "Measured dimer spectrum: extending the "
-                                   "span along the refined Ritz residual.\n";
-                        if (!measure_column(refined_direction)) return false;
-                        continue;
-                    }
                     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(
                         measured_basis);
                     const Eigen::MatrixXd full =
