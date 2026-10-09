@@ -1686,6 +1686,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         enum class IndexVerdict { Undecided, IndexOne, Escape };
         IndexVerdict verdict = IndexVerdict::Undecided;
         gpr::optim::NegativeRitzPairRefinement negative_ritz_refinement;
+        gpr::optim::RefinedCurvatureActions refined_expansion_actions;
+        gpr::optim::MeasuredCurvatureSpectrum refined_expansion_spectrum;
         Eigen::MatrixXd measured_negative_pair;
         Eigen::VectorXd measured_lowest_mode;
         Eigen::MatrixXd completed;
@@ -1797,6 +1799,20 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     return true;
                 }
                 negative_ritz_refinement.rejected(measured, refined);
+                // A positive restriction can couple to an unmeasured
+                // negative mode. Retain the accurate actions for the
+                // complement proposal, with a conservative projection of
+                // their componentwise empirical truncation errors.
+                refined_expansion_spectrum = refined;
+                refined_expansion_spectrum.modes =
+                    physical.transpose() * refined.modes;
+                refined_expansion_actions.basis =
+                    physical.transpose() * refined_actions.basis;
+                refined_expansion_actions.action =
+                    physical.transpose() * refined_actions.action;
+                refined_expansion_actions.error =
+                    physical.cwiseAbs().transpose() *
+                    refined_actions.error.cwiseAbs();
                 return true;
             };
             if (lowest_negative &&
@@ -1924,6 +1940,16 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             measured, dimension)) {
                         if (!refine_pair()) return false;
                         if (verdict == IndexVerdict::Escape) break;
+                    }
+                    const Eigen::VectorXd refined_direction =
+                        gpr::optim::refinedCurvatureExpansion(
+                            measured_basis, refined_expansion_actions,
+                            refined_expansion_spectrum);
+                    if (refined_direction.size() == dimension) {
+                        log_man << "Measured dimer spectrum: extending the "
+                                   "span along the refined Ritz residual.\n";
+                        if (!measure_column(refined_direction)) return false;
+                        continue;
                     }
                     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(
                         measured_basis);
