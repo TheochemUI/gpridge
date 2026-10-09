@@ -110,6 +110,9 @@ struct RefinedWeakModes {
     Eigen::MatrixXd modes;
     /// Entrywise error envelope of the refined block, as a spectral bound.
     double error = 0.0;
+    /// Measured actions and signed truncation estimates in the input basis.
+    Eigen::MatrixXd action;
+    Eigen::MatrixXd truncation;
 };
 
 /// `weak` holds mass-weighted mode columns. `gradients` takes Cartesian
@@ -167,7 +170,152 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
     out.curvatures = spectrum.eigenvalues();
     out.modes = weak * spectrum.eigenvectors();
     out.error = Eigen::JacobiSVD<Eigen::MatrixXd>(envelope).singularValues()(0);
+    out.action = action;
+    out.truncation = truncation;
     out.valid = true;
+    return out;
+}
+
+/// Complete physical index, conditional on the measured error envelopes.
+/// An unresolved restriction certifies neither a saddle nor a minimum.
+struct StencilIndexCertificate {
+    bool first_order = false;
+    bool higher_order = false;
+    double negative_upper = std::numeric_limits<double>::infinity();
+    double positive_lower = -std::numeric_limits<double>::infinity();
+    double negative_pair_upper = std::numeric_limits<double>::infinity();
+    Eigen::MatrixXd hessian;
+    Eigen::VectorXd escape;
+};
+
+/// Refine unresolved modes in one batch and retain the complete positive
+/// restriction, including its coupling to the resolved complement. The
+/// same comparison matrix determines the independent validation's bound.
+template <typename Gradients>
+StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
+                                            const Eigen::VectorXd& positions,
+                                            const Eigen::VectorXd& masses,
+                                            double step,
+                                            const Gradients& gradients)
+{
+    StencilIndexCertificate out;
+    const Eigen::Index dimension = index.curvatures.size();
+    if (!index.valid || dimension == 0) return out;
+    out.hessian = index.hessian;
+    out.negative_upper = index.curvatures(0) + index.resolution;
+    if (dimension > 1 && index.curvatures(1) < -index.resolution) {
+        out.higher_order = true;
+        out.negative_pair_upper = index.curvatures(1) + index.resolution;
+        out.escape = index.modes.col(1);
+        return out;
+    }
+    const bool refine_lowest =
+        std::abs(index.curvatures(0)) <= index.resolution;
+    Eigen::Index weak = 0;
+    while (weak + 1 < dimension &&
+           index.curvatures(weak + 1) <= index.resolution)
+        ++weak;
+    if (weak == 0) {
+        out.positive_lower = dimension > 1
+                                 ? index.curvatures(1) - index.resolution
+                                 : std::numeric_limits<double>::infinity();
+        if (!refine_lowest) {
+            out.first_order = out.negative_upper < 0.0;
+            return out;
+        }
+    }
+    if (index.curvatures(0) > index.resolution) return out;
+
+    const Eigen::Index begin = refine_lowest ? 0 : 1;
+    const Eigen::Index count = weak + (refine_lowest ? 1 : 0);
+    const Eigen::MatrixXd basis = index.modes.middleCols(begin, count);
+    const auto refined =
+        refineWeakModes(positions, masses, basis, step, gradients);
+    if (!refined.valid) return out;
+
+    const Eigen::MatrixXd projected = index.modes.transpose() * refined.action;
+    Eigen::MatrixXd nominal = index.curvatures.asDiagonal();
+    nominal.middleCols(begin, count) = projected;
+    nominal.middleRows(begin, count) = projected.transpose();
+    const Eigen::MatrixXd refined_block = projected.middleRows(begin, count);
+    nominal.block(begin, begin, count, count) =
+        0.5 * (refined_block + refined_block.transpose());
+    Eigen::MatrixXd correction = nominal;
+    correction.diagonal() -= index.curvatures;
+    out.hessian += index.modes * correction * index.modes.transpose();
+
+    const auto positive_modes = index.modes.middleCols(1, weak);
+    const auto action = refined.action.rightCols(weak);
+    const auto truncation = refined.truncation.rightCols(weak);
+    const Eigen::MatrixXd block = positive_modes.transpose() * action;
+    const Eigen::MatrixXd symmetric = 0.5 * (block + block.transpose());
+    const Eigen::MatrixXd block_error = positive_modes.transpose() * truncation;
+    const Eigen::MatrixXd errors =
+        0.5 * (block_error.cwiseAbs() + block_error.transpose().cwiseAbs()) +
+        (0.5 * (block - block.transpose())).cwiseAbs();
+    Eigen::MatrixXd comparison =
+        Eigen::MatrixXd::Zero(dimension - 1, dimension - 1);
+    comparison.topLeftCorner(weak, weak) = -symmetric.cwiseAbs() - errors;
+    comparison.diagonal().head(weak) = symmetric.diagonal() - errors.diagonal();
+    const Eigen::Index tail = dimension - weak - 1;
+    if (tail > 0) {
+        const auto tail_modes = index.modes.rightCols(tail);
+        const Eigen::MatrixXd coupling =
+            (tail_modes.transpose() * action).cwiseAbs() +
+            (tail_modes.transpose() * truncation).cwiseAbs();
+        comparison.bottomLeftCorner(tail, weak) = -coupling;
+        comparison.topRightCorner(weak, tail) = -coupling.transpose();
+        comparison.diagonal().tail(tail) =
+            index.curvatures.tail(tail).array() - index.resolution;
+    }
+    const double orthogonality =
+        (index.modes.transpose() * index.modes -
+         Eigen::MatrixXd::Identity(dimension, dimension))
+            .norm();
+    const double allowance =
+        (orthogonality +
+         64.0 * std::numeric_limits<double>::epsilon() * dimension) *
+        (comparison.norm() + refined.action.norm() + refined.truncation.norm() +
+         index.curvatures.norm());
+    if (dimension > 1) {
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> lower(
+            comparison, Eigen::EigenvaluesOnly);
+        if (lower.info() != Eigen::Success) return out;
+        out.positive_lower = lower.eigenvalues()(0) - allowance;
+    }
+    if (refine_lowest)
+        out.negative_upper =
+            index.modes.col(0).dot(refined.action.col(0)) +
+            std::abs(index.modes.col(0).dot(refined.truncation.col(0))) +
+            allowance;
+    out.first_order = out.negative_upper < 0.0 && out.positive_lower > 0.0;
+
+    if (weak > 0 && out.negative_upper < 0.0) {
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+            symmetric);
+        if (spectrum.info() != Eigen::Success) return out;
+        const Eigen::VectorXd mode = spectrum.eigenvectors().col(0);
+        const Eigen::VectorXd magnitude = mode.cwiseAbs();
+        // The entrywise envelope bounds this Rayleigh quotient without
+        // assigning errors from other directions to it. Coupling to the
+        // primary negative mode remains in the two-dimensional restriction.
+        const double upper = spectrum.eigenvalues()(0) +
+                             magnitude.dot(errors * magnitude) + allowance;
+        const Eigen::RowVectorXd cross_error =
+            (index.modes.col(0).transpose() * truncation).cwiseAbs();
+        const double coupling =
+            std::abs(index.modes.col(0).dot(action * mode)) +
+            (cross_error * magnitude)(0) + allowance;
+        Eigen::Matrix2d majorant;
+        majorant << out.negative_upper, coupling, coupling, upper;
+        const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> pair(
+            majorant, Eigen::EigenvaluesOnly);
+        if (pair.info() == Eigen::Success) {
+            out.negative_pair_upper = pair.eigenvalues()(1) + allowance;
+            out.higher_order = out.negative_pair_upper < 0.0;
+            if (out.higher_order) out.escape = positive_modes * mode;
+        }
+    }
     return out;
 }
 
