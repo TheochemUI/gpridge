@@ -454,7 +454,11 @@ TEST(ScalapackBackendTest, SlateTaskTeamUsesTheConfiguredNumericalBudget)
             EXPECT_TRUE(gpr::linalg::cholesky(covariance, factor));
             EXPECT_EQ(get_omp_threads(), expected(threads));
             EXPECT_EQ(get_blas_threads(), 1);
-            EXPECT_LT((factor * factor.transpose() - covariance).norm(), 1e-12);
+            const gpr::EigenMatrix gathered_factor = gather_cached_L(true);
+            EXPECT_LT(
+                (gathered_factor * gathered_factor.transpose() - covariance)
+                    .norm(),
+                1e-12);
         }
     }
     if (gpr::linalg::LocalExecutor::parallelAvailable()) {
@@ -462,7 +466,10 @@ TEST(ScalapackBackendTest, SlateTaskTeamUsesTheConfiguredNumericalBudget)
         EXPECT_TRUE(gpr::linalg::cholesky(covariance, factor));
         EXPECT_EQ(get_omp_threads(), expected(3));
         EXPECT_EQ(get_blas_threads(), 1);
-        EXPECT_LT((factor * factor.transpose() - covariance).norm(), 1e-12);
+        const gpr::EigenMatrix gathered_factor = gather_cached_L(true);
+        EXPECT_LT((gathered_factor * gathered_factor.transpose() - covariance)
+                      .norm(),
+                  1e-12);
     }
     gpr::linalg::configureKernelThreads(original_workers);
     gpr::linalg::configureLinalgThreads(original_linalg);
