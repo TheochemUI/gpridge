@@ -191,8 +191,9 @@ TEST(ScalapackBackendTest, VectorSolvesMatchMatrixSolvesAcrossGrids)
                                   n * sizeof(double)),
                       0);
             EXPECT_LE((lower * forward - rhs).lpNorm<Eigen::Infinity>(), 1e-12);
-            EXPECT_LE((lower.transpose() * back - rhs).lpNorm<Eigen::Infinity>(),
-                      1e-12);
+            EXPECT_LE(
+                (lower.transpose() * back - rhs).lpNorm<Eigen::Infinity>(),
+                1e-12);
         }
     }
 }
