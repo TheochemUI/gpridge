@@ -514,8 +514,8 @@ struct CliArgs {
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
     int uma_spin = 1;                // --uma-spin (multiplicity)
-    int cpmd_scf_max_iter = 400;        // --cpmd-scf-max-iter
-    double cpmd_scf_convergence = 1e-5; // --cpmd-scf-convergence
+    int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
+    double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
     int mopac_charge = 0;
     int mopac_spin = 0;
     int mopac_model = 4;
