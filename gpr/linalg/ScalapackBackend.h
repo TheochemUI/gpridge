@@ -1026,7 +1026,9 @@ inline double trace_cholesky_solve_scalapack(
 
     const int diag_n = std::min(m, ncols);
     const int local_rows = st.local_rows(m);
-    double local_trace = 0.0;
+    // The diagonal entries are deterministic doubles; an exact accumulator
+    // makes the trace independent of how the diagonal is distributed.
+    ExactSum local_trace;
     for (int i = 0; i < diag_n; ++i) {
         const int owner_row = (i / st.block_size()) % st.nprow();
         const int owner_col = (i / st.block_size()) % st.npcol();
@@ -1036,15 +1038,12 @@ inline double trace_cholesky_solve_scalapack(
                                                       st.myrow(), st.nprow());
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
-        local_trace += work[static_cast<size_t>(local_i) +
-                            static_cast<size_t>(local_j) * local_rows];
+        local_trace.add(work[static_cast<size_t>(local_i) +
+                             static_cast<size_t>(local_j) * local_rows]);
     }
 
-    if (st.nprocs() == 1) return local_trace;
-
-    double global_trace = local_trace;
-    ordered_sum_bcast(&global_trace, 1, st);
-    return global_trace;
+    exact_sum_bcast(&local_trace, 1, st);
+    return local_trace.value();
 }
 
 // Compute the rank-local contribution to trace(C^{-1} B) using the cached
@@ -1054,7 +1053,7 @@ inline double trace_cholesky_solve_scalapack(
 // trades 2 * n_calls MPI collectives for 2 without altering the per-call
 // PDTRSM math (so the reduction-order sensitivity that sank e47e89b2 cannot
 // reappear here).
-inline double trace_cholesky_solve_scalapack_distributed_local(
+inline ExactSum trace_cholesky_solve_scalapack_distributed_local(
     const EigenMatrix& L, const double* B_dist, const int* desc_b, int m,
     int ncols, DistributedState& st = DistributedState::instance())
 {
@@ -1081,7 +1080,7 @@ inline double trace_cholesky_solve_scalapack_distributed_local(
                            st);
 
     const int diag_n = std::min(m, ncols);
-    double local_trace = 0.0;
+    ExactSum local_trace;
     for (int i = 0; i < diag_n; ++i) {
         const int owner_row = (i / st.block_size()) % st.nprow();
         const int owner_col = (i / st.block_size()) % st.npcol();
@@ -1091,8 +1090,8 @@ inline double trace_cholesky_solve_scalapack_distributed_local(
                                                       st.myrow(), st.nprow());
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
-        local_trace += work[static_cast<size_t>(local_i) +
-                            static_cast<size_t>(local_j) * local_rows];
+        local_trace.add(work[static_cast<size_t>(local_i) +
+                             static_cast<size_t>(local_j) * local_rows]);
     }
 
     return local_trace;
@@ -1102,12 +1101,10 @@ inline double trace_cholesky_solve_scalapack_distributed(
     const EigenMatrix& L, const double* B_dist, const int* desc_b, int m,
     int ncols, DistributedState& st = DistributedState::instance())
 {
-    double local_trace = trace_cholesky_solve_scalapack_distributed_local(
+    ExactSum trace = trace_cholesky_solve_scalapack_distributed_local(
         L, B_dist, desc_b, m, ncols, st);
-    if (st.nprocs() == 1) return local_trace;
-    double global_trace = local_trace;
-    ordered_sum_bcast(&global_trace, 1, st);
-    return global_trace;
+    exact_sum_bcast(&trace, 1, st);
+    return trace.value();
 }
 
 inline EigenMatrix cholesky_inverse(
@@ -1327,7 +1324,9 @@ inline double trace_cached_inverse_times_symmetric_distributed(
     const int b_local_rows = std::max(1, desc_b[8]);
     const double* inv_dist = st.cached_inv();
 
-    double local_trace = 0.0;
+    // Every owned product enters an exact accumulator, so the trace does
+    // not depend on which rank owns an entry.
+    ExactSum local_trace;
     for (int global_col = 0; global_col < n; ++global_col) {
         for (int global_row = global_col; global_row < n; ++global_row) {
             if (!st.owns_global_entry(global_row, global_col)) continue;
@@ -1344,15 +1343,13 @@ inline double trace_cached_inverse_times_symmetric_distributed(
                                      static_cast<size_t>(b_local_rows);
 
             const double weight = (global_row == global_col) ? 1.0 : 2.0;
-            local_trace += weight * inv_dist[inv_idx] * B_dist[b_idx];
+            local_trace.addTripleProduct(weight, inv_dist[inv_idx],
+                                         B_dist[b_idx]);
         }
     }
 
-    if (st.nprocs() == 1) return local_trace;
-
-    double global_trace = local_trace;
-    ordered_sum_bcast(&global_trace, 1, st);
-    return global_trace;
+    exact_sum_bcast(&local_trace, 1, st);
+    return local_trace.value();
 }
 
 inline EigenMatrix cholesky_inverse_root(
