@@ -29,6 +29,7 @@
 #include <mpi.h>
 
 #include "../../gpr/linalg/DistributedState.h"
+#include "../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../gpr/linalg/TrainingCholesky.h"
 #endif
 
@@ -84,6 +85,13 @@ TEST(TrainingCholeskyMPI, FactorAndSolveMatchAcrossProcessGrids)
                   1e-14);
     }
     state.configure(0, 0);
+    gpr::linalg::ScalapackPDPotrfInverse inverse;
+    ASSERT_TRUE(inverse.factorise(covariance));
+    const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
+    const Eigen::VectorXd solution = inverse.solve(rhs);
+    EXPECT_LT((covariance * solution - rhs).norm() /
+                  (covariance.norm() * solution.norm() + rhs.norm()),
+              1e-14);
 }
 #endif
 
