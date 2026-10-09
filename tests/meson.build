@@ -717,6 +717,23 @@ foreach test : test_array
         'scalapack',
         'slate',
     ]
+        foreach ranks : ['2', '4']
+            test(
+                'test_dimer_escape_collectives_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    test_executable,
+                    '--gtest_filter=AtomicDimerTest.MeasuredEscape*EveryRank',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                depends: escape_runtime_fixture,
+                timeout: 30,
+            )
+        endforeach
         test(
             'test_dimer_curvature_covariance_np4',
             mpiexec,
