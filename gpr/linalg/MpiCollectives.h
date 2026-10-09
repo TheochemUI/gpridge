@@ -88,7 +88,8 @@ inline void compensated_sum_bcast(CompensatedSum* data, int count,
     }
     std::vector<double> gathered;
     if (context.rank == 0)
-        gathered.resize(parts.size() * static_cast<std::size_t>(context.nprocs));
+        gathered.resize(parts.size() *
+                        static_cast<std::size_t>(context.nprocs));
     MPI_Gather(parts.data(), static_cast<int>(parts.size()), MPI_DOUBLE,
                context.rank == 0 ? gathered.data() : nullptr,
                static_cast<int>(parts.size()), MPI_DOUBLE, 0, context.comm);

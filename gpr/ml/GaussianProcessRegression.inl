@@ -896,9 +896,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
             use_pair_non_tile_trace =
                 !serial_per_rank && !use_observation_tile_fast_path &&
-                hasTrainingPermutation() &&
-                grad_geom_active && hutch_trace_W_ == nullptr &&
-                hssvd_trace_basis_ == nullptr &&
+                hasTrainingPermutation() && grad_geom_active &&
+                hutch_trace_W_ == nullptr && hssvd_trace_basis_ == nullptr &&
                 grad_geom_handle->pair_local.valid &&
                 grad_geom_handle->pair_local.n_conf == num_rep &&
                 (grad_geom_handle->pair_local.dof + 1) * num_rep == Ddim_rows &&
@@ -2209,9 +2208,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #ifdef GPR_LINALG_SCALAPACK
             if (use_cached_inverse_trace && n_hp > 0) {
                 if (_mpi_np > 1)
-                    linalg::compensated_sum_bcast(
-                        cached_inverse_trace.data(), static_cast<int>(n_hp),
-                        mpiContext());
+                    linalg::compensated_sum_bcast(cached_inverse_trace.data(),
+                                                  static_cast<int>(n_hp),
+                                                  mpiContext());
                 for (Index_t elt = 0; elt < n_hp; ++elt)
                     Cdl[elt] = cached_inverse_trace[elt].value();
                 if (std::getenv("GPR_GRADIENT_PRINT") != nullptr) {
