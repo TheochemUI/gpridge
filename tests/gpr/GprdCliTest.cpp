@@ -1053,6 +1053,25 @@ TEST(GprdCliTest, FactorizationAndRotationCannotDisableMeasuredIndexRecovery)
     }
 }
 
+TEST(GprdCliTest, CompleteStencilOwnsTerminalIndexRecovery)
+{
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    CliArgs cli;
+    cli.oracle_stencil_output = "oracle-stencil.json";
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_TRUE(cli.dimer_index_recovery);
+    EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
+
+    cli.oracle_stencil_output.clear();
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_TRUE(dimer.measuredIndexRecoveryEnabled());
+
+    cli.dimer_index_recovery = false;
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
+}
+
 TEST(GprdCliTest, DefaultCholeskyConditionsCloseAtomTrainingRows)
 {
     atmd::AtomicDimer dimer;

@@ -1,0 +1,3 @@
+The dimer uses its complete Cartesian stencil for terminal index recovery when
+that stencil is requested, avoiding a separate projected Hessian measurement.
+Searches without a complete-stencil request retain the adaptive index check.
