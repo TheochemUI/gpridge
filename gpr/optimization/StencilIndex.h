@@ -188,6 +188,55 @@ struct StencilIndexCertificate {
     Eigen::VectorXd escape;
 };
 
+/// A second comparison bound in the eigenbasis of the weak block. For
+/// |D| <= E, |U^T D U| <= |U|^T E |U|; the complete tail coupling is
+/// bounded by C |U|. The Gram defect accounts for a computed rotation
+/// that is not exactly orthogonal. All bounds remain conditional on E.
+inline double rotatedPositiveRestrictionLowerBound(
+    const Eigen::MatrixXd& block, const Eigen::MatrixXd& errors,
+    const Eigen::MatrixXd& coupling, const Eigen::VectorXd& tail,
+    double allowance)
+{
+    const double unresolved = -std::numeric_limits<double>::infinity();
+    const Eigen::Index weak = block.rows();
+    const Eigen::Index dimension = weak + tail.size();
+    if (weak < 2) return unresolved;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(block);
+    if (spectrum.info() != Eigen::Success) return unresolved;
+    const Eigen::MatrixXd rotation = spectrum.eigenvectors();
+    const Eigen::MatrixXd magnitude = rotation.cwiseAbs();
+    const Eigen::MatrixXd transformed = rotation.transpose() * block * rotation;
+    const Eigen::MatrixXd symmetric =
+        0.5 * (transformed + transformed.transpose());
+    const Eigen::MatrixXd envelope = magnitude.transpose() * errors * magnitude;
+    const Eigen::MatrixXd cross = coupling * magnitude;
+    Eigen::MatrixXd comparison = Eigen::MatrixXd::Zero(dimension, dimension);
+    comparison.topLeftCorner(weak, weak) = -symmetric.cwiseAbs() - envelope;
+    comparison.diagonal().head(weak) =
+        symmetric.diagonal() - envelope.diagonal();
+    comparison.bottomLeftCorner(tail.size(), weak) = -cross;
+    comparison.topRightCorner(weak, tail.size()) = -cross.transpose();
+    comparison.diagonal().tail(tail.size()) = tail;
+    const double roundoff =
+        64.0 * std::numeric_limits<double>::epsilon() * dimension;
+    const double gram_defect =
+        (rotation.transpose() * rotation - Eigen::MatrixXd::Identity(weak, weak))
+            .norm() +
+        roundoff * magnitude.squaredNorm();
+    if (!(gram_defect < 1.0) || !comparison.allFinite()) return unresolved;
+    const double scale =
+        (magnitude.transpose() * (block.cwiseAbs() + errors) * magnitude).norm() +
+        cross.norm() + comparison.norm();
+    // Congruence also transports the original roundoff perturbation.
+    const double rotated_allowance =
+        (1.0 + gram_defect) * allowance + roundoff * scale;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> lower(
+        comparison, Eigen::EigenvaluesOnly);
+    if (lower.info() != Eigen::Success) return unresolved;
+    const double bound = lower.eigenvalues()(0) - rotated_allowance;
+    return bound / (bound >= 0.0 ? 1.0 + gram_defect : 1.0 - gram_defect);
+}
+
 /// Refine unresolved modes in one batch and retain the complete positive
 /// restriction, including its coupling to the resolved complement. The
 /// same comparison matrix determines the independent validation's bound.
@@ -258,9 +307,10 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
     comparison.topLeftCorner(weak, weak) = -symmetric.cwiseAbs() - errors;
     comparison.diagonal().head(weak) = symmetric.diagonal() - errors.diagonal();
     const Eigen::Index tail = dimension - weak - 1;
+    Eigen::MatrixXd coupling(tail, weak);
     if (tail > 0) {
         const auto tail_modes = index.modes.rightCols(tail);
-        const Eigen::MatrixXd coupling =
+        coupling =
             (tail_modes.transpose() * action).cwiseAbs() +
             (tail_modes.transpose() * truncation).cwiseAbs();
         comparison.bottomLeftCorner(tail, weak) = -coupling;
@@ -282,6 +332,12 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
             comparison, Eigen::EigenvaluesOnly);
         if (lower.info() != Eigen::Success) return out;
         out.positive_lower = lower.eigenvalues()(0) - allowance;
+        if (weak > 1 && out.positive_lower <= 0.0)
+            out.positive_lower = std::max(
+                out.positive_lower,
+                rotatedPositiveRestrictionLowerBound(
+                    symmetric, errors, coupling,
+                    comparison.diagonal().tail(tail), allowance));
     }
     if (refine_lowest)
         out.negative_upper =
