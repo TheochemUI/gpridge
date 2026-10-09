@@ -152,6 +152,78 @@ TEST(StencilIndex, NonfiniteRefinementCannotCertifyAStationaryPoint)
     EXPECT_FALSE(certificate.higher_order);
 }
 
+TEST(StencilIndex, SignedWeakBlockUsesTheSameMeasurementsAndCompleteTail)
+{
+    for (double coupling: {0.0, 0.1}) {
+        SCOPED_TRACE(coupling);
+        gpr::optim::StencilIndex index;
+        index.valid = true;
+        index.curvatures.resize(5);
+        index.curvatures << -2.0, 0.0, 0.0, 0.0, 1.0;
+        index.resolution = 0.02;
+        index.modes = Eigen::MatrixXd::Identity(9, 9).leftCols(5);
+        index.hessian = index.modes * index.curvatures.asDiagonal() *
+                        index.modes.transpose();
+        Eigen::MatrixXd hessian = index.hessian;
+        hessian.block<3, 3>(1, 1).setConstant(0.009);
+        hessian.diagonal().segment<3>(1).setConstant(0.01);
+        hessian(1, 4) = hessian(4, 1) = coupling;
+        Eigen::Index calls = 0;
+        const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+            calls += points.cols();
+            return (hessian * points).transpose();
+        };
+        const auto certificate = gpr::optim::certifyStencilIndex(
+            index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+            measure);
+        EXPECT_EQ(calls, 12);
+        EXPECT_EQ(certificate.first_order, coupling == 0.0);
+        if (coupling == 0.0) {
+            EXPECT_GT(certificate.positive_lower, 0.00099);
+            EXPECT_LE(certificate.positive_lower, 0.001);
+        } else {
+            EXPECT_LT(certificate.positive_lower, 0.0);
+        }
+    }
+}
+
+TEST(StencilIndex, RotatedEnvelopeBoundsEverySymmetricErrorAndTailVertex)
+{
+    Eigen::Matrix3d block;
+    block << 1.0, 0.9, 0.9, 0.9, 1.0, 0.9, 0.9, 0.9, 1.0;
+    Eigen::Matrix3d errors;
+    errors << 0.002, 0.003, 0.005, 0.003, 0.02, 0.004, 0.005, 0.004, 0.001;
+    Eigen::Matrix<double, 1, 3> coupling;
+    coupling << 0.005, 0.01, 0.02;
+    const Eigen::VectorXd tail = Eigen::VectorXd::Constant(1, 0.5);
+    for (double scale: {1e-6, 1.0, 1e6}) {
+        SCOPED_TRACE(scale);
+        const double bound = gpr::optim::rotatedPositiveRestrictionLowerBound(
+            scale * block, scale * errors, scale * coupling, scale * tail, 0.0);
+        ASSERT_GT(bound, 0.0);
+        for (unsigned vertex = 0; vertex < 512; ++vertex) {
+            Eigen::Matrix4d actual = Eigen::Matrix4d::Zero();
+            actual.topLeftCorner<3, 3>() = block;
+            actual(3, 3) = tail(0);
+            unsigned bit = 0;
+            for (Eigen::Index i = 0; i < 3; ++i)
+                for (Eigen::Index j = i; j < 3; ++j) {
+                    const double error = (vertex & (1u << bit++)) ? errors(i, j)
+                                                                  : -errors(i, j);
+                    actual(i, j) += error;
+                    actual(j, i) = actual(i, j);
+                }
+            for (Eigen::Index i = 0; i < 3; ++i)
+                actual(i, 3) = actual(3, i) =
+                    (vertex & (1u << bit++)) ? coupling(i) : -coupling(i);
+            const Eigen::SelfAdjointEigenSolver<Eigen::Matrix4d> spectrum(
+                scale * actual, Eigen::EigenvaluesOnly);
+            ASSERT_EQ(spectrum.info(), Eigen::Success);
+            EXPECT_LE(bound, spectrum.eigenvalues()(0));
+        }
+    }
+}
+
 TEST(MeasuredCurvatureSpectrum, RejectedPairDoesNotHideNewNegativeEvidence)
 {
     constexpr Eigen::Index dimension = 12;
