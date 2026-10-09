@@ -128,7 +128,7 @@ def test_gp_dimer_without_a_saddle_stops_at_its_limits():
 
 
 def test_a_zero_dimer_separation_is_an_error_not_a_search(harmonic_potential):
-    from gpr_optim import AtomicDimer, Observation, PotentialWrapper
+    from gpr_optim import AtomicDimer, Observation
     from gpr_optim._api import default_parameters
     from gpr_optim.ase_bridge import make_atoms_configuration
 
@@ -150,9 +150,7 @@ def test_a_zero_dimer_separation_is_an_error_not_a_search(harmonic_potential):
     # A separation that cannot define a dimer is refused at initialization,
     # before any search step or oracle call.
     with pytest.raises(ValueError, match="dimer_sep"):
-        dimer.initialize(
-            params, empty, middle, orient, make_atoms_configuration(atoms)
-        )
+        dimer.initialize(params, empty, middle, orient, make_atoms_configuration(atoms))
 
 
 def test_default_parameters_define_a_dimer():
