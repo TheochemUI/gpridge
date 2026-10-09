@@ -594,6 +594,46 @@ TEST(GPNEBTest, MatchingWarmStartStillEvaluatesSharedEndpoints)
     EXPECT_TRUE(result.path->image(2).positions.isApprox(final_state));
 }
 
+TEST(GPNEBTest, EveryOracleStepGoesThroughTheBatchOracleWhenOneIsSet)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    int point_calls = 0;
+    const auto quadratic = [](const Eigen::VectorXd& x) {
+        return std::make_pair(x.squaredNorm(), Eigen::VectorXd(2.0 * x));
+    };
+    auto oracle = [&](const Eigen::VectorXd& x) {
+        ++point_calls;
+        return quadratic(x);
+    };
+
+    int batch_calls = 0;
+    int batch_rows = 0;
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::Standard;
+    cfg.max_outer_iter = 2;
+    cfg.conv_tol = 0.01;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.use_idpp = false;
+    cfg.batch_oracle = [&](const std::vector<Eigen::VectorXd>& points) {
+        ++batch_calls;
+        batch_rows += static_cast<int>(points.size());
+        std::vector<std::pair<double, Eigen::VectorXd>> rows;
+        rows.reserve(points.size());
+        for (const Eigen::VectorXd& point: points) rows.push_back(quadratic(point));
+        return rows;
+    };
+
+    const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg);
+    // The endpoints, the band and every later step are batches; the
+    // per-point oracle is not asked while a batch oracle is set.
+    EXPECT_EQ(point_calls, 0);
+    EXPECT_GE(batch_calls, 2);
+    EXPECT_EQ(batch_rows, result.oracle_calls);
+}
+
 TEST(GPNEBTest, BatchEvaluateChecksSessionRestartBeforeKeepingRows)
 {
     Eigen::VectorXd initial(2), final_state(2);
