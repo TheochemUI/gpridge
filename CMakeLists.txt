@@ -166,7 +166,7 @@ endif()
 
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
 # bonds wrap through it when the 3x3 cell is nonzero.
-find_package(minimage QUIET)
+find_package(minimage 0.1.4 QUIET)
 if(NOT minimage_FOUND)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/minimage/CMakeLists.txt")
         set(MINIMAGE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -179,8 +179,7 @@ if(NOT minimage_FOUND)
         set(MINIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
         FetchContent_Declare(minimage
             GIT_REPOSITORY https://github.com/lode-org/minimage.git
-            GIT_TAG v0.1.1
-            GIT_SHALLOW TRUE)
+            GIT_TAG ce6dfb175f32459de1ee06dfeb70e8a718f61876)
         FetchContent_MakeAvailable(minimage)
     endif()
 endif()

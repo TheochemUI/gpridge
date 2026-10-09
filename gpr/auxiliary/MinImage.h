@@ -89,7 +89,8 @@ inline bool copyMicLattice(double dest[9], const double src[9]) noexcept
 ///
 /// A zero cell keeps the Cartesian difference q - p and never calls
 /// mi_*. A nonzero 3x3 cell builds one mi_cell (ASE row-major) and
-/// every displacement is mi_displacement. There is no second MIC.
+/// every displacement is the nearest Euclidean lattice image. Distances
+/// and derivatives use that same displacement.
 /// The 25 A vacuum box stays off this path at the load and overlay
 /// sites (cellIsMicLattice), not inside PairBox.
 class PairBox {
@@ -132,7 +133,7 @@ public:
             dr[2] = q[2] - p[2];
             return;
         }
-        if (mi_displacement(&box_, p, q, dr) != 0) {
+        if (mi_displacement_euclidean(&box_, p, q, dr) != 0) {
             const char* msg = mi_last_error();
             throw std::invalid_argument(
                 msg ? std::string(msg)
@@ -152,13 +153,7 @@ public:
                                const Eigen::Vector3d& q) const
     {
         if (!periodic_) return (q - p).squaredNorm();
-        double out = 0.0;
-        if (mi_dist2(&box_, p.data(), q.data(), &out) != 0) {
-            const char* msg = mi_last_error();
-            throw std::invalid_argument(
-                msg ? std::string(msg) : std::string("minimage: dist2 failed"));
-        }
-        return out;
+        return displacement(p, q).squaredNorm();
     }
 
 private:
