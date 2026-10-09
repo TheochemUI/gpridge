@@ -7472,7 +7472,7 @@ void AtomicDimerTest::verifyPreliminaryIndexProbeTracksCoupledMode()
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.setUseHssvdAnalyticCurvature(true);
     dimer.setRejectHigherIndexSurrogateConvergence(true);
-    dimer.transition_param.max_step_length = 0.05;
+    dimer.transition_param.max_step_length = 0.01;
     dimer.kappa_dimer_client_ =
         std::make_unique<gpr::neb::DestRgsaddleClient>();
     gpr::Coord seed = gpr::Coord::Zero(1, 9);
