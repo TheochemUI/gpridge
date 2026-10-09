@@ -1641,6 +1641,8 @@ if get_option('do_install')
             'SlateBackend.h',
             'SlateKernels.h',
             'StdParBackend.h',
+            'TrainingCholesky.h',
+            'TrainingProduct.h',
         ],
         'gpr/ml': [
             'BayesianModelAveraging.h',
