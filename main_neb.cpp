@@ -273,6 +273,7 @@ struct CliArgs {
     double converged_force = 0.05;  // --converged-force eV/A
     int max_iterations = 200;       // --max-iterations
     int linalg_threads = 1;         // --linalg-threads
+    long oracle_batch_chunk = 0;    // --oracle-batch-chunk K
     int kernel_threads = 1;         // --kernel-threads
     std::string environment_gpu_library;
     std::string training_product_library;
@@ -809,6 +810,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Path initialization", "--seed <N>", "RNG seed. Default 42."},
     {"Runtime", "--linalg-threads <N>",
      "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
+    {"Runtime", "--oracle-batch-chunk <K>",
+     "Oracle points per batch chunk shared out over the MPI ranks: 0 "
+     "evaluates every point a rank owns in one call, K cuts a step into "
+     "contiguous chunks of K. Default 0."},
     {"Runtime", "--kernel-threads <N>",
      "Independent kernel-block threads per MPI rank. Requires linalg-threads "
      "1. Default 1."},
@@ -1810,6 +1815,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--converged-force", a.converged_force);
     intOpt("--max-iterations", a.max_iterations);
     intOpt("--linalg-threads", a.linalg_threads);
+    longOpt("--oracle-batch-chunk", a.oracle_batch_chunk);
     intOpt("--kernel-threads", a.kernel_threads);
     strOpt("--environment-gpu-library", a.environment_gpu_library);
     strOpt("--training-product-library", a.training_product_library);
@@ -3989,9 +3995,7 @@ int main(int argc, char** argv)
     // Whole-band evaluations batch through the shared potential when
     // it has a batch surface (a UMA band package runs one graph call
     // per chunk); otherwise the batch oracle loops internally.
-    config.batch_oracle = gpr::neb::makeLazyPotentialBatchOracle(
-        oracle_state, reactant.atomic_numbers, reactant.box, oracle_calls,
-        &g_oracle_seconds);
+    config.batch_oracle = gpr::neb::makeLazyPotentialBatchOracle(oracle_state);
     config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;
     config.conv_tol = cli.converged_force;
@@ -3999,16 +4003,18 @@ int main(int argc, char** argv)
     config.oracle_force_noise_rms = &oracle_force_noise_rms;
     config.oracle_noise_rms = &oracle_energy_noise_rms;
     config.oracle_noise_updates_enabled = &oracle_noise_updates_enabled;
-    config.oracle_evaluation_context =
-        [adaptive_so3_session, metatomic_so3_policy, metatomic_rotations](
-            const gpr::neb::NEBOracleEvaluationContext& context) {
-            if (metatomic_rotations <= 0 ||
-                metatomic_so3_policy != MetatomicSO3Policy::Adaptive) {
-                adaptive_so3_session->setEvaluationContext({});
-                return;
-            }
-            adaptive_so3_session->setEvaluationContext(context);
-        };
+    // The per-point context hook is installed only while adaptive SO(3)
+    // averaging reads it; an installed hook keeps every oracle step on
+    // the per-point path, so a run that never reads the context batches.
+    if (metatomic_rotations > 0 &&
+        metatomic_so3_policy == MetatomicSO3Policy::Adaptive) {
+        config.oracle_evaluation_context =
+            [adaptive_so3_session](
+                const gpr::neb::NEBOracleEvaluationContext& context) {
+                adaptive_so3_session->setEvaluationContext(context);
+            };
+    }
+    config.oracle_batch_chunk = cli.oracle_batch_chunk;
     config.oracle_optimization_outcome =
         [adaptive_so3_session](
             const gpr::neb::NEBOracleOptimizationOutcome& outcome) {

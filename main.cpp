@@ -534,6 +534,7 @@ struct CliArgs {
     int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
     bool nn_auto = true;     // --radius-only disables radius-seeded NN default
     int linalg_threads = 1;  // --linalg-threads
+    long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
     int kernel_threads = 1;  // --kernel-threads
     std::string environment_gpu_library;
     std::string training_product_library;
@@ -1080,6 +1081,15 @@ CliArgs parseCli(int argc, char** argv)
                   "(default 1)")
             .handler([&](std::string_view value) {
                 args.linalg_threads = parseCliInt(value);
+            }));
+    parser.add(
+        Option("--oracle-batch-chunk")
+            .argName("K")
+            .help("oracle points per batch chunk shared out over the MPI "
+                  "ranks: 0 evaluates every point a rank owns in one call, "
+                  "K cuts a step into contiguous chunks of K (default 0)")
+            .handler([&](std::string_view value) {
+                args.oracle_batch_chunk = parseCliInt(value);
             }));
     parser.add(
         Option("--kernel-threads")
@@ -2000,6 +2010,7 @@ static bool applySeedKernel(const char* seed_archive_dir,
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
+    dimer.setOracleBatchChunk(cli.oracle_batch_chunk);
     if (!cli.convergence_force_norm.empty()) {
         try {
             dimer.setConvergenceForceNorm(
