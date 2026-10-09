@@ -87,6 +87,42 @@ TEST(CutoffNeighborsTest, CutoffIsStrictAndZeroShiftSelfPairsAreAbsent)
                     .empty());
 }
 
+TEST(CutoffNeighborsTest, PeriodicGridRetainsEveryNearestNeighbour)
+{
+    constexpr int side = 8;
+    constexpr int count = side * side * side;
+    std::vector<double> positions(3 * count);
+    for (int i = 0; i < count; ++i) {
+        positions[3 * i] = i % side;
+        positions[3 * i + 1] = (i / side) % side;
+        positions[3 * i + 2] = i / (side * side);
+    }
+    const std::array<double, 9> cell{side, 0, 0, 0, side, 0, 0, 0, side};
+    const auto pairs = gpr::geometry::cutoffNeighbors(
+        positions.data(), count, cell, {true, true, true}, 1.01);
+    ASSERT_EQ(pairs.size(), 3 * count);
+    std::vector<int> degree(count, 0);
+    using Key = std::tuple<std::size_t, std::size_t, std::array<int, 3>>;
+    std::set<Key> seen;
+    for (const auto& pair: pairs) {
+        const Key key{pair.first, pair.second, pair.shift};
+        EXPECT_TRUE(seen.insert(key).second);
+        EXPECT_EQ(key, *seen.rbegin());
+        double squared = 0.0;
+        for (int k = 0; k < 3; ++k) {
+            const double delta = positions[3 * pair.second + k] -
+                                 positions[3 * pair.first + k] +
+                                 side * pair.shift[k];
+            squared += delta * delta;
+        }
+        EXPECT_DOUBLE_EQ(squared, 1.0);
+        ++degree[pair.first];
+        ++degree[pair.second];
+    }
+    for (const int neighbours: degree)
+        EXPECT_EQ(neighbours, 6);
+}
+
 gpr::AtomsConfiguration configuration()
 {
     gpr::AtomsConfiguration conf;
