@@ -53,6 +53,17 @@ def test_gp_dimer_runs_the_first_tutorial_example():
     assert gp.n_observations > 0
 
 
+def test_gp_dimer_forwards_a_model_profile_to_its_gp():
+    from ase.calculators.emt import EMT
+    from gpr_optim import GaussianProcess
+    from gpr_optim.dimer import GPDimer
+
+    gp = GaussianProcess(uncertainty="map")
+    dimer = GPDimer(_cu2(), oracle=EMT(), gp=gp, model_profile="gprd_zbl")
+    dimer.run(fmax=0.05, steps=5)
+    assert dimer.oracle_calls > 0
+
+
 class _DoubleWell:
     """Pair energy a (r - 1)^2 (r - 2)^2: minima at 1 and 2, barrier top at 1.5."""
 
