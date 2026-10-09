@@ -10391,6 +10391,80 @@ TEST_F(AtomicDimerTest, MeasuredEscapeHonorsTheSeparationFloor)
     verifyMeasuredEscapeFloor();
 }
 
+void AtomicDimerTest::verifyMeasuredEscapeCollectiveOwnership(
+    bool root_moves, bool different_energy)
+{
+    initializeRecoveryCommunicator();
+    int rank = 0;
+#ifdef GPR_HAVE_MPI
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+#endif
+    dimer.atoms_config.positions = gpr::Coord::Zero(1, 3);
+    dimer.atoms_config.is_frozen = gpr::IndexMatrix::Constant(1, 1, MOVING_ATOM);
+    dimer.atoms_config.atomicNrs.resize(1, 1);
+    dimer.atoms_config.atomicNrs.setConstant(1);
+    dimer.atoms_config.id.resize(1, 1);
+    dimer.atoms_config.id.setZero();
+    dimer.atoms_config.type.resize(1, 1);
+    dimer.atoms_config.type.setZero();
+    std::fill_n(dimer.atoms_config.cell, 9, 0.0);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.ratio_at_limit = 0.0;
+    gpr::Observation midpoint;
+    midpoint.R = gpr::Coord::Zero(1, 3);
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, 3);
+    Eigen::VectorXd escape = Eigen::VectorXd::Zero(3);
+    // Different local proposals exercise both sides of the oracle branch.
+    // A different reference energy independently exercises acceptance.
+    escape(0) = different_energy ? 1.0 : ((rank == 0) == root_moves ? 1.0 : 0.0);
+    if (different_energy && rank != 0) midpoint.E(0, 0) = -1.0;
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle(
+        [&](long, const double* positions, const int*, double* forces,
+            double* energy, double*, const double*) {
+            ++calls;
+            const double q = positions[0];
+            const double q2 = q * q;
+            *energy = -0.1 * q2 + q2 * q2;
+            forces[0] = 0.2 * q - 4.0 * q2 * q;
+            forces[1] = 0.0;
+            forces[2] = 0.0;
+        });
+    gpr::Observation recovery = midpoint;
+    const bool escaped = dimer.descendMeasuredNegativeMode(
+        midpoint, escape, 0.01, 0.05, oracle, recovery);
+    EXPECT_EQ(escaped, root_moves);
+    EXPECT_EQ(totalRecoveryCalls(calls), root_moves ? 4u : 0u);
+    EXPECT_EQ(dimer.getNumEvaluations(), root_moves ? 4u : 0u);
+    EXPECT_EQ(dimer.all_obs.R.rows(), root_moves ? 4 : 0);
+    if (root_moves) {
+        // The quartic decreases at -0.05, -0.1, -0.2 and rises at -0.4.
+        EXPECT_DOUBLE_EQ(recovery.R(0, 0), -0.2);
+        EXPECT_NEAR(recovery.E(0, 0), -0.0024, 1.0e-16);
+        EXPECT_NEAR(recovery.G(0, 0), 0.008, 1.0e-16);
+        for (Eigen::Index row = 0; row < 4; ++row)
+            EXPECT_DOUBLE_EQ(dimer.all_obs.R(row, 0), -0.05 * (1u << row));
+    } else {
+        EXPECT_TRUE(atmd::dimerGeometriesCoincide(recovery.R, midpoint.R));
+    }
+}
+
+TEST_F(AtomicDimerTest, MeasuredEscapeUsesRootGeometryOnEveryRank)
+{
+    verifyMeasuredEscapeCollectiveOwnership(true);
+}
+
+TEST_F(AtomicDimerTest, MeasuredEscapeSkipsRootCoincidenceOnEveryRank)
+{
+    verifyMeasuredEscapeCollectiveOwnership(false);
+}
+
+TEST_F(AtomicDimerTest, MeasuredEscapeUsesRootAcceptanceOnEveryRank)
+{
+    verifyMeasuredEscapeCollectiveOwnership(true, true);
+}
+
 void AtomicDimerTest::verifyExecuteRejectsIncorrectAtoms()
 {
     dimer.final_converged_ = true;
