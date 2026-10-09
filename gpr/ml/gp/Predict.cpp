@@ -772,8 +772,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
     KK = permuteTrainingRows(KK);
 
-    // EG_R = KK'*a. Compensated and the named modes share evaluateStoredProduct,
-    // so 2^54 + 1 - 2^54 stays 1 instead of rounding to 0.
+    // EG_R = KK'*a. Compensated and the named modes share
+    // evaluateStoredProduct, so 2^54 + 1 - 2^54 stays 1 instead of rounding to
+    // 0.
     EG_R.resize(KK.cols());
     const auto product_mode = linalg::productMode();
     for (Eigen::Index col = 0; col < KK.cols(); ++col) {

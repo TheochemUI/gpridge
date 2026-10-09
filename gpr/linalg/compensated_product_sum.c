@@ -14,8 +14,9 @@ struct Compensated {
 static void add_term(struct Compensated *state, double value)
 {
     const double next = state->sum + value;
-    state->corr += fabs(state->sum) >= fabs(value) ? (state->sum - next) + value
-                                                    : (value - next) + state->sum;
+    state->corr += fabs(state->sum) >= fabs(value)
+                       ? (state->sum - next) + value
+                       : (value - next) + state->sum;
     state->sum = next;
 }
 
@@ -26,7 +27,8 @@ static void add_product(struct Compensated *state, double left, double right)
     add_term(state, fma(left, right, -product));
 }
 
-extern "C" float compensated_product_sum(double *out, const double *left, const double *right, int n)
+extern "C" float compensated_product_sum(double *out, const double *left,
+                                         const double *right, int n)
 {
     struct Compensated state = {0.0, 0.0};
     const double start = omp_get_wtime();

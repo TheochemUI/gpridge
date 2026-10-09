@@ -65,11 +65,17 @@ def main():
 
     config.cpp.simdlen = 256
     config.cpp.cxx = (str(wrapper.resolve()),)
-    record = {"target": "x86-64-v3", "simd_bits": 256, "compiler": compiler,
-              "exporter": str(exporter), "exporter_sha256": sha(exporter),
-              "compiler_wrapper_sha256": sha(wrapper), "arguments": export_args,
-              "torch": torch.__version__,
-              "fairchem_core": importlib.metadata.version("fairchem-core")}
+    record = {
+        "target": "x86-64-v3",
+        "simd_bits": 256,
+        "compiler": compiler,
+        "exporter": str(exporter),
+        "exporter_sha256": sha(exporter),
+        "compiler_wrapper_sha256": sha(wrapper),
+        "arguments": export_args,
+        "torch": torch.__version__,
+        "fairchem_core": importlib.metadata.version("fairchem-core"),
+    }
     with args.record.open("x") as stream:
         json.dump(record, stream, indent=2)
         stream.write("\n")
@@ -87,11 +93,16 @@ def main():
         if package.exists():
             record["package_sha256"] = sha(package)
             with zipfile.ZipFile(package) as archive:
-                metadata = {name: json.loads(archive.read(name)) for name in archive.namelist()
-                            if name.endswith("_metadata.json")}
+                metadata = {
+                    name: json.loads(archive.read(name))
+                    for name in archive.namelist()
+                    if name.endswith("_metadata.json")
+                }
             record["metadata"] = metadata
-            if any("AVX512" in value.get("AOTI_CPU_ISA", "").upper()
-                   for value in metadata.values()):
+            if any(
+                "AVX512" in value.get("AOTI_CPU_ISA", "").upper()
+                for value in metadata.values()
+            ):
                 code = record["exit_code"] = 2
         args.record.write_text(json.dumps(record, indent=2) + "\n")
     return code

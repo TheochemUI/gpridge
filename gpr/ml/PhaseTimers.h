@@ -65,7 +65,7 @@ struct PhaseTimers {
     /// Energy and gradient allreduces for oracle batches. Excludes model
     /// assembly, factorization, prediction, and their internal MPI calls.
     static inline double communication_seconds = 0.0;
-    static inline double predict_seconds = 0.0;    // surrogate predictions
+    static inline double predict_seconds = 0.0;  // surrogate predictions
     static inline int predict_count = 0;
     static inline double variance_seconds = 0.0;  // posterior variances
     static inline int variance_count = 0;

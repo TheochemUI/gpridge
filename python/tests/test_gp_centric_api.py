@@ -1401,7 +1401,6 @@ def test_gpdimer_run_propagates_core_convergence(monkeypatch):
 def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
     from ase import Atoms
     import gpr_optim._core as core
-    from gpr_optim import GPModelProfile
     from gpr_optim.dimer import GPDimer
     from gpr_optim.gp import GaussianProcess
     from gpr_optim.surrogate import Surrogate

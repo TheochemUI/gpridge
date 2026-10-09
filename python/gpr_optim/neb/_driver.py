@@ -16,8 +16,6 @@ from typing import Any, List, Sequence
 
 import numpy as np
 
-from gpr_optim.baker_board import PUBLICATION_MODEL_PROFILE
-
 
 class GPNEB:
     """GP-accelerated NEB chain driver (ASE images + calculator + GP).

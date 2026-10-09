@@ -18,7 +18,6 @@ from typing import Any, Optional
 import numpy as np
 
 from gpr_optim.baker_board import (
-    PUBLICATION_MODEL_PROFILE,
     resolve_model_profile,
 )
 

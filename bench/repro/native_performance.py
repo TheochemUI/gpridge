@@ -17,10 +17,15 @@ import time
 
 def revision(path: Path) -> dict:
     def git(*args):
-        return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
+        return subprocess.check_output(
+            ["git", "-C", str(path), *args], text=True
+        ).strip()
 
-    return {"path": str(path), "commit": git("rev-parse", "HEAD"),
-            "tracked_changes": git("status", "--porcelain", "--untracked-files=no")}
+    return {
+        "path": str(path),
+        "commit": git("rev-parse", "HEAD"),
+        "tracked_changes": git("status", "--porcelain", "--untracked-files=no"),
+    }
 
 
 def checksum(path: Path) -> str:
@@ -31,10 +36,17 @@ def checksum(path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repro", required=True, type=Path)
-    parser.add_argument("--source-archive", type=Path,
-                        help="git source archive when running from an exported tree")
-    parser.add_argument("--record", required=True, type=Path,
-                        help="new JSON record outside the runner's output directory")
+    parser.add_argument(
+        "--source-archive",
+        type=Path,
+        help="git source archive when running from an exported tree",
+    )
+    parser.add_argument(
+        "--record",
+        required=True,
+        type=Path,
+        help="new JSON record outside the runner's output directory",
+    )
     parser.add_argument("--profile", choices=("none", "talp", "nsys"), default="none")
     parser.add_argument("--talp-library", type=Path)
     parser.add_argument("--nsys", default="nsys")
@@ -43,8 +55,15 @@ def main() -> int:
     args = parser.parse_args()
     repro = args.repro.resolve(strict=True)
     owner = Path(__file__).resolve().parents[2]
-    script = repro / "scripts" / ("launch_native_campaign.py" if args.mode == "campaign"
-                                   else "replay_native_fit.py")
+    script = (
+        repro
+        / "scripts"
+        / (
+            "launch_native_campaign.py"
+            if args.mode == "campaign"
+            else "replay_native_fit.py"
+        )
+    )
     runner_args = args.runner_args
     if runner_args[:1] == ["--"]:
         runner_args = runner_args[1:]
@@ -67,8 +86,12 @@ def main() -> int:
         if executable is None:
             parser.error("Nsight Systems executable was not found")
         environment.update(GPR_NATIVE_PROFILE="nsys", GPR_NSYS_EXECUTABLE=executable)
-        profiler.update(executable=executable, version=subprocess.check_output(
-            [executable, "--version"], text=True).strip())
+        profiler.update(
+            executable=executable,
+            version=subprocess.check_output(
+                [executable, "--version"], text=True
+            ).strip(),
+        )
     command = [sys.executable, str(script), *runner_args]
     if args.source_archive is None:
         owner_revision = revision(owner)
@@ -77,13 +100,22 @@ def main() -> int:
         with tarfile.open(archive, "r:gz") as bundle:
             entry = bundle.extractfile("bench/repro/native_performance.py").read()
             if entry != Path(__file__).read_bytes():
-                raise ValueError("performance entry point differs from its source archive")
-            owner_revision = {"commit": bundle.pax_headers.get("comment"),
-                              "archive": str(archive), "sha256": checksum(archive)}
-    record = {"gpridge": owner_revision, "reproducer": revision(repro),
-              "entry_sha256": checksum(Path(__file__)),
-              "runner_sha256": checksum(script), "profiler": profiler,
-              "command": command}
+                raise ValueError(
+                    "performance entry point differs from its source archive"
+                )
+            owner_revision = {
+                "commit": bundle.pax_headers.get("comment"),
+                "archive": str(archive),
+                "sha256": checksum(archive),
+            }
+    record = {
+        "gpridge": owner_revision,
+        "reproducer": revision(repro),
+        "entry_sha256": checksum(Path(__file__)),
+        "runner_sha256": checksum(script),
+        "profiler": profiler,
+        "command": command,
+    }
     args.record.parent.mkdir(parents=True, exist_ok=True)
     with args.record.open("x") as stream:
         json.dump(record, stream, indent=2)

@@ -46,7 +46,6 @@ from gpr_optim.ase_bridge import (
     path_matrix_from_images,
 )
 from gpr_optim.baker_board import (
-    PUBLICATION_MODEL_PROFILE,
     resolve_model_profile,
 )
 
