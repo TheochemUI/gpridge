@@ -984,17 +984,17 @@ TEST(InternalCoordinateTest, CollinearQueryUsesTheLimitGradient)
 TEST(InternalCoordinateTest, PeriodicPairBoxPreservesDistantImages)
 {
     const std::array<double, 9> cell = {10.0, 0.0, 0.0, 0.0, 10.0,
-                                       0.0, 0.0, 0.0, 10.0};
+                                        0.0,  0.0, 0.0, 10.0};
     const gpr::geometry::PairBox box(cell);
     const Eigen::Vector3d origin = Eigen::Vector3d::Zero();
     const Eigen::Vector3d expected(2.0, -3.0, 4.0);
     for (int shift: {-5, 0, 5}) {
         SCOPED_TRACE(shift);
         const Eigen::Vector3d point =
-            expected + Eigen::Vector3d(10.0 * shift, -20.0 * shift,
-                                      30.0 * shift);
-        EXPECT_NEAR((box.displacement(origin, point) - expected).norm(),
-                    0.0, 1e-12);
+            expected +
+            Eigen::Vector3d(10.0 * shift, -20.0 * shift, 30.0 * shift);
+        EXPECT_NEAR((box.displacement(origin, point) - expected).norm(), 0.0,
+                    1e-12);
         EXPECT_NEAR(box.dist2(origin, point), expected.squaredNorm(), 1e-12);
     }
 }
@@ -1003,7 +1003,7 @@ TEST(InternalCoordinateTest, SkewCellBondUsesNearestEuclideanImage)
 {
     const double height = std::sqrt(75.0);
     const std::array<double, 9> cell = {10.0, 0.0, 0.0, 5.0, height,
-                                       0.0, 0.0, 0.0, 10.0};
+                                        0.0,  0.0, 0.0, 10.0};
     const Eigen::Vector3d a(10.0, 0.0, 0.0), b(5.0, height, 0.0),
         c(0.0, 0.0, 10.0);
     const Eigen::Vector3d point = 0.43 * a + 0.49 * b + 0.41 * c;
@@ -1023,17 +1023,21 @@ TEST(InternalCoordinateTest, SkewCellBondUsesNearestEuclideanImage)
     for (int shift: {-5, 0, 5}) {
         SCOPED_TRACE(shift);
         const Eigen::Vector3d image = point + shift * (a - 2.0 * b + c);
-        EXPECT_NEAR((box.displacement(origin, image) - nearest).norm(),
-                    0.0, 1e-12);
+        EXPECT_NEAR((box.displacement(origin, image) - nearest).norm(), 0.0,
+                    1e-12);
         EXPECT_NEAR(box.dist2(origin, image), nearest.squaredNorm(), 1e-12);
         Eigen::VectorXd x(6);
         x << origin, image;
         EXPECT_NEAR(coordinates.values(x)(0), nearest.norm(), 1e-12);
         const Eigen::MatrixXd jacobian = coordinates.jacobian(x);
-        EXPECT_NEAR((jacobian.block<1, 3>(0, 0).transpose() +
-                     nearest.normalized()).norm(), 0.0, 1e-12);
-        EXPECT_NEAR((jacobian.block<1, 3>(0, 3).transpose() -
-                     nearest.normalized()).norm(), 0.0, 1e-12);
+        EXPECT_NEAR(
+            (jacobian.block<1, 3>(0, 0).transpose() + nearest.normalized())
+                .norm(),
+            0.0, 1e-12);
+        EXPECT_NEAR(
+            (jacobian.block<1, 3>(0, 3).transpose() - nearest.normalized())
+                .norm(),
+            0.0, 1e-12);
     }
 }
 
