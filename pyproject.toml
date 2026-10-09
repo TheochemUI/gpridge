@@ -84,7 +84,7 @@ dev = [
     "h5py",
     "featomic>=0.6.7",
     "ase>=3.29.0",
-    "pydseamslib>=2.9.1",
+    "pydseamslib>=2.9.1; python_version >= '3.12'",
 ]
 
 [tool.uv]
