@@ -1,7 +1,7 @@
 """The same gprn and gprd searches must make the same decisions at every rank count.
 
-A gp_oie band search and a GP dimer search on a small Lennard-Jones cluster
-run under mpirun at 1, 2 and 4 ranks. The oracle call counts, the barrier or
+A gp_oie band search on a small Lennard-Jones cluster and the built-in CuH2
+dimer example run under mpirun at 1, 2 and 4 ranks. The oracle call counts, the barrier or
 saddle energy and the final geometry must agree to the bit: the linear
 algebra behind the surrogate may not change the search path with the number
 of ranks.
@@ -44,14 +44,8 @@ def _find_gprd() -> Path | None:
 GPRD = _find_gprd()
 
 
-def _cluster(
-    displaced: bool, fraction: float = 1.0
-) -> list[tuple[float, float, float]]:
-    """Pentagonal bipyramid of 7 atoms; the product moves one cap atom.
-
-    ``fraction`` interpolates the moving atom between the reactant (0) and
-    the product (1) positions; the dimer starts part way along.
-    """
+def _cluster(displaced: bool) -> list[tuple[float, float, float]]:
+    """Pentagonal bipyramid of 7 atoms; the product moves one cap atom."""
     r = 2.9
     ring = [
         (
@@ -64,8 +58,7 @@ def _cluster(
     top = (10.0, 10.0, 10.0 + 2.4)
     bottom = (10.0, 10.0, 10.0 - 2.4)
     if displaced:
-        moved = (10.0 + 1.9, 10.0 + 1.0, 10.0 - 2.3)
-        bottom = tuple(b + fraction * (m - b) for b, m in zip(bottom, moved))
+        bottom = (10.0 + 1.9, 10.0 + 1.0, 10.0 - 2.3)
     return [*ring, top, bottom]
 
 
@@ -148,23 +141,21 @@ def test_search_decisions_do_not_depend_on_rank_count(tmp_path: Path) -> None:
         assert band == reference_band, f"final band differs at np={np_}"
 
 
-def _run_dimer(tmp_path: Path, ranks: int) -> str:
-    work = tmp_path / f"dimer-np{ranks}"
-    work.mkdir()
-    (work / "start.con").write_text(_frame(_cluster(True, 0.5)))
-    cmd = [
-        MPIRUN,
-        "--oversubscribe",
-        "-np",
-        str(ranks),
-        str(GPRD),
-        "--pos",
-        str(work / "start.con"),
-        "--potential",
-        "lj",
-    ]
+REPOSITORY = Path(__file__).resolve().parents[2]
+
+
+def _run_dimer(ranks: int) -> str:
+    """The built-in CuH2 dimer example (gprd without arguments, from the
+    repository root where its input/ directory lives): 18 oracle calls in
+    about a second, the same smoke run the build step performs."""
+    cmd = [MPIRUN, "--oversubscribe", "-np", str(ranks), str(GPRD)]
     proc = subprocess.run(
-        cmd, cwd=work, capture_output=True, text=True, timeout=900, env=_gprn_env()
+        cmd,
+        cwd=REPOSITORY,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        env=_gprn_env(),
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     return proc.stdout
@@ -190,8 +181,8 @@ def _dimer_decisions(stdout: str) -> dict[str, str]:
 
 @pytest.mark.skipif(GPRD is None, reason="gprd binary not built")
 @pytest.mark.skipif(MPIRUN is None, reason="mpirun not available")
-def test_dimer_decisions_do_not_depend_on_rank_count(tmp_path: Path) -> None:
-    results = {np_: _run_dimer(tmp_path, np_) for np_ in RANKS}
+def test_dimer_decisions_do_not_depend_on_rank_count() -> None:
+    results = {np_: _run_dimer(np_) for np_ in RANKS}
     reference = _dimer_decisions(results[RANKS[0]])
     for np_ in RANKS[1:]:
         assert _dimer_decisions(results[np_]) == reference, f"np={np_}\n{results[np_]}"
