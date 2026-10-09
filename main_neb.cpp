@@ -3427,6 +3427,7 @@ int main(int argc, char** argv)
     setenv("OPENBLAS_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("MKL_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("OMP_NUM_THREADS", "1", /*overwrite=*/0);
+    setenv("RAYON_NUM_THREADS", "1", /*overwrite=*/0);
 
     gpr::MpiLifetime mpi_lifetime(argc, argv);
 
