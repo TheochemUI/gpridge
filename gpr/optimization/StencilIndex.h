@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <vector>
 
 namespace gpr::optim {
@@ -405,8 +406,13 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
                    !(retained_points.col(found).array() == points.col(j).array()).all())
                 ++found;
             if (found == held) {
-                slots[j] = held + static_cast<Eigen::Index>(missing.size());
-                missing.push_back(j);
+                const auto pending = std::find_if(
+                    missing.begin(), missing.end(), [&](Eigen::Index candidate) {
+                        return (points.col(candidate).array() ==
+                                points.col(j).array()).all();
+                    });
+                slots[j] = held + std::distance(missing.begin(), pending);
+                if (pending == missing.end()) missing.push_back(j);
             } else {
                 slots[j] = found;
             }
