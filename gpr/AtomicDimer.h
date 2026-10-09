@@ -1029,6 +1029,13 @@ private:
     /// hyperparameter refit (see setLikelihoodNoiseFloorSigma2).
     void applyLikelihoodNoiseFloorAfterRefit();
     void refreshGPRModelFixedTheta();
+    /// True while a contradiction of the given evidence would refit the
+    /// hyperparameters to the values the last such refit returned.
+    [[nodiscard]] bool contradictionRefitWouldBeFutile(
+        double evidence_nats) const;
+    /// After a hyperparameter fit: remember whether a contradiction-driven
+    /// fit left the hyperparameters where they were.
+    void recordContradictionRefitOutcome(const Eigen::VectorXd& theta_before);
     bool refreshGPRModelFixedThetaIfObjectiveStationary();
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
@@ -1241,6 +1248,19 @@ private:
     /// Measured curvature or rotation rejection requires a full posterior
     /// refit.
     bool curvature_requires_full_refit_ = false;
+    /// Evidence (nats) of the measured-row contradiction that is sending
+    /// the model to a hyperparameter fit; NaN when no contradiction drives
+    /// the fit. The fit's outcome decides whether the next contradiction
+    /// of the same size refits again.
+    double pending_contradiction_evidence_nats_ =
+        std::numeric_limits<double>::quiet_NaN();
+    /// Evidence of the last contradiction whose refit returned the fitted
+    /// hyperparameters unchanged; NaN when the last such refit moved them.
+    /// A contradiction the kernel cannot resolve by refitting is a
+    /// statement about its calibration, and repeating the fit buys a full
+    /// rebuild for the same posterior.
+    double futile_refit_evidence_nats_ =
+        std::numeric_limits<double>::quiet_NaN();
     /// Oracle calls the last second-mode escape spent following the
     /// measured descent beyond its first accepted displacement.
     std::size_t last_escape_descent_calls_ = 0;
