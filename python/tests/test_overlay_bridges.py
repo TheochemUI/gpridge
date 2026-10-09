@@ -197,3 +197,16 @@ def test_session_from_endpoints():
     )
     assert sess.n_images == 4
     assert sess.n_intermediate == 2
+
+
+def test_resolve_model_profile_accepts_members_and_refuses_unknown_names():
+    from gpr_optim import GPModelProfile
+    from gpr_optim.baker_board import resolve_model_profile
+
+    class NamedMember:
+        name = "CHEMGP"
+
+    assert resolve_model_profile(NamedMember()) is GPModelProfile.CHEMGP
+    assert resolve_model_profile("gprd-zbl") is GPModelProfile.GPRD_ZBL
+    with pytest.raises(ValueError, match="unknown model_profile"):
+        resolve_model_profile("no-such-profile")
