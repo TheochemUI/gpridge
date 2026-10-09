@@ -881,7 +881,21 @@ foreach slow_test : [
                     ranks,
                     '--oversubscribe',
                     slow_executable,
-                    '--gtest_filter=GaussianProcessRegressionTest.ConfiguredNugget*:GaussianProcessRegressionTest.DirectionalCurvature*',
+                '--gtest_filter=GaussianProcessRegressionTest.ConfiguredNugget*:GaussianProcessRegressionTest.DirectionalCurvature*',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+            test(
+                'test_subset_covariance_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
+                    '--gtest_filter=GaussianProcessRegressionTest.SubsetVarianceBoundsTheFullPosterior:GaussianProcessRegressionTest.SubsetFactorsMatchFreshModelsAndPreserveTheBackground:GaussianProcessRegressionTest.SubsetVarianceUsesTheRegularizedPrincipalCovariance:GaussianProcessRegressionTest.SubsetCovariancePreservesComposedKernelsAcrossBackendTiles:GaussianProcessRegressionTest.FunctionalVarianceUsesTheConfiguredObservationSubset',
                 ],
                 workdir: meson.project_source_root(),
                 env: test_env,
