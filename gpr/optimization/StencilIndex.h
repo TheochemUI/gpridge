@@ -115,6 +115,14 @@ struct RefinedWeakModes {
     /// Measured actions and signed truncation estimates in the input basis.
     Eigen::MatrixXd action;
     Eigen::MatrixXd truncation;
+    /// Cartesian unit directions of the input modes, one column each, and
+    /// the mean gradient of the coarse pair along each, (g(+h) + g(-h)) / 2
+    /// as a column: with the centre gradient it gives the second difference
+    /// of the gradient along the mode, the rate at which the mode's own
+    /// curvature changes along it.
+    Eigen::MatrixXd directions;
+    Eigen::MatrixXd even;
+    double step = 0.0;
 };
 
 /// `weak` holds mass-weighted mode columns. `gradients` takes Cartesian
@@ -148,7 +156,7 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
             points.col(4 * j + o) = positions + offsets[o] * directions.col(j);
     const Eigen::MatrixXd g = gradients(points);
     if (g.rows() != 4 * k || g.cols() != dof || !g.allFinite()) return out;
-    Eigen::MatrixXd action(dof, k), truncation(dof, k);
+    Eigen::MatrixXd action(dof, k), truncation(dof, k), even(dof, k);
     for (Eigen::Index j = 0; j < k; ++j) {
         const Eigen::VectorXd coarse =
             (g.row(4 * j) - g.row(4 * j + 1)).transpose() / (2.0 * step);
@@ -159,6 +167,7 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
             ((4.0 * fine - coarse) / 3.0).cwiseQuotient(root) * norms(j);
         truncation.col(j) =
             ((coarse - fine) / 3.0).cwiseQuotient(root) * norms(j);
+        even.col(j) = 0.5 * (g.row(4 * j) + g.row(4 * j + 1)).transpose();
     }
     const Eigen::MatrixXd projected = weak.transpose() * action;
     const Eigen::MatrixXd symmetric = 0.5 * (projected + projected.transpose());
@@ -174,6 +183,9 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
     out.error = Eigen::JacobiSVD<Eigen::MatrixXd>(envelope).singularValues()(0);
     out.action = action;
     out.truncation = truncation;
+    out.directions = directions;
+    out.even = even;
+    out.step = step;
     out.valid = true;
     return out;
 }
@@ -193,6 +205,14 @@ struct StencilIndexCertificate {
     double weak_block_error = std::numeric_limits<double>::infinity();
     Eigen::MatrixXd hessian;
     Eigen::VectorXd escape;
+    /// The softest weak mode of the stencil as a Cartesian unit direction,
+    /// the mean gradient of its coarse refinement pair and the step of
+    /// that pair; empty until a weak mode is refined. With the centre
+    /// gradient they give the rate at which the mode's curvature changes
+    /// along the mode (see weakModeContinuation).
+    Eigen::VectorXd weak_direction;
+    Eigen::VectorXd weak_even;
+    double weak_step = 0.0;
 };
 
 /// A second comparison bound in the eigenbasis of the weak block. For
@@ -304,6 +324,11 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
     correction.diagonal() -= index.curvatures;
     out.hessian += index.modes * correction * index.modes.transpose();
 
+    if (weak > 0) {
+        out.weak_direction = refined.directions.col(1 - begin);
+        out.weak_even = refined.even.col(1 - begin);
+        out.weak_step = refined.step;
+    }
     const auto positive_modes = index.modes.middleCols(1, weak);
     const auto action = refined.action.rightCols(weak);
     const auto truncation = refined.truncation.rightCols(weak);
@@ -400,6 +425,79 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
         }
     }
     return out;
+}
+
+/// Where a search continues from a converged midpoint whose weak modes the
+/// complete stencil cannot certify positive. The curvature of the softest
+/// weak mode along itself changes at the rate of the third derivative of
+/// the energy along it, d . (g(h) + g(-h) - 2 g(0)) / h^2, from the rows
+/// the refinement measured; the continuation runs along the mode, signed so
+/// that the curvature rises, by the displacement expected to lift the
+/// positive lower bound above zero with a tenth of the resolution as margin:
+/// at least one stencil step and at most `step_bound`.
+struct WeakModeContinuation {
+    bool valid = false;
+    /// Unit Cartesian direction, signed so that the weak curvature rises.
+    Eigen::VectorXd direction;
+    double length = 0.0;
+    /// The measured rate of change of the weak curvature along the mode.
+    double third = 0.0;
+};
+
+inline WeakModeContinuation weakModeContinuation(
+    const StencilIndexCertificate& certificate,
+    const Eigen::VectorXd& centre_gradient, double resolution,
+    double step_bound)
+{
+    WeakModeContinuation out;
+    const double h = certificate.weak_step;
+    const Eigen::VectorXd& d = certificate.weak_direction;
+    if (d.size() == 0 || d.size() != centre_gradient.size() ||
+        certificate.weak_even.size() != d.size() || !(h > 0.0) ||
+        !std::isfinite(h) || !d.allFinite() || !centre_gradient.allFinite() ||
+        !certificate.weak_even.allFinite() || !(d.norm() > 0.0))
+        return out;
+    const double third =
+        2.0 * d.dot(certificate.weak_even - centre_gradient) / (h * h);
+    if (!std::isfinite(third)) return out;
+    const double deficit = std::isfinite(certificate.positive_lower)
+                               ? std::max(-certificate.positive_lower, 0.0)
+                               : 0.0;
+    const double lift = 2.0 * deficit + 0.1 * std::max(resolution, 0.0);
+    const double length = std::abs(third) > 0.0
+                              ? lift / std::abs(third)
+                              : std::numeric_limits<double>::infinity();
+    const double bound =
+        std::isfinite(step_bound) && step_bound > 0.0 ? step_bound : 0.05;
+    out.direction = (third < 0.0 ? -1.0 : 1.0) * d.normalized();
+    out.length = std::clamp(length, h, std::max(h, bound));
+    out.third = third;
+    out.valid = true;
+    return out;
+}
+
+/// What the search does with the verdict of a complete stencil. A higher-order
+/// midpoint is always left. A midpoint whose weak modes are not certified
+/// positive is continued from, at most `maximum_continuations` times; after
+/// that it is returned with the verdict recorded as uncertified, so a run
+/// that cannot certify a flat or zero mode ends and says so.
+enum class StencilAction {
+    Accept,
+    LeaveHigherOrder,
+    ContinueUncertified,
+    AcceptUncertified
+};
+
+inline StencilAction nextStencilAction(bool higher_order, bool weak_uncertified,
+                                       int& continuations,
+                                       int maximum_continuations)
+{
+    if (higher_order) return StencilAction::LeaveHigherOrder;
+    if (!weak_uncertified) return StencilAction::Accept;
+    if (continuations >= maximum_continuations)
+        return StencilAction::AcceptUncertified;
+    ++continuations;
+    return StencilAction::ContinueUncertified;
 }
 
 /// Refine the uncertainty that prevents a terminal decision. A weak block
