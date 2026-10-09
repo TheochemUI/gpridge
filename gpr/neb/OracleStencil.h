@@ -31,9 +31,13 @@ struct CartesianOracleStencil {
     }
 };
 
+/// Every displacement of the stencil is one point of one oracle step: the
+/// points are shared out over the ranks and each rank's points go through
+/// @p batch_oracle in one call when one is given.
 template <typename Oracle>
 CartesianOracleStencil evaluateCartesianOracleStencil(
-    const Eigen::VectorXd& center, double displacement, const Oracle& oracle)
+    const Eigen::VectorXd& center, double displacement, const Oracle& oracle,
+    const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0)
 {
     if (center.size() == 0 || center.size() % 3 != 0 || !center.allFinite() ||
         !(displacement > 0.0) || !std::isfinite(displacement))
@@ -47,8 +51,8 @@ CartesianOracleStencil evaluateCartesianOracleStencil(
         result.positions(j, 2 * j + 1) += displacement;
         result.positions(j, 2 * j + 2) -= displacement;
     }
-    result.observations =
-        detail::evaluateOwnedOraclePositions(result.positions, oracle);
+    result.observations = detail::evaluateOwnedOraclePositions(
+        result.positions, oracle, batch_oracle, batch_chunk);
     result.wall_seconds = detail::allreduceFinitePositiveMaximum(
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count());
