@@ -514,6 +514,8 @@ struct CliArgs {
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
     int uma_spin = 1;                // --uma-spin (multiplicity)
+    int cpmd_scf_max_iter = 400;        // --cpmd-scf-max-iter
+    double cpmd_scf_convergence = 1e-5; // --cpmd-scf-convergence
     int mopac_charge = 0;
     int mopac_spin = 0;
     int mopac_model = 4;
@@ -1029,6 +1031,20 @@ CliArgs parseCli(int argc, char** argv)
                    .help("UMA spin multiplicity (default 1)")
                    .handler([&](std::string_view value) {
                        args.uma_spin = parseCliInt(value);
+                   }));
+    parser.add(Option("--cpmd-scf-max-iter")
+                   .argName("N")
+                   .help("SCF steps one CPMD force call may spend; a call "
+                         "that reaches it fails and the search rejects the "
+                         "geometry (default 400)")
+                   .handler([&](std::string_view value) {
+                       args.cpmd_scf_max_iter = parseCliInt(value);
+                   }));
+    parser.add(Option("--cpmd-scf-convergence")
+                   .argName("TOL")
+                   .help("CPMD CONVERGENCE ORBITALS criterion (default 1e-5)")
+                   .handler([&](std::string_view value) {
+                       args.cpmd_scf_convergence = parseCliDouble(value);
                    }));
     parser.add(Option("--mopac-charge")
                    .argName("N")
@@ -2672,6 +2688,8 @@ int main(int argc, char** argv)
             request.spin = cli.uma_spin;
             request.library = cli.potential_library;
             request.engine_dir = cli.engine_dir;
+            request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
+            request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
             std::string engine_error;
             pot::EngineBinding binding;
             std::shared_ptr<pot::EnginePotential> engine =

@@ -23,6 +23,12 @@ struct EngineRequest {
     int spin = 1;                    ///< --uma-spin (multiplicity)
     std::string library;     ///< --potential-library: overrides the table
     std::string engine_dir;  ///< --engine-dir: where the table's names live
+    /// --cpmd-scf-max-iter: SCF steps one CPMD force call may spend. The
+    /// engine reports a call that reaches it as a failed evaluation, which
+    /// the search rejects instead of taking an unconverged energy.
+    int cpmd_scf_max_iter = 400;
+    /// --cpmd-scf-convergence: CPMD's CONVERGENCE ORBITALS criterion.
+    double cpmd_scf_convergence = 1.0e-5;
     /// Directory of the running executable, for the default search; empty
     /// takes it from /proc/self/exe.
     std::string executable_dir;
