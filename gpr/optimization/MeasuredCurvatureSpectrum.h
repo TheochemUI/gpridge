@@ -304,6 +304,54 @@ inline Eigen::MatrixXd completeMeasuredHessian(const Eigen::MatrixXd& prior,
     return completed.allFinite() ? completed : Eigen::MatrixXd{};
 }
 
+/// The part of a refined Ritz action outside the measured span proposes
+/// a new column. For H u = theta u + r, projecting away that span removes
+/// theta u and retains the coupling to unmeasured directions. Its magnitude
+/// must exceed the componentwise empirical error and projection roundoff.
+/// A proposed column still requires its own oracle measurement.
+inline Eigen::VectorXd refinedCurvatureExpansion(
+    const Eigen::MatrixXd& measured_basis,
+    const RefinedCurvatureActions& actions,
+    const MeasuredCurvatureSpectrum& spectrum, Eigen::Index mode = 1)
+{
+    const Eigen::Index dimension = measured_basis.rows();
+    const Eigen::Index count = actions.basis.cols();
+    if (!spectrum.valid || dimension == 0 || mode < 0 ||
+        spectrum.curvatures.size() <= mode || spectrum.modes.cols() <= mode ||
+        spectrum.modes.rows() != dimension || count == 0 ||
+        actions.basis.rows() != dimension || actions.action.rows() != dimension ||
+        actions.error.rows() != dimension || actions.action.cols() != count ||
+        actions.error.cols() != count || !measured_basis.allFinite() ||
+        !actions.basis.allFinite() || !actions.action.allFinite() ||
+        !actions.error.allFinite() || !spectrum.modes.allFinite())
+        return {};
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double orthogonality_tolerance = std::sqrt(eps * dimension);
+    if ((measured_basis.transpose() * measured_basis -
+         Eigen::MatrixXd::Identity(measured_basis.cols(), measured_basis.cols()))
+                .norm() > orthogonality_tolerance ||
+        (actions.basis.transpose() * actions.basis -
+         Eigen::MatrixXd::Identity(count, count)).norm() >
+            orthogonality_tolerance)
+        return {};
+    const Eigen::VectorXd coefficients =
+        actions.basis.transpose() * spectrum.modes.col(mode);
+    if ((actions.basis * coefficients - spectrum.modes.col(mode)).norm() >
+        orthogonality_tolerance)
+        return {};
+    Eigen::VectorXd residual = actions.action * coefficients;
+    for (int pass = 0; pass < 2; ++pass)
+        residual -= measured_basis * (measured_basis.transpose() * residual).eval();
+    const double roundoff = 64.0 * eps * dimension * actions.action.norm();
+    const double error =
+        (actions.error.cwiseAbs() * coefficients.cwiseAbs()).norm();
+    const double magnitude = residual.norm();
+    if (!std::isfinite(magnitude) || !std::isfinite(error) ||
+        !(magnitude > std::max(error, roundoff)))
+        return {};
+    return residual / magnitude;
+}
+
 /// Cartesian curvature of a displacement whose harmonic wavenumber is
 /// `wavenumber` (cm^-1): (2 pi c nu)^2 u^T M u / u^T u, in eV/A^2 for masses
 /// in amu. A softer direction is below that frequency resolution whatever
