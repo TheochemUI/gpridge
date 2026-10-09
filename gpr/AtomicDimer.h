@@ -858,7 +858,8 @@ private:
                                        const gpr::Coord& orientation,
                                        pot::PotentialWrapper& potential,
                                        gpr::Observation& recovery,
-                                       gpr::Coord* measured_mode = nullptr);
+                                       gpr::Coord* measured_mode = nullptr,
+                                       bool complete_stencil_follows = false);
     /// True when image 1 is an appended oracle row, not a GP endpoint.
     [[nodiscard]] bool image1CarriesOracleGradient() const;
     /// Measured descent along a negative mode. Halving stops at

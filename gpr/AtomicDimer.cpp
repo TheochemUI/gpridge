@@ -1297,7 +1297,7 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
 bool AtomicDimer::resolveAdditionalNegativeMode(
     const gpr::Observation& midpoint, const gpr::Coord& orientation,
     pot::PotentialWrapper& potential, gpr::Observation& recovery,
-    gpr::Coord* measured_mode)
+    gpr::Coord* measured_mode, bool complete_stencil_follows)
 {
     recovery = midpoint;
     if (measured_mode) measured_mode->resize(0, 0);
@@ -1534,6 +1534,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     };
     if (positive_transverse ||
         !(spectrum.eigenvalues()(1) < -flat_curvature(escape))) {
+        // Two measured negative directions suffice to request an escape.
+        // Otherwise the caller's complete stencil decides the index; this
+        // partial span does not certify the unmeasured complement.
+        if (complete_stencil_follows) return true;
         const Eigen::Index dimension = physical.cols();
         if (dimension < basis.cols()) return false;
         // The verdict rests on measured columns. Two negative Ritz values
@@ -5948,11 +5952,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     bool measured_recovery_pending = false;
     bool measured_trial_refit_pending = false;
     gpr::Observation certified_index_midpoint;
+    bool certified_index_complete = false;
     const auto resolve_terminal_index = [&](gpr::Observation& recovery,
                                             bool complete_stencil_follows = true) {
         if (external_terminal_certificate_ && !higher_order_restart_ &&
             complete_stencil_follows)
             return true;
+        const bool preliminary =
+            external_terminal_certificate_ && complete_stencil_follows;
         const auto identical = [](const auto& first, const auto& second) {
             return first.rows() == second.rows() &&
                    first.cols() == second.cols() &&
@@ -5961,14 +5968,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // An index certificate belongs to this measured midpoint. Rotation
         // changes its mode proposal without changing the Hessian's inertia.
         // The cache is local to one search with one oracle and configuration.
-        if (identical(certified_index_midpoint.R, middle_point.R) &&
+        if ((preliminary || certified_index_complete) &&
+            identical(certified_index_midpoint.R, middle_point.R) &&
             identical(certified_index_midpoint.G, middle_point.G))
             return true;
         gpr::Coord measured_mode;
         if (!resolveAdditionalNegativeMode(middle_point, orient, potential,
-                                           recovery, &measured_mode))
+                                           recovery, &measured_mode,
+                                           preliminary))
             return false;
         certified_index_midpoint = middle_point;
+        certified_index_complete = !preliminary;
         if (!measuredModeIsCertified() &&
             measured_mode.size() == orient.size() &&
             measured_mode.allFinite()) {
