@@ -17,6 +17,7 @@
 
 #include "../../linalg/Backend.h"
 #include "../../linalg/CanonicalTriangular.h"
+#include "../../linalg/ExactSum.h"
 #include "../../linalg/DistributedState.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../linalg/SlateKernels.h"
@@ -2041,23 +2042,20 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     };
 
     auto diagonal_sum = [&](const std::vector<double>& cov_dist) {
-        double local_sum = 0.0;
+        // Exact accumulation: the trace does not depend on which rank owns
+        // a diagonal entry.
+        linalg::ExactSum sum;
         for (int i = 0; i < n; ++i) {
             if (!st.owns_global_entry(i, i)) continue;
             const int local_row_start = st.local_index_for_global(
                 i, st.block_size(), st.myrow(), st.nprow());
             const int local_col_start = st.local_index_for_global(
                 i, st.block_size(), st.mycol(), st.npcol());
-            local_sum +=
-                cov_dist[static_cast<size_t>(local_row_start) +
-                         static_cast<size_t>(local_col_start) * local_rows];
+            sum.add(cov_dist[static_cast<size_t>(local_row_start) +
+                             static_cast<size_t>(local_col_start) * local_rows]);
         }
-
-        if (st.nprocs() == 1) return local_sum;
-
-        double global_sum = local_sum;
-        backend().ordered_sum_bcast(&global_sum, 1);
-        return global_sum;
+        if (st.nprocs() > 1) backend().exact_sum_bcast(&sum, 1);
+        return sum.value();
     };
 
     // Per-row likelihood variance over the leading ~rows~ design rows, in
