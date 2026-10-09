@@ -1,16 +1,18 @@
-"""The same gprn search must make the same discrete decisions at every rank count.
+"""The same gprn and gprd searches must make the same decisions at every rank count.
 
-A gp_oie search on a small Lennard-Jones cluster runs under mpirun at 1, 2 and
-4 ranks. The oracle call count with its breakdown, the barrier energy and the
-final band geometry must agree: the linear algebra behind the surrogate may
-not change the search path with the number of ranks.
+A gp_oie band search and a GP dimer search on a small Lennard-Jones cluster
+run under mpirun at 1, 2 and 4 ranks. The oracle call counts, the barrier or
+saddle energy and the final geometry must agree to the bit: the linear
+algebra behind the surrogate may not change the search path with the number
+of ranks.
 
-Skipped when the gprn binary or MPI is missing.
+Skipped when the binaries or MPI are missing.
 """
 
 from __future__ import annotations
 
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -24,8 +26,30 @@ MPIRUN = shutil.which("mpirun") or shutil.which("mpiexec")
 RANKS = (1, 2, 4)
 
 
-def _cluster(displaced: bool) -> list[tuple[float, float, float]]:
-    """Pentagonal bipyramid of 7 atoms; the product moves one cap atom."""
+def _find_gprd() -> Path | None:
+    requested = os.environ.get("GPRD_BIN")
+    if requested:
+        cand = Path(requested)
+        if cand.exists() and os.access(cand, os.X_OK):
+            return cand
+        raise AssertionError(f"GPRD_BIN is not executable: {cand}")
+    if GPRN is not None:
+        sibling = GPRN.parent / "gprd"
+        if sibling.exists() and os.access(sibling, os.X_OK):
+            return sibling
+    on_path = shutil.which("gprd")
+    return Path(on_path) if on_path else None
+
+
+GPRD = _find_gprd()
+
+
+def _cluster(displaced: bool, fraction: float = 1.0) -> list[tuple[float, float, float]]:
+    """Pentagonal bipyramid of 7 atoms; the product moves one cap atom.
+
+    ``fraction`` interpolates the moving atom between the reactant (0) and
+    the product (1) positions; the dimer starts part way along.
+    """
     r = 2.9
     ring = [
         (
@@ -38,7 +62,8 @@ def _cluster(displaced: bool) -> list[tuple[float, float, float]]:
     top = (10.0, 10.0, 10.0 + 2.4)
     bottom = (10.0, 10.0, 10.0 - 2.4)
     if displaced:
-        bottom = (10.0 + 1.9, 10.0 + 1.0, 10.0 - 2.3)
+        moved = (10.0 + 1.9, 10.0 + 1.0, 10.0 - 2.3)
+        bottom = tuple(b + fraction * (m - b) for b, m in zip(bottom, moved))
     return [*ring, top, bottom]
 
 
@@ -119,3 +144,52 @@ def test_search_decisions_do_not_depend_on_rank_count(tmp_path: Path) -> None:
         out, band = results[np_]
         assert _decisions(out) == reference, f"np={np_}\n{out}"
         assert band == reference_band, f"final band differs at np={np_}"
+
+
+def _run_dimer(tmp_path: Path, ranks: int) -> str:
+    work = tmp_path / f"dimer-np{ranks}"
+    work.mkdir()
+    (work / "start.con").write_text(_frame(_cluster(True, 0.5)))
+    cmd = [
+        MPIRUN,
+        "--oversubscribe",
+        "-np",
+        str(ranks),
+        str(GPRD),
+        "--pos",
+        str(work / "start.con"),
+        "--potential",
+        "lj",
+    ]
+    proc = subprocess.run(
+        cmd, cwd=work, capture_output=True, text=True, timeout=900, env=_gprn_env()
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return proc.stdout
+
+
+def _dimer_decisions(stdout: str) -> dict[str, str]:
+    calls = re.search(r"Oracle calls \(dimer total\): (\d+)", stdout)
+    energy = re.search(r"Final midpoint energy \(eV\): (\S+)", stdout)
+    coordinates = re.search(
+        r"Final midpoint coordinates[^\n]*\n(.*?)End of final midpoint coordinates",
+        stdout,
+        re.S,
+    )
+    assert calls is not None, stdout
+    assert energy is not None, stdout
+    assert coordinates is not None, stdout
+    return {
+        "calls": calls.group(1),
+        "energy": energy.group(1),
+        "coordinates": coordinates.group(1),
+    }
+
+
+@pytest.mark.skipif(GPRD is None, reason="gprd binary not built")
+@pytest.mark.skipif(MPIRUN is None, reason="mpirun not available")
+def test_dimer_decisions_do_not_depend_on_rank_count(tmp_path: Path) -> None:
+    results = {np_: _run_dimer(tmp_path, np_) for np_ in RANKS}
+    reference = _dimer_decisions(results[RANKS[0]])
+    for np_ in RANKS[1:]:
+        assert _dimer_decisions(results[np_]) == reference, f"np={np_}\n{results[np_]}"
