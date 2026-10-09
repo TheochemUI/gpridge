@@ -184,7 +184,7 @@ minimage_dep = dependency(
 gpr_optim_deps += minimage_dep
 linkcell_dep = dependency(
     'linkcell',
-    version: '>=0.3.10',
+    version: '>=0.3.11',
     fallback: ['linkcell', 'linkcell_dep'],
     default_options: [
         'with_tests=false',
@@ -855,6 +855,7 @@ if not readcon_db_opt.disabled()
     else
         readcon_db_dep = dependency(
             'readcon-db',
+            version: '>=0.1.8',
             required: readcon_db_opt.enabled(),
         )
         if readcon_db_dep.found()
