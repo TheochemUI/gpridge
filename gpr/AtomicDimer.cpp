@@ -1534,12 +1534,16 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     };
     if (positive_transverse ||
         !(spectrum.eigenvalues()(1) < -flat_curvature(escape))) {
-        // Two measured negative directions suffice to request an escape.
-        // Otherwise the caller's complete stencil decides the index; this
-        // partial span does not certify the unmeasured complement.
-        if (complete_stencil_follows) return true;
         const Eigen::Index dimension = physical.cols();
         if (dimension < basis.cols()) return false;
+        // A transported pair can lose a weak negative mode through coupling
+        // to its complement. Its measured Ritz residuals propose at most one
+        // extra direction per retained direction before the full stencil.
+        // Only the complete stencil decides acceptance in this case.
+        const Eigen::Index column_limit =
+            complete_stencil_follows
+                ? std::min(dimension, 2 * basis.cols())
+                : dimension;
         // The verdict rests on measured columns. Two negative Ritz values
         // of the measured span are two negative curvatures of the Hessian
         // (Cauchy interlacing), so a refined negative pair refuses the
@@ -1813,6 +1817,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 }
                 negative_ritz_refinement.rejected(measured, refined);
             }
+            if (complete_stencil_follows && measured_count >= column_limit) {
+                index_search_directions_ = pair;
+                return true;
+            }
             // The model keeps its own unmeasured block. Its scale is fitted
             // to the measured columns first: a model softer than the
             // measured actions, completed with them, has a spurious
@@ -1838,7 +1846,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     << " curvature " << second.curvature << " (flat within "
                     << second_flat << "), certificate calls "
                     << last_certificate_probe_calls_ << ".\n";
-            if (second.valid &&
+            if (!complete_stencil_follows && second.valid &&
                 second.curvature <
                     -std::max(completed_resolution, second_flat) &&
                 second.unmeasured.size() == dimension) {
@@ -1900,6 +1908,10 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     if (!measure_column(next)) return false;
                     continue;
                 }
+            }
+            if (complete_stencil_follows) {
+                index_search_directions_ = pair;
+                return true;
             }
             if (!lowest_negative) {
                 log_man << "Measured dimer spectrum: lowest measured "

@@ -152,6 +152,7 @@ public:
     void verifyFiniteForceMassMetric();
     void verifyIndexProbeRemovesRigidComponents(
         bool supply_unit_masses, bool complete_stencil_follows = false);
+    void verifyPreliminaryIndexProbeTracksCoupledMode();
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
                                            bool coupled_complement = false,
                                            double cross_stencil_error = 0.0,
