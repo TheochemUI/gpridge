@@ -2828,9 +2828,9 @@ private:
     void calculateCholeskyPosteriorCovarianceDistributed(
         linalg::BackendContext& execution, const EigenMatrix& factor,
         const EigenMatrix& training_rows,
-        const Eigen::VectorXd& training_indices,
-        const EigenMatrix& query_rows, const Eigen::VectorXd& query_indices,
-        const EigenMatrix& prior, EigenMatrix& posterior, bool diagonal_only);
+        const Eigen::VectorXd& training_indices, const EigenMatrix& query_rows,
+        const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+        EigenMatrix& posterior, bool diagonal_only);
 #endif
 
 public:
