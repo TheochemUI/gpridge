@@ -54,6 +54,44 @@ def _knn_features(frames, cutoff, neighbors):
     return result
 
 
+def _topology_features(frames):
+    """Encode species-coloured rooted bond graphs with seams-core keys.
+
+    Keys describe two bond hops, with repeated periodic images represented
+    by one edge between indexed atoms. The vocabulary spans all endpoints;
+    it stays fixed when the resulting atom types are used by a search.
+    """
+    from pydseams import yoda
+
+    keys = []
+    for frame in frames:
+        center, other = neighbor_list(
+            "ij", frame, 1.25 * covalent_radii[frame.numbers]
+        )
+        neighbors = [set() for _ in frame]
+        for i, j in zip(center, other):
+            if i != j:
+                neighbors[int(i)].add(int(j))
+                neighbors[int(j)].add(int(i))
+        rows = [[i, *sorted(adjacent)] for i, adjacent in enumerate(neighbors)]
+        colours = frame.numbers.tolist()
+        keys.append(
+            [
+                (key.method, key.key)
+                for key in (
+                    yoda.localTopologyKey(rows, atom, 2, colours)
+                    for atom in range(len(frame))
+                )
+            ]
+        )
+    vocabulary = {key: i for i, key in enumerate(sorted({k for row in keys for k in row}))}
+    values = np.zeros((len(frames), len(frames[0]), len(vocabulary)))
+    for frame, row in enumerate(keys):
+        for atom, key in enumerate(row):
+            values[frame, atom, vocabulary[key]] = 1.0
+    return values
+
+
 def _soap_system(frame):
     from featomic import SystemBase
 
@@ -135,8 +173,10 @@ def describe_environments(frames, descriptor="knn+soap", cutoff=4.0, neighbors=4
     _validate_frames(frames)
     if not np.isfinite(cutoff) or cutoff <= 0 or neighbors < 1:
         raise ValueError("cutoff and neighbor count must be positive")
-    if descriptor not in ("knn", "soap", "knn+soap"):
-        raise ValueError("descriptor must be knn, soap, or knn+soap")
+    if descriptor not in ("knn", "soap", "knn+soap", "topology"):
+        raise ValueError("descriptor must be knn, soap, knn+soap, or topology")
+    if descriptor == "topology":
+        return _topology_features(frames)
     blocks = []
     if descriptor in ("knn", "knn+soap"):
         radial = _knn_features(frames, cutoff, neighbors)
@@ -247,7 +287,10 @@ def environment_types(
         atoms = np.array([atom for atom, item in enumerate(roles) if item == role])
         x = features[atoms]
         distances = np.linalg.norm(x[:, None] - x[None, :], axis=-1)
-        radius = largest_gap_threshold(distances) if threshold is None else threshold
+        if threshold is None:
+            radius = 0.0 if descriptor == "topology" else largest_gap_threshold(distances)
+        else:
+            radius = threshold
         grouped = complete_linkage_classes(distances, radius)
         for group in sorted(set(grouped)):
             members = atoms[grouped == group]
@@ -318,7 +361,7 @@ def main():
         help="endpoint structures with matching atom order",
     )
     parser.add_argument(
-        "--descriptor", choices=("knn", "soap", "knn+soap"), default="knn+soap"
+        "--descriptor", choices=("knn", "soap", "knn+soap", "topology"), default="knn+soap"
     )
     parser.add_argument("--cutoff", type=float, default=4.0)
     parser.add_argument("--neighbors", type=int, default=4)
