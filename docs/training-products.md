@@ -7,7 +7,8 @@ products during HS-SVD training. The library implements Ozaki Scheme II through
 The selected operations are the projection of appended columns and the rotation
 of the retained basis. Distributed basis rotation assigns output columns to
 ranks and gathers their results. The factorization uses the selected linear
-algebra backend, including ScaLAPACK or SLATE.
+algebra backend, including ScaLAPACK or Software for Linear Algebra Targeting
+Exascale (SLATE).
 
 Inputs and outputs use binary64 storage. GEMMul8 uses INT8 matrix products,
 20 coprime moduli, and its accurate scaling mode. Modular workspace is limited
@@ -24,7 +25,8 @@ library that cannot load or execute raises an error.
 The standalone build in `gpr/linalg/gemmul8` links the GEMMul8 static library.
 Its default revision is `ce63fe92c2de14b89b364f805cd27911fcf0d668`.
 CUDA builds require toolkit 12.9 or newer. The build also provides a HIP
-configuration through `GPR_GPU_BACKEND=HIP`.
+configuration for the Heterogeneous-compute Interface for Portability (HIP)
+through `GPR_GPU_BACKEND=HIP`.
 
 The [reproducer](https://github.com/HaoZeke/gpridge_repro) provides
 `scripts/build_training_product_terra.sbatch`. It verifies the dependency
@@ -55,8 +57,9 @@ packaged library, allocates a GPU, and records its hash with the device details.
 
 ## Numerical and performance checks
 
-`tests/test_training_product` checks rectangular transposes, matrix views with
-leading padding, binary128 reference products, and Cholesky solve residuals.
+The `tests/test_training_product` executable checks products against binary128
+references. Its cases cover rectangular transposes and padded matrix views.
+It also checks Cholesky solve residuals.
 Setting `GPR_TRAINING_PRODUCT_LIB` requires those tests to execute the device
 products. Missing libraries and device errors fail the run.
 
@@ -65,6 +68,6 @@ products on shared inputs. Its CSV records each repetition and reference error.
 The reproducer's `scripts/test_training_product_terra.sbatch` runs both programs
 on an allocated GPU and keeps their source, library, and device records.
 
-Matrix timings measure the contraction. Search comparisons also require
+These matrix timings measure the contraction. Search comparisons also require
 wall time, oracle calls, and the independent saddle validator on the pinned
 publication panels.
