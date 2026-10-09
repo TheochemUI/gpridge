@@ -886,10 +886,23 @@ void StableBasisND::recordDroppedSpectrum(const Eigen::VectorXd& S)
     // the lower end, which never overshoots the explicit posterior and is
     // exact to dropped_s2_max_/sigma2 relative (eps s2_max/sigma2 for the
     // resolution cutoff).
+    //
+    // A dropped eigenvalue below the eigensolver's backward error n eps s2_max
+    // is rounding, not spectrum: its size and sign change with the solver,
+    // and a weight 1/(s2 + sigma2) built on it moves every posterior
+    // quantity by s2/sigma2 relative from one evaluation to the next. Such a
+    // direction is null, and its weight is 1/sigma2.
     dropped_s2_max_ = 0.0;
     if (rank_ >= 0 && rank_ < S.size()) {
         const double s = S(rank_);
-        dropped_s2_max_ = std::isfinite(s) ? s * s : 0.0;
+        const double s2 = std::isfinite(s) ? s * s : 0.0;
+        const double s2_max = S.size() > 0 && std::isfinite(S(0))
+                                  ? S(0) * S(0)
+                                  : 0.0;
+        const double resolution =
+            static_cast<double>(std::max<Eigen::Index>(1, S.size())) *
+            std::numeric_limits<double>::epsilon() * s2_max;
+        dropped_s2_max_ = s2 > resolution ? s2 : 0.0;
     }
 }
 
