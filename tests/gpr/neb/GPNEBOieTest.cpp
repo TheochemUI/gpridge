@@ -4056,8 +4056,8 @@ TEST(GPNEBTest, OieMeasuredClimbRestoreReusesTheSaddleObservation)
     const auto oracle = [](const Eigen::VectorXd& x) {
         Eigen::VectorXd gradient(3);
         gradient << -4.0 * x(0) * (1.0 - x(0) * x(0)), x(1), x(2);
-        const double energy = std::pow(1.0 - x(0) * x(0), 2) +
-                              0.5 * (x(1) * x(1) + x(2) * x(2));
+        const double energy =
+            std::pow(1.0 - x(0) * x(0), 2) + 0.5 * (x(1) * x(1) + x(2) * x(2));
         return std::make_pair(energy, gradient);
     };
     std::vector<Eigen::VectorXd> positions;
@@ -4095,8 +4095,8 @@ TEST(GPNEBTest, OieMeasuredClimbRestoreReusesTheSaddleObservation)
     }
     EXPECT_FALSE(path.image(1).evaluated);
     EXPECT_FALSE(path.image(3).evaluated);
-    ASSERT_TRUE(gpr::neb::detail::restoreObservedImageIfPresent(
-        observations, path.image(1)));
+    ASSERT_TRUE(gpr::neb::detail::restoreObservedImageIfPresent(observations,
+                                                                path.image(1)));
     std::vector<char> evaluated(path.numImages(), 0);
     for (int i = 0; i < path.numImages(); ++i) {
         evaluated[i] = path.image(i).evaluated;
@@ -4112,11 +4112,11 @@ TEST(GPNEBTest, OieMeasuredClimbRestoreReusesTheSaddleObservation)
     }
     path.computeNEBForces();
     EXPECT_DOUBLE_EQ(path.saddleForce(2), 0.0);
-    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
-        path, 2, 0.05));
+    EXPECT_TRUE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 2, 0.05));
     path.image(1).energy = saddle_energy + 0.1;
-    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
-        path, 2, 0.05));
+    EXPECT_FALSE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 2, 0.05));
 }
 
 TEST(GPNEBTest, OieMeasuredClimbRestoreRejectsInvalidSnapshotsWithoutMutation)
@@ -4152,7 +4152,8 @@ TEST(GPNEBTest, OieMeasuredClimbRestoreRejectsInvalidSnapshotsWithoutMutation)
         unchanged();
     }
     EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
-        path, positions, 2, std::numeric_limits<double>::quiet_NaN(), gradient));
+        path, positions, 2, std::numeric_limits<double>::quiet_NaN(),
+        gradient));
     unchanged();
     EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
         path, positions, 2, 1.0, Eigen::VectorXd::Zero(2)));
@@ -4163,12 +4164,12 @@ TEST(GPNEBTest, OieMeasuredClimbRestoreRejectsInvalidSnapshotsWithoutMutation)
         path, positions, 2, 1.0, invalid_gradient));
     unchanged();
     positions.back().resize(2);
-    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
-        path, positions, 2, 1.0, gradient));
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(path, positions, 2,
+                                                           1.0, gradient));
     unchanged();
     positions.pop_back();
-    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
-        path, positions, 2, 1.0, gradient));
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(path, positions, 2,
+                                                           1.0, gradient));
     unchanged();
 }
 

@@ -1405,8 +1405,8 @@ struct OieContinuationArm {
 
 /// Draw from a uniform Beta prior updated with fractional rewards in [0, 1].
 /// The two Gamma variates are independent and consumed in a fixed order.
-[[nodiscard]] double sampleOieContinuationReward(
-    const OieContinuationArm& arm, std::mt19937_64& rng);
+[[nodiscard]] double sampleOieContinuationReward(const OieContinuationArm& arm,
+                                                 std::mt19937_64& rng);
 
 /// A decision stays pending until its measured climbing force is available.
 class OieContinuationRewards {
