@@ -379,7 +379,9 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
 
     def measure(positions):
         keys = [tuple(point) for point in positions]
-        missing = dict((key, point) for key, point in zip(keys, positions) if key not in cache)
+        missing = dict(
+            (key, point) for key, point in zip(keys, positions) if key not in cache
+        )
         if missing:
             points = np.asarray(list(missing.values()))
             gradients = np.asarray(evaluate(points), dtype=float)
@@ -388,16 +390,26 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
             cache.update((key, row.copy()) for key, row in zip(missing, gradients))
         return np.asarray([cache[key] for key in keys])
 
-    report = refined_positive_complement(atoms, curvatures, modes, resolution, step, measure)
+    report = refined_positive_complement(
+        atoms, curvatures, modes, resolution, step, measure
+    )
     rounds = []
     while report is not None:
-        rounds.append({"step": step, "refined_positive_modes": report["refined_positive_modes"],
-                       "positive_lower_bound": report["positive_lower_bound"],
-                       "weak_error": report["weak_error"]})
-        if (report["positive_lower_bound"] > 0 or report["negative_pair_upper_bound"] < 0
-                or not report["negative_upper_bound"] < 0
-                or not np.isfinite(report["weak_lower_bound"])
-                or not np.isfinite(report["weak_error"])):
+        rounds.append(
+            {
+                "step": step,
+                "refined_positive_modes": report["refined_positive_modes"],
+                "positive_lower_bound": report["positive_lower_bound"],
+                "weak_error": report["weak_error"],
+            }
+        )
+        if (
+            report["positive_lower_bound"] > 0
+            or report["negative_pair_upper_bound"] < 0
+            or not report["negative_upper_bound"] < 0
+            or not np.isfinite(report["weak_lower_bound"])
+            or not np.isfinite(report["weak_error"])
+        ):
             break
         weak = report["refined_positive_modes"]
         smaller_step = report["weak_lower_bound"] <= 0
@@ -413,11 +425,19 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
         refined = refined_positive_complement(
             atoms, curvatures, modes, resolution, step, measure, weak
         )
-        if refined["positive_lower_bound"] > 0 or refined["negative_pair_upper_bound"] < 0:
+        if (
+            refined["positive_lower_bound"] > 0
+            or refined["negative_pair_upper_bound"] < 0
+        ):
             report = refined
-            rounds.append({"step": step, "refined_positive_modes": report["refined_positive_modes"],
-                           "positive_lower_bound": report["positive_lower_bound"],
-                           "weak_error": report["weak_error"]})
+            rounds.append(
+                {
+                    "step": step,
+                    "refined_positive_modes": report["refined_positive_modes"],
+                    "positive_lower_bound": report["positive_lower_bound"],
+                    "weak_error": report["weak_error"],
+                }
+            )
             break
         if smaller_step and not refined["weak_error"] < report["weak_error"]:
             break
