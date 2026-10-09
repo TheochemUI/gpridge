@@ -153,9 +153,10 @@ TEST_F(TrainingProductTest, HssvdAppendPreservesCovarianceAndNoisySolve)
         original, covariance.topRightCorner(old_order, added),
         covariance.bottomRightCorner(added, added)));
     ASSERT_EQ(appended.rank(), order);
-    EXPECT_LT((appended.reconstructKernel(false) - covariance).norm() /
-                  covariance.norm(),
-              1e-13);
+    const Eigen::MatrixXd reconstructed = appended.reconstructKernel(true);
+    ASSERT_EQ(reconstructed.rows(), order);
+    ASSERT_EQ(reconstructed.cols(), order);
+    EXPECT_LT((reconstructed - covariance).norm() / covariance.norm(), 1e-13);
     constexpr double noise = 0.03125;
     covariance.diagonal().array() += noise;
     const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(order, -1.0, 1.0);
