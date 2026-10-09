@@ -211,16 +211,47 @@ inline void cached_trsm_left_lower(
     int m, int ncols, double* b_buf, const int* desc_b, bool transpose,
     const char* fn, DistributedState& st = DistributedState::instance())
 {
+    // A narrow prediction panel occupies only part of the process columns.
+    // A row distribution shares its updates across every rank. The factor
+    // replica is reused while the primary factor remains valid; only the
+    // right-hand side moves between layouts on each solve.
+    const bool narrow = st.npcol() > 1 && ncols > 1 &&
+                        ncols <= st.block_size() &&
+                        m / st.block_size() >= st.nprocs();
+    std::vector<double> row_rhs;
+    int row_descriptor[9];
+    const double* factor = st.cached_L();
+    const int* factor_descriptor = st.cached_L_desc();
+    double* rhs = b_buf;
+    const int* rhs_descriptor = desc_b;
+    if (narrow) {
+        if (!st.has_cached_L_lin() || st.cached_lin_n() != m) {
+            int descriptor[9];
+            st.make_lin_desc(m, m, descriptor);
+            std::vector<double> replica(
+                static_cast<std::size_t>(descriptor[8]) * m);
+            Cpdgemr2d(m, m, factor, 1, 1, factor_descriptor, replica.data(),
+                      1, 1, descriptor, st.context());
+            st.cache_L_lin(std::move(replica), descriptor, m);
+        }
+        st.make_lin_desc(m, ncols, row_descriptor);
+        row_rhs.resize(static_cast<std::size_t>(row_descriptor[8]) * ncols);
+        Cpdgemr2d(m, ncols, b_buf, 1, 1, desc_b, row_rhs.data(), 1, 1,
+                  row_descriptor, st.context());
+        factor = st.cached_L_lin();
+        factor_descriptor = st.cached_L_lin_desc();
+        rhs = row_rhs.data();
+        rhs_descriptor = row_descriptor;
+    }
 #ifdef GPR_LINALG_SLATE
-    if (slate_kernels::trsm_left_lower(st.cached_L(), st.cached_L_desc(), m,
-                                       b_buf, desc_b, ncols, transpose, st)) {
-        return;
+    if (!slate_kernels::trsm_left_lower(factor, factor_descriptor, m, rhs,
+                                      rhs_descriptor, ncols, transpose, st)) {
+        if (st.is_root()) {
+            std::fprintf(stderr,
+                         "[gpr::linalg::%s] SLATE triangular solve failed\n", fn);
+        }
+        std::abort();
     }
-    if (st.is_root()) {
-        std::fprintf(stderr,
-                     "[gpr::linalg::%s] SLATE triangular solve failed\n", fn);
-    }
-    std::abort();
 #else
     // ScaLAPACK uses the rank's idle cores for BLAS. SLATE manages its own
     // task team and requires a single BLAS thread inside each task.
@@ -229,9 +260,12 @@ inline void cached_trsm_left_lower(
     int one = 1;
     double alpha = 1.0;
     const char* trans = transpose ? "T" : "N";
-    pdtrsm_("L", "L", trans, "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), b_buf, &one, &one, desc_b);
+    pdtrsm_("L", "L", trans, "N", &m, &ncols, &alpha, factor, &one, &one,
+            factor_descriptor, rhs, &one, &one, rhs_descriptor);
 #endif
+    if (narrow)
+        Cpdgemr2d(m, ncols, rhs, 1, 1, rhs_descriptor, b_buf, 1, 1, desc_b,
+                  st.context());
 }
 
 // Only the diagonal is replicated. Matrix entries and the physical factor
