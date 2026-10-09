@@ -1415,7 +1415,11 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     const Eigen::MatrixXd C = cross_old_new;
     const Eigen::MatrixXd D = 0.5 * (new_kernel + new_kernel.transpose());
 
-    const Eigen::MatrixXd UtC = linalg::trainingProduct(U, C, true);
+    Eigen::MatrixXd UtC;
+    if (linalg::trainingProductConfigured())
+        UtC = linalg::trainingProduct(U, C, true);
+    else
+        UtC.noalias() = U.transpose() * C;
     const Eigen::MatrixXd residual = C - U * UtC;
 
     Eigen::MatrixXd Q(n_old, 0);
@@ -1449,7 +1453,11 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     projected.block(0, r_old + q, r_old, n_new) = UtC;
     projected.block(r_old + q, 0, n_new, r_old) = UtC.transpose();
     if (q > 0) {
-        const Eigen::MatrixXd QtC = linalg::trainingProduct(Q, C, true);
+        Eigen::MatrixXd QtC;
+        if (linalg::trainingProductConfigured())
+            QtC = linalg::trainingProduct(Q, C, true);
+        else
+            QtC.noalias() = Q.transpose() * C;
         projected.block(r_old, r_old + q, q, n_new) = QtC;
         projected.block(r_old + q, r_old, n_new, q) = QtC.transpose();
     }
