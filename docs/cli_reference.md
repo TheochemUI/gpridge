@@ -307,7 +307,7 @@ trust metric, and training-chain seeding.
 | --- | --- | --- | --- |
 | `--kernel-threads <N>` | int | 1 | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. Default 1. |
 | `--environment-gpu-library <PATH>` | path | see description | stdpar GPU library for environment GP fitting and prediction. |
-| `--training-product-library <PATH>` | path | native products | [Scheme II matrix products](training-products.md) for HS-SVD training. |
+| `--training-product-library <PATH>` | path | native products | [Scheme II matrix products](training-products.md) for Cholesky and HS-SVD training. |
 
 ## Output / report
 
