@@ -346,6 +346,7 @@ add_library(gpr_optim
     gpr/linalg/ArrowheadEigen.cpp
     gpr/linalg/CusolverInverse.cpp
     gpr/linalg/CusolverEigh.cpp
+    gpr/linalg/TrainingProduct.cpp
     gpr/linalg/ProbeExecutor.cpp
     gpr/linalg/MpiCommunicator.cpp
     gpr/linalg/BackendContext.cpp
