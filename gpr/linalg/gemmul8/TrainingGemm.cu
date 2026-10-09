@@ -192,10 +192,12 @@ extern "C" int gpr_training_product_gemm_v1(
                 scratch);
         };
         const auto sizes = invoke(nullptr);
-        if (sizes.empty() || !std::isfinite(sizes[0]) || sizes[0] <= 0.0 ||
-            sizes[0] > static_cast<double>(workspace_limit))
-            throw std::runtime_error("Scheme II workspace exceeds its limit");
-        state.work.reserve(static_cast<size_t>(sizes[0]));
+        if (sizes.empty() || !std::isfinite(sizes[0]) || sizes[0] <= 0.0)
+            throw std::runtime_error("invalid Scheme II workspace query");
+        // The query reports full workspace. Memory-saving execution tiles the
+        // product to fit the handle's limit and consumes this capped buffer.
+        state.work.reserve(static_cast<size_t>(
+            std::min(sizes[0], static_cast<double>(workspace_limit))));
         invoke(state.work.pointer);
         check(GPU_SYNC(), "Scheme II product");
         state.result.resize(cb / sizeof(double));
