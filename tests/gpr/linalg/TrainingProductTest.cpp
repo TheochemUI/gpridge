@@ -7,8 +7,8 @@
 #include <cstdlib>
 #include <limits>
 
-#include "../../../gpr/linalg/TrainingProduct.h"
 #include "../../../gpr/linalg/TrainingCholesky.h"
+#include "../../../gpr/linalg/TrainingProduct.h"
 
 namespace {
 class TrainingProductTest : public ::testing::Test {
@@ -117,8 +117,9 @@ TEST_F(TrainingProductTest, BlockedCholeskyUsesLowerTriangleAndPreservesSolve)
     lower.triangularView<Eigen::StrictlyUpper>().setConstant(
         std::numeric_limits<double>::quiet_NaN());
     ASSERT_TRUE(gpr::linalg::trainingCholeskyLower(lower));
-    EXPECT_LT((lower * lower.transpose() - covariance).norm() / covariance.norm(),
-              1e-14);
+    EXPECT_LT(
+        (lower * lower.transpose() - covariance).norm() / covariance.norm(),
+        1e-14);
     const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
     Eigen::VectorXd solution = lower.triangularView<Eigen::Lower>().solve(rhs);
     lower.transpose().triangularView<Eigen::Upper>().solveInPlace(solution);
