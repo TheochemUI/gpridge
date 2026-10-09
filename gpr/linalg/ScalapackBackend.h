@@ -337,12 +337,12 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
             return false;
     } else {
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
-        return false;
+        if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
+            return false;
 #else
-    int info = 0, one = 1;
-    pdpotrf_("L", &n, buf_std.data(), &one, &one, desc_std, &info);
-    if (info != 0) return false;
+        int info = 0, one = 1;
+        pdpotrf_("L", &n, buf_std.data(), &one, &one, desc_std, &info);
+        if (info != 0) return false;
 #endif
     }
 
@@ -369,13 +369,13 @@ inline bool cholesky_distributed(
             return false;
     } else {
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n, st))
-        return false;
+        if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n, st))
+            return false;
 #else
-    int info = 0;
-    int one = 1;
-    pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);
-    if (info != 0) return false;
+        int info = 0;
+        int one = 1;
+        pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);
+        if (info != 0) return false;
 #endif
     }
 
