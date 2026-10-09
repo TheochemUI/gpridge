@@ -923,6 +923,67 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
                                outputVarianceScaleSquared());
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+void GaussianProcessRegression::calculateCholeskyPosteriorCovarianceDistributed(
+    linalg::BackendContext& execution, const EigenMatrix& factor,
+    const EigenMatrix& training_rows, const Eigen::VectorXd& training_indices,
+    const EigenMatrix& query_rows, const Eigen::VectorXd& query_indices,
+    const EigenMatrix& prior, EigenMatrix& posterior, const bool diagonal_only)
+{
+    // Training rows follow the factor. Joint query channels are interleaved
+    // by geometry for assembly and restored to channel order in the result.
+    // The cross covariance and its solved panels remain distributed.
+    const Eigen::Index channels = query_rows.cols();
+    const Eigen::Index n_channels = query_rows.rows();
+    const Eigen::Index n_query = n_channels / channels;
+    std::vector<Index_t> query_permutation(static_cast<std::size_t>(n_channels));
+    for (Eigen::Index image = 0; image < n_query; ++image)
+        for (Eigen::Index channel = 0; channel < channels; ++channel)
+            query_permutation[static_cast<std::size_t>(image * channels +
+                                                       channel)] =
+                channel * n_query + image;
+
+    EigenMatrix query_rows_permuted(n_channels, query_rows.cols());
+    Eigen::VectorXd query_indices_permuted(n_channels);
+    for (Eigen::Index row = 0; row < n_channels; ++row) {
+        const Index_t source = query_permutation[static_cast<std::size_t>(row)];
+        query_rows_permuted.row(row) = query_rows.row(source);
+        query_indices_permuted(row) = query_indices(source);
+    }
+
+    int descriptor[9];
+    std::vector<double> cross_covariance;
+    assembleCrossCovarianceDistributed(
+        training_rows, query_rows_permuted, training_indices,
+        query_indices_permuted, cross_covariance, descriptor, &execution);
+    EigenMatrix projected;
+    if (diagonal_only) {
+        projected = execution.forward_solve_mat_colwise_squared_norm_distributed(
+            factor, std::move(cross_covariance), descriptor,
+            static_cast<int>(training_rows.rows()), static_cast<int>(n_channels));
+    } else {
+        projected = execution.forward_solve_mat_bilinear_distributed(
+            factor, std::move(cross_covariance), descriptor,
+            static_cast<int>(training_rows.rows()), static_cast<int>(n_channels));
+    }
+    posterior = prior;
+    for (Eigen::Index row = 0; row < n_channels; ++row) {
+        const Index_t destination_row =
+            query_permutation[static_cast<std::size_t>(row)];
+        if (diagonal_only) {
+            posterior(destination_row, 0) -= projected(row, 0);
+            continue;
+        }
+        for (Eigen::Index column = 0; column < n_channels; ++column) {
+            const Index_t destination_column =
+                query_permutation[static_cast<std::size_t>(column)];
+            posterior(destination_row, destination_column) -=
+                projected(row, column);
+        }
+    }
+}
+#endif
+
 void GaussianProcessRegression::
     calculateBackgroundObservationPosteriorCovariance(
         const EigenMatrix& positions, EigenMatrix& K_post,
@@ -992,72 +1053,15 @@ void GaussianProcessRegression::
         // Conditioned on the nearest configurations only.
     } else {
 #ifdef GPR_LINALG_SCALAPACK
-        // The fitted factor remains distributed for posterior queries.
-        // Host-wide free memory does not bound a process group's allocation.
-        {
-            const Eigen::Index n_channels = query_rows.rows();
-            std::vector<Index_t> query_permutation(
-                static_cast<std::size_t>(n_channels));
-            for (Eigen::Index image = 0; image < n_query; ++image) {
-                for (Eigen::Index channel = 0; channel <= dimensions;
-                     ++channel) {
-                    const Eigen::Index observation_major =
-                        image * (dimensions + 1) + channel;
-                    query_permutation[static_cast<std::size_t>(
-                        observation_major)] = channel * n_query + image;
-                }
-            }
-
-            EigenMatrix query_rows_permuted(n_channels, query_rows.cols());
-            Eigen::VectorXd query_indices_permuted(n_channels);
-            for (Eigen::Index row = 0; row < n_channels; ++row) {
-                const Index_t source =
-                    query_permutation[static_cast<std::size_t>(row)];
-                query_rows_permuted.row(row) = query_rows.row(source);
-                query_indices_permuted(row) = query_indices(source);
-            }
-
-            EigenMatrix training_rows = hasTrainingPermutation()
-                                            ? permuteTrainingRows(R_matrix)
-                                            : R_matrix;
-            Eigen::VectorXd training_indices =
-                hasTrainingPermutation() ? permuteTrainingVector(R_indices)
-                                         : R_indices;
-            int descriptor[9];
-            std::vector<double> cross_covariance;
-            assembleCrossCovarianceDistributed(
-                training_rows, query_rows_permuted, training_indices,
-                query_indices_permuted, cross_covariance, descriptor);
-            EigenMatrix projected;
-            if (diagonal_only) {
-                projected =
-                    backend()
-                        .forward_solve_mat_colwise_squared_norm_distributed(
-                            L, std::move(cross_covariance), descriptor,
-                            static_cast<int>(training_rows.rows()),
-                            static_cast<int>(n_channels));
-            } else {
-                projected = backend().forward_solve_mat_bilinear_distributed(
-                    L, std::move(cross_covariance), descriptor,
-                    static_cast<int>(training_rows.rows()),
-                    static_cast<int>(n_channels));
-            }
-            K_post = prior;
-            for (Eigen::Index row = 0; row < n_channels; ++row) {
-                const Index_t destination_row =
-                    query_permutation[static_cast<std::size_t>(row)];
-                if (diagonal_only) {
-                    K_post(destination_row, 0) -= projected(row, 0);
-                    continue;
-                }
-                for (Eigen::Index column = 0; column < n_channels; ++column) {
-                    const Index_t destination_column =
-                        query_permutation[static_cast<std::size_t>(column)];
-                    K_post(destination_row, destination_column) -=
-                        projected(row, column);
-                }
-            }
-        }
+        const EigenMatrix training_rows = hasTrainingPermutation()
+                                              ? permuteTrainingRows(R_matrix)
+                                              : R_matrix;
+        const Eigen::VectorXd training_indices =
+            hasTrainingPermutation() ? permuteTrainingVector(R_indices)
+                                     : R_indices;
+        calculateCholeskyPosteriorCovarianceDistributed(
+            backend(), L, training_rows, training_indices, query_rows,
+            query_indices, prior, K_post, diagonal_only);
 #else
         EigenMatrix cross_covariance;
         evaluateCovarianceMatrix(R_matrix, query_rows, R_indices, query_indices,
@@ -1314,12 +1318,30 @@ bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
     EigenMatrix& K_post, const bool diagonal_only)
 {
     if (!prepareVarianceSubset(positions)) return false;
+#ifdef GPR_LINALG_SCALAPACK
+    const Eigen::Index channels = variance_subset_rows_.cols();
+    const Eigen::Index observations = variance_subset_rows_.rows() / channels;
+    EigenMatrix training_rows(variance_subset_rows_.rows(), channels);
+    Eigen::VectorXd training_indices(variance_subset_indices_.size());
+    for (Eigen::Index observation = 0; observation < observations; ++observation)
+        for (Eigen::Index channel = 0; channel < channels; ++channel) {
+            const Eigen::Index source = channel * observations + observation;
+            const Eigen::Index destination = observation * channels + channel;
+            training_rows.row(destination) = variance_subset_rows_.row(source);
+            training_indices(destination) = variance_subset_indices_(source);
+        }
+    calculateCholeskyPosteriorCovarianceDistributed(
+        *variance_subset_backend_, variance_subset_factor_, training_rows,
+        training_indices, query_rows, query_indices, prior, K_post,
+        diagonal_only);
+#else
     EigenMatrix cross;
     if (!varianceSubsetSolve(query_rows, query_indices, cross)) return false;
     if (diagonal_only)
         K_post = prior.col(0) - cross.colwise().squaredNorm().transpose();
     else
         K_post = prior - cross.transpose() * cross;
+#endif
     ++variance_subset_queries_;
     return true;
 }
