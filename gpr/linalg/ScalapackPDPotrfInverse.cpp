@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
+#include "ScalapackPDPotrfInverse.h"
+
 #include "CanonicalTriangular.h"
 #include "ExactSum.h"
-#include "ScalapackPDPotrfInverse.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 
@@ -303,8 +304,8 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(), L_desc_,
-                                      work.data(), desc_b, n_, ncols);
+    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                      L_desc_, work.data(), desc_b, n_, ncols);
 #endif
     return st.gather_colvector_root(work.data(), desc_b, n_);
 }
@@ -329,8 +330,8 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(), L_desc_,
-                                      work.data(), desc_b, n_, ncols);
+    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                      L_desc_, work.data(), desc_b, n_, ncols);
 #endif
     return st.gather(work.data(), desc_b, n_, ncols);
 }
@@ -351,8 +352,8 @@ double ScalapackPDPotrfInverse::log_det() const
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
         local_sum.add(std::log(L_dist_[static_cast<size_t>(local_i) +
-                                      static_cast<size_t>(local_j) *
-                                          static_cast<size_t>(local_rows)]));
+                                       static_cast<size_t>(local_j) *
+                                           static_cast<size_t>(local_rows)]));
     }
     exact_sum_bcast(&local_sum, 1, st);
     return 2.0 * local_sum.value();
@@ -380,8 +381,8 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(), L_desc_,
-                                      work.data(), desc_a, n_, ncols);
+    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                      L_desc_, work.data(), desc_a, n_, ncols);
 #endif
 
     const int diag_n = std::min(n_, ncols);
@@ -397,8 +398,8 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
         local_trace.add(work[static_cast<size_t>(local_i) +
-                            static_cast<size_t>(local_j) *
-                                static_cast<size_t>(local_rows)]);
+                             static_cast<size_t>(local_j) *
+                                 static_cast<size_t>(local_rows)]);
     }
     exact_sum_bcast(&local_trace, 1, st);
     return local_trace.value();

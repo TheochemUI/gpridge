@@ -40,8 +40,11 @@ Results evaluate(int threads)
 {
     gpr::linalg::configureLinalgThreads(threads);
     Results out;
-    const int shapes[][3] = {{500, 500, 500}, {1500, 26, 300}, {300, 20, 300},
-                             {130, 130, 130}, {2000, 40, 2000}};
+    const int shapes[][3] = {{500, 500, 500},
+                             {1500, 26, 300},
+                             {300, 20, 300},
+                             {130, 130, 130},
+                             {2000, 40, 2000}};
     for (const auto& s: shapes) {
         Eigen::MatrixXd a = Eigen::MatrixXd::Random(s[0], s[2]);
         Eigen::MatrixXd b = Eigen::MatrixXd::Random(s[2], s[1]);
@@ -53,9 +56,8 @@ Results evaluate(int threads)
             Eigen::MatrixXd::Identity(k, k) * s[2];
         Eigen::LLT<Eigen::MatrixXd> llt(spd);
         out.values.push_back(digest(llt.matrixL()));
-        out.values.push_back(digest(
-            spd.triangularView<Eigen::Lower>().solve(
-                Eigen::MatrixXd::Random(k, 300))));
+        out.values.push_back(digest(spd.triangularView<Eigen::Lower>().solve(
+            Eigen::MatrixXd::Random(k, 300))));
     }
     return out;
 }
@@ -113,7 +115,8 @@ int checkPanelSolves()
     std::srand(11);
     const int order = 2300;
     Eigen::MatrixXd a = Eigen::MatrixXd::Random(order, order);
-    Eigen::MatrixXd spd = a * a.transpose() + Eigen::MatrixXd::Identity(order, order) * order;
+    Eigen::MatrixXd spd =
+        a * a.transpose() + Eigen::MatrixXd::Identity(order, order) * order;
     const Eigen::MatrixXd lower = Eigen::LLT<Eigen::MatrixXd>(spd).matrixL();
     const gpr::linalg::CholeskyPanels panels =
         gpr::linalg::CholeskyPanels::fromLower(lower);

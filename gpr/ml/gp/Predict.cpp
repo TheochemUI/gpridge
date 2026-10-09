@@ -712,8 +712,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                     for (Eigen::Index d = 0; d <= D; ++d) {
                         alpha_G_flat_slice.segment(d * slice_count,
                                                    slice_count) =
-                            a_unpermuted.segment(d * num_train_pts + slice_start,
-                                                 slice_count);
+                            a_unpermuted.segment(
+                                d * num_train_pts + slice_start, slice_count);
                     }
                     mu_E_chunk.setZero();
                     mu_G_chunk.setZero();

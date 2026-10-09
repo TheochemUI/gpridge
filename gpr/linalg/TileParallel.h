@@ -51,7 +51,8 @@ public:
         const int threads = tileThreadCount().load();
         if (count <= 0) return;
         if (threads <= 1 || count == 1 || in_worker()) {
-            for (long i = 0; i < count; ++i) fn(i);
+            for (long i = 0; i < count; ++i)
+                fn(i);
             return;
         }
         std::unique_lock<std::mutex> launch(launch_mutex_);
@@ -88,7 +89,8 @@ public:
             ++generation_;
         }
         wake_.notify_all();
-        for (std::thread& worker: workers_) worker.join();
+        for (std::thread& worker: workers_)
+            worker.join();
     }
 
     TilePool(const TilePool&) = delete;

@@ -739,12 +739,12 @@ TEST_F(SexpAtTest, SharedKernelEntriesDoNotDependOnTheBlockShape)
     ASSERT_TRUE(sexpat.buildSharedKernel(distances, theta, full));
     // Blocks whose sizes are not multiples of a packet, cut at odd offsets,
     // as the rank-local blocks of different process grids are.
-    for (const auto& [r0, c0]: {std::pair<Eigen::Index, Eigen::Index>{1, 3},
-                                {0, 5},
-                                {3, 1}}) {
+    for (const auto& [r0, c0]:
+         {std::pair<Eigen::Index, Eigen::Index>{1, 3}, {0, 5}, {3, 1}}) {
         const Eigen::Index nr = rows - r0 - 1, nc = cols - c0;
         std::vector<gpr::FieldMatrixd> sub;
-        for (const auto& d: distances) sub.push_back(d.block(r0, c0, nr, nc));
+        for (const auto& d: distances)
+            sub.push_back(d.block(r0, c0, nr, nc));
         gpr::FieldMatrixd part;
         ASSERT_TRUE(sexpat.buildSharedKernel(sub, theta, part));
         for (Eigen::Index j = 0; j < nc; ++j)

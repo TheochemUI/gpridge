@@ -114,7 +114,8 @@ public:
         normalize();
         ExactSum copy = other;
         copy.normalize();
-        for (int k = 0; k < kLimbs; ++k) limb_[k] += copy.limb_[k];
+        for (int k = 0; k < kLimbs; ++k)
+            limb_[k] += copy.limb_[k];
         nonfinite_ += copy.nonfinite_;
         normalize();
     }
@@ -159,11 +160,13 @@ public:
         work.normalize();
         bool negative = work.limb_[kLimbs - 1] < 0;
         if (negative) {
-            for (int k = 0; k < kLimbs; ++k) work.limb_[k] = -work.limb_[k];
+            for (int k = 0; k < kLimbs; ++k)
+                work.limb_[k] = -work.limb_[k];
             work.normalize();
         }
         int top = kLimbs - 1;
-        while (top >= 0 && work.limb_[top] == 0) --top;
+        while (top >= 0 && work.limb_[top] == 0)
+            --top;
         if (top < 0) return 0.0;
         int top_bit = 63;
         while (!((static_cast<std::uint64_t>(work.limb_[top]) >> top_bit) & 1u))
@@ -178,7 +181,8 @@ public:
         std::uint64_t mantissa = 0;
         long scale = 0;
         if (msb <= 52) {
-            for (long i = msb; i >= 0; --i) mantissa = (mantissa << 1) | bit(i);
+            for (long i = msb; i >= 0; --i)
+                mantissa = (mantissa << 1) | bit(i);
             scale = -1074;
         } else {
             for (long i = msb; i > msb - 53; --i)
