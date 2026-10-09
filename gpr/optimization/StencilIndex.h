@@ -184,6 +184,9 @@ struct StencilIndexCertificate {
     double negative_upper = std::numeric_limits<double>::infinity();
     double positive_lower = -std::numeric_limits<double>::infinity();
     double negative_pair_upper = std::numeric_limits<double>::infinity();
+    Eigen::Index refined_positive_modes = 0;
+    double weak_lower = -std::numeric_limits<double>::infinity();
+    double weak_error = std::numeric_limits<double>::infinity();
     Eigen::MatrixXd hessian;
     Eigen::VectorXd escape;
 };
@@ -246,7 +249,8 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
                                             const Eigen::VectorXd& positions,
                                             const Eigen::VectorXd& masses,
                                             double step,
-                                            const Gradients& gradients)
+                                            const Gradients& gradients,
+                                            Eigen::Index minimum_weak = 0)
 {
     StencilIndexCertificate out;
     const Eigen::Index dimension = index.curvatures.size();
@@ -265,6 +269,8 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
     while (weak + 1 < dimension &&
            index.curvatures(weak + 1) <= index.resolution)
         ++weak;
+    weak = std::max(weak, std::min(minimum_weak, dimension - 1));
+    out.refined_positive_modes = weak;
     if (weak == 0) {
         out.positive_lower = dimension > 1
                                  ? index.curvatures(1) - index.resolution
@@ -352,6 +358,8 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
         if (spectrum.info() != Eigen::Success) return out;
         const Eigen::VectorXd mode = spectrum.eigenvectors().col(0);
         const Eigen::VectorXd magnitude = mode.cwiseAbs();
+        out.weak_error = magnitude.dot(errors * magnitude) + allowance;
+        out.weak_lower = spectrum.eigenvalues()(0) - out.weak_error;
         // The entrywise envelope bounds this Rayleigh quotient without
         // assigning errors from other directions to it. Coupling to the
         // primary negative mode remains in the two-dimensional restriction.
@@ -371,6 +379,75 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
             out.higher_order = out.negative_pair_upper < 0.0;
             if (out.higher_order) out.escape = positive_modes * mode;
         }
+    }
+    return out;
+}
+
+/// Refine the uncertainty that prevents a terminal decision. A weak block
+/// whose own sign is unresolved gets a smaller stencil; a positive weak
+/// block coupled to an unresolved complement gets another measured mode.
+/// Identical Cartesian requests reuse their measured gradients. A smaller
+/// step must reduce the weak-mode error before another reduction is tried.
+template <typename Gradients>
+StencilIndexCertificate certifyAdaptiveStencilIndex(
+    const StencilIndex& index, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& masses, double step, const Gradients& gradients)
+{
+    Eigen::MatrixXd retained_points(positions.size(), 0);
+    Eigen::MatrixXd retained_gradients(0, positions.size());
+    const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+        std::vector<Eigen::Index> slots(points.cols());
+        std::vector<Eigen::Index> missing;
+        const Eigen::Index held = retained_points.cols();
+        for (Eigen::Index j = 0; j < points.cols(); ++j) {
+            Eigen::Index found = 0;
+            while (found < held &&
+                   !(retained_points.col(found).array() == points.col(j).array()).all())
+                ++found;
+            if (found == held) {
+                slots[j] = held + static_cast<Eigen::Index>(missing.size());
+                missing.push_back(j);
+            } else {
+                slots[j] = found;
+            }
+        }
+        if (!missing.empty()) {
+            Eigen::MatrixXd requests(points.rows(), missing.size());
+            for (Eigen::Index j = 0; j < requests.cols(); ++j)
+                requests.col(j) = points.col(missing[j]);
+            const Eigen::MatrixXd measured = gradients(requests);
+            if (measured.rows() != requests.cols() ||
+                measured.cols() != requests.rows() || !measured.allFinite())
+                return Eigen::MatrixXd::Constant(
+                    points.cols(), points.rows(),
+                    std::numeric_limits<double>::quiet_NaN());
+            retained_points.conservativeResize(Eigen::NoChange, held + requests.cols());
+            retained_gradients.conservativeResize(held + requests.cols(), Eigen::NoChange);
+            retained_points.rightCols(requests.cols()) = requests;
+            retained_gradients.bottomRows(requests.cols()) = measured;
+        }
+        Eigen::MatrixXd result(points.cols(), points.rows());
+        for (Eigen::Index j = 0; j < points.cols(); ++j)
+            result.row(j) = retained_gradients.row(slots[j]);
+        return result;
+    };
+    auto out = certifyStencilIndex(index, positions, masses, step, measure);
+    while (!out.first_order && !out.higher_order && out.negative_upper < 0.0 &&
+           std::isfinite(out.weak_lower) && std::isfinite(out.weak_error)) {
+        Eigen::Index weak = out.refined_positive_modes;
+        const bool smaller_step = out.weak_lower <= 0.0;
+        if (smaller_step) {
+            const double next = 0.5 * step;
+            if (!(next > 0.0) || next == step) break;
+            step = next;
+        } else {
+            if (weak + 1 >= index.curvatures.size()) break;
+            ++weak;
+        }
+        auto refined = certifyStencilIndex(index, positions, masses, step, measure, weak);
+        if (refined.first_order || refined.higher_order) return refined;
+        if (smaller_step && !(refined.weak_error < out.weak_error)) break;
+        out = std::move(refined);
     }
     return out;
 }
