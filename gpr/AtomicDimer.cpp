@@ -2355,16 +2355,22 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     }
     middle_point_init = recovery;
     higher_order_restart_ = true;
-    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> measured_spectrum(
-        0.5 * (cartesian_hessian + cartesian_hessian.transpose()));
-    if (measured_spectrum.info() == Eigen::Success && dof >= 2 &&
-        measured_spectrum.eigenvalues()(1) < 0.0) {
-        // These directions propose a subspace at the recovered midpoint.
-        // Its curvature is measured there before requesting another escape.
-        index_search_directions_ =
-            measured_spectrum.eigenvectors().leftCols(2);
-    } else {
-        index_search_directions_.resize(0, 0);
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(recovery.R, atoms_config);
+    index_search_directions_.resize(0, 0);
+    if (physical.cols() >= 2) {
+        const Eigen::MatrixXd restricted =
+            physical.transpose() * cartesian_hessian * physical;
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> measured_spectrum(
+            0.5 * (restricted + restricted.transpose()));
+        if (measured_spectrum.info() == Eigen::Success &&
+            measured_spectrum.eigenvalues()(1) < 0.0) {
+            // Restriction precedes diagonalization: projecting unrestricted
+            // negative eigenvectors can lose their negative curvature. The
+            // proposed pair still requires fresh measurements at this point.
+            index_search_directions_ =
+                physical * measured_spectrum.eigenvectors().leftCols(2);
+        }
     }
     if (getFinalOrientation().size() == dof)
         orient_init = getFinalOrientation();
