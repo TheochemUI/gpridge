@@ -21,6 +21,7 @@
 
 #include "Backend.h"
 #include "DistributedState.h"
+#include "TrainingCholesky.h"
 #ifdef GPR_LINALG_SLATE
 #include "SlateKernels.h"
 #endif
@@ -253,6 +254,10 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
+    if (trainingCholeskySelected(n)) {
+        if (!trainingCholeskyDistributed(K_distributed.data(), local_desc, n, st))
+            return false;
+    } else {
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc, n, st)) {
         return false;
@@ -265,6 +270,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
         return false;
     }
 #endif
+    }
 
     L_dist_ = std::move(K_distributed);
     std::copy_n(local_desc, 9, L_desc_);
