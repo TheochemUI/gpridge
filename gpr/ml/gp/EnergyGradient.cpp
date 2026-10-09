@@ -10,6 +10,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/Distance.h"
+#include "../../linalg/ExactSum.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
@@ -1321,20 +1322,19 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     }
 #endif
 
-    // Rank r owns geometries with i % nprocs == r. The ordered reduction
-    // fixes the order of these partial sums for one process partition.
-    // Changing the rank count changes the locally rounded partial sums;
-    // the reduction cannot guarantee identical results across rank counts.
-    double local_sum = 0.0;
+    // Rank r owns geometries with i % nprocs == r. Each term is a
+    // deterministic double, so an exact accumulator merged by integer
+    // addition gives the same objective for every rank count.
+    linalg::ExactSum objective;
     for (Eigen::Index i = 0; i < n_geom; ++i) {
         if (static_cast<int>(i % nprocs) != rank) continue;
-        local_sum += evaluateLocalLooGeometryTerm(
-            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2);
+        objective.add(evaluateLocalLooGeometryTerm(
+            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2));
     }
 
 #ifdef GPR_LINALG_SCALAPACK
     if (nprocs > 1) {
-        backend().ordered_sum_bcast(&local_sum, 1);
+        backend().exact_sum_bcast(&objective, 1);
     }
 #endif
 
@@ -1342,7 +1342,7 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
-    return local_sum + eprior;
+    return objective.value() + eprior;
 }
 
 void GaussianProcessRegression::
