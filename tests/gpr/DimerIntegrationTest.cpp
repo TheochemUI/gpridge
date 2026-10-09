@@ -1013,14 +1013,13 @@ TEST_F(DimerIntegrationTest, ZeroDimerSeparationFailsWithoutSearching)
 
     atmd::AtomicDimer dimer;
     isolateTrace(dimer);
-    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
-    dimer.execute(potential);
-
+    // A separation that cannot define a dimer is refused at initialization,
+    // before any search step or oracle call.
+    EXPECT_THROW(
+        dimer.initialize(params, init_obs, init_mid, orient, atoms_config),
+        std::invalid_argument);
     EXPECT_FALSE(dimer.getConverged());
-    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
-              atmd::DimerRelaxationTerminationReason::InvalidParameters);
     EXPECT_EQ(dimer.getTotalForceCalls(), 0);
-    EXPECT_EQ(atmd::convergenceExitCode(dimer), EXIT_FAILURE);
 }
 
 // The caller's oracle budget bounds the search whatever the iteration
@@ -1034,12 +1033,12 @@ TEST_F(DimerIntegrationTest, OracleBudgetStopsTheSearchUnconverged)
     params.T_dimer.value = 1e-9;   // unreachable
     auto atoms_config = makeConfig();
     int calls = 0;
-    pot::PotentialWrapper potential(
-        [&calls](long n, const double* R, const int* z, double* F, double* U,
-                 double* v, const double* box) {
-            ++calls;
-            doubleWellPair(n, R, z, F, U, v, box);
-        });
+    pot::PotentialWrapper potential([&calls](long n, const double* R,
+                                             const int* z, double* F, double* U,
+                                             double* v, const double* box) {
+        ++calls;
+        doubleWellPair(n, R, z, F, U, v, box);
+    });
     gpr::Observation init_mid;
     init_mid.R = gpr::Coord::Zero(1, 6);
     init_mid.R(0, 5) = 1.35;
@@ -1067,7 +1066,8 @@ TEST_F(DimerIntegrationTest, OracleBudgetStopsTheSearchUnconverged)
 TEST(DimerStallRule, EndsAtTheDocumentedRunLength)
 {
     EXPECT_FALSE(atmd::dimerSearchStalled(0));
-    EXPECT_FALSE(atmd::dimerSearchStalled(atmd::kMaxStalledDegenerateProbes - 1));
+    EXPECT_FALSE(
+        atmd::dimerSearchStalled(atmd::kMaxStalledDegenerateProbes - 1));
     EXPECT_TRUE(atmd::dimerSearchStalled(atmd::kMaxStalledDegenerateProbes));
     EXPECT_TRUE(atmd::dimerSearchStalled(104987));
 }
