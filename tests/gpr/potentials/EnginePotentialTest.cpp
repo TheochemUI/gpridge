@@ -135,7 +135,7 @@ TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)
     ASSERT_TRUE(wrapper.hasForceBatch());
     const double x[12] = {1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 2, 0};
     double fb[12] = {}, eb[2] = {};
-    wrapper.forceBatch(2, 2, x, kZ, fb, eb, kBox.data());
+    wrapper.forceBatch(2, 2, x, kZ, fb, eb, nullptr, kBox.data());
     for (int s = 0; s < 2; ++s) {
         double f[6] = {}, e = 0.0;
         ASSERT_EQ(engine->force(2, x + 6 * s, kZ, kBox.data(), f, &e, nullptr),
