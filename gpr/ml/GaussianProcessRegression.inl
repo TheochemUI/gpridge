@@ -960,7 +960,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 const double shift = diagonal_nugget * value;
                 value += shift;
                 if (!alpha_k_quadratic.empty())
-                    Bex[elt].addTripleProduct(b(global_row), shift, b(global_row));
+                    Bex[elt].addTripleProduct(b(global_row), shift,
+                                              b(global_row));
             }
             if (use_cached_inverse_trace) {
                 if (global_row < global_col) return;
@@ -1080,7 +1081,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                         diagonal_nugget * diag(p, channel);
                                     cached_inverse_trace[elt].addProduct(
                                         owned_inverse(channel, channel), shift);
-                                    Bex[elt].addTripleProduct(alpha, shift, alpha);
+                                    Bex[elt].addTripleProduct(alpha, shift,
+                                                              alpha);
                                 }
                             }
                         }
@@ -1320,7 +1322,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                         : fields[elt](local_j, local_i);
                                 if (row_i_idx == col_j_idx)
                                     value += diagonal_nugget * value;
-                                Bex[elt].addTripleProduct(b(row_i_idx), value, b(col_j_idx));
+                                Bex[elt].addTripleProduct(b(row_i_idx), value,
+                                                          b(col_j_idx));
                             }
                         }
                     }
@@ -1395,7 +1398,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                             if (!alpha_k_quadratic.empty()) {
                                                 const double bc =
                                                     b(global_row + c);
-                                                Bex[elt].addTripleProduct(bc, value, bc);
+                                                Bex[elt].addTripleProduct(
+                                                    bc, value, bc);
                                             }
                                         }
                                     }
@@ -1789,8 +1793,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 };
 
             for (Index_t elt = 0; elt < DKffa.size(); ++elt)
-                accumulate_distributed_block(0, 0, DKffa[elt], elt,
-                                             Bdist[elt]);
+                accumulate_distributed_block(0, 0, DKffa[elt], elt, Bdist[elt]);
 
             std::vector<FieldMatrixd> Kdf;
             std::vector<FieldMatrixd> Kdf2;

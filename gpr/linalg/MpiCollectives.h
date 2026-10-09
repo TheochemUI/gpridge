@@ -4,12 +4,12 @@
 #ifndef GPR_LINALG_MPI_COLLECTIVES_H_
 #define GPR_LINALG_MPI_COLLECTIVES_H_
 
+#include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
 
-#include <algorithm>
-#include <cstdint>
 #include "CompensatedSum.h"
 #include "ExactSum.h"
 #include "MpiContext.h"
@@ -139,9 +139,8 @@ inline void exact_sum_bcast(ExactSum* sums, int count,
                     digits.data() + static_cast<std::size_t>(i) * kDigits);
         nonfinite[static_cast<std::size_t>(i)] = sums[i].nonfinite();
     }
-    MPI_Allreduce(MPI_IN_PLACE, digits.data(),
-                  static_cast<int>(digits.size()), MPI_INT64_T, MPI_SUM,
-                  context.comm);
+    MPI_Allreduce(MPI_IN_PLACE, digits.data(), static_cast<int>(digits.size()),
+                  MPI_INT64_T, MPI_SUM, context.comm);
     MPI_Allreduce(MPI_IN_PLACE, nonfinite.data(), count, MPI_DOUBLE, MPI_SUM,
                   context.comm);
     for (int i = 0; i < count; ++i) {
