@@ -10400,7 +10400,8 @@ void AtomicDimerTest::verifyMeasuredEscapeCollectiveOwnership(
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 #endif
     dimer.atoms_config.positions = gpr::Coord::Zero(1, 3);
-    dimer.atoms_config.is_frozen = gpr::IndexMatrix::Constant(1, 1, MOVING_ATOM);
+    dimer.atoms_config.is_frozen.resize(1, 1);
+    dimer.atoms_config.is_frozen.setConstant(MOVING_ATOM);
     dimer.atoms_config.atomicNrs.resize(1, 1);
     dimer.atoms_config.atomicNrs.setConstant(1);
     dimer.atoms_config.id.resize(1, 1);
