@@ -2824,6 +2824,13 @@ private:
         const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
         std::vector<double>& cov_dist, int* desc,
         linalg::BackendContext* workspace = nullptr, bool lower_only = false);
+
+    void calculateCholeskyPosteriorCovarianceDistributed(
+        linalg::BackendContext& execution, const EigenMatrix& factor,
+        const EigenMatrix& training_rows,
+        const Eigen::VectorXd& training_indices,
+        const EigenMatrix& query_rows, const Eigen::VectorXd& query_indices,
+        const EigenMatrix& prior, EigenMatrix& posterior, bool diagonal_only);
 #endif
 
 public:
