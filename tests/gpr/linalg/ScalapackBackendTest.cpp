@@ -429,6 +429,46 @@ TEST(ScalapackBackendTest, DistributedStateReportsCompileBackend)
 }
 
 #ifdef GPR_LINALG_SLATE
+TEST(ScalapackBackendTest, SlateTaskTeamUsesTheConfiguredNumericalBudget)
+{
+    using GetThreads = int (*)();
+    const auto get_omp_threads = reinterpret_cast<GetThreads>(
+        dlsym(RTLD_DEFAULT, "omp_get_max_threads"));
+    const auto get_blas_threads = reinterpret_cast<GetThreads>(
+        dlsym(RTLD_DEFAULT, "openblas_get_num_threads"));
+    ASSERT_NE(get_omp_threads, nullptr);
+    ASSERT_NE(get_blas_threads, nullptr);
+
+    const int original_linalg = gpr::linalg::configuredLinalgThreads();
+    const int original_workers = gpr::linalg::LocalExecutor().concurrency();
+    const int affinity = gpr::linalg::affinityCpuCount();
+    const auto expected = [affinity](int requested) {
+        return affinity > 0 ? std::min(requested, affinity) : requested;
+    };
+    const gpr::EigenMatrix covariance = make_spd_3x3();
+    gpr::EigenMatrix factor;
+    gpr::linalg::configureKernelThreads(1);
+    for (const int threads: {3, 2, 1}) {
+        gpr::linalg::configureLinalgThreads(threads);
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            EXPECT_TRUE(gpr::linalg::cholesky(covariance, factor));
+            EXPECT_EQ(get_omp_threads(), expected(threads));
+            EXPECT_EQ(get_blas_threads(), 1);
+            EXPECT_LT((factor * factor.transpose() - covariance).norm(), 1e-12);
+        }
+    }
+    if (gpr::linalg::LocalExecutor::parallelAvailable()) {
+        gpr::linalg::configureKernelThreads(3);
+        EXPECT_TRUE(gpr::linalg::cholesky(covariance, factor));
+        EXPECT_EQ(get_omp_threads(), expected(3));
+        EXPECT_EQ(get_blas_threads(), 1);
+        EXPECT_LT((factor * factor.transpose() - covariance).norm(), 1e-12);
+    }
+    gpr::linalg::configureKernelThreads(original_workers);
+    gpr::linalg::configureLinalgThreads(original_linalg);
+    gpr::linalg::slate_kernels::configure_nested_blas_threading();
+}
+
 TEST(ScalapackBackendTest, SlateCholeskyUsesSingleThreadNestedOpenBlas)
 {
     using GetThreads = int (*)();
