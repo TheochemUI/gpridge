@@ -6017,7 +6017,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 return false;
             certified_index_midpoint = middle_point;
             certified_index_complete = !preliminary;
-            if (!measuredModeIsCertified() &&
+            // A resolved negative direction suffices when the external
+            // stencil determines the index, even with incomplete rotation.
+            const bool mode_ready = preliminary ? terminalModeIsReady()
+                                                : measuredModeIsCertified();
+            if (!mode_ready &&
                 measured_mode.size() == orient.size() &&
                 measured_mode.allFinite()) {
                 // The index stencil uses a mass-weighted rigid constraint;
