@@ -25,7 +25,7 @@ def production_baker_gpneb_config(**overrides: Any):
 
     Parameters
     ----------
-    **overrides
+    ``**overrides``
         Optional field overrides after defaults are applied.
 
     Returns
