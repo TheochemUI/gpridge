@@ -222,10 +222,20 @@ TEST(PredictProduct, SelectorMatchesCompensatedAndNamesEachMode)
     EXPECT_EQ(gpr::linalg::productMode(), gpr::linalg::ProductMode::SchemeII);
     EXPECT_EQ(evaluate("scheme2_result="), expected);
 
-    ASSERT_TRUE(gpr::linalg::selectPredictProduct("kernel_float"));
-    EXPECT_EQ(gpr::linalg::productMode(),
-              gpr::linalg::ProductMode::KernelFloat);
-    EXPECT_EQ(evaluate("kernel_float_result="), expected);
+    // kernel_float needs its device library; a host without it refuses the
+    // selection and leaves the previous product in place.
+    if (gpr::linalg::kernelFloatProductAvailable()) {
+        ASSERT_TRUE(gpr::linalg::selectPredictProduct("kernel_float"));
+        EXPECT_EQ(gpr::linalg::productMode(),
+                  gpr::linalg::ProductMode::KernelFloat);
+        EXPECT_EQ(evaluate("kernel_float_result="), expected);
+    } else {
+        EXPECT_FALSE(gpr::linalg::selectPredictProduct("kernel_float"));
+        EXPECT_EQ(gpr::linalg::productMode(),
+                  gpr::linalg::ProductMode::SchemeII);
+        std::cout << "kernel_float_result=refused_no_device_library"
+                  << std::endl;
+    }
 
     EXPECT_FALSE(gpr::linalg::selectPredictProduct("no-such-product"));
     ASSERT_TRUE(gpr::linalg::selectPredictProduct("compensated"));
@@ -239,6 +249,11 @@ TEST(PredictProduct, TrainingPartsRemainValidInEveryPredictionMode)
 {
     for (const char* mode:
          {"compensated", "scheme1", "scheme2", "kernel_float"}) {
+        if (std::strcmp(mode, "kernel_float") == 0 &&
+            !gpr::linalg::kernelFloatProductAvailable()) {
+            EXPECT_FALSE(gpr::linalg::selectPredictProduct(mode));
+            continue;
+        }
         ASSERT_TRUE(gpr::linalg::selectPredictProduct(mode));
         gpr::linalg::CompensatedSum first, second, combined;
         first.addProduct(0x1.0000000000001p0, 0x1.ffffffffffffep-1);
@@ -418,6 +433,13 @@ TEST(PredictProduct, DeviceModesKeepCancellationAndBinary64Exceptions)
     const char* modes[] = {"scheme1", "scheme2", "kernel_float"};
     std::cout << std::setprecision(17);
     for (const char* mode: modes) {
+        if (std::strcmp(mode, "kernel_float") == 0 &&
+            !gpr::linalg::kernelFloatProductAvailable()) {
+            EXPECT_FALSE(gpr::linalg::selectPredictProduct(mode));
+            std::cout << mode << "_finite=refused_no_device_library"
+                      << std::endl;
+            continue;
+        }
         ASSERT_TRUE(gpr::linalg::selectPredictProduct(mode));
         const double finite = gpr::linalg::evaluateStoredProduct(
             finite_left, finite_right, 3, gpr::linalg::productMode());

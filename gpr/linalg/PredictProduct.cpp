@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 #include "gpr/linalg/CertifiedProduct.h"
 #include "gpr/linalg/CompensatedSum.h"
@@ -19,6 +20,9 @@
 namespace gpr::linalg {
 namespace {
 
+// The kernel_float product lives in a device library that meson does not
+// build (scheme_ii_product.cu). A host without it refuses the mode at
+// selection and reports the loader's reason once; it never aborts.
 void* kernelFloatLibrary()
 {
     static void* const handle = []() -> void* {
@@ -29,7 +33,6 @@ void* kernelFloatLibrary()
         if (library == nullptr) {
             std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: %s\n",
                          dlerror());
-            std::abort();
         }
         return library;
     }();
@@ -39,11 +42,17 @@ void* kernelFloatLibrary()
 template <class Launch>
 Launch kernelFloatEntry(const char* name)
 {
-    const auto entry =
-        reinterpret_cast<Launch>(dlsym(kernelFloatLibrary(), name));
+    void* const library = kernelFloatLibrary();
+    if (library == nullptr)
+        throw std::runtime_error(
+            "GPR_PREDICT_SUM=kernel_float: the device product library is "
+            "not loadable on this host");
+    const auto entry = reinterpret_cast<Launch>(dlsym(library, name));
     if (entry == nullptr) {
-        std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: %s\n", dlerror());
-        std::abort();
+        const char* reason = dlerror();
+        throw std::runtime_error(
+            std::string("GPR_PREDICT_SUM=kernel_float: ") +
+            (reason ? reason : name));
     }
     return entry;
 }
@@ -118,11 +127,9 @@ double kernelFloatProduct(const double* left, const double* right, int length)
     static const Launch launch =
         kernelFloatEntry<Launch>("scheme_ii_product_launch_v2");
     double total = 0.0;
-    if (launch(left, right, length, &total) != 0) {
-        std::fprintf(stderr,
-                     "GPR_PREDICT_SUM=kernel_float: device product failed\n");
-        std::abort();
-    }
+    if (launch(left, right, length, &total) != 0)
+        throw std::runtime_error(
+            "GPR_PREDICT_SUM=kernel_float: device product failed");
     return total;
 }
 
@@ -142,15 +149,18 @@ void kernelFloatProducts(const StoredProduct* products, int count,
     }
     const int status =
         launch(left.data(), right.data(), lengths.data(), count, values);
-    if (status != 0) {
-        std::fprintf(stderr,
-                     "GPR_PREDICT_SUM=kernel_float: device batch failed (%d)\n",
-                     status);
-        std::abort();
-    }
+    if (status != 0)
+        throw std::runtime_error(
+            "GPR_PREDICT_SUM=kernel_float: device batch failed (" +
+            std::to_string(status) + ")");
 }
 
 }  // namespace
+
+bool kernelFloatProductAvailable()
+{
+    return kernelFloatLibrary() != nullptr;
+}
 
 void evaluateStoredProducts(const StoredProduct* products, int count,
                             ProductMode mode, double* values)

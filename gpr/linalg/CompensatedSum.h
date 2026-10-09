@@ -28,14 +28,22 @@ inline ProductMode productMode()
     return ProductMode::Compensated;
 }
 
+// True when the kernel_float device library (GPR_KERNEL_FLOAT_LIB, else
+// libscheme_ii_product.so) loads on this host.
+bool kernelFloatProductAvailable();
+
 // User-facing choice for --predict-sum. Null, empty, and compensated clear the
-// variable so the product stays the Neumaier sum. Unknown names are refused.
+// variable so the product stays the Neumaier sum. Unknown names are refused,
+// and so is kernel_float on a host without its device library.
 inline bool selectPredictProduct(const char* value)
 {
     if (value == nullptr || value[0] == '\0' ||
         std::strcmp(value, "compensated") == 0) {
         return unsetenv("GPR_PREDICT_SUM") == 0;
     }
+    if (std::strcmp(value, "kernel_float") == 0 &&
+        !kernelFloatProductAvailable())
+        return false;
     if (std::strcmp(value, "scheme1") == 0 ||
         std::strcmp(value, "scheme2") == 0 ||
         std::strcmp(value, "kernel_float") == 0) {
