@@ -17,6 +17,7 @@
 
 #include "../../gpr/AtomicDimer.h"
 #include "../../gpr/Enums.h"
+#include "../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/neb/GPNEB.h"
@@ -31,6 +32,7 @@
 
 #include "../../gpr/linalg/DistributedState.h"
 #include "../../gpr/linalg/ScalapackPDPotrfInverse.h"
+#include "../../gpr/linalg/MpiCommunicator.h"
 #include "../../gpr/linalg/TrainingCholesky.h"
 #endif
 
@@ -928,3 +930,232 @@ TEST_F(DistributedObjectiveTest, OneInvalidRankRejectsTheCollectiveObjective)
 #endif
 
 }  // anonymous namespace
+
+#ifdef GPR_LINALG_SCALAPACK
+namespace {
+
+// The harmonic two-atom fixture of the GP-OIE composition golden: two
+// moving hydrogens, one pair type, three joint observations on the linear
+// path, the leave-one-out objective through the HS-SVD basis.
+struct HarmonicLooFixture {
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+
+    static gpr::AtomsConfiguration config()
+    {
+        gpr::AtomsConfiguration cfg;
+        const gpr::Index_t n_atoms = 2;
+        cfg.positions.resize(1, 3 * n_atoms);
+        cfg.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+        cfg.is_frozen.resize(1, n_atoms);
+        cfg.is_frozen.setConstant(MOVING_ATOM);
+        cfg.id.resize(1, n_atoms);
+        cfg.id << 0, 1;
+        cfg.atomicNrs.resize(1, n_atoms);
+        cfg.atomicNrs.setConstant(1);
+        cfg.type.resize(1, n_atoms);
+        cfg.type.setZero();
+        cfg.atoms_mov.resize(n_atoms);
+        cfg.atoms_mov.type.resize(1, n_atoms);
+        cfg.atoms_mov.type.setZero();
+        for (gpr::Index_t i = 0; i < n_atoms; ++i)
+            gpr::coord::set(cfg.atoms_mov.positions, 0, i,
+                            gpr::coord::at(cfg.positions, i));
+        cfg.pairtype.resize(1, 1);
+        cfg.pairtype(0, 0) = 0;
+        cfg.n_pt = 1;
+        return cfg;
+    }
+
+    void configure(gpr::GaussianProcessRegression& gp) const
+    {
+        gpr::InputParameters params;
+        params.gp_sigma2.value = 1e-5;
+        params.jitter_sigma2.value = 1e-4;
+        params.sigma2.value = 1e-7;
+        params.magnSigma2.value = 0.0;
+        params.constSigma2.value = 0.0;
+        params.prior_mu.value = 0;
+        params.prior_nu.value = 20;
+        params.prior_s2.value = 1;
+        params.optimization_alg.value = "SCG_opt";
+        params.check_derivative.value = "false";
+        params.es_dist_metric.value = DistanceMetricType::EMD;
+        params.fps_metric.value = DistanceMetricType::EMD;
+        params.report_level.value = 0;
+        gp.initialize(params, config());
+        gp.setHyperparameterObjectiveMode(gpr::HyperparameterObjectiveMode::LOO);
+        gp.setHssvdBackend(true);
+        gp.setHssvdObjectiveContractions(true);
+        gp.setHssvdDualLapackRrr(true);
+        gp.setHssvdDualChopTolerance(1.0e-5);
+        gp.setDisableOutputNormalization(true);
+        gp.setJitterSigma2(0.0);
+        gp.getLikGaussian().setSigma2(6.66233e-05);
+    }
+
+    HarmonicLooFixture()
+    {
+        const auto cfg = config();
+        const Eigen::RowVectorXd reactant = cfg.positions.row(0);
+        Eigen::RowVectorXd product = reactant;
+        product(2) += 0.2;
+        product(5) -= 0.2;
+        gpr::Observation obs;
+        obs.R.resize(3, 6);
+        obs.E.resize(3, 1);
+        obs.G.resize(3, 6);
+        const double ts[3] = {0.0, 1.0, 0.75};
+        for (int i = 0; i < 3; ++i) {
+            const Eigen::RowVectorXd r =
+                (1.0 - ts[i]) * reactant + ts[i] * product;
+            obs.R.row(i) = r;
+            obs.E(i, 0) = 0.5 * r.squaredNorm();
+            obs.G.row(i) = r;
+        }
+        aux::AuxiliaryFunctionality aux_func;
+        aux_func.assembleMatrixOfRepetitiveCoordinates(obs.R, x, x_ind);
+        aux_func.assembleVectorFromEnergyAndGradient(obs, y);
+    }
+};
+
+struct ProcessGroupModel : gpr::GaussianProcessRegression {
+    using gpr::GaussianProcessRegression::GaussianProcessRegression;
+    using gpr::GaussianProcessRegression::
+        assembleDirectionalCovarianceDerivativesFromGeometry;
+};
+
+void expectBitwiseEqual(const gpr::EigenMatrix& a, const gpr::EigenMatrix& b,
+                        const char* what)
+{
+    ASSERT_EQ(a.rows(), b.rows()) << what;
+    ASSERT_EQ(a.cols(), b.cols()) << what;
+    EXPECT_EQ(0, std::memcmp(a.data(), b.data(),
+                             sizeof(double) * static_cast<size_t>(a.size())))
+        << what << ": max |difference| "
+        << (a - b).cwiseAbs().maxCoeff();
+}
+
+void expectSameAcrossRanks(const Eigen::VectorXd& values, const char* what)
+{
+    Eigen::VectorXd low = values, high = values;
+    MPI_Allreduce(MPI_IN_PLACE, low.data(), static_cast<int>(low.size()),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, high.data(), static_cast<int>(high.size()),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_EQ(0, std::memcmp(low.data(), values.data(),
+                             sizeof(double) * static_cast<size_t>(low.size())))
+        << what;
+    EXPECT_EQ(0, std::memcmp(high.data(), values.data(),
+                             sizeof(double) * static_cast<size_t>(high.size())))
+        << what;
+}
+
+}  // namespace
+
+// The MAP objective and its gradient at one theta, evaluated on the local
+// process group (the dense path) and on the fitting communicator (the
+// distributed path), agree to 1e-12 relative, and every rank holds the
+// identical collective value. Both the leave-one-out objective the GP-OIE
+// fixture fits and the marginal likelihood.
+TEST(MapObjectiveProcessGroupTest, DenseAndDistributedPathsAgree)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
+    auto world =
+        std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    const HarmonicLooFixture fixture;
+    ProcessGroupModel dense(self);
+    ProcessGroupModel distributed(world);
+    fixture.configure(dense);
+    fixture.configure(distributed);
+    gpr::TrainingKernelGeometry dense_geom, distributed_geom;
+    ASSERT_TRUE(
+        dense.prepareTrainingKernelGeometry(fixture.x, fixture.x_ind, dense_geom));
+    ASSERT_TRUE(distributed.prepareTrainingKernelGeometry(
+        fixture.x, fixture.x_ind, distributed_geom));
+    ASSERT_TRUE(dense_geom.pair_local.valid);
+    ASSERT_TRUE(distributed_geom.pair_local.valid);
+    Eigen::VectorXd unique_channels;
+    dense.extractUniqueIndices(fixture.x_ind, unique_channels);
+
+    const double thetas[2][2] = {{-0.5135846712344959, -3.993602992420567},
+                                 {-0.6378560944483358, -9.527773460934268}};
+    for (const bool leave_one_out: {true, false}) {
+        for (const auto& t: thetas) {
+            SCOPED_TRACE(::testing::Message()
+                         << (leave_one_out ? "loo" : "nlml") << " theta="
+                         << t[0] << ", " << t[1]);
+            Eigen::VectorXd w(2);
+            w << t[0], t[1];
+            // The operands of the objective, stage by stage: the reduced
+            // covariance has one owner per tile, so the two groups hold the
+            // same bits; the derivative tiles are rank-local.
+            dense.setParameters(w);
+            distributed.setParameters(w);
+            gpr::EigenMatrix dense_cov, distributed_cov;
+            ASSERT_TRUE(dense.evaluateTrainingCovarianceMatrixFromGeometry(
+                dense_geom, fixture.x, fixture.x_ind, dense_cov, false));
+            ASSERT_TRUE(distributed.evaluateTrainingCovarianceMatrixFromGeometry(
+                distributed_geom, fixture.x, fixture.x_ind, distributed_cov,
+                false));
+            expectBitwiseEqual(distributed_cov, dense_cov, "training covariance");
+            for (Eigen::Index j = 0; j < 2; ++j) {
+                Eigen::VectorXd direction = Eigen::VectorXd::Zero(2);
+                direction(j) = 1.0;
+                gpr::EigenMatrix dense_first, dense_second, distributed_first,
+                    distributed_second;
+                ASSERT_TRUE(
+                    dense.assembleDirectionalCovarianceDerivativesFromGeometry(
+                        dense_geom, fixture.x, fixture.x_ind, unique_channels,
+                        direction, dense_first, dense_second, true));
+                ASSERT_TRUE(
+                    distributed
+                        .assembleDirectionalCovarianceDerivativesFromGeometry(
+                            distributed_geom, fixture.x, fixture.x_ind,
+                            unique_channels, direction, distributed_first,
+                            distributed_second, true));
+                expectBitwiseEqual(distributed_first, dense_first,
+                                   "first covariance derivative");
+                expectBitwiseEqual(distributed_second, dense_second,
+                                   "second covariance derivative");
+            }
+            double dense_energy = 0.0, distributed_energy = 0.0;
+            Eigen::VectorXd dense_gradient, distributed_gradient;
+            gpr::EnergyAndGradient dense_result(dense_energy, dense_gradient);
+            gpr::EnergyAndGradient distributed_result(distributed_energy,
+                                                      distributed_gradient);
+            if (leave_one_out) {
+                dense.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                    w, dense_geom, fixture.x, fixture.x_ind, fixture.y,
+                    dense_result);
+                distributed.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                    w, distributed_geom, fixture.x, fixture.x_ind, fixture.y,
+                    distributed_result);
+            } else {
+                dense.evaluateEnergyAndGradientFromGeometry(
+                    w, dense_geom, fixture.x, fixture.x_ind, fixture.y,
+                    dense_result);
+                distributed.evaluateEnergyAndGradientFromGeometry(
+                    w, distributed_geom, fixture.x, fixture.x_ind, fixture.y,
+                    distributed_result);
+            }
+            ASSERT_TRUE(std::isfinite(dense_energy));
+            ASSERT_TRUE(std::isfinite(distributed_energy));
+            ASSERT_EQ(dense_gradient.size(), 2);
+            ASSERT_EQ(distributed_gradient.size(), 2);
+            EXPECT_NEAR(distributed_energy, dense_energy,
+                        1e-12 * std::abs(dense_energy));
+            for (Eigen::Index j = 0; j < 2; ++j)
+                EXPECT_NEAR(distributed_gradient(j), dense_gradient(j),
+                            1e-12 * std::max(1.0, std::abs(dense_gradient(j))))
+                    << j;
+            Eigen::VectorXd collective(3);
+            collective << distributed_energy, distributed_gradient(0),
+                distributed_gradient(1);
+            expectSameAcrossRanks(collective, "collective objective");
+        }
+    }
+}
+#endif
