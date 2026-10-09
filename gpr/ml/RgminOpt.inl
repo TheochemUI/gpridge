@@ -323,10 +323,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     }
 
-    const bool converged = std::isfinite(report.value) &&
-                           std::isfinite(report.grad_norm) &&
-                           (report.grad_norm <= ctrl.gtol || step_converged ||
-                            box_stationary);
+    const bool converged =
+        std::isfinite(report.value) && std::isfinite(report.grad_norm) &&
+        (report.grad_norm <= ctrl.gtol || step_converged || box_stationary);
     failedOptim = !converged;
     exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
                                report.steps >= ctrl.max_iterations;
@@ -337,8 +336,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                      "rgmin MAP optimizer did not converge: value=%.17g "
                      "gradient_norm=%.17g box_projected_norm=%.17g "
                      "tolerance=%.17g steps=%zu\n",
-                     report.value, report.grad_norm, projected_norm,
-                     ctrl.gtol, report.steps);
+                     report.value, report.grad_norm, projected_norm, ctrl.gtol,
+                     report.steps);
     }
 }
 

@@ -950,10 +950,18 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
             # source. The archive stays a link argument; the generated header
             # joins the sources and the archive gates the library's link.
             anneal_project = subproject('anneal')
-            gpr_optim_sources += anneal_project.get_variable('anneal_header_intree')
-            openblas_uma_link_depends += [anneal_project.get_variable('anneal_cargo')]
+            gpr_optim_sources += anneal_project.get_variable(
+                'anneal_header_intree',
+            )
+            openblas_uma_link_depends += [
+                anneal_project.get_variable('anneal_cargo'),
+            ]
             gpr_optim_deps += anneal_dep.partial_dependency(
-                compile_args: true, includes: true, link_args: true, links: true)
+                compile_args: true,
+                includes: true,
+                link_args: true,
+                links: true,
+            )
         else
             gpr_optim_deps += anneal_dep
         endif

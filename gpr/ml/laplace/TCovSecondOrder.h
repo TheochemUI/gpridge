@@ -49,10 +49,10 @@ namespace laplace {
 /// Required cached quantities, evaluated ONCE at theta_star:
 ///
 /// \verbatim
-///   K_d        = dK / d theta_d at theta_star  for d in {0 (magn), 1..nls (ls)}
-///   z_d        = K_star^{-1} * K_d * alpha_star  (m_tr vectors, size m_tr)
-///   beta_{0,d} = K_star^{-1} * (K_0 z_d + K_d z_0 - K_d alpha_star)  for d in
-///   {0..nls}
+///   K_d        = dK / d theta_d at theta_star  for d in {0 (magn), 1..nls
+///   (ls)} z_d        = K_star^{-1} * K_d * alpha_star  (m_tr vectors, size
+///   m_tr) beta_{0,d} = K_star^{-1} * (K_0 z_d + K_d z_0 - K_d alpha_star)  for
+///   d in {0..nls}
 ///                (beta_{00} = K_star^{-1} * (2 K_0 z_0 - K_0 alpha_star))
 ///                 using A2: K_{0,0} = K_0 and K_{0,d} = K_d
 /// \endverbatim

@@ -63,8 +63,9 @@ class _DoubleWell:
         class DoubleWell(Calculator):
             implemented_properties = ["energy", "forces"]
 
-            def calculate(self, atoms=None, properties=("energy",),
-                          system_changes=all_changes):
+            def calculate(
+                self, atoms=None, properties=("energy",), system_changes=all_changes
+            ):
                 super().calculate(atoms, properties, system_changes)
                 d = atoms.positions[1] - atoms.positions[0]
                 r = np.linalg.norm(d)
