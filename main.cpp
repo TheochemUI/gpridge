@@ -2363,18 +2363,21 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             const auto state =
                 gpr::neb::detail::evaluateOwnedOraclePositions(points, oracle);
             gpr::Observation& rows = verdict->refinement_rows;
-            rows.R = points.transpose();
-            rows.E.resize(points.cols(), 1);
+            const Eigen::Index offset = rows.R.rows();
+            rows.R.conservativeResize(offset + points.cols(), points.rows());
+            rows.R.bottomRows(points.cols()) = points.transpose();
+            rows.E.conservativeResize(offset + points.cols(), 1);
             for (Eigen::Index i = 0; i < points.cols(); ++i)
-                rows.E(i, 0) = state.energy[static_cast<std::size_t>(i)];
-            rows.G = state.gradient;
+                rows.E(offset + i, 0) = state.energy[static_cast<std::size_t>(i)];
+            rows.G.conservativeResize(offset + points.cols(), points.rows());
+            rows.G.bottomRows(points.cols()) = state.gradient;
             for (char valid: state.valid)
                 if (!valid)
                     return Eigen::MatrixXd(Eigen::MatrixXd::Constant(
                         1, 1, std::numeric_limits<double>::quiet_NaN()));
             return Eigen::MatrixXd(state.gradient);
         };
-        const auto certificate = gpr::optim::certifyStencilIndex(
+        const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
             index, center, masses, h, gradients);
         verdict->certified = certificate.first_order;
         verdict->higher_order = certificate.higher_order;
