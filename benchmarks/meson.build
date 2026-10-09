@@ -1,6 +1,16 @@
 gbench_dep = dependency('benchmark', required: true)
 
 executable(
+    'bench_training_product',
+    'bench_training_product.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_args: ['-lquadmath'],
+    link_language: 'cpp',
+    install: false,
+)
+
+executable(
     'bench_distance',
     'bench_distance.cpp',
     dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
