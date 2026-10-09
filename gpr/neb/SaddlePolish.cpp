@@ -546,7 +546,8 @@ double ClimbingImageIndexCertificate::escapeEnergyCeiling(
 ClimbingImageIndexCertificate certifyClimbingImageIndex(
     const NEBOracle& oracle, ActiveLearningSession& session,
     const Eigen::VectorXd& x_ci, double e_ci, const Eigen::VectorXd& g_ci,
-    double hessian_fd_step, double max_move, double force_tol)
+    double hessian_fd_step, double max_move, double force_tol,
+    const NEBBatchOracle* batch_oracle, Eigen::Index batch_chunk)
 {
     ClimbingImageIndexCertificate out;
     const Eigen::Index n = x_ci.size();
@@ -590,8 +591,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         positions.col(2 * j) = x + h * Q.col(j);
         positions.col(2 * j + 1) = x - h * Q.col(j);
     }
-    const auto observations =
-        detail::evaluateOwnedOraclePositions(positions, oracle);
+    const auto observations = detail::evaluateOwnedOraclePositions(
+        positions, oracle, batch_oracle, batch_chunk);
     out.oracle_calls = probes;
     bool valid = true;
     for (int i = 0; i < probes; ++i) {
@@ -686,7 +687,8 @@ ClimbingImageIndexCertificate certifyClimbingImageIndex(
         Eigen::MatrixXd pair(n, 2);
         pair.col(0) = x + 0.5 * h * Q.col(j);
         pair.col(1) = x - 0.5 * h * Q.col(j);
-        const auto probed = detail::evaluateOwnedOraclePositions(pair, oracle);
+        const auto probed = detail::evaluateOwnedOraclePositions(
+            pair, oracle, batch_oracle, batch_chunk);
         out.oracle_calls += 2;
         bool probed_valid = true;
         for (int i = 0; i < 2; ++i) {
