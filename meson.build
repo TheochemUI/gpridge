@@ -466,6 +466,7 @@ gpr_optim_sources = files(
     'gpr/linalg/DenseLLTInverse.cpp',
     'gpr/linalg/OzakiScheme.cpp',
     'gpr/linalg/PredictProduct.cpp',
+    'gpr/linalg/TrainingProduct.cpp',
     'gpr/linalg/TwoStageEigen.cpp',
     'gpr/linalg/ArrowheadEigen.cpp',
     'gpr/linalg/CusolverInverse.cpp',
