@@ -162,7 +162,7 @@ inline bool distributed_gemm_nn(
     // Every rank reaches the same error decision before the output gather.
     if (device_product && st.nprocs() > 1)
         MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
-                       st.world_comm());
+                      st.world_comm());
     if (failed)
         throw std::runtime_error(failure.empty()
                                      ? "training product failed on another rank"

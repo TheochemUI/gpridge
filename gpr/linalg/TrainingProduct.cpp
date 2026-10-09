@@ -85,8 +85,8 @@ bool tryTrainingProduct(ConstProductMatrix a, ConstProductMatrix b,
     std::lock_guard lock(state->execution);
     char error[1024]{};
     if (state->gemm(state->workspace, transpose_a, transpose_b, m, n, k, alpha,
-                     a.data(), a.outerStride(), b.data(), b.outerStride(), beta,
-                     c.data(), c.outerStride(), error, sizeof(error)))
+                    a.data(), a.outerStride(), b.data(), b.outerStride(), beta,
+                    c.data(), c.outerStride(), error, sizeof(error)))
         throw std::runtime_error(error);
     return true;
 }
