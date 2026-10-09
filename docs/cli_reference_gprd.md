@@ -59,7 +59,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--linalg-threads` | `N` | int | dense linear-algebra threads: Eigen, OpenBLAS, OpenMP (default 1) |
 | `--kernel-threads` | `N` | int | independent kernel-block threads per MPI rank (default 1) |
 | `--environment-gpu-library` | `PATH` | path | stdpar GPU library for environment GP fitting and prediction |
-| `--training-product-library` | `PATH` | path | Scheme II GPU library for training matrix products, see [training products](training-products.md) |
+| `--training-product-library` | `PATH` | path | Scheme II GPU library for training matrix products, see {doc}`training products <training_products>` |
 | `--nwchem-basis` | `NAME` | string | NWChem Gaussian basis (default sto-3g) |
 | `--nwchem-theory` | `NAME` | string | NWChem theory: scf\|dft\|b3lyp\|blyp\|... (default scf) |
 | `--nwchem-scf-type` | `NAME` | string | HF: rhf\|uhf\|rohf; DFT: XC name e.g. b3lyp (not uhf). Default rhf |

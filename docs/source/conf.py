@@ -98,3 +98,15 @@ html_sidebars = {
 }
 
 html_baseurl = "https://gpridge.rgoswami.me/"
+
+
+def _plain_doxid_reference(app, env, node, contnode):
+    """doxyrest links a type name to the member doxygen resolved it to, and
+    for a constructor doxygen writes no anchor; render such a link as text."""
+    if node.get("reftarget", "").startswith("doxid-"):
+        return contnode
+    return None
+
+
+def setup(app):
+    app.connect("missing-reference", _plain_doxid_reference)

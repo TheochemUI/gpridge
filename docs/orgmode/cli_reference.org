@@ -10,5 +10,6 @@ Command-line reference
 
    cli_reference_gprn
    cli_reference_gprd
+   training_products
    configuration
 #+end_export
