@@ -121,6 +121,7 @@ test_array = [  #
         'test_potential_collective_failure',
         'gpr/auxiliary/PotentialCollectiveFailureTest.cpp',
     ],
+    ['test_oracle_batch', 'gpr/potentials/OracleBatchTest.cpp'],
     ['test_force_norm', 'gpr/auxiliary/ForceNormTest.cpp'],
     [
         'test_measured_curvature',
@@ -701,6 +702,21 @@ foreach test : test_array
             env: test_env,
             timeout: 30,
         )
+    endif
+    if test.get(0) == 'test_oracle_batch' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
+        foreach ranks : ['2', '4']
+            test(
+                'test_oracle_batch_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 60,
+            )
+        endforeach
     endif
     if test.get(0) == 'test_hssvd_cholesky_agreement' and linalg_backend in [
         'scalapack',
