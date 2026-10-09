@@ -194,6 +194,8 @@ public:
     void verifyHigherIndexCannotConvergeAfterRecovery(
         bool force_quiet_start = false);
     void verifyMeasuredEscapeFloor();
+    void verifyMeasuredEscapeCollectiveOwnership(bool root_moves,
+                                                 bool different_energy = false);
     void verifyExecuteRejectsIncorrectAtoms();
 
     atmd::AtomicDimer dimer;
