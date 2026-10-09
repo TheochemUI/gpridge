@@ -15,17 +15,23 @@
 
 namespace gpr::geometry {
 
+/// Shortest pair distance under the minimum image, the metric every contact
+/// floor, step cap and limiter in the band shares. One routine keeps a floor
+/// set from the endpoints and a floor enforced on a step in the same rounding.
 inline double minimumPairDistance(const Eigen::VectorXd& positions,
                                   const std::array<double, 9>& cell)
 {
     if (positions.size() % 3 != 0 || !positions.allFinite()) return 0.0;
-    AtomsConfiguration configuration;
-    std::copy(cell.begin(), cell.end(), configuration.cell);
-    FieldMatrixd distances;
-    aux::Distance{}.mindist_interatomic(positions.transpose(), configuration,
-                                        distances);
-    return distances.size() > 0 ? distances.minCoeff()
-                                : std::numeric_limits<double>::infinity();
+    const Eigen::Index count = positions.size() / 3;
+    if (count < 2) return std::numeric_limits<double>::infinity();
+    const PairBox box(cell);
+    double minimum = std::numeric_limits<double>::infinity();
+    for (Eigen::Index left = 0; left < count; ++left)
+        for (Eigen::Index right = left + 1; right < count; ++right)
+            minimum = std::min(
+                minimum, std::sqrt(box.dist2(positions.segment<3>(3 * left),
+                                             positions.segment<3>(3 * right))));
+    return minimum;
 }
 
 /// Minimum distance capped at the contact radius. Vesin supplies candidates;
