@@ -68,6 +68,6 @@ products on shared inputs. Its CSV records each repetition and reference error.
 The reproducer's `scripts/test_training_product_terra.sbatch` runs both programs
 on an allocated GPU and keeps their source, library, and device records.
 
-These matrix timings measure the contraction. Search comparisons also require
+The GPU timings measure each matrix contraction. Search comparisons also require
 wall time, oracle calls, and the independent saddle validator on the pinned
 publication panels.
