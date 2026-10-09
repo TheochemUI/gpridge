@@ -12,6 +12,80 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from validate_saddle import analyze_saddle, vibrational_basis
 
 
+@pytest.mark.parametrize("weak", [-1e-4, 1e-4])
+def test_adaptive_steps_reuse_the_half_stencil(weak):
+    from validate_saddle import adaptive_positive_complement
+
+    atoms = Atoms("H3", positions=np.zeros((3, 3)), masses=np.ones(3))
+    modes = np.eye(9, 3)
+    curvatures = np.array([-2.0, 0.0, 1.0])
+    hessian = np.diag([-2.0, weak, 1.0])
+    retained = []
+
+    def measure(positions):
+        for point in positions:
+            assert not any(np.array_equal(point, old) for old in retained)
+            retained.append(point.copy())
+        gradients = positions @ modes @ hessian @ modes.T
+        gradients[:, 1] += 100 * positions[:, 1] ** 3
+        return gradients
+
+    report = adaptive_positive_complement(
+        atoms, curvatures, modes, 0.02, 0.01, measure
+    )
+    assert len(retained) == report["measurements"] == 10
+    assert (report["positive_lower_bound"] > 0) == (weak > 0)
+    assert (report["negative_pair_upper_bound"] < 0) == (weak < 0)
+    assert len(report["refinement_rounds"]) == 4
+
+
+def test_adaptive_complement_measures_only_the_new_mode():
+    from validate_saddle import adaptive_positive_complement
+
+    atoms = Atoms("H3", positions=np.zeros((3, 3)), masses=np.ones(3))
+    modes = np.eye(9, 3)
+    curvatures = np.array([-2.0, 0.0, 0.021])
+    hessian = np.array([[-2.0, 0, 0], [0, 0.0005, 0.002], [0, 0.002, 0.021]])
+    retained = []
+
+    def measure(positions):
+        for point in positions:
+            assert not any(np.array_equal(point, old) for old in retained)
+            retained.append(point.copy())
+        return positions @ modes @ hessian @ modes.T
+
+    report = adaptive_positive_complement(
+        atoms, curvatures, modes, 0.02, 0.01, measure
+    )
+    assert len(retained) == report["measurements"] == 8
+    assert report["refined_positive_modes"] == 2
+    assert report["positive_lower_bound"] > 0.0003
+    assert report["negative_pair_upper_bound"] > 0
+
+
+@pytest.mark.parametrize("step, center, calls", [(0.01, 0.0, 6), (1e-30, 1.0, 1)])
+def test_adaptive_roundoff_stays_unresolved(step, center, calls):
+    from validate_saddle import adaptive_positive_complement
+
+    atoms = Atoms("H3", positions=np.full((3, 3), center), masses=np.ones(3))
+    modes = np.eye(9, 3)
+    curvatures = np.array([-2.0, 0.0, 1.0])
+    retained = []
+
+    def measure(positions):
+        for point in positions:
+            assert not any(np.array_equal(point, old) for old in retained)
+            retained.append(point.copy())
+        return (positions - center) @ modes @ np.diag(curvatures) @ modes.T
+
+    report = adaptive_positive_complement(
+        atoms, curvatures, modes, 0.02, step, measure
+    )
+    assert len(retained) == report["measurements"] == calls
+    assert report["positive_lower_bound"] <= 0
+    assert report["negative_pair_upper_bound"] >= 0
+
+
 class QuarticModeCalculator(Calculator):
     implemented_properties = ["energy", "forces"]
 
