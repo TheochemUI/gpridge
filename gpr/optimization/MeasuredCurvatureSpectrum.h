@@ -38,6 +38,8 @@ struct RefinedCurvatureActions {
 /// a probe-ordering estimate; only fresh refined actions certify a sign.
 struct NegativeRitzPairRefinement {
     double threshold = 0.0;
+    double positive_lower = 0.0;
+    Eigen::Index last_refined_columns = 0;
 
     bool shouldRefine(const MeasuredCurvatureSpectrum& measured,
                       Eigen::Index dimension) const
@@ -46,6 +48,19 @@ struct NegativeRitzPairRefinement {
         return measured.valid && measured.curvatures.size() >= 2 &&
                pair_calls < 2 * (dimension - measured.curvatures.size()) &&
                measured.curvatures(1) < threshold;
+    }
+
+    /// A converged but unresolved Ritz pair can describe a softer direction
+    /// than the pair whose positive curvature was measured. Refining that
+    /// changed pair costs less than finishing the unmeasured complement.
+    bool shouldRefineConverged(const MeasuredCurvatureSpectrum& measured,
+                               Eigen::Index dimension) const
+    {
+        constexpr Eigen::Index pair_calls = 8;
+        return measured.valid && measured.curvatures.size() >= 2 &&
+               measured.curvatures.size() > last_refined_columns &&
+               pair_calls < 2 * (dimension - measured.curvatures.size()) &&
+               measured.curvatures(1) < positive_lower;
     }
 
     void rejected(const MeasuredCurvatureSpectrum& measured,
@@ -57,6 +72,9 @@ struct NegativeRitzPairRefinement {
         const double gap = std::max(0.0, refined.negative_pair_upper_bound);
         threshold = std::min(
             threshold, measured.curvatures(1) - gap - measured.resolution);
+        positive_lower =
+            std::max(0.0, refined.curvatures(1) - refined.resolution);
+        last_refined_columns = measured.curvatures.size();
     }
 };
 
