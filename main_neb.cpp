@@ -402,12 +402,12 @@ struct CliArgs {
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
-    int cpmd_scf_max_iter = 400;        // --cpmd-scf-max-iter
-    double cpmd_scf_convergence = 1e-5; // --cpmd-scf-convergence
-    int uma_spin = 1;                // --uma-spin (multiplicity)
-    int mopac_charge = 0;            // --mopac-charge
-    int mopac_spin = 0;              // --mopac-spin (OpenMOPAC excitations)
-    int mopac_model = 4;             // --mopac-model (4 = AM1)
+    int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
+    double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    int uma_spin = 1;                    // --uma-spin (multiplicity)
+    int mopac_charge = 0;                // --mopac-charge
+    int mopac_spin = 0;                  // --mopac-spin (OpenMOPAC excitations)
+    int mopac_model = 4;                 // --mopac-model (4 = AM1)
     long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
     // --metatomic-lebedev N: opt-in Lebedev-Laikov node set (6, 14, or 26)
     // for SO(3) averaging. 0 keeps the rotation-count path unchanged.
