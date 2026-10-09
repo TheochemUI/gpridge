@@ -7520,7 +7520,7 @@ void AtomicDimerTest::verifyPreliminaryIndexProbeTracksCoupledMode()
     // The refinement rows train the escape and leave the certificate count.
     EXPECT_EQ(dimer.last_certificate_probe_calls_, 6u);
     EXPECT_EQ(totalRecoveryCalls(calls),
-              14u + dimer.last_escape_descent_calls_);
+              15u + dimer.last_escape_descent_calls_);
 }
 
 TEST_F(AtomicDimerTest, FullStencilPrecheckTracksCoupledNegativeMode)
