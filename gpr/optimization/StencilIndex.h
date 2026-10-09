@@ -402,15 +402,18 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
         const Eigen::Index held = retained_points.cols();
         for (Eigen::Index j = 0; j < points.cols(); ++j) {
             Eigen::Index found = 0;
-            while (found < held &&
-                   !(retained_points.col(found).array() == points.col(j).array()).all())
+            while (found < held && !(retained_points.col(found).array() ==
+                                     points.col(j).array())
+                                        .all())
                 ++found;
             if (found == held) {
-                const auto pending = std::find_if(
-                    missing.begin(), missing.end(), [&](Eigen::Index candidate) {
-                        return (points.col(candidate).array() ==
-                                points.col(j).array()).all();
-                    });
+                const auto pending =
+                    std::find_if(missing.begin(), missing.end(),
+                                 [&](Eigen::Index candidate) {
+                                     return (points.col(candidate).array() ==
+                                             points.col(j).array())
+                                         .all();
+                                 });
                 slots[j] = held + std::distance(missing.begin(), pending);
                 if (pending == missing.end()) missing.push_back(j);
             } else {
@@ -427,8 +430,10 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
                 return Eigen::MatrixXd::Constant(
                     points.cols(), points.rows(),
                     std::numeric_limits<double>::quiet_NaN());
-            retained_points.conservativeResize(Eigen::NoChange, held + requests.cols());
-            retained_gradients.conservativeResize(held + requests.cols(), Eigen::NoChange);
+            retained_points.conservativeResize(Eigen::NoChange,
+                                               held + requests.cols());
+            retained_gradients.conservativeResize(held + requests.cols(),
+                                                  Eigen::NoChange);
             retained_points.rightCols(requests.cols()) = requests;
             retained_gradients.bottomRows(requests.cols()) = measured;
         }
@@ -450,7 +455,8 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
             if (weak + 1 >= index.curvatures.size()) break;
             ++weak;
         }
-        auto refined = certifyStencilIndex(index, positions, masses, step, measure, weak);
+        auto refined =
+            certifyStencilIndex(index, positions, masses, step, measure, weak);
         if (refined.first_order || refined.higher_order) return refined;
         if (smaller_step && !(refined.weak_error < out.weak_error)) break;
         out = std::move(refined);
