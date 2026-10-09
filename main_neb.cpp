@@ -402,6 +402,8 @@ struct CliArgs {
     std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
     std::string task_name = "omol";  // --task-name (UMA task head)
     int uma_charge = 0;              // --uma-charge
+    int cpmd_scf_max_iter = 400;        // --cpmd-scf-max-iter
+    double cpmd_scf_convergence = 1e-5; // --cpmd-scf-convergence
     int uma_spin = 1;                // --uma-spin (multiplicity)
     int mopac_charge = 0;            // --mopac-charge
     int mopac_spin = 0;              // --mopac-spin (OpenMOPAC excitations)
@@ -1270,6 +1272,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--metatomic-rotations N",
      "SO(3) rotational averaging count for metatomic predictions. "
      "Default 0."},
+    {"Oracle / potential", "--cpmd-scf-max-iter N",
+     "SCF steps one CPMD force call may spend; a call that reaches it "
+     "fails and the search rejects the geometry. Default 400."},
+    {"Oracle / potential", "--cpmd-scf-convergence TOL",
+     "CPMD CONVERGENCE ORBITALS criterion. Default 1e-5."},
     {"Oracle / potential", "--metatomic-lebedev N",
      "Opt-in Lebedev-Laikov node set for SO(3) averaging: 0 (off), "
      "6, 14, or 26. Default 0, which leaves the rotation-count path "
@@ -2013,6 +2020,8 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--task-name", a.task_name);
     intOpt("--uma-charge", a.uma_charge);
     intOpt("--uma-spin", a.uma_spin);
+    intOpt("--cpmd-scf-max-iter", a.cpmd_scf_max_iter);
+    doubleOpt("--cpmd-scf-convergence", a.cpmd_scf_convergence);
     intOpt("--mopac-charge", a.mopac_charge);
     intOpt("--mopac-spin", a.mopac_spin);
     intOpt("--mopac-model", a.mopac_model);
@@ -2247,6 +2256,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("task_name", a.task_name);
     add("uma_charge", std::to_string(a.uma_charge));
     add("uma_spin", std::to_string(a.uma_spin));
+    add("cpmd_scf_max_iter", std::to_string(a.cpmd_scf_max_iter));
+    add("cpmd_scf_convergence", std::to_string(a.cpmd_scf_convergence));
     add("metatomic_rotations", std::to_string(a.metatomic_rotations));
     add("metatomic_lebedev", std::to_string(a.metatomic_lebedev));
     add("oracle_ira_align", bstr(a.oracle_ira_align));
@@ -3661,6 +3672,8 @@ int main(int argc, char** argv)
     engine_request.spin = cli.uma_spin;
     engine_request.library = cli.potential_library;
     engine_request.engine_dir = cli.engine_dir;
+    engine_request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
+    engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
     // The report prints once per run however many handles the factory opens.
     auto engine_reported = std::make_shared<std::atomic<bool>>(false);
     const gpr::neb::NEBMode neb_mode = parseNebMode(cli.nebmode);

@@ -280,6 +280,8 @@ trust metric, and training-chain seeding.
 | `--task-name <name>` | string | `omol` | UMA task head. |
 | `--uma-charge N` | int | 0 | UMA total charge. |
 | `--uma-spin N` | int | 1 | UMA spin multiplicity. |
+| `--cpmd-scf-max-iter N` | int | 400 | SCF steps one CPMD force call may spend; a call that reaches it fails and the search rejects the geometry. |
+| `--cpmd-scf-convergence TOL` | double | 1e-5 | CPMD `CONVERGENCE ORBITALS` criterion. |
 | `--metatomic-rotations N` | long | 0 | SO(3) rotational averaging count for metatomic predictions. |
 | `--metatomic-lebedev N` | int | 0 | Opt-in Lebedev-Laikov node set for SO(3) averaging: `0` (off), `6`, `14`, or `26`. Default `0` leaves the rotation-count path unchanged. |
 | `--oracle-ira-align <bool>` | bool | false | Rigid IRA alignment of each geometry onto the reactant immediately before the oracle energy evaluation. Default false, so a rotated geometry is evaluated unchanged. |

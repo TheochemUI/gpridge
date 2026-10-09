@@ -270,12 +270,15 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             pp[1].setLmax(1);
             pp[1].setLoc(1);
             pp[1].setKleinmanBylander(true);
-            // OpenCPMD uses 10000 SCF steps when the deck omits MAXITER.
-            // The in-process path injects 40 when the message omits it, and
-            // that cap stops a force call before the oracle energy exists.
+            // OpenCPMD runs 10000 SCF steps when the deck omits MAXITER and
+            // cpmdc converges orbitals to 1e-6 when the deck omits the
+            // criterion. A geometry whose SCF cannot converge then spends
+            // hours in one force call; the request's cap and criterion make
+            // such a call a reported failure the search rejects.
             auto cpmd = sections[2].initCpmd();
             cpmd.setOptimizeWavefunction(true);
-            cpmd.setMaxIter(10000);
+            cpmd.setMaxIter(request.cpmd_scf_max_iter);
+            cpmd.setConvergenceOrbitals(request.cpmd_scf_convergence);
             // CPMDPot dlopens this calculator. libcpmd_engine.so is the rgpot
             // plugin; libcpmdc.so is the plane-wave engine.
             params.setEnginePath("libcpmdc.so");

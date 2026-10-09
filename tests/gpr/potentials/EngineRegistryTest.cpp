@@ -150,7 +150,10 @@ TEST(EngineRegistry, CpmdUsesTheStrasbourgDeck)
     EXPECT_EQ(std::string(params.getFunctional().cStr()), "BLYP");
     EXPECT_DOUBLE_EQ(params.getCutOffRy(), 70.0);
     ASSERT_EQ(params.getInputSections().size(), 3u);
-    EXPECT_EQ(params.getInputSections()[2].getCpmd().getMaxIter(), 10000);
+    EXPECT_EQ(params.getInputSections()[2].getCpmd().getMaxIter(), 400);
+    EXPECT_DOUBLE_EQ(
+        params.getInputSections()[2].getCpmd().getConvergenceOrbitals(),
+        1.0e-5);
     auto pp = params.getInputSections()[1].getAtoms().getPseudopotentials();
     ASSERT_EQ(pp.size(), 2u);
     EXPECT_EQ(std::string(pp[0].getElement().cStr()), "Si");
@@ -166,6 +169,22 @@ TEST(EngineRegistry, CpmdUsesTheStrasbourgDeck)
     EXPECT_EQ(std::string(params.getEnginePath().cStr()), "libcpmdc.so");
     EXPECT_EQ(pp[1].getLmax(), 1);
     EXPECT_EQ(pp[1].getLoc(), 1);
+}
+
+TEST(EngineRegistry, CpmdTakesTheScfCapAndCriterionFromTheRequest)
+{
+    pot::EngineRequest request;
+    request.potential = "cpmd";
+    request.cpmd_scf_max_iter = 250;
+    request.cpmd_scf_convergence = 1.0e-4;
+    pot::EngineBinding binding;
+    std::string err;
+    ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
+    std::vector<capnp::word> storage;
+    auto params = read<::CPMDParams>(binding.config, storage);
+    const auto cpmd = params.getInputSections()[2].getCpmd();
+    EXPECT_EQ(cpmd.getMaxIter(), 250);
+    EXPECT_DOUBLE_EQ(cpmd.getConvergenceOrbitals(), 1.0e-4);
 }
 
 TEST(EngineRegistry, ModelsAreRequiredWhereTheEngineLoadsOne)

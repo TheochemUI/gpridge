@@ -52,6 +52,8 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--task-name` | `NAME` | string | UMA task head (default omol) |
 | `--uma-charge` | `N` | int | UMA total charge (default 0) |
 | `--uma-spin` | `N` | int | UMA spin multiplicity (default 1) |
+| `--cpmd-scf-max-iter` | `N` | int | SCF steps one CPMD force call may spend; a call that reaches it fails and the search rejects the geometry (default 400) |
+| `--cpmd-scf-convergence` | `TOL` | double | CPMD CONVERGENCE ORBITALS criterion (default 1e-5) |
 | `--mopac-charge` | `N` | int | OpenMOPAC net charge (default 0) |
 | `--mopac-spin` | `N` | int | OpenMOPAC spin excitations, not multiplicity (default 0) |
 | `--mopac-model` | `N` | int | OpenMOPAC model; 4 is AM1 (default 4) |
