@@ -2037,6 +2037,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // measuring a projected Hessian first duplicates oracle evaluations.
     dimer.setRejectHigherIndexSurrogateConvergence(
         cli.dimer_index_recovery && cli.oracle_stencil_output.empty());
+    dimer.setExternalTerminalCertificate(!cli.oracle_stencil_output.empty());
     dimer.setIndexFrequencyResolution(cli.dimer_index_frequency_resolution);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
     dimer.setKappaDimer(cli.dimer_kappa_beta);
@@ -2308,7 +2309,7 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
                   << atomic_dimer.getFinalForceNormForConvergence() << "\n";
         std::cout
             << "Final midpoint curvature: " << atomic_dimer.getFinalCurvature()
-            << "  (dimer lowest mode; negative at a first-order saddle)\n";
+            << "  (measured dimer direction)\n";
         std::cout << "Final midpoint coordinates (" << x_final.size() / 3
                   << " atoms):\n";
         for (Eigen::Index a = 0; a + 2 < x_final.size(); a += 3) {

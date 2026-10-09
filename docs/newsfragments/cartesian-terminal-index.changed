@@ -1,3 +1,3 @@
 The dimer uses a requested Cartesian stencil to decide terminal index recovery,
-avoiding a separate projected Hessian measurement.
+avoiding a separate projected Hessian measurement and terminal mode rotation.
 Searches without that stencil retain the adaptive index check.
