@@ -230,8 +230,8 @@ inline void cached_trsm_left_lower(
             st.make_lin_desc(m, m, descriptor);
             std::vector<double> replica(
                 static_cast<std::size_t>(descriptor[8]) * m);
-            Cpdgemr2d(m, m, factor, 1, 1, factor_descriptor, replica.data(),
-                      1, 1, descriptor, st.context());
+            Cpdgemr2d(m, m, factor, 1, 1, factor_descriptor, replica.data(), 1,
+                      1, descriptor, st.context());
             st.cache_L_lin(std::move(replica), descriptor, m);
         }
         st.make_lin_desc(m, ncols, row_descriptor);
@@ -245,10 +245,11 @@ inline void cached_trsm_left_lower(
     }
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::trsm_left_lower(factor, factor_descriptor, m, rhs,
-                                      rhs_descriptor, ncols, transpose, st)) {
+                                        rhs_descriptor, ncols, transpose, st)) {
         if (st.is_root()) {
             std::fprintf(stderr,
-                         "[gpr::linalg::%s] SLATE triangular solve failed\n", fn);
+                         "[gpr::linalg::%s] SLATE triangular solve failed\n",
+                         fn);
         }
         std::abort();
     }
