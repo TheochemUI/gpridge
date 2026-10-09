@@ -1,3 +1,3 @@
-Bounded hyperparameter fits correct rounding in the trial displacement at a
-length-scale limit. The reconstructed coordinate stays inside its bound, so a
-rounding error at the limit does not make the line search halve the step.
+The bounded optimizer adjusts displacements that round outside a length-scale
+limit. Trial coordinates remain within their bounds, and the other coordinates
+retain their full steps.
