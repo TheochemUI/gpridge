@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# Line-search zoom safeguard and the caller-displacement secant.
-revision = 99c43cccc3cd0afdbb6c54f47683e5bb5b37377e
+# Keep reconstructed optimizer trials inside their coordinate bounds.
+revision = 4f34104a6ec7f75b447afbcb779a5ff710e05fd6
 
 [provide]
 dependency_names = rgmin
