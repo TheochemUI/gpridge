@@ -91,12 +91,22 @@ public:
      * the dimer (1 x D)
      * @param general_potential Reference to a type-erased potential wrapper
      * @param num_of_gen_potential_calls Number of calls for general potential
+     * @param batch_chunk Oracle batch chunk (pot::OracleBatchLayout::chunk):
+     * 0 evaluates every image a rank owns in one call, K cuts the images
+     * into contiguous chunks of K
+     *
+     * Images are shared out over the MPI ranks by a layout-independent
+     * owner map, each rank evaluates its images in one call through the
+     * potential's batch surface where it has one, a failure on any rank
+     * reaches every rank before the values are exchanged, and every rank
+     * holds the same energies and gradients afterwards.
      */
     void calculateGeneralPotential(const gpr::AtomsConfiguration& atoms_config,
                                    const gpr::vector3_reg (&cell_dimensions)[3],
                                    gpr::Observation& mid_point,
                                    pot::PotentialWrapper& general_potential,
-                                   gpr::Index_t& num_of_calls);
+                                   gpr::Index_t& num_of_calls,
+                                   Eigen::Index batch_chunk = 0);
 
     /**
      * @brief Update an atomic configuration with new coordinates for the

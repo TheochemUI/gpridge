@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "../potentials/OracleBatch.h"
 #include "../potentials/PotentialWrapper.h"
 
 #ifdef GPR_HAVE_MPI
@@ -507,14 +508,12 @@ void ProblemSetUp::calculateGeneralPotential(
     const gpr::AtomsConfiguration& atoms_config,
     const gpr::vector3_reg (&cell_dimensions)[3],
     gpr::Observation& middle_point, pot::PotentialWrapper& general_potential,
-    gpr::Index_t& num_of_calls)
+    gpr::Index_t& num_of_calls, Eigen::Index batch_chunk)
 {
-    Eigen::Index num_im = middle_point.R.rows();
-    Eigen::Index dim = middle_point.R.cols();
+    const Eigen::Index num_im = middle_point.R.rows();
+    const Eigen::Index dim = middle_point.R.cols();
+    const Eigen::Index num_atoms = atoms_config.is_frozen.size();
     gpr::Coord coord_atom_new;
-    gpr::Coord G_local;
-    double E_local = 0.;
-    Eigen::Index num_atoms = atoms_config.is_frozen.size();
     double box[9];
 
     box[0] = cell_dimensions[0](0);
@@ -535,145 +534,138 @@ void ProblemSetUp::calculateGeneralPotential(
     middle_point.G.setZero();
 
     updateConf(middle_point.R, atoms_config, coord_atom_new);
+    const Eigen::Index full_dim = coord_atom_new.cols();
 
-    G_local.resize(coord_atom_new.rows(), coord_atom_new.cols());
-
-    int rank = 0, nprocs = 1;
+    pot::OracleBatchLayout layout = pot::OracleBatchLayout::world(batch_chunk);
 #ifdef GPR_HAVE_MPI
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    if (layout.nprocs > 1) {
         // Trigger DistributedState::initialize() so the dup'd gpr_comm_ is
-        // valid before any subsequent collective in this function uses it.
+        // valid before any collective in this function uses it.
         gpr::linalg::DistributedState::instance().initialize();
+        layout.comm = gpr::linalg::DistributedState::instance().world_comm();
     }
 #endif
+    // Independent images rotate through the communicator so that small
+    // central stencils use every rank; the rotation is a function of the
+    // call count, which every rank holds.
+    layout.owner_offset =
+        layout.nprocs > 1
+            ? static_cast<int>(num_of_calls % static_cast<gpr::Index_t>(
+                                                  layout.nprocs))
+            : 0;
 
-    // Single images belong to rank zero. Independent images rotate through
-    // the communicator so small central stencils use every available rank.
-    const bool partition_images = nprocs > 1 && num_im > 1;
-    const Eigen::Index first_owner =
-        partition_images ? num_of_calls % nprocs : 0;
-    const auto owns_image = [&](Eigen::Index image) {
-        return partition_images
-                   ? (first_owner + image % nprocs) % nprocs == rank
-                   : rank == 0;
-    };
+    // Owned images are evaluated in one call per group through the
+    // potential's batch surface; a potential without one is walked image
+    // by image. Every attempted image counts as one oracle call, so the
+    // count a failure leaves behind is the number of geometries the
+    // potential was asked for.
+    std::vector<double> energies(static_cast<std::size_t>(num_im), 0.0);
+    Eigen::MatrixXd gradients = Eigen::MatrixXd::Zero(num_im, full_dim);
     gpr::Index_t local_new_calls = 0;
     std::string failure;
-    for (Eigen::Index n = 0; n < num_im; ++n) {
-        if (!owns_image(n)) continue;
-        ++local_new_calls;
+    const auto nonfinite = [](double energy, const Eigen::RowVectorXd& grad) {
+        return !std::isfinite(energy) || !grad.allFinite();
+    };
+    for (const auto& group: pot::ownedOracleGroups(num_im, layout)) {
+        if (!failure.empty()) break;
         try {
-            E_local = std::numeric_limits<double>::quiet_NaN();
-            G_local.row(n).setConstant(E_local);
-            general_potential.force(num_atoms, coord_atom_new.row(n).data(),
-                                    atoms_config.atomicNrs.data(),
-                                    G_local.row(n).data(), &E_local,
-                                    nullptr /*variance*/, box);
-            if (!std::isfinite(E_local) || !G_local.row(n).allFinite())
-                throw std::runtime_error(
-                    "Potential evaluation returned nonfinite energy or forces");
+            if (general_potential.hasForceBatch() && group.size() > 1) {
+                const std::size_t B = group.size();
+                const auto stride = static_cast<std::size_t>(full_dim);
+                std::vector<double> R(B * stride);
+                std::vector<double> F(B * stride,
+                                      std::numeric_limits<double>::quiet_NaN());
+                std::vector<double> U(B,
+                                      std::numeric_limits<double>::quiet_NaN());
+                for (std::size_t b = 0; b < B; ++b) {
+                    const Eigen::Index n = group[b];
+                    std::copy(coord_atom_new.row(n).data(),
+                              coord_atom_new.row(n).data() + full_dim,
+                              R.data() + b * stride);
+                }
+                local_new_calls += static_cast<gpr::Index_t>(B);
+                general_potential.forceBatch(num_atoms, B, R.data(),
+                                             atoms_config.atomicNrs.data(),
+                                             F.data(), U.data(), nullptr, box);
+                for (std::size_t b = 0; b < B; ++b) {
+                    const Eigen::Index n = group[b];
+                    energies[static_cast<std::size_t>(n)] = U[b];
+                    gradients.row(n) = Eigen::Map<const Eigen::RowVectorXd>(
+                        F.data() + b * stride, full_dim);
+                    if (nonfinite(U[b], gradients.row(n)))
+                        throw std::runtime_error(
+                            "Potential evaluation returned nonfinite energy "
+                            "or forces");
+                }
+            } else {
+                for (const Eigen::Index n: group) {
+                    ++local_new_calls;
+                    double E_local = std::numeric_limits<double>::quiet_NaN();
+                    Eigen::RowVectorXd G_local = Eigen::RowVectorXd::Constant(
+                        full_dim, std::numeric_limits<double>::quiet_NaN());
+                    general_potential.force(
+                        num_atoms, coord_atom_new.row(n).data(),
+                        atoms_config.atomicNrs.data(), G_local.data(),
+                        &E_local, nullptr /*variance*/, box);
+                    energies[static_cast<std::size_t>(n)] = E_local;
+                    gradients.row(n) = G_local;
+                    if (nonfinite(E_local, G_local))
+                        throw std::runtime_error(
+                            "Potential evaluation returned nonfinite energy "
+                            "or forces");
+                }
+            }
         } catch (const std::exception& error) {
             failure = error.what();
             if (failure.empty()) failure = "Potential evaluation failed";
-            break;
         } catch (...) {
             failure = "Potential evaluation raised a non-standard exception";
-            break;
         }
-
-        middle_point.E(n, 0) = E_local;
-        gpr::Index_t counter = 0;
-        for (Eigen::Index m = 0; m < num_atoms; ++m) {
-            if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
-                gpr::coord::set(middle_point.G, n, counter,
-                                gpr::coord::at(G_local, n, m));
-                counter++;
-                if (!((counter) % (dim / 3))) counter = 0;
-            }
-        }
-        middle_point.G.row(n) *= -1.;
     }
 
     // Publish failures before any value collective. All participants leave
     // through the same exception and count every attempted oracle call.
+    const auto outcome = pot::agreeOracleBatchStatus(
+        failure.empty() ? pot::OracleBatchStatus::Ok
+                        : pot::OracleBatchStatus::Failed,
+        failure, layout);
 #ifdef GPR_HAVE_MPI
-    if (mpi_up && nprocs > 1) {
-        const auto comm =
-            gpr::linalg::DistributedState::instance().world_comm();
-        gpr::Index_t local_status[2] = {local_new_calls,
-                                        failure.empty() ? 0U : 1U};
-        gpr::Index_t global_status[2] = {};
-        MPI_Allreduce(local_status, global_status, 2, MPI_UINT32_T, MPI_SUM,
-                      comm);
-        num_of_calls += global_status[0];
-        if (global_status[1] != 0) {
-            const int local_owner = failure.empty() ? nprocs : rank;
-            int owner = nprocs;
-            MPI_Allreduce(&local_owner, &owner, 1, MPI_INT, MPI_MIN, comm);
-            if (rank == owner && failure.size() > 4096) failure.resize(4096);
-            int length = rank == owner ? static_cast<int>(failure.size()) : 0;
-            MPI_Bcast(&length, 1, MPI_INT, owner, comm);
-            failure.resize(static_cast<std::size_t>(length));
-            MPI_Bcast(failure.data(), length, MPI_CHAR, owner, comm);
-        }
+    if (layout.nprocs > 1) {
+        gpr::Index_t global_calls = 0;
+        MPI_Allreduce(&local_new_calls, &global_calls, 1, MPI_UINT32_T,
+                      MPI_SUM, layout.comm);
+        num_of_calls += global_calls;
     } else {
         num_of_calls += local_new_calls;
     }
 #else
     num_of_calls += local_new_calls;
 #endif
-    if (!failure.empty()) {
+    if (outcome.status != pot::OracleBatchStatus::Ok) {
         middle_point.E.setConstant(std::numeric_limits<double>::quiet_NaN());
         middle_point.G.setConstant(std::numeric_limits<double>::quiet_NaN());
-        throw std::runtime_error(failure);
+        throw std::runtime_error(outcome.message);
     }
 
-#ifdef GPR_HAVE_MPI
-    if (mpi_up && nprocs > 1) {
-        const auto comm =
-            gpr::linalg::DistributedState::instance().world_comm();
-        if (!partition_images) {
-            const Eigen::Index payload_cols = dim + 1;
-            std::vector<double> payload(
-                static_cast<std::size_t>(num_im * payload_cols));
-            if (rank == 0) {
-                for (Eigen::Index n = 0; n < num_im; ++n) {
-                    const Eigen::Index base = n * payload_cols;
-                    payload[static_cast<std::size_t>(base)] =
-                        middle_point.E(n, 0);
-                    std::copy(middle_point.G.row(n).data(),
-                              middle_point.G.row(n).data() + dim,
-                              payload.data() + base + 1);
-                }
+    // Every rank holds the owners' values after the union; entries a rank
+    // did not evaluate are zero, so the sum is exact.
+    pot::allreduceOwnedOracleValues(energies, gradients, layout);
+
+    // Forces of the moving atoms become the gradient rows of the
+    // observation.
+    for (Eigen::Index n = 0; n < num_im; ++n) {
+        middle_point.E(n, 0) = energies[static_cast<std::size_t>(n)];
+        gpr::Index_t counter = 0;
+        for (Eigen::Index m = 0; m < num_atoms; ++m) {
+            if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
+                middle_point.G(n, 3 * counter) = gradients(n, 3 * m);
+                middle_point.G(n, 3 * counter + 1) = gradients(n, 3 * m + 1);
+                middle_point.G(n, 3 * counter + 2) = gradients(n, 3 * m + 2);
+                counter++;
             }
-            MPI_Bcast(payload.data(), static_cast<int>(payload.size()),
-                      MPI_DOUBLE, 0, comm);
-            if (rank != 0) {
-                for (Eigen::Index n = 0; n < num_im; ++n) {
-                    const Eigen::Index base = n * payload_cols;
-                    middle_point.E(n, 0) =
-                        payload[static_cast<std::size_t>(base)];
-                    std::copy(payload.data() + base + 1,
-                              payload.data() + base + 1 + dim,
-                              middle_point.G.row(n).data());
-                }
-            }
-        } else {
-            // Each image has one owner; every other rank contributes zero.
-            const gpr::FieldMatrixd energies = middle_point.E;
-            const gpr::Coord gradients = middle_point.G;
-            MPI_Allreduce(energies.data(), middle_point.E.data(),
-                          static_cast<int>(num_im), MPI_DOUBLE, MPI_SUM, comm);
-            MPI_Allreduce(gradients.data(), middle_point.G.data(),
-                          static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
-                          comm);
         }
+        middle_point.G.row(n) *= -1.;
     }
-#endif
 }
 
 void ProblemSetUp::initializeEnergyAndGradient(
