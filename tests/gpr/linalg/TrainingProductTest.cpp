@@ -9,6 +9,7 @@
 
 #include "../../../gpr/linalg/TrainingCholesky.h"
 #include "../../../gpr/linalg/TrainingProduct.h"
+#include "../../../gpr/ml/gp/StableBasis.h"
 
 namespace {
 class TrainingProductTest : public ::testing::Test {
@@ -137,5 +138,32 @@ TEST_F(TrainingProductTest, MissingRequestedLibraryIsAnError)
                      "/nonexistent/gpr-training-product.so"),
                  std::runtime_error);
     EXPECT_EQ(gpr::linalg::trainingProductConfigured(), device);
+}
+
+TEST_F(TrainingProductTest, HssvdAppendPreservesCovarianceAndNoisySolve)
+{
+    constexpr int old_order = 384, added = 128, order = old_order + added;
+    const Eigen::MatrixXd features = fixture(order, 137, 0.6);
+    Eigen::MatrixXd covariance = features * features.transpose() / 137.0;
+    covariance.diagonal().array() += 0.25;
+    gpr::StableBasisND original, appended;
+    original.factorizeKernel(covariance.topLeftCorner(old_order, old_order));
+    ASSERT_EQ(original.rank(), old_order);
+    ASSERT_TRUE(appended.factorizeKernelAppend(
+        original, covariance.topRightCorner(old_order, added),
+        covariance.bottomRightCorner(added, added)));
+    ASSERT_EQ(appended.rank(), order);
+    EXPECT_LT((appended.reconstructKernel(false) - covariance).norm() /
+                  covariance.norm(),
+              1e-13);
+    constexpr double noise = 0.03125;
+    covariance.diagonal().array() += noise;
+    const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(order, -1.0, 1.0);
+    const Eigen::VectorXd solution = appended.solveNoisy(rhs, noise);
+    EXPECT_LT((covariance * solution - rhs).norm() /
+                  (covariance.norm() * solution.norm() + rhs.norm()),
+              1e-14);
+    const Eigen::VectorXd reference = covariance.llt().solve(rhs);
+    EXPECT_LT((solution - reference).norm() / reference.norm(), 1e-11);
 }
 }  // namespace
