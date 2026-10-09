@@ -2264,7 +2264,8 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     const Eigen::Index dof = final_position.size();
     if (dof == 0 || cartesian_hessian.rows() != dof ||
         cartesian_hessian.cols() != dof || kick.size() != dof ||
-        !(kick.norm() > 0.0) || gpr_model == nullptr)
+        !cartesian_hessian.allFinite() || !(kick.norm() > 0.0) ||
+        gpr_model == nullptr)
         return false;
     if (measured_rows.R.rows() > 0 && measured_rows.G.allFinite()) {
         // The rows carry absolute oracle energies; the training set is
@@ -2354,6 +2355,17 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     }
     middle_point_init = recovery;
     higher_order_restart_ = true;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> measured_spectrum(
+        0.5 * (cartesian_hessian + cartesian_hessian.transpose()));
+    if (measured_spectrum.info() == Eigen::Success && dof >= 2 &&
+        measured_spectrum.eigenvalues()(1) < 0.0) {
+        // These directions propose a subspace at the recovered midpoint.
+        // Its curvature is measured there before requesting another escape.
+        index_search_directions_ =
+            measured_spectrum.eigenvectors().leftCols(2);
+    } else {
+        index_search_directions_.resize(0, 0);
+    }
     if (getFinalOrientation().size() == dof)
         orient_init = getFinalOrientation();
     log_man << "Higher-order restart: complete stencil refused the "
@@ -6992,10 +7004,11 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             << "Error! The structure of atoms configuration is incorrect!\n";
         return;
     }
-    // Curvature priors and stencil directions belong to one search.
+    // Curvature priors belong to one search. A higher-order restart carries
+    // its negative subspace as a proposal for fresh measurements.
     last_certificate_hessian_.resize(0, 0);
     last_certificate_positions_.resize(0, 0);
-    index_search_directions_.resize(0, 0);
+    if (!higher_order_restart_) index_search_directions_.resize(0, 0);
     measured_negative_directions_.clear();
     measured_negative_reference_.resize(0, 0);
     // Restore the configured tolerance when a certificate tightened it.
