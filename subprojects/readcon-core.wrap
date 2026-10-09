@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/lode-org/readcon-core.git
-# Match the core release used by the readcon-db frame interface.
-revision = d7780f2a65df10f0029d8012185f4462135a4d58
+# readcon-core 0.16.2: exact frame output and stable library identity.
+revision = f09b1afaf29bb9ab184d508553730b8dd8fe3f73
