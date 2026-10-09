@@ -184,7 +184,7 @@ minimage_dep = dependency(
 gpr_optim_deps += minimage_dep
 linkcell_dep = dependency(
     'linkcell',
-    version: '>=0.3.7',
+    version: '>=0.3.10',
     fallback: ['linkcell', 'linkcell_dep'],
     default_options: [
         'with_tests=false',
