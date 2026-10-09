@@ -2,6 +2,7 @@
 #include "LinalgThreads.h"
 
 #include <Eigen/Core>
+#include <atomic>
 
 #ifdef __linux__
 #include <sched.h>
@@ -13,6 +14,14 @@ extern "C" void openblas_set_num_threads(int);
 #endif
 
 namespace gpr::linalg {
+namespace {
+std::atomic<int> configured_threads{1};
+}
+
+int configuredLinalgThreads() noexcept
+{
+    return configured_threads.load(std::memory_order_relaxed);
+}
 
 void configureLinalgThreads(int threads)
 {
@@ -21,6 +30,7 @@ void configureLinalgThreads(int threads)
 #ifdef EIGEN_USE_BLAS
     openblas_set_num_threads(threads);
 #endif
+    configured_threads.store(threads, std::memory_order_relaxed);
 }
 
 int affinityCpuCount() noexcept

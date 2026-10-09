@@ -12,6 +12,9 @@ namespace linalg {
 /// CPUs in this process's scheduling affinity, or 0 when unknown.
 [[nodiscard]] int affinityCpuCount() noexcept;
 
+/// Requested dense numerical budget, independent of nested BLAS controls.
+[[nodiscard]] int configuredLinalgThreads() noexcept;
+
 /// Configure Eigen and the library's own BLAS runtime before concurrent
 /// numerical work. Keeping the call inside the library reaches private
 /// static BLAS symbols without exposing them to an oracle's BLAS runtime.
