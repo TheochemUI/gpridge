@@ -21,6 +21,7 @@
 #include "LinalgThreads.h"
 #include "LocalExecutor.h"
 #include "MpiCollectives.h"
+#include "TrainingProduct.h"
 #ifdef GPR_LINALG_SLATE
 #include "SlateKernels.h"
 #endif
@@ -145,8 +146,27 @@ inline bool distributed_gemm_nn(
     const Eigen::Index width = (B.cols() + st.nprocs() - 1) / st.nprocs();
     const Eigen::Index start = std::min(B.cols(), st.myrank() * width);
     const Eigen::Index count = std::min(width, B.cols() - start);
-    if (count > 0)
-        C.middleCols(start, count).noalias() = A * B.middleCols(start, count);
+    const bool device_product = trainingProductConfigured();
+    int failed = 0;
+    std::string failure;
+    if (count > 0) {
+        try {
+            auto output = C.middleCols(start, count);
+            if (!tryTrainingProduct(A, B.middleCols(start, count), output))
+                output.noalias() = A * B.middleCols(start, count);
+        } catch (const std::exception& exception) {
+            failed = 1;
+            failure = exception.what();
+        }
+    }
+    // Every rank reaches the same error decision before the output gather.
+    if (device_product && st.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
+                       st.world_comm());
+    if (failed)
+        throw std::runtime_error(failure.empty()
+                                     ? "training product failed on another rank"
+                                     : failure);
     if (st.nprocs() == 1) return true;
 
     std::vector<int> counts(st.nprocs()), displacements(st.nprocs());
