@@ -499,10 +499,15 @@ TEST(ClimbingImageIndexCertificate, FiniteForceIndexUsesTheInputMassMetric)
     // The second curvature in the mass metric is the small negative
     // geometric term of the strained pairs, resolved by the stencil: the
     // Hessian at this point has index two, as the validation stencil
-    // would report, and the image leaves along that mode.
+    // would report. The point is not stationary, and the stationary
+    // curvature's posterior leaves the sign there undetermined, so the
+    // certificate asks for a force polish below the tolerance instead of
+    // an escape along the mode.
     EXPECT_FALSE(certificate.certified) << certificate.reason;
     EXPECT_LT(certificate.oracle_curvature2, 0.0);
-    EXPECT_EQ(certificate.displaced_positions.size(), center.size());
+    EXPECT_EQ(certificate.displaced_positions.size(), 0) << certificate.reason;
+    EXPECT_GT(certificate.polish_force_target, 0.0) << certificate.reason;
+    EXPECT_LT(certificate.polish_force_target, 0.05) << certificate.reason;
 }
 
 namespace {
