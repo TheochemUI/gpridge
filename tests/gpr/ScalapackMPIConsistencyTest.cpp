@@ -38,18 +38,24 @@ namespace {
 TEST(TrainingCholeskyMPI, FactorAndSolveMatchAcrossProcessGrids)
 {
     struct ProductSelection {
-        ProductSelection() {
+        ProductSelection()
+        {
             const char* library = std::getenv("GPR_TRAINING_PRODUCT_LIB");
-            gpr::linalg::configureTrainingProductLibrary(library ? library : "");
+            gpr::linalg::configureTrainingProductLibrary(library ? library
+                                                                 : "");
         }
-        ~ProductSelection() { gpr::linalg::configureTrainingProductLibrary(""); }
+        ~ProductSelection()
+        {
+            gpr::linalg::configureTrainingProductLibrary("");
+        }
     } selection;
     auto& state = gpr::linalg::DistributedState::instance();
     state.initialize();
     constexpr int n = 641;
-    const Eigen::MatrixXd a = Eigen::MatrixXd::NullaryExpr(n, 173, [](int i, int j) {
-        return std::sin((i + 1) * 0.17 + (j + 1) * 0.31 + 0.4);
-    });
+    const Eigen::MatrixXd a =
+        Eigen::MatrixXd::NullaryExpr(n, 173, [](int i, int j) {
+            return std::sin((i + 1) * 0.17 + (j + 1) * 0.31 + 0.4);
+        });
     Eigen::MatrixXd covariance = a * a.transpose();
     covariance.diagonal().array() += 0.25;
     Eigen::MatrixXd reference = covariance;
@@ -65,11 +71,13 @@ TEST(TrainingCholeskyMPI, FactorAndSolveMatchAcrossProcessGrids)
             values.data(), descriptor, n, state));
         Eigen::MatrixXd lower = state.gather(values.data(), descriptor, n, n);
         lower.triangularView<Eigen::StrictlyUpper>().setZero();
-        EXPECT_LT((lower * lower.transpose() - covariance).norm() / covariance.norm(),
-                  1e-14);
+        EXPECT_LT(
+            (lower * lower.transpose() - covariance).norm() / covariance.norm(),
+            1e-14);
         EXPECT_LT((lower - reference).norm() / reference.norm(), 1e-12);
         const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
-        Eigen::VectorXd solution = lower.triangularView<Eigen::Lower>().solve(rhs);
+        Eigen::VectorXd solution =
+            lower.triangularView<Eigen::Lower>().solve(rhs);
         lower.transpose().triangularView<Eigen::Upper>().solveInPlace(solution);
         EXPECT_LT((covariance * solution - rhs).norm() /
                       (covariance.norm() * solution.norm() + rhs.norm()),
