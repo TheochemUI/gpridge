@@ -1459,10 +1459,7 @@ namespace {
 struct ClogCapture {
     std::stringstream buffer;
     std::streambuf* previous;
-    ClogCapture()
-        : previous(std::clog.rdbuf(buffer.rdbuf()))
-    {
-    }
+    ClogCapture() : previous(std::clog.rdbuf(buffer.rdbuf())) { }
     ~ClogCapture()
     {
         std::clog.rdbuf(previous);
@@ -1515,7 +1512,8 @@ DimerInitFixture makeDimerInitFixture()
     return fixture;
 }
 
-void initializeFixture(atmd::AtomicDimer& dimer, const DimerInitFixture& fixture)
+void initializeFixture(atmd::AtomicDimer& dimer,
+                       const DimerInitFixture& fixture)
 {
     dimer.initialize(fixture.params, fixture.init_obs, fixture.init_mid,
                      fixture.orient, fixture.config);
@@ -1532,8 +1530,8 @@ void AtomicDimerTest::verifyPositiveDispMaxCapsFixedTrustThreshold()
     fixture.params.disp_max.value = 0.0;
     fixture.params.es_threshold.value = 1.2;
     initializeFixture(dimer, fixture);
-    const auto open =
-        dimer.evaluateInterAtomicTrustDistance(shifted, fixture.config.positions);
+    const auto open = dimer.evaluateInterAtomicTrustDistance(
+        shifted, fixture.config.positions);
     EXPECT_DOUBLE_EQ(fixture.params.es_threshold.value, 1.2);
     EXPECT_DOUBLE_EQ(dimer.early_params._threshold, 1.2);
     EXPECT_DOUBLE_EQ(open.threshold, 1.2);
@@ -1543,7 +1541,8 @@ void AtomicDimerTest::verifyPositiveDispMaxCapsFixedTrustThreshold()
     fixture.params.es_threshold.value = 4.0 * open.distance;
     fixture.params.disp_max.value = 0.5 * open.distance;
     initializeFixture(dimer, fixture);
-    EXPECT_DOUBLE_EQ(dimer.early_params._threshold, fixture.params.disp_max.value);
+    EXPECT_DOUBLE_EQ(dimer.early_params._threshold,
+                     fixture.params.disp_max.value);
     gpr::Index_t stops = 0;
     EXPECT_TRUE(
         isInterAtomicDistanceTooBig(shifted, fixture.config.positions, stops));
@@ -1635,8 +1634,8 @@ void AtomicDimerTest::verifyRotationToleranceOutsideOpenPiIntervalIsRejected()
 void AtomicDimerTest::verifyNonPositiveDimerSeparationRefusesInitialization()
 {
     auto fixture = makeDimerInitFixture();
-    for (const double separation: {0.0, -0.01,
-                                   std::numeric_limits<double>::quiet_NaN()}) {
+    for (const double separation:
+         {0.0, -0.01, std::numeric_limits<double>::quiet_NaN()}) {
         fixture.params.dimer_sep.value = separation;
         EXPECT_THROW(initializeFixture(dimer, fixture), std::invalid_argument);
         EXPECT_DOUBLE_EQ(dimer.emd_dedup_threshold_, 0.0);
@@ -10418,20 +10417,21 @@ void AtomicDimerTest::verifyMeasuredEscapeCollectiveOwnership(
     Eigen::VectorXd escape = Eigen::VectorXd::Zero(3);
     // Different local proposals exercise both sides of the oracle branch.
     // A different reference energy independently exercises acceptance.
-    escape(0) = different_energy ? 1.0 : ((rank == 0) == root_moves ? 1.0 : 0.0);
+    escape(0) =
+        different_energy ? 1.0 : ((rank == 0) == root_moves ? 1.0 : 0.0);
     if (different_energy && rank != 0) midpoint.E(0, 0) = -1.0;
     std::size_t calls = 0;
-    pot::PotentialWrapper oracle(
-        [&](long, const double* positions, const int*, double* forces,
-            double* energy, double*, const double*) {
-            ++calls;
-            const double q = positions[0];
-            const double q2 = q * q;
-            *energy = -0.1 * q2 + q2 * q2;
-            forces[0] = 0.2 * q - 4.0 * q2 * q;
-            forces[1] = 0.0;
-            forces[2] = 0.0;
-        });
+    pot::PotentialWrapper oracle([&](long, const double* positions, const int*,
+                                     double* forces, double* energy, double*,
+                                     const double*) {
+        ++calls;
+        const double q = positions[0];
+        const double q2 = q * q;
+        *energy = -0.1 * q2 + q2 * q2;
+        forces[0] = 0.2 * q - 4.0 * q2 * q;
+        forces[1] = 0.0;
+        forces[2] = 0.0;
+    });
     gpr::Observation recovery = midpoint;
     const bool escaped = dimer.descendMeasuredNegativeMode(
         midpoint, escape, 0.01, 0.05, oracle, recovery);
@@ -10475,14 +10475,15 @@ void AtomicDimerTest::verifyExecuteRejectsIncorrectAtoms()
     dimer.atoms_config.atoms_mov.positions.resize(0, 0);
     dimer.atoms_config.atoms_froz_active.type.resize(0, 0);
     int calls = 0;
-    pot::PotentialWrapper oracle(
-        [&](long, const double*, const int*, double*, double*, double*,
-            const double*) { ++calls; });
+    pot::PotentialWrapper oracle([&](long, const double*, const int*, double*,
+                                     double*, double*,
+                                     const double*) { ++calls; });
     dimer.execute(oracle);
     EXPECT_EQ(calls, 0);
     EXPECT_FALSE(dimer.getConverged());
-    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
-              atmd::DimerRelaxationTerminationReason::InvalidAtomsConfiguration);
+    EXPECT_EQ(
+        dimer.getRelaxationTerminationReason(),
+        atmd::DimerRelaxationTerminationReason::InvalidAtomsConfiguration);
 }
 
 TEST_F(AtomicDimerTest, ExecuteRejectsIncorrectAtomsConfiguration)

@@ -2059,9 +2059,8 @@ bool AtomicDimer::descendMeasuredNegativeMode(const gpr::Observation& midpoint,
                                            observation.R);
         }
         broadcastDenseMatrix(observation.R);
-        return broadcastBool(
-            observation.R.allFinite() &&
-            !dimerGeometriesCoincide(observation.R, previous));
+        return broadcastBool(observation.R.allFinite() &&
+                             !dimerGeometriesCoincide(observation.R, previous));
     };
     const auto downhill = [](const gpr::Observation& observation,
                              const gpr::Observation& reference) {
