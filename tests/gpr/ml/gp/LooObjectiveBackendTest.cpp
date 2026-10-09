@@ -10,7 +10,6 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
-#include <cstdio>
 #include <limits>
 
 #include "../../../../gpr/auxiliary/AdditionalFunctionality.h"
@@ -113,53 +112,73 @@ void buildFixture(Fixture& f, double sigma2)
 
 }  // namespace
 
-TEST(LooObjectiveBackend, Diagnostic)
+// The analytic gradient of the grouped leave-one-out objective agrees with
+// central differences of its value at a benign theta and at the collapsed
+// length scales the harmonic fixture's fit visits (rank 9 of 21, q = 1/sigma2
+// about 1.5e4 at the smaller noise). The value carries the eigensolver's
+// rounding amplified by q, so the difference tolerance adds that measured
+// noise divided by the step; the gradient itself must be continuous in theta
+// at the resolution of the last bit.
+TEST(LooObjectiveBackend, GradientMatchesCentralDifferences)
 {
-    Fixture f;
-    buildFixture(f, 6.66233e-05);
-    auto eval = [&](const Eigen::VectorXd& w, Eigen::VectorXd* g) {
-        double e = 0.0;
-        Eigen::VectorXd grad;
-        gpr::EnergyAndGradient eg(e, grad);
-        f.gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
-            w, f.geom, f.x, f.x_ind, f.y, eg);
-        if (g) *g = grad;
-        return e;
-    };
     const double thetas[3][2] = {{-0.5135846712344959, -3.993602992420567},
                                  {-0.6378560944483358, -9.527773460934268},
                                  {-0.6664462784883396, -9.470120140989073}};
-    for (const auto& t: thetas) {
-        Eigen::VectorXd w(2);
-        w << t[0], t[1];
-        Eigen::VectorXd g;
-        const double e = eval(w, &g);
-        std::fprintf(stderr, "theta=[%.17g %.17g] E=%.17g G=[%.17g %.17g]\n",
-                     w(0), w(1), e, g(0), g(1));
-        for (const double h: {1e-3, 1e-4, 1e-5, 1e-6, 1e-7}) {
-            Eigen::VectorXd fd(2);
-            for (int j = 0; j < 2; ++j) {
-                Eigen::VectorXd p = w, m = w;
-                p(j) += h;
-                m(j) -= h;
-                fd(j) = (eval(p, nullptr) - eval(m, nullptr)) / (2.0 * h);
+    for (const double sigma2: {6.66233e-05, 1.0e-2}) {
+        Fixture f;
+        buildFixture(f, sigma2);
+        auto eval = [&](const Eigen::VectorXd& w, Eigen::VectorXd* g) {
+            double e = 0.0;
+            Eigen::VectorXd grad;
+            gpr::EnergyAndGradient eg(e, grad);
+            f.gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                w, f.geom, f.x, f.x_ind, f.y, eg);
+            if (g) *g = grad;
+            return e;
+        };
+        for (const auto& t: thetas) {
+            SCOPED_TRACE(::testing::Message() << "sigma2=" << sigma2
+                                              << " theta=" << t[0] << ", "
+                                              << t[1]);
+            Eigen::VectorXd w(2);
+            w << t[0], t[1];
+            Eigen::VectorXd g;
+            const double e = eval(w, &g);
+            ASSERT_TRUE(std::isfinite(e));
+            ASSERT_EQ(g.size(), 2);
+            double e_min = e, e_max = e;
+            for (int k = 1; k <= 8; ++k) {
+                Eigen::VectorXd p = w;
+                p(0) += k * 1e-15;
+                Eigen::VectorXd gk;
+                const double ek = eval(p, &gk);
+                e_min = std::min(e_min, ek);
+                e_max = std::max(e_max, ek);
+                EXPECT_NEAR(ek, e, 1e-9 * std::abs(e)) << k;
+                EXPECT_NEAR(gk(0), g(0), 1e-6 * std::max(1.0, std::abs(g(0))))
+                    << k;
+                EXPECT_NEAR(gk(1), g(1), 1e-6 * std::max(1.0, std::abs(g(1))))
+                    << k;
             }
-            std::fprintf(stderr, "   h=%.0e FD=[%.10g %.10g]\n", h, fd(0),
-                         fd(1));
+            const double noise = e_max - e_min;
+            constexpr double h = 1e-3;
+            for (int j = 0; j < 2; ++j) {
+                // Richardson pair of central differences: O(h^4) truncation.
+                auto central = [&](double step) {
+                    Eigen::VectorXd p = w, m = w;
+                    p(j) += step;
+                    m(j) -= step;
+                    return (eval(p, nullptr) - eval(m, nullptr)) /
+                           (2.0 * step);
+                };
+                const double fd = (4.0 * central(h) - central(2.0 * h)) / 3.0;
+                ASSERT_TRUE(std::isfinite(fd));
+                // The ridge on the block inverse is held constant in theta
+                // by the derivative, which leaves 1e-5 of the value's slope.
+                const double tol =
+                    1e-4 * std::max(1.0, std::abs(fd)) + 4.0 * noise / h;
+                EXPECT_NEAR(g(j), fd, tol) << j;
+            }
         }
-        double emin = std::numeric_limits<double>::infinity(), emax = -emin;
-        double gmin = emin, gmax = emax;
-        for (int k = 0; k < 12; ++k) {
-            Eigen::VectorXd p = w;
-            p(0) += k * 1e-15;
-            Eigen::VectorXd gk;
-            const double ek = eval(p, &gk);
-            emin = std::min(emin, ek);
-            emax = std::max(emax, ek);
-            gmin = std::min(gmin, gk.norm());
-            gmax = std::max(gmax, gk.norm());
-        }
-        std::fprintf(stderr, "   noise: E in [%.17g, %.17g] |G| in [%.6g, %.6g]\n",
-                     emin, emax, gmin, gmax);
     }
 }
