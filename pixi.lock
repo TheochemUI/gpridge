@@ -1482,6 +1482,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.15.0-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2025c-hc9c84f9_1.conda
       - pypi: https://files.pythonhosted.org/packages/15/86/a57e3c92acd3e1d2fc3dcad683ada191f722e4ac927e1a384b228ec2780a/pycapnp-2.1.0.tar.gz
+      - pypi: https://files.pythonhosted.org/packages/e5/22/2e405adbe424687bc40d0491d506c60e9ed4226cfdd2e4b25178dbf9f023/pydseamslib-2.9.1-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
   scalapack:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
@@ -9571,6 +9572,27 @@ packages:
   - pyyaml>=5.1.0
   - dataclasses ; python_full_version == '3.6.*'
   requires_python: '>=3.6'
+- pypi: https://files.pythonhosted.org/packages/e5/22/2e405adbe424687bc40d0491d506c60e9ed4226cfdd2e4b25178dbf9f023/pydseamslib-2.9.1-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+  name: pydseamslib
+  version: 2.9.1
+  sha256: 19879d14b0511a924bf166b71902ebe501894648623817cb188456686e4dc4fd
+  requires_dist:
+  - numpy>=1.24
+  - pytest>=8.0 ; extra == 'test'
+  - hypothesis>=6.0 ; extra == 'test'
+  - ase>=3.23 ; extra == 'ase'
+  - mdanalysis>=2.7 ; extra == 'mdanalysis'
+  - ase>=3.23 ; extra == 'solvis'
+  - solvis-tools>=0.1 ; extra == 'solvis'
+  - sphinx>=8 ; extra == 'docs'
+  - shibuya ; extra == 'docs'
+  - myst-parser ; extra == 'docs'
+  - sphinx-copybutton ; extra == 'docs'
+  - sphinx-design ; extra == 'docs'
+  - sphinxcontrib-bibtex ; extra == 'docs'
+  - sphinx-contributors ; extra == 'docs'
+  - sphinxcontrib-mermaid>=1.0 ; extra == 'docs'
+  requires_python: '>=3.12'
 - pypi: https://files.pythonhosted.org/packages/e6/40/9c2384fc2be4ad25dd4a49decd5ad9ea5a3639814c11bd40ab77cb9f0a14/gunicorn-26.0.0-py3-none-any.whl
   name: gunicorn
   version: 26.0.0
