@@ -35,8 +35,8 @@ Eigen::MatrixXd fixture(int rows, int columns, double phase)
 TEST_F(TrainingProductTest, RectangularTransposesAndStridedOutputs)
 {
     constexpr int m = 131, n = 129, k = 137;
-    for (bool ta : {false, true}) {
-        for (bool tb : {false, true}) {
+    for (bool ta: {false, true}) {
+        for (bool tb: {false, true}) {
             SCOPED_TRACE(::testing::Message() << "transpose " << ta << tb);
             const int ar = ta ? k : m, ac = ta ? m : k;
             const int br = tb ? n : k, bc = tb ? k : n;
@@ -85,10 +85,13 @@ TEST_F(TrainingProductTest, GramPreservesFactorAndSolveResiduals)
     const Eigen::VectorXd solution = factor.solve(rhs);
     EXPECT_LT((lower * lower.transpose() - gram).norm() / gram.norm(), 1e-14);
     EXPECT_LT((gram * solution - rhs).norm() /
-                  (gram.norm() * solution.norm() + rhs.norm()), 1e-14);
+                  (gram.norm() * solution.norm() + rhs.norm()),
+              1e-14);
     const Eigen::MatrixXd reference = a.transpose() * a;
-    EXPECT_LT((gram - 1e-5 * Eigen::MatrixXd::Identity(129, 129) - reference)
-                      .norm() / reference.norm(), 1e-14);
+    EXPECT_LT(
+        (gram - 1e-5 * Eigen::MatrixXd::Identity(129, 129) - reference).norm() /
+            reference.norm(),
+        1e-14);
 }
 
 TEST_F(TrainingProductTest, EmptyInnerDimensionAndShapeErrors)
@@ -99,7 +102,7 @@ TEST_F(TrainingProductTest, EmptyInnerDimensionAndShapeErrors)
     EXPECT_EQ(c.cols(), 5);
     EXPECT_EQ(c.norm(), 0.0);
     EXPECT_THROW(gpr::linalg::trainingProduct(Eigen::MatrixXd(2, 3),
-                                             Eigen::MatrixXd(4, 2)),
+                                              Eigen::MatrixXd(4, 2)),
                  std::invalid_argument);
 }
 
