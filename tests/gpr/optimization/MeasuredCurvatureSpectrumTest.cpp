@@ -353,14 +353,14 @@ TEST(MeasuredCurvatureSpectrum, RefinedResidualExposesAnUnmeasuredNegativeMode)
          {Eigen::Matrix4d(Eigen::Matrix4d::Identity()), rotation}) {
         const Eigen::MatrixXd basis = transform.leftCols(2);
         const Eigen::MatrixXd action = transform * hessian.leftCols(2);
-        const auto refined = gpr::optim::analyzeRefinedMeasuredCurvature(
-            basis, action, action);
+        const auto refined =
+            gpr::optim::analyzeRefinedMeasuredCurvature(basis, action, action);
         ASSERT_TRUE(refined.valid);
         ASSERT_GT(refined.curvatures(1), 0.0);
         const gpr::optim::RefinedCurvatureActions actions{
             basis, action, Eigen::MatrixXd::Constant(4, 2, 1e-4)};
-        const auto direction = gpr::optim::refinedCurvatureExpansion(
-            basis, actions, refined);
+        const auto direction =
+            gpr::optim::refinedCurvatureExpansion(basis, actions, refined);
         ASSERT_EQ(direction.size(), 4);
         EXPECT_NEAR(std::abs(direction.dot(transform.col(2))), 1.0, 1e-13);
         EXPECT_LE((basis.transpose() * direction).norm(), 1e-14);
@@ -373,8 +373,10 @@ TEST(MeasuredCurvatureSpectrum, RefinedResidualExposesAnUnmeasuredNegativeMode)
             expanded, measured, measured);
         ASSERT_TRUE(spectrum.valid);
         EXPECT_LT(spectrum.curvatures(1), -spectrum.resolution);
-        EXPECT_EQ(gpr::optim::refinedCurvatureExpansion(
-                      expanded, actions, refined).size(), 0);
+        EXPECT_EQ(
+            gpr::optim::refinedCurvatureExpansion(expanded, actions, refined)
+                .size(),
+            0);
     }
 }
 
@@ -385,20 +387,24 @@ TEST(MeasuredCurvatureSpectrum, RefinedResidualWithinItsErrorProposesNothing)
     action.col(0) *= -2.0;
     action.col(1) *= 0.02;
     action(2, 1) = 0.04;
-    const auto refined = gpr::optim::analyzeRefinedMeasuredCurvature(
-        basis, action, action);
+    const auto refined =
+        gpr::optim::analyzeRefinedMeasuredCurvature(basis, action, action);
     ASSERT_TRUE(refined.valid);
-    gpr::optim::RefinedCurvatureActions actions{
-        basis, action, Eigen::MatrixXd::Zero(4, 2)};
+    gpr::optim::RefinedCurvatureActions actions{basis, action,
+                                                Eigen::MatrixXd::Zero(4, 2)};
     actions.error(2, 1) = 0.05;
-    EXPECT_EQ(gpr::optim::refinedCurvatureExpansion(
-                  basis, actions, refined).size(), 0);
+    EXPECT_EQ(
+        gpr::optim::refinedCurvatureExpansion(basis, actions, refined).size(),
+        0);
     actions.error(2, 1) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_EQ(gpr::optim::refinedCurvatureExpansion(
-                  basis, actions, refined).size(), 0);
+    EXPECT_EQ(
+        gpr::optim::refinedCurvatureExpansion(basis, actions, refined).size(),
+        0);
     actions.error.setZero();
-    EXPECT_EQ(gpr::optim::refinedCurvatureExpansion(
-                  2.0 * basis, actions, refined).size(), 0);
+    EXPECT_EQ(
+        gpr::optim::refinedCurvatureExpansion(2.0 * basis, actions, refined)
+            .size(),
+        0);
 }
 
 TEST(MeasuredCurvatureSpectrum, AdditionalModeDoesNotReprobeKnownNegativeMode)
