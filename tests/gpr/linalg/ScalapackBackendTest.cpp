@@ -142,6 +142,60 @@ TEST(ScalapackBackendTest, DenseSolvesRespectTheConfiguredWorkerBudget)
     gpr::linalg::configureKernelThreads(previous_workers);
     gpr::linalg::configureLinalgThreads(previous_blas);
 }
+
+TEST(ScalapackBackendTest, VectorSolvesMatchMatrixSolvesAcrossGrids)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    for (const int rows: {1, ranks, 0}) {
+        ScopedDistributedGrid grid(4, rows);
+        for (const int n: {1, 3, 17, 65}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "grid rows=" << rows << " vector length=" << n);
+            gpr::EigenMatrix lower = gpr::EigenMatrix::Zero(n, n);
+            Eigen::VectorXd rhs(n);
+            for (int i = 0; i < n; ++i) {
+                lower(i, i) = 1.0 + i / 64.0;
+                for (int j = 0; j < i; ++j)
+                    lower(i, j) = ((i + j) % 7 - 3) / 64.0;
+                rhs(i) = (i % 9 - 4) / 8.0;
+            }
+            int descriptor[9];
+            auto local = state.scatter(lower, n, n, descriptor);
+            state.cache_L(std::move(local), descriptor, n);
+            const gpr::EigenMatrix cached;
+            // Only the root supplies input values; other ranks supply the size.
+            const Eigen::VectorXd input =
+                state.is_root()
+                    ? rhs
+                    : Eigen::VectorXd::Constant(
+                          n, std::numeric_limits<double>::quiet_NaN());
+            const gpr::EigenMatrix matrix_input = input;
+            const auto forward = gpr::linalg::forward_solve(cached, input);
+            const auto forward_matrix =
+                gpr::linalg::forward_solve_mat(cached, matrix_input);
+            const auto back = gpr::linalg::back_solve(cached, input);
+            const auto back_matrix =
+                gpr::linalg::back_solve_mat(cached, matrix_input);
+            ASSERT_EQ(forward.size(), n);
+            ASSERT_EQ(back.size(), n);
+            ASSERT_EQ(forward_matrix.rows(), n);
+            ASSERT_EQ(back_matrix.rows(), n);
+            ASSERT_EQ(forward_matrix.cols(), 1);
+            ASSERT_EQ(back_matrix.cols(), 1);
+            EXPECT_EQ(std::memcmp(forward.data(), forward_matrix.data(),
+                                  n * sizeof(double)),
+                      0);
+            EXPECT_EQ(std::memcmp(back.data(), back_matrix.data(),
+                                  n * sizeof(double)),
+                      0);
+            EXPECT_LE((lower * forward - rhs).lpNorm<Eigen::Infinity>(), 1e-12);
+            EXPECT_LE((lower.transpose() * back - rhs).lpNorm<Eigen::Infinity>(),
+                      1e-12);
+        }
+    }
+}
 #endif
 
 TEST(ScalapackBackendTest, CholeskyPD)
