@@ -290,6 +290,7 @@ test_array = [  #
     ['test_ozaki_scheme', files('gpr/linalg/OzakiSchemeTest.cpp')],
     ['test_ozaki_scheme_ii', files('gpr/linalg/OzakiSchemeIITest.cpp')],
     ['test_predict_product', files('gpr/linalg/PredictProductTest.cpp')],
+    ['test_training_product', files('gpr/linalg/TrainingProductTest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
@@ -658,6 +659,7 @@ foreach test : test_array
         link_args: (
             test.get(0) == 'test_ozaki_scheme'
             or test.get(0) == 'test_ozaki_scheme_ii'
+            or test.get(0) == 'test_training_product'
         ) ? ['-lquadmath'] : [],
         link_language: 'cpp',
     )
