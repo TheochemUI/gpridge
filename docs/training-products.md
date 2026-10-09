@@ -1,0 +1,70 @@
+# Scheme II training products
+
+`gprn` and `gprd` accept `--training-product-library PATH` to select GPU matrix
+products during HS-SVD training. The library implements Ozaki Scheme II through
+[GEMMul8](https://github.com/RIKEN-RCCS/GEMMul8).
+
+The selected operations are the projection of appended columns and the rotation
+of the retained basis. Distributed basis rotation assigns output columns to
+ranks and gathers their results. The factorization uses the selected linear
+algebra backend, including ScaLAPACK or SLATE.
+
+Inputs and outputs use binary64 storage. GEMMul8 uses INT8 matrix products,
+20 coprime moduli, and its accurate scaling mode. Modular workspace is limited
+to 256 MiB; input, output, and transfer buffers require separate storage.
+Buffers persist across calls. Inputs and results cross between host and device
+on each call.
+
+Products with any dimension below 128 use the native backend. The accurate
+INT8 implementation supports inner dimensions up to 131072. A requested
+library that cannot load or execute raises an error.
+
+## Build and select
+
+The standalone build in `gpr/linalg/gemmul8` links the GEMMul8 static library.
+Its default revision is `ce63fe92c2de14b89b364f805cd27911fcf0d668`.
+CUDA builds require toolkit 12.9 or newer. The build also provides a HIP
+configuration through `GPR_GPU_BACKEND=HIP`.
+
+The [reproducer](https://github.com/HaoZeke/gpridge_repro) provides
+`scripts/build_training_product_terra.sbatch`. It verifies the dependency
+archive, builds the library, and records its checksums. Set `GPR_REPRO_ROOT`,
+`GPR_SOURCE_ROOT`, and `GPR_GPU_PREFIX` to the reproducer, GP source, and CUDA
+toolkit directories before submitting that script.
+
+For a native search, add the library to the usual input arguments:
+
+```sh
+gprn --reactant reactant.con --product product.con \
+  --training-product-library build-training-product/libgpr_training_product.so
+```
+
+The initialization log identifies the selected arithmetic:
+
+```text
+[training-product] GEMMul8 revision=ce63fe92c2de14b89b364f805cd27911fcf0d668 INT8 moduli=20 fastmode=false device=0
+```
+
+The exit log records the number of device products and their total wall time.
+A zero count means every product used the native path.
+
+For reproducible searches, package the library with
+`package_native_runtime.py --training-product-library PATH`, then select
+`launch_native_campaign.py --training-product-gpu`. The campaign verifies the
+packaged library, allocates a GPU, and records its hash with the device details.
+
+## Numerical and performance checks
+
+`tests/test_training_product` checks rectangular transposes, matrix views with
+leading padding, binary128 reference products, and Cholesky solve residuals.
+Setting `GPR_TRAINING_PRODUCT_LIB` requires those tests to execute the device
+products. Missing libraries and device errors fail the run.
+
+`benchmarks/bench_training_product` compares host, binary64 GPU, and Scheme II
+products on shared inputs. Its CSV records each repetition and reference error.
+The reproducer's `scripts/test_training_product_terra.sbatch` runs both programs
+on an allocated GPU and keeps their source, library, and device records.
+
+Matrix timings measure the contraction. Search comparisons also require
+wall time, oracle calls, and the independent saddle validator on the pinned
+publication panels.
