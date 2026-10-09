@@ -199,16 +199,19 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
         wrapper.setForceBatch([engine](long n, std::size_t systems,
                                        const double* positions,
                                        const int* atomic_nrs, double* forces,
-                                       double* energies, const double* box) {
+                                       double* energies, double* variances,
+                                       const double* box) {
             // The host's batch surface shares one box; the engine takes one
             // per system.
             std::vector<double> boxes(9 * systems);
             for (std::size_t s = 0; s < systems; ++s) {
                 std::copy(box, box + 9, boxes.begin() + 9 * s);
             }
+            // The engine's variance is the host's force noise channel, as
+            // in the single call above.
             const int status = engine->forceBatch(
                 static_cast<long>(systems), n, positions, atomic_nrs,
-                boxes.data(), forces, energies, nullptr);
+                boxes.data(), forces, energies, variances);
             if (status != 0) {
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));

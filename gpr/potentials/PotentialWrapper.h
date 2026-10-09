@@ -12,6 +12,7 @@
 #ifndef PotentialWrapper_h
 #define PotentialWrapper_h
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <memory>
@@ -53,10 +54,12 @@ public:
         long N, const double* R, const int* atomicNrs, double* F, double* U,
         double* energy_noise_rms, double* force_noise_rms, const double* box)>;
     /// Batched evaluation: B same-composition systems, R and F hold
-    /// B * 3N doubles, U holds B energies, one shared box.
+    /// B * 3N doubles, U holds B energies, V (nullable) holds B force
+    /// noise estimates on the same scale as the single call's
+    /// force_noise_rms, one shared box.
     using ForceBatchFn = std::function<void(
         long N, std::size_t B, const double* R, const int* atomicNrs, double* F,
-        double* U, const double* box)>;
+        double* U, double* V, const double* box)>;
 
     explicit PotentialWrapper(ForceFn fn)
     {
@@ -109,16 +112,16 @@ public:
         m_force_batch = std::move(fn);
     }
 
-    /// Batched evaluation; requires hasForceBatch().
+    /// Batched evaluation; requires hasForceBatch(). @p V may be null.
     void forceBatch(long N, std::size_t B, const double* R,
-                    const int* atomicNrs, double* F, double* U,
+                    const int* atomicNrs, double* F, double* U, double* V,
                     const double* box)
     {
         if (!m_force_batch) {
             throw std::logic_error(
                 "PotentialWrapper: no batch surface on this potential");
         }
-        m_force_batch(N, B, R, atomicNrs, F, U, box);
+        m_force_batch(N, B, R, atomicNrs, F, U, V, box);
     }
 
     /**
@@ -228,7 +231,8 @@ public:
             wrapper.m_force_batch = [pot = std::move(pot)](
                                         long N, std::size_t B, const double* R,
                                         const int* atomicNrs, double* F,
-                                        double* U, const double* box) {
+                                        double* U, double* V,
+                                        const double* box) {
                 // ForceInput carries const members: build in place.
                 std::vector<rgpot::ForceInput> in;
                 std::vector<rgpot::ForceOut> out;
@@ -243,8 +247,10 @@ public:
                 }
                 rgpot::ForceBatch batch{B, in.data(), out.data()};
                 pot->forceBatch(batch);
-                for (std::size_t b = 0; b < B; ++b)
+                for (std::size_t b = 0; b < B; ++b) {
                     U[b] = out[b].energy;
+                    if (V != nullptr) V[b] = out[b].variance;
+                }
             };
         } else {
             // Walk the systems so the surface still answers. Leaving it
@@ -255,8 +261,11 @@ public:
             wrapper.m_force_batch = [pot = std::move(pot)](
                                         long N, std::size_t B, const double* R,
                                         const int* atomicNrs, double* F,
-                                        double* U, const double* box) {
+                                        double* U, double* V,
+                                        const double* box) {
                 const auto n = static_cast<std::size_t>(N);
+                // The trampoline's tuple carries no uncertainty.
+                if (V != nullptr) std::fill_n(V, B, 0.0);
                 std::array<std::array<double, 3>, 3> cell{};
                 if (box != nullptr) {
                     for (std::size_t r = 0; r < 3; ++r)
