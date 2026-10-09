@@ -147,10 +147,12 @@ def test_a_zero_dimer_separation_is_an_error_not_a_search(harmonic_potential):
     orient = np.array([[1.0, 0.0, 0.0, -1.0, 0.0, 0.0]]) / np.sqrt(2.0)
 
     dimer = AtomicDimer()
-    dimer.initialize(params, empty, middle, orient, make_atoms_configuration(atoms))
+    # A separation that cannot define a dimer is refused at initialization,
+    # before any search step or oracle call.
     with pytest.raises(ValueError, match="dimer_sep"):
-        dimer.execute(PotentialWrapper(harmonic_potential))
-    assert dimer.get_termination_reason() == "invalid_parameters"
+        dimer.initialize(
+            params, empty, middle, orient, make_atoms_configuration(atoms)
+        )
 
 
 def test_default_parameters_define_a_dimer():
