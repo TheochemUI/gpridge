@@ -49,7 +49,7 @@ namespace laplace {
 /// Required cached quantities, evaluated ONCE at theta_star:
 ///
 /// \verbatim
-///   K_d        = dK / d theta_d |_*  for d in {0 (magn), 1..nls (ls)}
+///   K_d        = dK / d theta_d at theta_star  for d in {0 (magn), 1..nls (ls)}
 ///   z_d        = K_star^{-1} * K_d * alpha_star  (m_tr vectors, size m_tr)
 ///   beta_{0,d} = K_star^{-1} * (K_0 z_d + K_d z_0 - K_d alpha_star)  for d in
 ///   {0..nls}
@@ -64,7 +64,7 @@ class TCovSecondOrder {
 public:
     /// Trust-region cap on the per-component Taylor correction:
     /// applyCorrection writes image1.{E,G} += sign(corr) *
-    /// min(|corr|, kTrustTau * |MAP|). With kTrustTau < 1 the
+    /// min(abs(corr), kTrustTau * abs(MAP)). With kTrustTau < 1 the
     /// corrected gradient stays in the same hemisphere as MAP --
     /// proven by sympy TR2 in
     /// python/tests/test_sympy_laplace_trust_region.py. Exposed as a

@@ -32,6 +32,7 @@ exclude_patterns = []
 # -- AutoAPI configuration (Python bindings) ---------------------------------
 autoapi_dirs = ["../../python/gpr_optim"]
 autoapi_type = "python"
+autoapi_keep_files = True
 autoapi_ignore = ["*/_core*", "*/tests/*"]
 autoapi_options = [
     "members",
@@ -40,6 +41,9 @@ autoapi_options = [
     "imported-members",
 ]
 autodoc_mock_imports = ["gpr_optim._core"]
+# gpr_optim._core is the compiled extension; the docs environment never
+# builds it, so autoapi cannot follow the imports of gpr_optim._api into it.
+suppress_warnings = ["autoapi.python_import_resolution"]
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
