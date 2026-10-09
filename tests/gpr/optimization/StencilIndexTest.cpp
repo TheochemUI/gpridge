@@ -27,9 +27,12 @@ struct WeakModeSurface {
     double weak_curvature;  // a
     double slope;           // b
     double coupling;        // g
+    /// Cubic term c q1^3 / 3 along the weak mode: its curvature a + 2 c q1
+    /// changes along the mode itself at the rate 2 c.
+    double cubic;
 
-    WeakModeSurface(double a, double b, double g)
-        : weak_curvature(a), slope(b), coupling(g)
+    WeakModeSurface(double a, double b, double g, double c = 0.0)
+        : weak_curvature(a), slope(b), coupling(g), cubic(c)
     {
         reference.resize(dof);
         reference << 0.0, 0.0, 0.0, 1.1, 0.1, 0.0, 0.2, 1.0, 0.1, 0.1, 0.3, 1.2;
@@ -39,9 +42,10 @@ struct WeakModeSurface {
         vibrational = svd.matrixU().rightCols(dof - 6);
     }
 
-    Eigen::VectorXd position(double valley) const
+    Eigen::VectorXd position(double valley, double along = 0.0) const
     {
         Eigen::VectorXd q = Eigen::VectorXd::Zero(dof - 6);
+        q(1) = along;
         q(2) = valley;
         return reference + vibrational * q;
     }
@@ -51,7 +55,7 @@ struct WeakModeSurface {
         const Eigen::VectorXd q = vibrational.transpose() * (x - reference);
         Eigen::VectorXd g(6);
         g(0) = -q(0);
-        g(1) = (weak_curvature + slope * q(2)) * q(1) +
+        g(1) = (weak_curvature + slope * q(2)) * q(1) + cubic * q(1) * q(1) +
                3.0 * coupling * q(1) * q(1) * q(3);
         g(2) = 0.02 * q(2) + 0.5 * slope * q(1) * q(1);
         g(3) = 1.0e-3 * q(3) + coupling * q(1) * q(1) * q(1);
@@ -60,9 +64,9 @@ struct WeakModeSurface {
         return vibrational * g;
     }
 
-    gpr::optim::StencilIndex index(double valley, double step) const
+    gpr::optim::StencilIndex indexAt(const Eigen::VectorXd& center,
+                                     double step) const
     {
-        const Eigen::VectorXd center = position(valley);
         Eigen::MatrixXd columns(dof, dof);
         for (Eigen::Index j = 0; j < dof; ++j) {
             Eigen::VectorXd e = Eigen::VectorXd::Zero(dof);
@@ -75,13 +79,12 @@ struct WeakModeSurface {
 
     // The stencil columns and the certificate at `valley`, refined once at
     // the stencil step as the search refines a complete stencil.
-    gpr::optim::StencilIndexCertificate certify(
-        double valley, double step,
+    gpr::optim::StencilIndexCertificate certifyAt(
+        const Eigen::VectorXd& center, double step,
         gpr::optim::StencilIndex* out = nullptr) const
     {
-        const auto stencil = index(valley, step);
+        const auto stencil = indexAt(center, step);
         if (out != nullptr) *out = stencil;
-        const Eigen::VectorXd center = position(valley);
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             Eigen::MatrixXd rows(points.cols(), dof);
             for (Eigen::Index i = 0; i < points.cols(); ++i)
@@ -90,6 +93,13 @@ struct WeakModeSurface {
         };
         return gpr::optim::certifyStencilIndex(stencil, center, masses, step,
                                                gradients);
+    }
+
+    gpr::optim::StencilIndexCertificate certify(
+        double valley, double step,
+        gpr::optim::StencilIndex* out = nullptr) const
+    {
+        return certifyAt(position(valley), step, out);
     }
 };
 
@@ -230,26 +240,82 @@ TEST(StencilIndex, ContinuationRunsWhereTheWeakCurvatureRises)
                      .valid);
 }
 
+TEST(StencilIndex, WeakNegativeModeIsContinuedAlongItselfUntilCertified)
+{
+    constexpr double h = 0.01;
+    // The weak mode's curvature is -2e-4 at the origin, inside the
+    // resolution 3e-4 the quartic coupling sets, and rises at 0.1 per
+    // Angstrom along the mode; the refined block signs it negative beyond
+    // its error, so the stencil's verdict is higher order from the weak
+    // block, not from the coarse spectrum.
+    const WeakModeSurface surface(-2.0e-4, 0.0, 12.0, 0.05);
+    gpr::optim::StencilIndex index;
+    const auto first = surface.certify(0.0, h, &index);
+    ASSERT_TRUE(index.valid);
+    EXPECT_GT(index.curvatures(1), -index.resolution);
+    EXPECT_TRUE(first.higher_order);
+    EXPECT_TRUE(first.weak_higher_order);
+    EXPECT_FALSE(first.first_order);
+    EXPECT_LT(first.negative_pair_upper, 0.0);
+    // The continuation runs along +q1, where the curvature rises, by the
+    // lift the bound needs over the measured rate 2 c.
+    const Eigen::VectorXd centre = surface.position(0.0);
+    const auto continuation = gpr::optim::weakModeContinuation(
+        first, surface.gradient(centre), index.resolution, 0.05);
+    ASSERT_TRUE(continuation.valid);
+    EXPECT_NEAR(continuation.third, 0.1, 1e-6);
+    EXPECT_GT(continuation.direction.dot(surface.vibrational.col(1)), 0.9);
+    EXPECT_GE(continuation.length, h);
+    EXPECT_LE(continuation.length, 0.05);
+    // At the continued point the weak mode is certified positive.
+    const auto second = surface.certifyAt(
+        centre + continuation.length * continuation.direction, h);
+    EXPECT_TRUE(second.first_order);
+    EXPECT_FALSE(second.higher_order);
+    EXPECT_GT(second.positive_lower, 0.0);
+    // A second negative mode the coarse stencil resolves is not weak.
+    const WeakModeSurface clear(-0.05, 0.0, 12.0);
+    const auto refused = clear.certify(0.0, h);
+    EXPECT_TRUE(refused.higher_order);
+    EXPECT_FALSE(refused.weak_higher_order);
+}
+
 TEST(StencilIndex, ContinuationsAreBounded)
 {
     int continuations = 0;
     using gpr::optim::StencilAction;
-    EXPECT_EQ(gpr::optim::nextStencilAction(false, false, continuations, 3),
+    EXPECT_EQ(gpr::optim::nextStencilAction(false, false, false, continuations,
+                                            3),
               StencilAction::Accept);
     EXPECT_EQ(continuations, 0);
-    EXPECT_EQ(gpr::optim::nextStencilAction(true, true, continuations, 3),
-              StencilAction::LeaveHigherOrder);
+    // A second negative mode of the coarse stencil is left at once.
+    EXPECT_EQ(
+        gpr::optim::nextStencilAction(true, false, true, continuations, 3),
+        StencilAction::LeaveHigherOrder);
     EXPECT_EQ(continuations, 0);
     for (int round = 1; round <= 3; ++round) {
-        EXPECT_EQ(gpr::optim::nextStencilAction(false, true, continuations, 3),
+        EXPECT_EQ(gpr::optim::nextStencilAction(false, false, true,
+                                                continuations, 3),
                   StencilAction::ContinueUncertified);
         EXPECT_EQ(continuations, round);
     }
     // A mode that stays uncertified ends at the bound with its verdict.
-    EXPECT_EQ(gpr::optim::nextStencilAction(false, true, continuations, 3),
-              StencilAction::AcceptUncertified);
+    EXPECT_EQ(
+        gpr::optim::nextStencilAction(false, false, true, continuations, 3),
+        StencilAction::AcceptUncertified);
     EXPECT_EQ(continuations, 3);
     int none = 0;
-    EXPECT_EQ(gpr::optim::nextStencilAction(false, true, none, 0),
+    EXPECT_EQ(gpr::optim::nextStencilAction(false, false, true, none, 0),
               StencilAction::AcceptUncertified);
+    // A weak second negative mode is continued from first, then left by
+    // the escape while the restarts allow, and returned when they do not.
+    int weak = 0;
+    EXPECT_EQ(gpr::optim::nextStencilAction(true, true, false, weak, 1),
+              StencilAction::ContinueUncertified);
+    EXPECT_EQ(weak, 1);
+    EXPECT_EQ(gpr::optim::nextStencilAction(true, true, false, weak, 1),
+              StencilAction::LeaveHigherOrder);
+    EXPECT_EQ(gpr::optim::nextStencilAction(false, true, false, weak, 1),
+              StencilAction::AcceptUncertified);
+    EXPECT_EQ(weak, 1);
 }

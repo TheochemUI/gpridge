@@ -976,8 +976,10 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--weak-mode-continuations")
             .argName("COUNT")
-            .help("continuations from a midpoint whose weak modes the complete "
-                  "stencil cannot certify positive; 0 returns it at once")
+            .help("continuations along the softest weak mode from a midpoint "
+                  "whose weak modes the complete stencil cannot certify "
+                  "positive or whose second negative mode is weak; 0 returns "
+                  "or leaves it at once")
             .handler([&](std::string_view value) {
                 const double count = parseCliDouble(value);
                 if (!(count >= 0.0) || count != std::floor(count) ||
@@ -2374,6 +2376,9 @@ struct StencilVerdict {
     /// restriction's lower bound is not above zero after the adaptive
     /// refinement.
     bool weak_uncertified = false;
+    /// The second negative mode is a weak mode (see
+    /// StencilIndexCertificate::weak_higher_order).
+    bool weak_higher_order = false;
     bool weak_modes_present = false;
     double weak_lower_bound = 0.0;
     /// Where the search continues from such a midpoint: the unit Cartesian
@@ -2457,7 +2462,9 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         verdict->weak_uncertified = verdict->weak_modes_present &&
                                     !certificate.first_order &&
                                     !certificate.higher_order;
-        if (verdict->weak_uncertified) {
+        verdict->weak_higher_order =
+            certificate.higher_order && certificate.weak_higher_order;
+        if (verdict->weak_uncertified || verdict->weak_higher_order) {
             // The curvature of the softest weak mode along itself changes
             // at the rate of the third derivative of the energy along it,
             // measured by the refinement's rows about the centre.
@@ -2469,6 +2476,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                 verdict->weak_length = continuation.length;
             } else {
                 verdict->weak_uncertified = false;
+                verdict->weak_higher_order = false;
             }
         }
         if (certificate.higher_order) {
@@ -2580,18 +2588,23 @@ int main(int argc, char** argv)
                 std::cout << "Stencil weak modes: positive lower bound "
                           << std::setprecision(8) << verdict.weak_lower_bound
                           << ", "
-                          << (verdict.weak_uncertified ? "uncertified"
-                                                       : "certified")
+                          << (verdict.weak_higher_order
+                                  ? "negative within the weak block"
+                              : verdict.higher_order ? "higher order"
+                              : verdict.weak_uncertified
+                                  ? "uncertified"
+                                  : "certified")
                           << ".\n";
             // A midpoint whose weak modes the stencil cannot certify
-            // positive is continued from along the softest one, where its
+            // positive, or whose second negative mode is a weak mode, is
+            // continued from along the softest weak mode, where its
             // curvature rises, a bounded number of times; a higher-order
             // midpoint is left by the order-one search while the restarts
             // allow.
             const auto action = gpr::optim::nextStencilAction(
                 verdict.higher_order && round < restarts,
-                verdict.weak_uncertified, weak_continuations,
-                cli.weak_mode_continuations);
+                verdict.weak_higher_order, verdict.weak_uncertified,
+                weak_continuations, cli.weak_mode_continuations);
             if (action == gpr::optim::StencilAction::AcceptUncertified) {
                 // The bound is reached: the point is returned with the
                 // verdict on record, not as a certified saddle.
