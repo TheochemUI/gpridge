@@ -1998,6 +1998,13 @@ public:
     {
         return last_warm_start_infeasible_;
     }
+    /// The kernel hyperparameters as the optimizer sees them (log
+    /// magnitude, log length scales); empty without a kernel.
+    [[nodiscard]] Eigen::VectorXd fittedKernelParameters() const
+    {
+        return sexpat_cov_func != nullptr ? sexpat_cov_func->combineParameters()
+                                          : Eigen::VectorXd();
+    }
 
     void setHyperparameterActiveMaskForTesting(const std::vector<bool>& mask)
     {

@@ -818,11 +818,13 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << measured_trial_rejected << "\n";
     gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                   reinitialize, reinitialize);
+    const Eigen::VectorXd theta_before = gpr_model->fittedKernelParameters();
     if (measured_trial_rejected ||
         gpr_model->hasPendingActivePosteriorRefit() ||
         gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
         !refreshGPRModelFixedThetaIfObjectiveStationary())
         optimizeGPRModel();
+    recordContradictionRefitOutcome(theta_before);
     gpr_model->clearModeRefitHint();
     applyLikelihoodNoiseFloorAfterRefit();
     reseedAttachedModelIfWarmStartInfeasible();
@@ -849,9 +851,10 @@ bool AtomicDimer::retainFittedKernelForConsistentRows()
         gpr_model->isDecomposedSuccessfully())
         return true;
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
-    double force_error = 0.0, force_sd = 0.0;
+    double force_error = 0.0, force_sd = 0.0, evidence_nats = 0.0;
     const Verdict verdict = gpr_model->measuredRowsAgreeWithPosterior(
-        refit_oracle_batch_, convergence_force_norm, &force_error, &force_sd);
+        refit_oracle_batch_, convergence_force_norm, &force_error, &force_sd,
+        &evidence_nats);
     if (verdict == Verdict::Unmeasurable) {
         if (gpr_model->isDecomposedSuccessfully()) return false;
         // A fitted kernel without a conditioned posterior: the archive
@@ -870,11 +873,70 @@ bool AtomicDimer::retainFittedKernelForConsistentRows()
             << (verdict == Verdict::Consistent
                     ? "; retaining the fitted kernel.\n"
                     : "; refitting hyperparameters.\n");
-    if (verdict != Verdict::Consistent) return false;
+    if (verdict != Verdict::Consistent) {
+        if (contradictionRefitWouldBeFutile(evidence_nats)) {
+            log_man << "Fixed-theta refresh: the last refit of a contradiction "
+                       "of "
+                    << futile_refit_evidence_nats_
+                    << " nats returned the same hyperparameters; a "
+                       "contradiction of "
+                    << evidence_nats
+                    << " nats conditions the fitted kernel instead.\n";
+            refreshGPRModelFixedTheta();
+            if (!gpr_model->isDecomposedSuccessfully()) return false;
+            markGPRModelOptimizedForObservedData();
+            return true;
+        }
+        pending_contradiction_evidence_nats_ = evidence_nats;
+        return false;
+    }
     refreshGPRModelFixedTheta();
     if (!gpr_model->isDecomposedSuccessfully()) return false;
     markGPRModelOptimizedForObservedData();
     return true;
+}
+
+bool AtomicDimer::contradictionRefitWouldBeFutile(double evidence_nats) const
+{
+    // The guard holds while a contradiction is no stronger than twice the
+    // one whose refit changed nothing: the kernel the fit returns is the
+    // kernel already conditioned, so the fit buys a full rebuild of the
+    // same posterior. A contradiction beyond that margin is new evidence
+    // and refits.
+    return std::isfinite(futile_refit_evidence_nats_) &&
+           std::isfinite(evidence_nats) &&
+           evidence_nats <= 2.0 * futile_refit_evidence_nats_;
+}
+
+void AtomicDimer::recordContradictionRefitOutcome(
+    const Eigen::VectorXd& theta_before)
+{
+    const double evidence = pending_contradiction_evidence_nats_;
+    pending_contradiction_evidence_nats_ =
+        std::numeric_limits<double>::quiet_NaN();
+    const Eigen::VectorXd theta_after = gpr_model->fittedKernelParameters();
+    if (theta_after.size() == 0 || theta_after.size() != theta_before.size() ||
+        !theta_after.allFinite() || !theta_before.allFinite()) {
+        futile_refit_evidence_nats_ = std::numeric_limits<double>::quiet_NaN();
+        return;
+    }
+    // Log hyperparameters: a shift under 1e-3 changes every kernel entry by
+    // under 0.1 percent, far inside the measured force error that asked
+    // for the fit.
+    constexpr double kUnchangedShift = 1e-3;
+    const double shift = (theta_after - theta_before).cwiseAbs().maxCoeff();
+    if (shift > kUnchangedShift) {
+        futile_refit_evidence_nats_ = std::numeric_limits<double>::quiet_NaN();
+        return;
+    }
+    // A fit for another reason that left the hyperparameters where they
+    // were leaves the guard as it stands.
+    if (!std::isfinite(evidence)) return;
+    futile_refit_evidence_nats_ = evidence;
+    log_man << "Dimer GP refit: a contradiction of " << evidence
+            << " nats refit the hyperparameters to within " << shift
+            << " of their previous values; the next contradiction of that "
+               "size conditions the fitted kernel instead.\n";
 }
 
 void AtomicDimer::refreshGPRModelFixedTheta()
