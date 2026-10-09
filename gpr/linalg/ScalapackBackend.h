@@ -25,6 +25,7 @@
 #ifdef GPR_LINALG_SLATE
 #include "SlateKernels.h"
 #endif
+#include "TrainingCholesky.h"
 // pdpotrf_/pdtrsm_/pdpotri_/pdgemv_/pdsyrk_/pdtran_ and the BLACS symbols are
 // runtime-loaded forwarders from ScalapackLib.h (pulled in via
 // DistributedState.h above); the incremental-Cholesky append path uses pdsyrk
@@ -331,6 +332,10 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
     if (!equilibrateDistributedLower(buf_std, desc_std, n, scaling, st))
         return false;
 
+    if (trainingCholeskySelected(n)) {
+        if (!trainingCholeskyDistributed(buf_std.data(), desc_std, n, st))
+            return false;
+    } else {
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
         return false;
@@ -339,6 +344,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
     pdpotrf_("L", &n, buf_std.data(), &one, &one, desc_std, &info);
     if (info != 0) return false;
 #endif
+    }
 
     transformDistributedLower(buf_std, desc_std, n, scaling, true, st);
     st.cache_L(std::move(buf_std), desc_std, n);
@@ -358,6 +364,10 @@ inline bool cholesky_distributed(
     if (!equilibrateDistributedLower(C_dist, local_desc, n, scaling, st))
         return false;
 
+    if (trainingCholeskySelected(n)) {
+        if (!trainingCholeskyDistributed(C_dist.data(), local_desc, n, st))
+            return false;
+    } else {
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n, st))
         return false;
@@ -367,6 +377,7 @@ inline bool cholesky_distributed(
     pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);
     if (info != 0) return false;
 #endif
+    }
 
     transformDistributedLower(C_dist, local_desc, n, scaling, true, st);
     st.cache_L(std::move(C_dist), local_desc, n);
