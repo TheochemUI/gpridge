@@ -9474,7 +9474,8 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
             gpr::optim::physicalCurvatureBasis(recovery.R, dimer.atoms_config);
         EXPECT_LT((dimer.index_search_directions_ -
                    recovered_physical * recovered_physical.transpose() *
-                       dimer.index_search_directions_).norm(),
+                       dimer.index_search_directions_)
+                      .norm(),
                   1e-12);
     } else {
         dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);

@@ -5971,61 +5971,62 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     bool measured_trial_refit_pending = false;
     gpr::Observation certified_index_midpoint;
     bool certified_index_complete = false;
-    const auto resolve_terminal_index = [&](gpr::Observation& recovery,
-                                            bool complete_stencil_follows = true) {
-        if (external_terminal_certificate_ && !higher_order_restart_ &&
-            complete_stencil_follows)
-            return true;
-        const bool preliminary =
-            external_terminal_certificate_ && complete_stencil_follows;
-        const auto identical = [](const auto& first, const auto& second) {
-            return first.rows() == second.rows() &&
-                   first.cols() == second.cols() &&
-                   (first.array() == second.array()).all();
-        };
-        // An index certificate belongs to this measured midpoint. Rotation
-        // changes its mode proposal without changing the Hessian's inertia.
-        // The cache is local to one search with one oracle and configuration.
-        if ((preliminary || certified_index_complete) &&
-            identical(certified_index_midpoint.R, middle_point.R) &&
-            identical(certified_index_midpoint.G, middle_point.G))
-            return true;
-        gpr::Coord measured_mode;
-        if (!resolveAdditionalNegativeMode(middle_point, orient, potential,
-                                           recovery, &measured_mode,
-                                           preliminary))
-            return false;
-        certified_index_midpoint = middle_point;
-        certified_index_complete = !preliminary;
-        if (!measuredModeIsCertified() &&
-            measured_mode.size() == orient.size() &&
-            measured_mode.allFinite()) {
-            // The index stencil uses a mass-weighted rigid constraint;
-            // Cartesian dimer rotation uses its own physical subspace.
-            if (std::isfinite(transition_param.rotrem_thresh)) {
-                const Eigen::MatrixXd physical =
-                    gpr::optim::physicalCurvatureBasis(
-                        middle_point.R, atoms_config,
-                        project_measured_rotations_,
-                        gpr::optim::RigidMotionMetric::Cartesian);
-                const Eigen::MatrixXd projected =
-                    gpr::optim::transportPhysicalDirections(
-                        measured_mode.transpose(), physical);
-                if (projected.cols() != 1) return true;
-                measured_mode = projected.col(0).transpose();
-                if (measured_mode.row(0).dot(orient.row(0)) < 0.0)
-                    measured_mode *= -1.0;
+    const auto resolve_terminal_index =
+        [&](gpr::Observation& recovery, bool complete_stencil_follows = true) {
+            if (external_terminal_certificate_ && !higher_order_restart_ &&
+                complete_stencil_follows)
+                return true;
+            const bool preliminary =
+                external_terminal_certificate_ && complete_stencil_follows;
+            const auto identical = [](const auto& first, const auto& second) {
+                return first.rows() == second.rows() &&
+                       first.cols() == second.cols() &&
+                       (first.array() == second.array()).all();
+            };
+            // An index certificate belongs to this measured midpoint. Rotation
+            // changes its mode proposal without changing the Hessian's inertia.
+            // The cache is local to one search with one oracle and
+            // configuration.
+            if ((preliminary || certified_index_complete) &&
+                identical(certified_index_midpoint.R, middle_point.R) &&
+                identical(certified_index_midpoint.G, middle_point.G))
+                return true;
+            gpr::Coord measured_mode;
+            if (!resolveAdditionalNegativeMode(middle_point, orient, potential,
+                                               recovery, &measured_mode,
+                                               preliminary))
+                return false;
+            certified_index_midpoint = middle_point;
+            certified_index_complete = !preliminary;
+            if (!measuredModeIsCertified() &&
+                measured_mode.size() == orient.size() &&
+                measured_mode.allFinite()) {
+                // The index stencil uses a mass-weighted rigid constraint;
+                // Cartesian dimer rotation uses its own physical subspace.
+                if (std::isfinite(transition_param.rotrem_thresh)) {
+                    const Eigen::MatrixXd physical =
+                        gpr::optim::physicalCurvatureBasis(
+                            middle_point.R, atoms_config,
+                            project_measured_rotations_,
+                            gpr::optim::RigidMotionMetric::Cartesian);
+                    const Eigen::MatrixXd projected =
+                        gpr::optim::transportPhysicalDirections(
+                            measured_mode.transpose(), physical);
+                    if (projected.cols() != 1) return true;
+                    measured_mode = projected.col(0).transpose();
+                    if (measured_mode.row(0).dot(orient.row(0)) < 0.0)
+                        measured_mode *= -1.0;
+                }
+                orient = measured_mode;
+                updateLocation(orient, middle_point.R, image1.R);
+                evaluateAccurateEnergyAndForce(image1, potential,
+                                               /*apply_emd_dedup=*/false);
+                broadcastObservation(image1);
+                synchronizeObservedData();
+                recordMeasuredModeCertificate(middle_point, orient, image1);
             }
-            orient = measured_mode;
-            updateLocation(orient, middle_point.R, image1.R);
-            evaluateAccurateEnergyAndForce(image1, potential,
-                                           /*apply_emd_dedup=*/false);
-            broadcastObservation(image1);
-            synchronizeObservedData();
-            recordMeasuredModeCertificate(middle_point, orient, image1);
-        }
-        return true;
-    };
+            return true;
+        };
     const auto retain_measured_recovery =
         [&](const gpr::Observation& recovery) {
             refit_oracle_midpoint = recovery;
