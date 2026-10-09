@@ -1081,18 +1081,20 @@ TEST(ScalapackBackendTest, NarrowSolveMatchesDenseAcrossFactorReplacements)
         ASSERT_EQ(reference.info(), Eigen::Success);
         gpr::EigenMatrix factor;
         ASSERT_TRUE(workspace.cholesky(covariance, factor));
-        const gpr::EigenMatrix expected_forward = reference.matrixL().solve(rhs);
-        const gpr::EigenMatrix expected_backward = reference.matrixU().solve(rhs);
+        const gpr::EigenMatrix expected_forward =
+            reference.matrixL().solve(rhs);
+        const gpr::EigenMatrix expected_backward =
+            reference.matrixU().solve(rhs);
         for (int repeat = 0; repeat < 2; ++repeat) {
             const auto forward = workspace.forward_solve_mat(factor, rhs);
             const auto backward = workspace.back_solve_mat(factor, rhs);
             EXPECT_LT((forward - expected_forward).norm(), 2e-11);
             EXPECT_LT((backward - expected_backward).norm(), 2e-11);
-            EXPECT_LT((workspace.forward_solve_mat_colwise_squared_norm(
-                           factor, rhs) -
-                       expected_forward.colwise().squaredNorm().transpose())
-                          .norm(),
-                      2e-11);
+            EXPECT_LT(
+                (workspace.forward_solve_mat_colwise_squared_norm(factor, rhs) -
+                 expected_forward.colwise().squaredNorm().transpose())
+                    .norm(),
+                2e-11);
         }
     }
 }
