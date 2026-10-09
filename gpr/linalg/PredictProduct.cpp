@@ -174,6 +174,14 @@ void evaluateStoredProducts(const StoredProduct* products, int count,
             throw std::invalid_argument("invalid operands in product batch");
     }
     if (mode == ProductMode::KernelFloat) {
+        // An empty batch has nothing for the device; its products are zero
+        // whether or not the library is present.
+        bool any_terms = false;
+        for (int i = 0; i < count; ++i) any_terms = any_terms || products[i].length > 0;
+        if (!any_terms) {
+            std::fill(values, values + count, 0.0);
+            return;
+        }
         bool exceptional = false;
         for (int i = 0; i < count; ++i) {
             if (products[i].length <= 0) continue;
