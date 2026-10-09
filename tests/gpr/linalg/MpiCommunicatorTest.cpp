@@ -11,6 +11,7 @@
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
 #include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
 #include "../../../gpr/linalg/MpiCommunicator.h"
+#include "../../../gpr/linalg/MpiCollectives.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/MpiLifetime.h"
@@ -43,6 +44,32 @@ TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
 }
 
 #ifdef GPR_HAVE_MPI
+TEST(MpiCommunicatorTest, CompensatedReductionPreservesCrossRankRoundingError)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    for (int owner = 0; owner < world.nprocs; ++owner) {
+        for (int exponent: {-400, 0, 400}) {
+            for (double sign: {-1.0, 1.0}) {
+                SCOPED_TRACE(::testing::Message() << "owner=" << owner
+                                                 << " exponent=" << exponent
+                                                 << " sign=" << sign);
+                const double small = std::ldexp(sign, exponent);
+                const double large = std::ldexp(sign, exponent + 53);
+                gpr::linalg::CompensatedSum local;
+                if (world.rank == owner) {
+                    local.add(large);
+                    local.add(small);
+                }
+                if (world.rank == (owner + 1) % world.nprocs)
+                    local.add(small);
+                gpr::linalg::compensated_sum_bcast(&local, 1, world);
+                EXPECT_EQ(local.value(), large + 2.0 * small);
+            }
+        }
+    }
+}
+
 TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
 {
     initializeMpi();
