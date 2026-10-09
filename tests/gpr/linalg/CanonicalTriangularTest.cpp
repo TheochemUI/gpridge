@@ -9,14 +9,17 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Dense>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <vector>
 
 #include "gpr/linalg/CanonicalTriangular.h"
+#include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/DistributedState.h"
 #include "gpr/linalg/ExactSum.h"
+#include "gpr/linalg/ScalapackBackend.h"
 
 namespace {
 
@@ -266,6 +269,100 @@ void exerciseGrid(DistributedState& st, int n, int nb)
     }
 }
 
+// The scalar and vector reductions of the distributed backend must give the
+// correctly rounded sum of their deterministic terms, whatever rank owns a
+// term. Each is compared bit for bit with an exact serial accumulation over
+// the gathered factor, solution and inverse, which the tile kernels make
+// identical on every grid.
+void exerciseReductions(DistributedState& st, int n, int nb)
+{
+    using gpr::linalg::CompensatedSum;
+    using gpr::linalg::ExactSum;
+    const std::string tag = " (n=" + std::to_string(n) +
+                            " nb=" + std::to_string(nb) + " grid=" +
+                            std::to_string(st.nprow()) + "x" +
+                            std::to_string(st.npcol()) + ")";
+    const Mat a = makeSpd(n, static_cast<std::uint64_t>(n) * 17 + nb);
+    const Mat l_full = refPotrf(a, nb);
+    Mat l_ref = Mat::Zero(n, n);
+    for (int j = 0; j < n; ++j)
+        for (int i = j; i < n; ++i) l_ref(i, j) = l_full(i, j);
+    int desc[9];
+    std::vector<double> factor = st.scatter(l_ref, n, n, desc);
+    st.invalidate_L();
+    st.cache_L(factor, desc, n);
+    const Mat empty;
+
+    // Log-determinant: sum of the logarithms of the diagonal.
+    {
+        ExactSum reference;
+        for (int i = 0; i < n; ++i) reference.add(std::log(l_ref(i, i)));
+        const double value = gpr::linalg::log_det_cholesky(empty, st);
+        check(value == reference.value(), "log-determinant is exact" + tag);
+    }
+
+    // Trace of K^-1 B from the diagonal of the solved block.
+    {
+        const int ncols = std::min(n, nb + 2);
+        const Mat b = makeSpd(std::max(n, ncols), 91).topLeftCorner(n, ncols);
+        const Mat forward = refTrsm(l_ref, b, nb, true, false);
+        const Mat x_ref = refTrsm(tileUpper(l_ref, nb), forward, nb, false, false);
+        ExactSum reference;
+        for (int i = 0; i < std::min(n, ncols); ++i) reference.add(x_ref(i, i));
+        const double value =
+            gpr::linalg::trace_cholesky_solve_scalapack(empty, b, st);
+        check(value == reference.value(), "solve trace is exact" + tag);
+    }
+
+    // Diagonal of K^-1: column norms of L^-1 summed exactly over the tiles.
+    {
+        const Mat identity = Mat::Identity(n, n);
+        const Mat linv = refTrsm(l_ref, identity, nb, true, true);
+        Eigen::VectorXd reference(n);
+        for (int j = 0; j < n; ++j) {
+            ExactSum total;
+            for (int t = 0; t < tilesOf(n, nb); ++t) {
+                CompensatedSum partial;
+                for (int r = 0; r < span(t, n, nb); ++r) {
+                    const double v = linv(t * nb + r, j);
+                    partial.addProduct(v, v);
+                }
+                total.add(partial.sum);
+                total.add(partial.corr);
+            }
+            reference(j) = total.value();
+        }
+        const Eigen::VectorXd value =
+            gpr::linalg::cholesky_inverse_diagonal_distributed(empty, n, st);
+        check(value.size() == n && sameBits(value, reference, nb, false),
+              "inverse diagonal is exact" + tag);
+    }
+
+    // Trace of K^-1 B for a symmetric B against the cached inverse.
+    {
+        gpr::linalg::cache_cholesky_inverse(empty, st);
+        check(st.has_cached_inv() && st.cached_inv_n() == n,
+              "inverse is cached" + tag);
+        const Mat identity = Mat::Identity(n, n);
+        const Mat linv = refTrsm(l_ref, identity, nb, true, true);
+        const Mat inv_ref = refTrsm(tileUpper(l_ref, nb), linv, nb, false, true);
+        const Mat b = makeSpd(n, 53);
+        int desc_b[9];
+        std::vector<double> b_dist = st.scatter(b, n, n, desc_b);
+        ExactSum reference;
+        for (int j = 0; j < n; ++j)
+            for (int i = j; i < n; ++i)
+                reference.addTripleProduct(i == j ? 1.0 : 2.0, inv_ref(i, j),
+                                           b(i, j));
+        const double value =
+            gpr::linalg::trace_cached_inverse_times_symmetric_distributed(
+                b_dist.data(), desc_b, n, st);
+        check(value == reference.value(), "cached inverse trace is exact" + tag);
+        st.invalidate_inv();
+    }
+    st.invalidate_L();
+}
+
 void exactSumProperties()
 {
     using gpr::linalg::ExactSum;
@@ -319,8 +416,10 @@ int main(int argc, char** argv)
             if (np % nprow != 0) continue;
             st.configure(nb, nprow);
             st.initialize();
-            for (int n: {1, 7, 13, 26, 40, 61, 100})
+            for (int n: {1, 7, 13, 26, 40, 61, 100}) {
                 exerciseGrid(st, n, nb);
+                exerciseReductions(st, n, nb);
+            }
         }
     }
     int failures = g_failures;
