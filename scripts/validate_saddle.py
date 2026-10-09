@@ -339,12 +339,27 @@ def refined_positive_complement(
     )
     refined_curvatures, refined_rotation = np.linalg.eigh(nominal)
     weak_lower, weak_error, negative_pair_upper = -np.inf, np.inf, np.inf
+    weak_block_lower, weak_block_error = -np.inf, np.inf
     if weak and negative_upper < 0:
         values, vectors = np.linalg.eigh(symmetric)
         mode = vectors[:, 0]
         magnitude = np.abs(mode)
         weak_error = float(magnitude @ errors @ magnitude + allowance)
         weak_lower = float(values[0] - weak_error)
+        weak_block_error = float(np.linalg.norm(errors) + allowance)
+        if weak == dimension - 1:
+            weak_block_lower = lower
+        else:
+            weak_block_lower = float(
+                np.linalg.eigvalsh(comparison[:weak, :weak])[0] - allowance
+            )
+            if weak > 1 and weak_block_lower <= 0:
+                weak_rotated = rotated_positive_comparison(
+                    symmetric, errors, np.empty((0, weak)), np.empty(0), allowance
+                )
+                weak_block_lower = max(
+                    weak_block_lower, weak_rotated["positive_lower_bound"]
+                )
         cross_error = np.abs(modes[:, 0] @ truncation)
         cross = abs(modes[:, 0] @ (action @ mode)) + cross_error @ magnitude + allowance
         majorant = np.array([[negative_upper, cross], [cross, values[0] + weak_error]])
@@ -359,6 +374,8 @@ def refined_positive_complement(
         "refined_positive_modes": weak,
         "weak_lower_bound": weak_lower,
         "weak_error": weak_error,
+        "weak_block_lower_bound": weak_block_lower,
+        "weak_block_error": weak_block_error,
         "roundoff_allowance": float(allowance),
         "coarse_curvatures": curvatures.tolist(),
         "coarse_resolution": float(resolution),
@@ -401,18 +418,20 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
                 "refined_positive_modes": report["refined_positive_modes"],
                 "positive_lower_bound": report["positive_lower_bound"],
                 "weak_error": report["weak_error"],
+                "weak_block_lower_bound": report["weak_block_lower_bound"],
+                "weak_block_error": report["weak_block_error"],
             }
         )
         if (
             report["positive_lower_bound"] > 0
             or report["negative_pair_upper_bound"] < 0
             or not report["negative_upper_bound"] < 0
-            or not np.isfinite(report["weak_lower_bound"])
-            or not np.isfinite(report["weak_error"])
+            or not np.isfinite(report["weak_block_lower_bound"])
+            or not np.isfinite(report["weak_block_error"])
         ):
             break
         weak = report["refined_positive_modes"]
-        smaller_step = report["weak_lower_bound"] <= 0
+        smaller_step = report["weak_block_lower_bound"] <= 0
         if smaller_step:
             next_step = 0.5 * step
             if not next_step > 0 or next_step == step:
@@ -436,10 +455,15 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
                     "refined_positive_modes": report["refined_positive_modes"],
                     "positive_lower_bound": report["positive_lower_bound"],
                     "weak_error": report["weak_error"],
+                    "weak_block_lower_bound": report["weak_block_lower_bound"],
+                    "weak_block_error": report["weak_block_error"],
                 }
             )
             break
-        if smaller_step and not refined["weak_error"] < report["weak_error"]:
+        if (
+            smaller_step
+            and not refined["weak_block_error"] < report["weak_block_error"]
+        ):
             break
         report = refined
     if report is not None:

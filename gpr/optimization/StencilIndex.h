@@ -189,6 +189,8 @@ struct StencilIndexCertificate {
     Eigen::Index refined_positive_modes = 0;
     double weak_lower = -std::numeric_limits<double>::infinity();
     double weak_error = std::numeric_limits<double>::infinity();
+    double weak_block_lower = -std::numeric_limits<double>::infinity();
+    double weak_block_error = std::numeric_limits<double>::infinity();
     Eigen::MatrixXd hessian;
     Eigen::VectorXd escape;
 };
@@ -362,6 +364,21 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
         const Eigen::VectorXd magnitude = mode.cwiseAbs();
         out.weak_error = magnitude.dot(errors * magnitude) + allowance;
         out.weak_lower = spectrum.eigenvalues()(0) - out.weak_error;
+        out.weak_block_error = errors.norm() + allowance;
+        if (weak == dimension - 1) {
+            out.weak_block_lower = out.positive_lower;
+        } else {
+            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> lower(
+                comparison.topLeftCorner(weak, weak), Eigen::EigenvaluesOnly);
+            if (lower.info() != Eigen::Success) return out;
+            out.weak_block_lower = lower.eigenvalues()(0) - allowance;
+            if (weak > 1 && out.weak_block_lower <= 0.0)
+                out.weak_block_lower = std::max(
+                    out.weak_block_lower,
+                    rotatedPositiveRestrictionLowerBound(
+                        symmetric, errors, Eigen::MatrixXd(0, weak),
+                        Eigen::VectorXd(0), allowance));
+        }
         // The entrywise envelope bounds this Rayleigh quotient without
         // assigning errors from other directions to it. Coupling to the
         // primary negative mode remains in the two-dimensional restriction.
@@ -389,7 +406,8 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
 /// whose own sign is unresolved gets a smaller stencil; a positive weak
 /// block coupled to an unresolved complement gets another measured mode.
 /// Identical Cartesian requests reuse their measured gradients. A smaller
-/// step must reduce the weak-mode error before another reduction is tried.
+/// step must reduce the whole weak-block error before another reduction is
+/// tried; one positive Rayleigh bound does not resolve that block's sign.
 template <typename Gradients>
 StencilIndexCertificate certifyAdaptiveStencilIndex(
     const StencilIndex& index, const Eigen::VectorXd& positions,
@@ -445,9 +463,10 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
     };
     auto out = certifyStencilIndex(index, positions, masses, step, measure);
     while (!out.first_order && !out.higher_order && out.negative_upper < 0.0 &&
-           std::isfinite(out.weak_lower) && std::isfinite(out.weak_error)) {
+           std::isfinite(out.weak_block_lower) &&
+           std::isfinite(out.weak_block_error)) {
         Eigen::Index weak = out.refined_positive_modes;
-        const bool smaller_step = out.weak_lower <= 0.0;
+        const bool smaller_step = out.weak_block_lower <= 0.0;
         if (smaller_step) {
             const double next = 0.5 * step;
             if (!(next > 0.0) || next == step) break;
@@ -459,7 +478,8 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
         auto refined =
             certifyStencilIndex(index, positions, masses, step, measure, weak);
         if (refined.first_order || refined.higher_order) return refined;
-        if (smaller_step && !(refined.weak_error < out.weak_error)) break;
+        if (smaller_step && !(refined.weak_block_error < out.weak_block_error))
+            break;
         out = std::move(refined);
     }
     return out;

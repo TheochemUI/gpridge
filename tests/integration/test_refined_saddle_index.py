@@ -37,6 +37,39 @@ def test_adaptive_steps_reuse_the_half_stencil(weak):
     assert len(report["refinement_rounds"]) == 4
 
 
+def test_adaptive_step_resolves_off_diagonal_weak_block_error():
+    from validate_saddle import adaptive_positive_complement, refined_positive_complement
+
+    atoms = Atoms("H3", positions=np.zeros((3, 3)), masses=np.ones(3))
+    modes = np.eye(9, 6)
+    curvatures = np.array([-2.0, 0.0, 0.0, 1.0, 2.0, 3.0])
+    hessian = np.diag([-2.0, 1e-4, 0.01, 1.0, 2.0, 3.0])
+    retained = []
+
+    def measure(positions):
+        for point in positions:
+            assert not any(np.array_equal(point, old) for old in retained)
+            retained.append(point.copy())
+        gradients = positions @ modes @ hessian @ modes.T
+        gradients[:, 1] += 160 * positions[:, 2] ** 3
+        gradients[:, 2] += 480 * positions[:, 2] ** 2 * positions[:, 1]
+        return gradients
+
+    coarse = refined_positive_complement(atoms, curvatures, modes, 0.02, 0.01, measure)
+    assert len(retained) == 8
+    assert coarse["weak_lower_bound"] > 0
+    assert coarse["weak_block_lower_bound"] <= 0
+    assert coarse["positive_lower_bound"] <= 0
+    retained.clear()
+    report = adaptive_positive_complement(atoms, curvatures, modes, 0.02, 0.01, measure)
+    assert len(retained) == report["measurements"] == 12
+    assert report["refined_positive_modes"] == 2
+    assert report["positive_lower_bound"] > 0
+    assert report["negative_pair_upper_bound"] > 0
+    assert report["weak_block_error"] < coarse["weak_block_error"]
+    assert [row["step"] for row in report["refinement_rounds"]] == [0.01, 0.005]
+
+
 def test_adaptive_complement_measures_only_the_new_mode():
     from validate_saddle import adaptive_positive_complement
 

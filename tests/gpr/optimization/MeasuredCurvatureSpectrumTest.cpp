@@ -53,6 +53,55 @@ TEST(StencilIndex, AdaptiveStepsReuseTheRetainedHalfStencil)
     }
 }
 
+TEST(StencilIndex, AdaptiveStepResolvesOffDiagonalWeakBlockError)
+{
+    gpr::optim::StencilIndex index;
+    index.valid = true;
+    index.curvatures.resize(6);
+    index.curvatures << -2.0, 0.0, 0.0, 1.0, 2.0, 3.0;
+    index.modes = Eigen::MatrixXd::Identity(9, 6);
+    index.hessian =
+        index.modes * index.curvatures.asDiagonal() * index.modes.transpose();
+    index.resolution = 0.02;
+    Eigen::MatrixXd hessian = index.hessian;
+    hessian(1, 1) = 1e-4;
+    hessian(2, 2) = 0.01;
+    std::vector<Eigen::VectorXd> retained;
+    const auto measure = [&](const Eigen::MatrixXd& points) {
+        for (Eigen::Index j = 0; j < points.cols(); ++j) {
+            for (const auto& point: retained)
+                EXPECT_FALSE((point.array() == points.col(j).array()).all());
+            retained.emplace_back(points.col(j));
+        }
+        Eigen::MatrixXd gradients = (hessian * points).transpose();
+        // The potential 160*x1*x2^3 gives off-diagonal stencil uncertainty.
+        gradients.col(1).array() +=
+            160.0 * points.row(2).transpose().array().cube();
+        gradients.col(2).array() +=
+            480.0 * points.row(2).transpose().array().square() *
+            points.row(1).transpose().array();
+        return gradients;
+    };
+    const auto coarse = gpr::optim::certifyStencilIndex(
+        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+        measure);
+    EXPECT_EQ(retained.size(), 8);
+    EXPECT_GT(coarse.weak_lower, 0.0);
+    EXPECT_LE(coarse.weak_block_lower, 0.0);
+    EXPECT_LE(coarse.positive_lower, 0.0);
+    retained.clear();
+    const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
+        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+        measure);
+    EXPECT_EQ(retained.size(), 12);
+    EXPECT_EQ(certificate.refined_positive_modes, 2);
+    EXPECT_TRUE(certificate.first_order);
+    EXPECT_FALSE(certificate.higher_order);
+    EXPECT_GT(certificate.positive_lower, 0.0);
+    EXPECT_LT(certificate.weak_block_error, coarse.weak_block_error);
+    EXPECT_NEAR((certificate.hessian - hessian).norm(), 0.0, 1e-14);
+}
+
 TEST(StencilIndex, AdaptiveComplementMeasuresOnlyTheNewMode)
 {
     const auto index = measuredIndex(Eigen::Vector3d(-2.0, 0.0, 0.021), 0.02);
