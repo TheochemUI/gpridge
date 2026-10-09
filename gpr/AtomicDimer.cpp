@@ -6019,10 +6019,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             certified_index_complete = !preliminary;
             // A resolved negative direction suffices when the external
             // stencil determines the index, even with incomplete rotation.
-            const bool mode_ready = preliminary ? terminalModeIsReady()
-                                                : measuredModeIsCertified();
-            if (!mode_ready &&
-                measured_mode.size() == orient.size() &&
+            const bool mode_ready =
+                preliminary ? terminalModeIsReady() : measuredModeIsCertified();
+            if (!mode_ready && measured_mode.size() == orient.size() &&
                 measured_mode.allFinite()) {
                 // The index stencil uses a mass-weighted rigid constraint;
                 // Cartesian dimer rotation uses its own physical subspace.
