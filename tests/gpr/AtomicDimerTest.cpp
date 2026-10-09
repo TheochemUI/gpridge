@@ -7528,6 +7528,84 @@ TEST_F(AtomicDimerTest, FullStencilPrecheckTracksCoupledNegativeMode)
     verifyPreliminaryIndexProbeTracksCoupledMode();
 }
 
+void AtomicDimerTest::verifyPreliminaryIndexProbeReturnsMeasuredMode(
+    bool coupled)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.atoms_config.atomic_masses = Eigen::VectorXd::Ones(3);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    gpr::Coord seed = gpr::Coord::Zero(1, 9);
+    seed(0, 3) = 1.0;
+    seed(0, 6) = -1.0;
+    seed.normalize();
+    estimateLowestModeFromGP(reference, seed);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+    const Eigen::MatrixXd modes = dimer.surrogate_spectrum_.modes;
+    ASSERT_EQ(modes.cols(), 3);
+    dimer.index_search_directions_ = modes.leftCols(2);
+    Eigen::Matrix3d restricted = Eigen::Vector3d(-2.0, 1.0, 4.0).asDiagonal();
+    if (coupled) restricted(1, 2) = restricted(2, 1) = 0.5;
+    const Eigen::MatrixXd hessian = modes * restricted * modes.transpose();
+    const gpr::Coord orientation = modes.col(2).transpose();
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, 9);
+    dimer.image1.R = reference + dimer.dimer_sep * orientation;
+    dimer.image1.G = (hessian * (dimer.image1.R - reference).transpose())
+                         .transpose();
+    EXPECT_FALSE(dimer.recordMeasuredModeCertificate(midpoint, orientation,
+                                                      dimer.image1));
+    EXPECT_GT(dimer.latest_mode_curvature_, 0.0);
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd delta =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n) -
+            reference.row(0).transpose();
+        const Eigen::VectorXd gradient = hessian * delta;
+        *energy = 0.5 * delta.dot(gradient);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -gradient;
+    });
+    gpr::Observation recovery;
+    gpr::Coord proposal;
+    ASSERT_TRUE(dimer.resolveAdditionalNegativeMode(
+        midpoint, orientation, oracle, recovery, &proposal, true));
+    EXPECT_EQ(recovery.R, reference);
+    ASSERT_EQ(proposal.rows(), 1);
+    ASSERT_EQ(proposal.cols(), reference.cols());
+    EXPECT_NEAR(proposal.norm(), 1.0, 1e-12);
+    EXPECT_NEAR(std::abs(proposal.row(0).dot(modes.col(0))), 1.0, 1e-12);
+    EXPECT_NEAR((proposal * hessian * proposal.transpose())(0, 0), -2.0,
+                1e-10);
+    EXPECT_EQ(totalRecoveryCalls(calls), coupled ? 6u : 4u);
+    // A proposed orientation does not certify its own oracle endpoint.
+    EXPECT_FALSE(dimer.measuredModeIsCertified());
+    EXPECT_GT(dimer.latest_mode_curvature_, 0.0);
+    EXPECT_EQ(dimer.index_search_directions_.cols(), 2);
+}
+
+TEST_F(AtomicDimerTest, FullStencilPrecheckReturnsMeasuredModeFromPair)
+{
+    verifyPreliminaryIndexProbeReturnsMeasuredMode(false);
+}
+
+TEST_F(AtomicDimerTest, FullStencilPrecheckReturnsMeasuredModeAtColumnLimit)
+{
+    verifyPreliminaryIndexProbeReturnsMeasuredMode(true);
+}
+
 TEST_F(AtomicDimerTest, IndexProbesRemoveRigidComponentsWithoutAtomicMasses)
 {
     verifyIndexProbeRemovesRigidComponents(false);
