@@ -1444,8 +1444,7 @@ private:
     /// region; the caller checks physical convergence and saddle index.
     bool escapeByOrderOneSaddleSession(const gpr::Observation& midpoint,
                                        pot::PotentialWrapper& potential,
-                                       gpr::Observation& recovery,
-                                       bool reuse_prefit = false);
+                                       gpr::Observation& recovery);
     static rgsaddle_status_t orderOneSurface(
         void* user, gpr_rgsaddle_surface_request_t* request);
     /// Cartesian Hessian of the last refused midpoint: measured columns
