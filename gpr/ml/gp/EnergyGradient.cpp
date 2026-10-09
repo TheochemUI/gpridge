@@ -1015,6 +1015,26 @@ void GaussianProcessRegression::
                                          1) += -gprior_lik(0, 0);
         }
     }
+    if (std::getenv("GPR_LOO_TRACE")) {
+        static int loo_trace_count = 0;
+        std::fprintf(stderr, "[loo-trace] eval=%d n=%lld theta=",
+                     loo_trace_count++, static_cast<long long>(n));
+        for (Eigen::Index j = 0; j < w.size(); ++j)
+            std::fprintf(stderr, " %.17g", w(j));
+        std::fprintf(stderr, "\n[loo-trace]   covnorm=%.17g covtrace=%.17g "
+                             "covsum=%.17g sigma2=%.17g rank=%d\n",
+                     noisy_cov.norm(), noisy_cov.trace(), noisy_cov.sum(),
+                     total_sigma2, loo_basis.rank());
+        std::fprintf(stderr, "[loo-trace]   S=");
+        for (Eigen::Index j = 0; j < loo_basis.singularValues().size(); ++j)
+            std::fprintf(stderr, " %.17g", loo_basis.singularValues()(j));
+        std::fprintf(stderr, "\n[loo-trace]   loo_data=%.17g eprior=%.17g "
+                             "energy=%.17g grad=",
+                     loo_data, eprior, energy_and_gradient.energy);
+        for (Eigen::Index j = 0; j < energy_and_gradient.gradient.size(); ++j)
+            std::fprintf(stderr, " %.17g", energy_and_gradient.gradient(j));
+        std::fprintf(stderr, "\n");
+    }
 }
 
 namespace {
