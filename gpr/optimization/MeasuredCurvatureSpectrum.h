@@ -319,7 +319,8 @@ inline Eigen::VectorXd refinedCurvatureExpansion(
     if (!spectrum.valid || dimension == 0 || mode < 0 ||
         spectrum.curvatures.size() <= mode || spectrum.modes.cols() <= mode ||
         spectrum.modes.rows() != dimension || count == 0 ||
-        actions.basis.rows() != dimension || actions.action.rows() != dimension ||
+        actions.basis.rows() != dimension ||
+        actions.action.rows() != dimension ||
         actions.error.rows() != dimension || actions.action.cols() != count ||
         actions.error.cols() != count || !measured_basis.allFinite() ||
         !actions.basis.allFinite() || !actions.action.allFinite() ||
@@ -328,11 +329,12 @@ inline Eigen::VectorXd refinedCurvatureExpansion(
     const double eps = std::numeric_limits<double>::epsilon();
     const double orthogonality_tolerance = std::sqrt(eps * dimension);
     if ((measured_basis.transpose() * measured_basis -
-         Eigen::MatrixXd::Identity(measured_basis.cols(), measured_basis.cols()))
+         Eigen::MatrixXd::Identity(measured_basis.cols(),
+                                   measured_basis.cols()))
                 .norm() > orthogonality_tolerance ||
         (actions.basis.transpose() * actions.basis -
-         Eigen::MatrixXd::Identity(count, count)).norm() >
-            orthogonality_tolerance)
+         Eigen::MatrixXd::Identity(count, count))
+                .norm() > orthogonality_tolerance)
         return {};
     const Eigen::VectorXd coefficients =
         actions.basis.transpose() * spectrum.modes.col(mode);
@@ -341,7 +343,8 @@ inline Eigen::VectorXd refinedCurvatureExpansion(
         return {};
     Eigen::VectorXd residual = actions.action * coefficients;
     for (int pass = 0; pass < 2; ++pass)
-        residual -= measured_basis * (measured_basis.transpose() * residual).eval();
+        residual -=
+            measured_basis * (measured_basis.transpose() * residual).eval();
     const double roundoff = 64.0 * eps * dimension * actions.action.norm();
     const double error =
         (actions.error.cwiseAbs() * coefficients.cwiseAbs()).norm();
