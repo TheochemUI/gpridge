@@ -65,9 +65,7 @@ def _topology_features(frames):
 
     keys = []
     for frame in frames:
-        center, other = neighbor_list(
-            "ij", frame, 1.25 * covalent_radii[frame.numbers]
-        )
+        center, other = neighbor_list("ij", frame, 1.25 * covalent_radii[frame.numbers])
         neighbors = [set() for _ in frame]
         for i, j in zip(center, other):
             if i != j:
@@ -84,7 +82,9 @@ def _topology_features(frames):
                 )
             ]
         )
-    vocabulary = {key: i for i, key in enumerate(sorted({k for row in keys for k in row}))}
+    vocabulary = {
+        key: i for i, key in enumerate(sorted({k for row in keys for k in row}))
+    }
     values = np.zeros((len(frames), len(frames[0]), len(vocabulary)))
     for frame, row in enumerate(keys):
         for atom, key in enumerate(row):
@@ -288,7 +288,9 @@ def environment_types(
         x = features[atoms]
         distances = np.linalg.norm(x[:, None] - x[None, :], axis=-1)
         if threshold is None:
-            radius = 0.0 if descriptor == "topology" else largest_gap_threshold(distances)
+            radius = (
+                0.0 if descriptor == "topology" else largest_gap_threshold(distances)
+            )
         else:
             radius = threshold
         grouped = complete_linkage_classes(distances, radius)
@@ -361,7 +363,9 @@ def main():
         help="endpoint structures with matching atom order",
     )
     parser.add_argument(
-        "--descriptor", choices=("knn", "soap", "knn+soap", "topology"), default="knn+soap"
+        "--descriptor",
+        choices=("knn", "soap", "knn+soap", "topology"),
+        default="knn+soap",
     )
     parser.add_argument("--cutoff", type=float, default=4.0)
     parser.add_argument("--neighbors", type=int, default=4)

@@ -4,11 +4,11 @@
 
 #include "CutoffNeighbors.h"
 
-#include <linkcell.hpp>
 #include <vesin.h>
 
 #include <algorithm>
 #include <cmath>
+#include <linkcell.hpp>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -28,7 +28,8 @@ std::vector<CutoffPair> cutoffNeighbors(const double* positions,
     if (!positions)
         throw std::invalid_argument("neighbor positions are required");
 
-    if (std::all_of(periodic.begin(), periodic.end(), [](bool p) { return p; })) {
+    if (std::all_of(periodic.begin(), periodic.end(),
+                    [](bool p) { return p; })) {
         const auto box = linkcell::Cell::from_vectors(
             {cell[0], cell[1], cell[2]}, {cell[3], cell[4], cell[5]},
             {cell[6], cell[7], cell[8]});

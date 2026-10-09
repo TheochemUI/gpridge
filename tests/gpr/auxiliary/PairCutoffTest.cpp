@@ -20,11 +20,12 @@ namespace {
 
 TEST(CutoffNeighborsTest, ImagePairsMatchLatticeEnumeration)
 {
-    const std::array<double, 9> cell{2.0, 0.0, 0.0, 0.7, 2.5, 0.0,
-                                     0.3, 0.4, 3.0};
+    const std::array<double, 9> cell{2.0, 0.0, 0.0, 0.7, 2.5,
+                                     0.0, 0.3, 0.4, 3.0};
     const Eigen::Vector3d a(2.0, 0.0, 0.0), b(0.7, 2.5, 0.0), c(0.3, 0.4, 3.0);
     using Key = std::tuple<std::size_t, std::size_t, int, int, int>;
-    const auto canonical = [](std::size_t i, std::size_t j, int x, int y, int z) {
+    const auto canonical = [](std::size_t i, std::size_t j, int x, int y,
+                              int z) {
         return std::min(Key{i, j, x, y, z}, Key{j, i, -x, -y, -z});
     };
     for (const std::array<bool, 3> periodic:
@@ -55,15 +56,17 @@ TEST(CutoffNeighborsTest, ImagePairsMatchLatticeEnumeration)
                                 if (i == j && x == 0 && y == 0 && z == 0)
                                     continue;
                                 const Eigen::Vector3d delta =
-                                    points[j] - points[i] + x * a + y * b + z * c;
+                                    points[j] - points[i] + x * a + y * b +
+                                    z * c;
                                 if (delta.squaredNorm() < cutoff * cutoff)
                                     expected.insert(canonical(i, j, x, y, z));
                             }
             std::set<Key> actual;
             for (const auto& pair: gpr::geometry::cutoffNeighbors(
                      packed.data(), points.size(), cell, periodic, cutoff)) {
-                const auto key = canonical(pair.first, pair.second, pair.shift[0],
-                                           pair.shift[1], pair.shift[2]);
+                const auto key =
+                    canonical(pair.first, pair.second, pair.shift[0],
+                              pair.shift[1], pair.shift[2]);
                 EXPECT_TRUE(actual.insert(key).second);
             }
             EXPECT_EQ(actual, expected);
@@ -73,14 +76,14 @@ TEST(CutoffNeighborsTest, ImagePairsMatchLatticeEnumeration)
 
 TEST(CutoffNeighborsTest, CutoffIsStrictAndZeroShiftSelfPairsAreAbsent)
 {
-    const std::array<double, 9> cell{2.0, 0.0, 0.0, 0.0, 2.0, 0.0,
-                                     0.0, 0.0, 2.0};
+    const std::array<double, 9> cell{2.0, 0.0, 0.0, 0.0, 2.0,
+                                     0.0, 0.0, 0.0, 2.0};
     const double points[] = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0};
-    EXPECT_TRUE(gpr::geometry::cutoffNeighbors(
-                    points, 2, cell, {true, true, true}, 1.0)
-                    .empty());
-    EXPECT_TRUE(gpr::geometry::cutoffNeighbors(
-                    nullptr, 0, cell, {true, true, true}, 1.0)
+    EXPECT_TRUE(
+        gpr::geometry::cutoffNeighbors(points, 2, cell, {true, true, true}, 1.0)
+            .empty());
+    EXPECT_TRUE(gpr::geometry::cutoffNeighbors(nullptr, 0, cell,
+                                               {true, true, true}, 1.0)
                     .empty());
 }
 
