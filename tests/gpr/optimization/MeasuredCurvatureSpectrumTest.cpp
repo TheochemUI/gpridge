@@ -212,6 +212,38 @@ TEST(MeasuredCurvatureSpectrum, RejectedPairDoesNotHideNewNegativeEvidence)
     }
 }
 
+TEST(MeasuredCurvatureSpectrum, ChangedConvergedPairOutgrowsItsPositiveEvidence)
+{
+    gpr::optim::MeasuredCurvatureSpectrum coarse;
+    coarse.valid = true;
+    coarse.curvatures = Eigen::VectorXd::Ones(14);
+    coarse.curvatures.head(2) << -0.8, 0.0156;
+    coarse.resolution = 0.02;
+    gpr::optim::MeasuredCurvatureSpectrum refined;
+    refined.valid = true;
+    refined.curvatures = coarse.curvatures.head(2);
+    refined.resolution = 0.0002;
+    refined.negative_pair_upper_bound = 0.0158;
+    gpr::optim::NegativeRitzPairRefinement schedule;
+    schedule.rejected(coarse, refined);
+    EXPECT_FALSE(schedule.shouldRefineConverged(coarse, 105));
+
+    coarse.curvatures = Eigen::VectorXd::Ones(52);
+    coarse.curvatures.head(2) << -0.8, 4e-5;
+    coarse.resolution = 0.032;
+    EXPECT_TRUE(schedule.shouldRefineConverged(coarse, 105));
+    EXPECT_FALSE(schedule.shouldRefineConverged(coarse, 56));
+    refined.curvatures(1) = 3e-5;
+    refined.resolution = 5e-5;
+    refined.negative_pair_upper_bound = 8e-5;
+    schedule.rejected(coarse, refined);
+    EXPECT_FALSE(schedule.shouldRefineConverged(coarse, 105));
+
+    coarse.curvatures = Eigen::VectorXd::Ones(53);
+    coarse.curvatures.head(2) << -0.8, 1e-5;
+    EXPECT_FALSE(schedule.shouldRefineConverged(coarse, 105));
+}
+
 TEST(MeasuredCurvatureSpectrum,
      PriorScalePreservesUnitsAndOrthogonalCoordinates)
 {
