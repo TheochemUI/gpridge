@@ -219,13 +219,14 @@ inline double rotatedPositiveRestrictionLowerBound(
     comparison.diagonal().tail(tail.size()) = tail;
     const double roundoff =
         64.0 * std::numeric_limits<double>::epsilon() * dimension;
-    const double gram_defect =
-        (rotation.transpose() * rotation - Eigen::MatrixXd::Identity(weak, weak))
-            .norm() +
-        roundoff * magnitude.squaredNorm();
+    const double gram_defect = (rotation.transpose() * rotation -
+                                Eigen::MatrixXd::Identity(weak, weak))
+                                   .norm() +
+                               roundoff * magnitude.squaredNorm();
     if (!(gram_defect < 1.0) || !comparison.allFinite()) return unresolved;
     const double scale =
-        (magnitude.transpose() * (block.cwiseAbs() + errors) * magnitude).norm() +
+        (magnitude.transpose() * (block.cwiseAbs() + errors) * magnitude)
+            .norm() +
         cross.norm() + comparison.norm();
     // Congruence also transports the original roundoff perturbation.
     const double rotated_allowance =
@@ -310,9 +311,8 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
     Eigen::MatrixXd coupling(tail, weak);
     if (tail > 0) {
         const auto tail_modes = index.modes.rightCols(tail);
-        coupling =
-            (tail_modes.transpose() * action).cwiseAbs() +
-            (tail_modes.transpose() * truncation).cwiseAbs();
+        coupling = (tail_modes.transpose() * action).cwiseAbs() +
+                   (tail_modes.transpose() * truncation).cwiseAbs();
         comparison.bottomLeftCorner(tail, weak) = -coupling;
         comparison.topRightCorner(weak, tail) = -coupling.transpose();
         comparison.diagonal().tail(tail) =
@@ -333,11 +333,11 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
         if (lower.info() != Eigen::Success) return out;
         out.positive_lower = lower.eigenvalues()(0) - allowance;
         if (weak > 1 && out.positive_lower <= 0.0)
-            out.positive_lower = std::max(
-                out.positive_lower,
-                rotatedPositiveRestrictionLowerBound(
-                    symmetric, errors, coupling,
-                    comparison.diagonal().tail(tail), allowance));
+            out.positive_lower =
+                std::max(out.positive_lower,
+                         rotatedPositiveRestrictionLowerBound(
+                             symmetric, errors, coupling,
+                             comparison.diagonal().tail(tail), allowance));
     }
     if (refine_lowest)
         out.negative_upper =
