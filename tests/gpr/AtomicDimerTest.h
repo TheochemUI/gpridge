@@ -163,6 +163,11 @@ public:
     void verifySurrogateNegativeModesMeasuredBeforeTranslation();
     void verifyFittedKernelRetainedUntilContradiction();
     void verifyRefitChecksCurrentPosterior(bool curvature_contradiction);
+    /// A fitted triatomic posterior with one consistent measured row; the
+    /// row's calibrated spread is returned through spread.
+    gpr::Observation prepareFittedPosteriorWithMeasuredRow(double& spread);
+    void verifyRefitVerdictUsesTrialCalibration();
+    void verifyRefitGuardConditionsAfterFutileFit();
     void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
     void verifyMeasuredFallbackConsumesFittedCurvature(
         bool restart, bool runtime_available, bool external = false,
