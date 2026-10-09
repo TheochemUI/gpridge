@@ -124,6 +124,10 @@ test_array = [  #
     ['test_oracle_batch', 'gpr/potentials/OracleBatchTest.cpp'],
     ['test_force_norm', 'gpr/auxiliary/ForceNormTest.cpp'],
     [
+        'test_stencil_index',
+        files('gpr/optimization/StencilIndexTest.cpp'),
+    ],
+    [
         'test_measured_curvature',
         files('gpr/optimization/MeasuredCurvatureSpectrumTest.cpp'),
     ],
