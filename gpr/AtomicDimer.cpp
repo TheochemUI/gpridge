@@ -1902,15 +1902,6 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         << " is not negative; no saddle here.\n";
                 return false;
             }
-            // A resolved positive pair belongs to the span in which it
-            // was measured. A softer unresolved Ritz value needs its own
-            // refinement when its residual cannot justify another column.
-            if (second_unresolved &&
-                negative_ritz_refinement.shouldRefineConverged(measured,
-                                                               dimension)) {
-                if (!refine_pair()) return false;
-                if (verdict == IndexVerdict::Escape) break;
-            }
             // A negative eigenvalue can lie outside a converged measured
             // span, and only measuring the complement settles it. While
             // the completed Hessian resolves a second negative eigenvalue,
@@ -1925,6 +1916,15 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 if (whole.info() == Eigen::Success &&
                     whole.eigenvalues()(1) <
                         -std::max(completed_roundoff, second_flat)) {
+                    // Refine a changed soft pair before spending calls on
+                    // the unmeasured complement. A completion with one
+                    // negative mode needs no such extra probe.
+                    if (second_unresolved &&
+                        negative_ritz_refinement.shouldRefineConverged(
+                            measured, dimension)) {
+                        if (!refine_pair()) return false;
+                        if (verdict == IndexVerdict::Escape) break;
+                    }
                     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(
                         measured_basis);
                     const Eigen::MatrixXd full =
