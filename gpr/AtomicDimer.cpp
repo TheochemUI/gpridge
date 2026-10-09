@@ -2037,6 +2037,39 @@ bool AtomicDimer::descendMeasuredNegativeMode(const gpr::Observation& midpoint,
                                               pot::PotentialWrapper& potential,
                                               gpr::Observation& recovery)
 {
+    int rank = 0;
+    int nprocs = 1;
+    mpiWorld(rank, nprocs);
+    separation = broadcastDouble(separation);
+    step = broadcastDouble(step);
+    // Rank zero owns the geometry and line-search decisions. Every rank
+    // enters the same oracle collectives even when its local mode or
+    // retraction would differ at roundoff.
+    const auto propose = [&](double displacement, const gpr::Coord& previous,
+                             gpr::Observation& observation) {
+        if (rank == 0) {
+            observation.R = midpoint.R + displacement * escape.transpose();
+            gpr::LBFGSInfo step_info;
+            // True curvature and measured energy own this step. The GP
+            // radius controls surrogate proposals only.
+            (void)limitTranslationGeometry(midpoint.R, step_info,
+                                           observation.R);
+            (void)retractTranslationGeometry(midpoint.R, observation.R);
+            (void)limitTranslationGeometry(midpoint.R, step_info,
+                                           observation.R);
+        }
+        broadcastDenseMatrix(observation.R);
+        return broadcastBool(
+            observation.R.allFinite() &&
+            !dimerGeometriesCoincide(observation.R, previous));
+    };
+    const auto downhill = [](const gpr::Observation& observation,
+                             const gpr::Observation& reference) {
+        return broadcastBool(observation.E.size() > 0 &&
+                             std::isfinite(observation.E(0, 0)) &&
+                             observation.G.allFinite() &&
+                             observation.E(0, 0) < reference.E(0, 0));
+    };
     const auto measure_retained = [&](gpr::Observation& observation) {
         evaluateAccurateEnergyAndForce(observation, potential,
                                        /*apply_emd_dedup=*/false);
@@ -2050,41 +2083,18 @@ bool AtomicDimer::descendMeasuredNegativeMode(const gpr::Observation& midpoint,
         bool distinct_trial = false;
         for (double sign: {-1.0, 1.0}) {
             gpr::Observation trial;
-            trial.R = midpoint.R + sign * length * escape.transpose();
-            gpr::LBFGSInfo step_info;
-            // True curvature and a measured energy line search own this
-            // step. The GP radius controls surrogate proposals only.
-            (void)limitTranslationGeometry(midpoint.R, step_info, trial.R);
-            (void)retractTranslationGeometry(midpoint.R, trial.R);
-            (void)limitTranslationGeometry(midpoint.R, step_info, trial.R);
-            if (!trial.R.allFinite() ||
-                dimerGeometriesCoincide(trial.R, midpoint.R))
-                continue;
+            if (!propose(sign * length, midpoint.R, trial)) continue;
             distinct_trial = true;
             measure_retained(trial);
-            if (trial.E.size() > 0 && std::isfinite(trial.E(0, 0)) &&
-                trial.G.allFinite() && trial.E(0, 0) < midpoint.E(0, 0)) {
+            if (downhill(trial, midpoint)) {
                 recovery = trial;
                 escaped = true;
                 for (double next = 2.0 * length;; next *= 2.0) {
                     gpr::Observation further;
-                    further.R = midpoint.R + sign * next * escape.transpose();
-                    gpr::LBFGSInfo further_info;
-                    (void)limitTranslationGeometry(midpoint.R, further_info,
-                                                   further.R);
-                    (void)retractTranslationGeometry(midpoint.R, further.R);
-                    (void)limitTranslationGeometry(midpoint.R, further_info,
-                                                   further.R);
-                    if (!further.R.allFinite() ||
-                        dimerGeometriesCoincide(further.R, recovery.R))
-                        break;
+                    if (!propose(sign * next, recovery.R, further)) break;
                     measure_retained(further);
                     ++last_escape_descent_calls_;
-                    if (!(further.E.size() > 0 &&
-                          std::isfinite(further.E(0, 0)) &&
-                          further.G.allFinite() &&
-                          further.E(0, 0) < recovery.E(0, 0)))
-                        break;
+                    if (!downhill(further, recovery)) break;
                     recovery = further;
                 }
                 break;
