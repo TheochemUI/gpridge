@@ -881,7 +881,7 @@ foreach slow_test : [
                     ranks,
                     '--oversubscribe',
                     slow_executable,
-                '--gtest_filter=GaussianProcessRegressionTest.ConfiguredNugget*:GaussianProcessRegressionTest.DirectionalCurvature*',
+                    '--gtest_filter=GaussianProcessRegressionTest.ConfiguredNugget*:GaussianProcessRegressionTest.DirectionalCurvature*',
                 ],
                 workdir: meson.project_source_root(),
                 env: test_env,
