@@ -1037,18 +1037,13 @@ void Sexpat::trainingGradientAlphaK(
         }
     }
     if (local_pair_count != nullptr) *local_pair_count = evaluated_pairs;
-    std::vector<double> parts(2 * n_hp);
-    for (Eigen::Index h = 0; h < n_hp; ++h) {
-        parts[h] = quadratic[h].sum;
-        parts[n_hp + h] = quadratic[h].corr;
-    }
 #ifdef GPR_LINALG_SCALAPACK
     if (ranks > 1)
-        linalg::ordered_sum_bcast(parts.data(), static_cast<int>(parts.size()),
-                                  selected);
+        linalg::compensated_sum_bcast(quadratic.data(), static_cast<int>(n_hp),
+                                      selected);
 #endif
     for (Eigen::Index h = 0; h < n_hp; ++h)
-        quad_out(h) += parts[h] + parts[n_hp + h];
+        quad_out(h) += quadratic[h].value();
 }
 
 }  // namespace gpr
