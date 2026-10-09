@@ -151,7 +151,12 @@ bool potri_lower(double* local_a, const int* desc, int n,
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n, st),
             descriptor_row_block_size(desc, st), slate::GridOrder::Row,
             grid.nprow, grid.npcol, st.world_comm());
-        slate::potri(A, host_task_options());
+        // Inverse panels communicate in dependency order. Concurrent
+        // lookahead broadcasts can occupy every worker while waiting for
+        // a broadcast task queued on another rank.
+        auto options = host_task_options();
+        options[slate::Option::Lookahead] = int64_t(0);
+        slate::potri(A, options);
         success = true;
     } catch (const std::exception& e) {
         if (st.is_root()) {
