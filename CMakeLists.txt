@@ -184,7 +184,7 @@ if(NOT minimage_FOUND)
     endif()
 endif()
 
-find_package(linkcell 0.3.7 QUIET)
+find_package(linkcell 0.3.10 QUIET)
 if(NOT linkcell_FOUND)
     set(LINKCELL_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(LINKCELL_INSTALL OFF CACHE BOOL "" FORCE)
@@ -196,7 +196,7 @@ if(NOT linkcell_FOUND)
         include(FetchContent)
         FetchContent_Declare(linkcell
             GIT_REPOSITORY https://github.com/d-SEAMS/linkcell.git
-            GIT_TAG 3d4c4624216cb4bf1d8a389006fc8a92aebba3bc)
+            GIT_TAG 1fa6e80e53b6b08ee8c2641ab9c5dd6ac2de0dce)
         FetchContent_MakeAvailable(linkcell)
     endif()
 endif()
