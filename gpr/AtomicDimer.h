@@ -1868,7 +1868,7 @@ public:
         return alignment_abort_tol_;
     }
     /// When set, the band-tangent alignment-abort leash is suspended once the
-    /// dimer is CLOSE to its force criterion (current |F|max < 2x the dimer
+    /// dimer is close to its force criterion (largest force component under twice the dimer
     /// convergence force). The controller enables this only for bursts where
     /// the band tangent is an unreliable saddle-mode seed -- the GP is
     /// over-confident-but-inaccurate at the CI, or the CI has reached the
