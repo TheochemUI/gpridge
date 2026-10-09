@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exact block congruence and the known-mode probe counterexample."""
+
 import sympy as sp
 
 if not __debug__:
@@ -20,7 +21,11 @@ schur = counterexample[1:, 1:] + counterexample[1:, :1] * counterexample[:1, 1:]
 assert schur == sp.diag(1, sp.Rational(193, 64), -4)
 assert (counterexample[:3, :3] + 4 * sp.eye(3)).is_positive_definite
 assert counterexample[:3, :3].det() < 0
-assert counterexample[:3, :3].eigenvals().keys() == {1, 1 - sp.sqrt(257) / 8, 1 + sp.sqrt(257) / 8}
+assert counterexample[:3, :3].eigenvals().keys() == {
+    1,
+    1 - sp.sqrt(257) / 8,
+    1 + sp.sqrt(257) / 8,
+}
 
 coupled = sp.Matrix([[-1, 2], [2, -1]])
 lift = sp.Matrix([2, 1])
