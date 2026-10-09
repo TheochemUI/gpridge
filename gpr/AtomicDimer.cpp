@@ -6107,8 +6107,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         gpr::PhaseTimers::reset();
 
         if (measured_rotation_pending) {
-            refineMeasuredMode(middle_point, orient, potential);
-            bool certified = terminalModeIsReady();
+            bool certified =
+                refineMeasuredMode(middle_point, orient, potential);
+            if (external_terminal_certificate_)
+                certified = terminalModeIsReady();
             curvature = latest_mode_curvature_;
             R_previous = middle_point.R;
             orient_previous = orient;
