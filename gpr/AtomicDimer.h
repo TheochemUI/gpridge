@@ -1783,7 +1783,7 @@ public:
     }
     [[nodiscard]] bool measuredIndexRecoveryEnabled() const noexcept
     {
-        return want_second_negative_mode_;
+        return want_second_negative_mode_ && !external_terminal_certificate_;
     }
     /// Hand a force-converged point with a measured negative direction to
     /// the caller's complete-Hessian certificate without rotating its mode.
