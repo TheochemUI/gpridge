@@ -562,10 +562,10 @@ TEST(ScalapackBackendTest, SlateRepeatedInverseWithTwoTaskWorkers)
         SCOPED_TRACE(repeat);
         int descriptor[9];
         auto local = state.scatter(covariance, n, n, descriptor);
-        ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(
-            local.data(), descriptor, n));
-        ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(
-            local.data(), descriptor, n));
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(local.data(),
+                                                            descriptor, n));
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(local.data(),
+                                                            descriptor, n));
         const gpr::EigenMatrix lower =
             state.gather(local.data(), descriptor, n, n, true);
         const gpr::EigenMatrix inverse = lower.selfadjointView<Eigen::Lower>();
