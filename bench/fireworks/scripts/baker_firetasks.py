@@ -63,8 +63,6 @@ BAKER_INPUT_CONTRACT = Path("bench_data/baker/manifest.json")
 ALGORITHM_PATHS = (
     "backend",
     "gpr",
-    ":(exclude,top)gpr/neb/baker_firetasks.py",
-    ":(exclude,top)gpr/neb/summarize_launches.py",
     "main_neb.cpp",
     "managers",
     "meson.build",
