@@ -9338,7 +9338,7 @@ TEST_F(AtomicDimerTest, SuccessfulIndexOneEscapeConditionsEndpoint)
 }
 
 void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
-    bool restart, bool runtime_available, bool external)
+    bool restart, bool runtime_available, bool external, bool unequal_masses)
 {
     initializeRecoveryCommunicator();
     const auto close_runtime = [](void* handle) {
@@ -9374,6 +9374,9 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
 
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
+    if (unequal_masses)
+        dimer.atoms_config.atomic_masses =
+            (Eigen::Vector3d() << 1.0, 12.0, 16.0).finished();
     const PairSpringSurface surface(reference, {-0.05, -0.03, 0.05});
     auto* model = dimer.getGPRModel();
     model->setHssvdBackend(false);
@@ -9467,6 +9470,12 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
         ASSERT_EQ(measured_pair.info(), Eigen::Success);
         EXPECT_LT(measured_pair.eigenvalues()(1), 0.0);
         recovery = dimer.middle_point_init;
+        const Eigen::MatrixXd recovered_physical =
+            gpr::optim::physicalCurvatureBasis(recovery.R, dimer.atoms_config);
+        EXPECT_LT((dimer.index_search_directions_ -
+                   recovered_physical * recovered_physical.transpose() *
+                       dimer.index_search_directions_).norm(),
+                  1e-12);
     } else {
         dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
         dimer.evaluateAccurateEnergyAndForce(dimer.image1, oracle, false);
@@ -9535,6 +9544,11 @@ TEST_F(AtomicDimerTest, FullStencilRejectionEnablesMeasuredIndexRecovery)
 TEST_F(AtomicDimerTest, FullStencilRejectionRecoversWithoutSaddleRuntime)
 {
     verifyMeasuredFallbackConsumesFittedCurvature(true, false, true);
+}
+
+TEST_F(AtomicDimerTest, HigherOrderRestartUsesThePhysicalMassMetric)
+{
+    verifyMeasuredFallbackConsumesFittedCurvature(true, false, true, true);
 }
 
 void AtomicDimerTest::verifyIdenticalMidpointRetainsFittedModel(bool supplied)

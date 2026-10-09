@@ -163,7 +163,8 @@ public:
     void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
     void verifyMeasuredFallbackConsumesFittedCurvature(bool restart,
                                                        bool runtime_available,
-                                                       bool external = false);
+                                                       bool external = false,
+                                                       bool unequal_masses = false);
     void verifyIdenticalMidpointRetainsFittedModel(bool supplied);
     void verifyConsistentForcesAvoidCorrectionFit();
     void verifyRejectedConsistentForceTrialRefits();
