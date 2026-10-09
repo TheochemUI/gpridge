@@ -1579,15 +1579,19 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
 
+    auto optimizer_settings = scg_opt_settings;
+    // Collective fits share one parameter sequence. Its trace belongs to
+    // the model communicator's root, independently of the process count.
+    if (backend().mpi().rank != 0) optimizer_settings.common.report_level = 0;
     std::visit(
         [&](auto& opt) {
             using OptType = std::decay_t<decltype(opt)>;
             if constexpr (kIsScgLike<OptType>) {
-                auto settings = scg_opt_settings;
+                auto settings = optimizer_settings;
                 settings.common.max_iter = 0;
                 opt.setAlgorithmSettings(settings);
             } else if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                auto settings = scg_opt_settings;
+                auto settings = optimizer_settings;
                 settings.common.max_iter = 0;
                 opt.setAlgorithmSettings(settings);
             }
@@ -2098,7 +2102,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             last_scg_fallback_used_ = true;
             funcmin::RgminOpt& alternative = optimizer_state_->scg_alternative;
             alternative.setPersistentSession(true);
-            alternative.setAlgorithmSettings(scg_opt_settings);
+            alternative.setAlgorithmSettings(optimizer_settings);
             alternative.setMethod(RGMIN_LBFGS);
             alternative.setGradTol(gradient_tolerance);
             alternative.setBox(parameter_lower, parameter_upper);
