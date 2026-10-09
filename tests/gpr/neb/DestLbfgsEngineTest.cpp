@@ -1546,7 +1546,7 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
 
     auto destDir = [](const std::deque<Eigen::VectorXd>& s_hist,
                       const std::deque<Eigen::VectorXd>& y_hist,
-                      const Eigen::VectorXd& force) {
+                      const Eigen::VectorXd& force) -> Eigen::VectorXd {
         std::deque<double> rho;
         for (std::size_t i = 0; i < s_hist.size(); ++i) {
             rho.push_back(1.0 / s_hist[i].dot(y_hist[i]));
@@ -1671,7 +1671,7 @@ TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
 
     auto destDir = [](const std::deque<Eigen::VectorXd>& s_hist,
                       const std::deque<Eigen::VectorXd>& y_hist,
-                      const Eigen::VectorXd& force) {
+                      const Eigen::VectorXd& force) -> Eigen::VectorXd {
         std::deque<double> rho;
         for (std::size_t i = 0; i < s_hist.size(); ++i) {
             rho.push_back(1.0 / s_hist[i].dot(y_hist[i]));
@@ -1786,7 +1786,7 @@ TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
     };
 
     auto destDir = [](const Eigen::VectorXd& s, const Eigen::VectorXd& y,
-                      const Eigen::VectorXd& force) {
+                      const Eigen::VectorXd& force) -> Eigen::VectorXd {
         const double sy = s.dot(y);
         const double yy = y.squaredNorm();
         return -gpr::optim::twoLoopRecursion(
