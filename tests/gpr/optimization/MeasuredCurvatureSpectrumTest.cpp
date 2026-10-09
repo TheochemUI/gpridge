@@ -26,15 +26,16 @@ gpr::optim::StencilIndex measuredIndex(const Eigen::Vector3d& curvatures,
 TEST(StencilIndex, AdaptiveStepsReuseTheRetainedHalfStencil)
 {
     const auto index = measuredIndex(Eigen::Vector3d(-2.0, 0.0, 1.0), 0.02);
-    for (const double weak : {-1e-4, 1e-4}) {
+    for (const double weak: {-1e-4, 1e-4}) {
         SCOPED_TRACE(weak);
         Eigen::MatrixXd hessian = index.hessian;
         hessian(1, 1) = weak;
         std::vector<Eigen::VectorXd> retained;
         const auto measure = [&](const Eigen::MatrixXd& points) {
             for (Eigen::Index j = 0; j < points.cols(); ++j) {
-                for (const auto& point : retained)
-                    EXPECT_FALSE((point.array() == points.col(j).array()).all());
+                for (const auto& point: retained)
+                    EXPECT_FALSE(
+                        (point.array() == points.col(j).array()).all());
                 retained.emplace_back(points.col(j));
             }
             Eigen::MatrixXd gradients = (hessian * points).transpose();
@@ -64,7 +65,8 @@ TEST(StencilIndex, AdaptiveComplementMeasuresOnlyTheNewMode)
         return (hessian * points).transpose();
     };
     const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
-        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01, measure);
+        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+        measure);
     EXPECT_EQ(calls, 8);
     EXPECT_EQ(certificate.refined_positive_modes, 2);
     EXPECT_TRUE(certificate.first_order);
@@ -82,7 +84,8 @@ TEST(StencilIndex, AdaptiveRoundoffPlateauStaysUnresolved)
         return (index.hessian * points).transpose();
     };
     const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
-        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01, measure);
+        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
+        measure);
     EXPECT_EQ(calls, 6);
     EXPECT_FALSE(certificate.first_order);
     EXPECT_FALSE(certificate.higher_order);
@@ -98,7 +101,8 @@ TEST(StencilIndex, AdaptiveCoincidentRequestsAreMeasuredOnce)
         return Eigen::MatrixXd::Zero(points.cols(), points.rows());
     };
     const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
-        index, Eigen::VectorXd::Ones(9), Eigen::Vector3d::Ones(), 1e-30, measure);
+        index, Eigen::VectorXd::Ones(9), Eigen::Vector3d::Ones(), 1e-30,
+        measure);
     EXPECT_EQ(calls, 1);
     EXPECT_FALSE(certificate.first_order);
     EXPECT_FALSE(certificate.higher_order);
