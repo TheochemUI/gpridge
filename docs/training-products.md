@@ -1,14 +1,19 @@
 # Scheme II training products
 
 `gprn` and `gprd` accept `--training-product-library PATH` to select GPU matrix
-products during HS-SVD training. The library implements Ozaki Scheme II through
+products during covariance and HS-SVD training. The library implements Ozaki Scheme II through
 [GEMMul8](https://github.com/RIKEN-RCCS/GEMMul8).
 
-The selected operations are the projection of appended columns and the rotation
-of the retained basis. Distributed basis rotation assigns output columns to
-ranks and gathers their results. The factorization uses the selected linear
-algebra backend, including ScaLAPACK or Software for Linear Algebra Targeting
-Exascale (SLATE).
+For Cholesky factors of order 512 or greater, the selected path uses panels of
+256 columns. Native arithmetic factors each diagonal panel and solves its
+border; Scheme II updates the trailing matrix. Distributed factors retain their
+ScaLAPACK layout and replicate one column panel. Their solves use the selected
+backend, including ScaLAPACK or Software for Linear Algebra Targeting Exascale
+(SLATE). Incremental factor appends retain the backend's arithmetic.
+
+HS-SVD uses the selected products for the projection of appended columns and
+the rotation of the retained basis. Distributed basis rotation assigns output
+columns to ranks and gathers their results.
 
 Inputs and outputs use binary64 storage. GEMMul8 uses INT8 matrix products,
 20 coprime moduli, and its accurate scaling mode. Modular workspace is limited
@@ -16,7 +21,9 @@ to 256 MiB; input, output, and transfer buffers require separate storage.
 Buffers persist across calls. Inputs and results cross between host and device
 on each call.
 
-Products with any dimension below 128 use the native backend. The accurate
+Products with any global dimension below 128 use the native backend. A partition
+of a selected product keeps its arithmetic even when the local block is smaller.
+The accurate
 INT8 implementation supports inner dimensions up to 131072. A requested
 library that cannot load or execute raises an error.
 
@@ -59,7 +66,8 @@ packaged library, allocates a GPU, and records its hash with the device details.
 
 The `tests/test_training_product` executable checks products against binary128
 references. Its cases cover rectangular transposes and padded matrix views.
-It also checks Cholesky solve residuals.
+It also checks Cholesky factor and solve residuals. The distributed checks use
+one and four ranks with different block sizes, including a partial final panel.
 Setting `GPR_TRAINING_PRODUCT_LIB` requires those tests to execute the device
 products. Missing libraries and device errors fail the run.
 
