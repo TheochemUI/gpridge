@@ -3217,7 +3217,7 @@ bool restoreOieMeasuredClimb(NEBPath& path,
         if (!position.allFinite()) return false;
     }
     if (!restoreOiePathPositions(path, positions,
-                                /*preserve_climbing_marker=*/false)) {
+                                 /*preserve_climbing_marker=*/false)) {
         return false;
     }
     for (int i = 0; i < path.numImages(); ++i) {
