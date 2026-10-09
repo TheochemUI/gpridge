@@ -2035,8 +2035,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // A requested Cartesian stencil owns terminal index recovery. Its full
     // Hessian and weak-mode refinements decide acceptance in execute_search;
     // measuring a projected Hessian first duplicates oracle evaluations.
-    dimer.setRejectHigherIndexSurrogateConvergence(
-        cli.dimer_index_recovery && cli.oracle_stencil_output.empty());
+    dimer.setRejectHigherIndexSurrogateConvergence(cli.dimer_index_recovery);
     dimer.setExternalTerminalCertificate(!cli.oracle_stencil_output.empty());
     dimer.setIndexFrequencyResolution(cli.dimer_index_frequency_resolution);
     // UA-Dimer: rotate against the surrogate's force-variance metric.
