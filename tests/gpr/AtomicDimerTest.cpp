@@ -7561,10 +7561,10 @@ void AtomicDimerTest::verifyPreliminaryIndexProbeReturnsMeasuredMode(
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
     midpoint.G = gpr::Coord::Zero(1, 9);
     dimer.image1.R = reference + dimer.dimer_sep * orientation;
-    dimer.image1.G = (hessian * (dimer.image1.R - reference).transpose())
-                         .transpose();
+    dimer.image1.G =
+        (hessian * (dimer.image1.R - reference).transpose()).transpose();
     EXPECT_FALSE(dimer.recordMeasuredModeCertificate(midpoint, orientation,
-                                                      dimer.image1));
+                                                     dimer.image1));
     EXPECT_GT(dimer.latest_mode_curvature_, 0.0);
     std::size_t calls = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
@@ -7587,8 +7587,7 @@ void AtomicDimerTest::verifyPreliminaryIndexProbeReturnsMeasuredMode(
     ASSERT_EQ(proposal.cols(), reference.cols());
     EXPECT_NEAR(proposal.norm(), 1.0, 1e-12);
     EXPECT_NEAR(std::abs(proposal.row(0).dot(modes.col(0))), 1.0, 1e-12);
-    EXPECT_NEAR((proposal * hessian * proposal.transpose())(0, 0), -2.0,
-                1e-10);
+    EXPECT_NEAR((proposal * hessian * proposal.transpose())(0, 0), -2.0, 1e-10);
     EXPECT_EQ(totalRecoveryCalls(calls), coupled ? 6u : 4u);
     // A proposed orientation does not certify its own oracle endpoint.
     EXPECT_FALSE(dimer.measuredModeIsCertified());
