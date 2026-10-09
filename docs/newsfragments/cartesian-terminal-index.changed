@@ -1,3 +1,5 @@
 The dimer uses a requested Cartesian stencil to decide terminal index recovery,
 avoiding a separate projected Hessian measurement and terminal mode rotation.
 Searches without that stencil retain the adaptive index check.
+A higher-order rejection enables adaptive recovery between complete stencils;
+the full Cartesian certificate still decides whether the saddle is accepted.

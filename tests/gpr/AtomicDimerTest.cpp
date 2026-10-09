@@ -9326,7 +9326,7 @@ TEST_F(AtomicDimerTest, SuccessfulIndexOneEscapeConditionsEndpoint)
 }
 
 void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
-    bool restart, bool runtime_available)
+    bool restart, bool runtime_available, bool external)
 {
     initializeRecoveryCommunicator();
     const auto close_runtime = [](void* handle) {
@@ -9383,6 +9383,8 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
     dimer.early_params._use_adaptive_threshold = false;
     dimer.setUseHssvdAnalyticCurvature(true);
     dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.setExternalTerminalCertificate(external);
+    ASSERT_EQ(dimer.measuredIndexRecoveryEnabled(), !external);
     dimer.kappa_dimer_client_ =
         std::make_unique<gpr::neb::DestRgsaddleClient>();
     if (runtime_available) {
@@ -9445,6 +9447,7 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
         dimer.middle_point_final = midpoint;
         ASSERT_TRUE(dimer.restartFromHigherOrderPoint(
             hessian, kick, gpr::Observation(), oracle));
+        EXPECT_TRUE(dimer.measuredIndexRecoveryEnabled());
         recovery = dimer.middle_point_init;
     } else {
         dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
@@ -9504,6 +9507,16 @@ TEST_F(AtomicDimerTest, UnavailableSurrogateEscapeRetainsUnconsumedCurvature)
 TEST_F(AtomicDimerTest, HigherOrderFallbackWithoutRuntimeConditionsPrefit)
 {
     verifyMeasuredFallbackConsumesFittedCurvature(true, false);
+}
+
+TEST_F(AtomicDimerTest, FullStencilRejectionEnablesMeasuredIndexRecovery)
+{
+    verifyMeasuredFallbackConsumesFittedCurvature(true, true, true);
+}
+
+TEST_F(AtomicDimerTest, FullStencilRejectionRecoversWithoutSaddleRuntime)
+{
+    verifyMeasuredFallbackConsumesFittedCurvature(true, false, true);
 }
 
 void AtomicDimerTest::verifyIdenticalMidpointRetainsFittedModel(bool supplied)

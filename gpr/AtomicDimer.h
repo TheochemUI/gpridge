@@ -1444,6 +1444,9 @@ private:
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
     bool external_terminal_certificate_ = false;
+    /// A measured higher-order point requires adaptive recovery before
+    /// another complete terminal stencil can decide acceptance.
+    bool higher_order_restart_ = false;
     /// Order-one search on the fitted surrogate from a measured higher-order
     /// point. Measures and retains a distinct endpoint inside the trust
     /// region; the caller checks physical convergence and saddle index.
@@ -1783,7 +1786,8 @@ public:
     }
     [[nodiscard]] bool measuredIndexRecoveryEnabled() const noexcept
     {
-        return want_second_negative_mode_ && !external_terminal_certificate_;
+        return want_second_negative_mode_ &&
+               (!external_terminal_certificate_ || higher_order_restart_);
     }
     /// Hand a force-converged point with a measured negative direction to
     /// the caller's complete-Hessian certificate without rotating its mode.
