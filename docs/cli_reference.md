@@ -82,6 +82,7 @@ example, precedence rules, and the exact binary field list.
 | `--midrun-realign <bool>` | bool | false | IRA-align each image onto its predecessor at the reparam cadence. GP-transparent. |
 | `--seed <N>` | uint | 42 | RNG seed. |
 | `--linalg-threads <N>` | int | 1 | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
+| `--oracle-batch-chunk <K>` | int | 0 | Oracle points per batch chunk shared out over the MPI ranks. `0` shares the points of a step out one by one and evaluates every point a rank owns in one call through the potential's batch surface; `K` cuts a step into contiguous chunks of `K` points, one call each, so an engine whose batched forward depends on the batch composition (a UMA band package traced at a fixed batch size) returns the same values at every rank count once `K` is that batch size. |
 | `--geodesic-retraction <bool>` | bool | false | With a geodesic path, retract every band step in the image's internal coordinates (true) or take the Cartesian step (false). Default false. |
 | `--neb-hold-refined-spacing <bool>` | bool | true | A refined band attempt holds the chord-leak equidistribution spacing through spring rest lengths. Off: the resampled band relaxes under the plain springs. |
 
