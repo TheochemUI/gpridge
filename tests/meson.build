@@ -315,6 +315,10 @@ test_array = [  #
         files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
     ],
     [
+        'test_loo_objective_backend',
+        files('gpr/ml/gp/LooObjectiveBackendTest.cpp'),
+    ],
+    [
         'test_band_variance_resolved',
         files('gpr/neb/BandVarianceResolvedTest.cpp'),
     ],
