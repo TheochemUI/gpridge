@@ -169,7 +169,8 @@ TEST(StencilIndex, SignedWeakBlockUsesTheSameMeasurementsAndCompleteTail)
         hessian.diagonal().segment<3>(1).setConstant(0.01);
         hessian(1, 4) = hessian(4, 1) = coupling;
         Eigen::Index calls = 0;
-        const auto measure = [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+        const auto measure =
+            [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
             calls += points.cols();
             return (hessian * points).transpose();
         };
@@ -208,8 +209,8 @@ TEST(StencilIndex, RotatedEnvelopeBoundsEverySymmetricErrorAndTailVertex)
             unsigned bit = 0;
             for (Eigen::Index i = 0; i < 3; ++i)
                 for (Eigen::Index j = i; j < 3; ++j) {
-                    const double error = (vertex & (1u << bit++)) ? errors(i, j)
-                                                                  : -errors(i, j);
+                    const double error =
+                        (vertex & (1u << bit++)) ? errors(i, j) : -errors(i, j);
                     actual(i, j) += error;
                     actual(j, i) = actual(i, j);
                 }

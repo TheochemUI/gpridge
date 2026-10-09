@@ -133,9 +133,7 @@ def test_signed_weak_block_retains_the_complete_tail_without_extra_calls(couplin
         displacement = positions - atoms.positions.ravel()
         return displacement @ chart @ hessian @ chart.T
 
-    report = refined_positive_complement(
-        atoms, curvatures, modes, 0.02, 0.01, measure
-    )
+    report = refined_positive_complement(atoms, curvatures, modes, 0.02, 0.01, measure)
     assert len(retained) == report["measurements"] == 12
     assert report["negative_upper_bound"] < 0
     assert np.linalg.eigvalsh(report["comparison_matrix"])[0] < 0
@@ -150,7 +148,9 @@ def test_rotated_envelope_bounds_every_error_and_tail_vertex(scale):
     from validate_saddle import rotated_positive_comparison
 
     block = np.eye(3) * 0.1 + np.full((3, 3), 0.9)
-    errors = np.array([[0.002, 0.003, 0.005], [0.003, 0.02, 0.004], [0.005, 0.004, 0.001]])
+    errors = np.array(
+        [[0.002, 0.003, 0.005], [0.003, 0.02, 0.004], [0.005, 0.004, 0.001]]
+    )
     coupling = np.array([[0.005, 0.01, 0.02]])
     report = rotated_positive_comparison(
         scale * block, scale * errors, scale * coupling, np.array([0.5 * scale]), 0.0
