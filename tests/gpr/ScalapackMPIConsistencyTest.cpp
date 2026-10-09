@@ -29,9 +29,55 @@
 #include <mpi.h>
 
 #include "../../gpr/linalg/DistributedState.h"
+#include "../../gpr/linalg/TrainingCholesky.h"
 #endif
 
 namespace {
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(TrainingCholeskyMPI, FactorAndSolveMatchAcrossProcessGrids)
+{
+    struct ProductSelection {
+        ProductSelection() {
+            const char* library = std::getenv("GPR_TRAINING_PRODUCT_LIB");
+            gpr::linalg::configureTrainingProductLibrary(library ? library : "");
+        }
+        ~ProductSelection() { gpr::linalg::configureTrainingProductLibrary(""); }
+    } selection;
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    constexpr int n = 641;
+    const Eigen::MatrixXd a = Eigen::MatrixXd::NullaryExpr(n, 173, [](int i, int j) {
+        return std::sin((i + 1) * 0.17 + (j + 1) * 0.31 + 0.4);
+    });
+    Eigen::MatrixXd covariance = a * a.transpose();
+    covariance.diagonal().array() += 0.25;
+    Eigen::MatrixXd reference = covariance;
+    ASSERT_TRUE(gpr::linalg::trainingCholeskyLower(reference));
+    for (int block_size: {31, 64}) {
+        state.configure(block_size, 0);
+        int descriptor[9];
+        Eigen::MatrixXd input = covariance;
+        input.triangularView<Eigen::StrictlyUpper>().setConstant(
+            std::numeric_limits<double>::quiet_NaN());
+        auto values = state.scatter(input, n, n, descriptor);
+        ASSERT_TRUE(gpr::linalg::trainingCholeskyDistributed(
+            values.data(), descriptor, n, state));
+        Eigen::MatrixXd lower = state.gather(values.data(), descriptor, n, n);
+        lower.triangularView<Eigen::StrictlyUpper>().setZero();
+        EXPECT_LT((lower * lower.transpose() - covariance).norm() / covariance.norm(),
+                  1e-14);
+        EXPECT_LT((lower - reference).norm() / reference.norm(), 1e-12);
+        const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
+        Eigen::VectorXd solution = lower.triangularView<Eigen::Lower>().solve(rhs);
+        lower.transpose().triangularView<Eigen::Upper>().solveInPlace(solution);
+        EXPECT_LT((covariance * solution - rhs).norm() /
+                      (covariance.norm() * solution.norm() + rhs.norm()),
+                  1e-14);
+    }
+    state.configure(0, 0);
+}
+#endif
 
 class ScalapackMPIConsistencyTest : public ::testing::Test {
 protected:
