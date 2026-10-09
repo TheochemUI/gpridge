@@ -8,8 +8,8 @@ For Cholesky factors of order 512 or greater, the selected path uses panels of
 256 columns. Native arithmetic factors each diagonal panel and solves its
 border; Scheme II updates the trailing matrix. Distributed factors retain their
 ScaLAPACK layout and replicate one column panel. Their solves use the selected
-backend, including ScaLAPACK or Software for Linear Algebra Targeting Exascale
-(SLATE). Incremental factor appends retain the backend's arithmetic.
+backend, including ScaLAPACK or SLATE (Software for Linear Algebra Targeting Exascale).
+Incremental factor appends retain the backend's arithmetic.
 
 HS-SVD uses the selected products for the projection of appended columns and
 the rotation of the retained basis. Distributed basis rotation assigns output
@@ -21,8 +21,8 @@ to 256 MiB; input, output, and transfer buffers require separate storage.
 Buffers persist across calls. Inputs and results cross between host and device
 on each call.
 
-Products with any global dimension below 128 use the native backend. A partition
-of a selected product keeps its arithmetic even when the local block is smaller.
+Small products use native arithmetic when any global dimension is below 128.
+Distributed products retain the selected arithmetic on smaller local blocks.
 The accurate
 INT8 implementation supports inner dimensions up to 131072. A requested
 library that cannot load or execute raises an error.
@@ -67,7 +67,8 @@ packaged library, allocates a GPU, and records its hash with the device details.
 The `tests/test_training_product` executable checks products against binary128
 references. Its cases cover rectangular transposes and padded matrix views.
 It also checks Cholesky factor and solve residuals. The distributed checks use
-one and four ranks with different block sizes, including a partial final panel.
+one and four ranks with different block sizes, including a last panel shorter
+than 256 columns.
 Setting `GPR_TRAINING_PRODUCT_LIB` requires those tests to execute the device
 products. Missing libraries and device errors fail the run.
 
