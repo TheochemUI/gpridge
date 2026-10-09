@@ -205,6 +205,10 @@ struct StencilIndexCertificate {
     double weak_block_error = std::numeric_limits<double>::infinity();
     Eigen::MatrixXd hessian;
     Eigen::VectorXd escape;
+    /// The higher-order verdict came from the refined weak block: the
+    /// second negative mode is a weak mode whose refined curvature is
+    /// negative beyond its error, not a mode the coarse stencil resolves.
+    bool weak_higher_order = false;
     /// The softest weak mode of the stencil as a Cartesian unit direction,
     /// the mean gradient of its coarse refinement pair and the step of
     /// that pair; empty until a weak mode is refined. With the centre
@@ -421,6 +425,7 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
         if (pair.info() == Eigen::Success) {
             out.negative_pair_upper = pair.eigenvalues()(1) + allowance;
             out.higher_order = out.negative_pair_upper < 0.0;
+            out.weak_higher_order = out.higher_order;
             if (out.higher_order) out.escape = positive_modes * mode;
         }
     }
@@ -476,11 +481,16 @@ inline WeakModeContinuation weakModeContinuation(
     return out;
 }
 
-/// What the search does with the verdict of a complete stencil. A higher-order
-/// midpoint is always left. A midpoint whose weak modes are not certified
-/// positive is continued from, at most `maximum_continuations` times; after
-/// that it is returned with the verdict recorded as uncertified, so a run
-/// that cannot certify a flat or zero mode ends and says so.
+/// What the search does with the verdict of a complete stencil. A midpoint
+/// whose coarse stencil resolves a second negative mode is left by the
+/// order-one escape. A midpoint whose weak modes are not certified positive,
+/// or whose second negative mode is a weak mode (its curvature changes along
+/// the flat valley it spans, so the escape moves far for a tiny descent), is
+/// continued from along the weak mode, at most `maximum_continuations`
+/// times; after that a weak higher-order midpoint is left by the escape
+/// while `higher_order` allows it, and an uncertified one is returned with
+/// the verdict recorded, so a run that cannot certify a flat or zero mode
+/// ends and says so.
 enum class StencilAction {
     Accept,
     LeaveHigherOrder,
@@ -488,16 +498,21 @@ enum class StencilAction {
     AcceptUncertified
 };
 
-inline StencilAction nextStencilAction(bool higher_order, bool weak_uncertified,
+inline StencilAction nextStencilAction(bool higher_order,
+                                       bool weak_higher_order,
+                                       bool weak_uncertified,
                                        int& continuations,
                                        int maximum_continuations)
 {
+    if (higher_order && !weak_higher_order)
+        return StencilAction::LeaveHigherOrder;
+    if (!weak_higher_order && !weak_uncertified) return StencilAction::Accept;
+    if (continuations < maximum_continuations) {
+        ++continuations;
+        return StencilAction::ContinueUncertified;
+    }
     if (higher_order) return StencilAction::LeaveHigherOrder;
-    if (!weak_uncertified) return StencilAction::Accept;
-    if (continuations >= maximum_continuations)
-        return StencilAction::AcceptUncertified;
-    ++continuations;
-    return StencilAction::ContinueUncertified;
+    return StencilAction::AcceptUncertified;
 }
 
 /// Refine the uncertainty that prevents a terminal decision. A weak block
