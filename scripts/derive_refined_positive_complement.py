@@ -92,14 +92,19 @@ for signs in product((-1, 1), repeat=6):
     for (i, j), sign in zip(upper, signs):
         perturbation[i, j] = perturbation[j, i] = sign * error_matrix[i, j]
     transformed_error = rotation.T * perturbation * rotation
-    assert all(abs(transformed_error[i, j]) <= rotated_error[i, j]
-               for i in range(3) for j in range(3))
+    assert all(
+        abs(transformed_error[i, j]) <= rotated_error[i, j]
+        for i in range(3)
+        for j in range(3)
+    )
     rotation_vertices += 1
 tail_envelope = sp.Matrix([[1, 2, 4]]) / 200
 for signs in product((-1, 1), repeat=3):
     tail_action = sp.Matrix([[signs[i] * tail_envelope[i] for i in range(3)]])
-    assert all(abs((tail_action * rotation)[i]) <=
-               (tail_envelope * absolute_rotation)[i] for i in range(3))
+    assert all(
+        abs((tail_action * rotation)[i]) <= (tail_envelope * absolute_rotation)[i]
+        for i in range(3)
+    )
     rotation_vertices += 1
 
 # Normalized Cartesian displacements recover actions of a mass-weighted
