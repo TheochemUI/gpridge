@@ -1320,31 +1320,12 @@ bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
     EigenMatrix& K_post, const bool diagonal_only)
 {
     if (!prepareVarianceSubset(positions)) return false;
-#ifdef GPR_LINALG_SCALAPACK
-    const Eigen::Index channels = variance_subset_rows_.cols();
-    const Eigen::Index observations = variance_subset_rows_.rows() / channels;
-    EigenMatrix training_rows(variance_subset_rows_.rows(), channels);
-    Eigen::VectorXd training_indices(variance_subset_indices_.size());
-    for (Eigen::Index observation = 0; observation < observations;
-         ++observation)
-        for (Eigen::Index channel = 0; channel < channels; ++channel) {
-            const Eigen::Index source = channel * observations + observation;
-            const Eigen::Index destination = observation * channels + channel;
-            training_rows.row(destination) = variance_subset_rows_.row(source);
-            training_indices(destination) = variance_subset_indices_(source);
-        }
-    calculateCholeskyPosteriorCovarianceDistributed(
-        *variance_subset_backend_, variance_subset_factor_, training_rows,
-        training_indices, query_rows, query_indices, prior, K_post,
-        diagonal_only);
-#else
     EigenMatrix cross;
     if (!varianceSubsetSolve(query_rows, query_indices, cross)) return false;
     if (diagonal_only)
         K_post = prior.col(0) - cross.colwise().squaredNorm().transpose();
     else
         K_post = prior - cross.transpose() * cross;
-#endif
     ++variance_subset_queries_;
     return true;
 }
