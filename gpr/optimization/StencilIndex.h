@@ -373,11 +373,11 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
             if (lower.info() != Eigen::Success) return out;
             out.weak_block_lower = lower.eigenvalues()(0) - allowance;
             if (weak > 1 && out.weak_block_lower <= 0.0)
-                out.weak_block_lower = std::max(
-                    out.weak_block_lower,
-                    rotatedPositiveRestrictionLowerBound(
-                        symmetric, errors, Eigen::MatrixXd(0, weak),
-                        Eigen::VectorXd(0), allowance));
+                out.weak_block_lower =
+                    std::max(out.weak_block_lower,
+                             rotatedPositiveRestrictionLowerBound(
+                                 symmetric, errors, Eigen::MatrixXd(0, weak),
+                                 Eigen::VectorXd(0), allowance));
         }
         // The entrywise envelope bounds this Rayleigh quotient without
         // assigning errors from other directions to it. Coupling to the
