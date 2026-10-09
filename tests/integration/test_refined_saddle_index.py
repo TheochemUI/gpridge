@@ -112,3 +112,57 @@ def test_refinement_resolves_the_lowest_mode_without_accepting_a_minimum(lowest)
         assert report["index_refinement"]["negative_upper_bound"] >= 0
         assert report["n_imaginary"] == 0
     np.testing.assert_array_equal(atoms.positions.ravel(), calculator.center)
+
+
+@pytest.mark.parametrize("coupling", [0.0, 0.1])
+def test_signed_weak_block_retains_the_complete_tail_without_extra_calls(coupling):
+    from validate_saddle import refined_positive_complement
+
+    atoms = Atoms("H4", positions=[[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    modes = vibrational_basis(atoms)
+    curvatures = np.array([-2.0, 0.0, 0.0, 0.0, 1.0, 2.0])
+    hessian = np.diag(curvatures)
+    hessian[1:4, 1:4] = 0.009
+    hessian[np.arange(1, 4), np.arange(1, 4)] = 0.01
+    hessian[1, 4] = hessian[4, 1] = coupling
+    chart = np.sqrt(np.repeat(atoms.get_masses(), 3))[:, None] * modes
+    retained = []
+
+    def measure(positions):
+        retained.extend(positions)
+        displacement = positions - atoms.positions.ravel()
+        return displacement @ chart @ hessian @ chart.T
+
+    report = refined_positive_complement(
+        atoms, curvatures, modes, 0.02, 0.01, measure
+    )
+    assert len(retained) == report["measurements"] == 12
+    assert report["negative_upper_bound"] < 0
+    assert np.linalg.eigvalsh(report["comparison_matrix"])[0] < 0
+    assert (report["positive_lower_bound"] > 0) == (coupling == 0)
+    assert report["positive_lower_bound"] <= np.linalg.eigvalsh(hessian[1:, 1:])[0]
+
+
+@pytest.mark.parametrize("scale", [1e-6, 1.0, 1e6])
+def test_rotated_envelope_bounds_every_error_and_tail_vertex(scale):
+    from itertools import product
+
+    from validate_saddle import rotated_positive_comparison
+
+    block = np.eye(3) * 0.1 + np.full((3, 3), 0.9)
+    errors = np.array([[0.002, 0.003, 0.005], [0.003, 0.02, 0.004], [0.005, 0.004, 0.001]])
+    coupling = np.array([[0.005, 0.01, 0.02]])
+    report = rotated_positive_comparison(
+        scale * block, scale * errors, scale * coupling, np.array([0.5 * scale]), 0.0
+    )
+    bound = report["positive_lower_bound"]
+    assert bound > 0
+    upper = np.triu_indices(3)
+    for signs in product([-1, 1], repeat=9):
+        actual = np.zeros((4, 4))
+        actual[:3, :3] = block
+        actual[upper] += np.asarray(signs[:6]) * errors[upper]
+        actual[(upper[1], upper[0])] = actual[upper]
+        actual[3, :3] = actual[:3, 3] = np.asarray(signs[6:]) * coupling[0]
+        actual[3, 3] = 0.5
+        assert bound <= np.linalg.eigvalsh(scale * actual)[0]
