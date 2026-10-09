@@ -7112,6 +7112,89 @@ TEST_F(AtomicDimerTest, WeakNegativeModelComplementAcceptsMeasuredPositiveMode)
     verifyWeakNegativeModelComplement(0.001);
 }
 
+TEST_F(AtomicDimerTest,
+       NegativeModelComplementBeyondResolutionIsFoundAndEscaped)
+{
+    verifyWeakNegativeModelComplement(-0.05);
+}
+
+void AtomicDimerTest::verifyWeakModeRestart()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surrogate(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    const gpr::Observation training = surrogate.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.transition_param.max_step_length = 0.05;
+    EXPECT_EQ(dimer.getMaxStepLength(), 0.05);
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const auto [pair_energy, pair_gradient] = surrogate(x);
+        *energy = pair_energy;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -pair_gradient;
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    dimer.middle_point_final = midpoint;
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(reference.cols());
+    direction(3) = 1.0;
+    direction(6) = -1.0;
+    direction.normalize();
+    // The rows the stencil refinement measured become training rows; the
+    // moved point is measured once and is the next start.
+    gpr::Observation rows;
+    rows.R.resize(2, reference.cols());
+    rows.R.row(0) = reference.row(0) + 0.01 * direction.transpose();
+    rows.R.row(1) = reference.row(0) - 0.01 * direction.transpose();
+    rows.E.resize(2, 1);
+    rows.G.resize(2, reference.cols());
+    for (Eigen::Index i = 0; i < 2; ++i) {
+        const auto [energy, gradient] =
+            surrogate(Eigen::VectorXd(rows.R.row(i).transpose()));
+        rows.E(i, 0) = energy;
+        rows.G.row(i) = gradient.transpose();
+    }
+    const Eigen::Index before = dimer.all_obs.R.rows();
+    ASSERT_TRUE(dimer.restartAlongWeakMode(direction, 0.02, rows, oracle));
+    const auto measured = totalRecoveryCalls(calls);
+    EXPECT_EQ(measured, 1u);
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(), before + 2 + 1);
+    ASSERT_EQ(dimer.middle_point_init.R.rows(), 1);
+    EXPECT_LT((dimer.middle_point_init.R.row(0) - reference.row(0) -
+               0.02 * direction.transpose())
+                  .norm(),
+              1e-12);
+    EXPECT_TRUE(dimer.middle_point_init.G.allFinite());
+    EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+    // An empty direction, a zero length or a mismatched size is refused
+    // without a call.
+    EXPECT_FALSE(dimer.restartAlongWeakMode(Eigen::VectorXd(), 0.02,
+                                            gpr::Observation(), oracle));
+    EXPECT_FALSE(dimer.restartAlongWeakMode(direction, 0.0,
+                                            gpr::Observation(), oracle));
+    EXPECT_FALSE(dimer.restartAlongWeakMode(direction.head(3), 0.02,
+                                            gpr::Observation(), oracle));
+    EXPECT_EQ(dimer.getTotalForceCalls(), measured);
+}
+
+TEST_F(AtomicDimerTest, WeakModeRestartMovesTheStartAlongTheMode)
+{
+    verifyWeakModeRestart();
+}
+
 void AtomicDimerTest::verifyRefinedTransportedNegativePair()
 {
     initializeRecoveryCommunicator();
