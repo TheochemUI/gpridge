@@ -19,7 +19,12 @@ extensions = [
     "sphinx.ext.intersphinx",
     "sphinx_sitemap",
     "myst_parser",
+    "sphinx.ext.napoleon",
 ]
+# The Python bindings document parameters in numpy style; napoleon turns
+# those sections into field lists instead of definition lists.
+napoleon_numpy_docstring = True
+napoleon_google_docstring = False
 
 templates_path = ["_templates"]
 exclude_patterns = []
