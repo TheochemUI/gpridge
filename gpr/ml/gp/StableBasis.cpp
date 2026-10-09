@@ -24,6 +24,7 @@
 
 #include "../../linalg/BackendContext.h"
 #include "../../linalg/CusolverEigh.h"
+#include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -1414,7 +1415,7 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     const Eigen::MatrixXd C = cross_old_new;
     const Eigen::MatrixXd D = 0.5 * (new_kernel + new_kernel.transpose());
 
-    const Eigen::MatrixXd UtC = U.transpose() * C;
+    const Eigen::MatrixXd UtC = linalg::trainingProduct(U, C, true);
     const Eigen::MatrixXd residual = C - U * UtC;
 
     Eigen::MatrixXd Q(n_old, 0);
@@ -1448,7 +1449,7 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     projected.block(0, r_old + q, r_old, n_new) = UtC;
     projected.block(r_old + q, 0, n_new, r_old) = UtC.transpose();
     if (q > 0) {
-        const Eigen::MatrixXd QtC = Q.transpose() * C;
+        const Eigen::MatrixXd QtC = linalg::trainingProduct(Q, C, true);
         projected.block(r_old, r_old + q, q, n_new) = QtC;
         projected.block(r_old + q, r_old, n_new, q) = QtC.transpose();
     }
@@ -1527,9 +1528,12 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
         }
 #endif
         if (!multiplied) {
-            auto* gpu = availableGpuEigensolver(backend().mpi());
-            if (!(gpu != nullptr && gpu->gemmNN(P, Zr, Psi_))) {
-                Psi_.noalias() = P * Zr;
+            Psi_.resize(P.rows(), Zr.cols());
+            if (!linalg::tryTrainingProduct(P, Zr, Psi_)) {
+                auto* gpu = availableGpuEigensolver(backend().mpi());
+                if (!(gpu != nullptr && gpu->gemmNN(P, Zr, Psi_))) {
+                    Psi_.noalias() = P * Zr;
+                }
             }
         }
     }
