@@ -178,6 +178,8 @@ endif
 # calls mi_* and stays on the Cartesian difference.
 minimage_dep = dependency('minimage', version: '>=0.1.4', fallback: ['minimage', 'minimage_dep'])
 gpr_optim_deps += minimage_dep
+linkcell_dep = dependency('linkcell', version: '>=0.3.7', fallback: ['linkcell', 'linkcell_dep'], default_options: ['with_tests=false', 'with_examples=false', 'with_gpulite=disabled'])
+gpr_optim_deps += linkcell_dep
 
 # Version-script path for UMA+OpenBLAS. Empty unless that pair is on.
 # link_depends so a map edit relinks libgpr_optim / gprn / gprd.
