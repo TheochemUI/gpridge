@@ -535,6 +535,46 @@ TEST(ScalapackBackendTest, SlateRestoresNestedBudgetAfterDenseThreadChanges)
     EXPECT_LT((covariance * solution - rhs).norm(), 1e-12);
 }
 
+TEST(ScalapackBackendTest, SlateRepeatedInverseWithTwoTaskWorkers)
+{
+    struct ThreadBudgetRestore {
+        int dense = gpr::linalg::configuredLinalgThreads();
+        int workers = gpr::linalg::LocalExecutor().concurrency();
+        ~ThreadBudgetRestore()
+        {
+            gpr::linalg::configureKernelThreads(workers);
+            gpr::linalg::configureLinalgThreads(dense);
+            gpr::linalg::slate_kernels::configure_nested_blas_threading();
+        }
+    } restore;
+    gpr::linalg::configureKernelThreads(1);
+    gpr::linalg::configureLinalgThreads(2);
+    ScopedDistributedGrid grid(16, 0);
+    auto& state = gpr::linalg::DistributedState::instance();
+    const int n = 193;
+    gpr::EigenMatrix covariance(n, n);
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i)
+            covariance(i, j) =
+                std::exp(-0.05 * std::abs(i - j)) + (i == j ? 1.0 : 0.0);
+
+    for (int repeat = 0; repeat < 16; ++repeat) {
+        SCOPED_TRACE(repeat);
+        int descriptor[9];
+        auto local = state.scatter(covariance, n, n, descriptor);
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(
+            local.data(), descriptor, n));
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(
+            local.data(), descriptor, n));
+        const gpr::EigenMatrix lower =
+            state.gather(local.data(), descriptor, n, n, true);
+        const gpr::EigenMatrix inverse = lower.selfadjointView<Eigen::Lower>();
+        const gpr::EigenMatrix residual =
+            covariance * inverse - gpr::EigenMatrix::Identity(n, n);
+        EXPECT_LT(residual.cwiseAbs().maxCoeff(), 1e-11);
+    }
+}
+
 TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
 {
     auto& st = gpr::linalg::DistributedState::instance();
