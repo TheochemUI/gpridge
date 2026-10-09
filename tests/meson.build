@@ -760,6 +760,23 @@ foreach test : test_array
                 timeout: 30,
             )
         endforeach
+        foreach ranks : ['2', '4']
+            test(
+                'test_dimer_refit_decisions_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    test_executable,
+                    '--gtest_filter=AtomicDimerTest.Refit*EveryRank',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                depends: escape_runtime_fixture,
+                timeout: 120,
+            )
+        endforeach
         test(
             'test_dimer_curvature_covariance_np4',
             mpiexec,
