@@ -53,9 +53,13 @@ public:
     /// @param library  path or soname handed to dlopen (RTLD_LOCAL).
     /// @param config   capnp flat-array message for the engine's params arm.
     /// @param err      failure detail when construction returns nullptr.
+    /// @param torch_cuda  the engine evaluates on a CUDA device: load the
+    ///     libtorch_cuda runtime next to the libtorch_cpu the engine brought
+    ///     in before the engine is created. A torch engine links libtorch_cpu
+    ///     only, and the CUDA hooks register when libtorch_cuda is loaded.
     static std::unique_ptr<EnginePotential> open(
         const std::string& library, const std::vector<unsigned char>& config,
-        std::string& err);
+        std::string& err, bool torch_cuda = false);
 
     ~EnginePotential();
     EnginePotential(const EnginePotential&) = delete;
@@ -117,6 +121,8 @@ private:
     void* pot_ = nullptr;
     void* force_ = nullptr;
     void* batch_ = nullptr;
+    /// The CUDA torch runtime loaded for this engine; it stays loaded.
+    void* torch_cuda_ = nullptr;
     void* destroy_ = nullptr;
     void* model_state_ = nullptr;
     void* hint_ = nullptr;

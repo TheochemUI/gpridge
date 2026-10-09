@@ -313,7 +313,9 @@ std::unique_ptr<EnginePotential> openEngine(const EngineRequest& request,
     EngineBinding local;
     EngineBinding& target = binding != nullptr ? *binding : local;
     if (!resolveEngine(request, target, err)) return nullptr;
-    auto engine = EnginePotential::open(target.library, target.config, err);
+    const bool torch_cuda = request.device.rfind("cuda", 0) == 0;
+    auto engine =
+        EnginePotential::open(target.library, target.config, err, torch_cuda);
     if (!engine && !target.searched.empty() &&
         target.library.find('/') == std::string::npos) {
         // The name was found nowhere: say where it was looked for.

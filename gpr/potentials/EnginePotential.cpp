@@ -29,6 +29,29 @@ using state_fn = unsigned long long (*)(const RgpotEnginePot*);
 using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,
                         std::size_t);
 
+/// Directory of the libtorch_cpu the loader brought in with @p handle,
+/// or empty when the engine does not use torch.
+std::string torchLibraryDirectory(void* handle)
+{
+    struct link_map* map = nullptr;
+    if (dlinfo(handle, RTLD_DI_LINKMAP, &map) != 0 || map == nullptr) {
+        return {};
+    }
+    // The link map is one chain over every object of the namespace; the
+    // engine's own entry sits somewhere inside it.
+    while (map->l_prev != nullptr) map = map->l_prev;
+    for (; map != nullptr; map = map->l_next) {
+        if (map->l_name == nullptr) continue;
+        const std::string name(map->l_name);
+        const std::string tail = "/libtorch_cpu.so";
+        if (name.size() > tail.size() &&
+            name.compare(name.size() - tail.size(), tail.size(), tail) == 0) {
+            return name.substr(0, name.size() - tail.size() + 1);
+        }
+    }
+    return {};
+}
+
 std::string describeStatus(const std::string& library, int status)
 {
     return library + ": engine evaluation " +
@@ -46,7 +69,7 @@ EngineError::EngineError(std::string library, int status,
 
 std::unique_ptr<EnginePotential> EnginePotential::open(
     const std::string& library, const std::vector<unsigned char>& config,
-    std::string& err)
+    std::string& err, bool torch_cuda)
 {
     if (library.empty()) {
         err = "no engine library for this oracle";
@@ -85,6 +108,32 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
         return nullptr;
     }
 
+    void* cuda_runtime = nullptr;
+    if (torch_cuda) {
+        // libtorch_cuda registers the CUDA device hooks with the
+        // libtorch_cpu already loaded for the engine; the loader resolves
+        // its libtorch_cpu dependency to that same instance.
+        const std::string torch_dir = torchLibraryDirectory(handle);
+        if (torch_dir.empty()) {
+            dlclose(handle);
+            err = library +
+                  ": a CUDA device was requested but the engine loads no "
+                  "libtorch_cpu";
+            return nullptr;
+        }
+        const std::string cuda_library = torch_dir + "libtorch_cuda.so";
+        cuda_runtime = dlopen(cuda_library.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (cuda_runtime == nullptr) {
+            const char* e = dlerror();
+            dlclose(handle);
+            err = "dlopen " + cuda_library + ": " +
+                  (e != nullptr ? e : "unknown") +
+                  " (a CUDA device needs the CUDA build of torch next to "
+                  "the engine's libtorch_cpu)";
+            return nullptr;
+        }
+    }
+
     char errbuf[1024]{};
     RgpotEnginePot* pot = create(config.empty() ? nullptr : config.data(),
                                  config.size(), errbuf, sizeof errbuf);
@@ -99,6 +148,7 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
     self->pot_ = pot;
     self->force_ = reinterpret_cast<void*>(force);
     self->batch_ = dlsym(handle, "rgpot_engine_force_batch");
+    self->torch_cuda_ = cuda_runtime;
     self->destroy_ = reinterpret_cast<void*>(destroy);
     self->model_state_ = dlsym(handle, "rgpot_engine_model_state");
     self->hint_ = dlsym(handle, "rgpot_engine_hint");
