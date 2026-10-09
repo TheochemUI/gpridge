@@ -255,20 +255,22 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
     if (trainingCholeskySelected(n)) {
-        if (!trainingCholeskyDistributed(K_distributed.data(), local_desc, n, st))
+        if (!trainingCholeskyDistributed(K_distributed.data(), local_desc, n,
+                                         st))
             return false;
     } else {
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc, n, st)) {
-        return false;
-    }
+        if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc, n,
+                                        st)) {
+            return false;
+        }
 #else
-    int info = 0;
-    int one = 1;
-    pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc, &info);
-    if (info != 0) {
-        return false;
-    }
+        int info = 0;
+        int one = 1;
+        pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc, &info);
+        if (info != 0) {
+            return false;
+        }
 #endif
     }
 
