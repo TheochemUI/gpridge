@@ -16,8 +16,8 @@ bool trainingCholeskySelected(Eigen::Index order);
 class DistributedState;
 /// Preserve the supplied block-cyclic layout. Replicated workspace is one
 /// column panel, not the covariance matrix. All ranks call this collectively.
-bool trainingCholeskyDistributed(double* lower, const int* descriptor, int order,
-                                  const DistributedState& state);
+bool trainingCholeskyDistributed(double* lower, const int* descriptor,
+                                 int order, const DistributedState& state);
 #endif
 
 }  // namespace gpr::linalg
