@@ -996,8 +996,7 @@ inline Eigen::VectorXd forward_solve(
     }
 
     int desc_b[9], ncols = 1;
-    EigenMatrix B = b;
-    std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
+    std::vector<double> b_buf = st.scatter_colvector_root(b, m, desc_b);
     cached_trsm_left_lower(m, ncols, b_buf.data(), desc_b,
                            /*transpose=*/false, "forward_solve", st);
     EigenMatrix X = st.gather(b_buf.data(), desc_b, m, ncols);
@@ -1018,8 +1017,7 @@ inline Eigen::VectorXd back_solve(
     }
 
     int desc_b[9], ncols = 1;
-    EigenMatrix B = b;
-    std::vector<double> x_buf = st.scatter(B, m, ncols, desc_b);
+    std::vector<double> x_buf = st.scatter_colvector_root(b, m, desc_b);
     cached_trsm_left_lower(m, ncols, x_buf.data(), desc_b,
                            /*transpose=*/true, "back_solve", st);
     EigenMatrix X = st.gather(x_buf.data(), desc_b, m, ncols);
