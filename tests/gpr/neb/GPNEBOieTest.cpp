@@ -4047,6 +4047,131 @@ TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
     EXPECT_FALSE(path.image(2).is_climbing);
 }
 
+TEST(GPNEBTest, OieMeasuredClimbRestoreReusesTheSaddleObservation)
+{
+    Eigen::VectorXd init(3), final_state(3);
+    init << -1.0, 0.0, 0.0;
+    final_state << 1.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    const auto oracle = [](const Eigen::VectorXd& x) {
+        Eigen::VectorXd gradient(3);
+        gradient << -4.0 * x(0) * (1.0 - x(0) * x(0)), x(1), x(2);
+        const double energy = std::pow(1.0 - x(0) * x(0), 2) +
+                              0.5 * (x(1) * x(1) + x(2) * x(2));
+        return std::make_pair(energy, gradient);
+    };
+    std::vector<Eigen::VectorXd> positions;
+    for (int i = 0; i < path.numImages(); ++i) {
+        auto& image = path.image(i);
+        positions.push_back(image.positions);
+        const auto [energy, gradient] = oracle(image.positions);
+        image.energy = energy;
+        image.gradient = gradient;
+        image.evaluated = true;
+    }
+    const double saddle_energy = path.image(2).energy;
+    const Eigen::VectorXd saddle_gradient = path.image(2).gradient;
+    // The training subset retains one neighbor and omits the saved climb.
+    gpr::Observation observations;
+    observations.R = positions[1].transpose();
+    observations.E = Eigen::MatrixXd::Constant(1, 1, path.image(1).energy);
+    observations.G = path.image(1).gradient.transpose();
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).positions(1) += 0.2;
+        path.image(i).energy = -10.0;
+        path.image(i).gradient.setConstant(20.0);
+        path.image(i).is_climbing = i == 3;
+    }
+
+    ASSERT_TRUE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, saddle_energy, saddle_gradient));
+    EXPECT_EQ(gpr::neb::detail::activeClimbingMarkerIndex(path), 2);
+    EXPECT_FALSE(path.image(3).is_climbing);
+    EXPECT_TRUE(path.image(2).evaluated);
+    EXPECT_DOUBLE_EQ(path.image(2).energy, saddle_energy);
+    EXPECT_TRUE(path.image(2).gradient.isApprox(saddle_gradient, 0.0));
+    for (int i = 0; i < path.numImages(); ++i) {
+        EXPECT_TRUE(path.image(i).positions.isApprox(positions[i], 0.0));
+    }
+    EXPECT_FALSE(path.image(1).evaluated);
+    EXPECT_FALSE(path.image(3).evaluated);
+    ASSERT_TRUE(gpr::neb::detail::restoreObservedImageIfPresent(
+        observations, path.image(1)));
+    std::vector<char> evaluated(path.numImages(), 0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        evaluated[i] = path.image(i).evaluated;
+    }
+    const auto targets = gpr::neb::detail::selectOciHandoffStencilOracleTargets(
+        2, path.numImages(), evaluated, {});
+    ASSERT_EQ(targets, std::vector<int>({3}));
+    for (const int i: targets) {
+        const auto [energy, gradient] = oracle(path.image(i).positions);
+        path.image(i).energy = energy;
+        path.image(i).gradient = gradient;
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.saddleForce(2), 0.0);
+    EXPECT_TRUE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+        path, 2, 0.05));
+    path.image(1).energy = saddle_energy + 0.1;
+    EXPECT_FALSE(gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+        path, 2, 0.05));
+}
+
+TEST(GPNEBTest, OieMeasuredClimbRestoreRejectsInvalidSnapshotsWithoutMutation)
+{
+    const Eigen::VectorXd init = Eigen::VectorXd::Zero(3);
+    const Eigen::VectorXd final_state = Eigen::VectorXd::Ones(3);
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    std::vector<Eigen::VectorXd> original_positions;
+    std::vector<Eigen::VectorXd> positions;
+    const Eigen::VectorXd gradient = Eigen::VectorXd::Constant(3, 0.01);
+    for (int i = 0; i < path.numImages(); ++i) {
+        auto& image = path.image(i);
+        original_positions.push_back(image.positions);
+        positions.push_back(image.positions + Eigen::VectorXd::Ones(3));
+        image.energy = i;
+        image.gradient = gradient;
+        image.evaluated = true;
+        image.is_climbing = i == 3;
+    }
+    const auto unchanged = [&]() {
+        for (int i = 0; i < path.numImages(); ++i) {
+            const auto& image = path.image(i);
+            EXPECT_TRUE(image.positions.isApprox(original_positions[i], 0.0));
+            EXPECT_DOUBLE_EQ(image.energy, i);
+            EXPECT_TRUE(image.gradient.isApprox(gradient, 0.0));
+            EXPECT_TRUE(image.evaluated);
+            EXPECT_EQ(image.is_climbing, i == 3);
+        }
+    };
+    for (const int index: {-1, 0, path.numImages() - 1, path.numImages()}) {
+        EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+            path, positions, index, 1.0, gradient));
+        unchanged();
+    }
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, std::numeric_limits<double>::quiet_NaN(), gradient));
+    unchanged();
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, 1.0, Eigen::VectorXd::Zero(2)));
+    unchanged();
+    Eigen::VectorXd invalid_gradient = gradient;
+    invalid_gradient(0) = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, 1.0, invalid_gradient));
+    unchanged();
+    positions.back().resize(2);
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, 1.0, gradient));
+    unchanged();
+    positions.pop_back();
+    EXPECT_FALSE(gpr::neb::detail::restoreOieMeasuredClimb(
+        path, positions, 2, 1.0, gradient));
+    unchanged();
+}
+
 TEST(GPNEBTest, OieGpInnerToleranceFloorsBelowOuterTolerance)
 {
     gpr::neb::GPNEBConfig cfg;

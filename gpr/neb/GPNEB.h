@@ -1746,6 +1746,12 @@ refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
     NEBPath& path, const std::vector<Eigen::VectorXd>& positions,
     bool preserve_climbing_marker);
 
+/// Restore a band and the true-PES measurement at its retained climb.
+/// Invalid snapshots leave the path unchanged.
+[[nodiscard]] bool restoreOieMeasuredClimb(
+    NEBPath& path, const std::vector<Eigen::VectorXd>& positions,
+    int climbing_index, double energy, const Eigen::VectorXd& gradient);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 
