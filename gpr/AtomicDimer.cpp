@@ -2286,7 +2286,7 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     gpr::Observation recovery;
     // The fitted posterior includes the required curvature observations.
     if (!escapeByOrderOneSaddleSession(start, potential, recovery,
-                                      /*reuse_prefit=*/true) ||
+                                       /*reuse_prefit=*/true) ||
         dimerGeometriesCoincide(recovery.R, midpoint.R)) {
         // A prefit consumes the curvature even when the surrogate stays at
         // the midpoint. Without active row checks, the escape needs a full fit.
