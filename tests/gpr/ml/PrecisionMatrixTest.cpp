@@ -102,9 +102,30 @@ TEST_F(PrecisionMatrixTest, EnergyEquivalence)
     gpr_prec.setHyperparameters(obs, conf_info);
     gpr_prec.optimize(obs);
 
-    // Both should have converged (or at least not failed)
-    EXPECT_FALSE(gpr_chol.failedOptim());
-    EXPECT_FALSE(gpr_prec.failedOptim());
+    // The two factorization paths see one objective: the fits end the same
+    // way, at the same hyperparameters, and predict the same energy and
+    // gradient between the two training points.
+    EXPECT_EQ(gpr_chol.failedOptim(), gpr_prec.failedOptim());
+    const Eigen::VectorXd theta_chol =
+        gpr_chol.getSexpAtCovarianceFunction().combineParameters();
+    const Eigen::VectorXd theta_prec =
+        gpr_prec.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(theta_chol.size(), theta_prec.size());
+    EXPECT_TRUE(theta_chol.isApprox(theta_prec, 1e-10))
+        << theta_chol.transpose() << " vs " << theta_prec.transpose();
+
+    Observation probe;
+    probe.R.resize(1, obs.R.cols());
+    probe.R.row(0) = (obs.R.row(0) + obs.R.row(1)) / 2.0;
+    probe.E.resize(1, 1);
+    probe.G.resize(1, obs.R.cols());
+    Observation probe_chol = probe;
+    Observation probe_prec = probe;
+    gpr_chol.calculatePotential(probe_chol);
+    gpr_prec.calculatePotential(probe_prec);
+    EXPECT_NEAR(probe_chol.E(0, 0), probe_prec.E(0, 0), 1e-10);
+    for (int d = 0; d < obs.R.cols(); ++d)
+        EXPECT_NEAR(probe_chol.G(0, d), probe_prec.G(0, d), 1e-10) << d;
 }
 
 TEST_F(PrecisionMatrixTest, PredictionEquivalence)
