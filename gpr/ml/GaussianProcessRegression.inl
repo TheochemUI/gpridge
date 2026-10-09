@@ -2208,17 +2208,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         {
 #ifdef GPR_LINALG_SCALAPACK
             if (use_cached_inverse_trace && n_hp > 0) {
-                std::vector<double> trace_parts(2 * n_hp);
-                for (Index_t elt = 0; elt < n_hp; ++elt) {
-                    trace_parts[elt] = cached_inverse_trace[elt].sum;
-                    trace_parts[n_hp + elt] = cached_inverse_trace[elt].corr;
-                }
                 if (_mpi_np > 1)
-                    backend().ordered_sum_bcast(
-                        trace_parts.data(),
-                        static_cast<int>(trace_parts.size()));
+                    linalg::compensated_sum_bcast(
+                        cached_inverse_trace.data(), static_cast<int>(n_hp),
+                        mpiContext());
                 for (Index_t elt = 0; elt < n_hp; ++elt)
-                    Cdl[elt] = trace_parts[elt] + trace_parts[n_hp + elt];
+                    Cdl[elt] = cached_inverse_trace[elt].value();
                 if (std::getenv("GPR_GRADIENT_PRINT") != nullptr) {
                     std::fprintf(stderr, "[gradient-final] n=%ld",
                                  static_cast<long>(Ddim_rows));

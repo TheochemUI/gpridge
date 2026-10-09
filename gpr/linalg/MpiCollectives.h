@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "CompensatedSum.h"
 #include "MpiContext.h"
 
 namespace gpr::linalg {
@@ -68,6 +69,23 @@ inline void ordered_sum_bcast(double* data, int count,
     (void)data;
     throw std::logic_error("distributed reduction requires MPI");
 #endif
+}
+
+/// Reduce the two components of compensated contributions together.
+inline void compensated_sum_bcast(CompensatedSum* data, int count,
+                                  const MpiContext& context)
+{
+    if (count <= 0 || context.nprocs == 1) return;
+    std::vector<double> parts(2 * static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        parts[i] = data[i].sum;
+        parts[count + i] = data[i].corr;
+    }
+    ordered_sum_bcast(parts.data(), static_cast<int>(parts.size()), context);
+    for (int i = 0; i < count; ++i) {
+        data[i].sum = parts[i];
+        data[i].corr = parts[count + i];
+    }
 }
 
 }  // namespace gpr::linalg
