@@ -612,6 +612,15 @@ public:
                                      const Eigen::VectorXd& kick,
                                      const gpr::Observation& measured_rows,
                                      pot::PotentialWrapper& potential);
+    /// The complete stencil cannot certify the weak modes of the converged
+    /// midpoint positive. The curvature of the softest weak mode changes
+    /// along the flat valley it spans; the search continues from the point
+    /// `length` along the unit Cartesian `direction`, signed so that the
+    /// curvature rises. The refinement rows become training rows, the moved
+    /// point is measured, and the next execute starts from it.
+    bool restartAlongWeakMode(const Eigen::VectorXd& direction, double length,
+                              const gpr::Observation& measured_rows,
+                              pot::PotentialWrapper& potential);
 
     /**
      * @brief Return the total number of force calls
@@ -644,6 +653,11 @@ public:
      * @brief Return true when the final force convergence criterion is met.
      */
     [[nodiscard]] inline bool getConverged() const;
+    /// The bound of one translation step in Cartesian length (Angstrom).
+    [[nodiscard]] double getMaxStepLength() const
+    {
+        return transition_param.max_step_length;
+    }
 
     /**
      * @brief Return final orientation of the dimer.
