@@ -6,6 +6,7 @@ if not __debug__:
     )
 
 import json
+from itertools import product
 
 import sympy as sp
 
@@ -75,6 +76,32 @@ envelope = sp.ones(3) / 100
 error_norm = sp.sqrt(sum(value**2 for value in envelope))
 assert min(signed.eigenvals()) - error_norm == sp.Rational(7, 100)
 
+# A rational orthogonal congruence keeps every error and tail coupling.
+# Each transformed entry is affine in the original interval errors, so
+# checking all vertices verifies the envelope throughout this example.
+axis = sp.Matrix([1, 2, 3])
+rotation = sp.eye(3) - 2 * axis * axis.T / axis.dot(axis)
+assert rotation.T * rotation == sp.eye(3)
+absolute_rotation = rotation.applyfunc(abs)
+error_matrix = sp.Matrix([[2, 3, 5], [3, 20, 4], [5, 4, 1]]) / 1000
+rotated_error = absolute_rotation.T * error_matrix * absolute_rotation
+upper = [(i, j) for i in range(3) for j in range(i, 3)]
+rotation_vertices = 0
+for signs in product((-1, 1), repeat=6):
+    perturbation = sp.zeros(3)
+    for (i, j), sign in zip(upper, signs):
+        perturbation[i, j] = perturbation[j, i] = sign * error_matrix[i, j]
+    transformed_error = rotation.T * perturbation * rotation
+    assert all(abs(transformed_error[i, j]) <= rotated_error[i, j]
+               for i in range(3) for j in range(3))
+    rotation_vertices += 1
+tail_envelope = sp.Matrix([[1, 2, 4]]) / 200
+for signs in product((-1, 1), repeat=3):
+    tail_action = sp.Matrix([[signs[i] * tail_envelope[i] for i in range(3)]])
+    assert all(abs((tail_action * rotation)[i]) <=
+               (tail_envelope * absolute_rotation)[i] for i in range(3))
+    rotation_vertices += 1
+
 # Normalized Cartesian displacements recover actions of a mass-weighted
 # mode by multiplying by the Cartesian mode norm and inverse square root mass.
 mass = sp.diag(*sp.symbols("m1 m2 m3", positive=True))
@@ -100,6 +127,7 @@ print(
             "magnitude_comparison_minimum": "-4/5",
             "signed_bound_with_entrywise_error_1_over_100": "7/100",
             "outer_product_norm_identity_error": "zero",
+            "rotated_error_and_tail_vertices": rotation_vertices,
             "mass_weighted_action_error": "zero",
             "assumptions": [
                 "The measured basis spans the entire physical tangent space.",

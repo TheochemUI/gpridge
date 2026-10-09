@@ -1,0 +1,11 @@
+prec = 256!;
+display = decimal!;
+/* Two matrix products and a symmetric completion have at most 4n+16
+   sequential rounding factors per entry. This bounds that gamma factor;
+   eigensolver and empirical stencil errors are separate assumptions. */
+eps = 2^(-52);
+ratio = (4 + 16/x)/(1 - (4*x + 16)*eps);
+enclosure = evaluate(ratio, [2; 1000000]);
+print("gamma_over_n_epsilon = ", enclosure);
+print("CHECK rotation_roundoff_factor", sup(enclosure) < 64);
+quit;
