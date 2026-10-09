@@ -2037,16 +2037,20 @@ TEST_F(GaussianProcessRegressionTest,
                         EXPECT_DOUBLE_EQ(gradient(k), 0.0);
                         continue;
                     }
-                    Eigen::VectorXd plus = theta, minus = theta;
-                    const double step = 1e-5;
-                    plus(k) += step;
-                    minus(k) -= step;
-                    const double numeric =
-                        (this->evaluateEnergyFromGeometry(
-                             plus, geometry, set.x, set.x_ind, set.y) -
-                         this->evaluateEnergyFromGeometry(
-                             minus, geometry, set.x, set.x_ind, set.y)) /
-                        (2.0 * step);
+                    // A fourth-order stencil balances truncation against
+                    // cancellation in the ill-conditioned likelihood.
+                    const double step = 1e-2;
+                    const auto energy_at = [&](double offset) {
+                        Eigen::VectorXd point = theta;
+                        point(k) += offset;
+                        return static_cast<long double>(
+                            this->evaluateEnergyFromGeometry(
+                                point, geometry, set.x, set.x_ind, set.y));
+                    };
+                    const long double near = energy_at(step) - energy_at(-step);
+                    const long double far =
+                        energy_at(2.0 * step) - energy_at(-2.0 * step);
+                    const double numeric = (8.0L * near - far) / (12.0L * step);
                     EXPECT_NEAR(gradient(k), numeric,
                                 2e-4 * std::max(1.0, std::abs(numeric)))
                         << "parameter " << k;
