@@ -3407,6 +3407,7 @@ TEST_F(AtomicDimerTest, ForceQuietStartRequiresMeasuredRotationConvergence)
 void AtomicDimerTest::verifyExternalTerminalCertificateHandback(bool at_start)
 {
     initializeDimerForFirstStepTrustTest(dimer);
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
     gpr::Observation training;
     for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
         gpr::Observation row;

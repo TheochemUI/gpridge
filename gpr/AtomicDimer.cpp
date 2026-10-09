@@ -5947,7 +5947,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     bool measured_recovery_pending = false;
     bool measured_trial_refit_pending = false;
     gpr::Observation certified_index_midpoint;
-    const auto resolve_terminal_index = [&](gpr::Observation& recovery) {
+    const auto resolve_terminal_index = [&](gpr::Observation& recovery,
+                                            bool complete_stencil_follows = true) {
+        if (external_terminal_certificate_ && complete_stencil_follows)
+            return true;
         const auto identical = [](const auto& first, const auto& second) {
             return first.rows() == second.rows() &&
                    first.cols() == second.cols() &&
@@ -6419,7 +6422,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // unresolved or index-one point belongs to path recovery.
             gpr::Observation recovery;
             if (want_second_negative_mode_ &&
-                !resolve_terminal_index(recovery) &&
+                !resolve_terminal_index(recovery, false) &&
                 !dimerGeometriesCoincide(recovery.R, middle_point.R)) {
                 retain_measured_recovery(recovery);
                 continue;
@@ -7046,7 +7049,8 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 
     // The additional-mode policy needs a fitted GP at the candidate, so its
     // terminal check belongs to the common relaxation path.
-    if (force_converged_at_start && !want_second_negative_mode_) {
+    if (force_converged_at_start &&
+        (!want_second_negative_mode_ || external_terminal_certificate_)) {
         // Oracle two-point curvature along the rotated mode.
         updateLocation(orient, middle_point.R, image1.R);
         // Reuse the measured force when rotation leaves the certificate at
