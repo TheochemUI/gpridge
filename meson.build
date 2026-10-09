@@ -1637,6 +1637,7 @@ if get_option('do_install')
         'gpr/linalg': [
             'Backend.h',
             'BackendContext.h',
+            'CanonicalTriangular.h',
             'CholeskyPanels.h',
             'CholeskyUpdate.h',
             'CholmodBackend.h',
@@ -1651,6 +1652,7 @@ if get_option('do_install')
             'DistributedState.h',
             'EigenBackend.h',
             'EnvironmentGpuExecutor.h',
+            'ExactSum.h',
             'KernelInverse.h',
             'KokkosBackend.h',
             'LinalgThreads.h',
@@ -1665,6 +1667,7 @@ if get_option('do_install')
             'SlateBackend.h',
             'SlateKernels.h',
             'StdParBackend.h',
+            'TileParallel.h',
             'TrainingCholesky.h',
             'TrainingProduct.h',
         ],
