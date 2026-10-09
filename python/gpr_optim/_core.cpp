@@ -872,16 +872,26 @@ NB_MODULE(_core, m) {
           [](const atmd::AtomicDimer &self) {
             using R = atmd::DimerRelaxationTerminationReason;
             switch (self.getRelaxationTerminationReason()) {
-            case R::ForceConverged: return "force_converged";
-            case R::MeasuredNonDescent: return "measured_non_descent";
-            case R::DegenerateProbe: return "degenerate_probe";
-            case R::UninformativeRotation: return "uninformative_rotation";
-            case R::AlignmentLoss: return "alignment_loss";
-            case R::PhaseBudget: return "iteration_budget";
-            case R::InteratomicCollapse: return "interatomic_collapse";
-            case R::OracleBudget: return "oracle_budget";
-            case R::InvalidParameters: return "invalid_parameters";
-            case R::Unspecified: break;
+            case R::ForceConverged:
+              return "force_converged";
+            case R::MeasuredNonDescent:
+              return "measured_non_descent";
+            case R::DegenerateProbe:
+              return "degenerate_probe";
+            case R::UninformativeRotation:
+              return "uninformative_rotation";
+            case R::AlignmentLoss:
+              return "alignment_loss";
+            case R::PhaseBudget:
+              return "iteration_budget";
+            case R::InteratomicCollapse:
+              return "interatomic_collapse";
+            case R::OracleBudget:
+              return "oracle_budget";
+            case R::InvalidParameters:
+              return "invalid_parameters";
+            case R::Unspecified:
+              break;
             }
             return "unspecified";
           },

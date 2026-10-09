@@ -6,11 +6,6 @@
 // is libcpmdc.so, loaded by CPMDPot from CPMDParams.enginePath.
 
 #define RGPOT_ENGINE_BUILD
-#include "rgpot/engine_c_abi.h"
-
-#include "rgpot/CPMDPot/CPMDPot.hpp"
-#include "rgpot/ForceStructs.hpp"
-
 #include <capnp/message.h>
 #include <capnp/serialize.h>
 
@@ -20,6 +15,9 @@
 #include <memory>
 #include <vector>
 
+#include "rgpot/CPMDPot/CPMDPot.hpp"
+#include "rgpot/ForceStructs.hpp"
+#include "rgpot/engine_c_abi.h"
 #include "rgpot/rpc/Potentials.capnp.h"
 
 struct RgpotEnginePot {
@@ -34,9 +32,15 @@ static void set_err(char* errbuf, size_t errlen, const char* msg)
 
 extern "C" {
 
-int rgpot_engine_abi_version(void) { return RGPOT_ENGINE_ABI_VERSION; }
+int rgpot_engine_abi_version(void)
+{
+    return RGPOT_ENGINE_ABI_VERSION;
+}
 
-int rgpot_engine_available(void) { return 1; }
+int rgpot_engine_available(void)
+{
+    return 1;
+}
 
 RgpotEnginePot* rgpot_engine_create(const void* config, size_t config_len,
                                     char* errbuf, size_t errlen)
@@ -65,11 +69,15 @@ RgpotEnginePot* rgpot_engine_create(const void* config, size_t config_len,
     }
 }
 
-void rgpot_engine_destroy(RgpotEnginePot* pot) { delete pot; }
+void rgpot_engine_destroy(RgpotEnginePot* pot)
+{
+    delete pot;
+}
 
-int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms, const double* positions,
-                       const int* atomicNrs, double* forces, double* energy,
-                       double* variance, const double* box,
+int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
+                       const double* positions, const int* atomicNrs,
+                       double* forces, double* energy, double* variance,
+                       const double* box,
                        rgpot_engine_coord_transform transform,
                        void* transform_user)
 {

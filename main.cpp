@@ -2306,9 +2306,9 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
                   << atomic_dimer.getFinalEnergy() << "\n";
         std::cout << "Final midpoint force norm: "
                   << atomic_dimer.getFinalForceNormForConvergence() << "\n";
-        std::cout
-            << "Final midpoint curvature: " << atomic_dimer.getFinalCurvature()
-            << "  (measured dimer direction)\n";
+        std::cout << "Final midpoint curvature: "
+                  << atomic_dimer.getFinalCurvature()
+                  << "  (measured dimer direction)\n";
         std::cout << "Final midpoint coordinates (" << x_final.size() / 3
                   << " atoms):\n";
         for (Eigen::Index a = 0; a + 2 < x_final.size(); a += 3) {

@@ -50,9 +50,8 @@ Launch kernelFloatEntry(const char* name)
     const auto entry = reinterpret_cast<Launch>(dlsym(library, name));
     if (entry == nullptr) {
         const char* reason = dlerror();
-        throw std::runtime_error(
-            std::string("GPR_PREDICT_SUM=kernel_float: ") +
-            (reason ? reason : name));
+        throw std::runtime_error(std::string("GPR_PREDICT_SUM=kernel_float: ") +
+                                 (reason ? reason : name));
     }
     return entry;
 }
@@ -70,8 +69,8 @@ bool nativeBinary64Fallback(const double* left, const double* right, int length,
     bool nonfinite = false;
     bool all_zero = true;
     for (int i = 0; i < length; ++i) {
-        nonfinite = nonfinite || !std::isfinite(left[i]) ||
-                    !std::isfinite(right[i]);
+        nonfinite =
+            nonfinite || !std::isfinite(left[i]) || !std::isfinite(right[i]);
         all_zero = all_zero && (left[i] == 0.0 || right[i] == 0.0);
     }
     if (!nonfinite && !all_zero) return false;
@@ -177,7 +176,8 @@ void evaluateStoredProducts(const StoredProduct* products, int count,
         // An empty batch has nothing for the device; its products are zero
         // whether or not the library is present.
         bool any_terms = false;
-        for (int i = 0; i < count; ++i) any_terms = any_terms || products[i].length > 0;
+        for (int i = 0; i < count; ++i)
+            any_terms = any_terms || products[i].length > 0;
         if (!any_terms) {
             std::fill(values, values + count, 0.0);
             return;

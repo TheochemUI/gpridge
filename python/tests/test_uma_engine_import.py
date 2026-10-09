@@ -13,7 +13,9 @@ class UmaEngineImportTest(unittest.TestCase):
     def test_the_calculator_imports_torch_and_sets_one_thread(self):
         text = (ROOT / "scripts/rgpot_uma_calculator.py").read_text()
         init = text.split("def __init__(", 1)[1].split("ctypes.CDLL", 1)[0]
-        self.assertLess(init.index("import torch"), init.index("torch.set_num_threads(1)"))
+        self.assertLess(
+            init.index("import torch"), init.index("torch.set_num_threads(1)")
+        )
         self.assertIn("torch.set_num_interop_threads(1)", init)
         for banned in (
             "_advise_extension_pages",

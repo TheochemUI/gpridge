@@ -1896,10 +1896,10 @@ public:
         return alignment_abort_tol_;
     }
     /// When set, the band-tangent alignment-abort leash is suspended once the
-    /// dimer is close to its force criterion (largest force component under twice the dimer
-    /// convergence force). The controller enables this only for bursts where
-    /// the band tangent is an unreliable saddle-mode seed -- the GP is
-    /// over-confident-but-inaccurate at the CI, or the CI has reached the
+    /// dimer is close to its force criterion (largest force component under
+    /// twice the dimer convergence force). The controller enables this only for
+    /// bursts where the band tangent is an unreliable saddle-mode seed -- the
+    /// GP is over-confident-but-inaccurate at the CI, or the CI has reached the
     /// adaptive acceptance threshold. Far from the saddle the leash still
     /// holds, so a burst cannot wander onto a wrong saddle while the force is
     /// large; near the saddle the dimer is free to rotate onto the true local
@@ -2185,7 +2185,8 @@ private:
     }
     [[nodiscard]] bool oracleBudgetSpent() noexcept
     {
-        return max_oracle_calls_ > 0 && getNumEvaluations() >= max_oracle_calls_;
+        return max_oracle_calls_ > 0 &&
+               getNumEvaluations() >= max_oracle_calls_;
     }
     [[nodiscard]] bool shouldProbeImage1ForDegenerateMidpoint() const noexcept
     {

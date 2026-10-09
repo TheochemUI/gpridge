@@ -183,8 +183,8 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     if (std::isfinite(parameters.disp_max.value) &&
         parameters.disp_max.value > 0.0) {
         if (std::isfinite(early_params._threshold)) {
-            early_params._threshold = std::min(early_params._threshold,
-                                               parameters.disp_max.value);
+            early_params._threshold =
+                std::min(early_params._threshold, parameters.disp_max.value);
         } else {
             early_params._threshold = parameters.disp_max.value;
         }
