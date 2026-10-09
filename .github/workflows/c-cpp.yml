@@ -72,7 +72,7 @@ jobs:
       - name: Build and test
         run: |
           meson compile -C covdir
-          HDF5_DISABLE_VERSION_CHECK=1 meson test -C covdir
+          HDF5_DISABLE_VERSION_CHECK=1 meson test -C covdir -t 4
 
       - name: Generate coverage report
         run: |
