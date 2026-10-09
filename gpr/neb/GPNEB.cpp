@@ -14419,7 +14419,9 @@ GPNEBResult runGpOieNeb(
                         f_rest.size() > 0
                             ? path.saddleForce(best_climb_ci_idx)
                             : std::numeric_limits<double>::infinity();
-                    if (detail::hasTruePesSaddleEnergyCertificate(
+                    if (!pending_band_action.active() &&
+                        belowPathCeiling(best_climb_ci_idx) &&
+                        detail::hasTruePesSaddleEnergyCertificate(
                             path, best_climb_ci_idx, config.conv_tol) &&
                         (config.climbing_image_converged_only ||
                          detail::bandPerpendicularForceConverged(
@@ -14447,6 +14449,7 @@ GPNEBResult runGpOieNeb(
                 recordLatestClimbRestartSnapshot(best_climb_ci_idx,
                                                  /*from_drift=*/false);
                 push_composition_trace();
+                // Force decisions below refer to the displaced band.
                 continue;
             }
         }
@@ -14712,6 +14715,7 @@ GPNEBResult runGpOieNeb(
                     recordLatestClimbRestartSnapshot(best_climb_ci_idx,
                                                      /*from_drift=*/false);
                     push_composition_trace();
+                    // Force decisions below refer to the displaced band.
                     continue;
                 }
             } else if (adj_perp_ok &&
