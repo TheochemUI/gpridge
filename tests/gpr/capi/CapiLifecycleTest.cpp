@@ -353,9 +353,8 @@ TEST(CapiLifecycle, DimerSearchRefusesAZeroSeparation)
     int force_calls = -1;
     int calls = 0;
     gpr_force_fn force = [](long, const double*, const int*, double*, double*,
-                            double*, const double*, void* user) {
-        ++*static_cast<int*>(user);
-    };
+                            double*, const double*,
+                            void* user) { ++*static_cast<int*>(user); };
     const int status = gpr_dimer_search(
         force, &calls, atoms, R, orient, &zeroed, nullptr, nullptr, nullptr, 0,
         saddle, &energy, nullptr, nullptr, &force_calls, nullptr);

@@ -54,7 +54,9 @@ def shipped_sum(left, right):
         for value in (product, residual):
             nxt = total + value
             correction += (
-                (total - nxt) + value if abs(total) >= abs(value) else (value - nxt) + total
+                (total - nxt) + value
+                if abs(total) >= abs(value)
+                else (value - nxt) + total
             )
             total = nxt
     return total + correction
@@ -87,7 +89,9 @@ def exact_match(answer, result, atol=None):
             continue
         expected_array = np.asarray(expected)
         observed_array = np.asarray(observed)
-        if expected_array.shape != observed_array.shape or not np.array_equal(expected_array, observed_array):
+        if expected_array.shape != observed_array.shape or not np.array_equal(
+            expected_array, observed_array
+        ):
             print(
                 f"answer_mismatch expected={expected_array.tobytes().hex()} observed={observed_array.tobytes().hex()}",
                 flush=True,

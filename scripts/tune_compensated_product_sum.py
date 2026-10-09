@@ -36,7 +36,9 @@ def reference_sum(left, right):
         for value in (product, residual):
             nxt = total + value
             correction += (
-                (total - nxt) + value if abs(total) >= abs(value) else (value - nxt) + total
+                (total - nxt) + value
+                if abs(total) >= abs(value)
+                else (value - nxt) + total
             )
             total = nxt
     return total + correction
