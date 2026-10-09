@@ -17,8 +17,8 @@
 
 #include "../../linalg/Backend.h"
 #include "../../linalg/CanonicalTriangular.h"
-#include "../../linalg/ExactSum.h"
 #include "../../linalg/DistributedState.h"
+#include "../../linalg/ExactSum.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../linalg/SlateKernels.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -2051,8 +2051,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 i, st.block_size(), st.myrow(), st.nprow());
             const int local_col_start = st.local_index_for_global(
                 i, st.block_size(), st.mycol(), st.npcol());
-            sum.add(cov_dist[static_cast<size_t>(local_row_start) +
-                             static_cast<size_t>(local_col_start) * local_rows]);
+            sum.add(
+                cov_dist[static_cast<size_t>(local_row_start) +
+                         static_cast<size_t>(local_col_start) * local_rows]);
         }
         if (st.nprocs() > 1) backend().exact_sum_bcast(&sum, 1);
         return sum.value();

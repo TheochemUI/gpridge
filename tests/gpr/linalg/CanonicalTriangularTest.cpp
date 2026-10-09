@@ -55,7 +55,8 @@ bool sameBits(const Mat& a, const Mat& b, int nb, bool lower_tiles_only)
 // eigenvalues.
 Mat makeSpd(int n, std::uint64_t seed)
 {
-    std::uint64_t state = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+    std::uint64_t state =
+        seed * 6364136223846793005ULL + 1442695040888963407ULL;
     Mat m(n, n);
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < n; ++i) {
@@ -93,8 +94,9 @@ Mat refPotrf(Mat a, int nb)
         for (int i = k + 1; i < nt; ++i) {
             const int bi = span(i, n, nb);
             Mat t = a.block(i * nb, k * nb, bi, bk);
-            const Mat s = upper.triangularView<Eigen::Upper>()
-                              .solve<Eigen::OnTheRight>(t);
+            const Mat s =
+                upper.triangularView<Eigen::Upper>().solve<Eigen::OnTheRight>(
+                    t);
             a.block(i * nb, k * nb, bi, bk) = s;
         }
         for (int i = k + 1; i < nt; ++i)
@@ -175,16 +177,18 @@ void exerciseGrid(DistributedState& st, int n, int nb)
     const Mat l_dist = st.gather(factor.data(), desc, n, n);
     const Mat l_ref = refPotrf(a, nb);
     const std::string tag = " (n=" + std::to_string(n) +
-                            " nb=" + std::to_string(nb) + " grid=" +
-                            std::to_string(st.nprow()) + "x" +
+                            " nb=" + std::to_string(nb) +
+                            " grid=" + std::to_string(st.nprow()) + "x" +
                             std::to_string(st.npcol()) + ")";
-    check(sameBits(l_dist, l_ref, nb, true), "Cholesky matches serial tiles" + tag);
+    check(sameBits(l_dist, l_ref, nb, true),
+          "Cholesky matches serial tiles" + tag);
     // Entries on and below the diagonal of the factor; the rest of the
     // reference matrix still holds the original upper triangle.
     const Mat tiled_lower = [&] {
         Mat out = Mat::Zero(n, n);
         for (int j = 0; j < n; ++j)
-            for (int i = j; i < n; ++i) out(i, j) = l_ref(i, j);
+            for (int i = j; i < n; ++i)
+                out(i, j) = l_ref(i, j);
         return out;
     }();
     check((tiled_lower * tiled_lower.transpose() - a).cwiseAbs().maxCoeff() <=
@@ -196,25 +200,29 @@ void exerciseGrid(DistributedState& st, int n, int nb)
         Mat rhs = makeSpd(std::max(n, ncols), 77).topLeftCorner(n, ncols);
         int desc_b[9];
         std::vector<double> work = st.scatter(rhs, n, ncols, desc_b);
-        canonical::solveLowerFactor(st, factor.data(), desc, work.data(), desc_b,
-                                    n, ncols);
+        canonical::solveLowerFactor(st, factor.data(), desc, work.data(),
+                                    desc_b, n, ncols);
         const Mat x_dist = st.gather(work.data(), desc_b, n, ncols);
         const Mat forward = refTrsm(tiled_lower, rhs, nb, true, false);
         const Mat x_ref =
             refTrsm(tileUpper(tiled_lower, nb), forward, nb, false, false);
-        check(sameBits(x_dist, x_ref, nb, false),
-              "solve matches serial tiles, ncols=" + std::to_string(ncols) + tag);
+        check(
+            sameBits(x_dist, x_ref, nb, false),
+            "solve matches serial tiles, ncols=" + std::to_string(ncols) + tag);
         check((a * x_dist - rhs).cwiseAbs().maxCoeff() <=
                   1e-9 * rhs.cwiseAbs().maxCoeff(),
               "solve residual, ncols=" + std::to_string(ncols) + tag);
 
         // The cached factor, its transpose and their row replicas give the
         // same bits.
-        if (!st.has_cached_L() || st.cached_n() != n) st.cache_L(factor, desc, n);
+        if (!st.has_cached_L() || st.cached_n() != n)
+            st.cache_L(factor, desc, n);
         int desc_c[9];
         std::vector<double> cached = st.scatter(rhs, n, ncols, desc_c);
-        canonical::trsmCachedLowerFactor(st, cached.data(), desc_c, n, ncols, false);
-        canonical::trsmCachedLowerFactor(st, cached.data(), desc_c, n, ncols, true);
+        canonical::trsmCachedLowerFactor(st, cached.data(), desc_c, n, ncols,
+                                         false);
+        canonical::trsmCachedLowerFactor(st, cached.data(), desc_c, n, ncols,
+                                         true);
         const Mat x_cached = st.gather(cached.data(), desc_c, n, ncols);
         check(sameBits(x_cached, x_ref, nb, false),
               "cached replica solve matches serial tiles, ncols=" +
@@ -279,14 +287,15 @@ void exerciseReductions(DistributedState& st, int n, int nb)
     using gpr::linalg::CompensatedSum;
     using gpr::linalg::ExactSum;
     const std::string tag = " (n=" + std::to_string(n) +
-                            " nb=" + std::to_string(nb) + " grid=" +
-                            std::to_string(st.nprow()) + "x" +
+                            " nb=" + std::to_string(nb) +
+                            " grid=" + std::to_string(st.nprow()) + "x" +
                             std::to_string(st.npcol()) + ")";
     const Mat a = makeSpd(n, static_cast<std::uint64_t>(n) * 17 + nb);
     const Mat l_full = refPotrf(a, nb);
     Mat l_ref = Mat::Zero(n, n);
     for (int j = 0; j < n; ++j)
-        for (int i = j; i < n; ++i) l_ref(i, j) = l_full(i, j);
+        for (int i = j; i < n; ++i)
+            l_ref(i, j) = l_full(i, j);
     int desc[9];
     std::vector<double> factor = st.scatter(l_ref, n, n, desc);
     st.invalidate_L();
@@ -296,7 +305,8 @@ void exerciseReductions(DistributedState& st, int n, int nb)
     // Log-determinant: sum of the logarithms of the diagonal.
     {
         ExactSum reference;
-        for (int i = 0; i < n; ++i) reference.add(std::log(l_ref(i, i)));
+        for (int i = 0; i < n; ++i)
+            reference.add(std::log(l_ref(i, i)));
         const double value = gpr::linalg::log_det_cholesky(empty, st);
         check(value == reference.value(), "log-determinant is exact" + tag);
     }
@@ -306,9 +316,11 @@ void exerciseReductions(DistributedState& st, int n, int nb)
         const int ncols = std::min(n, nb + 2);
         const Mat b = makeSpd(std::max(n, ncols), 91).topLeftCorner(n, ncols);
         const Mat forward = refTrsm(l_ref, b, nb, true, false);
-        const Mat x_ref = refTrsm(tileUpper(l_ref, nb), forward, nb, false, false);
+        const Mat x_ref =
+            refTrsm(tileUpper(l_ref, nb), forward, nb, false, false);
         ExactSum reference;
-        for (int i = 0; i < std::min(n, ncols); ++i) reference.add(x_ref(i, i));
+        for (int i = 0; i < std::min(n, ncols); ++i)
+            reference.add(x_ref(i, i));
         const double value =
             gpr::linalg::trace_cholesky_solve_scalapack(empty, b, st);
         check(value == reference.value(), "solve trace is exact" + tag);
@@ -345,7 +357,8 @@ void exerciseReductions(DistributedState& st, int n, int nb)
               "inverse is cached" + tag);
         const Mat identity = Mat::Identity(n, n);
         const Mat linv = refTrsm(l_ref, identity, nb, true, true);
-        const Mat inv_ref = refTrsm(tileUpper(l_ref, nb), linv, nb, false, true);
+        const Mat inv_ref =
+            refTrsm(tileUpper(l_ref, nb), linv, nb, false, true);
         const Mat b = makeSpd(n, 53);
         int desc_b[9];
         std::vector<double> b_dist = st.scatter(b, n, n, desc_b);
@@ -357,7 +370,8 @@ void exerciseReductions(DistributedState& st, int n, int nb)
         const double value =
             gpr::linalg::trace_cached_inverse_times_symmetric_distributed(
                 b_dist.data(), desc_b, n, st);
-        check(value == reference.value(), "cached inverse trace is exact" + tag);
+        check(value == reference.value(),
+              "cached inverse trace is exact" + tag);
         st.invalidate_inv();
     }
     st.invalidate_L();
@@ -378,11 +392,14 @@ void exactSumProperties()
         const double mantissa =
             static_cast<double>(state >> 11) / static_cast<double>(1ULL << 53) -
             0.5;
-        values.push_back(std::ldexp(mantissa, static_cast<int>(state % 120) - 60));
+        values.push_back(
+            std::ldexp(mantissa, static_cast<int>(state % 120) - 60));
     }
     ExactSum forward, backward, split_a, split_b, merged;
-    for (double v: values) forward.add(v);
-    for (auto it = values.rbegin(); it != values.rend(); ++it) backward.add(*it);
+    for (double v: values)
+        forward.add(v);
+    for (auto it = values.rbegin(); it != values.rend(); ++it)
+        backward.add(*it);
     for (std::size_t i = 0; i < values.size(); ++i)
         (i % 3 ? split_a : split_b).add(values[i]);
     merged.merge(split_a);

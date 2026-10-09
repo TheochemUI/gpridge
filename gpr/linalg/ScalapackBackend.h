@@ -16,9 +16,9 @@
 #include <limits>
 #include <vector>
 
-#include "CovarianceEquilibration.h"
 #include "CanonicalTriangular.h"
 #include "CompensatedSum.h"
+#include "CovarianceEquilibration.h"
 #include "DistributedState.h"
 #include "LinalgThreads.h"
 #include "LocalExecutor.h"
@@ -96,9 +96,8 @@ inline void ordered_sum_bcast(
     ordered_sum_bcast(data, count, st.communication()->view());
 }
 
-inline void exact_sum_bcast(
-    ExactSum* sums, int count,
-    DistributedState& st = DistributedState::instance())
+inline void exact_sum_bcast(ExactSum* sums, int count,
+                            DistributedState& st = DistributedState::instance())
 {
     if (count <= 0 || st.nprocs() == 1) return;
     exact_sum_bcast(sums, count, st.communication()->view());
@@ -328,7 +327,6 @@ inline bool equilibrateDistributedLower(std::vector<double>& buffer,
     return true;
 }
 
-
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
                      DistributedState& st = DistributedState::instance())
 {
@@ -351,7 +349,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
         if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
             return false;
 #else
-        if (!canonical::potrfLower(st, buf_std.data(), desc_std, n)) return false;
+        if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
+            return false;
 #endif
     }
 
@@ -381,7 +380,8 @@ inline bool cholesky_distributed(
         if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n, st))
             return false;
 #else
-        if (!canonical::potrfLower(st, C_dist.data(), local_desc, n)) return false;
+        if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
+            return false;
 #endif
     }
 
@@ -767,24 +767,24 @@ inline EigenMatrix back_solve_mat(
     return st.gather(b_buf.data(), desc_b, m, ncols);
 }
 
-
 /// Column-wise sums of squares of a block-cyclic matrix whose tiles are
 /// owned whole by one rank. Each tile column contributes a partial sum
 /// accumulated in a fixed order inside the tile; the partials enter an exact
 /// accumulator, so the replicated result is independent of the grid.
 inline Eigen::VectorXd columnSquaredNormsExact(const std::vector<double>& buf,
-                                               const int* desc, int m, int ncols,
-                                               DistributedState& st)
+                                               const int* desc, int m,
+                                               int ncols, DistributedState& st)
 {
     const int nb = desc[4];
     const int lld = desc[8];
     const int local_cols = st.local_cols(ncols);
     std::vector<ExactSum> total(static_cast<std::size_t>(ncols));
     for (int local_j = 0; local_j < local_cols; ++local_j) {
-        const int global_j = st.global_index_for_local(local_j, desc[5],
-                                                       st.mycol(), st.npcol());
+        const int global_j =
+            st.global_index_for_local(local_j, desc[5], st.mycol(), st.npcol());
         if (global_j >= ncols) continue;
-        const double* column = buf.data() + static_cast<std::size_t>(local_j) * lld;
+        const double* column =
+            buf.data() + static_cast<std::size_t>(local_j) * lld;
         for (int tile = st.myrow(); tile * nb < m; tile += st.nprow()) {
             const int begin = (tile / st.nprow()) * nb;
             const int rows = std::min(nb, m - tile * nb);

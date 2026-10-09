@@ -44,7 +44,9 @@ def _find_gprd() -> Path | None:
 GPRD = _find_gprd()
 
 
-def _cluster(displaced: bool, fraction: float = 1.0) -> list[tuple[float, float, float]]:
+def _cluster(
+    displaced: bool, fraction: float = 1.0
+) -> list[tuple[float, float, float]]:
     """Pentagonal bipyramid of 7 atoms; the product moves one cap atom.
 
     ``fraction`` interpolates the moving atom between the reactant (0) and

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "LinalgThreads.h"
 
-#include "TileParallel.h"
-
 #include <Eigen/Core>
 #include <atomic>
+
+#include "TileParallel.h"
 
 #ifdef __linux__
 #include <sched.h>

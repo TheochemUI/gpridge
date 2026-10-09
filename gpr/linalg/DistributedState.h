@@ -248,7 +248,7 @@ public:
             U_cache_.clear();
             has_U_ = false;
             has_rep_[0] = has_rep_[1] = false;
-        rep_uses_[0] = rep_uses_[1] = 0;
+            rep_uses_[0] = rep_uses_[1] = 0;
             rep_cache_[0].clear();
             rep_cache_[1].clear();
             Inv_cache_.clear();

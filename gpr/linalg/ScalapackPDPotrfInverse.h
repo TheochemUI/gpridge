@@ -45,12 +45,11 @@
 #define GPR_LINALG_SCALAPACK_PDPOTRF_INVERSE_H_
 
 #ifdef GPR_LINALG_SCALAPACK
-#include "CanonicalTriangular.h"
-
 #include <cstdint>
 #include <memory>
 #include <vector>
 
+#include "CanonicalTriangular.h"
 #include "CholeskyPanels.h"
 #include "KernelInverse.h"
 
