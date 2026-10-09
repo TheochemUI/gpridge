@@ -3202,6 +3202,34 @@ bool restoreOiePathPositions(NEBPath& path,
     return true;
 }
 
+bool restoreOieMeasuredClimb(NEBPath& path,
+                             const std::vector<Eigen::VectorXd>& positions,
+                             int climbing_index, double energy,
+                             const Eigen::VectorXd& gradient)
+{
+    if (climbing_index <= 0 || climbing_index >= path.numImages() - 1 ||
+        !std::isfinite(energy) ||
+        gradient.size() != path.image(climbing_index).positions.size() ||
+        !gradient.allFinite()) {
+        return false;
+    }
+    for (const auto& position: positions) {
+        if (!position.allFinite()) return false;
+    }
+    if (!restoreOiePathPositions(path, positions,
+                                /*preserve_climbing_marker=*/false)) {
+        return false;
+    }
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).is_climbing = i == climbing_index;
+    }
+    auto& climb = path.image(climbing_index);
+    climb.energy = energy;
+    climb.gradient = gradient;
+    climb.evaluated = true;
+    return true;
+}
+
 double updateInitialForceBaseline(double current_baseline, double oracle_force,
                                   bool ci_active)
 {
@@ -14311,35 +14339,18 @@ GPNEBResult runGpOieNeb(
                 continuationMerit());
             if (lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&
-                detail::restoreOiePathPositions(
-                    path, best_climb_positions,
-                    /*preserve_climbing_marker=*/false)) {
-                // The recovery stencil anchor holds the pre-restore
-                // triplet; left active, the next outer's restore()
-                // stamps collapsed-channel geometry back into the
-                // restored certified band. Drop it so a live lease
-                // re-snapshots from the restored geometry.
+                detail::restoreOieMeasuredClimb(
+                    path, best_climb_positions, best_climb_ci_idx,
+                    best_climb_ci_energy, best_climb_ci_gradient)) {
+                // Recovery anchors belong to the geometry they measured.
                 recovery_stencil_anchor.clear();
                 recovery_growth_backtrack_target.clear();
-                // Re-home the climbing marker on the restored certified
-                // climb; preserving it kept the marker frozen on the
-                // collapsed shoulder after the geometry was restored.
-                for (int i = 0; i < path.numImages(); ++i) {
-                    path.image(i).is_climbing = (i == best_climb_ci_idx);
-                }
+                adjacent_mep_recovery.clear();
                 path.computeNEBForces();
-                recordLatestClimbRestartSnapshot(best_climb_ci_idx,
-                                                 /*from_drift=*/false);
                 band_stepper.reset();
                 frozen_sweep = false;
-                // The restore policy has already selected this snapshot
-                // as the certified best; the terminal check below runs
-                // on FRESH oracle data at the restored geometry, so no
-                // remembered force value gates it (09: the remembered
-                // best-climb force sat at 0.051-0.08 while the restored
-                // state measured 0.0216 -- the stale pre-gate vetoed
-                // collecting the measurement that certifies). Identical
-                // snapshots are checked once.
+                // The retained climb supplies its own measurement. Acquire
+                // missing neighbors once for this retained barrier.
                 if (best_climb_ci_idx > 0 &&
                     best_climb_ci_idx < path.numImages() - 1 &&
                     !(best_climb_barrier == last_restore_stencil_barrier)) {
@@ -14352,9 +14363,10 @@ GPNEBResult runGpOieNeb(
                         // Climbing-image-only convergence reads the two
                         // neighbours; the rest of the band is not bought.
                         if (config.climbing_image_converged_only &&
-                            std::abs(ti - best_climb_ci_idx) != 1) {
+                            std::abs(ti - best_climb_ci_idx) > 1) {
                             continue;
                         }
+                        if (path.image(ti).evaluated) continue;
                         // A row already bought at exactly this position
                         // is the same observation of the same PES: restore
                         // it from the training set instead of purchasing it
@@ -14432,6 +14444,10 @@ GPNEBResult runGpOieNeb(
                         break;
                     }
                 }
+                recordLatestClimbRestartSnapshot(best_climb_ci_idx,
+                                                 /*from_drift=*/false);
+                push_composition_trace();
+                continue;
             }
         }
         if (!pending_band_action.active() && ci_active &&
@@ -14588,20 +14604,14 @@ GPNEBResult runGpOieNeb(
                 lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&
                 have_best_climb_positions) {
-                if (best_climb_ci_idx > 0 &&
-                    detail::restoreOiePathPositions(
-                        path, best_climb_positions,
-                        /*preserve_climbing_marker=*/true)) {
-                    // Restored geometry has evaluated=false. Re-oracle
-                    // the CI (+adj) so certificates see true-PES data
-                    // (Baker 01: collapse to bar~1.4 after a quiet CI
-                    // wasted 40+ outer oracles thrashing the shoulder
-                    // instead of certifying the retained ~2.16 eV
-                    // climb). The fresh measurements decide the accept;
-                    // no remembered force value gates the check, and an
-                    // identical snapshot is checked once.
-                    recordLatestClimbRestartSnapshot(best_climb_ci_idx,
-                                                     /*from_drift=*/false);
+                if (detail::restoreOieMeasuredClimb(
+                        path, best_climb_positions, best_climb_ci_idx,
+                        best_climb_ci_energy, best_climb_ci_gradient)) {
+                    // Recovery anchors belong to the geometry they measured.
+                    recovery_stencil_anchor.clear();
+                    recovery_growth_backtrack_target.clear();
+                    adjacent_mep_recovery.clear();
+                    path.computeNEBForces();
                     band_stepper.reset();
                     frozen_sweep = false;
                     if (best_climb_ci_idx > 0 &&
@@ -14613,9 +14623,10 @@ GPNEBResult runGpOieNeb(
                         std::vector<int> rest_targets;
                         for (int ti = 1; ti < path.numImages() - 1; ++ti) {
                             if (config.climbing_image_converged_only &&
-                                std::abs(ti - best_climb_ci_idx) != 1) {
+                                std::abs(ti - best_climb_ci_idx) > 1) {
                                 continue;
                             }
+                            if (path.image(ti).evaluated) continue;
                             // Same reuse rule as the restore path above.
                             if (session &&
                                 detail::restoreObservedImageIfPresent(
@@ -14698,6 +14709,10 @@ GPNEBResult runGpOieNeb(
                             break;
                         }
                     }
+                    recordLatestClimbRestartSnapshot(best_climb_ci_idx,
+                                                     /*from_drift=*/false);
+                    push_composition_trace();
+                    continue;
                 }
             } else if (adj_perp_ok &&
                        lower_barrier_action ==
