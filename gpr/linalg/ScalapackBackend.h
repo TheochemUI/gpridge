@@ -148,12 +148,16 @@ inline bool distributed_gemm_nn(
     const Eigen::Index start = std::min(B.cols(), st.myrank() * width);
     const Eigen::Index count = std::min(width, B.cols() - start);
     const bool device_product = trainingProductConfigured();
+    const bool global_device_product =
+        device_product && std::min({A.rows(), A.cols(), B.cols()}) >= 128;
     int failed = 0;
     std::string failure;
     if (count > 0) {
         try {
             auto output = C.middleCols(start, count);
-            if (!tryTrainingProduct(A, B.middleCols(start, count), output))
+            if (!global_device_product ||
+                !tryTrainingProduct(A, B.middleCols(start, count), output,
+                                    false, false, 1.0, 0.0, true))
                 output.noalias() = A * B.middleCols(start, count);
         } catch (const std::exception& exception) {
             failed = 1;

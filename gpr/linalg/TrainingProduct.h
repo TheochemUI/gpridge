@@ -20,10 +20,12 @@ bool trainingProductConfigured();
 /// C = alpha op(A) op(B) + beta C. Returns false when the native backend
 /// should handle the product (no device library, or a small matrix).
 /// C must have the output dimensions and must not overlap either input.
+/// A partitioned call uses a size decision made for the global product, so
+/// changing the process grid cannot switch a local block's arithmetic.
 bool tryTrainingProduct(ConstProductMatrix a, ConstProductMatrix b,
                         ProductMatrix c, bool transpose_a = false,
                         bool transpose_b = false, double alpha = 1.0,
-                        double beta = 0.0);
+                        double beta = 0.0, bool partitioned = false);
 
 /// Allocating form with a native Eigen product when no device product runs.
 Eigen::MatrixXd trainingProduct(ConstProductMatrix a, ConstProductMatrix b,
