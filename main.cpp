@@ -2368,7 +2368,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             rows.R.bottomRows(points.cols()) = points.transpose();
             rows.E.conservativeResize(offset + points.cols(), 1);
             for (Eigen::Index i = 0; i < points.cols(); ++i)
-                rows.E(offset + i, 0) = state.energy[static_cast<std::size_t>(i)];
+                rows.E(offset + i, 0) =
+                    state.energy[static_cast<std::size_t>(i)];
             rows.G.conservativeResize(offset + points.cols(), points.rows());
             rows.G.bottomRows(points.cols()) = state.gradient;
             for (char valid: state.valid)
