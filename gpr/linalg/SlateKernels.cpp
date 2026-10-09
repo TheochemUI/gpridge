@@ -16,6 +16,8 @@
 #include <slate/slate.hh>
 
 #include "DistributedState.h"
+#include "LinalgThreads.h"
+#include "LocalExecutor.h"
 
 namespace gpr {
 namespace linalg {
@@ -99,14 +101,20 @@ const DistributedState& defaultDistributedState()
 void configure_nested_blas_threading()
 {
     // Thread controls are mutable process state. Each kernel establishes its
-    // nesting budget even when a preceding dense operation changes BLAS.
+    // task budget while each task uses one BLAS worker. Kernel-block workers
+    // are idle during the distributed solve and can run these tasks.
+    const int requested =
+        std::max(configuredLinalgThreads(), LocalExecutor().concurrency());
+    const int affinity = affinityCpuCount();
+    const int task_threads =
+        affinity > 0 ? std::min(requested, affinity) : requested;
     omp_set_dynamic(0);
-    omp_set_num_threads(nested_blas_thread_team_size);
 
     using SetThreads = void (*)(int);
     static const auto set_threads = reinterpret_cast<SetThreads>(
         dlsym(RTLD_DEFAULT, "openblas_set_num_threads"));
     if (set_threads != nullptr) set_threads(nested_blas_thread_team_size);
+    omp_set_num_threads(task_threads);
 }
 
 bool potrf_lower(double* local_a, const int* desc, int n,
