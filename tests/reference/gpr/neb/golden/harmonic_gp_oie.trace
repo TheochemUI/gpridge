@@ -20,9 +20,9 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 0
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 8.72467352187824452e-01
+theta_0 8.71771282733592501e-01
 theta_1 1.00000000000000008e-05
-theta_2 7.28015391413022777e-05
+theta_2 7.27733510758194467e-05
 ---
 outer_idx 1
 oracle_target_image 2
@@ -41,9 +41,9 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 0
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 8.72467352187824452e-01
+theta_0 8.71771282733592501e-01
 theta_1 1.00000000000000008e-05
-theta_2 7.28015391413022777e-05
+theta_2 7.27733510758194467e-05
 ---
 outer_idx 2
 oracle_target_image 1
@@ -62,6 +62,6 @@ cert.certified_ci_only_branch 0
 cert.certified_full_band_branch 1
 cert.certified_hook_branch 0
 theta_n 3
-theta_0 8.72467352187824452e-01
+theta_0 8.71771282733592501e-01
 theta_1 1.00000000000000008e-05
-theta_2 7.28015391413022777e-05
+theta_2 7.27733510758194467e-05
