@@ -1541,9 +1541,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         // extra direction per retained direction before the full stencil.
         // Only the complete stencil decides acceptance in this case.
         const Eigen::Index column_limit =
-            complete_stencil_follows
-                ? std::min(dimension, 2 * basis.cols())
-                : dimension;
+            complete_stencil_follows ? std::min(dimension, 2 * basis.cols())
+                                     : dimension;
         // The verdict rests on measured columns. Two negative Ritz values
         // of the measured span are two negative curvatures of the Hessian
         // (Cauchy interlacing), so a refined negative pair refuses the
