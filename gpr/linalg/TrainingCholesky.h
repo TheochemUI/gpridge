@@ -6,7 +6,7 @@
 
 namespace gpr::linalg {
 
-/// Fixed panel boundaries make the arithmetic independent of the process grid.
+/// Panel boundaries are independent of the process grid.
 /// Native arithmetic factors and solves panels; Scheme II updates the trailing
 /// matrix. Only the lower triangle is an input. Failure can modify that input.
 bool trainingCholeskyLower(ProductMatrix lower);

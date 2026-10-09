@@ -69,7 +69,7 @@ bool trainingProductConfigured()
 
 bool tryTrainingProduct(ConstProductMatrix a, ConstProductMatrix b,
                         ProductMatrix c, bool transpose_a, bool transpose_b,
-                        double alpha, double beta)
+                        double alpha, double beta, bool partitioned)
 {
     const auto state = current();
     if (!state) return false;
@@ -81,7 +81,8 @@ bool tryTrainingProduct(ConstProductMatrix a, ConstProductMatrix b,
         throw std::invalid_argument("invalid training product dimensions");
     // Small matrices do not amortize device transfer and modular GEMM launch
     // costs. This floor also keeps scalar and vector operations on the host.
-    if (std::min({m, n, k}) < 128) return false;
+    if (std::min({m, n, k}) == 0 || (!partitioned && std::min({m, n, k}) < 128))
+        return false;
     std::lock_guard lock(state->execution);
     char error[1024]{};
     if (state->gemm(state->workspace, transpose_a, transpose_b, m, n, k, alpha,
