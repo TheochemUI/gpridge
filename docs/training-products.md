@@ -8,8 +8,8 @@ For Cholesky factors of order 512 or greater, the selected path uses panels of
 256 columns. Native arithmetic factors each diagonal panel and solves its
 border; Scheme II updates the trailing matrix. Distributed factors retain their
 ScaLAPACK layout and replicate one column panel. Their solves use the selected
-backend, including ScaLAPACK or SLATE (Software for Linear Algebra Targeting Exascale).
-Incremental factor appends retain the backend's arithmetic.
+backend, including ScaLAPACK or Software for Linear Algebra Targeting
+Exascale (SLATE). Incremental factor appends retain the backend's arithmetic.
 
 HS-SVD uses the selected products for the projection of appended columns and
 the rotation of the retained basis. Distributed basis rotation assigns output
@@ -61,6 +61,8 @@ For reproducible searches, package the library with
 `package_native_runtime.py --training-product-library PATH`, then select
 `launch_native_campaign.py --training-product-gpu`. The campaign verifies the
 packaged library, allocates a GPU, and records its hash with the device details.
+Use `--dimer-training-product-gpu` to compare dimer arithmetic from identical
+saved band seeds. The saved band retains its own settings and provenance.
 
 ## Numerical and performance checks
 
