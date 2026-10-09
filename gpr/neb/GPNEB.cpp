@@ -10,6 +10,7 @@
 #include "IDPP.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
+#include "gpr/potentials/OracleBatch.h"
 #include "oie/AcquisitionPolicy.h"
 #ifdef USE_RGMIN
 #include "DestFireEngine.h"
@@ -7571,130 +7572,107 @@ private:
     const std::function<void(const NEBOracleEvaluationContext&)>& hook_;
 };
 
+/// One oracle step: every point in @p points evaluated once, the
+/// points shared out over the ranks by pot::OracleBatchLayout (point i
+/// to rank i % nprocs, or contiguous chunks of @p batch_chunk points),
+/// each rank's points in one call through @p batch_oracle when it is
+/// given and no per-point @p context_hook is installed, point by point
+/// through @p oracle otherwise. A refusal on one rank reaches every rank
+/// before the values are exchanged, so no rank waits in a collective for
+/// a rank that left through an exception, and every rank returns the
+/// owners' energies and gradients bit for bit at every rank count.
 std::vector<EvalResult> parallelEvaluate(
     const std::vector<Eigen::VectorXd>& points, const NEBOracle& oracle,
     const std::vector<NEBOracleEvaluationContext>* contexts = nullptr,
     const std::function<void(const NEBOracleEvaluationContext&)>& context_hook =
         {},
     const std::function<bool()>& session_restart_requested = {},
-    const NEBBatchOracle* batch_oracle = nullptr)
+    const NEBBatchOracle* batch_oracle = nullptr,
+    Eigen::Index batch_chunk = 0)
 {
-    const int n_pts = static_cast<int>(points.size());
-    std::vector<EvalResult> results(n_pts);
+    const auto n_pts = static_cast<Eigen::Index>(points.size());
+    std::vector<EvalResult> results(static_cast<std::size_t>(n_pts));
     if (n_pts == 0) return results;
+    const auto D = static_cast<Eigen::Index>(points[0].size());
 
-    int rank = 0, nprocs = 1;
-#ifdef GPR_HAVE_MPI
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-    }
-#endif
+    const pot::OracleBatchLayout layout =
+        pot::OracleBatchLayout::world(batch_chunk);
+    const bool batched = batch_oracle && *batch_oracle && !context_hook;
 
-    // Whole-band path: one batched call per chunk. Restricted to the
-    // single-rank case without per-point contexts, which is exactly the
-    // classical band re-evaluation; MPI runs keep the round-robin split.
-    if (batch_oracle && *batch_oracle && nprocs == 1 && !contexts &&
-        n_pts > 1) {
-        const auto batched = (*batch_oracle)(points);
-        if (static_cast<int>(batched.size()) == n_pts) {
-            for (int i = 0; i < n_pts; ++i) {
-                results[i].energy = batched[static_cast<size_t>(i)].first;
-                results[i].gradient = batched[static_cast<size_t>(i)].second;
-            }
-            // Same refusal the per-image arm applies before the caller
-            // keeps the rows.
-            detail::throwIfOracleSessionRestartRequested(
-                session_restart_requested);
-            return results;
+    std::vector<double> energies(static_cast<std::size_t>(n_pts), 0.0);
+    Eigen::MatrixXd gradients = Eigen::MatrixXd::Zero(n_pts, D);
+    const auto store = [&](Eigen::Index i, double energy,
+                           const Eigen::VectorXd& gradient) {
+        if (gradient.size() != D) {
+            throw std::runtime_error(
+                "oracle gradient dimension differs from its position");
         }
-    }
-
-    const int D = static_cast<int>(points[0].size());
+        energies[static_cast<std::size_t>(i)] = energy;
+        gradients.row(i) = gradient.transpose();
+    };
+    const auto context_of = [&](Eigen::Index i) {
+        return contexts && i < static_cast<Eigen::Index>(contexts->size())
+                   ? (*contexts)[static_cast<std::size_t>(i)]
+                   : NEBOracleEvaluationContext{};
+    };
 
     // 1. Local evaluations. A refusal on one rank must reach every rank
     // before the collectives below: on 12_h2co the AOTI oracle threw on
     // one rank, that rank left this function through the exception and
     // the other three waited in MPI_Allreduce until the cell's cap.
     // Each rank records its own refusal and the ranks agree on it first.
-    int refused = 0;
+    pot::OracleBatchStatus status = pot::OracleBatchStatus::Ok;
     std::string refusal;
-    for (int i = 0; i < n_pts; ++i) {
-        if (i % nprocs == rank) {
-            const NEBOracleEvaluationContext context =
-                contexts && i < static_cast<int>(contexts->size())
-                    ? (*contexts)[static_cast<std::size_t>(i)]
-                    : NEBOracleEvaluationContext{};
-            const ScopedOracleEvaluationContext context_scope(context_hook,
-                                                              context);
-            try {
-                auto [e, g] = oracle(points[i]);
-                if (g.size() != D) {
+    for (const auto& group: pot::ownedOracleGroups(n_pts, layout)) {
+        if (status != pot::OracleBatchStatus::Ok) break;
+        try {
+            if (batched) {
+                std::vector<Eigen::VectorXd> owned;
+                owned.reserve(group.size());
+                for (const Eigen::Index i: group) owned.push_back(points[i]);
+                const auto rows = (*batch_oracle)(owned);
+                if (rows.size() != group.size()) {
                     throw std::runtime_error(
-                        "oracle gradient dimension differs from its position");
+                        "batch oracle returned a different number of rows "
+                        "than points");
                 }
-                results[i].energy = e;
-                results[i].gradient = g;
-            } catch (const OracleSessionRestartRequested&) {
-                refused = 2;
-                break;
-            } catch (const std::exception& error) {
-                refused = 1;
-                if (refusal.empty()) refusal = error.what();
-                results[i].energy = 0.0;
-                results[i].gradient = Eigen::VectorXd::Zero(D);
+                for (std::size_t k = 0; k < group.size(); ++k)
+                    store(group[k], rows[k].first, rows[k].second);
+            } else {
+                for (const Eigen::Index i: group) {
+                    const ScopedOracleEvaluationContext context_scope(
+                        context_hook, context_of(i));
+                    const auto [e, g] = oracle(points[i]);
+                    store(i, e, g);
+                }
             }
-        } else {
-            results[i].energy = 0.0;
-            results[i].gradient = Eigen::VectorXd::Zero(D);
+        } catch (const OracleSessionRestartRequested&) {
+            status = pot::OracleBatchStatus::Restart;
+        } catch (const std::exception& error) {
+            status = pot::OracleBatchStatus::Failed;
+            refusal = error.what();
         }
     }
 
-#ifdef GPR_HAVE_MPI
-    if (mpi_up && nprocs > 1) {
-        int any_refused = 0;
-        MPI_Allreduce(&refused, &any_refused, 1, MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
-        refused = any_refused;
+    const auto outcome = pot::agreeOracleBatchStatus(status, refusal, layout);
+    if (outcome.status == pot::OracleBatchStatus::Restart)
+        throw OracleSessionRestartRequested{};
+    if (outcome.status != pot::OracleBatchStatus::Ok) {
+        throw std::runtime_error(outcome.message.empty()
+                                     ? "oracle refused a geometry on another rank"
+                                     : outcome.message);
     }
-#endif
-    if (refused == 2) throw OracleSessionRestartRequested{};
-    if (refused)
-        throw std::runtime_error(
-            refusal.empty() ? "oracle refused a geometry on another rank"
-                            : refusal);
 
-#ifdef GPR_HAVE_MPI
-    if (mpi_up && nprocs > 1) {
-        // 2. Synchronize energies
-        std::vector<double> energies(n_pts);
-        for (int i = 0; i < n_pts; ++i)
-            energies[i] = results[i].energy;
-        std::vector<double> all_energies(n_pts);
-        const double energy_comm = MPI_Wtime();
-        MPI_Allreduce(energies.data(), all_energies.data(), n_pts, MPI_DOUBLE,
-                      MPI_SUM, MPI_COMM_WORLD);
-        gpr::PhaseTimers::communication_seconds += MPI_Wtime() - energy_comm;
-        for (int i = 0; i < n_pts; ++i)
-            results[i].energy = all_energies[i];
-
-        // 3. Synchronize gradients
-        Eigen::VectorXd grads = Eigen::VectorXd::Zero(n_pts * D);
-        for (int i = 0; i < n_pts; ++i) {
-            grads.segment(i * D, D) = results[i].gradient;
-        }
-        Eigen::VectorXd all_grads = Eigen::VectorXd::Zero(n_pts * D);
-        const double gradient_comm = MPI_Wtime();
-        MPI_Allreduce(grads.data(), all_grads.data(), n_pts * D, MPI_DOUBLE,
-                      MPI_SUM, MPI_COMM_WORLD);
-        gpr::PhaseTimers::communication_seconds += MPI_Wtime() - gradient_comm;
-        for (int i = 0; i < n_pts; ++i) {
-            results[i].gradient = all_grads.segment(i * D, D);
-        }
+    // 2. Union of the owners' values; a rank that evaluated nothing holds
+    // zeros, so the sum is exact.
+    pot::allreduceOwnedOracleValues(energies, gradients, layout,
+                                    &gpr::PhaseTimers::communication_seconds);
+    for (Eigen::Index i = 0; i < n_pts; ++i) {
+        results[static_cast<std::size_t>(i)].energy =
+            energies[static_cast<std::size_t>(i)];
+        results[static_cast<std::size_t>(i)].gradient =
+            gradients.row(i).transpose();
     }
-#endif
     detail::throwIfOracleSessionRestartRequested(session_restart_requested);
     return results;
 }
@@ -13468,7 +13446,8 @@ GPNEBResult runGpOieNeb(
                 oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
                     config.oracle_evaluation_context,
-                    config.oracle_session_restart_requested);
+                    config.oracle_session_restart_requested,
+                    &config.batch_oracle, config.oracle_batch_chunk);
             } catch (const OracleSessionRestartRequested&) {
                 throw;
             } catch (const std::exception& error) {
@@ -14395,7 +14374,8 @@ GPNEBResult runGpOieNeb(
                         const auto rest_res = parallelEvaluate(
                             rest_pos, oracle, &rest_ctx,
                             config.oracle_evaluation_context,
-                            config.oracle_session_restart_requested);
+                            config.oracle_session_restart_requested,
+                            &config.batch_oracle, config.oracle_batch_chunk);
                         result.oracle_calls +=
                             static_cast<int>(rest_targets.size());
                         result.oracle_calls_outer +=
@@ -14523,7 +14503,8 @@ GPNEBResult runGpOieNeb(
                 const auto stencil_results = parallelEvaluate(
                     stencil_positions, oracle, &stencil_contexts,
                     config.oracle_evaluation_context,
-                    config.oracle_session_restart_requested);
+                    config.oracle_session_restart_requested,
+                    &config.batch_oracle, config.oracle_batch_chunk);
                 result.oracle_calls +=
                     static_cast<int>(missing_conv_stencil.size());
                 result.oracle_calls_outer +=
@@ -14655,7 +14636,9 @@ GPNEBResult runGpOieNeb(
                             const auto rest_res = parallelEvaluate(
                                 rest_pos, oracle, &rest_ctx,
                                 config.oracle_evaluation_context,
-                                config.oracle_session_restart_requested);
+                                config.oracle_session_restart_requested,
+                                &config.batch_oracle,
+                                config.oracle_batch_chunk);
                             result.oracle_calls +=
                                 static_cast<int>(rest_targets.size());
                             result.oracle_calls_outer +=
@@ -15225,7 +15208,8 @@ GPNEBResult runGpOieNeb(
                     const auto stencil_results = parallelEvaluate(
                         stencil_positions, oracle, &stencil_contexts,
                         config.oracle_evaluation_context,
-                        config.oracle_session_restart_requested);
+                        config.oracle_session_restart_requested,
+                        &config.batch_oracle, config.oracle_batch_chunk);
                     result.oracle_calls +=
                         static_cast<int>(hook_missing_stencil.size());
                     result.oracle_calls_outer +=
@@ -16352,7 +16336,9 @@ GPNEBResult runGpOieNeb(
             const Eigen::VectorXd saddle_pos = path.image(gp_max_idx).positions;
             const auto saddle_result =
                 parallelEvaluate({saddle_pos}, oracle, nullptr, {},
-                                 config.oracle_session_restart_requested)
+                                 config.oracle_session_restart_requested,
+                                 &config.batch_oracle,
+                                 config.oracle_batch_chunk)
                     .front();
             const double e_saddle = saddle_result.energy;
             const Eigen::VectorXd g_saddle = saddle_result.gradient;
@@ -16481,7 +16467,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(path.numImages() - 1).positions};
             auto res =
                 parallelEvaluate(endpoints, oracle, nullptr, {},
-                                 config.oracle_session_restart_requested);
+                                 config.oracle_session_restart_requested,
+                                 &config.batch_oracle,
+                                 config.oracle_batch_chunk);
 
             path.image(0).energy = res[0].energy;
             path.image(0).gradient = res[0].gradient;
@@ -16538,7 +16526,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (!intermediates.empty()) {
             auto res =
                 parallelEvaluate(intermediates, oracle, nullptr, {},
-                                 config.oracle_session_restart_requested);
+                                 config.oracle_session_restart_requested,
+                                 &config.batch_oracle,
+                                 config.oracle_batch_chunk);
             for (int k = 0; k < static_cast<int>(pending_idx.size()); ++k) {
                 const int i = pending_idx[k];
                 path.image(i).energy = res[k].energy;
@@ -16661,7 +16651,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 auto res =
                     parallelEvaluate(pts, oracle, nullptr, {},
                                      config.oracle_session_restart_requested,
-                                     &config.batch_oracle);
+                                     &config.batch_oracle,
+                                     config.oracle_batch_chunk);
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
@@ -16845,7 +16836,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 auto res =
                     parallelEvaluate(pts, oracle, nullptr, {},
                                      config.oracle_session_restart_requested,
-                                     &config.batch_oracle);
+                                     &config.batch_oracle,
+                                     config.oracle_batch_chunk);
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
@@ -16938,7 +16930,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 auto res =
                     parallelEvaluate(pts_to_eval, oracle, nullptr, {},
-                                     config.oracle_session_restart_requested);
+                                     config.oracle_session_restart_requested,
+                                     &config.batch_oracle,
+                                     config.oracle_batch_chunk);
                 for (int i = 0; i < static_cast<int>(to_eval.size()); ++i) {
                     int idx = to_eval[i];
                     path.image(idx).energy = res[i].energy;

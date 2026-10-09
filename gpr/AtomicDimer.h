@@ -1451,6 +1451,7 @@ private:
     gpr::Index_t num_of_gen_potential_calls;
     // GPR surrogate call count is read from
     // gpr_model->getNumberOfPotentialCalls()
+    Eigen::Index oracle_batch_chunk_ = 0;
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
@@ -1927,6 +1928,18 @@ public:
     void setProjectRigidModesForConvergence(bool enabled) noexcept
     {
         project_rigid_modes_for_convergence_ = enabled;
+    }
+
+    /// pot::OracleBatchLayout::chunk of every true-potential call: 0
+    /// shares the images out one by one and evaluates a rank's images in
+    /// one call, K cuts a call into contiguous chunks of K images.
+    void setOracleBatchChunk(Eigen::Index chunk) noexcept
+    {
+        oracle_batch_chunk_ = chunk < 0 ? 0 : chunk;
+    }
+    [[nodiscard]] Eigen::Index getOracleBatchChunk() const noexcept
+    {
+        return oracle_batch_chunk_;
     }
 
     void setProfilePhaseTiming(bool enabled) noexcept

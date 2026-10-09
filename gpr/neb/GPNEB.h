@@ -226,10 +226,18 @@ struct OieFixedImageLease {
  */
 struct GPNEBConfig {
     NEBMode mode = NEBMode::GP_OIE;
-    /// Optional whole-band oracle: when set and the run is
-    /// single-rank, band evaluations go through one batched call
-    /// per chunk instead of one oracle call per image.
+    /// Optional whole-batch oracle: when set, the points a rank owns of
+    /// every oracle step (band images, stencil displacements, probes)
+    /// go through one batched call instead of one oracle call per
+    /// point. Not used while ~oracle_evaluation_context~ is set, since
+    /// that hook acts per point.
     NEBBatchOracle batch_oracle;
+    /// pot::OracleBatchLayout::chunk for every oracle step: 0 shares the
+    /// points out one by one and evaluates a rank's points in one call;
+    /// K cuts a step into contiguous chunks of K points, so an engine
+    /// whose batched forward depends on the batch composition gives the
+    /// same values at every rank count.
+    Eigen::Index oracle_batch_chunk = 0;
     double conv_tol = 0.01;  // max force convergence
     // Live RMS uncertainty streams reported by the oracle. Energy noise floors
     // the GP likelihood after conversion to variance. Force noise smears the
