@@ -288,9 +288,45 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (!persistent_session) session.reset();
     w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
 
+    // A fit that stops on an active bound is stationary when the gradient
+    // components that point out of the box are discounted: no admissible
+    // step remains along them, so the box-projected gradient decides.
+    bool box_stationary = false;
+    double projected_norm = report.grad_norm;
+    if (has_box && std::isfinite(report.value) &&
+        std::isfinite(report.grad_norm) && report.grad_norm > ctrl.gtol &&
+        !step_converged) {
+        try {
+            const auto& final_eval = ctx.evalAt(w);
+            if (final_eval.retainable()) {
+                double energy = final_eval.energy;
+                Eigen::VectorXd gradient = final_eval.gradient;
+                applyMapPenalty(w, map_cfg, energy, &gradient);
+                projectMapGradient(map_cfg, gradient);
+                for (Eigen::Index k = 0; k < gradient.size(); ++k) {
+                    const double slack = 1e-9 * (1.0 + std::abs(w(k)));
+                    const bool out_below = k < lower.size() &&
+                                           w(k) <= lower(k) + slack &&
+                                           gradient(k) > 0.0;
+                    const bool out_above = k < upper.size() &&
+                                           w(k) >= upper(k) - slack &&
+                                           gradient(k) < 0.0;
+                    if (out_below || out_above) gradient(k) = 0.0;
+                }
+                projected_norm = gradient.norm();
+                box_stationary = std::isfinite(projected_norm) &&
+                                 projected_norm <= ctrl.gtol;
+            }
+        } catch (...) {
+            // The final point stays as the solver left it; the unprojected
+            // norm decides below.
+        }
+    }
+
     const bool converged = std::isfinite(report.value) &&
                            std::isfinite(report.grad_norm) &&
-                           (report.grad_norm <= ctrl.gtol || step_converged);
+                           (report.grad_norm <= ctrl.gtol || step_converged ||
+                            box_stationary);
     failedOptim = !converged;
     exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
                                report.steps >= ctrl.max_iterations;
@@ -299,8 +335,10 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (failedOptim && settings.common.report_level >= 1) {
         std::fprintf(stderr,
                      "rgmin MAP optimizer did not converge: value=%.17g "
-                     "gradient_norm=%.17g tolerance=%.17g steps=%zu\n",
-                     report.value, report.grad_norm, ctrl.gtol, report.steps);
+                     "gradient_norm=%.17g box_projected_norm=%.17g "
+                     "tolerance=%.17g steps=%zu\n",
+                     report.value, report.grad_norm, projected_norm,
+                     ctrl.gtol, report.steps);
     }
 }
 
