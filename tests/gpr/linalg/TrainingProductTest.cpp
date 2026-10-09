@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "../../../gpr/linalg/TrainingProduct.h"
+#include "../../../gpr/linalg/TrainingCholesky.h"
 
 namespace {
 class TrainingProductTest : public ::testing::Test {
@@ -104,6 +105,29 @@ TEST_F(TrainingProductTest, EmptyInnerDimensionAndShapeErrors)
     EXPECT_THROW(gpr::linalg::trainingProduct(Eigen::MatrixXd(2, 3),
                                               Eigen::MatrixXd(4, 2)),
                  std::invalid_argument);
+}
+
+TEST_F(TrainingProductTest, BlockedCholeskyUsesLowerTriangleAndPreservesSolve)
+{
+    constexpr int n = 641;
+    const Eigen::MatrixXd a = fixture(n, 173, 0.4);
+    Eigen::MatrixXd covariance = a * a.transpose();
+    covariance.diagonal().array() += 0.25;
+    Eigen::MatrixXd lower = covariance;
+    lower.triangularView<Eigen::StrictlyUpper>().setConstant(
+        std::numeric_limits<double>::quiet_NaN());
+    ASSERT_TRUE(gpr::linalg::trainingCholeskyLower(lower));
+    EXPECT_LT((lower * lower.transpose() - covariance).norm() / covariance.norm(),
+              1e-14);
+    const Eigen::VectorXd rhs = Eigen::VectorXd::LinSpaced(n, -1.0, 1.0);
+    Eigen::VectorXd solution = lower.triangularView<Eigen::Lower>().solve(rhs);
+    lower.transpose().triangularView<Eigen::Upper>().solveInPlace(solution);
+    EXPECT_LT((covariance * solution - rhs).norm() /
+                  (covariance.norm() * solution.norm() + rhs.norm()),
+              1e-14);
+    lower = covariance;
+    lower(n - 1, n - 1) = -1.0;
+    EXPECT_FALSE(gpr::linalg::trainingCholeskyLower(lower));
 }
 
 TEST_F(TrainingProductTest, MissingRequestedLibraryIsAnError)
