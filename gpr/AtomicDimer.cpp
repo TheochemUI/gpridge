@@ -1146,6 +1146,14 @@ bool AtomicDimer::measuredModeIsCertified() const noexcept
     return angle_certified || measured_rotation_stationary_;
 }
 
+bool AtomicDimer::terminalModeIsReady() const noexcept
+{
+    return measuredModeIsCertified() ||
+           (external_terminal_certificate_ &&
+            std::isfinite(latest_mode_curvature_) &&
+            latest_mode_curvature_ < -latest_mode_curvature_resolution_);
+}
+
 void AtomicDimer::refineMeasuredModeCurvature(const gpr::Observation& midpoint,
                                               const gpr::Coord& orientation,
                                               pot::PotentialWrapper& potential,
@@ -6099,8 +6107,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         gpr::PhaseTimers::reset();
 
         if (measured_rotation_pending) {
-            bool certified =
-                refineMeasuredMode(middle_point, orient, potential);
+            refineMeasuredMode(middle_point, orient, potential);
+            bool certified = terminalModeIsReady();
             curvature = latest_mode_curvature_;
             R_previous = middle_point.R;
             orient_previous = orient;
@@ -6168,7 +6176,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 gpr::Observation recovery;
                 if (resolve_terminal_index(recovery)) {
                     curvature = latest_mode_curvature_;
-                    if (!measuredModeIsCertified()) {
+                    if (!terminalModeIsReady()) {
                         continue;
                     }
                     R_latest_conv = middle_point.R;
@@ -6758,7 +6766,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             curvature = latest_mode_curvature_;
             rotation_uninformative = alignment_abort_tol_ > 0.0 &&
                                      !isRotationCurvatureInformative(curvature);
-            if (measured_mode_converged) {
+            const bool terminal_mode_ready = terminalModeIsReady();
+            if (terminal_mode_ready) {
                 gpr::Observation recovery;
                 if (!resolve_terminal_index(recovery)) {
                     if (!dimerGeometriesCoincide(recovery.R, middle_point.R)) {
@@ -6768,7 +6777,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     final_force_converged = false;
                 }
             }
-            if (!measured_mode_converged) {
+            if (!terminal_mode_ready) {
                 // A refusal at the midpoint the stencil refused last
                 // outer: the surrogate returns to the same point, the two
                 // rows measured there each outer repeat, and nothing
@@ -7051,8 +7060,8 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             evaluateAccurateEnergyAndForce(image1, general_potential,
                                            /*apply_emd_dedup=*/false);
         }
-        const bool measured_mode_converged =
-            recordMeasuredModeCertificate(middle_point, orient, image1);
+        recordMeasuredModeCertificate(middle_point, orient, image1);
+        const bool measured_mode_converged = terminalModeIsReady();
         const double start_curvature = latest_mode_curvature_;
         if (measured_mode_converged) {
             final_converged_ = true;
@@ -7060,7 +7069,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             relaxation_termination_reason_ =
                 DimerRelaxationTerminationReason::ForceConverged;
             log_man << "Final convergence obtained at the start: force below "
-                       "tolerance and lowest-mode curvature "
+                       "tolerance and measured directional curvature "
                     << start_curvature << " < 0 (" << getNumEvaluations()
                     << " image evaluations).\n";
             eigen_data.first = start_curvature;

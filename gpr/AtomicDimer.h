@@ -560,6 +560,10 @@ public:
     /// rotation angle is within the angle tolerance or the measured
     /// rotation sequence at its midpoint stopped lowering the residual.
     bool measuredModeIsCertified() const noexcept;
+    /// A resolved negative direction suffices for handback when the caller
+    /// certifies the complete Hessian. Standalone searches require the
+    /// measured mode's rotation certificate.
+    bool terminalModeIsReady() const noexcept;
     /// Refine the measured mode curvature with a second image at twice the
     /// dimer separation when the single forward difference is within the
     /// surrogate's disagreement with it; one oracle call.
@@ -1439,6 +1443,7 @@ private:
     /// two-dimensional subspace requests a measured escape and a full refit.
     /// Independent full-Hessian validation determines the saddle index.
     bool want_second_negative_mode_ = false;
+    bool external_terminal_certificate_ = false;
     /// Order-one search on the fitted surrogate from a measured higher-order
     /// point. Measures and retains a distinct endpoint inside the trust
     /// region; the caller checks physical convergence and saddle index.
@@ -1779,6 +1784,13 @@ public:
     [[nodiscard]] bool measuredIndexRecoveryEnabled() const noexcept
     {
         return want_second_negative_mode_;
+    }
+    /// Hand a force-converged point with a measured negative direction to
+    /// the caller's complete-Hessian certificate without rotating its mode.
+    /// The caller must resolve the index before accepting the saddle.
+    void setExternalTerminalCertificate(bool enabled) noexcept
+    {
+        external_terminal_certificate_ = enabled;
     }
     [[nodiscard]] Eigen::Index lastNegativeModeCount() const noexcept
     {
