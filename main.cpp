@@ -466,6 +466,9 @@ struct CliArgs {
     std::string pos_file;  // --pos pos.con
     std::string oracle_stencil_output;
     double oracle_stencil_step = 0.01;
+    /// Continuations the search may take from a midpoint whose weak modes
+    /// the complete stencil cannot certify positive.
+    int weak_mode_continuations = 3;
     std::string config_file;  // --config params.bin
     std::string gp_environment_types;
     bool gp_active_posterior = false;
@@ -969,6 +972,20 @@ CliArgs parseCli(int argc, char** argv)
                     !std::isfinite(args.oracle_stencil_step))
                     throw std::invalid_argument(
                         "--oracle-stencil-step must be finite and positive");
+            }));
+    parser.add(
+        Option("--weak-mode-continuations")
+            .argName("COUNT")
+            .help("continuations from a midpoint whose weak modes the complete "
+                  "stencil cannot certify positive; 0 returns it at once")
+            .handler([&](std::string_view value) {
+                const double count = parseCliDouble(value);
+                if (!(count >= 0.0) || count != std::floor(count) ||
+                    count > 1000.0)
+                    throw std::invalid_argument(
+                        "--weak-mode-continuations must be a nonnegative "
+                        "integer");
+                args.weak_mode_continuations = static_cast<int>(count);
             }));
     parser.add(
         Option("--model")
@@ -2353,6 +2370,17 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
 struct StencilVerdict {
     bool certified = false;
     bool higher_order = false;
+    /// Weak modes exist beside a certified negative mode, and the positive
+    /// restriction's lower bound is not above zero after the adaptive
+    /// refinement.
+    bool weak_uncertified = false;
+    bool weak_modes_present = false;
+    double weak_lower_bound = 0.0;
+    /// Where the search continues from such a midpoint: the unit Cartesian
+    /// direction of the softest weak mode, signed so that its curvature
+    /// rises, and the displacement expected to lift the bound above zero.
+    Eigen::VectorXd weak_direction;
+    double weak_length = 0.0;
     Eigen::MatrixXd cartesian_hessian;
     Eigen::VectorXd kick;
     gpr::Observation refinement_rows;
@@ -2423,6 +2451,26 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             index, center, masses, h, gradients);
         verdict->certified = certificate.first_order;
         verdict->higher_order = certificate.higher_order;
+        verdict->weak_modes_present = certificate.refined_positive_modes > 0 &&
+                                      certificate.negative_upper < 0.0;
+        verdict->weak_lower_bound = certificate.positive_lower;
+        verdict->weak_uncertified = verdict->weak_modes_present &&
+                                    !certificate.first_order &&
+                                    !certificate.higher_order;
+        if (verdict->weak_uncertified) {
+            // The curvature of the softest weak mode along itself changes
+            // at the rate of the third derivative of the energy along it,
+            // measured by the refinement's rows about the centre.
+            const auto continuation = gpr::optim::weakModeContinuation(
+                certificate, stencil.observations.gradient.row(0).transpose(),
+                index.resolution, dimer.getMaxStepLength());
+            if (continuation.valid) {
+                verdict->weak_direction = continuation.direction;
+                verdict->weak_length = continuation.length;
+            } else {
+                verdict->weak_uncertified = false;
+            }
+        }
         if (certificate.higher_order) {
             Eigen::VectorXd root(dof);
             for (Eigen::Index k = 0; k < dof; ++k)
@@ -2520,6 +2568,7 @@ int main(int argc, char** argv)
                 ? atomic_dimer.getFinalCoordOfMidPoint().size()
                 : 0;
         long index_check_calls = 0;
+        int weak_continuations = 0;
         for (Eigen::Index round = 0;; ++round) {
             if (!atomic_dimer.getConverged()) break;
             StencilVerdict verdict;
@@ -2527,13 +2576,60 @@ int main(int argc, char** argv)
                 cli, atomic_dimer, validation_cell, potential, &verdict);
             oracle_stencil_ok = oracle_stencil_ok && verdict.certified;
             index_check_calls += verdict.refinement_calls;
-            if (!verdict.higher_order || round >= restarts) break;
+            if (verdict.weak_modes_present && shouldReportProcessStatus())
+                std::cout << "Stencil weak modes: positive lower bound "
+                          << std::setprecision(8) << verdict.weak_lower_bound
+                          << ", "
+                          << (verdict.weak_uncertified ? "uncertified"
+                                                       : "certified")
+                          << ".\n";
+            // A midpoint whose weak modes the stencil cannot certify
+            // positive is continued from along the softest one, where its
+            // curvature rises, a bounded number of times; a higher-order
+            // midpoint is left by the order-one search while the restarts
+            // allow.
+            const auto action = gpr::optim::nextStencilAction(
+                verdict.higher_order && round < restarts,
+                verdict.weak_uncertified, weak_continuations,
+                cli.weak_mode_continuations);
+            if (action == gpr::optim::StencilAction::AcceptUncertified) {
+                // The bound is reached: the point is returned with the
+                // verdict on record, not as a certified saddle.
+                if (shouldReportProcessStatus())
+                    std::cout << "Weak-mode certification: uncertified after "
+                              << weak_continuations
+                              << " continuations; positive lower bound "
+                              << std::setprecision(8)
+                              << verdict.weak_lower_bound << ".\n";
+                if (auto* tracker = gpr::track::activeRun()) {
+                    tracker->logParam("weak_modes_certified", "false");
+                    tracker->logParam("weak_modes_lower_bound",
+                                      std::to_string(verdict.weak_lower_bound));
+                    tracker->flush();
+                }
+                break;
+            }
+            if (action == gpr::optim::StencilAction::Accept) {
+                if (weak_continuations > 0 && shouldReportProcessStatus())
+                    std::cout << "Weak-mode certification: "
+                              << (verdict.certified ? "certified"
+                                                    : "not certified")
+                              << " after " << weak_continuations
+                              << " continuations.\n";
+                break;
+            }
             // This stencil refused the midpoint, so it was search cost.
             index_check_calls += verdict.stencil_calls;
-            if (!atomic_dimer.restartFromHigherOrderPoint(
-                    verdict.cartesian_hessian, verdict.kick,
-                    verdict.refinement_rows, potential))
+            if (action == gpr::optim::StencilAction::ContinueUncertified) {
+                if (!atomic_dimer.restartAlongWeakMode(
+                        verdict.weak_direction, verdict.weak_length,
+                        verdict.refinement_rows, potential))
+                    break;
+            } else if (!atomic_dimer.restartFromHigherOrderPoint(
+                           verdict.cartesian_hessian, verdict.kick,
+                           verdict.refinement_rows, potential)) {
                 break;
+            }
             atomic_dimer.execute(potential);
         }
         reportDimerSearch(atomic_dimer, index_check_calls);

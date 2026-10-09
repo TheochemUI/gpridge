@@ -2399,6 +2399,47 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     return true;
 }
 
+bool AtomicDimer::restartAlongWeakMode(const Eigen::VectorXd& direction,
+                                       double length,
+                                       const gpr::Observation& measured_rows,
+                                       pot::PotentialWrapper& potential)
+{
+    const Eigen::VectorXd final_position = getFinalCoordOfMidPoint();
+    const Eigen::Index dof = final_position.size();
+    if (dof == 0 || direction.size() != dof || !direction.allFinite() ||
+        !(direction.norm() > 0.0) || !(length > 0.0) ||
+        !std::isfinite(length) || gpr_model == nullptr)
+        return false;
+    if (measured_rows.R.rows() > 0 && measured_rows.G.allFinite()) {
+        // The rows carry absolute oracle energies; the training set is
+        // referenced to the search's zero level.
+        gpr::Observation rows = measured_rows;
+        aux::ProblemSetUp problem_setup;
+        problem_setup.cutOffEnergy(E_zero_level, rows.E);
+        retainStructuralObservation(rows);
+        synchronizeObservedData();
+    }
+    gpr::Observation moved;
+    moved.R.resize(1, dof);
+    moved.R.row(0) =
+        (final_position + length * direction.normalized()).transpose();
+    evaluateAccurateEnergyAndForce(moved, potential,
+                                   /*apply_emd_dedup=*/false);
+    if (moved.E.size() == 0 || !std::isfinite(moved.E(0, 0)) ||
+        !moved.G.allFinite())
+        return false;
+    broadcastObservation(moved);
+    synchronizeObservedData();
+    curvature_requires_full_refit_ = true;
+    middle_point_init = moved;
+    if (getFinalOrientation().size() == dof)
+        orient_init = getFinalOrientation();
+    log_man << "Weak-mode restart: the complete stencil cannot certify the "
+               "weak modes positive; continuing "
+            << length << " along the softest one.\n";
+    return true;
+}
+
 void AtomicDimer::resolveSurrogateNegativeModesBeforePhase(
     const gpr::Observation& midpoint, const gpr::Coord& orientation,
     pot::PotentialWrapper& potential)
