@@ -30,9 +30,7 @@ def test_adaptive_steps_reuse_the_half_stencil(weak):
         gradients[:, 1] += 100 * positions[:, 1] ** 3
         return gradients
 
-    report = adaptive_positive_complement(
-        atoms, curvatures, modes, 0.02, 0.01, measure
-    )
+    report = adaptive_positive_complement(atoms, curvatures, modes, 0.02, 0.01, measure)
     assert len(retained) == report["measurements"] == 10
     assert (report["positive_lower_bound"] > 0) == (weak > 0)
     assert (report["negative_pair_upper_bound"] < 0) == (weak < 0)
@@ -54,9 +52,7 @@ def test_adaptive_complement_measures_only_the_new_mode():
             retained.append(point.copy())
         return positions @ modes @ hessian @ modes.T
 
-    report = adaptive_positive_complement(
-        atoms, curvatures, modes, 0.02, 0.01, measure
-    )
+    report = adaptive_positive_complement(atoms, curvatures, modes, 0.02, 0.01, measure)
     assert len(retained) == report["measurements"] == 8
     assert report["refined_positive_modes"] == 2
     assert report["positive_lower_bound"] > 0.0003
@@ -78,9 +74,7 @@ def test_adaptive_roundoff_stays_unresolved(step, center, calls):
             retained.append(point.copy())
         return (positions - center) @ modes @ np.diag(curvatures) @ modes.T
 
-    report = adaptive_positive_complement(
-        atoms, curvatures, modes, 0.02, step, measure
-    )
+    report = adaptive_positive_complement(atoms, curvatures, modes, 0.02, step, measure)
     assert len(retained) == report["measurements"] == calls
     assert report["positive_lower_bound"] <= 0
     assert report["negative_pair_upper_bound"] >= 0
