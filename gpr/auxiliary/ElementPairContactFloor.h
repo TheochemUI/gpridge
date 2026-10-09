@@ -92,8 +92,13 @@ public:
         const std::array<bool, 3> periodic{box.periodic(), box.periodic(),
                                            box.periodic()};
         double minimum = 1.0;
+        // Candidates come from the neighbour list's own distance; a pair
+        // sitting within rounding of its floor must still be ranked by
+        // the minimum-image distance below, so the list reaches past the
+        // largest floor. A pair beyond its floor leaves the minimum at one.
+        const double candidate_cutoff = 1.125 * cutoff_;
         for (const auto& pair: cutoffNeighbors(positions.data(), count, cell,
-                                               periodic, cutoff_)) {
+                                               periodic, candidate_cutoff)) {
             if (pair.first == pair.second ||
                 std::min(pair.first, pair.second) >=
                     static_cast<std::size_t>(moving_count))
