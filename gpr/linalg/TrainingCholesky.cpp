@@ -141,12 +141,13 @@ bool trainingCholeskyDistributed(double* lower, const int* desc, int order,
                     right.row(column - column_start) =
                         panel.row(global_columns[column] - first);
                 if (panel_rows - width >= 128)
-                    updateTrailing(left, right,
-                                   local.bottomRightCorner(left.rows(), right.rows()),
-                                   true);
+                    updateTrailing(
+                        left, right,
+                        local.bottomRightCorner(left.rows(), right.rows()),
+                        true);
                 else
-                    local.bottomRightCorner(left.rows(), right.rows()).noalias() -=
-                        left * right.transpose();
+                    local.bottomRightCorner(left.rows(), right.rows())
+                        .noalias() -= left * right.transpose();
             }
         } catch (const std::exception& exception) {
             failed = 1;
