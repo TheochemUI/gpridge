@@ -1690,7 +1690,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         Eigen::VectorXd measured_lowest_mode;
         Eigen::MatrixXd completed;
         // A second Ritz value within the coarse resolution of zero has no
-        // sign until its pair is refined; that is done once per verdict.
+        // sign until its pair is refined. Changed converged pairs carry
+        // their own measured bounds.
         bool verdict_pair_refined = false;
         while (verdict == IndexVerdict::Undecided) {
             const Eigen::Index measured_count =
@@ -1734,11 +1735,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             const bool second_unresolved =
                 std::abs(measured.curvatures(1)) <=
                 std::max(measured.resolution, coarse_pair_error);
-            if (lowest_negative &&
-                ((!verdict_pair_refined && second_unresolved) ||
-                 measured.curvatures(1) <
-                     std::min(negative_ritz_refinement.threshold,
-                              -flat_curvature(pair.col(1))))) {
+            const auto refine_pair = [&]() -> bool {
                 verdict_pair_refined = true;
                 gpr::optim::RefinedCurvatureActions refined_actions;
                 gpr::Observation pair_rows;
@@ -1797,9 +1794,18 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                             static_cast<std::size_t>(pair_rows.R.rows()));
                     }
                     verdict = IndexVerdict::Escape;
-                    break;
+                    return true;
                 }
                 negative_ritz_refinement.rejected(measured, refined);
+                return true;
+            };
+            if (lowest_negative &&
+                ((!verdict_pair_refined && second_unresolved) ||
+                 measured.curvatures(1) <
+                     std::min(negative_ritz_refinement.threshold,
+                              -flat_curvature(pair.col(1))))) {
+                if (!refine_pair()) return false;
+                if (verdict == IndexVerdict::Escape) break;
             }
             // The model keeps its own unmeasured block. Its scale is fitted
             // to the measured columns first: a model softer than the
@@ -1895,6 +1901,15 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         << measured.curvatures(0)
                         << " is not negative; no saddle here.\n";
                 return false;
+            }
+            // A resolved positive pair belongs to the span in which it
+            // was measured. A softer unresolved Ritz value needs its own
+            // refinement when its residual cannot justify another column.
+            if (second_unresolved &&
+                negative_ritz_refinement.shouldRefineConverged(measured,
+                                                               dimension)) {
+                if (!refine_pair()) return false;
+                if (verdict == IndexVerdict::Escape) break;
             }
             // A negative eigenvalue can lie outside a converged measured
             // span, and only measuring the complement settles it. While
