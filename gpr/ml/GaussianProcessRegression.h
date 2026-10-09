@@ -381,10 +381,14 @@ public:
     /// carry no measured forces. ~evidence_nats~, when given, receives the
     /// contradiction evidence of the rows: the sum over rows with error e
     /// above spread sd of (e/sd)^2/2 - 1/2, in nats.
+    /// variance_calibration scales the posterior force variance before
+    /// the comparison: the dimer's own measured calibration of that
+    /// variance, never below one, so a posterior its trials found
+    /// overconfident is not contradicted by every row it predicts.
     MeasuredRowVerdict measuredRowsAgreeWithPosterior(
         const Observation& rows, ConvergenceNormType force_norm,
         double* max_force_error = nullptr, double* max_force_sd = nullptr,
-        double* evidence_nats = nullptr);
+        double* evidence_nats = nullptr, double variance_calibration = 1.0);
     /// Fitted hyperparameters installed from outside the optimizer, e.g. a
     /// seed kernel handed over by the band that produced the training rows.
     void markHyperparametersFitted() noexcept
@@ -2024,6 +2028,12 @@ public:
     {
         scg_opt_settings.common.tolerance_func = objective;
         scg_opt_settings.common.tolerance_sol = step;
+    }
+    /// The fit's step tolerance: a hyperparameter shift below it is one the
+    /// optimizer itself treats as no move.
+    [[nodiscard]] double fitStepTolerance() const noexcept
+    {
+        return scg_opt_settings.common.tolerance_sol;
     }
     [[nodiscard]] bool lastScgFallbackUsedForTesting() const noexcept
     {
