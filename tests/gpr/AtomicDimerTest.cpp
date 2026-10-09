@@ -9460,6 +9460,12 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
         ASSERT_TRUE(dimer.restartFromHigherOrderPoint(
             hessian, kick, gpr::Observation(), oracle));
         EXPECT_TRUE(dimer.measuredIndexRecoveryEnabled());
+        ASSERT_EQ(dimer.index_search_directions_.cols(), 2);
+        const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> measured_pair(
+            dimer.index_search_directions_.transpose() * hessian *
+            dimer.index_search_directions_);
+        ASSERT_EQ(measured_pair.info(), Eigen::Success);
+        EXPECT_LT(measured_pair.eigenvalues()(1), 0.0);
         recovery = dimer.middle_point_init;
     } else {
         dimer.updateLocation(orientation, midpoint.R, dimer.image1.R);
