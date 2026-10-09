@@ -944,7 +944,19 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
     )
     if anneal_dep.found()
         gpr_optim_args += ['-DUSE_ANNEAL']
-        gpr_optim_deps += anneal_dep
+        if get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
+            # A static libgpr_optim is a thin archive, and ar refuses to
+            # absorb the cargo-built archive the dependency hands over as a
+            # source. The archive stays a link argument; the generated header
+            # joins the sources and the archive gates the library's link.
+            anneal_project = subproject('anneal')
+            gpr_optim_sources += anneal_project.get_variable('anneal_header_intree')
+            openblas_uma_link_depends += [anneal_project.get_variable('anneal_cargo')]
+            gpr_optim_deps += anneal_dep.partial_dependency(
+                compile_args: true, includes: true, link_args: true, links: true)
+        else
+            gpr_optim_deps += anneal_dep
+        endif
     endif
 elif anneal_opt.enabled()
     error('use_anneal=enabled needs use_rgmin')
