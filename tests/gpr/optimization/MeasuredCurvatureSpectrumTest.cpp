@@ -77,14 +77,14 @@ TEST(StencilIndex, AdaptiveStepResolvesOffDiagonalWeakBlockError)
         // The potential 160*x1*x2^3 gives off-diagonal stencil uncertainty.
         gradients.col(1).array() +=
             160.0 * points.row(2).transpose().array().cube();
-        gradients.col(2).array() +=
-            480.0 * points.row(2).transpose().array().square() *
-            points.row(1).transpose().array();
+        gradients.col(2).array() += 480.0 *
+                                    points.row(2).transpose().array().square() *
+                                    points.row(1).transpose().array();
         return gradients;
     };
-    const auto coarse = gpr::optim::certifyStencilIndex(
-        index, Eigen::VectorXd::Zero(9), Eigen::Vector3d::Ones(), 0.01,
-        measure);
+    const auto coarse =
+        gpr::optim::certifyStencilIndex(index, Eigen::VectorXd::Zero(9),
+                                        Eigen::Vector3d::Ones(), 0.01, measure);
     EXPECT_EQ(retained.size(), 8);
     EXPECT_GT(coarse.weak_lower, 0.0);
     EXPECT_LE(coarse.weak_block_lower, 0.0);

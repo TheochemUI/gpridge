@@ -38,7 +38,10 @@ def test_adaptive_steps_reuse_the_half_stencil(weak):
 
 
 def test_adaptive_step_resolves_off_diagonal_weak_block_error():
-    from validate_saddle import adaptive_positive_complement, refined_positive_complement
+    from validate_saddle import (
+        adaptive_positive_complement,
+        refined_positive_complement,
+    )
 
     atoms = Atoms("H3", positions=np.zeros((3, 3)), masses=np.ones(3))
     modes = np.eye(9, 6)
