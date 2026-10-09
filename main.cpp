@@ -25,6 +25,7 @@
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/linalg/CompensatedSum.h"
+#include "gpr/linalg/TrainingProduct.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
 #include "gpr/ml/PhaseTimers.h"
@@ -533,6 +534,7 @@ struct CliArgs {
     int linalg_threads = 1;  // --linalg-threads
     int kernel_threads = 1;  // --kernel-threads
     std::string environment_gpu_library;
+    std::string training_product_library;
     std::string variance_convention = "latent";  // --gp-variance-convention
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
@@ -688,6 +690,13 @@ CliArgs parseCli(int argc, char** argv)
 
     using namespace Argum;
     Parser parser;
+
+    parser.add(Option("--training-product-library")
+                   .argName("PATH")
+                   .help("Scheme II GPU library for training matrix products.")
+                   .handler([&](std::string_view value) {
+                       args.training_product_library = value;
+                   }));
 
     parser.add(Option("--predict-sum")
                    .argName("compensated|scheme1|scheme2|kernel_float")
@@ -2457,6 +2466,7 @@ int main(int argc, char** argv)
             "parallel kernel blocks require --linalg-threads 1");
     gpr::linalg::configureKernelThreads(cli.kernel_threads);
     gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
+    gpr::linalg::configureTrainingProductLibrary(cli.training_product_library);
     applyNwchemSafeGpDefaults(cli);
     atmd::AtomicDimer atomic_dimer;
     std::array<double, 9> validation_cell{};
@@ -2526,6 +2536,8 @@ int main(int argc, char** argv)
                                    static_cast<long>(cli.kernel_threads));
             tracking_run->logParam("environment_gpu_library",
                                    cli.environment_gpu_library);
+            tracking_run->logParam("training_product_library",
+                                   cli.training_product_library);
             tracking_run->flush();
             const std::filesystem::path pos = cli.pos_file;
             std::ofstream((pos.has_parent_path() ? pos.parent_path()
