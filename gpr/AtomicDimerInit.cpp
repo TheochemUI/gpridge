@@ -43,6 +43,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     }
 
     phase_history_.clear();
+    higher_order_restart_ = false;
     index_search_directions_.resize(0, 0);
     last_certificate_hessian_.resize(0, 0);
     last_certificate_positions_.resize(0, 0);

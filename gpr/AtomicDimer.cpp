@@ -2349,6 +2349,7 @@ bool AtomicDimer::restartFromHigherOrderPoint(
         synchronizeObservedData();
     }
     middle_point_init = recovery;
+    higher_order_restart_ = true;
     if (getFinalOrientation().size() == dof)
         orient_init = getFinalOrientation();
     log_man << "Higher-order restart: complete stencil refused the "
@@ -5949,7 +5950,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     gpr::Observation certified_index_midpoint;
     const auto resolve_terminal_index = [&](gpr::Observation& recovery,
                                             bool complete_stencil_follows = true) {
-        if (external_terminal_certificate_ && complete_stencil_follows)
+        if (external_terminal_certificate_ && !higher_order_restart_ &&
+            complete_stencil_follows)
             return true;
         const auto identical = [](const auto& first, const auto& second) {
             return first.rows() == second.rows() &&
@@ -7049,8 +7051,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 
     // The additional-mode policy needs a fitted GP at the candidate, so its
     // terminal check belongs to the common relaxation path.
-    if (force_converged_at_start &&
-        (!want_second_negative_mode_ || external_terminal_certificate_)) {
+    if (force_converged_at_start && !measuredIndexRecoveryEnabled()) {
         // Oracle two-point curvature along the rotated mode.
         updateLocation(orient, middle_point.R, image1.R);
         // Reuse the measured force when rotation leaves the certificate at
