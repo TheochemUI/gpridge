@@ -1060,6 +1060,70 @@ TEST(ScalapackBackendTest,
     }
 }
 
+TEST(ScalapackBackendTest, NarrowSolveMatchesDenseAcrossFactorReplacements)
+{
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    const int order = 4 * std::max(3, state.nprocs()) + 3;
+    gpr::EigenMatrix design(order, order), rhs(order, 3);
+    for (int i = 0; i < order; ++i) {
+        for (int j = 0; j < order; ++j)
+            design(i, j) = std::sin(0.17 * i + 0.31 * j);
+        for (int j = 0; j < rhs.cols(); ++j)
+            rhs(i, j) = std::cos(0.23 * i - 0.41 * j);
+    }
+    for (double diagonal: {0.5, 2.0}) {
+        gpr::EigenMatrix covariance = design * design.transpose();
+        covariance.diagonal().array() += diagonal;
+        const Eigen::LLT<gpr::EigenMatrix> reference(covariance);
+        ASSERT_EQ(reference.info(), Eigen::Success);
+        gpr::EigenMatrix factor;
+        ASSERT_TRUE(workspace.cholesky(covariance, factor));
+        const gpr::EigenMatrix expected_forward = reference.matrixL().solve(rhs);
+        const gpr::EigenMatrix expected_backward = reference.matrixU().solve(rhs);
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            const auto forward = workspace.forward_solve_mat(factor, rhs);
+            const auto backward = workspace.back_solve_mat(factor, rhs);
+            EXPECT_LT((forward - expected_forward).norm(), 2e-11);
+            EXPECT_LT((backward - expected_backward).norm(), 2e-11);
+            EXPECT_LT((workspace.forward_solve_mat_colwise_squared_norm(
+                           factor, rhs) -
+                       expected_forward.colwise().squaredNorm().transpose())
+                          .norm(),
+                      2e-11);
+        }
+    }
+}
+
+TEST(ScalapackBackendTest, NarrowSolveTracksInPlaceFactorUpdates)
+{
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    const int order = 4 * std::max(3, state.nprocs()) + 3;
+    gpr::EigenMatrix covariance = gpr::EigenMatrix::Identity(order, order);
+    gpr::EigenMatrix factor;
+    ASSERT_TRUE(workspace.cholesky(covariance, factor));
+    const gpr::EigenMatrix rhs = gpr::EigenMatrix::Ones(order, 3);
+    EXPECT_LT((workspace.forward_solve_mat(factor, rhs) - rhs).norm(), 2e-12);
+    double* local = state.cached_L_mut();
+    const int stride = state.cached_L_desc()[8];
+    for (int j = 0; j < state.local_cols(order); ++j) {
+        const int global_j = state.global_index_for_local(
+            j, state.block_size(), state.mycol(), state.npcol());
+        if ((global_j / state.block_size()) % state.nprow() != state.myrow())
+            continue;
+        const int i = state.local_index_for_global(
+            global_j, state.block_size(), state.myrow(), state.nprow());
+        local[i + static_cast<std::size_t>(j) * stride] *= 2.0;
+    }
+    EXPECT_LT((workspace.forward_solve_mat(factor, rhs) - 0.5 * rhs).norm(),
+              2e-12);
+}
+
 TEST(ScalapackBackendTest, DistributedGatherPreservesRectangularPanels)
 {
     constexpr int rows = 1025, columns = 2049;
