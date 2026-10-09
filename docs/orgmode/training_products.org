@@ -1,0 +1,7 @@
+#+TITLE: Training matrix products
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+.. include:: ../training-products.md
+   :parser: myst_parser.sphinx_
+#+end_export
