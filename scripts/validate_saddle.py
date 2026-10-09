@@ -251,7 +251,9 @@ def rotated_positive_comparison(block, errors, coupling, tail, allowance):
     }
 
 
-def refined_positive_complement(atoms, curvatures, modes, resolution, step, evaluate):
+def refined_positive_complement(
+    atoms, curvatures, modes, resolution, step, evaluate, minimum_weak=0
+):
     """Bound one negative direction and the complete positive restriction.
 
     The bound is conditional on empirical finite-difference error envelopes.
@@ -262,6 +264,7 @@ def refined_positive_complement(atoms, curvatures, modes, resolution, step, eval
     weak = int(np.count_nonzero(curvatures[1:] <= resolution))
     if dimension == 0:
         return None
+    weak = max(weak, min(minimum_weak, dimension - 1))
     refine_lowest = abs(curvatures[0]) <= resolution
     if (weak == 0 and not refine_lowest) or curvatures[0] > resolution:
         return None
@@ -335,12 +338,27 @@ def refined_positive_complement(atoms, curvatures, modes, resolution, step, eval
         projected_actions[indices, :] + projected_actions[indices, :].T
     )
     refined_curvatures, refined_rotation = np.linalg.eigh(nominal)
+    weak_lower, weak_error, negative_pair_upper = -np.inf, np.inf, np.inf
+    if weak and negative_upper < 0:
+        values, vectors = np.linalg.eigh(symmetric)
+        mode = vectors[:, 0]
+        magnitude = np.abs(mode)
+        weak_error = float(magnitude @ errors @ magnitude + allowance)
+        weak_lower = float(values[0] - weak_error)
+        cross_error = np.abs(modes[:, 0] @ truncation)
+        cross = abs(modes[:, 0] @ (action @ mode)) + cross_error @ magnitude + allowance
+        majorant = np.array([[negative_upper, cross], [cross, values[0] + weak_error]])
+        negative_pair_upper = float(np.linalg.eigvalsh(majorant)[1] + allowance)
     return {
         "physical_dimension": dimension,
         "refined_directions": len(indices),
         "measurements": len(positions),
         "positive_lower_bound": lower,
         "negative_upper_bound": negative_upper,
+        "negative_pair_upper_bound": negative_pair_upper,
+        "refined_positive_modes": weak,
+        "weak_lower_bound": weak_lower,
+        "weak_error": weak_error,
         "roundoff_allowance": float(allowance),
         "coarse_curvatures": curvatures.tolist(),
         "coarse_resolution": float(resolution),
@@ -353,6 +371,61 @@ def refined_positive_complement(atoms, curvatures, modes, resolution, step, eval
         "refined_curvatures": refined_curvatures.tolist(),
         "refined_rotation": refined_rotation.tolist(),
     }
+
+
+def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, evaluate):
+    """Resolve a terminal uncertainty with measured, cached stencil requests."""
+    cache = {}
+
+    def measure(positions):
+        keys = [tuple(point) for point in positions]
+        missing = dict((key, point) for key, point in zip(keys, positions) if key not in cache)
+        if missing:
+            points = np.asarray(list(missing.values()))
+            gradients = np.asarray(evaluate(points), dtype=float)
+            if gradients.shape != points.shape or not np.isfinite(gradients).all():
+                raise ValueError("invalid measured gradients in index refinement")
+            cache.update((key, row.copy()) for key, row in zip(missing, gradients))
+        return np.asarray([cache[key] for key in keys])
+
+    report = refined_positive_complement(atoms, curvatures, modes, resolution, step, measure)
+    rounds = []
+    while report is not None:
+        rounds.append({"step": step, "refined_positive_modes": report["refined_positive_modes"],
+                       "positive_lower_bound": report["positive_lower_bound"],
+                       "weak_error": report["weak_error"]})
+        if (report["positive_lower_bound"] > 0 or report["negative_pair_upper_bound"] < 0
+                or not report["negative_upper_bound"] < 0
+                or not np.isfinite(report["weak_lower_bound"])
+                or not np.isfinite(report["weak_error"])):
+            break
+        weak = report["refined_positive_modes"]
+        smaller_step = report["weak_lower_bound"] <= 0
+        if smaller_step:
+            next_step = 0.5 * step
+            if not next_step > 0 or next_step == step:
+                break
+            step = next_step
+        else:
+            if weak + 1 >= len(curvatures):
+                break
+            weak += 1
+        refined = refined_positive_complement(
+            atoms, curvatures, modes, resolution, step, measure, weak
+        )
+        if refined["positive_lower_bound"] > 0 or refined["negative_pair_upper_bound"] < 0:
+            report = refined
+            rounds.append({"step": step, "refined_positive_modes": report["refined_positive_modes"],
+                           "positive_lower_bound": report["positive_lower_bound"],
+                           "weak_error": report["weak_error"]})
+            break
+        if smaller_step and not refined["weak_error"] < report["weak_error"]:
+            break
+        report = refined
+    if report is not None:
+        report["measurements"] = len(cache)
+        report["refinement_rounds"] = rounds
+    return report
 
 
 def analyze_saddle(
@@ -394,7 +467,7 @@ def analyze_saddle(
         and np.any(unresolved)
         and refinement_evaluator is not None
     ):
-        refinement = refined_positive_complement(
+        refinement = adaptive_positive_complement(
             atoms,
             eigvals,
             basis @ eigvecs,
