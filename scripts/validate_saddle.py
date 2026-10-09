@@ -205,6 +205,52 @@ def projector_rigid(atoms: Atoms) -> np.ndarray:
     return np.eye(3 * len(atoms)) - Q @ Q.T
 
 
+def rotated_positive_comparison(block, errors, coupling, tail, allowance):
+    """Transport the error envelope through a weak-block congruence.
+
+    Absolute rotation entries bound every uncertain product. A Gram defect
+    below one guarantees invertibility and converts the congruence bound
+    to a bound in the input coordinates, including rounding allowance.
+    """
+    weak = len(block)
+    dimension = weak + len(tail)
+    _, rotation = np.linalg.eigh(block)
+    magnitude = np.abs(rotation)
+    transformed = rotation.T @ block @ rotation
+    symmetric = 0.5 * (transformed + transformed.T)
+    envelope = magnitude.T @ errors @ magnitude
+    cross = coupling @ magnitude
+    comparison = np.zeros((dimension, dimension))
+    comparison[:weak, :weak] = -np.abs(symmetric) - envelope
+    comparison[np.arange(weak), np.arange(weak)] = np.diag(symmetric) - np.diag(
+        envelope
+    )
+    comparison[weak:, :weak] = -cross
+    comparison[:weak, weak:] = -cross.T
+    comparison[np.arange(weak, dimension), np.arange(weak, dimension)] = tail
+    roundoff = 64 * np.finfo(float).eps * dimension
+    gram_defect = np.linalg.norm(rotation.T @ rotation - np.eye(weak)) + (
+        roundoff * np.linalg.norm(magnitude) ** 2
+    )
+    scale = (
+        np.linalg.norm(magnitude.T @ (np.abs(block) + errors) @ magnitude)
+        + np.linalg.norm(cross)
+        + np.linalg.norm(comparison)
+    )
+    rotated_allowance = (1 + gram_defect) * allowance + roundoff * scale
+    bound = float("-inf")
+    if gram_defect < 1 and np.isfinite(comparison).all():
+        bound = float(np.linalg.eigvalsh(comparison)[0] - rotated_allowance)
+        bound /= 1 + gram_defect if bound >= 0 else 1 - gram_defect
+    return {
+        "positive_lower_bound": bound,
+        "comparison_matrix": comparison.tolist(),
+        "rotation": rotation.tolist(),
+        "roundoff_allowance": float(rotated_allowance),
+        "gram_defect": float(gram_defect),
+    }
+
+
 def refined_positive_complement(atoms, curvatures, modes, resolution, step, evaluate):
     """Bound one negative direction and the complete positive restriction.
 
@@ -266,6 +312,12 @@ def refined_positive_complement(atoms, curvatures, modes, resolution, step, eval
         if dimension > 1
         else float("inf")
     )
+    rotated = None
+    if weak > 1 and lower <= 0:
+        rotated = rotated_positive_comparison(
+            symmetric, errors, coupling, curvatures[weak + 1 :] - resolution, allowance
+        )
+        lower = max(lower, rotated["positive_lower_bound"])
     negative_upper = float(curvatures[0] + resolution)
     if refine_lowest:
         negative_upper = float(
@@ -297,6 +349,7 @@ def refined_positive_complement(atoms, curvatures, modes, resolution, step, eval
         "refined_error_envelope": errors.tolist(),
         "complement_coupling_envelope": coupling.tolist(),
         "comparison_matrix": comparison.tolist(),
+        "rotated_comparison": rotated,
         "refined_curvatures": refined_curvatures.tolist(),
         "refined_rotation": refined_rotation.tolist(),
     }
