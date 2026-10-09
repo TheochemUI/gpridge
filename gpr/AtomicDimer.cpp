@@ -1727,6 +1727,14 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             const bool lowest_negative =
                 measured.curvatures(0) < -measured.resolution;
             measured_lowest_mode = measured.modes.col(0);
+            if (complete_stencil_follows && lowest_negative && measured_mode) {
+                // The measured span supplies a rotation proposal even when
+                // its complement still needs the complete index stencil.
+                // The caller measures an endpoint along this proposal.
+                *measured_mode = (physical * measured_lowest_mode).transpose();
+                if (measured_mode->row(0).dot(orientation.row(0)) < 0.0)
+                    *measured_mode *= -1.0;
+            }
             // Two negative Ritz values reject index one once their refined
             // bound is negative. The coarse and fine actions use the same
             // two directions: mixing coarse columns does not preserve
