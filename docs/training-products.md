@@ -82,3 +82,39 @@ on an allocated GPU and keeps their source, library, and device records.
 The GPU timings measure each matrix contraction. Search comparisons also require
 wall time, oracle calls, and the independent saddle validator on the pinned
 publication panels.
+
+### Compare fits on retained observations
+
+The reproducer's `scripts/replay_native_fit_terra.sbatch` compares two fits on
+copies of the same readcon-db observations. Set `GPR_TRAINING_PRODUCT_LIB` to
+the product library to select Scheme II for the candidate fit. The control
+retains the recorded arithmetic. Each fit records its command and library hash;
+the replay requires zero oracle calls and checks that the source archives remain
+unchanged.
+
+Use `--case` for a completed campaign cell, `--build` for the candidate runtime,
+and `--baseline-runtime` for the control runtime. `--data` relocates the
+benchmark's environment types when the cell comes from another machine.
+`--band-only --warm-start` compares fits from the saved band and its kernel.
+
+Submit the replay with a GPU allocation when selecting the product library.
+The replay uses the campaign's GPU environment and records the device and CUDA
+library hashes. `GPR_NATIVE_PROFILE=nsys` adds an Nsight trace to each MPI rank.
+The reports distinguish copies, device products, CPU work, and communication.
+
+### Device transfers
+
+[GDRCopy](https://github.com/NVIDIA/gdrcopy) maps device memory for CPU access.
+It targets small transfers to the GPU; reads from the GPU use the slower CPU
+mapping. Its hardware and driver requirements must be checked on the allocated
+device.
+
+[NIXL](https://github.com/ai-dynamo/nixl/blob/main/docs/nixl.md) provides
+asynchronous transfers between registered buffers. Using it for distributed
+training requires device buffers that remain valid across panel updates,
+explicit transfer completion, and ordering with matrix kernels.
+
+The training product API accepts host matrices and returns each result to the
+host. Its transfer boundary must change to keep a factor on the GPU throughout
+training. A transport comparison must include the complete factorization and
+solve, with the same matrix, rank placement, residual checks, and peak memory.
