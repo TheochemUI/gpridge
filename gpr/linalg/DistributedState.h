@@ -772,6 +772,7 @@ public:
         has_L_ = true;
         L_owner_ = nullptr;
         has_inv_ = false;
+        has_L_lin_ = false;
     }
 
     void claim_cached_L(const void* owner) noexcept
@@ -800,6 +801,7 @@ public:
         L_owner_ = nullptr;
         L_n_ = 0;
         has_inv_ = false;
+        has_L_lin_ = false;
         return snapshot;
     }
 
@@ -822,6 +824,7 @@ public:
     }
     double* cached_L_mut()
     {
+        has_L_lin_ = false;
         return L_cache_.data();
     }
     const int* cached_L_desc() const
@@ -839,7 +842,7 @@ public:
         L_owner_ = nullptr;
     }
 
-    // Linear-context (1 x nprocs) cached L for deterministic solves.
+    // Row-distributed (nprocs x 1) replica of the cached factor.
     void cache_L_lin(std::vector<double> L_dist, const int* desc, int n)
     {
         L_lin_cache_ = std::move(L_dist);
