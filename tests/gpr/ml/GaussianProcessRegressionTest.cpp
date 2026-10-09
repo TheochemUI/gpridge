@@ -1999,7 +1999,8 @@ TEST_F(GaussianProcessRegressionTest,
                                       true);
             partial[2] = false;
             partial[3] = false;
-            for (const auto& mask: std::vector<std::vector<bool>>{{}, partial}) {
+            for (const auto& mask:
+                 std::vector<std::vector<bool>>{{}, partial}) {
                 this->setHyperparameterActiveMaskForTesting(mask);
                 double expected_energy = 0.0;
                 Eigen::VectorXd expected_gradient;
@@ -2030,8 +2031,10 @@ TEST_F(GaussianProcessRegressionTest,
                 EXPECT_NEAR(energy, expected_energy,
                             1e-9 * std::max(1.0, std::abs(expected_energy)));
                 ASSERT_EQ(gradient.size(), expected_gradient.size());
-                EXPECT_LE((gradient - expected_gradient).cwiseAbs().maxCoeff(),
-                          1e-8 * std::max(1.0, expected_gradient.cwiseAbs().maxCoeff()));
+                EXPECT_LE(
+                    (gradient - expected_gradient).cwiseAbs().maxCoeff(),
+                    1e-8 *
+                        std::max(1.0, expected_gradient.cwiseAbs().maxCoeff()));
                 for (Eigen::Index k = 0; k < theta.size(); ++k) {
                     if (!mask.empty() && !mask[static_cast<std::size_t>(k)]) {
                         EXPECT_DOUBLE_EQ(gradient(k), 0.0);
