@@ -94,8 +94,8 @@ TEST(GPMinimizerTest, TrajectoryTracked)
     config.n_initial_perturb = 1;
     config.verbose = false;
 
-    auto result = gpr::optim::gp_minimize(separated_oracle, x_init,
-                                          atoms_config, config);
+    auto result =
+        gpr::optim::gp_minimize(separated_oracle, x_init, atoms_config, config);
 
     EXPECT_FALSE(result.energy_trajectory.empty());
     EXPECT_GE(result.oracle_calls,

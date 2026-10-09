@@ -26,14 +26,34 @@ with tempfile.TemporaryDirectory(prefix="gprn-shutdown-") as temporary:
     preload = args.probe
     if os.environ.get("LD_PRELOAD"):
         preload += ":" + os.environ["LD_PRELOAD"]
-    command = ["env", f"LD_PRELOAD={preload}",
-               f"GPR_TEST_SHUTDOWN_DIRECTORY={markers}", args.binary,
-               "--reactant", str(root / "reactant.con"),
-               "--product", str(root / "product.con"), "--potential", "lj",
-               "--nebmode", "gp_oie", "--nimages", "3", "--idpp", "false",
-               "--climbing-image", "false", "--converged-force", "1000000",
-               "--seed-full-chain", "true", "--max-iterations", "1",
-               "--output", str(root / "band.h5")]
+    command = [
+        "env",
+        f"LD_PRELOAD={preload}",
+        f"GPR_TEST_SHUTDOWN_DIRECTORY={markers}",
+        args.binary,
+        "--reactant",
+        str(root / "reactant.con"),
+        "--product",
+        str(root / "product.con"),
+        "--potential",
+        "lj",
+        "--nebmode",
+        "gp_oie",
+        "--nimages",
+        "3",
+        "--idpp",
+        "false",
+        "--climbing-image",
+        "false",
+        "--converged-force",
+        "1000000",
+        "--seed-full-chain",
+        "true",
+        "--max-iterations",
+        "1",
+        "--output",
+        str(root / "band.h5"),
+    ]
     if args.launcher:
         command = [args.launcher, "-np", str(args.ranks), "--oversubscribe", *command]
     result = subprocess.run(command, capture_output=True, text=True, timeout=45)
