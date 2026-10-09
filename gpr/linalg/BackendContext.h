@@ -235,7 +235,8 @@ public:
         return linalg::trace_cholesky_solve_scalapack(L, B, distributed());
     }
 
-    [[nodiscard]] double trace_cholesky_solve_scalapack_distributed_local(
+    [[nodiscard]] linalg::ExactSum
+    trace_cholesky_solve_scalapack_distributed_local(
         const EigenMatrix& L, const double* B_dist, const int* desc_b, int m,
         int ncols)
     {
