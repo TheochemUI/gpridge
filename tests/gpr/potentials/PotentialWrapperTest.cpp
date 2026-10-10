@@ -63,7 +63,8 @@ struct NativeBatchRgPot : Base {
             std::copy_n(input.pos, positions.size(), positions.data());
             const auto result = Base::operator()(positions, {}, {});
             batch.out[b].energy = std::get<0>(result);
-            std::copy_n(std::get<1>(result).data(), positions.size(), batch.out[b].F);
+            std::copy_n(std::get<1>(result).data(), positions.size(),
+                        batch.out[b].F);
             batch.out[b].variance = 99.0;
         }
     }
@@ -251,22 +252,24 @@ TEST(PotentialWrapperTest, NativeBatchNoiseMatchesTheCallableContract)
     const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
     double forces[6]{}, energy[2]{}, en[2]{}, fn[2]{};
     pair_wrapper.forceBatchWithUncertainty(1, 2, positions, types, forces,
-                                            energy, en, fn, box);
+                                           energy, en, fn, box);
     EXPECT_EQ(pair->batches, 1);
     for (int b = 0; b < 2; ++b) {
         EXPECT_EQ(energy[b], 3.5);
         EXPECT_EQ(en[b], 0.0);
         EXPECT_EQ(fn[b], 0.0);
-        for (int j = 0; j < 3; ++j) EXPECT_EQ(forces[3 * b + j], 2.0);
+        for (int j = 0; j < 3; ++j)
+            EXPECT_EQ(forces[3 * b + j], 2.0);
     }
     quad_wrapper.forceBatchWithUncertainty(1, 2, positions, types, forces,
-                                            energy, en, fn, box);
+                                           energy, en, fn, box);
     EXPECT_EQ(quad->batches, 0);
     for (int b = 0; b < 2; ++b) {
         EXPECT_EQ(energy[b], 2.5);
         EXPECT_EQ(en[b], 0.03);
         EXPECT_EQ(fn[b], 0.07);
-        for (int j = 0; j < 3; ++j) EXPECT_EQ(forces[3 * b + j], 1.5);
+        for (int j = 0; j < 3; ++j)
+            EXPECT_EQ(forces[3 * b + j], 1.5);
     }
 }
 
