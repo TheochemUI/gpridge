@@ -80,7 +80,11 @@ struct WeakModeSurface {
             columns.col(j) =
                 (gradient(center + e) - gradient(center - e)) / (2.0 * step);
         }
-        return gpr::optim::analyzeStencilIndex(columns, center, masses);
+        auto index = gpr::optim::analyzeStencilIndex(columns, center, masses);
+        // Fix the arbitrary eigenvector sign against the analytic q1 axis.
+        if (index.valid && index.modes.col(1).dot(vibrational.col(1)) < 0.0)
+            index.modes.col(1) *= -1.0;
+        return index;
     }
 
     // The stencil columns and the certificate at `valley`, refined once at
