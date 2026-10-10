@@ -723,39 +723,57 @@ inline std::vector<double> transposeFactor(DistributedState& st,
     const std::size_t local_size =
         static_cast<std::size_t>(lld) * st.local_cols(n);
     std::vector<double> U(local_size, 0.0);
+    // Tile (k, i) of L, i <= k, transposed into tile (i, k) of U; only the
+    // lower triangle of a diagonal tile is read.
+    const auto transposeTile = [&](int i, int k, double* out, int ld) {
+        const int bi = g.span(i, n), bk = g.span(k, n);
+        TileMap src = tileAt(const_cast<double*>(L), lld, g, k, i, bk, bi);
+        for (int c = 0; c < bk; ++c)
+            for (int r = 0; r < bi; ++r)
+                out[r + static_cast<std::size_t>(c) * ld] =
+                    (i == k && c < r) ? 0.0 : src(c, r);
+    };
     if (np == 1) {
-        for (int k = 0; k < tiles; ++k)
+        parallelFor(static_cast<long>(tiles), [&](long kk) {
+            const int k = static_cast<int>(kk);
             for (int i = 0; i <= k; ++i) {
-                // U tile (i, k) = L tile (k, i)^T.
-                const int bi = g.span(i, n), bk = g.span(k, n);
-                TileMap src =
-                    tileAt(const_cast<double*>(L), lld, g, k, i, bk, bi);
-                TileMap dst = tileAt(U.data(), lld, g, i, k, bi, bk);
-                if (i == k)
-                    dst =
-                        Eigen::MatrixXd(
-                            Eigen::MatrixXd(src).triangularView<Eigen::Lower>())
-                            .transpose();
-                else
-                    dst = src.transpose();
+                TileMap dst = tileAt(U.data(), lld, g, i, k, g.span(i, n),
+                                     g.span(k, n));
+                transposeTile(i, k, dst.data(), lld);
             }
+        });
         return U;
     }
 
     // Destination enumeration is identical on sender and receiver: tiles of
-    // U ordered by (row tile i, column tile k >= i).
+    // U ordered by (row tile i, column tile k >= i). The tiles this rank
+    // sends and receives are listed with their buffer offsets, so packing
+    // and unpacking run on the tile threads.
     std::vector<int> send_counts(np, 0), recv_counts(np, 0);
     std::vector<int> send_displs(np, 0), recv_displs(np, 0);
     const auto world_rank = [&](int row, int col) {
         return comms.rank_of[static_cast<std::size_t>(row) * g.npcol + col];
     };
+    struct Move {
+        int i, k, peer;
+        std::size_t offset;
+    };
+    std::vector<Move> sends, recvs;
     for (int i = 0; i < tiles; ++i)
         for (int k = i; k < tiles; ++k) {
             const int size = g.span(i, n) * g.span(k, n);
             const int src = world_rank(g.ownerRow(k), g.ownerCol(i));
             const int dst = world_rank(g.ownerRow(i), g.ownerCol(k));
-            if (src == st.myrank()) send_counts[dst] += size;
-            if (dst == st.myrank()) recv_counts[src] += size;
+            if (src == st.myrank()) {
+                sends.push_back({i, k, dst,
+                                 static_cast<std::size_t>(send_counts[dst])});
+                send_counts[dst] += size;
+            }
+            if (dst == st.myrank()) {
+                recvs.push_back({i, k, src,
+                                 static_cast<std::size_t>(recv_counts[src])});
+                recv_counts[src] += size;
+            }
         }
     int send_total = 0, recv_total = 0;
     for (int r = 0; r < np; ++r) {
@@ -766,41 +784,22 @@ inline std::vector<double> transposeFactor(DistributedState& st,
     }
     std::vector<double> send(static_cast<std::size_t>(send_total)),
         recv(static_cast<std::size_t>(recv_total));
-    std::vector<int> send_fill(send_displs), recv_fill(recv_displs);
-    for (int i = 0; i < tiles; ++i)
-        for (int k = i; k < tiles; ++k) {
-            const int bi = g.span(i, n), bk = g.span(k, n);
-            const int src = world_rank(g.ownerRow(k), g.ownerCol(i));
-            const int dst = world_rank(g.ownerRow(i), g.ownerCol(k));
-            if (src == st.myrank()) {
-                TileMap tile =
-                    tileAt(const_cast<double*>(L), lld, g, k, i, bk, bi);
-                Eigen::Map<Eigen::MatrixXd> out(send.data() + send_fill[dst],
-                                                bi, bk);
-                if (i == k)
-                    out = Eigen::MatrixXd(Eigen::MatrixXd(tile)
-                                              .triangularView<Eigen::Lower>())
-                              .transpose();
-                else
-                    out = tile.transpose();
-                send_fill[dst] += bi * bk;
-            }
-        }
+    parallelFor(static_cast<long>(sends.size()), [&](long q) {
+        const Move& m = sends[static_cast<std::size_t>(q)];
+        transposeTile(m.i, m.k,
+                      send.data() + send_displs[m.peer] + m.offset,
+                      g.span(m.i, n));
+    });
     MPI_Alltoallv(send.data(), send_counts.data(), send_displs.data(),
                   MPI_DOUBLE, recv.data(), recv_counts.data(),
                   recv_displs.data(), MPI_DOUBLE, st.world_comm());
-    for (int i = 0; i < tiles; ++i)
-        for (int k = i; k < tiles; ++k) {
-            const int bi = g.span(i, n), bk = g.span(k, n);
-            const int src = world_rank(g.ownerRow(k), g.ownerCol(i));
-            const int dst = world_rank(g.ownerRow(i), g.ownerCol(k));
-            if (dst == st.myrank()) {
-                Eigen::Map<const Eigen::MatrixXd> in(
-                    recv.data() + recv_fill[src], bi, bk);
-                tileAt(U.data(), lld, g, i, k, bi, bk) = in;
-                recv_fill[src] += bi * bk;
-            }
-        }
+    parallelFor(static_cast<long>(recvs.size()), [&](long q) {
+        const Move& m = recvs[static_cast<std::size_t>(q)];
+        const int bi = g.span(m.i, n), bk = g.span(m.k, n);
+        tileAt(U.data(), lld, g, m.i, m.k, bi, bk) =
+            Eigen::Map<const Eigen::MatrixXd>(
+                recv.data() + recv_displs[m.peer] + m.offset, bi, bk);
+    });
     return U;
 }
 
