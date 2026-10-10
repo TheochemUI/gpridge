@@ -457,13 +457,13 @@ struct WeakModeContinuation {
 };
 
 inline WeakModeContinuation boundedWeakModeContinuation(
-    const Eigen::VectorXd& direction, double third, double step,
-    double lower, double resolution, double step_bound)
+    const Eigen::VectorXd& direction, double third, double step, double lower,
+    double resolution, double step_bound)
 {
     WeakModeContinuation out;
     if (direction.size() == 0 || !direction.allFinite() ||
-        !(direction.norm() > 0.0) || !(step > 0.0) ||
-        !std::isfinite(step) || !std::isfinite(third))
+        !(direction.norm() > 0.0) || !(step > 0.0) || !std::isfinite(step) ||
+        !std::isfinite(third))
         return out;
     const double deficit = std::isfinite(lower) ? std::max(-lower, 0.0) : 0.0;
     const double lift = 2.0 * deficit + 0.1 * std::max(resolution, 0.0);
@@ -490,8 +490,8 @@ inline WeakModeContinuation weakModeContinuation(
     if (d.size() != centre_gradient.size() ||
         certificate.weak_even.size() != d.size() || !(h > 0.0) ||
         !std::isfinite(h) || !centre_gradient.allFinite() ||
-        !certificate.weak_even.allFinite() ||
-        !(inverse_mass > 0.0) || !std::isfinite(inverse_mass))
+        !certificate.weak_even.allFinite() || !(inverse_mass > 0.0) ||
+        !std::isfinite(inverse_mass))
         return {};
     const double third = 2.0 * inverse_mass *
                          d.dot(certificate.weak_even - centre_gradient) /
@@ -517,19 +517,18 @@ NegativePairRejection rejectMeasuredNegativePair(
 {
     NegativePairRejection out;
     if (positions.size() < 6 || masses.size() * 3 != positions.size() ||
-        centre_gradient.size() != positions.size() ||
-        !positions.allFinite() || !masses.allFinite() ||
-        (masses.array() <= 0.0).any() || !centre_gradient.allFinite() ||
-        !(step > 0.0) || !std::isfinite(step))
+        centre_gradient.size() != positions.size() || !positions.allFinite() ||
+        !masses.allFinite() || (masses.array() <= 0.0).any() ||
+        !centre_gradient.allFinite() || !(step > 0.0) || !std::isfinite(step))
         return out;
     // The Hessian selects a physical basis at this geometry. Its curvatures
     // are proposals; only the fresh actions determine the rejection.
-    const auto proposal = analyzeStencilIndex(previous_cartesian_hessian,
-                                               positions, masses);
+    const auto proposal =
+        analyzeStencilIndex(previous_cartesian_hessian, positions, masses);
     if (!proposal.valid || proposal.modes.cols() < 2) return out;
     const Eigen::MatrixXd basis = proposal.modes.leftCols(2);
-    const auto refined = refineWeakModes(positions, masses, basis, step,
-                                         gradients);
+    const auto refined =
+        refineWeakModes(positions, masses, basis, step, gradients);
     if (!refined.valid) return out;
     const Eigen::Matrix2d block = basis.transpose() * refined.action;
     const Eigen::Matrix2d symmetric = 0.5 * (block + block.transpose());
@@ -543,8 +542,7 @@ NegativePairRejection rejectMeasuredNegativePair(
     const double allowance =
         (gram_defect + 128.0 * std::numeric_limits<double>::epsilon()) *
         (symmetric.norm() + refined.action.norm() + refined.truncation.norm());
-    if (!(gram_defect < 1.0) || !error.allFinite() ||
-        !std::isfinite(allowance))
+    if (!(gram_defect < 1.0) || !error.allFinite() || !std::isfinite(allowance))
         return out;
     Eigen::Matrix2d majorant = symmetric.cwiseAbs() + error;
     majorant.diagonal() = symmetric.diagonal() + error.diagonal();
@@ -557,9 +555,9 @@ NegativePairRejection rejectMeasuredNegativePair(
     out.higher_order = out.upper < 0.0;
     if (!out.higher_order) return out;
     const Eigen::VectorXd direction = refined.directions.col(1);
-    const double third =
-        2.0 * refined.inverse_mass(1) *
-        direction.dot(refined.even.col(1) - centre_gradient) / (step * step);
+    const double third = 2.0 * refined.inverse_mass(1) *
+                         direction.dot(refined.even.col(1) - centre_gradient) /
+                         (step * step);
     out.continuation = boundedWeakModeContinuation(
         direction, third, step, symmetric(1, 1) - error(1, 1) - allowance,
         error(1, 1) + allowance, step_bound);
