@@ -550,8 +550,8 @@ void ProblemSetUp::calculateGeneralPotential(
     // call count, which every rank holds.
     layout.owner_offset =
         layout.nprocs > 1
-            ? static_cast<int>(num_of_calls % static_cast<gpr::Index_t>(
-                                                  layout.nprocs))
+            ? static_cast<int>(num_of_calls %
+                               static_cast<gpr::Index_t>(layout.nprocs))
             : 0;
 
     // Owned images are evaluated in one call per group through the
@@ -605,8 +605,8 @@ void ProblemSetUp::calculateGeneralPotential(
                         full_dim, std::numeric_limits<double>::quiet_NaN());
                     general_potential.force(
                         num_atoms, coord_atom_new.row(n).data(),
-                        atoms_config.atomicNrs.data(), G_local.data(),
-                        &E_local, nullptr /*variance*/, box);
+                        atoms_config.atomicNrs.data(), G_local.data(), &E_local,
+                        nullptr /*variance*/, box);
                     energies[static_cast<std::size_t>(n)] = E_local;
                     gradients.row(n) = G_local;
                     if (nonfinite(E_local, G_local))
@@ -632,8 +632,8 @@ void ProblemSetUp::calculateGeneralPotential(
 #ifdef GPR_HAVE_MPI
     if (layout.nprocs > 1) {
         gpr::Index_t global_calls = 0;
-        MPI_Allreduce(&local_new_calls, &global_calls, 1, MPI_UINT32_T,
-                      MPI_SUM, layout.comm);
+        MPI_Allreduce(&local_new_calls, &global_calls, 1, MPI_UINT32_T, MPI_SUM,
+                      layout.comm);
         num_of_calls += global_calls;
     } else {
         num_of_calls += local_new_calls;

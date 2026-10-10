@@ -149,7 +149,8 @@ OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
             try {
                 std::vector<Eigen::VectorXd> owned;
                 owned.reserve(group.size());
-                for (const Eigen::Index i: group) owned.push_back(positions.col(i));
+                for (const Eigen::Index i: group)
+                    owned.push_back(positions.col(i));
                 const auto rows = (*batch_oracle)(owned);
                 if (rows.size() == group.size()) {
                     for (std::size_t k = 0; k < group.size(); ++k)

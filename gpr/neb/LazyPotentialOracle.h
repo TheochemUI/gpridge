@@ -46,15 +46,13 @@ inline void updateMedianNoiseSample(std::vector<double>& samples, double sample,
 /// whole-batch oracle of one run are two views of one state, so a point
 /// measured through either is counted, timed and sampled the same way.
 struct LazyPotentialOracleState {
-    LazyPotentialOracleState(std::function<pot::PotentialWrapper()> factory_in,
-                             std::vector<int> atomic_numbers_in,
-                             std::array<double, 9> box_in,
-                             int& oracle_call_counter_in,
-                             double* oracle_seconds_in = nullptr,
-                             double* oracle_energy_noise_rms_in = nullptr,
-                             const bool* oracle_variance_updates_enabled_in =
-                                 nullptr,
-                             double* oracle_force_noise_rms_in = nullptr)
+    LazyPotentialOracleState(
+        std::function<pot::PotentialWrapper()> factory_in,
+        std::vector<int> atomic_numbers_in, std::array<double, 9> box_in,
+        int& oracle_call_counter_in, double* oracle_seconds_in = nullptr,
+        double* oracle_energy_noise_rms_in = nullptr,
+        const bool* oracle_variance_updates_enabled_in = nullptr,
+        double* oracle_force_noise_rms_in = nullptr)
         : factory(std::move(factory_in)),
           atomic_numbers(std::move(atomic_numbers_in)),
           box(box_in),
@@ -146,7 +144,8 @@ struct LazyPotentialOracleState {
             }
         } else {
             for (std::size_t b = 0; b < B; ++b) {
-                Eigen::VectorXd forces = Eigen::VectorXd::Zero(points[b].size());
+                Eigen::VectorXd forces =
+                    Eigen::VectorXd::Zero(points[b].size());
                 double energy = 0.0;
                 ++oracle_call_counter;
                 wrapper.forceWithUncertainty(
@@ -215,10 +214,11 @@ inline NEBBatchOracle makeLazyPotentialBatchOracle(
         throw std::invalid_argument(
             "lazy potential batch oracle requires the single oracle's state");
     }
-    return [state = std::move(state)](const std::vector<Eigen::VectorXd>& points)
-               -> std::vector<std::pair<double, Eigen::VectorXd>> {
-        return state->evaluate(points);
-    };
+    return
+        [state = std::move(state)](const std::vector<Eigen::VectorXd>& points)
+            -> std::vector<std::pair<double, Eigen::VectorXd>> {
+            return state->evaluate(points);
+        };
 }
 
 }  // namespace neb

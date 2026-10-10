@@ -4982,10 +4982,9 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     // Helper: call potential (MPI distribution handled in
     // calculateGeneralPotential)
     auto callPotential = [&](gpr::Observation& obs) {
-        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                obs, general_potential,
-                                                num_of_gen_potential_calls,
-                                                oracle_batch_chunk_);
+        problem_setup.calculateGeneralPotential(
+            atoms_config, cell_dimensions, obs, general_potential,
+            num_of_gen_potential_calls, oracle_batch_chunk_);
     };
 
     const bool supplied_measurement =
@@ -5704,10 +5703,9 @@ bool AtomicDimer::evaluateAccurateProbe(
     const auto start = std::chrono::steady_clock::now();
     try {
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
-        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                obs, general_potential,
-                                                num_of_gen_potential_calls,
-                                                oracle_batch_chunk_);
+        problem_setup.calculateGeneralPotential(
+            atoms_config, cell_dimensions, obs, general_potential,
+            num_of_gen_potential_calls, oracle_batch_chunk_);
     } catch (const std::exception& error) {
         log_man << "True-PES probe failed: " << error.what() << ".\n";
         return false;
@@ -5744,10 +5742,9 @@ AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
     // calculateGeneralPotential. All ranks must enter the call so the
     // collective Allreduce there sees every rank.
     auto callPotential = [&](gpr::Observation& o) {
-        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                o, general_potential,
-                                                num_of_gen_potential_calls,
-                                                oracle_batch_chunk_);
+        problem_setup.calculateGeneralPotential(
+            atoms_config, cell_dimensions, o, general_potential,
+            num_of_gen_potential_calls, oracle_batch_chunk_);
     };
 
     const auto start = std::chrono::steady_clock::now();

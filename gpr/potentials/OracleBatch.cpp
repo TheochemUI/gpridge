@@ -40,8 +40,7 @@ OracleBatchComm oracleBatchWorld() noexcept
 #endif
 }
 
-OracleBatchLayout OracleBatchLayout::world(Eigen::Index chunk,
-                                           int owner_offset)
+OracleBatchLayout OracleBatchLayout::world(Eigen::Index chunk, int owner_offset)
 {
     OracleBatchLayout layout;
     layout.chunk = chunk < 0 ? 0 : chunk;
@@ -59,11 +58,9 @@ int oracleBatchOwner(Eigen::Index point, Eigen::Index count,
                      const OracleBatchLayout& layout) noexcept
 {
     if (layout.nprocs <= 1 || count <= 1 || point < 0) return 0;
-    const Eigen::Index unit =
-        layout.chunk > 0 ? point / layout.chunk : point;
+    const Eigen::Index unit = layout.chunk > 0 ? point / layout.chunk : point;
     const long long offset =
-        ((layout.owner_offset % layout.nprocs) + layout.nprocs) %
-        layout.nprocs;
+        ((layout.owner_offset % layout.nprocs) + layout.nprocs) % layout.nprocs;
     return static_cast<int>((unit + offset) % layout.nprocs);
 }
 
@@ -86,7 +83,8 @@ std::vector<std::vector<Eigen::Index>> ownedOracleGroups(
         const Eigen::Index last = std::min(count, first + layout.chunk);
         std::vector<Eigen::Index> chunk;
         chunk.reserve(static_cast<std::size_t>(last - first));
-        for (Eigen::Index i = first; i < last; ++i) chunk.push_back(i);
+        for (Eigen::Index i = first; i < last; ++i)
+            chunk.push_back(i);
         groups.push_back(std::move(chunk));
     }
     return groups;
@@ -107,8 +105,9 @@ OracleBatchOutcome agreeOracleBatchStatus(OracleBatchStatus local_status,
         // lowest rank among the highest status).
         const int local_code =
             static_cast<int>(local_status) * (layout.nprocs + 1) +
-            (local_status == OracleBatchStatus::Ok ? 0
-                                                   : layout.nprocs - layout.rank);
+            (local_status == OracleBatchStatus::Ok
+                 ? 0
+                 : layout.nprocs - layout.rank);
         int code = 0;
         MPI_Allreduce(&local_code, &code, 1, MPI_INT, MPI_MAX, layout.comm);
         outcome.status =
@@ -152,7 +151,8 @@ void allreduceOwnedOracleValues(std::vector<double>& energies,
     const auto gradient_count = static_cast<std::size_t>(gradients.size());
     std::vector<std::uint64_t> bits(energies.size() + gradient_count);
     if (!energies.empty())
-        std::memcpy(bits.data(), energies.data(), energies.size() * sizeof(double));
+        std::memcpy(bits.data(), energies.data(),
+                    energies.size() * sizeof(double));
     if (gradient_count > 0)
         std::memcpy(bits.data() + energies.size(), gradients.data(),
                     gradient_count * sizeof(double));
@@ -168,15 +168,15 @@ void allreduceOwnedOracleValues(std::vector<double>& energies,
         offset += static_cast<std::size_t>(count);
     }
     if (!energies.empty())
-        std::memcpy(energies.data(), bits.data(), energies.size() * sizeof(double));
+        std::memcpy(energies.data(), bits.data(),
+                    energies.size() * sizeof(double));
     if (gradient_count > 0)
         std::memcpy(gradients.data(), bits.data() + energies.size(),
                     gradient_count * sizeof(double));
     if (communication_seconds) {
-        *communication_seconds +=
-            std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                          start)
-                .count();
+        *communication_seconds += std::chrono::duration<double>(
+                                      std::chrono::steady_clock::now() - start)
+                                      .count();
     }
 #else
     (void)layout;

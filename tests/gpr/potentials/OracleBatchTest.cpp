@@ -2,8 +2,6 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#include "../../../gpr/potentials/OracleBatch.h"
-
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -16,6 +14,7 @@
 #include <vector>
 
 #include "../../../gpr/auxiliary/ProblemSetUp.h"
+#include "../../../gpr/potentials/OracleBatch.h"
 #include "../../../gpr/potentials/PotentialWrapper.h"
 #include "../../../managers/MpiLifetime.h"
 
@@ -76,11 +75,12 @@ TEST(OracleBatch, OwnerMapIsAFunctionOfPointAndLayoutAlone)
 
 TEST(OracleBatch, GroupsPartitionThePointsOnceAcrossRanks)
 {
-    for (const Eigen::Index chunk: {Eigen::Index{0}, Eigen::Index{1},
-                                    Eigen::Index{3}, Eigen::Index{5}}) {
+    for (const Eigen::Index chunk:
+         {Eigen::Index{0}, Eigen::Index{1}, Eigen::Index{3}, Eigen::Index{5}}) {
         for (const int nprocs: {1, 2, 4, 5}) {
-            for (const Eigen::Index count: {Eigen::Index{1}, Eigen::Index{2},
-                                            Eigen::Index{7}, Eigen::Index{12}}) {
+            for (const Eigen::Index count:
+                 {Eigen::Index{1}, Eigen::Index{2}, Eigen::Index{7},
+                  Eigen::Index{12}}) {
                 std::vector<int> seen(static_cast<std::size_t>(count), 0);
                 for (int rank = 0; rank < nprocs; ++rank) {
                     const auto groups = pot::ownedOracleGroups(
@@ -92,16 +92,17 @@ TEST(OracleBatch, GroupsPartitionThePointsOnceAcrossRanks)
                             ASSERT_GE(i, 0);
                             ASSERT_LT(i, count);
                             ++seen[static_cast<std::size_t>(i)];
-                            EXPECT_EQ(pot::oracleBatchOwner(
-                                          i, count,
-                                          layoutOf(rank, nprocs, chunk, 1)),
-                                      rank);
+                            EXPECT_EQ(
+                                pot::oracleBatchOwner(
+                                    i, count, layoutOf(rank, nprocs, chunk, 1)),
+                                rank);
                         }
                     }
                     // Point round robin: everything a rank owns is one call.
                     if (chunk == 0) ASSERT_LE(groups.size(), 1U);
                 }
-                for (const int hits: seen) EXPECT_EQ(hits, 1);
+                for (const int hits: seen)
+                    EXPECT_EQ(hits, 1);
             }
         }
     }
@@ -159,8 +160,8 @@ TEST(OracleBatch, EveryRankAgreesOnTheOwnersValuesBitForBit)
     MPI_Allreduce(&owned, &total_owned, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
 #endif
     EXPECT_EQ(total_owned, count);
-    const auto ok = pot::agreeOracleBatchStatus(pot::OracleBatchStatus::Ok, "",
-                                                layout);
+    const auto ok =
+        pot::agreeOracleBatchStatus(pot::OracleBatchStatus::Ok, "", layout);
     EXPECT_EQ(ok.status, pot::OracleBatchStatus::Ok);
     EXPECT_EQ(ok.owner, -1);
     EXPECT_TRUE(ok.message.empty());
@@ -179,10 +180,13 @@ TEST(OracleBatch, CollectivePreservesSignedZeroAndExtremeFiniteValues)
     initializeMpi();
     const auto layout = pot::OracleBatchLayout::world();
     const std::vector<double> reference = {
-        -0.0, 0.0, std::numeric_limits<double>::denorm_min(),
+        -0.0,
+        0.0,
+        std::numeric_limits<double>::denorm_min(),
         -std::numeric_limits<double>::denorm_min(),
         std::numeric_limits<double>::max(),
-        -std::numeric_limits<double>::max(), std::nextafter(1.0, 2.0)};
+        -std::numeric_limits<double>::max(),
+        std::nextafter(1.0, 2.0)};
     std::vector<double> energy(reference.size(), 0.0);
     Eigen::MatrixXd gradient = Eigen::MatrixXd::Zero(reference.size(), 3);
     for (std::size_t i = 0; i < reference.size(); ++i) {
@@ -202,7 +206,8 @@ TEST(OracleBatch, CollectivePreservesSignedZeroAndExtremeFiniteValues)
         EXPECT_EQ(bits(energy[i]), bits(reference[i])) << i;
         for (Eigen::Index j = 0; j < gradient.cols(); ++j)
             EXPECT_EQ(bits(gradient(i, j)),
-                      bits(reference[(i + j) % reference.size()])) << i << ',' << j;
+                      bits(reference[(i + j) % reference.size()]))
+                << i << ',' << j;
     }
 }
 
@@ -222,10 +227,10 @@ TEST(OracleBatch, FailureOnOneRankReachesEveryRankWithItsMessage)
     // A restart request outranks a refusal, and the lowest failing rank
     // of the winning status names the message.
     const bool restarts = layout.rank == 0;
-    const auto restart = pot::agreeOracleBatchStatus(
-        restarts ? pot::OracleBatchStatus::Restart
-                 : pot::OracleBatchStatus::Failed,
-        restarts ? "restart" : "refusal", layout);
+    const auto restart =
+        pot::agreeOracleBatchStatus(restarts ? pot::OracleBatchStatus::Restart
+                                             : pot::OracleBatchStatus::Failed,
+                                    restarts ? "restart" : "refusal", layout);
     EXPECT_EQ(restart.status, pot::OracleBatchStatus::Restart);
     EXPECT_EQ(restart.owner, 0);
     EXPECT_EQ(restart.message, "restart");
@@ -268,18 +273,17 @@ TEST(OracleBatch, DimerImagesThroughTheBatchSurfaceMatchTheLoopAtEveryLayout)
         ++single_calls;
         quarticForce(n, positions, forces, energy);
     });
-    batched.setForceBatch([&](long n, std::size_t systems,
-                              const double* positions, const int*,
-                              double* forces, double* energies, double* noise,
-                              const double*) {
-        ++batch_calls;
-        batch_systems += static_cast<int>(systems);
-        for (std::size_t s = 0; s < systems; ++s) {
-            quarticForce(n, positions + s * 3 * n, forces + s * 3 * n,
-                         energies + s);
-            if (noise) noise[s] = 0.0;
-        }
-    });
+    batched.setForceBatch(
+        [&](long n, std::size_t systems, const double* positions, const int*,
+            double* forces, double* energies, double* noise, const double*) {
+            ++batch_calls;
+            batch_systems += static_cast<int>(systems);
+            for (std::size_t s = 0; s < systems; ++s) {
+                quarticForce(n, positions + s * 3 * n, forces + s * 3 * n,
+                             energies + s);
+                if (noise) noise[s] = 0.0;
+            }
+        });
     aux::ProblemSetUp setup;
     for (const int images: {1, 2, 5, 9}) {
         for (const Eigen::Index chunk: {Eigen::Index{0}, Eigen::Index{2}}) {
@@ -289,8 +293,8 @@ TEST(OracleBatch, DimerImagesThroughTheBatchSurfaceMatchTheLoopAtEveryLayout)
             // values are the single potential call's, whatever the layout.
             gpr::Observation reference = make_points(images);
             gpr::Index_t reference_calls = 0;
-            setup.calculateGeneralPotential(configuration, box, reference,
-                                            loop, reference_calls, chunk);
+            setup.calculateGeneralPotential(configuration, box, reference, loop,
+                                            reference_calls, chunk);
             EXPECT_EQ(reference_calls, static_cast<gpr::Index_t>(images));
 
             gpr::Observation observation = make_points(images);
