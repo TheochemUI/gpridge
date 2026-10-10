@@ -165,6 +165,7 @@ Options follow the engine name, separated by colons:
 | `threads=T` | worker threads; the default follows `--linalg-threads` |
 | `provider=cuda` | INT8 tensor cores through `libgpr_scheme2_cuda.so` (see [CUDA provider](#cuda-provider)) |
 | `device=D` | CUDA device of `provider=cuda`; the default is the local rank modulo the visible devices |
+| `device_min=W` | `provider=cuda` runs whose products total fewer than W multiply-adds (sum of m n k) stay on the host; default 2^30 |
 
 oneDNN loads at run time and need not be present at build time. MKL is
 reached through `libgpr_scheme2_mkl.so`, built when `-Dmkl_libdir=DIR` names
@@ -223,7 +224,11 @@ count; the engine tests, the exact tile kernels and the training-product
 suite run the provider next to the CPU engines when it is built.
 
 Each rank uses one device, by default its node-local rank modulo the visible
-devices; ranks may share a device. One call moves the operand values (8
+devices; ranks may share a device. A run whose products total fewer than
+`device_min` multiply-adds stays on the host in an FP64 engine with the same
+`bits`, which returns the same entries; launches, transfers and the
+time-slicing of a device shared by several ranks would cost more than such a
+product. One call moves the operand values (8
 bytes per entry) and the products (8 bytes per entry) across the bus.
 GEMMul8 itself is not used for this engine. Its shift for a row is derived
 from the number of moduli and, in its accurate mode, from a preliminary

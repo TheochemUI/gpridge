@@ -422,7 +422,7 @@ if linalg_backend in ['scalapack', 'slate']
     }
     if get_option('scheme2_cuda')
         exact_engines += {
-            'cuda': 'scheme2:int8:provider=cuda:library=' + scheme2_cuda_lib.full_path(),
+            'cuda': 'scheme2:int8:provider=cuda:device_min=0:library=' + scheme2_cuda_lib.full_path(),
         }
     endif
     foreach engine, spec : exact_engines
@@ -815,7 +815,7 @@ foreach test : test_array
         }
         if get_option('scheme2_cuda')
             scheme2_product_runs += {
-                'cuda': 'scheme2:int8:provider=cuda:library=' + scheme2_cuda_lib.full_path(),
+                'cuda': 'scheme2:int8:provider=cuda:device_min=0:library=' + scheme2_cuda_lib.full_path(),
             }
         endif
         foreach suffix, selection : scheme2_product_runs
