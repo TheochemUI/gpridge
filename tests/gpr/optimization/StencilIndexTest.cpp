@@ -131,6 +131,109 @@ gpr::optim::StencilIndexCertificate weakCertificate(
 
 }  // namespace
 
+TEST(StencilIndex, FreshNegativePairRejectsWithEightGradients)
+{
+    const WeakModeSurface surface(-1.0e-3, 0.0, 0.0, 0.05);
+    constexpr double step = 0.001;
+    const auto proposal = surface.indexAt(surface.reference, step);
+    Eigen::Index calls = 0;
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        calls += points.cols();
+        Eigen::MatrixXd rows(points.cols(), points.rows());
+        for (Eigen::Index i = 0; i < points.cols(); ++i)
+            rows.row(i) = surface.gradient(points.col(i)).transpose();
+        return rows;
+    };
+    const auto rejection = gpr::optim::rejectMeasuredNegativePair(
+        proposal.hessian, surface.reference, surface.masses,
+        surface.gradient(surface.reference), step, 0.05, gradients);
+    EXPECT_EQ(calls, 8);
+    ASSERT_TRUE(rejection.higher_order);
+    EXPECT_LT(rejection.upper, 0.0);
+    ASSERT_TRUE(rejection.continuation.valid);
+    EXPECT_GT(rejection.continuation.direction.dot(surface.vibrational.col(1)),
+              0.999999);
+    EXPECT_NEAR(rejection.continuation.length, 0.02, 1e-8);
+}
+
+TEST(StencilIndex, NegativePairProposalCannotReplaceFreshCurvature)
+{
+    const WeakModeSurface proposal_surface(-1.0e-3, 0.0, 0.0);
+    const auto proposal = proposal_surface.indexAt(proposal_surface.reference,
+                                                  0.001);
+    const Eigen::MatrixXd& basis = proposal.modes;
+    for (bool unseen_negative : {false, true}) {
+        Eigen::VectorXd values = proposal.curvatures;
+        values(1) = 1.0e-3;
+        if (unseen_negative) values(2) = -0.5;
+        const Eigen::MatrixXd hessian = basis * values.asDiagonal() *
+                                         basis.transpose();
+        Eigen::Index calls = 0;
+        const auto gradients = [&](const Eigen::MatrixXd& points) {
+            calls += points.cols();
+            return Eigen::MatrixXd(
+                (hessian * (points.colwise() - proposal_surface.reference))
+                    .transpose());
+        };
+        const auto rejection = gpr::optim::rejectMeasuredNegativePair(
+            proposal.hessian, proposal_surface.reference,
+            proposal_surface.masses,
+            Eigen::VectorXd::Zero(proposal_surface.dof), 0.001, 0.05,
+            gradients);
+        EXPECT_EQ(calls, 8);
+        EXPECT_FALSE(rejection.higher_order);
+        EXPECT_FALSE(rejection.continuation.valid);
+        // Either outcome requires the full stencil: this restriction sees
+        // the same signs with or without the second negative mode outside it.
+        EXPECT_GT(rejection.upper, 0.0);
+    }
+}
+
+TEST(StencilIndex, NegativePairContinuationPreservesMassUnits)
+{
+    const WeakModeSurface geometry(-1e-4, 0.0, 0.0);
+    Eigen::VectorXd masses(4);
+    masses << 1.0, 12.0, 16.0, 2.0;
+    const Eigen::MatrixXd rigid = gpr::optim::massWeightedRigidMotions(
+        geometry.reference, masses);
+    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
+    const Eigen::MatrixXd basis = svd.matrixU().rightCols(6);
+    Eigen::VectorXd root(12);
+    for (Eigen::Index i = 0; i < 12; ++i) root(i) = std::sqrt(masses(i / 3));
+    Eigen::VectorXd values(6);
+    values << -1.0, -1e-4, 0.02, 0.1, 1.5, 2.0;
+    const Eigen::MatrixXd hessian = root.asDiagonal() * basis *
+        values.asDiagonal() * basis.transpose() * root.asDiagonal();
+    const Eigen::VectorXd direction =
+        basis.col(1).cwiseQuotient(root).normalized();
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        Eigen::MatrixXd rows(points.cols(), points.rows());
+        for (Eigen::Index i = 0; i < points.cols(); ++i) {
+            const Eigen::VectorXd delta = points.col(i) - geometry.reference;
+            const double x = direction.dot(delta);
+            rows.row(i) = (hessian * delta + 0.05 * x * x * direction).transpose();
+        }
+        return rows;
+    };
+    const auto measure = [&](double mass_scale) {
+        return gpr::optim::rejectMeasuredNegativePair(
+            hessian, geometry.reference, Eigen::VectorXd(mass_scale * masses),
+            Eigen::VectorXd::Zero(12), 0.001, 0.05, gradients);
+    };
+    const auto base = measure(1.0);
+    const auto scaled = measure(7.0);
+    ASSERT_TRUE(base.higher_order);
+    ASSERT_TRUE(scaled.higher_order);
+    ASSERT_TRUE(base.continuation.valid);
+    ASSERT_TRUE(scaled.continuation.valid);
+    EXPECT_NEAR(base.upper, 7.0 * scaled.upper, 1e-11);
+    EXPECT_LT((base.continuation.direction - scaled.continuation.direction).norm(),
+              1e-10);
+    EXPECT_NEAR(base.continuation.length, scaled.continuation.length, 1e-10);
+    EXPECT_GT(base.continuation.length, 0.001);
+    EXPECT_LT(base.continuation.length, 0.05);
+}
+
 TEST(StencilIndex, FlatModeBelowItsCouplingIsUncertifiedUntilTheValleyLiftsIt)
 {
     constexpr double h = 0.01;
