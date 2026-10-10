@@ -896,9 +896,8 @@ void StableBasisND::recordDroppedSpectrum(const Eigen::VectorXd& S)
     if (rank_ >= 0 && rank_ < S.size()) {
         const double s = S(rank_);
         const double s2 = std::isfinite(s) ? s * s : 0.0;
-        const double s2_max = S.size() > 0 && std::isfinite(S(0))
-                                  ? S(0) * S(0)
-                                  : 0.0;
+        const double s2_max =
+            S.size() > 0 && std::isfinite(S(0)) ? S(0) * S(0) : 0.0;
         const double resolution =
             static_cast<double>(std::max<Eigen::Index>(1, S.size())) *
             std::numeric_limits<double>::epsilon() * s2_max;
@@ -3065,8 +3064,7 @@ double StableBasisND::
     const Eigen::MatrixXd R = dKP - Psi_ * G;          // n x r
     // dK_r alpha = R z + P (G z + R^T alpha), z = P^T alpha.
     const Eigen::VectorXd z = Psi_.transpose() * alpha;
-    const Eigen::VectorXd u =
-        R * z + Psi_ * (G * z + R.transpose() * alpha);
+    const Eigen::VectorXd u = R * z + Psi_ * (G * z + R.transpose() * alpha);
     const Eigen::VectorXd dalpha = -solveNoisy(u, sigma2);
     if (dalpha.size() != y.size()) {
         return std::numeric_limits<double>::quiet_NaN();
@@ -3087,7 +3085,7 @@ double StableBasisND::
             RB.row(r) = R.row(gr);
         }
         Eigen::MatrixXd M = (PB * dvec.asDiagonal()) * PB.transpose();
-        M.diagonal().array() += q;  // Cinv_BB
+        M.diagonal().array() += q;                              // Cinv_BB
         const Eigen::MatrixXd PBMinv = PB * minv.asDiagonal();  // b x r
         const Eigen::MatrixXd cross = RB * PBMinv.transpose();  // b x b
         const Eigen::MatrixXd dM =
