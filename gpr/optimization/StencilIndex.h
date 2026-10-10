@@ -540,7 +540,8 @@ NegativePairRejection rejectMeasuredNegativePair(
     const double gram_defect =
         (basis.transpose() * basis - Eigen::Matrix2d::Identity()).norm();
     const double allowance =
-        (gram_defect + 128.0 * std::numeric_limits<double>::epsilon()) *
+        (gram_defect + 64.0 * std::numeric_limits<double>::epsilon() *
+                           static_cast<double>(positions.size())) *
         (symmetric.norm() + refined.action.norm() + refined.truncation.norm());
     if (!(gram_defect < 1.0) || !error.allFinite() || !std::isfinite(allowance))
         return out;
