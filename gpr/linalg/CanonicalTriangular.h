@@ -1405,17 +1405,28 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
     const int first_new = n_factored / g.nb;
     int healthy = 1;
 
+    // Factored panel k: the solved tiles (i, k) of this process row, and
+    // the tiles (j, k) that the tile columns j of this process column take
+    // as the transposed operand, both packed aligned so the solve and the
+    // trailing products read them in place. Two panels alternate so that
+    // panel k + 1 is factored and sent while panel k still updates.
+    struct Panel {
+        AlignedBuffer row_store, col_store;
+        double* row = nullptr;
+        double* col = nullptr;
+        std::vector<int> rows, cols;
+        std::vector<std::size_t> row_offset, col_slot, chunk_offset;
+    };
+    Panel panels[2];
+    for (Panel& p: panels)
+        p.col_slot.assign(static_cast<std::size_t>(tiles), 0);
     std::vector<double> diagonal;
-    AlignedBuffer row_store, col_store;
-    std::vector<int> panel_rows, panel_cols;
-    std::vector<std::size_t> row_offset, chunk_offset;
-    std::vector<std::size_t> col_slot(static_cast<std::size_t>(tiles), 0);
-    std::vector<std::pair<int, int>> pairs;
     Eigen::MatrixXd scratch;
 
-    if (first_new > 0 && first_new < tiles)
-        extendBorder(st, comms, g, A, lld, n, first_new, tiles);
-    for (int k = first_new; k < tiles; ++k) {
+    // Diagonal factor, panel solve and the row and column broadcasts of
+    // panel k. Expects every tile of column k to hold all updates of the
+    // panels before k.
+    const auto factorPanel = [&](int k, Panel& p) {
         const int kr = g.ownerRow(k);
         const int kc = g.ownerCol(k);
         const int bk = g.span(k, n);
@@ -1426,19 +1437,14 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             if (g.myrow == kr) {
                 TileMap tile = tileAt(A, lld, g, k, k, bk, bk);
                 scratch = tile;
-                if (k >= first_new) {
-                    AlignedTile block(scratch);
-                    auto factor = block.map();
-                    Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> llt(factor);
-                    if (llt.info() == Eigen::Success) {
-                        scratch = block.map().triangularView<Eigen::Lower>();
-                    } else {
-                        healthy = 0;
-                        scratch.setIdentity(bk, bk);
-                    }
+                AlignedTile block(scratch);
+                auto factor = block.map();
+                Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> llt(factor);
+                if (llt.info() == Eigen::Success) {
+                    scratch = block.map().triangularView<Eigen::Lower>();
                 } else {
-                    scratch =
-                        Eigen::MatrixXd(scratch.triangularView<Eigen::Lower>());
+                    healthy = 0;
+                    scratch.setIdentity(bk, bk);
                 }
                 tile = scratch;
                 Eigen::Map<Eigen::MatrixXd>(diagonal.data(), bk, bk) = scratch;
@@ -1446,34 +1452,32 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             MPI_Bcast(diagonal.data(), bk * bk, MPI_DOUBLE, kr, comms.col);
         }
 
-        // Panel tiles below the diagonal tile in this process row, packed
-        // aligned so the solve and the trailing products read them in place.
-        panel_rows.clear();
-        row_offset.clear();
+        // Panel tiles below the diagonal tile in this process row.
+        p.rows.clear();
+        p.row_offset.clear();
         std::size_t row_size = 0;
         for (int i =
                  k + 1 + ((g.myrow - (k + 1) % g.nprow) + g.nprow) % g.nprow;
              i < tiles; i += g.nprow) {
-            panel_rows.push_back(i);
-            row_offset.push_back(row_size);
+            p.rows.push_back(i);
+            p.row_offset.push_back(row_size);
             row_size += AlignedBuffer::padded(
                 static_cast<std::size_t>(g.span(i, n)) * bk);
         }
-        double* const row_panel = row_store.reserve(row_size);
+        p.row = p.row_store.reserve(row_size);
         if (g.mycol == kc) {
             const Eigen::MatrixXd upper =
                 Eigen::Map<const Eigen::MatrixXd>(diagonal.data(), bk, bk)
                     .transpose();
             // One aligned copy of the factor serves every tile of the panel.
             AlignedTile factor(upper);
-            parallelFor(static_cast<long>(panel_rows.size()), [&](long q) {
-                const int i = panel_rows[static_cast<std::size_t>(q)];
+            parallelFor(static_cast<long>(p.rows.size()), [&](long q) {
+                const int i = p.rows[static_cast<std::size_t>(q)];
                 const int bi = g.span(i, n);
                 TileMap tile = tileAt(A, lld, g, i, k, bi, bk);
                 // X L^T = A_ik with L^T as an explicit upper factor.
                 AlignedMap rhs(
-                    row_panel + row_offset[static_cast<std::size_t>(q)], bi,
-                    bk);
+                    p.row + p.row_offset[static_cast<std::size_t>(q)], bi, bk);
                 rhs = tile;
                 factor.map()
                     .triangularView<Eigen::Upper>()
@@ -1482,73 +1486,111 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             });
         }
         if (row_size > 0)
-            MPI_Bcast(row_panel, static_cast<int>(row_size), MPI_DOUBLE, kc,
+            MPI_Bcast(p.row, static_cast<int>(row_size), MPI_DOUBLE, kc,
                       comms.row);
 
-        // The tiles of the panel needed as the transposed operand: the
-        // process column that owns tile column j needs panel tile j, which
-        // the row broadcast delivered to process (j mod nprow, any column).
-        // Each process row r sends its share straight into the packed
-        // column panel.
-        panel_cols.clear();
+        // The process column that owns tile column j needs panel tile j,
+        // which the row broadcast delivered to process (j mod nprow, any
+        // column). Each process row r sends its share straight into the
+        // packed column panel.
+        p.cols.clear();
         std::size_t col_size = 0;
-        chunk_offset.assign(static_cast<std::size_t>(g.nprow) + 1, 0);
+        p.chunk_offset.assign(static_cast<std::size_t>(g.nprow) + 1, 0);
         const int first_col =
             k + 1 + ((g.mycol - (k + 1) % g.npcol) + g.npcol) % g.npcol;
         for (int r = 0; r < g.nprow; ++r) {
-            chunk_offset[static_cast<std::size_t>(r)] = col_size;
+            p.chunk_offset[static_cast<std::size_t>(r)] = col_size;
             for (int j = first_col; j < tiles; j += g.npcol) {
                 if (g.ownerRow(j) != r) continue;
-                col_slot[static_cast<std::size_t>(j)] = col_size;
+                p.col_slot[static_cast<std::size_t>(j)] = col_size;
                 col_size += AlignedBuffer::padded(
                     static_cast<std::size_t>(g.span(j, n)) * bk);
-                panel_cols.push_back(j);
+                p.cols.push_back(j);
             }
         }
-        chunk_offset[static_cast<std::size_t>(g.nprow)] = col_size;
-        double* const col_panel = col_store.reserve(col_size);
+        p.chunk_offset[static_cast<std::size_t>(g.nprow)] = col_size;
+        p.col = p.col_store.reserve(col_size);
         for (int r = 0; r < g.nprow; ++r) {
-            const std::size_t begin = chunk_offset[static_cast<std::size_t>(r)];
+            const std::size_t begin =
+                p.chunk_offset[static_cast<std::size_t>(r)];
             const std::size_t chunk =
-                chunk_offset[static_cast<std::size_t>(r) + 1] - begin;
+                p.chunk_offset[static_cast<std::size_t>(r) + 1] - begin;
             if (chunk == 0) continue;
             if (g.myrow == r) {
                 for (int j = first_col; j < tiles; j += g.npcol) {
                     if (g.ownerRow(j) != r) continue;
                     // Panel rows of this process row ascend in steps of
-                    // nprow from panel_rows[0].
+                    // nprow from rows[0].
                     const std::size_t q = static_cast<std::size_t>(
-                        (j - panel_rows.front()) / g.nprow);
-                    std::copy_n(row_panel + row_offset[q],
-                                static_cast<std::size_t>(g.span(j, n)) * bk,
-                                col_panel +
-                                    col_slot[static_cast<std::size_t>(j)]);
+                        (j - p.rows.front()) / g.nprow);
+                    std::copy_n(
+                        p.row + p.row_offset[q],
+                        static_cast<std::size_t>(g.span(j, n)) * bk,
+                        p.col + p.col_slot[static_cast<std::size_t>(j)]);
                 }
             }
-            MPI_Bcast(col_panel + begin, static_cast<int>(chunk), MPI_DOUBLE,
-                      r, comms.col);
+            MPI_Bcast(p.col + begin, static_cast<int>(chunk), MPI_DOUBLE, r,
+                      comms.col);
         }
+    };
 
-        // Trailing update of the lower tiles: A_ij -= L_ik L_jk^T.
+    // Trailing update A_ij -= L_ik L_jk^T of the tiles this rank owns in
+    // tile columns [j_first, j_last], one whole-tile product per tile.
+    std::vector<std::pair<int, int>> next_pairs, rest_pairs;
+    const auto collect = [&](const Panel& p, int j_first, int j_last,
+                             std::vector<std::pair<int, int>>& pairs) {
         pairs.clear();
-        for (std::size_t q = 0; q < panel_rows.size(); ++q)
-            for (int j: panel_cols)
-                if (j <= panel_rows[q] && panel_rows[q] >= first_new)
+        for (std::size_t q = 0; q < p.rows.size(); ++q)
+            for (int j: p.cols)
+                if (j >= j_first && j <= j_last && j <= p.rows[q])
                     pairs.emplace_back(static_cast<int>(q), j);
-        parallelFor(static_cast<long>(pairs.size()), [&](long u) {
-            const std::size_t q = static_cast<std::size_t>(pairs[u].first);
-            const int i = panel_rows[q];
-            const int j = pairs[u].second;
-            const int bi = g.span(i, n);
-            const int bj = g.span(j, n);
-            const AlignedMap left(row_panel + row_offset[q], bi, bk);
-            const AlignedMap right(
-                col_panel + col_slot[static_cast<std::size_t>(j)], bj, bk);
-            TileMap target = tileAt(A, lld, g, i, j, bi, bj);
-            AlignedTile sum(target);
-            sum.map().noalias() -= left * right.transpose();
-            target = sum.map();
-        });
+    };
+    const auto update = [&](int k, const Panel& p,
+                            const std::vector<std::pair<int, int>>& pairs,
+                            long u) {
+        const int bk = g.span(k, n);
+        const std::size_t q =
+            static_cast<std::size_t>(pairs[static_cast<std::size_t>(u)].first);
+        const int i = p.rows[q];
+        const int j = pairs[static_cast<std::size_t>(u)].second;
+        const int bi = g.span(i, n);
+        const int bj = g.span(j, n);
+        const AlignedMap left(p.row + p.row_offset[q], bi, bk);
+        const AlignedMap right(p.col + p.col_slot[static_cast<std::size_t>(j)],
+                               bj, bk);
+        TileMap target = tileAt(A, lld, g, i, j, bi, bj);
+        AlignedTile sum(target);
+        sum.map().noalias() -= left * right.transpose();
+        target = sum.map();
+    };
+
+    if (first_new > 0 && first_new < tiles)
+        extendBorder(st, comms, g, A, lld, n, first_new, tiles);
+    if (first_new < tiles) factorPanel(first_new, panels[first_new % 2]);
+    // Every tile receives the updates of the panels in ascending order, as in
+    // the plain right-looking loop; only the schedule changes. Column k + 1
+    // takes the update of panel k first, and panel k + 1 is factored and
+    // broadcast on the calling thread while the workers apply panel k to
+    // the columns beyond it, which no step of panel k + 1 reads or writes.
+    for (int k = first_new; k + 1 < tiles; ++k) {
+        const Panel& current = panels[k % 2];
+        collect(current, k + 1, k + 1, next_pairs);
+        collect(current, k + 2, tiles - 1, rest_pairs);
+        parallelFor(static_cast<long>(next_pairs.size()),
+                    [&](long u) { update(k, current, next_pairs, u); });
+        if (static_cast<long>(rest_pairs.size()) <
+            2L * tileThreadCount().load()) {
+            // Too few products to cover the panel: the panel solve gains
+            // more from the threads than from the overlap.
+            parallelFor(static_cast<long>(rest_pairs.size()),
+                        [&](long u) { update(k, current, rest_pairs, u); });
+            factorPanel(k + 1, panels[(k + 1) % 2]);
+            continue;
+        }
+        TileBackground rest(static_cast<long>(rest_pairs.size()),
+                            [&](long u) { update(k, current, rest_pairs, u); });
+        factorPanel(k + 1, panels[(k + 1) % 2]);
+        rest.finish();
     }
     MPI_Allreduce(MPI_IN_PLACE, &healthy, 1, MPI_INT, MPI_MIN, st.world_comm());
     return healthy != 0;

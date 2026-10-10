@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -85,6 +86,75 @@ public:
         std::unique_lock<std::mutex> lock(mutex_);
         idle_.wait(lock, [&] { return busy_ == 0; });
         job_ = nullptr;
+        if (error_) std::rethrow_exception(error_);
+    }
+
+    /**
+     * Starts fn(0) .. fn(count - 1) on the workers and returns at once; the
+     * calling thread joins with finish(), which runs the items no worker has
+     * claimed and waits for the rest. Between the two calls, loops started
+     * by the calling thread run serially on it, which leaves it free for
+     * communication and for work the items do not touch. fn must stay valid
+     * until finish() returns. With one thread configured, or from inside a
+     * worker, every item runs in finish().
+     */
+    template <class F>
+    void start(long count, F&& fn)
+    {
+        if (started_) throw std::logic_error("TilePool::start while started");
+        started_ = true;
+        pending_ = std::function<void(long)>(std::forward<F>(fn));
+        pending_count_ = count;
+        const int threads = tileThreadCount().load();
+        caller_was_worker_ = in_worker();
+        async_ = threads > 1 && count > 0 && !caller_was_worker_;
+        // Loops of the caller run serially on it until finish(), with or
+        // without workers.
+        in_worker() = true;
+        if (!async_) return;
+        launch_lock_ = std::unique_lock<std::mutex>(launch_mutex_);
+        ensureWorkers(threads - 1);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            job_ = &pending_;
+            count_ = count;
+            next_.store(0);
+            error_ = nullptr;
+            wanted_ = static_cast<int>(
+                std::min<long>(count, static_cast<long>(workers_.size())));
+            busy_ = wanted_;
+            ++generation_;
+        }
+        wake_.notify_all();
+    }
+
+    /// Joins the items of start(); see there.
+    void finish()
+    {
+        if (!started_) return;
+        started_ = false;
+        if (!async_) {
+            // Restores the caller's state when an item throws, too.
+            struct Restore {
+                bool value;
+                ~Restore()
+                {
+                    in_worker() = value;
+                }
+            } restore{caller_was_worker_};
+            for (long i = 0; i < pending_count_; ++i)
+                pending_(i);
+            pending_ = nullptr;
+            return;
+        }
+        drain();
+        in_worker() = caller_was_worker_;
+        std::unique_lock<std::mutex> lock(mutex_);
+        idle_.wait(lock, [&] { return busy_ == 0; });
+        job_ = nullptr;
+        lock.unlock();
+        pending_ = nullptr;
+        launch_lock_.unlock();
         if (error_) std::rethrow_exception(error_);
     }
 
@@ -169,6 +239,36 @@ private:
     unsigned long generation_ = 0;
     bool stop_ = false;
     std::exception_ptr error_;
+    std::function<void(long)> pending_;
+    long pending_count_ = 0;
+    bool started_ = false;
+    bool async_ = false;
+    bool caller_was_worker_ = false;
+    std::unique_lock<std::mutex> launch_lock_;
+};
+
+/// Items started on the workers by TilePool::start and joined when the
+/// object leaves scope, unless finish() joined them first.
+class TileBackground {
+public:
+    template <class F>
+    TileBackground(long count, F&& fn)
+    {
+        TilePool::instance().start(count, std::forward<F>(fn));
+    }
+    void finish()
+    {
+        TilePool::instance().finish();
+    }
+    ~TileBackground()
+    {
+        try {
+            TilePool::instance().finish();
+        } catch (...) {
+        }
+    }
+    TileBackground(const TileBackground&) = delete;
+    TileBackground& operator=(const TileBackground&) = delete;
 };
 
 /// parallelFor(count, fn): see TilePool::run.
