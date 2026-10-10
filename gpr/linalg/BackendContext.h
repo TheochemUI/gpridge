@@ -235,6 +235,39 @@ public:
         return linalg::trace_cholesky_solve_scalapack(L, B, distributed());
     }
 
+    /// tr(C^{-1} B) for symmetric B from the inverse of the factor.
+    [[nodiscard]] double trace_inverse_times_symmetric(const EigenMatrix& L,
+                                                       const EigenMatrix& B)
+    {
+        return linalg::trace_inverse_times_symmetric(
+            L, &B, static_cast<int>(B.rows()), distributed());
+    }
+
+    /// Lower triangle of C^{-1} in the factor's layout; see
+    /// linalg::factor_inverse_lower.
+    [[nodiscard]] bool factor_inverse_lower(const EigenMatrix& L, int order,
+                                            std::vector<double>& inverse,
+                                            int* desc)
+    {
+        return linalg::factor_inverse_lower(L, order, inverse, desc,
+                                            distributed());
+    }
+
+    template <class Entry>
+    [[nodiscard]] linalg::ExactSum trace_lower_symmetric_local(
+        const double* A, int lda, int order, Entry&& entry)
+    {
+        return linalg::trace_lower_symmetric_local(
+            A, lda, order, std::forward<Entry>(entry), distributed());
+    }
+
+    /// tr(C^{-1}) from the inverse of the factor.
+    [[nodiscard]] double trace_inverse(const EigenMatrix& L, int order)
+    {
+        return linalg::trace_inverse_times_symmetric(L, nullptr, order,
+                                                     distributed());
+    }
+
     [[nodiscard]] linalg::ExactSum
     trace_cholesky_solve_scalapack_distributed_local(const EigenMatrix& L,
                                                      const double* B_dist,

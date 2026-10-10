@@ -1904,11 +1904,33 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
         }
 
-        if (!serial_per_rank && !use_cached_inverse_trace) {
+        if (!serial_per_rank && !use_cached_inverse_trace && n_hp > 0) {
+            // tr(C^{-1} dK) for every parameter from one inverse of the
+            // factor: about 2n^3/3 in place of 2n^3 per parameter for
+            // substitutions, by the same formula at every rank count. The
+            // inverse is not kept.
+            std::vector<double> inverse;
+            int inverse_desc[9];
+            bool inverse_ok = false;
+            {
+                ScopedPhaseTimer inverse_timer(
+                    PhaseTimers::gradient_inverse_seconds);
+                inverse_ok = backend().factor_inverse_lower(
+                    L, dk_n, inverse, inverse_desc);
+            }
+            if (!inverse_ok)
+                throw std::runtime_error(
+                    "ScaLAPACK gradient path could not invert the training "
+                    "Cholesky factor");
+            const int dk_ld = std::max(1, dk_desc[8]);
             for (Index_t elt = 0; elt < n_hp; ++elt) {
-                Cdist[elt] =
-                    backend().trace_cholesky_solve_scalapack_distributed_local(
-                        L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
+                const double* dk = DKdist[elt].data();
+                Cdist[elt] = backend().trace_lower_symmetric_local(
+                    inverse.data(), std::max(1, inverse_desc[8]), dk_n,
+                    [&](int, int, int il, int jl) {
+                        return dk[static_cast<size_t>(il) +
+                                  static_cast<size_t>(jl) * dk_ld];
+                    });
             }
         }
 #endif

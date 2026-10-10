@@ -1196,6 +1196,119 @@ inline double trace_cholesky_solve_scalapack_distributed(
     return trace.value();
 }
 
+/**
+ * Lower triangle of C^{-1}, in the layout of the cached factor of order n
+ * (L, when not empty, replaces the cache first). The reproducible
+ * factorization forms it with the tile-ordered inverse, whose bits do not
+ * depend on the grid; the library factorization uses pdpotri. The inverse
+ * costs about 2n^3/3, against 2n^3 for substitutions on n columns. It is
+ * returned, not cached. Returns false when the library inverse fails.
+ */
+inline bool factor_inverse_lower(const EigenMatrix& L, int n,
+                                 std::vector<double>& inverse, int* desc,
+                                 DistributedState& st)
+{
+    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != n) {
+        requireRebuildableDenseL(L, n, "factor_inverse_lower", st);
+        int factor_desc[9];
+        std::vector<double> Lbuf = st.scatter(L, n, n, factor_desc);
+        st.cache_L(std::move(Lbuf), factor_desc, n);
+    }
+    std::copy_n(st.cached_L_desc(), 9, desc);
+    const auto copyFactor = [&] {
+        inverse.assign(st.cached_L(),
+                       st.cached_L() + static_cast<size_t>(st.local_rows(n)) *
+                                           st.local_cols(n));
+    };
+#ifdef GPR_LINALG_SLATE
+    copyFactor();
+    return slate_kernels::potri_lower(inverse.data(), desc, n, st);
+#else
+    if (st.reproducible()) {
+        canonical::choleskyInverseLower(st, st.cached_L(), desc, n, inverse);
+        return true;
+    }
+    copyFactor();
+    ScopedSolveThreads solve_threads;
+    int info = 0, one = 1;
+    pdpotri_("L", &n, inverse.data(), &one, &one, desc, &info);
+    return info == 0;
+#endif
+}
+
+/**
+ * This rank's exact share of tr(A B) for symmetric n x n matrices: A is
+ * read on its lower triangle in the layout of desc (leading dimension
+ * lda), and b(i, j) returns entry (i, j) of B for i >= j. Off-diagonal
+ * products count twice. Every product enters the accumulator exactly, so
+ * the merged sum does not depend on how the entries are distributed.
+ */
+template <class Entry>
+inline ExactSum trace_lower_symmetric_local(const double* A, int lda, int n,
+                                            Entry&& b, DistributedState& st)
+{
+    const int lr = st.local_rows(n), lc = st.local_cols(n);
+    const int nb = st.block_size();
+    // One accumulator per block of local columns on the tile threads; exact
+    // accumulators merge exactly, in any order.
+    const long blocks = (lc + nb - 1) / nb;
+    std::vector<ExactSum> partial(static_cast<size_t>(std::max(1L, blocks)));
+    parallelFor(blocks, [&](long block) {
+        ExactSum& sum = partial[static_cast<size_t>(block)];
+        const int j0 = static_cast<int>(block) * nb;
+        for (int jl = j0; jl < std::min(lc, j0 + nb); ++jl) {
+            const int j = (jl / nb * st.npcol() + st.mycol()) * nb + jl % nb;
+            for (int il = 0; il < lr; ++il) {
+                const int i =
+                    (il / nb * st.nprow() + st.myrow()) * nb + il % nb;
+                if (i < j) continue;
+                sum.addTripleProduct(
+                    i == j ? 1.0 : 2.0,
+                    A[static_cast<size_t>(il) + static_cast<size_t>(jl) * lda],
+                    b(i, j, il, jl));
+            }
+        }
+    });
+    ExactSum local;
+    for (const ExactSum& sum: partial)
+        local.merge(sum);
+    return local;
+}
+
+/**
+ * tr(C^{-1} B) for a symmetric replicated B, or tr(C^{-1}) when B is null,
+ * from the inverse of the factor (see factor_inverse_lower). The same
+ * formula runs at every rank count. Returns NaN when the inverse fails.
+ */
+inline double trace_inverse_times_symmetric(
+    const EigenMatrix& L, const EigenMatrix* B, int n,
+    DistributedState& st = DistributedState::instance())
+{
+    if (B != nullptr && (B->rows() != n || B->cols() != n)) {
+        if (st.is_root())
+            std::fprintf(stderr,
+                         "[gpr::linalg::trace_inverse_times_symmetric] "
+                         "matrix is %ldx%ld, factor order %d\n",
+                         static_cast<long>(B->rows()),
+                         static_cast<long>(B->cols()), n);
+        std::abort();
+    }
+    std::vector<double> inverse;
+    int desc[9];
+    const bool ok = factor_inverse_lower(L, n, inverse, desc, st);
+    int all_ok = ok ? 1 : 0;
+    MPI_Allreduce(MPI_IN_PLACE, &all_ok, 1, MPI_INT, MPI_MIN, st.world_comm());
+    if (!all_ok) return std::numeric_limits<double>::quiet_NaN();
+    ExactSum local = trace_lower_symmetric_local(
+        inverse.data(), std::max(1, desc[8]), n,
+        [&](int i, int j, int, int) {
+            return B != nullptr ? (*B)(i, j) : (i == j ? 1.0 : 0.0);
+        },
+        st);
+    exact_sum_bcast(&local, 1, st);
+    return local.value();
+}
+
 inline EigenMatrix cholesky_inverse(
     const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {

@@ -200,9 +200,10 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     }
 
     // One trace formula at every rank count. A distributed build takes the
-    // trace through triangular solves against the cached factor at one rank
-    // as at several, so the rounding does not change with the rank count and
-    // no distributed inverse is formed; a serial build has one path.
+    // trace of C^{-1} second from the inverse of the cached factor, formed
+    // by the same tile-ordered routine and summed exactly at one rank as at
+    // several, so the rounding does not change with the rank count; the
+    // inverse is not cached. A serial build has one path.
 #ifdef GPR_LINALG_SCALAPACK
     const bool use_solve_based_trace = true;
 #else
@@ -236,7 +237,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     double trace_ae = 0.0;
     if (use_solve_based_trace) {
 #ifdef GPR_LINALG_SCALAPACK
-        trace_ae = backend().trace_cholesky_solve_scalapack(L, second);
+        trace_ae = backend().trace_inverse_times_symmetric(L, second);
 #endif
     } else {
         EigenMatrix invC = backend().cholesky_inverse(L);
