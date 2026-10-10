@@ -1484,6 +1484,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             ? reduce_max_seconds(elapsed_seconds(alpha_start))
             : 0.0;
 
+    double inverse_seconds = 0.0;
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = backend().distributed();
     if (!use_hssvd_gradient) {
@@ -1492,9 +1493,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             "ScaLAPACK gradient path requires the active distributed "
             "Cholesky factor");
     }
-    const double inverse_seconds = 0.0;
 #else
-    double inverse_seconds = 0.0;
     if (!use_hssvd_gradient) {
         const auto inverse_start =
             profile_gradient_split ? std::chrono::steady_clock::now()
@@ -1544,23 +1543,31 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
 
     const auto const_start = std::chrono::steady_clock::now();
+    const double inverse_before_const = PhaseTimers::gradient_inverse_seconds;
     calculateGradientWithCovFunc(
         x, x_ind, uDdim, alpha, invC, *const_cov_fun, gdata, gprior,
         /*serial_per_rank=*/use_hssvd_gradient, training_geom);
+    const double const_inverse_seconds =
+        PhaseTimers::gradient_inverse_seconds - inverse_before_const;
     const double const_seconds =
         profile_gradient_split
-            ? reduce_max_seconds(elapsed_seconds(const_start))
+            ? reduce_max_seconds(std::max(
+                  0.0, elapsed_seconds(const_start) - const_inverse_seconds))
             : 0.0;
 
     const auto sexpat_start = std::chrono::steady_clock::now();
+    const double inverse_before_sexpat = PhaseTimers::gradient_inverse_seconds;
     calculateGradientWithCovFunc(
         x, x_ind, uDdim, alpha, invC, *sexpat_cov_func, gdata, gprior,
         /*serial_per_rank=*/use_hssvd_gradient, training_geom);
     hutch_trace_W_ = nullptr;
     hutch_trace_Z_ = nullptr;
+    const double sexpat_inverse_seconds =
+        PhaseTimers::gradient_inverse_seconds - inverse_before_sexpat;
     const double sexpat_seconds =
         profile_gradient_split
-            ? reduce_max_seconds(elapsed_seconds(sexpat_start))
+            ? reduce_max_seconds(std::max(
+                  0.0, elapsed_seconds(sexpat_start) - sexpat_inverse_seconds))
             : 0.0;
 
     // Gradient with respect to Gaussian likelihood function parameters
@@ -1598,6 +1605,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
 
     if (profile_gradient_split) {
+        inverse_seconds +=
+            reduce_max_seconds(const_inverse_seconds + sexpat_inverse_seconds);
         recordGradientProfileSplit(alpha_seconds, inverse_seconds,
                                    const_seconds, sexpat_seconds);
     }
