@@ -533,6 +533,7 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;    // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
     int gp_fps_history = 10;              // --gp-fps-history (0 = all rows)
+    bool gp_map_warm_start = true;        // --gp-map-warm-start
     bool gp_anneal_stage = false;         // --gp-anneal-stage
     int gp_anneal_budget = 0;             // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;           // --gp-anneal-replicas
@@ -1102,6 +1103,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
+    {"GP model", "--gp-map-warm-start <bool>",
+     "Open each MAP fit with the previous fit's record (curvature pairs "
+     "taken when they describe the new objective); false fits cold. "
+     "Default true."},
     {"GP model", "--gp-anneal-stage <bool>",
      "Anneal box-ensemble stage before the local hyperparameter fit"},
     {"GP model", "--gp-anneal-budget N",
@@ -1638,6 +1643,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.gp_initial_log_move = neb_cfg.rgmin_initial_log_move;
     a.gp_initial_log_move_session =
         neb_cfg.rgmin_initial_log_move_whole_session;
+    a.gp_map_warm_start = neb_cfg.rgmin_warm_start;
     a.skip_unchanged_subset_fit = neb_cfg.skip_unchanged_subset_fit;
     a.evidence_refit_trigger = neb_cfg.evidence_refit_trigger;
     a.kappa_max = neb_cfg.kappa_max;
@@ -1948,6 +1954,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-fps-history", a.gp_fps_history);
+    boolOpt("--gp-map-warm-start", a.gp_map_warm_start);
     boolOpt("--gp-anneal-stage", a.gp_anneal_stage);
     intOpt("--gp-anneal-budget", a.gp_anneal_budget);
     intOpt("--gp-anneal-replicas", a.gp_anneal_replicas);
@@ -2329,6 +2336,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("theta_shift_skip_tol", dstr(a.theta_shift_skip_tol));
     add("theta_shift_skip_auto", bstr(a.theta_shift_skip_auto));
     add("gp_fps_history", std::to_string(a.gp_fps_history));
+    add("gp_map_warm_start", bstr(a.gp_map_warm_start));
     add("gp_anneal_stage", bstr(a.gp_anneal_stage));
     add("gp_anneal_budget", std::to_string(a.gp_anneal_budget));
     add("gp_anneal_replicas", std::to_string(a.gp_anneal_replicas));
@@ -3374,6 +3382,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.rgmin_initial_log_move = cli.gp_initial_log_move;
     config.rgmin_initial_log_move_whole_session =
         cli.gp_initial_log_move_session;
+    config.rgmin_warm_start = cli.gp_map_warm_start;
 }
 #endif
 
