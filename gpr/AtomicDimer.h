@@ -622,8 +622,11 @@ public:
     /// index probes before the search returns for a complete stencil.
     bool restartAlongWeakMode(const Eigen::VectorXd& direction, double length,
                               const gpr::Observation& measured_rows,
+                              pot::PotentialWrapper& potential);
+    bool restartAlongWeakMode(const Eigen::VectorXd& direction, double length,
+                              const gpr::Observation& measured_rows,
                               pot::PotentialWrapper& potential,
-                              const Eigen::MatrixXd& cartesian_hessian = {});
+                              const Eigen::MatrixXd& cartesian_hessian);
 
     /**
      * @brief Return the total number of force calls
