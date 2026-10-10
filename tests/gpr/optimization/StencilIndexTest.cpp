@@ -27,12 +27,15 @@ struct WeakModeSurface {
     double weak_curvature;  // a
     double slope;           // b
     double coupling;        // g
+    double complement_curvature;
     /// Cubic term c q1^3 / 3 along the weak mode: its curvature a + 2 c q1
     /// changes along the mode itself at the rate 2 c.
     double cubic;
 
-    WeakModeSurface(double a, double b, double g, double c = 0.0)
-        : weak_curvature(a), slope(b), coupling(g), cubic(c)
+    WeakModeSurface(double a, double b, double g, double c = 0.0,
+                    double complement = 1.0e-3)
+        : weak_curvature(a), slope(b), coupling(g),
+          complement_curvature(complement), cubic(c)
     {
         reference.resize(dof);
         reference << 0.0, 0.0, 0.0, 1.1, 0.1, 0.0, 0.2, 1.0, 0.1, 0.1, 0.3, 1.2;
@@ -58,7 +61,7 @@ struct WeakModeSurface {
         g(1) = (weak_curvature + slope * q(2)) * q(1) + cubic * q(1) * q(1) +
                3.0 * coupling * q(1) * q(1) * q(3);
         g(2) = 0.02 * q(2) + 0.5 * slope * q(1) * q(1);
-        g(3) = 1.0e-3 * q(3) + coupling * q(1) * q(1) * q(1);
+        g(3) = complement_curvature * q(3) + coupling * q(1) * q(1) * q(1);
         g(4) = 1.5 * q(4);
         g(5) = 2.0 * q(5);
         return vibrational * g;
@@ -246,7 +249,10 @@ TEST(StencilIndex, WeakNegativeModeIsContinuedAlongItselfUntilCertified)
     // Angstrom along the mode; the refined block signs it negative beyond
     // its error, so the stencil's verdict is higher order from the weak
     // block, not from the coarse spectrum.
-    const WeakModeSurface surface(-2.0e-4, 0.0, 12.0, 0.05);
+    // A resolved complement keeps its mixing with q1 below the tolerance
+    // of the analytic rate 2 c, while the stencil's resolution stays set
+    // by the quartic coupling.
+    const WeakModeSurface surface(-2.0e-4, 0.0, 12.0, 0.05, 1.0);
     gpr::optim::StencilIndex index;
     const auto first = surface.certify(0.0, h, &index);
     ASSERT_TRUE(index.valid);
