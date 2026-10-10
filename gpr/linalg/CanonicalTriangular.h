@@ -739,11 +739,13 @@ inline void solveLowerFactor(DistributedState& st, const double* L,
 /**
  * Overwrites inverse with K^{-1} = L^{-T} L^{-1} on and below the tile
  * diagonal (tiles above the diagonal hold zero), in the layout of desc.
- * L is the lower Cholesky factor in the same layout.
+ * L is the lower Cholesky factor in the same layout; upper, when given, is
+ * its transpose from transposeFactor, which is otherwise built and dropped.
  */
 inline void choleskyInverseLower(DistributedState& st, const double* L,
                                  const int* desc, int n,
-                                 std::vector<double>& inverse)
+                                 std::vector<double>& inverse,
+                                 const double* upper = nullptr)
 {
     const TileGeometry g = geometryOf(st, desc);
     const std::size_t local_size =
@@ -758,6 +760,11 @@ inline void choleskyInverseLower(DistributedState& st, const double* L,
     }
     // X = L^{-1} (lower triangular), then Y = L^{-T} X.
     trsm(st, Triangle::Lower, L, desc, inverse.data(), desc, n, n, true);
+    if (upper != nullptr) {
+        trsm(st, Triangle::Upper, upper, desc, inverse.data(), desc, n, n,
+             true);
+        return;
+    }
     const std::vector<double> U = transposeFactor(st, L, desc, n);
     trsm(st, Triangle::Upper, U.data(), desc, inverse.data(), desc, n, n, true);
 }
