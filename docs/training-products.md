@@ -3,6 +3,8 @@
 `gprn` and `gprd` accept `--training-product-library PATH` to select GPU matrix
 products during covariance and HS-SVD training. The library implements Ozaki Scheme II through
 [GEMMul8](https://github.com/RIKEN-RCCS/GEMMul8).
+The same option selects the CPU engines described under
+[CPU engines](#cpu-engines) with `scheme2:fp64` or `scheme2:int8`.
 
 For Cholesky factors of order 512 or greater, the selected path uses panels of
 256 columns. Native arithmetic factors each diagonal panel and solves its
@@ -119,3 +121,79 @@ The training product API accepts host matrices and returns each result to the
 host. Its transfer boundary must change to keep a factor on the GPU throughout
 training. Compare transports over the factorization and solve together. Keep the
 matrix, rank placement, and residual checks fixed, and record peak memory.
+
+## CPU engines
+
+`--training-product-library scheme2:fp64` and `scheme2:int8` select an
+in-process implementation of Ozaki Scheme II
+([Ozaki, Uchino and Imamura, arXiv:2504.08009](https://arxiv.org/abs/2504.08009)).
+A product C = alpha op(A) op(B) + beta C proceeds in four steps:
+
+1. Row i of op(A) and column j of op(B) are scaled by powers of two and
+   rounded to integers of at most `bits` bits (default 56).
+   The exponent of a row depends on that row's largest magnitude only.
+2. The integer operands are reduced modulo N pairwise coprime moduli and
+   each residue product runs as an ordinary matrix product that is exact:
+   FP64 GEMM with primes p satisfying k ((p - 1) / 2)^2 <= 2^53 (Section 3.2
+   of the paper), or INT8 GEMM with INT32 accumulation and the largest
+   pairwise coprime moduli up to 256 (Section 3.1).
+3. The Chinese Remainder Theorem recovers the integer product exactly; the
+   moduli satisfy 2 k 2^(2 bits - 2) (1 + 2^-16) < M for their product M.
+4. The integer is rounded to binary64 and unscaled; alpha and beta apply
+   entry by entry.
+
+An entry of the result is a function of one row of op(A), one column of
+op(B) and `bits`. It does not depend on the BLAS thread count, the blocking
+of the residue products, the split of rows or columns across calls or ranks,
+or the engine: FP64 and INT8 return identical bits for the same `bits`.
+
+With a_i the largest magnitude in row i of op(A) and b_j in column j of
+op(B), the rounding to integers bounds the error before the final rounding
+by k a_i b_j (2^(2 - bits) + 2^(2 - 2 bits)). For `bits` 56 this is half of
+the worst case k u a_i b_j of an FP64 GEMM (u = 2^-53). The bound is
+normwise per row and column: entries much smaller than their row maximum
+carry the error of the row maximum, as for every Ozaki scheme.
+
+Options follow the engine name, separated by colons:
+
+| Option | Meaning |
+|---|---|
+| `bits=B` | integer width of the scaled operands, 2 to 62 |
+| `moduli=N` | number of moduli; the widest supported `bits` follows |
+| `provider=mkl\|onednn\|builtin` | INT8 GEMM: MKL `cblas_gemm_s8u8s32`, oneDNN `dnnl_gemm_s8s8s32`, or the portable kernel |
+| `library=PATH` | shared library of the INT8 provider |
+| `threads=T` | worker threads; the default follows `--linalg-threads` |
+
+oneDNN loads at run time and need not be present at build time. MKL is
+reached through `libgpr_scheme2_mkl.so`, built when `-Dmkl_libdir=DIR` names
+the directory of the MKL shared libraries. The shim keeps MKL's symbols in
+its own scope: `libmkl_rt` places MKL's BLAS and LAPACK in the global symbol
+scope, where they would replace the routines ScaLAPACK and LAPACKE call, and
+the engine refuses it. The default INT8 provider tries the MKL shim, then
+oneDNN, then the portable kernel, and the startup log names the one in use:
+
+```text
+[training-product] scheme2 int8 provider=mkl libgpr_scheme2_mkl.so bits=56 moduli=16 chunk=256 log2M=125.375636
+```
+
+With `--linalg-mode reproducible` (the default) a CPU engine also carries
+the products of the distributed tile kernels: the Cholesky factor, its
+incremental extension, the triangular solves with at least 32 right-hand
+sides, the inverse and the Gram products. Diagonal tiles, panel solves and
+the updates inside an outer block of 512 rows use fixed-order scalar
+kernels; each outer block applies one exact product to the rest of the
+trailing matrix. Narrow solves use the fixed-order kernel for their
+updates. The factor and solves give the same bits at every rank count,
+process grid and thread count that share the block size. Without an engine
+the tile kernels keep their aligned-copy dense products. With
+`--linalg-mode library` the ScaLAPACK routines run unchanged.
+
+Workspace per rank for one outer block of width W with R local rows and C
+local columns below it is W (R + C) (8 + N s) bytes for the panel copies and
+residues (s = 8 for FP64, 1 for INT8) plus T (N + 2) 512 x 256 x 8 bytes of
+block residues for T threads. A standalone product (`Context::gemm`) keeps its
+prepared residues under 2 GiB by working through row and column panels.
+
+The v1 C ABI over the same engines is `libgpr_scheme2_product.so`, for
+programs that load a product library by path; `GPR_SCHEME2` gives the
+engine specification and `GPR_SCHEME2_THREADS` its threads.
