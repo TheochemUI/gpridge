@@ -219,6 +219,26 @@ TEST(EngineRegistry, EveryNameOpensThroughAnExplicitLibrary)
     }
 }
 
+TEST(EngineRegistry, NonTorchEnginesDoNotRequireTorchForCudaDevices)
+{
+    ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
+    for (const char* name: {"cpmd", "xtb", "gfn2", "gfnff", "lj", "cuh2", "mopac"}) {
+        auto request = uma();
+        request.potential = name;
+        request.library = fakeLibrary();
+        request.device = "cuda:0";
+        std::string err;
+        auto engine = pot::openEngine(request, err);
+        ASSERT_NE(engine, nullptr) << name << ": " << err;
+        const double x[3] = {2, 0, 0};
+        const int z[1] = {1};
+        const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+        double f[3], e;
+        ASSERT_EQ(engine->force(1, x, z, box, f, &e, nullptr), 0);
+        EXPECT_DOUBLE_EQ(e, 2.0);
+    }
+}
+
 TEST(EngineRegistry, ReportNamesLibraryAbiAndModelDigest)
 {
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
