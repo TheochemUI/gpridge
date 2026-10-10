@@ -21,6 +21,7 @@
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/neb/GPNEB.h"
 #include "../../gpr/neb/OCINEBController.h"
+#include "../../gpr/optimization/StencilIndex.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../managers/io/FileManager.h"
 #include "../../structures/Structures.h"
@@ -36,6 +37,50 @@
 namespace {
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(WeakNegativePairMPI, EightMeasurementsAreOwnedOnceAcrossRanks)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    Eigen::VectorXd center(12);
+    center << 0.0, 0.0, 0.0, 1.1, 0.1, 0.0, 0.2, 1.0, 0.1, 0.1, 0.3, 1.2;
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(4);
+    const Eigen::MatrixXd rigid =
+        gpr::optim::massWeightedRigidMotions(center, masses);
+    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
+    const Eigen::MatrixXd basis = svd.matrixU().rightCols(6);
+    Eigen::VectorXd values(6);
+    values << -1.0, -0.001, 0.02, 0.1, 1.5, 2.0;
+    const Eigen::MatrixXd hessian =
+        basis * values.asDiagonal() * basis.transpose();
+    int local_calls = 0;
+    const auto oracle = [&](const Eigen::VectorXd& point) {
+        ++local_calls;
+        const Eigen::VectorXd delta = point - center;
+        const Eigen::VectorXd gradient = hessian * delta;
+        return std::pair<double, Eigen::VectorXd>{0.5 * delta.dot(gradient),
+                                                  gradient};
+    };
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        return gpr::neb::detail::evaluateOwnedOraclePositions(points, oracle)
+            .gradient;
+    };
+    const auto rejection = gpr::optim::rejectMeasuredNegativePair(
+        hessian, center, masses, Eigen::VectorXd::Zero(12), 0.001, 0.05,
+        gradients);
+    EXPECT_TRUE(rejection.higher_order);
+    EXPECT_EQ(gpr::neb::reduceOracleProviderCalls(local_calls), 8);
+    int ranks = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+    EXPECT_GE(local_calls, 8 / ranks);
+    EXPECT_LE(local_calls, (8 + ranks - 1) / ranks);
+    double lower = 0.0, upper = 0.0;
+    MPI_Allreduce(&rejection.upper, &lower, 1, MPI_DOUBLE, MPI_MIN,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(&rejection.upper, &upper, 1, MPI_DOUBLE, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_DOUBLE_EQ(lower, upper);
+    EXPECT_LT(upper, 0.0);
+}
+
 TEST(TrainingCholeskyMPI, FactorAndSolveMatchAcrossProcessGrids)
 {
     struct ProductSelection {
