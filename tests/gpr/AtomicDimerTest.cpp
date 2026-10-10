@@ -7118,12 +7118,33 @@ TEST_F(AtomicDimerTest,
     verifyWeakNegativeModelComplement(-0.05);
 }
 
-void AtomicDimerTest::verifyWeakModeRestart()
+void AtomicDimerTest::verifyWeakModeRestart(bool measured_negative)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
-    const PairSpringSurface surrogate(reference, {-0.05, 0.05, 0.05});
+    const PairSpringSurface surrogate(
+        reference, {-0.05, measured_negative ? -0.03 : 0.05, 0.05});
+    dimer.atoms_config.atomic_masses =
+        (Eigen::Vector3d() << 1.0, 12.0, 16.0).finished();
+    dimer.setRejectHigherIndexSurrogateConvergence(true);
+    dimer.setExternalTerminalCertificate(true);
+    ASSERT_FALSE(dimer.measuredIndexRecoveryEnabled());
+    Eigen::MatrixXd hessian;
+    if (measured_negative) {
+        hessian = Eigen::MatrixXd::Zero(reference.cols(), reference.cols());
+        for (std::size_t pair = 0; pair < surrogate.pairs.size(); ++pair) {
+            const auto [left, right] = surrogate.pairs[pair];
+            Eigen::VectorXd bond = Eigen::VectorXd::Zero(reference.cols());
+            bond.segment<3>(3 * left) =
+                (reference.row(0).segment<3>(3 * left) -
+                 reference.row(0).segment<3>(3 * right)).transpose() /
+                surrogate.lengths[pair];
+            bond.segment<3>(3 * right) = -bond.segment<3>(3 * left);
+            hessian.noalias() +=
+                2.0 * surrogate.stiffness[pair] * bond * bond.transpose();
+        }
+    }
     dimer.getGPRModel()->setHssvdBackend(true);
     dimer.getGPRModel()->setDisableOutputNormalization(true);
     const gpr::Observation training = surrogate.stencilTraining(reference);
@@ -7167,7 +7188,8 @@ void AtomicDimerTest::verifyWeakModeRestart()
         rows.G.row(i) = gradient.transpose();
     }
     const Eigen::Index before = dimer.all_obs.R.rows();
-    ASSERT_TRUE(dimer.restartAlongWeakMode(direction, 0.02, rows, oracle));
+    ASSERT_TRUE(dimer.restartAlongWeakMode(direction, 0.02, rows, oracle,
+                                         hessian));
     const auto measured = totalRecoveryCalls(calls);
     EXPECT_EQ(measured, 1u);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
@@ -7179,6 +7201,20 @@ void AtomicDimerTest::verifyWeakModeRestart()
               1e-12);
     EXPECT_TRUE(dimer.middle_point_init.G.allFinite());
     EXPECT_TRUE(dimer.curvature_requires_full_refit_);
+    EXPECT_EQ(dimer.measuredIndexRecoveryEnabled(), measured_negative);
+    if (measured_negative) {
+        ASSERT_EQ(dimer.index_search_directions_.cols(), 2);
+        const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> measured_pair(
+            dimer.index_search_directions_.transpose() * hessian *
+            dimer.index_search_directions_);
+        ASSERT_EQ(measured_pair.info(), Eigen::Success);
+        EXPECT_LT(measured_pair.eigenvalues()(1), 0.0);
+        const Eigen::MatrixXd physical = gpr::optim::physicalCurvatureBasis(
+            dimer.middle_point_init.R, dimer.atoms_config);
+        EXPECT_LT((dimer.index_search_directions_ -
+                   physical * physical.transpose() * dimer.index_search_directions_).norm(),
+                  1e-12);
+    }
     // An empty direction, a zero length or a mismatched size is refused
     // without a call.
     EXPECT_FALSE(dimer.restartAlongWeakMode(Eigen::VectorXd(), 0.02,
@@ -7193,6 +7229,11 @@ void AtomicDimerTest::verifyWeakModeRestart()
 TEST_F(AtomicDimerTest, WeakModeRestartMovesTheStartAlongTheMode)
 {
     verifyWeakModeRestart();
+}
+
+TEST_F(AtomicDimerTest, WeakNegativeRestartRequiresMeasuredIndexRecovery)
+{
+    verifyWeakModeRestart(true);
 }
 
 void AtomicDimerTest::verifyRefinedTransportedNegativePair()

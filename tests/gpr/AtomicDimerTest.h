@@ -148,7 +148,7 @@ public:
     void verifyRefinedPositiveComplement();
     void verifyWeakNegativeModelComplement(double hidden_curvature);
     void verifyRefinedTransportedNegativePair();
-    void verifyWeakModeRestart();
+    void verifyWeakModeRestart(bool measured_negative = false);
     void verifyMeasuredEscapeWithUnresolvedStationaryCubic();
     void verifyFiniteForceMassMetric();
     void verifyIndexProbeRemovesRigidComponents(
