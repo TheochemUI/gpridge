@@ -2633,10 +2633,12 @@ int main(int argc, char** argv)
             // This stencil refused the midpoint, so it was search cost.
             index_check_calls += verdict.stencil_calls;
             if (action == gpr::optim::StencilAction::ContinueUncertified) {
+                // Bounded continuation leaves index certification to the
+                // complete stencil. The higher-order escape enables the
+                // broader in-search recovery path.
                 if (!atomic_dimer.restartAlongWeakMode(
                         verdict.weak_direction, verdict.weak_length,
-                        verdict.refinement_rows, potential,
-                        verdict.cartesian_hessian))
+                        verdict.refinement_rows, potential))
                     break;
             } else if (!atomic_dimer.restartFromHigherOrderPoint(
                            verdict.cartesian_hessian, verdict.kick,
