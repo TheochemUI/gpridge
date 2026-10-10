@@ -1225,7 +1225,12 @@ inline bool factor_inverse_lower(const EigenMatrix& L, int n,
     return slate_kernels::potri_lower(inverse.data(), desc, n, st);
 #else
     if (st.reproducible()) {
-        canonical::choleskyInverseLower(st, st.cached_L(), desc, n, inverse);
+        // The transposed factor serves the back substitutions too; keep it
+        // with the factor rather than build a second one here.
+        if (!st.has_cached_U())
+            st.cache_U(canonical::transposeFactor(st, st.cached_L(), desc, n));
+        canonical::choleskyInverseLower(st, st.cached_L(), desc, n, inverse,
+                                        st.cached_U());
         return true;
     }
     copyFactor();
