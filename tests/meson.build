@@ -414,6 +414,35 @@ if linalg_backend in ['scalapack', 'slate']
             timeout: 600,
         )
     endforeach
+    # The exact kernels: Scheme II trailing and substitution products with
+    # fixed-order panels, outer blocks of two or three tiles.
+    foreach engine, spec : {
+        'fp64': 'scheme2:fp64',
+        'int8': 'scheme2:int8:provider=builtin',
+    }
+        foreach ranks : ['1', '2', '4']
+            exact_env = environment()
+            exact_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+            if conda_prefix != ''
+                exact_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+            endif
+            exact_env.set('GPR_TRAINING_PRODUCT_LIB', spec)
+            exact_env.set('GPR_SCHEME2_OUTER_WIDTH', '32')
+            test(
+                'test_canonical_triangular_scheme2_' + engine + '_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    canonical_triangular_test_exe,
+                ],
+                workdir: meson.project_source_root(),
+                env: exact_env,
+                timeout: 600,
+            )
+        endforeach
+    endforeach
     linalg_threads_test_exe = executable(
         'test_linalg_threads',
         sources: files('gpr/linalg/LinalgThreadsTest.cpp'),
