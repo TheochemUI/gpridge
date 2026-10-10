@@ -7236,6 +7236,8 @@ TEST_F(AtomicDimerTest, WeakModeRestartMovesTheStartAlongTheMode)
 TEST_F(AtomicDimerTest, WeakNegativeRestartRequiresMeasuredIndexRecovery)
 {
     verifyWeakModeRestart(true);
+    clearDimerForTest();
+    EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
 }
 
 void AtomicDimerTest::verifyRefinedTransportedNegativePair()
