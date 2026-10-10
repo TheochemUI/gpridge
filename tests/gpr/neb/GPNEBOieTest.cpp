@@ -673,6 +673,30 @@ TEST(GPNEBTest, BatchEvaluateChecksSessionRestartBeforeKeepingRows)
     EXPECT_EQ(batch_calls, 1);
 }
 
+TEST(GPNEBTest, NonstandardBatchExceptionBecomesAnOracleFailure)
+{
+    const Eigen::VectorXd initial = Eigen::Vector2d(0.0, 0.0);
+    const Eigen::VectorXd final_state = Eigen::Vector2d(1.0, 0.0);
+    const auto oracle = [](const Eigen::VectorXd& x) {
+        return std::make_pair(x.squaredNorm(), Eigen::VectorXd(2.0 * x));
+    };
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::Standard;
+    cfg.max_outer_iter = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.use_idpp = false;
+    cfg.batch_oracle = [](const std::vector<Eigen::VectorXd>&)
+        -> std::vector<std::pair<double, Eigen::VectorXd>> { throw 42; };
+    try {
+        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg);
+        FAIL() << "expected collective oracle failure";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("non-standard exception"),
+                  std::string::npos);
+    }
+}
+
 TEST(GPNEBTest, InitialDesignPreservesExplicitSessionEnergyLimit)
 {
     Eigen::VectorXd initial(2), final_state(2);

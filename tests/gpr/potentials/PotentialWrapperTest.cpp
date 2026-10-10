@@ -51,6 +51,24 @@ struct QuadRgPot {
     }
 };
 
+template <typename Base>
+struct NativeBatchRgPot : Base {
+    int batches = 0;
+    void forceBatch(rgpot::ForceBatch& batch)
+    {
+        ++batches;
+        for (std::size_t b = 0; b < batch.nSystems; ++b) {
+            const auto& input = batch.in[b];
+            rgpot::types::AtomMatrix positions(input.nAtoms, 3);
+            std::copy_n(input.pos, positions.size(), positions.data());
+            const auto result = Base::operator()(positions, {}, {});
+            batch.out[b].energy = std::get<0>(result);
+            std::copy_n(std::get<1>(result).data(), positions.size(), batch.out[b].F);
+            batch.out[b].variance = 99.0;
+        }
+    }
+};
+
 }  // namespace
 
 TEST(PotentialWrapperTest, WrapMorsePotential)
@@ -219,6 +237,36 @@ TEST(PotentialWrapperTest, SharedCallableBatchPreservesOptionalNoiseChannels)
             for (int j = 0; j < 3; ++j)
                 EXPECT_EQ(forces[3 * b + j], ref_force[j]);
         }
+    }
+}
+
+TEST(PotentialWrapperTest, NativeBatchNoiseMatchesTheCallableContract)
+{
+    const auto pair = std::make_shared<NativeBatchRgPot<PairRgPot>>();
+    const auto quad = std::make_shared<NativeBatchRgPot<QuadRgPot>>();
+    auto pair_wrapper = pot::PotentialWrapper::from_rgpot(pair);
+    auto quad_wrapper = pot::PotentialWrapper::from_rgpot(quad);
+    const double positions[6] = {1, 2, 3, 4, 5, 6};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    double forces[6]{}, energy[2]{}, en[2]{}, fn[2]{};
+    pair_wrapper.forceBatchWithUncertainty(1, 2, positions, types, forces,
+                                            energy, en, fn, box);
+    EXPECT_EQ(pair->batches, 1);
+    for (int b = 0; b < 2; ++b) {
+        EXPECT_EQ(energy[b], 3.5);
+        EXPECT_EQ(en[b], 0.0);
+        EXPECT_EQ(fn[b], 0.0);
+        for (int j = 0; j < 3; ++j) EXPECT_EQ(forces[3 * b + j], 2.0);
+    }
+    quad_wrapper.forceBatchWithUncertainty(1, 2, positions, types, forces,
+                                            energy, en, fn, box);
+    EXPECT_EQ(quad->batches, 0);
+    for (int b = 0; b < 2; ++b) {
+        EXPECT_EQ(energy[b], 2.5);
+        EXPECT_EQ(en[b], 0.03);
+        EXPECT_EQ(fn[b], 0.07);
+        for (int j = 0; j < 3; ++j) EXPECT_EQ(forces[3 * b + j], 1.5);
     }
 }
 
