@@ -1006,6 +1006,34 @@ TEST_F(GaussianProcessRegressionTest, ProfileSplitAccumulatesWithoutHotPathLog)
     EXPECT_NE(summary_log.find("gradient_calls=1"), std::string::npos);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       ProfileSplitIncludesInverseWithoutChangingObjective)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    double plain_energy = 0.0;
+    Eigen::VectorXd plain_gradient;
+    gpr::EnergyAndGradient plain(plain_energy, plain_gradient);
+    this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, plain);
+
+    this->setProfileEnergySplit(true);
+    this->setProfileGradientSplit(true);
+    this->resetProfileSplitTotals();
+    double profiled_energy = 0.0;
+    Eigen::VectorXd profiled_gradient;
+    gpr::EnergyAndGradient profiled(profiled_energy, profiled_gradient);
+    this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, profiled);
+
+    EXPECT_DOUBLE_EQ(profiled_energy, plain_energy);
+    ASSERT_EQ(profiled_gradient.size(), plain_gradient.size());
+    EXPECT_TRUE((profiled_gradient.array() == plain_gradient.array()).all());
+    const auto& totals = this->profileSplitTotals();
+    EXPECT_EQ(totals.gradient_calls, 1U);
+    EXPECT_GT(totals.gradient_inverse_seconds, 0.0);
+    EXPECT_GE(totals.gradient_const_seconds, 0.0);
+    EXPECT_GE(totals.gradient_sexpat_seconds, 0.0);
+}
+
 TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
 {
     gpr::InputParameters params;
