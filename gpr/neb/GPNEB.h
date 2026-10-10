@@ -44,6 +44,7 @@
 #include "gpr/Enums.h"  // gpr::HyperparameterOptimizationMode
 #include "gpr/auxiliary/ElementPairContactFloor.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
@@ -712,6 +713,10 @@ struct GPNEBConfig {
     int per_image_knn = 10;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
+    // Distributed factorization; applied process-wide before the first
+    // factorization (see gpr::linalg::configureDistributedFactorization).
+    gpr::linalg::DistributedFactorization linalg_mode =
+        gpr::linalg::DistributedFactorization::Reproducible;
     // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
     // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
     // tolerance at the current MAP parameters. Zero disables the gate.

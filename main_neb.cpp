@@ -274,6 +274,8 @@ struct CliArgs {
     double converged_force = 0.05;  // --converged-force eV/A
     int max_iterations = 200;       // --max-iterations
     int linalg_threads = 1;         // --linalg-threads
+    gpr::linalg::DistributedFactorization linalg_mode =
+        gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
     long oracle_batch_chunk = 0;    // --oracle-batch-chunk K
     int kernel_threads = 1;         // --kernel-threads
     std::string environment_gpu_library;
@@ -812,6 +814,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Path initialization", "--seed <N>", "RNG seed. Default 42."},
     {"Runtime", "--linalg-threads <N>",
      "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
+    {"Runtime", "--linalg-mode <reproducible|library>",
+     "Distributed factorization: reproducible runs the tile-ordered kernels "
+     "(same bits at every rank and thread count), library calls the "
+     "ScaLAPACK/SLATE routines with threaded BLAS. Default reproducible."},
     {"Runtime", "--oracle-batch-chunk <K>",
      "Oracle points per batch chunk shared out over the MPI ranks: 0 "
      "evaluates every point a rank owns in one call, K cuts a step into "
@@ -1822,6 +1828,18 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--converged-force", a.converged_force);
     intOpt("--max-iterations", a.max_iterations);
     intOpt("--linalg-threads", a.linalg_threads);
+    parser.add(Option("--linalg-mode")
+                   .argName("NAME")
+                   .handler([&a, toStr](std::string_view v) {
+                       const auto mode =
+                           gpr::linalg::parseDistributedFactorization(v);
+                       if (!mode)
+                           throw std::invalid_argument(
+                               "--linalg-mode requires reproducible or "
+                               "library, got " +
+                               toStr(v));
+                       a.linalg_mode = *mode;
+                   }));
     longOpt("--oracle-batch-chunk", a.oracle_batch_chunk);
     intOpt("--kernel-threads", a.kernel_threads);
     strOpt("--environment-gpu-library", a.environment_gpu_library);
@@ -2254,6 +2272,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("evals_per_iter", std::to_string(a.evals_per_iter));
     add("seed", std::to_string(a.seed));
     add("linalg_threads", std::to_string(a.linalg_threads));
+    add("linalg_mode",
+        gpr::linalg::distributedFactorizationName(a.linalg_mode));
     add("kernel_threads", std::to_string(a.kernel_threads));
     add("environment_gpu_library", a.environment_gpu_library);
     add("training_product_library", a.training_product_library);
@@ -2409,6 +2429,10 @@ void dumpCliArgs(const CliArgs& a)
     for (const auto& line: gpr::abi::reportLines())
         std::cout << line << "\n";
     std::cout << gpr::startup::annealLine(a.gp_anneal_stage) << "\n";
+    std::cout << gpr::startup::linalgLine(
+                     gpr::linalg::distributedFactorizationName(a.linalg_mode),
+                     a.linalg_threads)
+              << "\n";
 }
 
 /// Start the tracking run on the writer rank: every CLI value is a
@@ -3318,6 +3342,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.pair_cutoff = cli.gp_pair_cutoff;
     config.pair_cutoff_width = cli.gp_pair_cutoff_width;
     config.scalapack_block_size = cli.scalapack_block_size;
+    config.linalg_mode = cli.linalg_mode;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
     config.theta_shift_skip_auto = cli.theta_shift_skip_auto;
@@ -3467,6 +3492,7 @@ int main(int argc, char** argv)
     gpr::MpiLifetime mpi_lifetime(argc, argv);
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     gpr::linalg::configureTileThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)

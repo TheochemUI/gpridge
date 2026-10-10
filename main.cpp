@@ -538,6 +538,8 @@ struct CliArgs {
     int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
     bool nn_auto = true;     // --radius-only disables radius-seeded NN default
     int linalg_threads = 1;  // --linalg-threads
+    gpr::linalg::DistributedFactorization linalg_mode =
+        gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
     long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
     int kernel_threads = 1;       // --kernel-threads
     std::string environment_gpu_library;
@@ -1104,6 +1106,21 @@ CliArgs parseCli(int argc, char** argv)
                   "(default 1)")
             .handler([&](std::string_view value) {
                 args.linalg_threads = parseCliInt(value);
+            }));
+    parser.add(
+        Option("--linalg-mode")
+            .argName("NAME")
+            .help("distributed factorization: reproducible (tile-ordered "
+                  "kernels, same bits at every rank and thread count) or "
+                  "library (ScaLAPACK/SLATE routines, threaded BLAS); "
+                  "default reproducible")
+            .handler([&](std::string_view value) {
+                const auto mode =
+                    gpr::linalg::parseDistributedFactorization(value);
+                if (!mode)
+                    throw std::invalid_argument(
+                        "--linalg-mode requires reproducible or library");
+                args.linalg_mode = *mode;
             }));
     parser.add(
         Option("--oracle-batch-chunk")
@@ -2651,8 +2668,15 @@ int main(int argc, char** argv)
         std::cout << gpr::startup::annealLine(cli.gp_anneal_stage) << "\n";
     }
 
+    gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     gpr::linalg::configureTileThreads(cli.linalg_threads);
+    if (shouldReportProcessStatus())
+        std::cout << gpr::startup::linalgLine(
+                         gpr::linalg::distributedFactorizationName(
+                             cli.linalg_mode),
+                         cli.linalg_threads)
+                  << "\n";
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");
