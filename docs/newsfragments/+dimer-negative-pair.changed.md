@@ -1,0 +1,1 @@
+Between weak-mode continuations, the complete-stencil path can probe two negative directions with eight gradient evaluations. A negative bound on the measured pair rejects the candidate. Acceptance requires the complete Cartesian stencil. The pair measurements count as search calls and share the configured continuation limit.
