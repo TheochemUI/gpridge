@@ -200,7 +200,9 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    const bool use_solve_based_trace = backend().distributed().nprocs() > 1;
+    // The same trace formula keeps curvature arithmetic independent of the
+    // process count without gathering a distributed inverse.
+    const bool use_solve_based_trace = true;
 #else
     const bool use_solve_based_trace = false;
 #endif
