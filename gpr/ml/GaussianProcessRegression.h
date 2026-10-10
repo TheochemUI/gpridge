@@ -1836,7 +1836,8 @@ public:
         if (enabled)
             throw std::invalid_argument(
                 "the anneal stage is not compiled into this build: configure "
-                "with -Duse_anneal=enabled (the anneal subproject needs rgmin)");
+                "with -Duse_anneal=enabled (the anneal subproject needs "
+                "rgmin)");
 #endif
         anneal_enabled_ = enabled;
         anneal_budget_ = budget;
@@ -1881,8 +1882,18 @@ public:
         return last_fit_evaluations_;
     }
 #ifdef USE_RGMIN
-    /// Fits the rgmin sessions started from the previous fit's memory.
+    /// Fits the rgmin sessions opened with the previous fit's record.
     [[nodiscard]] std::size_t rgminWarmStartsForTesting() const noexcept;
+    /// Curvature pairs the last rgmin fit transplanted from that record.
+    [[nodiscard]] std::size_t rgminWarmPairsForTesting() const noexcept;
+    /// Keep the previous fit's record for the next fit (default true); false
+    /// opens every fit cold. The record is the accepted steps of the last
+    /// converged fit as curvature pairs, taken only when they describe the
+    /// new objective (funcmin::RgminOpt::setPersistentSession).
+    void setRgminWarmStart(bool keep) noexcept
+    {
+        rgmin_warm_start_ = keep;
+    }
     /// Drop the rgmin sessions' memory: the next fit starts cold. Called
     /// when the parameters move to another basin (an anneal stage).
     void forgetRgminSessions() noexcept;
@@ -4106,6 +4117,7 @@ private:
     bool subset_failure_escalation_ = true;
     double rgmin_initial_log_move_ = 1.0;
     bool rgmin_initial_log_move_whole_session_ = true;
+    bool rgmin_warm_start_ = true;
     std::size_t last_fit_configurations_ = 0;
 
     // The objective and result of the last converged subset fit. A later fit

@@ -37,8 +37,9 @@ using Field = std::pair<std::string, std::string>;
 /// "[startup] anneal stage=compiled|absent requested=true|false".
 [[nodiscard]] inline std::string annealLine(bool requested)
 {
-    return line("anneal", {{"stage", annealStageCompiled() ? "compiled" : "absent"},
-                           {"requested", requested ? "true" : "false"}});
+    return line("anneal",
+                {{"stage", annealStageCompiled() ? "compiled" : "absent"},
+                 {"requested", requested ? "true" : "false"}});
 }
 
 }  // namespace gpr::startup
