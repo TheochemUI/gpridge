@@ -61,6 +61,7 @@ struct Options {
     int rhs = 16;
     long trace_cols = 0;
     int reps = 3;
+    int panel_group = 0;
     double lengthscale = 0.2;
     double signal = 1.0;
     double noise = 1e-2;
@@ -76,7 +77,7 @@ struct Options {
         "\nusage: bench_distributed_gp --n N [--dim D] [--nb NB] [--nprow R]"
         " [--threads T] [--linalg-mode reproducible,library]"
         " [--training-product LIB] [--rhs K] [--trace-cols M|-1]"
-        " [--reps R] [--lengthscale L] [--noise S2] [--seed S]"
+        " [--reps R] [--panel-group G] [--lengthscale L] [--noise S2] [--seed S]"
         " [--json FILE] [--label TEXT]");
 }
 
@@ -115,6 +116,8 @@ Options parse(int argc, char** argv)
             o.rhs = std::stoi(value);
         else if (key == "--trace-cols")
             o.trace_cols = std::stol(value);
+        else if (key == "--panel-group")
+            o.panel_group = std::stoi(value);
         else if (key == "--reps")
             o.reps = std::stoi(value);
         else if (key == "--lengthscale")
@@ -333,6 +336,8 @@ int main(int argc, char** argv)
                 points(k, i) = uniform(
                     mix(o.seed) ^ (static_cast<std::uint64_t>(i) * 64 + k));
 
+        if (o.panel_group > 0)
+            gpr::linalg::canonical::choleskyPanelGroup().store(o.panel_group);
         if (!o.product.empty())
             gpr::linalg::configureTrainingProductLibrary(o.product);
 
@@ -478,7 +483,9 @@ int main(int argc, char** argv)
                      << ",\"nprocs\":" << st.nprocs() << ",\"nodes\":" << nodes
                      << ",\"nprow\":" << st.nprow()
                      << ",\"npcol\":" << st.npcol()
-                     << ",\"threads\":" << o.threads << ",\"mode\":\""
+                     << ",\"threads\":" << o.threads
+                     << ",\"panel_group\":"
+                     << gpr::linalg::canonical::choleskyPanelGroup().load() << ",\"mode\":\""
                      << mode_name << "\",\"product\":\"" << o.product
                      << "\",\"rhs\":" << o.rhs
                      << ",\"trace_cols\":" << o.trace_cols
