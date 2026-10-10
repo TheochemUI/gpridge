@@ -905,7 +905,10 @@ public:
      * model's target units, so a caller prunes by comparing against the
      * likelihood noise. Returns false when the model cannot be
      * factored, in which case nothing may be pruned. With collective=true,
-     * every process in the model's group participates in factor reuse.
+     * every process in the model's group participates in factor reuse; a
+     * call that cannot reuse the training factor shares the covariance
+     * blocks and the scored observations out across the processes, and
+     * every process receives the values of a rank-local call.
      */
     [[nodiscard]] bool observationBandInfluence(const Observation& observation,
                                                 const Coord& band_positions,
