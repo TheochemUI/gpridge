@@ -256,11 +256,21 @@ inline void cached_trsm_left_lower(
     }
     std::abort();
 #else
+    (void)fn;
+    if (st.reproducible()) {
+        // Tile-ordered substitution: the result does not depend on the grid.
+        canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols,
+                                         transpose);
+        return;
+    }
     // ScaLAPACK uses the rank's idle cores for BLAS. SLATE manages its own
     // task team and requires a single BLAS thread inside each task.
-    // Tile-ordered substitution: the result does not depend on the grid.
-    (void)fn;
-    canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols, transpose);
+    ScopedSolveThreads solve_threads;
+    int one = 1;
+    double alpha = 1.0;
+    const char* trans = transpose ? "T" : "N";
+    pdtrsm_("L", "L", trans, "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), b_buf, &one, &one, desc_b);
 #endif
 }
 
@@ -349,8 +359,14 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
         if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
             return false;
 #else
-        if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
-            return false;
+        if (st.reproducible()) {
+            if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
+                return false;
+        } else {
+            int info = 0, one = 1;
+            pdpotrf_("L", &n, buf_std.data(), &one, &one, desc_std, &info);
+            if (info != 0) return false;
+        }
 #endif
     }
 
@@ -380,8 +396,15 @@ inline bool cholesky_distributed(
         if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n, st))
             return false;
 #else
-        if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
-            return false;
+        if (st.reproducible()) {
+            if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
+                return false;
+        } else {
+            int info = 0;
+            int one = 1;
+            pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);
+            if (info != 0) return false;
+        }
 #endif
     }
 
@@ -873,10 +896,24 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
         st.gather(product.data(), desc_product, ncols, ncols);
     return gathered.selfadjointView<Eigen::Lower>();
 #else
-    // The solved block is replicated and multiplied in a fixed tile order,
-    // so the covariance carries the same bits on every grid.
-    const EigenMatrix solved = st.gather(b_buf.data(), local_desc_b, m, ncols);
-    return canonical::gramTiles(solved, local_desc_b[4]);
+    if (st.reproducible()) {
+        // The solved block is replicated and multiplied in a fixed tile
+        // order, so the covariance carries the same bits on every grid.
+        const EigenMatrix solved =
+            st.gather(b_buf.data(), local_desc_b, m, ncols);
+        return canonical::gramTiles(solved, local_desc_b[4]);
+    }
+    int desc_product[9];
+    st.make_desc(ncols, ncols, desc_product);
+    std::vector<double> product(
+        static_cast<std::size_t>(desc_product[8]) * st.local_cols(ncols), 0.0);
+    const int one = 1;
+    const double alpha = 1.0, beta = 0.0;
+    pdsyrk_("L", "T", &ncols, &m, &alpha, b_buf.data(), &one, &one,
+            local_desc_b, &beta, product.data(), &one, &one, desc_product);
+    const EigenMatrix gathered =
+        st.gather(product.data(), desc_product, ncols, ncols);
+    return gathered.selfadjointView<Eigen::Lower>();
 #endif
 }
 
@@ -918,24 +955,59 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         st.cache_L(std::move(local_factor), desc, order);
     }
 #ifndef GPR_LINALG_SLATE
-    // Column j of L^{-1} has squared norm (K^{-1})_{jj}. The tile-ordered
-    // solve and the exact column sums give the same bits on every grid.
+    if (st.reproducible()) {
+        // Column j of L^{-1} has squared norm (K^{-1})_{jj}. The tile-ordered
+        // solve and the exact column sums give the same bits on every grid.
+        const int* descriptor = st.cached_L_desc();
+        const std::size_t count =
+            static_cast<std::size_t>(descriptor[8]) * st.local_cols(order);
+        std::vector<double> work(std::max<std::size_t>(1, count), 0.0);
+        {
+            const canonical::TileGeometry g =
+                canonical::geometryOf(st, descriptor);
+            for (int k = 0; k < g.tiles(order); ++k) {
+                if (g.ownerRow(k) != g.myrow || g.ownerCol(k) != g.mycol)
+                    continue;
+                const int bk = g.span(k, order);
+                canonical::tileAt(work.data(), descriptor[8], g, k, k, bk, bk)
+                    .setIdentity();
+            }
+        }
+        canonical::trsm(st, canonical::Triangle::Lower, st.cached_L(),
+                        descriptor, work.data(), descriptor, order, order,
+                        true);
+        return columnSquaredNormsExact(work, descriptor, order, order, st);
+    }
+    ScopedSolveThreads solve_threads;
     const int* descriptor = st.cached_L_desc();
-    const std::size_t count =
-        static_cast<std::size_t>(descriptor[8]) * st.local_cols(order);
+    const int stride = descriptor[8];
+    const int rows = st.local_rows(order), columns = st.local_cols(order);
+    const std::size_t count = static_cast<std::size_t>(stride) * columns;
     std::vector<double> work(std::max<std::size_t>(1, count), 0.0);
-    {
-        const canonical::TileGeometry g = canonical::geometryOf(st, descriptor);
-        for (int k = 0; k < g.tiles(order); ++k) {
-            if (g.ownerRow(k) != g.myrow || g.ownerCol(k) != g.mycol) continue;
-            const int bk = g.span(k, order);
-            canonical::tileAt(work.data(), descriptor[8], g, k, k, bk, bk)
-                .setIdentity();
+    if (rows > 0 && columns > 0) std::copy_n(st.cached_L(), count, work.data());
+    const int one = 1;
+    int info = 0;
+    ScalapackLib::instance().pdtrtri("L", "N", &order, work.data(), &one, &one,
+                                     descriptor, &info);
+    if (info != 0) return Eigen::VectorXd{};
+    Eigen::VectorXd diagonal = Eigen::VectorXd::Zero(order);
+    for (int column = 0; column < columns; ++column) {
+        const int global_column = st.global_index_for_local(
+            column, st.block_size(), st.mycol(), st.npcol());
+        if (global_column >= order) continue;
+        for (int row = 0; row < rows; ++row) {
+            const int global_row = st.global_index_for_local(
+                row, st.block_size(), st.myrow(), st.nprow());
+            if (global_row < global_column || global_row >= order) continue;
+            const double value =
+                work[row + static_cast<std::size_t>(column) * stride];
+            diagonal(global_column) += value * value;
         }
     }
-    canonical::trsm(st, canonical::Triangle::Lower, st.cached_L(), descriptor,
-                    work.data(), descriptor, order, order, true);
-    return columnSquaredNormsExact(work, descriptor, order, order, st);
+    if (st.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), order, MPI_DOUBLE, MPI_SUM,
+                      st.world_comm());
+    return diagonal;
 #else
     int desc_identity[9];
     std::vector<double> identity = st.alloc_local(order, order, desc_identity);
@@ -1141,10 +1213,19 @@ inline EigenMatrix cholesky_inverse(
         return EigenMatrix{};
     }
 #else
-    {
+    if (st.reproducible()) {
         std::vector<double> inverse;
         canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
         work = std::move(inverse);
+    } else {
+        int info = 0, one = 1;
+        pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
+        if (info != 0) {
+            // pdpotri failed (info < 0: bad arg, info > 0: zero pivot). Do
+            // NOT cache an invalid inverse; return empty so callers see the
+            // same shape as a non-PD Cholesky failure upstream.
+            return EigenMatrix{};
+        }
     }
 #endif
     st.cache_inv(std::move(work), desc, n);
@@ -1187,10 +1268,20 @@ inline void cache_cholesky_inverse(
         return;
     }
 #else
-    {
+    if (st.reproducible()) {
         std::vector<double> inverse;
         canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
         work = std::move(inverse);
+    } else {
+        ScopedSolveThreads solve_threads;
+        int info = 0, one = 1;
+        pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
+        if (info != 0) {
+            // pdpotri failed; do not cache a bogus inverse. The callers
+            // (laplace + variance paths) inspect has_cached_inv() before
+            // reading, so leaving the cache empty fails closed.
+            return;
+        }
     }
 #endif
     st.cache_inv(std::move(work), desc, n);
@@ -1368,10 +1459,19 @@ inline EigenMatrix cholesky_inverse_root(
         work = st.scatter(L, n, n, desc);
     }
 
-    {
+    if (st.reproducible()) {
         std::vector<double> inverse;
         canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
         work = std::move(inverse);
+    } else {
+        int info = 0, one = 1;
+        pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
+        if (info != 0) {
+            // pdpotri failed; mirror the empty-return shape used by the
+            // other cholesky_inverse variants above so the caller's
+            // invC.size() == 0 sentinel triggers the same fall-back.
+            return EigenMatrix{};
+        }
     }
     EigenMatrix invC = st.gather(work.data(), desc, n, n, false);
     if (invC.size() != 0) {

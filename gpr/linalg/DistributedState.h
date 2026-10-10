@@ -25,6 +25,7 @@
 // loader provides global forwarders preserving the original symbol names so the
 // calls below are unchanged. Conda-forge scalapack 2.1.0 bundles BLACS into
 // libscalapack.so. See ScalapackLib.h for the runtime-vs-Eigen rationale.
+#include "LinalgThreads.h"
 #include "MpiCommunicator.h"
 #include "MpiThreading.h"
 #include "ScalapackLib.h"
@@ -119,6 +120,36 @@ public:
     [[nodiscard]] std::uint64_t grid_generation() const noexcept
     {
         return grid_generation_;
+    }
+
+    /// Distributed factorization the solves of this state use. The
+    /// selection is process-wide; see configureDistributedFactorization.
+    [[nodiscard]] DistributedFactorization factorization() const noexcept
+    {
+        return distributedFactorization();
+    }
+
+    [[nodiscard]] bool reproducible() const noexcept
+    {
+        return factorization() == DistributedFactorization::Reproducible;
+    }
+
+    /// Select the factorization and drop every cached factor, transpose,
+    /// replica and inverse. Caches of other states compare the generation
+    /// they were computed under and read as absent after the change.
+    void set_factorization(DistributedFactorization mode)
+    {
+        if (mode == factorization()) return;
+        configureDistributedFactorization(mode);
+        invalidate_L();
+        invalidate_inv();
+    }
+
+    /// Generation of the factorization selection; a factor held outside
+    /// this state records it and is not reused under another selection.
+    [[nodiscard]] static std::uint64_t factorization_generation() noexcept
+    {
+        return distributedFactorizationGeneration();
     }
 
     static constexpr DistributedBackendKind compiled_backend() noexcept
@@ -776,6 +807,7 @@ public:
         std::copy_n(desc, 9, L_desc_);
         L_n_ = n;
         has_L_ = true;
+        L_generation_ = factorization_generation();
         L_owner_ = nullptr;
         has_inv_ = false;
         has_L_lin_ = false;
@@ -786,17 +818,17 @@ public:
 
     void claim_cached_L(const void* owner) noexcept
     {
-        if (has_L_) L_owner_ = owner;
+        if (L_current()) L_owner_ = owner;
     }
 
     [[nodiscard]] bool cached_L_owned_by(const void* owner) const noexcept
     {
-        return has_L_ && owner != nullptr && L_owner_ == owner;
+        return L_current() && owner != nullptr && L_owner_ == owner;
     }
 
     [[nodiscard]] bool cached_L_is_unowned() const noexcept
     {
-        return has_L_ && L_owner_ == nullptr;
+        return L_current() && L_owner_ == nullptr;
     }
 
     [[nodiscard]] CholeskyFactorSnapshot take_cached_L(const void* owner)
@@ -828,7 +860,7 @@ public:
 
     bool has_cached_L() const
     {
-        return has_L_;
+        return L_current();
     }
     const double* cached_L() const
     {
@@ -848,7 +880,7 @@ public:
     // substitution until then.
     [[nodiscard]] bool has_cached_U() const noexcept
     {
-        return has_L_ && has_U_;
+        return L_current() && has_U_;
     }
     void cache_U(std::vector<double> U)
     {
@@ -864,7 +896,8 @@ public:
     // reads, held where they are used.
     [[nodiscard]] bool has_row_replica(int which) const noexcept
     {
-        return has_rep_[which] && (which == 0 ? has_L_ : has_L_ && has_U_);
+        return has_rep_[which] &&
+               (which == 0 ? L_current() : L_current() && has_U_);
     }
     std::vector<double>& row_replica_storage(int which)
     {
@@ -905,11 +938,12 @@ public:
         std::copy_n(desc, 9, L_lin_desc_);
         L_lin_n_ = n;
         has_L_lin_ = true;
+        L_lin_generation_ = factorization_generation();
     }
 
     bool has_cached_L_lin() const
     {
-        return has_L_lin_;
+        return has_L_lin_ && L_lin_generation_ == factorization_generation();
     }
     const double* cached_L_lin() const
     {
@@ -934,11 +968,12 @@ public:
         std::copy_n(desc, 9, Inv_desc_);
         Inv_n_ = n;
         has_inv_ = true;
+        Inv_generation_ = factorization_generation();
     }
 
     bool has_cached_inv() const
     {
-        return has_inv_;
+        return has_inv_ && Inv_generation_ == factorization_generation();
     }
     const double* cached_inv() const
     {
@@ -1086,6 +1121,11 @@ public:
 private:
     DistributedState() = default;
 
+    [[nodiscard]] bool L_current() const noexcept
+    {
+        return has_L_ && L_generation_ == factorization_generation();
+    }
+
     void release_grids() noexcept
     {
         if (tile_row_comm_ != MPI_COMM_NULL) MPI_Comm_free(&tile_row_comm_);
@@ -1134,6 +1174,7 @@ private:
     int L_lin_desc_[9] = {};
     int L_lin_n_ = 0;
     bool has_L_lin_ = false;
+    std::uint64_t L_lin_generation_ = 0;
 
     // Pre-dup'd communicator reused for every collective.
     MPI_Comm gpr_comm_ = MPI_COMM_NULL;
@@ -1153,12 +1194,14 @@ private:
     int L_desc_[9] = {};
     int L_n_ = 0;
     bool has_L_ = false;
+    std::uint64_t L_generation_ = 0;
     const void* L_owner_ = nullptr;
 
     std::vector<double> Inv_cache_;
     int Inv_desc_[9] = {};
     int Inv_n_ = 0;
     bool has_inv_ = false;
+    std::uint64_t Inv_generation_ = 0;
 
     // Cached BLACS descriptors keyed on (m, n). descinit_ depends only on
     // (m, n, mb_, ictxt_) which are stable between initialize()

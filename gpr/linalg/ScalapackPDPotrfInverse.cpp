@@ -139,9 +139,11 @@ DistributedState& ScalapackPDPotrfInverse::state() const
 
 void ScalapackPDPotrfInverse::require_factor() const
 {
-    if (!factored_ || grid_generation_ != state().grid_generation())
+    if (!factored_ || grid_generation_ != state().grid_generation() ||
+        factorization_generation_ != DistributedState::factorization_generation())
         throw std::logic_error(
-            "distributed inverse requires a factor on its active grid");
+            "distributed inverse requires a factor on its active grid and "
+            "factorization");
 }
 
 bool ScalapackPDPotrfInverse::factorise(const EigenMatrix& covariance)
@@ -223,11 +225,16 @@ EigenMatrix ScalapackPDPotrfInverse::precision() const
     if (!slate_kernels::potri_lower(work.data(), L_desc_, n_, state()))
         throw std::runtime_error("distributed Cholesky inverse failed");
 #else
-    {
+    if (state().reproducible()) {
         std::vector<double> inverse_values;
         canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
                                         inverse_values);
         work = std::move(inverse_values);
+    } else {
+        int info = 0, one = 1;
+        pdpotri_("L", &n_, work.data(), &one, &one, L_desc_, &info);
+        if (info != 0)
+            throw std::runtime_error("distributed Cholesky inverse failed");
     }
 #endif
     EigenMatrix inverse = state().gather(work.data(), L_desc_, n_, n_);
@@ -271,8 +278,18 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
             return false;
         }
 #else
-        if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
-            return false;
+        if (st.reproducible()) {
+            if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
+                return false;
+        } else {
+            int info = 0;
+            int one = 1;
+            pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc,
+                     &info);
+            if (info != 0) {
+                return false;
+            }
+        }
 #endif
     }
 
@@ -280,6 +297,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     std::copy_n(local_desc, 9, L_desc_);
     n_ = n;
     grid_generation_ = st.grid_generation();
+    factorization_generation_ = DistributedState::factorization_generation();
     factored_ = true;
     return true;
 }
@@ -304,8 +322,18 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
-                                      L_desc_, work.data(), desc_b, n_, ncols);
+    if (st.reproducible()) {
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_b, n_,
+                                          ncols);
+    } else {
+        int one = 1;
+        double alpha = 1.0;
+        pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_b);
+        pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_b);
+    }
 #endif
     return st.gather_colvector_root(work.data(), desc_b, n_);
 }
@@ -330,8 +358,18 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
-                                      L_desc_, work.data(), desc_b, n_, ncols);
+    if (st.reproducible()) {
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_b, n_,
+                                          ncols);
+    } else {
+        int one = 1;
+        double alpha = 1.0;
+        pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_b);
+        pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_b);
+    }
 #endif
     return st.gather(work.data(), desc_b, n_, ncols);
 }
@@ -381,8 +419,18 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
-                                      L_desc_, work.data(), desc_a, n_, ncols);
+    if (st.reproducible()) {
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_a, n_,
+                                          ncols);
+    } else {
+        int one = 1;
+        double alpha = 1.0;
+        pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_a);
+        pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
+                &one, L_desc_, work.data(), &one, &one, desc_a);
+    }
 #endif
 
     const int diag_n = std::min(n_, ncols);
