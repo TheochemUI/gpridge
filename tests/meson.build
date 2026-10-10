@@ -1057,6 +1057,22 @@ foreach slow_test : [
             env: test_env,
             timeout: 60,
         )
+        foreach ranks : ['2', '4']
+            test(
+                'test_band_influence_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
+                    '--gtest_filter=GaussianProcessRegressionTest.StreamedBandInfluenceMatchesIndependentObservationRemoval:GaussianProcessRegressionTest.CollectiveBandInfluenceMatchesRankLocalValues',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 120,
+            )
+        endforeach
         foreach ranks : ['1', '2', '4', '8']
             test(
                 'test_active_posterior_np' + ranks,
