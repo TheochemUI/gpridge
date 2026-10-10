@@ -648,7 +648,8 @@ void ProblemSetUp::calculateGeneralPotential(
     }
 
     // Every rank holds the owners' values after the union; entries a rank
-    // did not evaluate are zero, so the sum is exact.
+    // did not evaluate are positive zero; the bitwise union preserves the
+    // owner's values without changing signed zeros.
     pot::allreduceOwnedOracleValues(energies, gradients, layout);
 
     // Forces of the moving atoms become the gradient rows of the

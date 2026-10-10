@@ -107,20 +107,8 @@ inline OwnedImageState allreduceOwnedImageState(
             valid_global[static_cast<std::size_t>(i)] != 0 ? 1 : 0;
     }
 
-    consensus.energy.assign(static_cast<std::size_t>(n), 0.0);
-    if (n > 0) {
-        MPI_Allreduce(local_state.energy.data(), consensus.energy.data(), n,
-                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    }
-
-    const Eigen::Index n_grad = local_state.gradient.size();
-    consensus.gradient.resize(local_state.gradient.rows(),
-                              local_state.gradient.cols());
-    if (n_grad > 0) {
-        MPI_Allreduce(local_state.gradient.data(), consensus.gradient.data(),
-                      static_cast<int>(n_grad), MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
-    }
+    pot::allreduceOwnedOracleValues(consensus.energy, consensus.gradient,
+                                    pot::OracleBatchLayout::world());
 #endif
 
     return consensus;
@@ -167,7 +155,7 @@ OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
                     for (std::size_t k = 0; k < group.size(); ++k)
                         keep(group[k], rows[k].first, rows[k].second);
                 }
-            } catch (const std::exception&) {
+            } catch (...) {
             }
             continue;
         }
@@ -175,7 +163,7 @@ OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
             try {
                 const auto [energy, gradient] = oracle(positions.col(i));
                 keep(i, energy, gradient);
-            } catch (const std::exception&) {
+            } catch (...) {
             }
         }
     }
