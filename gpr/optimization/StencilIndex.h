@@ -682,6 +682,78 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
     return out;
 }
 
+/// Ritz curvatures of the mass-weighted Hessian on span(u, v), measured by
+/// central differences of the gradient (four calls). By Courant--Fischer
+/// the second-smallest curvature of the whole Hessian is at most the larger
+/// Ritz curvature on any two-dimensional subspace, so a pair whose larger
+/// Ritz curvature is below minus the finite-difference resolution proves a
+/// second negative mode without the complete stencil. u and v are Cartesian
+/// directions; the pair is orthonormalized in the mass-weighted metric.
+struct PairRitzProbe {
+    bool measured = false;
+    double lower = 0.0;
+    double upper = 0.0;
+    /// Half the asymmetry of the measured 2 x 2 block.
+    double asymmetry = 0.0;
+    /// The four displaced points (columns) and their gradients (rows).
+    Eigen::MatrixXd points;
+    Eigen::MatrixXd gradients;
+};
+
+template <typename Gradients>
+PairRitzProbe probePairRitz(const Eigen::VectorXd& center,
+                            const Eigen::VectorXd& masses,
+                            const Eigen::VectorXd& u, const Eigen::VectorXd& v,
+                            double step, const Gradients& gradients)
+{
+    PairRitzProbe out;
+    const Eigen::Index dof = center.size();
+    if (masses.size() * 3 != dof || u.size() != dof || v.size() != dof ||
+        !(step > 0.0))
+        return out;
+    Eigen::VectorXd root(dof);
+    for (Eigen::Index k = 0; k < dof; ++k)
+        root(k) = std::sqrt(masses(k / 3));
+    Eigen::VectorXd yu = root.cwiseProduct(u);
+    if (!(yu.norm() > 0.0)) return out;
+    yu.normalize();
+    Eigen::VectorXd yv = root.cwiseProduct(v);
+    yv -= yu.dot(yv) * yu;
+    if (!(yv.norm() > 1e-8)) return out;
+    yv.normalize();
+    out.points.resize(dof, 4);
+    const Eigen::VectorXd xu = yu.cwiseQuotient(root);
+    const Eigen::VectorXd xv = yv.cwiseQuotient(root);
+    out.points.col(0) = center + step * xu;
+    out.points.col(1) = center - step * xu;
+    out.points.col(2) = center + step * xv;
+    out.points.col(3) = center - step * xv;
+    out.gradients = gradients(out.points);
+    if (out.gradients.rows() != 4 || out.gradients.cols() != dof ||
+        !out.gradients.allFinite())
+        return out;
+    // H_mw y = M^{-1/2} H x, H x by the central difference.
+    const Eigen::VectorXd hu =
+        ((out.gradients.row(0) - out.gradients.row(1)).transpose() /
+         (2.0 * step))
+            .cwiseQuotient(root);
+    const Eigen::VectorXd hv =
+        ((out.gradients.row(2) - out.gradients.row(3)).transpose() /
+         (2.0 * step))
+            .cwiseQuotient(root);
+    const double a = yu.dot(hu);
+    const double d = yv.dot(hv);
+    const double b_uv = yu.dot(hv);
+    const double b_vu = yv.dot(hu);
+    const double b = 0.5 * (b_uv + b_vu);
+    const double radius = std::hypot(0.5 * (a - d), b);
+    out.lower = 0.5 * (a + d) - radius;
+    out.upper = 0.5 * (a + d) + radius;
+    out.asymmetry = 0.5 * std::abs(b_uv - b_vu);
+    out.measured = std::isfinite(out.lower) && std::isfinite(out.upper);
+    return out;
+}
+
 }  // namespace gpr::optim
 
 #endif
