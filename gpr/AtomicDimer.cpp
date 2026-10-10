@@ -2408,6 +2408,15 @@ void AtomicDimer::retainMeasuredNegativeSubspace(
 bool AtomicDimer::restartAlongWeakMode(const Eigen::VectorXd& direction,
                                        double length,
                                        const gpr::Observation& measured_rows,
+                                       pot::PotentialWrapper& potential)
+{
+    return restartAlongWeakMode(direction, length, measured_rows, potential,
+                                Eigen::MatrixXd());
+}
+
+bool AtomicDimer::restartAlongWeakMode(const Eigen::VectorXd& direction,
+                                       double length,
+                                       const gpr::Observation& measured_rows,
                                        pot::PotentialWrapper& potential,
                                        const Eigen::MatrixXd& cartesian_hessian)
 {
