@@ -86,6 +86,7 @@
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #endif
 #include "gpr/AbiReport.h"
+#include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
 #include "rgpot/LennardJones/LJPot.hpp"
 
@@ -2399,6 +2400,7 @@ void dumpCliArgs(const CliArgs& a)
         std::cout << line << "\n";
     for (const auto& line: gpr::abi::reportLines())
         std::cout << line << "\n";
+    std::cout << gpr::startup::annealLine(a.gp_anneal_stage) << "\n";
 }
 
 /// Start the tracking run on the writer rank: every CLI value is a

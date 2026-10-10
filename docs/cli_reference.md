@@ -210,7 +210,7 @@ trust metric, and training-chain seeding.
 | `--gp-nonperiodic <bool>` | bool | false | Use an isolated molecular GP and band independently of the CON vacuum box. Exclude molecular rigid rotations in dimer searches. Default false. |
 | `--gp-pair-cutoff <angstrom>` | float | 0 | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances. Default 0. |
 | `--gp-pair-cutoff-width <angstrom>` | float | 0 | C2 switching-shell width. Zero selects min(1 A, cutoff / 5). Default 0. |
-| `--gp-anneal-stage <bool>` | bool | see description | Anneal box-ensemble stage before the local hyperparameter fit |
+| `--gp-anneal-stage <bool>` | bool | see description | Anneal box-ensemble stage before the local hyperparameter fit. A build without the anneal subproject refuses `true`; the startup line `[startup] anneal stage=...` says which build this is. |
 | `--gp-anneal-budget N` | int | see description | Work units of the stage (0 = what the last local fit spent) |
 | `--gp-anneal-replicas N` | int | see description | Chains of the anneal stage (4) |
 | `--gp-anneal-every N` | int | see description | Run the stage on every N-th full fit (0 = on the first and on evidence against the surrogate) |
