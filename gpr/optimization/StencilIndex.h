@@ -566,15 +566,17 @@ NegativePairRejection rejectMeasuredNegativePair(
 }
 
 /// What the search does with the verdict of a complete stencil. A midpoint
-/// whose coarse stencil resolves a second negative mode is left by the
-/// order-one escape. A midpoint whose weak modes are not certified positive,
-/// or whose second negative mode is a weak mode (its curvature changes along
-/// the flat valley it spans, so the escape moves far for a tiny descent), is
-/// continued from along the weak mode, at most `maximum_continuations`
-/// times; after that a weak higher-order midpoint is left by the escape
-/// while `higher_order` allows it, and an uncertified one is returned with
-/// the verdict recorded, so a run that cannot certify a flat or zero mode
-/// ends and says so.
+/// with a second negative mode is left while `higher_order` allows it,
+/// whether the coarse stencil resolves that mode or the refinement of the
+/// weak block does, and returned with its verdict once the restarts are
+/// spent. A weak second negative mode is not continued from: its force is
+/// below the convergence threshold over the whole flat ridge, so a short
+/// continuation leaves the midpoint on it. A midpoint whose weak modes are
+/// only not
+/// certified positive is continued from along the softest weak mode, at
+/// most `maximum_continuations` times, and then returned with the verdict
+/// recorded, so a run that cannot certify a flat or zero mode ends and says
+/// so.
 enum class StencilAction {
     Accept,
     LeaveHigherOrder,
@@ -588,14 +590,13 @@ inline StencilAction nextStencilAction(bool higher_order,
                                        int& continuations,
                                        int maximum_continuations)
 {
-    if (higher_order && !weak_higher_order)
-        return StencilAction::LeaveHigherOrder;
-    if (!weak_higher_order && !weak_uncertified) return StencilAction::Accept;
+    if (higher_order) return StencilAction::LeaveHigherOrder;
+    if (weak_higher_order) return StencilAction::AcceptUncertified;
+    if (!weak_uncertified) return StencilAction::Accept;
     if (continuations < maximum_continuations) {
         ++continuations;
         return StencilAction::ContinueUncertified;
     }
-    if (higher_order) return StencilAction::LeaveHigherOrder;
     return StencilAction::AcceptUncertified;
 }
 
