@@ -109,9 +109,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // objective. Every fit therefore opens a fresh session, and a warm
     // start transplants the previous fit's curvature pairs into it.
     const bool warm =
-        persistent_session && session != nullptr && session_dim == dim &&
-        session_method == method && session_memory == ctrl.memory &&
-        session_gtol == ctrl.gtol && session_maxmove == ctrl.maxmove &&
+        session != nullptr && session_dim == dim && session_method == method &&
+        session_memory == ctrl.memory && session_gtol == ctrl.gtol &&
+        session_maxmove == ctrl.maxmove &&
         session_active == active_parameters && !retained_s.empty();
     if (!warm) {
         retained_s.clear();
@@ -121,7 +121,6 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // The penalized, projected gradient at the fit's start: the opening
     // step scale, and the first point of the pair record.
     std::vector<double> prev_grad;
-    double start_value = std::numeric_limits<double>::quiet_NaN();
     if (!inertial) {
         try {
             const auto& start = ctx.evalAt(w);
@@ -130,7 +129,6 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 Eigen::VectorXd gradient = start.gradient;
                 applyMapPenalty(w, map_cfg, energy, &gradient);
                 projectMapGradient(map_cfg, gradient);
-                start_value = energy;
                 prev_grad.assign(gradient.data(),
                                  gradient.data() + gradient.size());
                 const double norm = gradient.norm();
@@ -180,48 +178,62 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     session_active = active_parameters;
     last_warm_pairs = 0;
     if (warm) {
-        // The record is trusted when it describes this objective: the
-        // quasi-Newton move it proposes for the new gradient, gamma |g|
-        // with gamma = s.y / y.y of its last pair, stays within the trust
-        // every opening step gets, and the objective at the kept point
-        // moved by less than a quarter of itself.
-        const auto& s_last = retained_s.back();
-        const auto& y_last = retained_y.back();
-        double sy = 0.0, yy = 0.0, gg = 0.0;
-        for (std::size_t k = 0; k < s_last.size(); ++k) {
-            sy += s_last[k] * y_last[k];
-            yy += y_last[k] * y_last[k];
-        }
-        for (double g: prev_grad)
-            gg += g * g;
-        const double gamma = yy > 0.0 ? sy / yy : 0.0;
-        const double predicted_move = gamma * std::sqrt(gg);
+        // Rows added since the last fit change the objective by the
+        // negative log predictive density of those rows, Delta(theta); at the
+        // kept optimum the whole gradient is grad Delta. The record's
+        // inverse-Hessian model H describes the new objective where the
+        // move it proposes for that gradient, d = -H grad Delta, stays
+        // inside the trust the fit gives any opening step: beyond it the
+        // added rows' curvature is not small against the retained one. d
+        // is rgmin's own two-loop product, no evaluation.
+        for (std::size_t k = 0; k < retained_s.size(); ++k)
+            session->push_pair(retained_s[k].data(), retained_y[k].data(), dim);
         const double trust = initial_log_move > 0.0 ? initial_log_move
                              : maxmove > 0.0        ? maxmove
                                                     : 1.0;
-        const double value_scale = std::max(std::abs(session_value), 1e-300);
-        const double value_jump =
-            std::abs(start_value - session_value) / value_scale;
-        const bool trusted = std::isfinite(gamma) && gamma > 0.0 &&
-                             std::isfinite(predicted_move) &&
-                             predicted_move <= trust &&
-                             std::isfinite(value_jump) && value_jump <= 0.25;
+        // The decrease the record claims for the added rows is the Newton
+        // decrement -g.d/2. Rows the previous posterior explains carry a
+        // gradient whose expected decrement is of order p k/n nats for p
+        // parameters and k rows added to n (the score has zero mean and
+        // the Fisher information of k rows against that of n); a record
+        // claiming more than one nat per parameter describes rows the fit
+        // cannot treat as a perturbation of the previous one.
+        std::vector<double> direction(dim, 0.0);
+        double move = std::numeric_limits<double>::infinity();
+        double decrement = std::numeric_limits<double>::infinity();
+        if (prev_grad.size() == dim &&
+            session->search_direction(prev_grad.data(), direction.data(),
+                                      dim) == RGMIN_SUCCESS) {
+            double dd = 0.0, gd = 0.0;
+            for (std::size_t k = 0; k < dim; ++k) {
+                dd += direction[k] * direction[k];
+                gd += direction[k] * prev_grad[k];
+            }
+            move = std::sqrt(dd);
+            decrement = -0.5 * gd;
+        }
+        const double nats_allowed = static_cast<double>(std::count(
+            active_parameters.begin(), active_parameters.end(), true));
+        const bool trusted = persistent_session && std::isfinite(move) &&
+                             move <= trust && std::isfinite(decrement) &&
+                             decrement <= nats_allowed;
         if (trusted) {
-            for (std::size_t k = 0; k < retained_s.size(); ++k)
-                session->push_pair(retained_s[k].data(), retained_y[k].data(),
-                                   dim);
             last_warm_pairs = session->pair_count();
+        } else {
+            session->forget();
         }
         ++warm_starts;
         if (settings.common.report_level >= 1) {
-            std::fprintf(
-                stderr,
-                "rgmin MAP optimizer: warm start, %zu pairs of the "
-                "previous fit %s (predicted move %.3g against trust "
-                "%.3g, objective moved %.3g of itself).\n",
-                trusted ? last_warm_pairs : retained_s.size(),
-                trusted ? "transplanted" : "dropped as another objective",
-                predicted_move, trust, value_jump);
+            std::fprintf(stderr,
+                         "rgmin MAP optimizer: warm start, %zu pairs of the "
+                         "previous fit %s (their move for the new gradient "
+                         "%.3g against the opening trust %.3g, their claimed "
+                         "decrease %.3g nats against %.3g).\n",
+                         trusted ? last_warm_pairs : retained_s.size(),
+                         trusted              ? "transplanted"
+                         : persistent_session ? "dropped as another objective"
+                                              : "left aside (record off)",
+                         move, trust, decrement, nats_allowed);
         }
     }
     retained_s.clear();
@@ -344,7 +356,6 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         failedOptim = true;
         return;
     }
-    if (!persistent_session) session.reset();
     w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
 
     // A fit that stops on an active bound is stationary when the gradient
@@ -389,12 +400,10 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
                                report.steps >= ctrl.max_iterations;
     // A fit that did not converge leaves no memory the next fit trusts.
-    if (failedOptim || !persistent_session) {
+    if (failedOptim) {
         session.reset();
         retained_s.clear();
         retained_y.clear();
-    } else {
-        session_value = report.value;
     }
     if (failedOptim && settings.common.report_level >= 1) {
         std::fprintf(stderr,
