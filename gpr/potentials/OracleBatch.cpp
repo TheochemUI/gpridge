@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <stdexcept>
 
 namespace pot {
@@ -144,21 +147,31 @@ void allreduceOwnedOracleValues(std::vector<double>& energies,
 #ifdef GPR_HAVE_MPI
     if (layout.nprocs <= 1 || !mpiRunning()) return;
     const auto start = std::chrono::steady_clock::now();
-    if (!energies.empty()) {
-        std::vector<double> sum(energies.size(), 0.0);
-        MPI_Allreduce(energies.data(), sum.data(),
-                      static_cast<int>(energies.size()), MPI_DOUBLE, MPI_SUM,
-                      layout.comm);
-        energies.swap(sum);
+    static_assert(sizeof(double) == sizeof(std::uint64_t) &&
+                  std::numeric_limits<double>::is_iec559);
+    const auto gradient_count = static_cast<std::size_t>(gradients.size());
+    std::vector<std::uint64_t> bits(energies.size() + gradient_count);
+    if (!energies.empty())
+        std::memcpy(bits.data(), energies.data(), energies.size() * sizeof(double));
+    if (gradient_count > 0)
+        std::memcpy(bits.data() + energies.size(), gradients.data(),
+                    gradient_count * sizeof(double));
+    // Each entry has one owner. Positive zero contributes no set bits, so
+    // integer OR preserves the owner's signed zero and subnormal values.
+    // Energies and gradients share a collective; no floating sum is needed.
+    for (std::size_t offset = 0; offset < bits.size();) {
+        const int count = static_cast<int>(std::min(
+            bits.size() - offset,
+            static_cast<std::size_t>(std::numeric_limits<int>::max())));
+        MPI_Allreduce(MPI_IN_PLACE, bits.data() + offset, count, MPI_UINT64_T,
+                      MPI_BOR, layout.comm);
+        offset += static_cast<std::size_t>(count);
     }
-    if (gradients.size() > 0) {
-        Eigen::MatrixXd sum = Eigen::MatrixXd::Zero(gradients.rows(),
-                                                    gradients.cols());
-        MPI_Allreduce(gradients.data(), sum.data(),
-                      static_cast<int>(gradients.size()), MPI_DOUBLE, MPI_SUM,
-                      layout.comm);
-        gradients.swap(sum);
-    }
+    if (!energies.empty())
+        std::memcpy(energies.data(), bits.data(), energies.size() * sizeof(double));
+    if (gradient_count > 0)
+        std::memcpy(gradients.data(), bits.data() + energies.size(),
+                    gradient_count * sizeof(double));
     if (communication_seconds) {
         *communication_seconds +=
             std::chrono::duration<double>(std::chrono::steady_clock::now() -

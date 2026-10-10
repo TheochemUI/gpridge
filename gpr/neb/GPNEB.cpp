@@ -7651,6 +7651,9 @@ std::vector<EvalResult> parallelEvaluate(
         } catch (const std::exception& error) {
             status = pot::OracleBatchStatus::Failed;
             refusal = error.what();
+        } catch (...) {
+            status = pot::OracleBatchStatus::Failed;
+            refusal = "oracle raised a non-standard exception";
         }
     }
 
@@ -7664,7 +7667,7 @@ std::vector<EvalResult> parallelEvaluate(
     }
 
     // 2. Union of the owners' values; a rank that evaluated nothing holds
-    // zeros, so the sum is exact.
+    // positive zeros, so the bitwise union preserves each owner's values.
     pot::allreduceOwnedOracleValues(energies, gradients, layout,
                                     &gpr::PhaseTimers::communication_seconds);
     for (Eigen::Index i = 0; i < n_pts; ++i) {
