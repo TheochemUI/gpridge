@@ -296,6 +296,7 @@ test_array = [  #
     ['test_ozaki_scheme_ii', files('gpr/linalg/OzakiSchemeIITest.cpp')],
     ['test_predict_product', files('gpr/linalg/PredictProductTest.cpp')],
     ['test_training_product', files('gpr/linalg/TrainingProductTest.cpp')],
+    ['test_scheme_ii', files('gpr/linalg/SchemeIITest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
@@ -714,6 +715,34 @@ foreach test : test_array
     )
     # Suites that run whole searches take 11 to 14 s alone and exceed meson's
     # 30 s default when other tests share the machine.
+    # The engine tests also run the MKL and oneDNN INT8 providers when the
+    # build names them.
+    if test.get(0) == 'test_scheme_ii' and (
+        get_option('mkl_libdir') != ''
+        or get_option('onednn_library') != ''
+    )
+        provider_env = environment()
+        provider_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            provider_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        provider_depends = []
+        if get_option('mkl_libdir') != ''
+            provider_env.set('GPR_SCHEME2_MKL', scheme2_mkl_shim.full_path())
+            provider_depends += scheme2_mkl_shim
+        endif
+        if get_option('onednn_library') != ''
+            provider_env.set('GPR_SCHEME2_ONEDNN', get_option('onednn_library'))
+        endif
+        test(
+            'test_scheme_ii_providers',
+            test_executable,
+            workdir: meson.project_source_root(),
+            env: provider_env,
+            depends: provider_depends,
+            timeout: 120,
+        )
+    endif
     test(
         test.get(0),
         test_executable,
