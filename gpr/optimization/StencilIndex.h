@@ -121,6 +121,8 @@ struct RefinedWeakModes {
     /// of the gradient along the mode, the rate at which the mode's own
     /// curvature changes along it.
     Eigen::MatrixXd directions;
+    /// Inverse effective mass of each Cartesian unit direction, 1/(d^T M d).
+    Eigen::VectorXd inverse_mass;
     Eigen::MatrixXd even;
     double step = 0.0;
 };
@@ -184,6 +186,7 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
     out.action = action;
     out.truncation = truncation;
     out.directions = directions;
+    out.inverse_mass = norms.array().square();
     out.even = even;
     out.step = step;
     out.valid = true;
@@ -217,6 +220,8 @@ struct StencilIndexCertificate {
     Eigen::VectorXd weak_direction;
     Eigen::VectorXd weak_even;
     double weak_step = 0.0;
+    /// Converts the Cartesian curvature rate to eV/(A^3 amu).
+    double weak_inverse_mass = 1.0;
 };
 
 /// A second comparison bound in the eigenbasis of the weak block. For
@@ -332,6 +337,7 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
         out.weak_direction = refined.directions.col(1 - begin);
         out.weak_even = refined.even.col(1 - begin);
         out.weak_step = refined.step;
+        out.weak_inverse_mass = refined.inverse_mass(1 - begin);
     }
     const auto positive_modes = index.modes.middleCols(1, weak);
     const auto action = refined.action.rightCols(weak);
@@ -434,9 +440,10 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
 
 /// Where a search continues from a converged midpoint whose weak modes the
 /// complete stencil cannot certify positive. The curvature of the softest
-/// weak mode along itself changes at the rate of the third derivative of
-/// the energy along it, d . (g(h) + g(-h) - 2 g(0)) / h^2, from the rows
-/// the refinement measured; the continuation runs along the mode, signed so
+/// weak mode along itself changes at the Cartesian third derivative
+/// d . (g(h) + g(-h) - 2 g(0)) / h^2 divided by its effective mass d^T M d.
+/// Both that rate and the curvature bound use mass-weighted units.
+/// The continuation runs along the mode, signed so
 /// that the curvature rises, by the displacement expected to lift the
 /// positive lower bound above zero with a tenth of the resolution as margin:
 /// at least one stencil step and at most `step_bound`.
@@ -445,7 +452,7 @@ struct WeakModeContinuation {
     /// Unit Cartesian direction, signed so that the weak curvature rises.
     Eigen::VectorXd direction;
     double length = 0.0;
-    /// The measured rate of change of the weak curvature along the mode.
+    /// Mass-weighted curvature change per Cartesian length, eV/(A^3 amu).
     double third = 0.0;
 };
 
@@ -456,14 +463,17 @@ inline WeakModeContinuation weakModeContinuation(
 {
     WeakModeContinuation out;
     const double h = certificate.weak_step;
+    const double inverse_mass = certificate.weak_inverse_mass;
     const Eigen::VectorXd& d = certificate.weak_direction;
     if (d.size() == 0 || d.size() != centre_gradient.size() ||
         certificate.weak_even.size() != d.size() || !(h > 0.0) ||
         !std::isfinite(h) || !d.allFinite() || !centre_gradient.allFinite() ||
-        !certificate.weak_even.allFinite() || !(d.norm() > 0.0))
+        !certificate.weak_even.allFinite() || !(d.norm() > 0.0) ||
+        !(inverse_mass > 0.0) || !std::isfinite(inverse_mass))
         return out;
     const double third =
-        2.0 * d.dot(certificate.weak_even - centre_gradient) / (h * h);
+        2.0 * inverse_mass * d.dot(certificate.weak_even - centre_gradient) /
+        (h * h);
     if (!std::isfinite(third)) return out;
     const double deficit = std::isfinite(certificate.positive_lower)
                                ? std::max(-certificate.positive_lower, 0.0)
