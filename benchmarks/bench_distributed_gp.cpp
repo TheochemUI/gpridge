@@ -448,6 +448,16 @@ int main(int argc, char** argv)
                 });
             }
 
+            // tr(C^{-1}) from one inverse of the factor, the path the fit's
+            // traces take; equal to the solve trace when trace_cols == n.
+            double trace_inverse = std::numeric_limits<double>::quiet_NaN();
+            double t_trace_inverse = 0.0;
+            if (o.trace_cols > 0)
+                t_trace_inverse = timed(comm, [&] {
+                    trace_inverse = gpr::linalg::trace_inverse_times_symmetric(
+                        gpr::EigenMatrix(), nullptr, o.n, st);
+                });
+
             // Relative difference from the reference mode on the same grid.
             double diff_solution = std::numeric_limits<double>::quiet_NaN();
             double diff_logdet = diff_solution, diff_trace = diff_solution;
@@ -496,6 +506,8 @@ int main(int argc, char** argv)
                      << ",\"t_solve_first\":" << number(t_solve_first)
                      << ",\"t_solve\":" << number(t_solve)
                      << ",\"t_trace\":" << number(t_trace)
+                     << ",\"t_trace_inverse\":" << number(t_trace_inverse)
+                     << ",\"trace_inverse\":" << number(trace_inverse)
                      << ",\"gflops_cholesky_per_node\":"
                      << number(flop_cholesky / t_cholesky / 1e9 / nodes)
                      << ",\"gflops_solve_per_node\":"
