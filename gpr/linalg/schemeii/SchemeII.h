@@ -52,7 +52,7 @@
 namespace gpr::linalg::schemeii {
 
 enum class Engine { Fp64, Int8 };
-enum class Int8Provider { Auto, Builtin, Mkl, Onednn };
+enum class Int8Provider { Auto, Builtin, Mkl, Onednn, Cuda };
 
 inline constexpr int kDefaultBits = 56;
 inline constexpr int kMaxBits = 62;
@@ -67,6 +67,9 @@ struct Options {
     Int8Provider provider = Int8Provider::Auto;
     /// Shared library of the INT8 provider. Empty searches the defaults.
     std::string library;
+    /// CUDA device of provider=cuda; negative selects the local MPI rank
+    /// modulo the visible device count.
+    int device = -1;
     /// Worker threads. Zero asks the thread source at each product.
     int threads = 0;
     /// Output block of one work item: residue workspace per thread is
@@ -79,7 +82,11 @@ struct Options {
 };
 
 /// Parses "scheme2:<fp64|int8>[:bits=B][:moduli=N][:provider=P]
-/// [:library=PATH][:threads=T][:block_rows=R][:block_cols=C]".
+/// [:library=PATH][:device=D][:threads=T][:block_rows=R][:block_cols=C]".
+/// provider=cuda multiplies on INT8 tensor cores through
+/// libgpr_scheme2_cuda.so (CudaEngine.h) and returns the bits of the CPU
+/// providers: residues are prepared on the host, every product and
+/// reconstruction of a run happens on the device.
 /// Throws std::invalid_argument.
 Options parseOptions(std::string_view spec);
 bool isSpec(std::string_view spec) noexcept;

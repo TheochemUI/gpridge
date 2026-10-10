@@ -10,6 +10,8 @@
 
 #include "SchemeII.h"
 
+#include "CudaEngine.h"
+
 #include <dlfcn.h>
 
 #include <Eigen/Core>
@@ -292,6 +294,8 @@ Options parseOptions(std::string_view spec)
             options.threads = static_cast<int>(integer(value, "threads"));
         else if (key == "library")
             options.library = value;
+        else if (key == "device")
+            options.device = static_cast<int>(integer(value, "device"));
         else if (key == "block_rows")
             options.block_rows = integer(value, "block_rows");
         else if (key == "block_cols")
@@ -305,6 +309,8 @@ Options parseOptions(std::string_view spec)
                 options.provider = Int8Provider::Mkl;
             else if (value == "onednn")
                 options.provider = Int8Provider::Onednn;
+            else if (value == "cuda")
+                options.provider = Int8Provider::Cuda;
             else
                 throw std::invalid_argument("unknown INT8 provider " + value);
         } else
@@ -524,6 +530,66 @@ struct MklInt8 final : Int8Gemm {
     }
 };
 
+// INT8 tensor cores through libgpr_scheme2_cuda.so (CudaEngine.h). gemm()
+// serves single block products (Context::residues); Context::run hands
+// whole tasks to run() instead, so a run crosses the bus once per operand.
+struct CudaInt8 final : Int8Gemm {
+    void* handle = nullptr;
+    void* engine = nullptr;
+    std::string path, device;
+    decltype(&gpr_scheme2_cuda_destroy_v1) destroy = nullptr;
+    decltype(&gpr_scheme2_cuda_run_v1) run_fn = nullptr;
+    decltype(&gpr_scheme2_cuda_gemm_s8_v1) gemm_fn = nullptr;
+
+    CudaInt8(const std::string& library, int device_index)
+    {
+        handle = openFirst(library, {"libgpr_scheme2_cuda.so"}, path);
+        if (!handle) throw std::runtime_error("CUDA Scheme II library not found");
+        const auto create = reinterpret_cast<decltype(&gpr_scheme2_cuda_create_v1)>(
+            dlsym(handle, "gpr_scheme2_cuda_create_v1"));
+        const auto describe =
+            reinterpret_cast<decltype(&gpr_scheme2_cuda_describe_v1)>(
+                dlsym(handle, "gpr_scheme2_cuda_describe_v1"));
+        destroy = reinterpret_cast<decltype(&gpr_scheme2_cuda_destroy_v1)>(
+            dlsym(handle, "gpr_scheme2_cuda_destroy_v1"));
+        run_fn = reinterpret_cast<decltype(&gpr_scheme2_cuda_run_v1)>(
+            dlsym(handle, "gpr_scheme2_cuda_run_v1"));
+        gemm_fn = reinterpret_cast<decltype(&gpr_scheme2_cuda_gemm_s8_v1)>(
+            dlsym(handle, "gpr_scheme2_cuda_gemm_s8_v1"));
+        if (!create || !describe || !destroy || !run_fn || !gemm_fn)
+            throw std::runtime_error("incompatible CUDA Scheme II library");
+        char error[1024]{};
+        engine = create(device_index, error, sizeof(error));
+        if (!engine) throw std::runtime_error(error);
+        char text[256]{};
+        describe(engine, text, sizeof(text));
+        device = text;
+    }
+    ~CudaInt8() override
+    {
+        if (engine) destroy(engine);
+        // The CUDA runtime stays loaded: its teardown at exit expects it.
+    }
+    bool unsignedColumns() const override
+    {
+        return false;
+    }
+    std::string name() const override
+    {
+        return "cuda " + device;
+    }
+    void gemm(std::int64_t m, std::int64_t n, std::int64_t k,
+              const std::int8_t* r, std::int64_t ldr, const void* s,
+              std::int64_t lds, std::int32_t* c,
+              std::int64_t ldc) const override
+    {
+        char error[1024]{};
+        if (gemm_fn(engine, m, n, k, r, ldr, static_cast<const std::int8_t*>(s),
+                    lds, c, ldc, error, sizeof(error)))
+            throw std::runtime_error(error);
+    }
+};
+
 std::unique_ptr<Int8Gemm> makeInt8(const Options& options)
 {
     switch (options.provider) {
@@ -533,6 +599,8 @@ std::unique_ptr<Int8Gemm> makeInt8(const Options& options)
             return std::make_unique<MklInt8>(options.library);
         case Int8Provider::Onednn:
             return std::make_unique<OnednnInt8>(options.library);
+        case Int8Provider::Cuda:
+            return std::make_unique<CudaInt8>(options.library, options.device);
         case Int8Provider::Auto:
             break;
     }
@@ -1223,20 +1291,98 @@ struct Context::Impl {
                     scaled = std::ldexp(v, static_cast<int>(shift));
                 hi[i] = scaled * sign[i];
             }
-            if (beta == 0.0) {
-                if (alpha == 1.0)
-                    std::copy_n(hi, m, output);
-                else
-                    for (std::int64_t i = 0; i < m; ++i)
-                        output[i] = alpha * hi[i];
-            } else {
-                for (std::int64_t i = 0; i < m; ++i) {
-                    const double scaled = alpha == 1.0 ? hi[i] : alpha * hi[i];
-                    output[i] = scaled + beta * output[i];
-                }
+            finite = finishColumn(hi, m, alpha, beta, output) & finite;
+        }
+        if (!finite) throw std::runtime_error("nonfinite Scheme II result");
+    }
+
+    // output = alpha P + beta output for one column of unscaled products P;
+    // false when an output entry is not finite. Shared by the host and the
+    // device reconstructions.
+    static bool finishColumn(const double* p, std::int64_t m, double alpha,
+                             double beta, double* output)
+    {
+        if (beta == 0.0) {
+            if (alpha == 1.0)
+                std::copy_n(p, m, output);
+            else
+                for (std::int64_t i = 0; i < m; ++i)
+                    output[i] = alpha * p[i];
+        } else {
+            for (std::int64_t i = 0; i < m; ++i) {
+                const double scaled = alpha == 1.0 ? p[i] : alpha * p[i];
+                output[i] = scaled + beta * output[i];
             }
-            for (std::int64_t i = 0; i < m; ++i)
-                finite = finite & std::isfinite(output[i]);
+        }
+        bool finite = true;
+        for (std::int64_t i = 0; i < m; ++i)
+            finite = finite & std::isfinite(output[i]);
+        return finite;
+    }
+
+    // Every task of a run on the device: operands cross the bus once, the
+    // device returns the unscaled products and the host applies alpha and
+    // beta with finishColumn.
+    void runDevice(std::span<const Task> tasks, const Table& tab) const
+    {
+        const auto* device = static_cast<const CudaInt8*>(int8.get());
+        std::vector<const Operand::Data*> unique;
+        const auto index = [&](const Operand::Data* d) {
+            const auto at = std::find(unique.begin(), unique.end(), d);
+            if (at != unique.end())
+                return static_cast<std::int32_t>(at - unique.begin());
+            unique.push_back(d);
+            return static_cast<std::int32_t>(unique.size() - 1);
+        };
+        std::vector<gpr_scheme2_cuda_task_v1> device_tasks;
+        std::vector<std::vector<double>> values;
+        std::vector<const Task*> sources;
+        for (const Task& task: tasks) {
+            if (task.m <= 0 || task.n <= 0) continue;
+            values.emplace_back(static_cast<std::size_t>(task.m * task.n));
+            sources.push_back(&task);
+            device_tasks.push_back({index(task.rows->data_.get()),
+                                    index(task.cols->data_.get()), task.row0,
+                                    task.m, task.col0, task.n,
+                                    values.back().data(), task.m});
+        }
+        if (device_tasks.empty()) return;
+        std::vector<gpr_scheme2_cuda_operand_v1> operands;
+        for (const Operand::Data* d: unique) {
+            if (d->unsigned_values)
+                throw std::invalid_argument(
+                    "Scheme II operand prepared for another provider");
+            operands.push_back({d->i8.data(), d->extent, d->depth,
+                                d->rows ? 1 : 0, d->exponents.data()});
+        }
+        const gpr_scheme2_cuda_table_v1 table{
+            static_cast<std::int32_t>(tab.plan.moduli.size()),
+            tab.limbs,
+            tab.beta_bits,
+            tab.plan.chunk,
+            tab.plan.moduli.data(),
+            tab.weight.data(),
+            tab.modulus.data(),
+            tab.inverse_modulus};
+        char error[1024]{};
+        {
+            const PhaseTimer gemm_timer(profile, Phase::Gemm);
+            if (device->run_fn(device->engine, &table, operands.data(),
+                               static_cast<std::int32_t>(operands.size()),
+                               device_tasks.data(),
+                               static_cast<std::int32_t>(device_tasks.size()),
+                               error, sizeof(error)))
+                throw std::runtime_error(error);
+        }
+        const PhaseTimer timer(profile, Phase::Reconstruct);
+        bool finite = true;
+        for (std::size_t u = 0; u < sources.size(); ++u) {
+            const Task& task = *sources[u];
+            for (std::int64_t j = 0; j < task.n; ++j)
+                finite = finishColumn(values[u].data() + j * task.m, task.m,
+                                      task.alpha, task.beta,
+                                      task.c + j * task.ldc) &
+                         finite;
         }
         if (!finite) throw std::runtime_error("nonfinite Scheme II result");
     }
@@ -1303,6 +1449,11 @@ struct Context::Impl {
                     static_cast<int>(tab.plan.moduli.size()))
                 throw std::invalid_argument(
                     "Scheme II operand from another plan");
+        if (options.engine == Engine::Int8 &&
+            options.provider == Int8Provider::Cuda) {
+            runDevice(tasks, tab);
+            return;
+        }
         const BlasThreads& blas = blasThreads();
         const int saved = blas.get ? blas.get() : 0;
         if (blas.set && saved != 1) blas.set(1);

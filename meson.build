@@ -1126,6 +1126,39 @@ if get_option('mkl_libdir') != ''
     )
 endif
 
+# Device half of the INT8 Scheme II engine (gpr/linalg/schemeii/CudaEngine.h).
+# -fmad=false keeps the reconstruction free of contracted multiply-adds, as
+# -ffp-contract=off does on the host, so the device returns the host bits.
+scheme2_cuda_lib = []
+if get_option('scheme2_cuda')
+    add_languages('cuda', native: false, required: true)
+    scheme2_cuda_dep = dependency(
+        'cuda',
+        version: '>=11',
+        modules: ['cudart', 'cublas'],
+        required: true,
+    )
+    scheme2_cuda_args = ['-std=c++17', '-fmad=false', '-Xcompiler=-fPIC']
+    _arches = get_option('scheme2_cuda_arch').split(',')
+    foreach arch : _arches
+        scheme2_cuda_args += ['-gencode=arch=compute_' + arch + ',code=sm_' + arch]
+    endforeach
+    scheme2_cuda_args += [
+        '-gencode=arch=compute_' + _arches[-1] + ',code=compute_' + _arches[-1],
+    ]
+    scheme2_cuda_lib = shared_library(
+        'gpr_scheme2_cuda',
+        files('gpr/linalg/schemeii/CudaEngine.cu'),
+        cuda_args: scheme2_cuda_args,
+        dependencies: [scheme2_cuda_dep],
+        link_language: 'cpp',
+        gnu_symbol_visibility: 'hidden',
+        build_rpath: env_libdir,
+        install_rpath: env_libdir,
+        install: get_option('do_install'),
+    )
+endif
+
 gpr_optim_dep = declare_dependency(
     link_with: libgpr_optim,
     include_directories: gpr_optim_incdirs,

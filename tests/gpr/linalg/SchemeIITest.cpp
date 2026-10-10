@@ -22,8 +22,9 @@ namespace {
 
 using Int128 = __int128;
 
-// Engines under test. The builtin INT8 kernel always runs; MKL and oneDNN
-// join when GPR_SCHEME2_MKL / GPR_SCHEME2_ONEDNN name their libraries.
+// Engines under test. The builtin INT8 kernel always runs; MKL, oneDNN and
+// the CUDA device join when GPR_SCHEME2_MKL / GPR_SCHEME2_ONEDNN /
+// GPR_SCHEME2_CUDA name their libraries.
 std::vector<std::string> engineSpecs()
 {
     std::vector<std::string> specs = {"scheme2:fp64",
@@ -34,6 +35,9 @@ std::vector<std::string> engineSpecs()
     if (const char* dnnl = std::getenv("GPR_SCHEME2_ONEDNN"); dnnl && *dnnl)
         specs.push_back(std::string("scheme2:int8:provider=onednn:library=") +
                         dnnl);
+    if (const char* cuda = std::getenv("GPR_SCHEME2_CUDA"); cuda && *cuda)
+        specs.push_back(std::string("scheme2:int8:provider=cuda:library=") +
+                        cuda);
     return specs;
 }
 
@@ -404,6 +408,71 @@ TEST(SchemeIIInvariance, SplitInnerDimensionThroughResidues)
         Eigen::MatrixXd c(m, n);
         context.reconstruct(plan, reduced, s, t, m, n, 1.0, 0.0, c.data(), m);
         EXPECT_TRUE(sameBits(c, product(context, a, b)));
+    }
+}
+
+TEST(SchemeIIInvariance, RepeatedRunsAgreeBitwise)
+{
+    // A device run must not depend on kernel selection, split-K or stream
+    // timing: the same product three times gives the same bits.
+    const int m = 517, n = 389, k = 1000;
+    const Eigen::MatrixXd a = randomMatrix(m, k, 41, 1.5);
+    const Eigen::MatrixXd b = randomMatrix(k, n, 42, 1.5);
+    const s2::Context reference(s2::parseOptions("scheme2:fp64"));
+    const Eigen::MatrixXd expected = product(reference, a, b);
+    for (const auto& spec: engineSpecs()) {
+        SCOPED_TRACE(spec);
+        const s2::Context context(s2::parseOptions(spec));
+        for (int repeat = 0; repeat < 3; ++repeat)
+            ASSERT_TRUE(sameBits(product(context, a, b), expected)) << repeat;
+    }
+}
+
+TEST(SchemeIIInvariance, InnerDimensionAcrossInt8Chunks)
+{
+    // k beyond one INT32 accumulation chunk (65536) of the INT8 engines:
+    // residues of the chunks are summed modulo p before reconstruction.
+    const int m = 9, n = 7, k = 65536 + 301;
+    const Eigen::MatrixXd a = randomMatrix(m, k, 51, 1.0);
+    const Eigen::MatrixXd b = randomMatrix(k, n, 52, 1.0);
+    const s2::Context reference(s2::parseOptions("scheme2:fp64"));
+    const Eigen::MatrixXd expected = product(reference, a, b);
+    for (const auto& spec: engineSpecs()) {
+        SCOPED_TRACE(spec);
+        const s2::Context context(s2::parseOptions(spec));
+        ASSERT_TRUE(sameBits(product(context, a, b), expected));
+    }
+}
+
+TEST(SchemeIIInvariance, ExtremeOperandsAgreeAcrossEngines)
+{
+    // Integers at the scaling limit with aligned signs drive A'B' to the
+    // bound k 2^(2 bits - 2) that the moduli must cover; tiny and huge
+    // scales send the unscaling through its subnormal and ldexp branches.
+    const int m = 33, n = 35, k = 700;
+    Eigen::MatrixXd a(m, k), b(k, n);
+    for (int l = 0; l < k; ++l) {
+        for (int i = 0; i < m; ++i)
+            a(i, l) = (i % 3 == 0 ? -1.0 : 1.0) * (1.0 - std::ldexp(1.0, -53));
+        for (int j = 0; j < n; ++j)
+            b(l, j) = (j % 5 == 0 ? -1.0 : 1.0) * (1.0 - std::ldexp(1.0, -53));
+    }
+    std::mt19937_64 gen(61);
+    std::uniform_real_distribution<double> uniform(-1.0, 1.0);
+    // Rows 1 and 2: products of order 1e-320 (subnormal) and 1e300.
+    for (int l = 0; l < k; ++l) {
+        a(1, l) = 1e-300 * uniform(gen);
+        a(2, l) = 1e+290 * uniform(gen);
+    }
+    for (int l = 0; l < k; ++l)
+        b(l, 3) = 1e-21 * uniform(gen);
+    const s2::Context reference(s2::parseOptions("scheme2:fp64"));
+    const Eigen::MatrixXd expected = product(reference, a, b);
+    ASSERT_TRUE(expected.allFinite());
+    for (const auto& spec: engineSpecs()) {
+        SCOPED_TRACE(spec);
+        const s2::Context context(s2::parseOptions(spec));
+        ASSERT_TRUE(sameBits(product(context, a, b), expected));
     }
 }
 
