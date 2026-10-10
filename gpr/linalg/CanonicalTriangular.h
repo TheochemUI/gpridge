@@ -91,6 +91,61 @@ inline TileGeometry geometryOf(DistributedState& st, const int* desc)
 
 using TileMap = Eigen::Map<Eigen::MatrixXd, 0, Eigen::OuterStride<>>;
 
+/// 64-byte aligned blocks reused by the tile kernels of one thread. A tile
+/// copy is taken at every kernel call, and allocating each one costs about
+/// as much as the arithmetic of a small tile, so released blocks return here
+/// and the next copy of at most that size reuses one.
+class AlignedBlockCache {
+public:
+    static double* acquire(std::size_t bytes)
+    {
+        auto& blocks = instance().blocks_;
+        auto best = blocks.end();
+        for (auto it = blocks.begin(); it != blocks.end(); ++it)
+            if (it->first >= bytes &&
+                (best == blocks.end() || it->first < best->first))
+                best = it;
+        if (best != blocks.end()) {
+            double* storage = best->second;
+            blocks.erase(best);
+            return storage;
+        }
+        return static_cast<double*>(std::aligned_alloc(64, bytes));
+    }
+    static void release(double* storage, std::size_t bytes) noexcept
+    {
+        if (storage == nullptr) return;
+        auto& blocks = instance().blocks_;
+        if (blocks.size() >= max_blocks) {
+            // Keep the larger blocks: they serve every smaller request.
+            auto smallest = blocks.begin();
+            for (auto it = blocks.begin(); it != blocks.end(); ++it)
+                if (it->first < smallest->first) smallest = it;
+            if (smallest->first >= bytes) {
+                std::free(storage);
+                return;
+            }
+            std::free(smallest->second);
+            blocks.erase(smallest);
+        }
+        blocks.emplace_back(bytes, storage);
+    }
+
+private:
+    static constexpr std::size_t max_blocks = 16;
+    ~AlignedBlockCache()
+    {
+        for (auto& block: blocks_)
+            std::free(block.second);
+    }
+    static AlignedBlockCache& instance()
+    {
+        thread_local AlignedBlockCache cache;
+        return cache;
+    }
+    std::vector<std::pair<std::size_t, double*>> blocks_;
+};
+
 /// A tile copied into storage aligned to 64 bytes. The vector kernels of
 /// Eigen and of the BLAS split a product or a reduction at the first
 /// aligned address of an operand, so the order of the additions follows the
@@ -105,18 +160,18 @@ public:
     explicit AlignedTile(const Eigen::MatrixBase<Derived>& source)
         : rows_(source.rows()),
           cols_(source.cols()),
-          storage_(static_cast<double*>(std::aligned_alloc(
-              64, padded(static_cast<std::size_t>(source.rows()) *
-                         static_cast<std::size_t>(source.cols())))))
+          bytes_(padded(static_cast<std::size_t>(source.rows()) *
+                        static_cast<std::size_t>(source.cols()))),
+          storage_(AlignedBlockCache::acquire(bytes_))
     {
-        if (storage_ == nullptr && rows_ * cols_ > 0) throw std::bad_alloc();
+        if (storage_ == nullptr) throw std::bad_alloc();
         map() = source;
     }
     AlignedTile(const AlignedTile&) = delete;
     AlignedTile& operator=(const AlignedTile&) = delete;
     ~AlignedTile()
     {
-        std::free(storage_);
+        AlignedBlockCache::release(storage_, bytes_);
     }
     [[nodiscard]] Eigen::Map<Eigen::MatrixXd, Eigen::Aligned64> map() noexcept
     {
@@ -132,6 +187,7 @@ private:
         return (bytes + 63) / 64 * 64;
     }
     Eigen::Index rows_ = 0, cols_ = 0;
+    std::size_t bytes_ = 0;
     double* storage_ = nullptr;
 };
 
