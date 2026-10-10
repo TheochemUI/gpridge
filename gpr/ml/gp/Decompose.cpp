@@ -2238,11 +2238,30 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             return false;
         }
 #else
-        // Tile-ordered extension: the border tiles receive the same updates
-        // in the same order whatever the process grid.
-        if (!linalg::canonical::potrfLower(st, factor.data(), desc, n, n_old)) {
-            signature.valid = false;
-            return false;
+        if (st.reproducible()) {
+            // Tile-ordered extension: the border tiles receive the same
+            // updates in the same order whatever the process grid.
+            if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
+                                               n_old)) {
+                signature.valid = false;
+                return false;
+            }
+        } else {
+            const int one = 1;
+            const int trailing = n_old + 1;
+            const double plus_one = 1.0, minus_one = -1.0;
+            pdtrsm_("R", "L", "T", "N", &k, &n_old, &plus_one, factor.data(),
+                    &one, &one, desc, factor.data(), &trailing, &one, desc);
+            pdsyrk_("L", "N", &k, &n_old, &minus_one, factor.data(), &trailing,
+                    &one, desc, &plus_one, factor.data(), &trailing,
+                    &trailing, desc);
+            int info = 0;
+            pdpotrf_("L", &k, factor.data(), &trailing, &trailing, desc,
+                     &info);
+            if (info != 0) {
+                signature.valid = false;
+                return false;
+            }
         }
 #endif
         st.cache_L(std::move(factor), desc, n);

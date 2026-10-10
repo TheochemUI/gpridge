@@ -15,14 +15,19 @@
 
 using gpr::linalg::LocalExecutor;
 
-TEST(LocalExecutorTest, ThreadSelectionLeavesTheLibraryBlasSingleThreaded)
+TEST(LocalExecutorTest, ReproducibleModeLeavesTheLibraryBlasSingleThreaded)
 {
     // Products inside a tile run at one BLAS thread whatever the configured
     // thread count, so a tile's rounding does not depend on it; the
     // configured threads run independent tiles.
-    const int original = std::max(1, gpr::linalg::blasThreadCount());
+    using gpr::linalg::DistributedFactorization;
+    const auto mode = gpr::linalg::distributedFactorization();
+    const int original = gpr::linalg::configuredLinalgThreads();
+    gpr::linalg::configureDistributedFactorization(
+        DistributedFactorization::Reproducible);
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
+        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
 #ifdef EIGEN_USE_BLAS
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #else
@@ -30,6 +35,57 @@ TEST(LocalExecutorTest, ThreadSelectionLeavesTheLibraryBlasSingleThreaded)
 #endif
     }
     gpr::linalg::configureLinalgThreads(original);
+    gpr::linalg::configureDistributedFactorization(mode);
+}
+
+TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
+{
+    // The library routines take their parallelism from the BLAS runtime.
+    using gpr::linalg::DistributedFactorization;
+    const auto mode = gpr::linalg::distributedFactorization();
+    const int original = gpr::linalg::configuredLinalgThreads();
+    gpr::linalg::configureDistributedFactorization(
+        DistributedFactorization::Library);
+    for (const int threads: {1, 3, 1}) {
+        gpr::linalg::configureLinalgThreads(threads);
+        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
+#ifdef EIGEN_USE_BLAS
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
+#else
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
+#endif
+    }
+    // Returning to the reproducible mode drops the BLAS back to one thread
+    // at the configured count.
+    gpr::linalg::configureLinalgThreads(3);
+    gpr::linalg::configureDistributedFactorization(
+        DistributedFactorization::Reproducible);
+    EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 3);
+#ifdef EIGEN_USE_BLAS
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+#endif
+    gpr::linalg::configureLinalgThreads(original);
+    gpr::linalg::configureDistributedFactorization(mode);
+}
+
+TEST(LocalExecutorTest, ParsesTheLinalgModeNames)
+{
+    using gpr::linalg::DistributedFactorization;
+    EXPECT_EQ(gpr::linalg::parseDistributedFactorization("reproducible"),
+              DistributedFactorization::Reproducible);
+    EXPECT_EQ(gpr::linalg::parseDistributedFactorization("library"),
+              DistributedFactorization::Library);
+    EXPECT_FALSE(gpr::linalg::parseDistributedFactorization("scalapack"));
+    EXPECT_STREQ(gpr::linalg::distributedFactorizationName(
+                     DistributedFactorization::Reproducible),
+                 "reproducible");
+    EXPECT_STREQ(gpr::linalg::distributedFactorizationName(
+                     DistributedFactorization::Library),
+                 "library");
+    const auto generation = gpr::linalg::distributedFactorizationGeneration();
+    const auto mode = gpr::linalg::distributedFactorization();
+    gpr::linalg::configureDistributedFactorization(mode);
+    EXPECT_EQ(gpr::linalg::distributedFactorizationGeneration(), generation);
 }
 
 TEST(LocalExecutorTest, RejectsInvalidConcurrency)
