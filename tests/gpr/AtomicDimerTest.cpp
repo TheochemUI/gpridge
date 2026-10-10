@@ -7136,10 +7136,10 @@ void AtomicDimerTest::verifyWeakModeRestart(bool measured_negative)
         for (std::size_t pair = 0; pair < surrogate.pairs.size(); ++pair) {
             const auto [left, right] = surrogate.pairs[pair];
             Eigen::VectorXd bond = Eigen::VectorXd::Zero(reference.cols());
-            bond.segment<3>(3 * left) =
-                (reference.row(0).segment<3>(3 * left) -
-                 reference.row(0).segment<3>(3 * right)).transpose() /
-                surrogate.lengths[pair];
+            bond.segment<3>(3 * left) = (reference.row(0).segment<3>(3 * left) -
+                                         reference.row(0).segment<3>(3 * right))
+                                            .transpose() /
+                                        surrogate.lengths[pair];
             bond.segment<3>(3 * right) = -bond.segment<3>(3 * left);
             hessian.noalias() +=
                 2.0 * surrogate.stiffness[pair] * bond * bond.transpose();
@@ -7188,8 +7188,8 @@ void AtomicDimerTest::verifyWeakModeRestart(bool measured_negative)
         rows.G.row(i) = gradient.transpose();
     }
     const Eigen::Index before = dimer.all_obs.R.rows();
-    ASSERT_TRUE(dimer.restartAlongWeakMode(direction, 0.02, rows, oracle,
-                                         hessian));
+    ASSERT_TRUE(
+        dimer.restartAlongWeakMode(direction, 0.02, rows, oracle, hessian));
     const auto measured = totalRecoveryCalls(calls);
     EXPECT_EQ(measured, 1u);
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);
@@ -7211,9 +7211,11 @@ void AtomicDimerTest::verifyWeakModeRestart(bool measured_negative)
         EXPECT_LT(measured_pair.eigenvalues()(1), 0.0);
         const Eigen::MatrixXd physical = gpr::optim::physicalCurvatureBasis(
             dimer.middle_point_init.R, dimer.atoms_config);
-        EXPECT_LT((dimer.index_search_directions_ -
-                   physical * physical.transpose() * dimer.index_search_directions_).norm(),
-                  1e-12);
+        EXPECT_LT(
+            (dimer.index_search_directions_ -
+             physical * physical.transpose() * dimer.index_search_directions_)
+                .norm(),
+            1e-12);
     }
     // An empty direction, a zero length or a mismatched size is refused
     // without a call.
