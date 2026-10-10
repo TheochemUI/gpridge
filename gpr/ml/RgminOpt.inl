@@ -104,22 +104,61 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const std::vector<bool> active_parameters =
         map_cfg.active_parameters.empty() ? std::vector<bool>(dim, true)
                                           : map_cfg.active_parameters;
-    const bool reuse =
+    // A kept session's memory describes the previous fit; its opening
+    // step, acceptance window and cached point do not transfer to a new
+    // objective. Every fit therefore opens a fresh session, and a warm
+    // start transplants the previous fit's curvature pairs into it.
+    const bool warm =
         persistent_session && session != nullptr && session_dim == dim &&
         session_method == method && session_memory == ctrl.memory &&
         session_gtol == ctrl.gtol && session_maxmove == ctrl.maxmove &&
-        session_active == active_parameters;
-    if (reuse) {
-        // The box bounds the next fit's rows, not the curvature the
-        // memory holds: a changed box (the amplitude ceiling and the
-        // length-scale floors follow the data) is re-applied to the kept
-        // session.
-        const bool box_changed =
-            session_has_box != has_box ||
-            (has_box && (session_lower != lower || session_upper != upper));
-        if (box_changed &&
-            session->set_box(has_box ? lower.data() : nullptr,
-                             has_box ? upper.data() : nullptr, dim) != 0) {
+        session_active == active_parameters && !retained_s.empty();
+    if (!warm) {
+        retained_s.clear();
+        retained_y.clear();
+    }
+    session.reset();
+    // The penalized, projected gradient at the fit's start: the opening
+    // step scale, and the first point of the pair record.
+    std::vector<double> prev_grad;
+    double start_value = std::numeric_limits<double>::quiet_NaN();
+    if (!inertial) {
+        try {
+            const auto& start = ctx.evalAt(w);
+            if (start.retainable()) {
+                double energy = start.energy;
+                Eigen::VectorXd gradient = start.gradient;
+                applyMapPenalty(w, map_cfg, energy, &gradient);
+                projectMapGradient(map_cfg, gradient);
+                start_value = energy;
+                prev_grad.assign(gradient.data(),
+                                 gradient.data() + gradient.size());
+                const double norm = gradient.norm();
+                if (initial_log_move > 0.0 && initial_log_move_whole_session &&
+                    std::isfinite(norm) && norm > 0.0)
+                    ctrl.istep = std::min(ctrl.istep, initial_log_move / norm);
+            }
+        } catch (...) {
+            // The failure latches as it would in the solver's own first
+            // evaluation, and the step loop reports it.
+            ctx.captureCallbackError("objective");
+        }
+    }
+    session = std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
+    // Hager--Zhang (2005), equations (4.1)--(4.3), uses this relative
+    // value window with the endpoint slope conditions near a minimum.
+    // It is an acceptance policy; gradient stopping remains independent.
+    if (session->set_objective_roundoff(1e-6) != RGMIN_SUCCESS) {
+        session.reset();
+        failedOptim = true;
+        return;
+    }
+    const int highs_status = session->set_highs(true);
+    if (maxmove > 0.0) session->set_maxmove(maxmove);
+    if (has_box) {
+        const int box_status =
+            session->set_box(lower.data(), upper.data(), dim);
+        if (highs_status != 0 || box_status != 0) {
             session.reset();
             failedOptim = true;
             if (settings.common.report_level >= 1) {
@@ -129,84 +168,73 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             }
             return;
         }
-        session_has_box = has_box;
-        session_lower = lower;
-        session_upper = upper;
-        session->rebase();
+    }
+    session_dim = dim;
+    session_method = method;
+    session_memory = ctrl.memory;
+    session_gtol = ctrl.gtol;
+    session_maxmove = ctrl.maxmove;
+    session_has_box = has_box;
+    session_lower = lower;
+    session_upper = upper;
+    session_active = active_parameters;
+    last_warm_pairs = 0;
+    if (warm) {
+        // The record is trusted when it describes this objective: the
+        // quasi-Newton move it proposes for the new gradient, gamma |g|
+        // with gamma = s.y / y.y of its last pair, stays within the trust
+        // every opening step gets, and the objective at the kept point
+        // moved by less than a quarter of itself.
+        const auto& s_last = retained_s.back();
+        const auto& y_last = retained_y.back();
+        double sy = 0.0, yy = 0.0, gg = 0.0;
+        for (std::size_t k = 0; k < s_last.size(); ++k) {
+            sy += s_last[k] * y_last[k];
+            yy += y_last[k] * y_last[k];
+        }
+        for (double g: prev_grad)
+            gg += g * g;
+        const double gamma = yy > 0.0 ? sy / yy : 0.0;
+        const double predicted_move = gamma * std::sqrt(gg);
+        const double trust = initial_log_move > 0.0 ? initial_log_move
+                             : maxmove > 0.0        ? maxmove
+                                                    : 1.0;
+        const double value_scale = std::max(std::abs(session_value), 1e-300);
+        const double value_jump =
+            std::abs(start_value - session_value) / value_scale;
+        const bool trusted = std::isfinite(gamma) && gamma > 0.0 &&
+                             std::isfinite(predicted_move) &&
+                             predicted_move <= trust &&
+                             std::isfinite(value_jump) && value_jump <= 0.25;
+        if (trusted) {
+            for (std::size_t k = 0; k < retained_s.size(); ++k)
+                session->push_pair(retained_s[k].data(), retained_y[k].data(),
+                                   dim);
+            last_warm_pairs = session->pair_count();
+        }
         ++warm_starts;
         if (settings.common.report_level >= 1) {
-            std::fprintf(stderr,
-                         "rgmin MAP optimizer: warm start from the previous "
-                         "fit's memory.\n");
+            std::fprintf(
+                stderr,
+                "rgmin MAP optimizer: warm start, %zu pairs of the "
+                "previous fit %s (predicted move %.3g against trust "
+                "%.3g, objective moved %.3g of itself).\n",
+                trusted ? last_warm_pairs : retained_s.size(),
+                trusted ? "transplanted" : "dropped as another objective",
+                predicted_move, trust, value_jump);
         }
-    } else {
-        if (!inertial && initial_log_move > 0.0 &&
-            initial_log_move_whole_session) {
-            // The objective at the start is cached by the context, so the
-            // solver's own first evaluation does not repeat it.
-            try {
-                const auto& start = ctx.evalAt(w);
-                if (start.retainable()) {
-                    double energy = start.energy;
-                    Eigen::VectorXd gradient = start.gradient;
-                    applyMapPenalty(w, map_cfg, energy, &gradient);
-                    projectMapGradient(map_cfg, gradient);
-                    const double norm = gradient.norm();
-                    if (std::isfinite(norm) && norm > 0.0)
-                        ctrl.istep =
-                            std::min(ctrl.istep, initial_log_move / norm);
-                }
-            } catch (...) {
-                // The failure latches as it would in the solver's own first
-                // evaluation, and the step loop reports it.
-                ctx.captureCallbackError("objective");
-            }
-        }
-        session =
-            std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
-        // Hager--Zhang (2005), equations (4.1)--(4.3), uses this relative
-        // value window with the endpoint slope conditions near a minimum.
-        // It is an acceptance policy; gradient stopping remains independent.
-        if (session->set_objective_roundoff(1e-6) != RGMIN_SUCCESS) {
-            session.reset();
-            failedOptim = true;
-            return;
-        }
-        const int highs_status = session->set_highs(true);
-        if (maxmove > 0.0) session->set_maxmove(maxmove);
-        if (has_box) {
-            const int box_status =
-                session->set_box(lower.data(), upper.data(), dim);
-            if (highs_status != 0 || box_status != 0) {
-                session.reset();
-                failedOptim = true;
-                if (settings.common.report_level >= 1) {
-                    std::fprintf(stderr,
-                                 "rgmin MAP optimizer cannot enforce its "
-                                 "coordinate box.\n");
-                }
-                return;
-            }
-        }
-        session_dim = dim;
-        session_method = method;
-        session_memory = ctrl.memory;
-        session_gtol = ctrl.gtol;
-        session_maxmove = ctrl.maxmove;
-        session_has_box = has_box;
-        session_lower = lower;
-        session_upper = upper;
-        session_active = active_parameters;
     }
+    retained_s.clear();
+    retained_y.clear();
+    const std::size_t pair_cap = ctrl.memory > 0 ? ctrl.memory : 10;
 
     // A cold session's first step moves at most initial_log_move: the
     // Euclidean cap bounds the displacement of every method, and the line
     // searches and the trust radii take their largest trial from it. The
     // session's own opening step stays at ctrl.istep, and the cap is lifted
     // to the caller's maxmove once the first step is taken.
-    const bool bound_first_step = !reuse && !inertial &&
-                                  initial_log_move > 0.0 &&
-                                  !initial_log_move_whole_session;
+    const bool bound_first_step =
+        !inertial && initial_log_move > 0.0 && !initial_log_move_whole_session;
     if (bound_first_step) {
         session->set_maxmove(maxmove > 0.0 ? std::min(maxmove, initial_log_move)
                                            : initial_log_move);
@@ -240,6 +268,37 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
             if (wbuf == previous) break;
+            if (method == rgmin::Method::Lbfgs && !prev_grad.empty()) {
+                // The accepted point's evaluation is retained by the
+                // context, so the pair costs no objective call.
+                const auto& accepted = ctx.evalAt(
+                    Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
+                if (accepted.retainable()) {
+                    double energy = accepted.energy;
+                    Eigen::VectorXd gradient = accepted.gradient;
+                    applyMapPenalty(Eigen::Map<const Eigen::VectorXd>(
+                                        wbuf.data(), w.size()),
+                                    map_cfg, energy, &gradient);
+                    projectMapGradient(map_cfg, gradient);
+                    std::vector<double> s_pair(wbuf.size()),
+                        y_pair(wbuf.size());
+                    for (std::size_t k = 0; k < wbuf.size(); ++k) {
+                        s_pair[k] = wbuf[k] - previous[k];
+                        y_pair[k] = gradient(static_cast<Eigen::Index>(k)) -
+                                    prev_grad[k];
+                    }
+                    if (retained_s.size() == pair_cap) {
+                        retained_s.erase(retained_s.begin());
+                        retained_y.erase(retained_y.begin());
+                    }
+                    retained_s.push_back(std::move(s_pair));
+                    retained_y.push_back(std::move(y_pair));
+                    prev_grad.assign(gradient.data(),
+                                     gradient.data() + gradient.size());
+                } else {
+                    prev_grad.clear();
+                }
+            }
             // Stationarity on the step, the scale of the refit-skip test
             // (tolerance_sol times one plus the parameter norm): a move
             // below the shift that would trigger the next refit ends the
@@ -330,7 +389,13 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
                                report.steps >= ctrl.max_iterations;
     // A fit that did not converge leaves no memory the next fit trusts.
-    if (failedOptim) session.reset();
+    if (failedOptim || !persistent_session) {
+        session.reset();
+        retained_s.clear();
+        retained_y.clear();
+    } else {
+        session_value = report.value;
+    }
     if (failedOptim && settings.common.report_level >= 1) {
         std::fprintf(stderr,
                      "rgmin MAP optimizer did not converge: value=%.17g "

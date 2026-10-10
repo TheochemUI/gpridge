@@ -602,6 +602,7 @@ struct CliArgs {
         -1.0;                            // --variance-accept-tau-relative
     double theta_shift_skip_tol = 0.0;   // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;  // --theta-shift-skip-auto
+    bool gp_map_warm_start = true;       // --gp-map-warm-start
     bool gp_anneal_stage = false;        // --gp-anneal-stage
     int gp_anneal_budget = 0;            // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;          // --gp-anneal-replicas
@@ -1248,6 +1249,20 @@ CliArgs parseCli(int argc, char** argv)
                            auto s = *v;
                            if (s == "false" || s == "0")
                                args.theta_shift_skip_auto = false;
+                       }
+                   }));
+    parser.add(Option("--gp-map-warm-start")
+                   .argName("[BOOL]")
+                   .help("open each MAP fit with the previous fit's record "
+                         "(curvature pairs taken when they describe the new "
+                         "objective); false fits cold [true|false] "
+                         "(bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.gp_map_warm_start = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.gp_map_warm_start = false;
                        }
                    }));
     parser.add(Option("--gp-anneal-stage")
@@ -1964,6 +1979,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setRgminInitialLogMove(cli.gp_initial_log_move);
     gp->setRgminInitialLogMoveWholeSession(
         cli.gp_initial_log_move_whole_session);
+    gp->setRgminWarmStart(cli.gp_map_warm_start);
     gp->setSkipUnchangedSubsetFit(cli.skip_unchanged_subset_fit);
     gp->setKappaMax(cli.kappa_max);
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||

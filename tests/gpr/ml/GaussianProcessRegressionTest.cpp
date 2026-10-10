@@ -7,7 +7,6 @@
  */
 
 #include "GaussianProcessRegressionTest.h"
-#include "gpr/StartupReport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +32,7 @@
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
+#include "gpr/StartupReport.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/ml/gp/TiedLengthScaleObjective.h"
@@ -2418,6 +2418,8 @@ TEST_F(GaussianProcessRegressionTest, PopulationPriorAnchorsTheLengthScalePrior)
     }
 }
 
+#endif  // USE_ANNEAL
+
 #ifdef USE_RGMIN
 TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
 {
@@ -2487,8 +2489,57 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
     sequential.optimize(second);
     EXPECT_EQ(sequential.rgminWarmStartsForTesting(), before);
 }
+
+TEST_F(GaussianProcessRegressionTest,
+       RgminWarmStartTakesTheRecordOfTheSameObjective)
+{
+    // The objective of the second fit is the first's: its record describes
+    // it, so its curvature pairs are transplanted; the pairs of an
+    // objective the record does not describe are dropped (the warm-start
+    // test above), and a model fitting cold keeps no record.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    Eigen::VectorXd start = pairLocalTheta();
+    start.tail(start.size() - 1).array() -= 1.0;
+    const auto configure = [&](gpr::GaussianProcessRegression& model) {
+        configurePairLocalModel(model, cfg, start);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(false);
+        model.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        model.setRgminMethod(RGMIN_LBFGS);
+    };
+    gpr::GaussianProcessRegression kept;
+    configure(kept);
+    kept.optimize(observation);
+    EXPECT_EQ(kept.rgminWarmStartsForTesting(), 0u);
+    kept.optimize(observation);
+    EXPECT_EQ(kept.rgminWarmStartsForTesting(), 1u);
+    EXPECT_GT(kept.rgminWarmPairsForTesting(), 0u);
+    EXPECT_FALSE(kept.failedOptim());
+
+    gpr::GaussianProcessRegression cold;
+    configure(cold);
+    cold.setRgminWarmStart(false);
+    cold.optimize(observation);
+    cold.optimize(observation);
+    EXPECT_EQ(cold.rgminWarmStartsForTesting(), 0u);
+    EXPECT_EQ(cold.rgminWarmPairsForTesting(), 0u);
+    EXPECT_FALSE(cold.failedOptim());
+}
 #endif
 
+#ifdef USE_ANNEAL
 TEST_F(GaussianProcessRegressionTest,
        AnnealStageSearchesTheBoxBeforeTheLocalFit)
 {
