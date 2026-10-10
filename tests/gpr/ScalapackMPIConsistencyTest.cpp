@@ -31,8 +31,8 @@
 #include <mpi.h>
 
 #include "../../gpr/linalg/DistributedState.h"
-#include "../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../gpr/linalg/MpiCommunicator.h"
+#include "../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../gpr/linalg/TrainingCholesky.h"
 #endif
 
@@ -985,7 +985,8 @@ struct HarmonicLooFixture {
         params.fps_metric.value = DistanceMetricType::EMD;
         params.report_level.value = 0;
         gp.initialize(params, config());
-        gp.setHyperparameterObjectiveMode(gpr::HyperparameterObjectiveMode::LOO);
+        gp.setHyperparameterObjectiveMode(
+            gpr::HyperparameterObjectiveMode::LOO);
         gp.setHssvdBackend(true);
         gp.setHssvdObjectiveContractions(true);
         gp.setHssvdDualLapackRrr(true);
@@ -1021,9 +1022,9 @@ struct HarmonicLooFixture {
 };
 
 struct ProcessGroupModel : gpr::GaussianProcessRegression {
-    using gpr::GaussianProcessRegression::GaussianProcessRegression;
     using gpr::GaussianProcessRegression::
         assembleDirectionalCovarianceDerivativesFromGeometry;
+    using gpr::GaussianProcessRegression::GaussianProcessRegression;
 };
 
 void expectBitwiseEqual(const gpr::EigenMatrix& a, const gpr::EigenMatrix& b,
@@ -1033,8 +1034,7 @@ void expectBitwiseEqual(const gpr::EigenMatrix& a, const gpr::EigenMatrix& b,
     ASSERT_EQ(a.cols(), b.cols()) << what;
     EXPECT_EQ(0, std::memcmp(a.data(), b.data(),
                              sizeof(double) * static_cast<size_t>(a.size())))
-        << what << ": max |difference| "
-        << (a - b).cwiseAbs().maxCoeff();
+        << what << ": max |difference| " << (a - b).cwiseAbs().maxCoeff();
 }
 
 void expectSameAcrossRanks(const Eigen::VectorXd& values, const char* what)
@@ -1063,16 +1063,15 @@ TEST(MapObjectiveProcessGroupTest, DenseAndDistributedPathsAgree)
 {
     gpr::linalg::DistributedState::instance().initialize();
     auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
-    auto world =
-        std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
     const HarmonicLooFixture fixture;
     ProcessGroupModel dense(self);
     ProcessGroupModel distributed(world);
     fixture.configure(dense);
     fixture.configure(distributed);
     gpr::TrainingKernelGeometry dense_geom, distributed_geom;
-    ASSERT_TRUE(
-        dense.prepareTrainingKernelGeometry(fixture.x, fixture.x_ind, dense_geom));
+    ASSERT_TRUE(dense.prepareTrainingKernelGeometry(fixture.x, fixture.x_ind,
+                                                    dense_geom));
     ASSERT_TRUE(distributed.prepareTrainingKernelGeometry(
         fixture.x, fixture.x_ind, distributed_geom));
     ASSERT_TRUE(dense_geom.pair_local.valid);
@@ -1085,8 +1084,8 @@ TEST(MapObjectiveProcessGroupTest, DenseAndDistributedPathsAgree)
     for (const bool leave_one_out: {true, false}) {
         for (const auto& t: thetas) {
             SCOPED_TRACE(::testing::Message()
-                         << (leave_one_out ? "loo" : "nlml") << " theta="
-                         << t[0] << ", " << t[1]);
+                         << (leave_one_out ? "loo" : "nlml")
+                         << " theta=" << t[0] << ", " << t[1]);
             Eigen::VectorXd w(2);
             w << t[0], t[1];
             // The operands of the objective, stage by stage: the reduced
@@ -1097,10 +1096,12 @@ TEST(MapObjectiveProcessGroupTest, DenseAndDistributedPathsAgree)
             gpr::EigenMatrix dense_cov, distributed_cov;
             ASSERT_TRUE(dense.evaluateTrainingCovarianceMatrixFromGeometry(
                 dense_geom, fixture.x, fixture.x_ind, dense_cov, false));
-            ASSERT_TRUE(distributed.evaluateTrainingCovarianceMatrixFromGeometry(
-                distributed_geom, fixture.x, fixture.x_ind, distributed_cov,
-                false));
-            expectBitwiseEqual(distributed_cov, dense_cov, "training covariance");
+            ASSERT_TRUE(
+                distributed.evaluateTrainingCovarianceMatrixFromGeometry(
+                    distributed_geom, fixture.x, fixture.x_ind, distributed_cov,
+                    false));
+            expectBitwiseEqual(distributed_cov, dense_cov,
+                               "training covariance");
             for (Eigen::Index j = 0; j < 2; ++j) {
                 Eigen::VectorXd direction = Eigen::VectorXd::Zero(2);
                 direction(j) = 1.0;

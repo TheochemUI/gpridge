@@ -2487,8 +2487,8 @@ WeakPairProbe probeWeakPair(const CliArgs& cli, const atmd::AtomicDimer& dimer,
     };
     out.ritz = gpr::optim::probePairRitz(
         positions.row(0).transpose(), atoms.atomic_masses,
-        orientation.row(0).transpose(), weak_direction,
-        cli.oracle_stencil_step, gradients);
+        orientation.row(0).transpose(), weak_direction, cli.oracle_stencil_step,
+        gradients);
     out.calls = gpr::neb::reduceOracleProviderCalls(local_calls);
     return out;
 }
@@ -2695,8 +2695,8 @@ int main(int argc, char** argv)
             if (continued_direction.size() > 0 &&
                 weak_continuations < cli.weak_mode_continuations) {
                 const auto probe =
-                    probeWeakPair(cli, atomic_dimer, validation_cell,
-                                  potential, continued_direction);
+                    probeWeakPair(cli, atomic_dimer, validation_cell, potential,
+                                  continued_direction);
                 index_check_calls += probe.calls;
                 const double tolerance =
                     std::max(continued_resolution, probe.ritz.asymmetry);
@@ -2711,17 +2711,17 @@ int main(int argc, char** argv)
                                      "stencil.\n";
                     ++weak_continuations;
                     if (!atomic_dimer.restartAlongWeakMode(
-                            continued_direction, continued_length,
-                            probe.rows, potential))
+                            continued_direction, continued_length, probe.rows,
+                            potential))
                         break;
                     atomic_dimer.execute(potential);
                     continue;
                 }
                 if (shouldReportProcessStatus() && probe.ritz.measured)
                     std::cout << "Weak-pair probe: Ritz curvatures "
-                              << std::setprecision(8) << probe.ritz.lower << ", "
-                              << probe.ritz.upper << " (tolerance " << tolerance
-                              << ") in " << probe.calls
+                              << std::setprecision(8) << probe.ritz.lower
+                              << ", " << probe.ritz.upper << " (tolerance "
+                              << tolerance << ") in " << probe.calls
                               << " calls; measuring the complete stencil.\n";
             }
             StencilVerdict verdict;
@@ -3222,7 +3222,8 @@ int main(int argc, char** argv)
                   << gpr::PhaseTimers::condition_seconds << "s, subset "
                   << gpr::PhaseTimers::subset_seconds << "s, support "
                   << gpr::PhaseTimers::support_seconds << "s (refit "
-                  << gpr::PhaseTimers::support_refit_seconds << "s), projection "
+                  << gpr::PhaseTimers::support_refit_seconds
+                  << "s), projection "
                   << (gpr::PhaseTimers::projection_assembly_seconds +
                       gpr::PhaseTimers::projection_factor_seconds +
                       gpr::PhaseTimers::projection_cross_seconds +

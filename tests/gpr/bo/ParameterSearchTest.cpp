@@ -276,8 +276,8 @@ TEST(ParameterSearch, NelderMeadKeepsTheStartWhenEvaluationGrowsItsStorage)
     for (int dim = 0; dim < 3; ++dim) {
         Eigen::VectorXd expected = start;
         expected[dim] += start[dim] <= 0.5 ? 0.1 : -0.1;
-        EXPECT_TRUE(points[static_cast<std::size_t>(dim) + 1].isApprox(
-            expected, 1e-12))
+        EXPECT_TRUE(
+            points[static_cast<std::size_t>(dim) + 1].isApprox(expected, 1e-12))
             << "vertex " << dim << " is "
             << points[static_cast<std::size_t>(dim) + 1].transpose();
     }
