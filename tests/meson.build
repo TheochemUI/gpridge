@@ -852,6 +852,20 @@ foreach slow_test : [
         'slate',
     ]
         test(
+            'test_profile_split_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                slow_executable,
+                '--gtest_filter=GaussianProcessRegressionTest.ProfileSplitIncludesInverseWithoutChangingObjective',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 60,
+        )
+        test(
             'test_objective_validity_np4',
             mpiexec,
             args: [
