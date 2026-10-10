@@ -313,7 +313,10 @@ std::unique_ptr<EnginePotential> openEngine(const EngineRequest& request,
     EngineBinding local;
     EngineBinding& target = binding != nullptr ? *binding : local;
     if (!resolveEngine(request, target, err)) return nullptr;
-    const bool torch_cuda = request.device.rfind("cuda", 0) == 0;
+    const Entry* entry = find(request.potential);
+    const bool uses_torch = entry != nullptr &&
+                           (entry->arm == Arm::Uma || entry->arm == Arm::Metatomic);
+    const bool torch_cuda = uses_torch && request.device.rfind("cuda", 0) == 0;
     auto engine =
         EnginePotential::open(target.library, target.config, err, torch_cuda);
     if (!engine && !target.searched.empty() &&
