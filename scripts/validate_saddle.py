@@ -535,9 +535,11 @@ def analyze_saddle(
     vibration_freqs = (
         np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
     )
-    # The full projected spectrum exposes rigid-mode roundoff for diagnostics.
-    # Classification and physical modes use only the reduced eigenproblem.
-    full_eigvals = np.linalg.eigvalsh(basis @ Hproj @ basis.T)
+    # The basis has orthonormal columns, so the Cartesian embedding
+    # basis @ Hproj @ basis.T has the reduced eigenvalues plus one exact zero
+    # per rigid motion. Assembling them avoids a second eigensolve whose
+    # rigid eigenvalues are rounding noise of the LAPACK build.
+    full_eigvals = np.sort(np.concatenate([eigvals, np.zeros(rigid_rank)]))
     freqs = (
         np.sign(full_eigvals)
         * np.sqrt(np.abs(full_eigvals))
