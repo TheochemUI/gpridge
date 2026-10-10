@@ -533,7 +533,7 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;    // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
     int gp_fps_history = 10;              // --gp-fps-history (0 = all rows)
-    bool gp_map_warm_start = true;        // --gp-map-warm-start
+    bool gp_map_warm_start = false;       // --gp-map-warm-start
     bool gp_anneal_stage = false;         // --gp-anneal-stage
     int gp_anneal_budget = 0;             // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;           // --gp-anneal-replicas
@@ -1104,9 +1104,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
     {"GP model", "--gp-map-warm-start <bool>",
-     "Open each MAP fit with the previous fit's record (curvature pairs "
-     "taken when they describe the new objective); false fits cold. "
-     "Default true."},
+     "Transplant the previous MAP fit's curvature record into the next fit "
+     "(taken when it describes the new objective); false opens each fit "
+     "afresh at the previous optimum. Default false."},
     {"GP model", "--gp-anneal-stage <bool>",
      "Anneal box-ensemble stage before the local hyperparameter fit"},
     {"GP model", "--gp-anneal-budget N",

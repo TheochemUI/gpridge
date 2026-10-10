@@ -1127,8 +1127,17 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
     if (evidence_nats) *evidence_nats = evidence;
-    return evidence >= 1.0 ? MeasuredRowVerdict::Contradicted
-                           : MeasuredRowVerdict::Consistent;
+    if (evidence >= 1.0) {
+#ifdef USE_RGMIN
+        // Rows the posterior cannot explain move the marginal likelihood by
+        // more than their expected log predictive density: the next fit
+        // may land in another basin, and the previous fit's curvature
+        // record would steer it. The fit opens cold.
+        forgetRgminSessions();
+#endif
+        return MeasuredRowVerdict::Contradicted;
+    }
+    return MeasuredRowVerdict::Consistent;
 }
 
 bool GaussianProcessRegression::configureMinimumModeRefit(

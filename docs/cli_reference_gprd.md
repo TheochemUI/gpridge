@@ -83,7 +83,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--variance-accept-tau-relative` | `TAU` | float | variance-accept-tau-relative |
 | `--theta-shift-skip-tol` | `TOL` | float | theta-shift-skip-tol |
 | `--theta-shift-skip-auto` | `[BOOL]` | bool | theta-shift-skip-auto [true\|false] (bare=true) |
-| `--gp-map-warm-start` | `[BOOL]` | bool | open each MAP fit with the previous fit's record (curvature pairs taken when they describe the new objective); false fits cold [true\|false] (bare=true) |
+| `--gp-map-warm-start` | `[BOOL]` | bool | transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum [true\|false] (bare=true) |
 | `--gp-anneal-stage` | `[BOOL]` | bool | anneal box-ensemble stage before the local hyperparameter fit [true\|false] (bare=true) |
 | `--gp-anneal-budget` | `N` | int | work units of the anneal stage (0 = what the last local fit spent) |
 | `--gp-anneal-replicas` | `N` | int | chains of the anneal stage (4) |
