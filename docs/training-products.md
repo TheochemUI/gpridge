@@ -163,6 +163,8 @@ Options follow the engine name, separated by colons:
 | `provider=mkl\|onednn\|builtin` | INT8 GEMM: MKL `cblas_gemm_s8u8s32`, oneDNN `dnnl_gemm_s8s8s32`, or the portable kernel |
 | `library=PATH` | shared library of the INT8 provider |
 | `threads=T` | worker threads; the default follows `--linalg-threads` |
+| `provider=cuda` | INT8 tensor cores through `libgpr_scheme2_cuda.so` (see [CUDA provider](#cuda-provider)) |
+| `device=D` | CUDA device of `provider=cuda`; the default is the local rank modulo the visible devices |
 
 oneDNN loads at run time and need not be present at build time. MKL is
 reached through `libgpr_scheme2_mkl.so`, built when `-Dmkl_libdir=DIR` names
@@ -197,3 +199,35 @@ prepared residues under 2 GiB by working through row and column panels.
 The v1 C ABI over the same engines is `libgpr_scheme2_product.so`, for
 programs that load a product library by path; `GPR_SCHEME2` gives the
 engine specification and `GPR_SCHEME2_THREADS` its threads.
+
+## CUDA provider
+
+`scheme2:int8:provider=cuda[:library=PATH]` runs the INT8 engine on an
+NVIDIA GPU. Build `libgpr_scheme2_cuda.so` with `-Dscheme2_cuda=true` and
+name the target architectures with `-Dscheme2_cuda_arch` (default
+`80,90,120`); nvcc and cuBLAS come from the `gpu-cuda` pixi feature.
+
+The host computes the scale exponents from the row and column maxima as
+the CPU engines do. The device receives the operand values, scales them and
+forms their residues with the operations of the host residue pass, multiplies
+the residues of all sixteen moduli in one strided batched INT8 GEMM with
+INT32 accumulation per output tile, reduces the products modulo each p and
+reconstructs the integer with the limb arithmetic of the CPU reconstruction.
+The reconstruction rounds with explicit round-to-nearest operations and the
+library is compiled with `-fmad=false`, the device counterpart of
+`-ffp-contract=off`. Every partial sum of an INT32 product is an integer of
+magnitude at most 65536 x 128 x 128 = 2^30, so the product is exact for any
+kernel, split-K or summation order cuBLAS chooses. The result therefore has
+the bits of the CPU engines, on every GPU and at every rank and device
+count; the engine tests, the exact tile kernels and the training-product
+suite run the provider next to the CPU engines when it is built.
+
+Each rank uses one device, by default its node-local rank modulo the visible
+devices; ranks may share a device. One call moves the operand values (8
+bytes per entry) and the products (8 bytes per entry) across the bus.
+GEMMul8 itself is not used for this engine. Its shift for a row is derived
+from the number of moduli and, in its accurate mode, from a preliminary
+low-precision product of both operands, so an entry depends on the other
+operand and on k, and its results differ from the CPU engines in the last
+bits. The GEMMul8 library under `gpr/linalg/gemmul8` remains available
+through the v1 ABI by path.
