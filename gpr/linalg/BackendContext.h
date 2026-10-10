@@ -254,8 +254,10 @@ public:
     }
 
     template <class Entry>
-    [[nodiscard]] linalg::ExactSum trace_lower_symmetric_local(
-        const double* A, int lda, int order, Entry&& entry)
+    [[nodiscard]] linalg::ExactSum trace_lower_symmetric_local(const double* A,
+                                                               int lda,
+                                                               int order,
+                                                               Entry&& entry)
     {
         return linalg::trace_lower_symmetric_local(
             A, lda, order, std::forward<Entry>(entry), distributed());

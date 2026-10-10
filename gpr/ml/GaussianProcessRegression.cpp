@@ -449,8 +449,8 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
         // Inverse from the factor and an exact sum of its diagonal: the
         // same formula at every rank count, at a third of the cost of
         // substitutions on the n columns of the identity.
-        trace_inv = backend().trace_inverse(L_factor,
-                                            static_cast<int>(alpha.size()));
+        trace_inv =
+            backend().trace_inverse(L_factor, static_cast<int>(alpha.size()));
 #else
         trace_inv = invC.trace();
 #endif

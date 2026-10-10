@@ -737,8 +737,8 @@ inline std::vector<double> transposeFactor(DistributedState& st,
         parallelFor(static_cast<long>(tiles), [&](long kk) {
             const int k = static_cast<int>(kk);
             for (int i = 0; i <= k; ++i) {
-                TileMap dst = tileAt(U.data(), lld, g, i, k, g.span(i, n),
-                                     g.span(k, n));
+                TileMap dst =
+                    tileAt(U.data(), lld, g, i, k, g.span(i, n), g.span(k, n));
                 transposeTile(i, k, dst.data(), lld);
             }
         });
@@ -765,13 +765,13 @@ inline std::vector<double> transposeFactor(DistributedState& st,
             const int src = world_rank(g.ownerRow(k), g.ownerCol(i));
             const int dst = world_rank(g.ownerRow(i), g.ownerCol(k));
             if (src == st.myrank()) {
-                sends.push_back({i, k, dst,
-                                 static_cast<std::size_t>(send_counts[dst])});
+                sends.push_back(
+                    {i, k, dst, static_cast<std::size_t>(send_counts[dst])});
                 send_counts[dst] += size;
             }
             if (dst == st.myrank()) {
-                recvs.push_back({i, k, src,
-                                 static_cast<std::size_t>(recv_counts[src])});
+                recvs.push_back(
+                    {i, k, src, static_cast<std::size_t>(recv_counts[src])});
                 recv_counts[src] += size;
             }
         }
@@ -786,8 +786,7 @@ inline std::vector<double> transposeFactor(DistributedState& st,
         recv(static_cast<std::size_t>(recv_total));
     parallelFor(static_cast<long>(sends.size()), [&](long q) {
         const Move& m = sends[static_cast<std::size_t>(q)];
-        transposeTile(m.i, m.k,
-                      send.data() + send_displs[m.peer] + m.offset,
+        transposeTile(m.i, m.k, send.data() + send_displs[m.peer] + m.offset,
                       g.span(m.i, n));
     });
     MPI_Alltoallv(send.data(), send_counts.data(), send_displs.data(),
@@ -833,9 +832,8 @@ inline void trsmCachedLowerFactor(DistributedState& st, double* B,
     // changes. Others broadcast the panels (see RowReplica).
     const bool serves =
         replicaServes(geometryOf(st, st.cached_L_desc()), ncols);
-    const bool replicate =
-        serves &&
-        (st.has_row_replica(which) || st.row_replica_uses(which)++ >= 1);
+    const bool replicate = serves && (st.has_row_replica(which) ||
+                                      st.row_replica_uses(which)++ >= 1);
     if (!replicate) {
         trsm(st, transpose ? Triangle::Upper : Triangle::Lower, factor,
              st.cached_L_desc(), B, desc_b, n, ncols, false);
