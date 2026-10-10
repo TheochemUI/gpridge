@@ -86,10 +86,10 @@ void configureTileThreads(int threads)
     requested_tile_threads.store(threads, std::memory_order_relaxed);
     // The library routines thread inside BLAS; tiles stay on the calling
     // thread so the two do not multiply.
-    setTileThreads(
-        distributedFactorization() == DistributedFactorization::Reproducible
-            ? threads
-            : 1);
+    setTileThreads(distributedFactorization() ==
+                           DistributedFactorization::Reproducible
+                       ? threads
+                       : 1);
 }
 
 int affinityCpuCount() noexcept
