@@ -416,10 +416,16 @@ if linalg_backend in ['scalapack', 'slate']
     endforeach
     # The exact kernels: Scheme II trailing and substitution products with
     # fixed-order panels, outer blocks of two or three tiles.
-    foreach engine, spec : {
+    exact_engines = {
         'fp64': 'scheme2:fp64',
         'int8': 'scheme2:int8:provider=builtin',
     }
+    if get_option('scheme2_cuda')
+        exact_engines += {
+            'cuda': 'scheme2:int8:provider=cuda:library=' + scheme2_cuda_lib.full_path(),
+        }
+    endif
+    foreach engine, spec : exact_engines
         foreach ranks : ['1', '2', '4']
             exact_env = environment()
             exact_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
@@ -439,6 +445,7 @@ if linalg_backend in ['scalapack', 'slate']
                 ],
                 workdir: meson.project_source_root(),
                 env: exact_env,
+                depends: scheme2_cuda_lib,
                 timeout: 600,
             )
         endforeach
@@ -772,6 +779,24 @@ foreach test : test_array
             timeout: 120,
         )
     endif
+    # The engine tests on the GPU: every engine check, CRT included, with
+    # the CUDA provider next to the CPU engines it must match bit for bit.
+    if test.get(0) == 'test_scheme_ii' and get_option('scheme2_cuda')
+        cuda_env = environment()
+        cuda_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            cuda_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        cuda_env.set('GPR_SCHEME2_CUDA', scheme2_cuda_lib.full_path())
+        test(
+            'test_scheme_ii_cuda',
+            test_executable,
+            workdir: meson.project_source_root(),
+            env: cuda_env,
+            depends: scheme2_cuda_lib,
+            timeout: 300,
+        )
+    endif
     test(
         test.get(0),
         test_executable,
@@ -788,6 +813,11 @@ foreach test : test_array
             'int8_builtin': 'scheme2:int8:provider=builtin',
             'abi': libgpr_scheme2_product.full_path(),
         }
+        if get_option('scheme2_cuda')
+            scheme2_product_runs += {
+                'cuda': 'scheme2:int8:provider=cuda:library=' + scheme2_cuda_lib.full_path(),
+            }
+        endif
         foreach suffix, selection : scheme2_product_runs
             scheme2_env = environment()
             scheme2_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
@@ -801,7 +831,7 @@ foreach test : test_array
                 test_executable,
                 workdir: meson.project_source_root(),
                 env: scheme2_env,
-                depends: libgpr_scheme2_product,
+                depends: [libgpr_scheme2_product, scheme2_cuda_lib],
                 timeout: 60,
             )
         endforeach
