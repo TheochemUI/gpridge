@@ -91,10 +91,9 @@ struct LazyPotentialOracleState {
     }
 
     /// Energy and gradient (dE/dR, the negated force) of every point,
-    /// in one call through the potential's batch surface when it has
-    /// one and the batch holds more than one point, point by point
-    /// otherwise. Each point counts as one oracle call and contributes
-    /// its noise sample; a single point through the batch surface is
+    /// in one call when the batch surface carries both noise channels
+    /// and the batch holds more than one point, point by point otherwise.
+    /// Each attempted point counts as one oracle call; a single point is
     /// the same potential call as through the single surface.
     std::vector<std::pair<double, Eigen::VectorXd>> evaluate(
         const std::vector<Eigen::VectorXd>& points)
@@ -113,8 +112,20 @@ struct LazyPotentialOracleState {
         const auto stride = static_cast<std::size_t>(3 * n_atoms);
         std::vector<double> energy_noise(B, 0.0);
         std::vector<double> force_noise(B, 0.0);
-        const auto oracle_t0 = std::chrono::steady_clock::now();
-        if (B > 1 && wrapper.hasForceBatch()) {
+        struct OracleTimer {
+            double* seconds;
+            std::chrono::steady_clock::time_point start =
+                std::chrono::steady_clock::now();
+            ~OracleTimer()
+            {
+                if (seconds) {
+                    *seconds += std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+                }
+            }
+        } timer{oracle_seconds};
+        if (B > 1 && wrapper.hasForceBatchWithUncertainty()) {
             std::vector<double> R(B * stride);
             std::vector<double> F(R.size(), 0.0);
             std::vector<double> U(B, 0.0);
@@ -122,9 +133,12 @@ struct LazyPotentialOracleState {
                 std::copy(points[b].data(), points[b].data() + stride,
                           R.data() + b * stride);
             }
-            wrapper.forceBatch(n_atoms, B, R.data(), atomic_numbers.data(),
-                               F.data(), U.data(), force_noise.data(),
-                               box.data());
+            // A native batch cannot report which points it attempted on
+            // failure, so the submitted group counts in full.
+            oracle_call_counter += static_cast<int>(B);
+            wrapper.forceBatchWithUncertainty(
+                n_atoms, B, R.data(), atomic_numbers.data(), F.data(), U.data(),
+                energy_noise.data(), force_noise.data(), box.data());
             for (std::size_t b = 0; b < B; ++b) {
                 out[b].first = U[b];
                 out[b].second = -Eigen::Map<const Eigen::VectorXd>(
@@ -134,6 +148,7 @@ struct LazyPotentialOracleState {
             for (std::size_t b = 0; b < B; ++b) {
                 Eigen::VectorXd forces = Eigen::VectorXd::Zero(points[b].size());
                 double energy = 0.0;
+                ++oracle_call_counter;
                 wrapper.forceWithUncertainty(
                     n_atoms, points[b].data(), atomic_numbers.data(),
                     forces.data(), &energy, &energy_noise[b], &force_noise[b],
@@ -141,12 +156,6 @@ struct LazyPotentialOracleState {
                 out[b] = {energy, -forces};
             }
         }
-        if (oracle_seconds) {
-            *oracle_seconds += std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now() - oracle_t0)
-                                   .count();
-        }
-        oracle_call_counter += static_cast<int>(B);
         const bool record_variance = !oracle_variance_updates_enabled ||
                                      *oracle_variance_updates_enabled;
         if (record_variance) {
