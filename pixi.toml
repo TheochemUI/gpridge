@@ -94,7 +94,7 @@ description = "Export orgmode docs to RST"
 description = "Doxygen XML -> doxyrest RST"
 cwd = "docs/source"
 depends-on = ["patch-doxyrest"]
-cmd = "doxygen Doxyfile_gproptim.cfg && doxyrest -c doxyrest-config.lua"
+cmd = "rm -rf xml api && doxygen Doxyfile_gproptim.cfg && doxyrest -c doxyrest-config.lua"
 
 [feature.docs.tasks.sphinxbld]
 depends-on = ["mkrst", "doxybuild"]
