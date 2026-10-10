@@ -505,6 +505,20 @@ void exerciseReductions(DistributedState& st, int n, int nb)
         check(value == reference.value(),
               "cached inverse trace is exact" + tag);
         st.invalidate_inv();
+
+        // The same traces from an inverse that is formed and dropped, for a
+        // replicated B and for the identity; nothing is left cached.
+        ExactSum diagonal;
+        for (int i = 0; i < n; ++i)
+            diagonal.add(inv_ref(i, i));
+        const double with_b =
+            gpr::linalg::trace_inverse_times_symmetric(empty, &b, n, st);
+        const double with_identity =
+            gpr::linalg::trace_inverse_times_symmetric(empty, nullptr, n, st);
+        check(with_b == reference.value(), "inverse trace is exact" + tag);
+        check(with_identity == diagonal.value(),
+              "inverse diagonal trace is exact" + tag);
+        check(!st.has_cached_inv(), "inverse trace caches nothing" + tag);
     }
     st.invalidate_L();
 }
