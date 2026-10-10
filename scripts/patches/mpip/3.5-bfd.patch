@@ -76,14 +76,3 @@
          }
  
      }
---- a/configure.ac
-+++ b/configure.ac
-@@ -442,6 +442,8 @@
-   AC_CHECK_LIB(z,inflate, BFD_AUX_LIBS="$BFD_AUX_LIBS -lz")  # newer versions of binutils have a zlib dependency
-   AC_CHECK_LIB(intl,dcgettext__, BFD_AUX_LIBS="$BFD_AUX_LIBS -lintl")  #libintl required only on some platforms, eg AIX
-   AC_CHECK_LIB(iberty,objalloc_create, BFD_AUX_LIBS="$BFD_AUX_LIBS -liberty")
-+  AC_CHECK_LIB(zstd,ZSTD_decompress, BFD_AUX_LIBS="$BFD_AUX_LIBS -lzstd")
-+  AC_CHECK_LIB(sframe,sframe_decode, BFD_AUX_LIBS="$BFD_AUX_LIBS -lsframe")
-   AC_CHECK_HEADER(bfd.h,
-     AC_CHECK_LIB(bfd,bfd_openr, LIBS="$LIBS -lbfd", ENABLE_BFD=no, $BFD_AUX_LIBS)
-     AC_CHECK_DECL(bfd_get_section_size, AC_DEFINE([HAVE_BFD_GET_SECTION_SIZE], [1], [BFD get section size]), ,[#include "bfd.h"]) 
