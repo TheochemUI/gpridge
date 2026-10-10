@@ -617,10 +617,13 @@ public:
     /// along the flat valley it spans; the search continues from the point
     /// `length` along the unit Cartesian `direction`, signed so that the
     /// curvature rises. The refinement rows become training rows, the moved
-    /// point is measured, and the next execute starts from it.
+    /// point is measured, and the next execute starts from it. A supplied
+    /// Cartesian Hessian carries a measured negative subspace into fresh
+    /// index probes before the search returns for a complete stencil.
     bool restartAlongWeakMode(const Eigen::VectorXd& direction, double length,
                               const gpr::Observation& measured_rows,
-                              pot::PotentialWrapper& potential);
+                              pot::PotentialWrapper& potential,
+                              const Eigen::MatrixXd& cartesian_hessian = {});
 
     /**
      * @brief Return the total number of force calls
@@ -1479,6 +1482,8 @@ private:
     /// A measured higher-order point requires adaptive recovery before
     /// another complete terminal stencil can decide acceptance.
     bool higher_order_restart_ = false;
+    void retainMeasuredNegativeSubspace(const Eigen::MatrixXd& hessian,
+                                       const gpr::Coord& position);
     /// Order-one search on the fitted surrogate from a measured higher-order
     /// point. Measures and retains a distinct endpoint inside the trust
     /// region; the caller checks physical convergence and saddle index.

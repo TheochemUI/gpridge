@@ -2373,9 +2373,21 @@ bool AtomicDimer::restartFromHigherOrderPoint(
         synchronizeObservedData();
     }
     middle_point_init = recovery;
+    retainMeasuredNegativeSubspace(cartesian_hessian, recovery.R);
+    if (getFinalOrientation().size() == dof)
+        orient_init = getFinalOrientation();
+    log_man << "Higher-order restart: complete stencil refused the "
+               "converged midpoint; order-one search moved "
+            << (recovery.R - midpoint.R).norm() << ".\n";
+    return true;
+}
+
+void AtomicDimer::retainMeasuredNegativeSubspace(
+    const Eigen::MatrixXd& cartesian_hessian, const gpr::Coord& position)
+{
     higher_order_restart_ = true;
     const Eigen::MatrixXd physical =
-        gpr::optim::physicalCurvatureBasis(recovery.R, atoms_config);
+        gpr::optim::physicalCurvatureBasis(position, atoms_config);
     index_search_directions_.resize(0, 0);
     if (physical.cols() >= 2) {
         const Eigen::MatrixXd restricted =
@@ -2391,24 +2403,22 @@ bool AtomicDimer::restartFromHigherOrderPoint(
                 physical * measured_spectrum.eigenvectors().leftCols(2);
         }
     }
-    if (getFinalOrientation().size() == dof)
-        orient_init = getFinalOrientation();
-    log_man << "Higher-order restart: complete stencil refused the "
-               "converged midpoint; order-one search moved "
-            << (recovery.R - midpoint.R).norm() << ".\n";
-    return true;
 }
 
 bool AtomicDimer::restartAlongWeakMode(const Eigen::VectorXd& direction,
                                        double length,
                                        const gpr::Observation& measured_rows,
-                                       pot::PotentialWrapper& potential)
+                                       pot::PotentialWrapper& potential,
+                                       const Eigen::MatrixXd& cartesian_hessian)
 {
     const Eigen::VectorXd final_position = getFinalCoordOfMidPoint();
     const Eigen::Index dof = final_position.size();
     if (dof == 0 || direction.size() != dof || !direction.allFinite() ||
         !(direction.norm() > 0.0) || !(length > 0.0) ||
-        !std::isfinite(length) || gpr_model == nullptr)
+        !std::isfinite(length) || gpr_model == nullptr ||
+        (cartesian_hessian.size() != 0 &&
+         (cartesian_hessian.rows() != dof || cartesian_hessian.cols() != dof ||
+          !cartesian_hessian.allFinite())))
         return false;
     if (measured_rows.R.rows() > 0 && measured_rows.G.allFinite()) {
         // The rows carry absolute oracle energies; the training set is
@@ -2432,6 +2442,8 @@ bool AtomicDimer::restartAlongWeakMode(const Eigen::VectorXd& direction,
     synchronizeObservedData();
     curvature_requires_full_refit_ = true;
     middle_point_init = moved;
+    if (cartesian_hessian.size() != 0)
+        retainMeasuredNegativeSubspace(cartesian_hessian, moved.R);
     if (getFinalOrientation().size() == dof)
         orient_init = getFinalOrientation();
     log_man << "Weak-mode restart: the complete stencil cannot certify the "

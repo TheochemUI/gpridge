@@ -2636,7 +2636,8 @@ int main(int argc, char** argv)
             if (action == gpr::optim::StencilAction::ContinueUncertified) {
                 if (!atomic_dimer.restartAlongWeakMode(
                         verdict.weak_direction, verdict.weak_length,
-                        verdict.refinement_rows, potential))
+                        verdict.refinement_rows, potential,
+                        verdict.cartesian_hessian))
                     break;
             } else if (!atomic_dimer.restartFromHigherOrderPoint(
                            verdict.cartesian_hessian, verdict.kick,
