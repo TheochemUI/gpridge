@@ -9,10 +9,11 @@ elif git rev-parse --show-toplevel >/dev/null 2>&1; then
 else
     ROOT="$(pwd)"
 fi
-VERSION="${GPR_MPIP_VERSION:-3.5}"
+# The pinned source includes shared-object offsets and per-object BFD symbols.
+VERSION="${GPR_MPIP_VERSION:-8a2ae9e9458af16f6271b3280b1d5dbe4f121388}"
 PREFIX="${GPR_MPIP_PREFIX:-${ROOT}/.pixi/profilers/mpip-${VERSION}}"
 SRC_ROOT="${GPR_MPIP_SOURCE_ROOT:-${ROOT}/.pixi/profilers/src}"
-URL="https://github.com/LLNL/mpiP/archive/refs/tags/${VERSION}.tar.gz"
+URL="https://github.com/LLNL/mpiP/archive/${VERSION}.tar.gz"
 
 mkdir -p "${SRC_ROOT}" "${ROOT}/.pixi/profilers"
 
@@ -41,10 +42,11 @@ tar -xzf "${ARCHIVE}" -C "${WORK_DIR}"
 cd "${BUILD_DIR}"
 if [[ ${VERSION} == 3.5 ]]; then
     # BFD uses void pointers and formats addresses with the owning object.
-    # Its static library also needs the sframe and zstd dependencies.
     patch -p1 < "${SCRIPT_DIR}/patches/mpip/3.5-bfd.patch"
-    autoconf
 fi
+# Static BFD links its compression and frame-decoding dependencies explicitly.
+patch -p1 < "${SCRIPT_DIR}/patches/mpip/bfd-static-libs.patch"
+autoconf
 CC=mpicc F77=no ./configure --prefix="${PREFIX}" --disable-fortranxlate
 make -j"${GPR_MPIP_JOBS:-4}"
 make install

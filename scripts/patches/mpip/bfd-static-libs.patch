@@ -1,0 +1,6 @@
+--- a/configure.ac
++++ b/configure.ac
+@@ -490,1 +490,3 @@
+   AC_CHECK_LIB(iberty,objalloc_create, BFD_AUX_LIBS="$BFD_AUX_LIBS -liberty")
++  AC_CHECK_LIB(zstd,ZSTD_decompress, BFD_AUX_LIBS="$BFD_AUX_LIBS -lzstd")
++  AC_CHECK_LIB(sframe,sframe_decode, BFD_AUX_LIBS="$BFD_AUX_LIBS -lsframe")
