@@ -603,6 +603,8 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;   // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;  // --theta-shift-skip-auto
     bool gp_map_warm_start = false;      // --gp-map-warm-start
+    int scalapack_block_size = 0;        // --scalapack-block-size
+    int scalapack_nprow = 0;             // --scalapack-nprow
     bool gp_anneal_stage = false;        // --gp-anneal-stage
     int gp_anneal_budget = 0;            // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;          // --gp-anneal-replicas
@@ -1250,6 +1252,28 @@ CliArgs parseCli(int argc, char** argv)
                            if (s == "false" || s == "0")
                                args.theta_shift_skip_auto = false;
                        }
+                   }));
+    parser.add(Option("--scalapack-block-size")
+                   .argName("N")
+                   .help("ScaLAPACK block size of the distributed kernel "
+                         "factorization; 0 uses the backend default")
+                   .handler([&](std::string_view value) {
+                       args.scalapack_block_size = parseCliInt(value);
+                       if (args.scalapack_block_size < 0)
+                           throw std::invalid_argument(
+                               "--scalapack-block-size requires a "
+                               "non-negative integer");
+                   }));
+    parser.add(Option("--scalapack-nprow")
+                   .argName("N")
+                   .help("ScaLAPACK process-grid row count; 0 uses the "
+                         "backend default")
+                   .handler([&](std::string_view value) {
+                       args.scalapack_nprow = parseCliInt(value);
+                       if (args.scalapack_nprow < 0)
+                           throw std::invalid_argument(
+                               "--scalapack-nprow requires a non-negative "
+                               "integer");
                    }));
     parser.add(Option("--gp-map-warm-start")
                    .argName("[BOOL]")
@@ -1980,6 +2004,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setRgminInitialLogMoveWholeSession(
         cli.gp_initial_log_move_whole_session);
     gp->setRgminWarmStart(cli.gp_map_warm_start);
+    if (cli.scalapack_block_size > 0)
+        gp->setScalapackBlockSize(cli.scalapack_block_size);
+    if (cli.scalapack_nprow > 0) gp->setScalapackNprow(cli.scalapack_nprow);
     gp->setSkipUnchangedSubsetFit(cli.skip_unchanged_subset_fit);
     gp->setKappaMax(cli.kappa_max);
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
