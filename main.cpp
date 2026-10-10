@@ -2193,6 +2193,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
     const double fit_seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
+    gp->logProfileSplitSummary();
     // Snapshot the fit before training-error predictions enter the timers.
     // Scopes overlap: objective includes assembly and gradient, and condition
     // includes the full-data factorization. Their durations are not additive.
