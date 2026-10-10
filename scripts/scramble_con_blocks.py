@@ -12,35 +12,42 @@ Usage: scramble_con_blocks.py in.con out.con [comma-separated block order]
 
 import sys
 
+import readcon
+
+
+def reorder_element_blocks(atoms, order=None):
+    """Permute whole element blocks. Default order is 1..n-1, 0.
+
+    Blocks are consecutive runs of one symbol, which is how readcon
+    returns a .con. The same Atom objects move, so ids stay on them.
+    """
+    blocks = []
+    for atom in atoms:
+        if blocks and atom.symbol == blocks[-1][0].symbol:
+            blocks[-1].append(atom)
+        else:
+            blocks.append([atom])
+    ntypes = len(blocks)
+    if order is None:
+        order = list(range(1, ntypes)) + [0]
+    assert sorted(order) == list(range(ntypes)), "order must permute blocks"
+    reordered = []
+    for index in order:
+        reordered.extend(blocks[index])
+    return reordered
+
 
 def main() -> None:
     src, dst = sys.argv[1], sys.argv[2]
-    lines = open(src).read().splitlines()
-    hdr = lines[:9]
-    ntypes = int(lines[6].split()[0])
-    counts = [int(x) for x in lines[7].split()]
-    masses = lines[8].split()
-    blocks = []
-    i = 9
-    for t in range(ntypes):
-        sym = lines[i]
-        comment = lines[i + 1]
-        atoms = lines[i + 2 : i + 2 + counts[t]]
-        blocks.append((sym, comment, atoms, masses[t], counts[t]))
-        i += 2 + counts[t]
+    order = None
     if len(sys.argv) > 3:
-        order = [int(x) for x in sys.argv[3].split(",")]
-    else:
-        order = list(range(1, ntypes)) + [0]  # rotate the blocks
-    assert sorted(order) == list(range(ntypes)), "order must permute blocks"
-    new_counts = " ".join(str(blocks[o][4]) for o in order)
-    new_masses = " ".join(blocks[o][3] for o in order)
-    out = hdr[:7] + [new_counts, new_masses]
-    for o in order:
-        sym, comment, atoms, _, _ = blocks[o]
-        out += [sym, comment] + atoms
-    open(dst, "w").write("\n".join(out) + "\n")
-    print("\n".join(out))
+        order = [int(part) for part in sys.argv[3].split(",")]
+    frames = readcon.read_con(src)
+    for frame in frames:
+        frame.atoms[:] = reorder_element_blocks(frame.atoms, order)
+    readcon.write_con(dst, frames)
+    with open(dst, encoding="utf-8") as handle:
+        sys.stdout.write(handle.read())
 
 
 if __name__ == "__main__":
