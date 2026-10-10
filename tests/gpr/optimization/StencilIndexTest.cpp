@@ -284,6 +284,79 @@ TEST(StencilIndex, WeakNegativeModeIsContinuedAlongItselfUntilCertified)
     EXPECT_FALSE(refused.weak_higher_order);
 }
 
+TEST(StencilIndex, ContinuationLiftsCurvatureWithUnequalMassesAndMassRescaling)
+{
+    constexpr double h = 1.0e-3;
+    constexpr double slope = 1.0;
+    constexpr double resolution = 0.02;
+    const WeakModeSurface geometry(0.0, 0.0, 0.0);
+    Eigen::Vector4d masses;
+    masses << 1.0, 12.0, 16.0, 14.0;
+    const Eigen::MatrixXd rigid =
+        gpr::optim::massWeightedRigidMotions(geometry.reference, masses);
+    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
+    const Eigen::MatrixXd modes = svd.matrixU().rightCols(6);
+    Eigen::VectorXd root(12);
+    for (Eigen::Index i = 0; i < root.size(); ++i)
+        root(i) = std::sqrt(masses(i / 3));
+    Eigen::VectorXd curvatures(6);
+    curvatures << -1.0, -0.01, 1.0, 2.0, 3.0, 4.0;
+    const Eigen::MatrixXd hessian = root.asDiagonal() * modes *
+        curvatures.asDiagonal() * modes.transpose() * root.asDiagonal();
+    const Eigen::VectorXd direction = modes.col(1).cwiseQuotient(root).normalized();
+    const auto gradient = [&](const Eigen::VectorXd& x) -> Eigen::VectorXd {
+        const Eigen::VectorXd displacement = x - geometry.reference;
+        const double q = direction.dot(displacement);
+        return hessian * displacement + 0.5 * slope * q * q * direction;
+    };
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        Eigen::MatrixXd rows(points.cols(), points.rows());
+        for (Eigen::Index i = 0; i < points.cols(); ++i)
+            rows.row(i) = gradient(points.col(i)).transpose();
+        return rows;
+    };
+    double unit_scale_length = 0.0;
+    for (const double mass_scale : {1.0, 12.0, 100.0}) {
+        SCOPED_TRACE(mass_scale);
+        const Eigen::VectorXd scaled_masses = mass_scale * masses;
+        auto index = gpr::optim::analyzeStencilIndex(
+            hessian, geometry.reference, scaled_masses);
+        ASSERT_TRUE(index.valid);
+        // The supplied error envelope places the second eigenvalue in
+        // the weak band. It scales with the mass-weighted Hessian.
+        index.resolution = resolution / mass_scale;
+        const auto certificate = gpr::optim::certifyStencilIndex(
+            index, geometry.reference, scaled_masses, h, gradients);
+        ASSERT_TRUE(certificate.weak_higher_order);
+        const auto continuation = gpr::optim::weakModeContinuation(
+            certificate, gradient(geometry.reference), index.resolution, 1.0);
+        ASSERT_TRUE(continuation.valid);
+        ASSERT_GT(continuation.length, h);
+        ASSERT_LT(continuation.length, 1.0);
+        EXPECT_NEAR(continuation.direction.dot(direction), 1.0, 1.0e-10);
+        // The analytic Cartesian Hessian changes by slope*q*d*d^T.
+        // Its mass-weighted Rayleigh quotient must gain the requested
+        // lift, independent of the uniform choice of mass scale.
+        const Eigen::VectorXd moved = geometry.reference +
+            continuation.length * continuation.direction;
+        const double q = direction.dot(moved - geometry.reference);
+        const Eigen::MatrixXd moved_hessian =
+            hessian + slope * q * direction * direction.transpose();
+        const Eigen::VectorXd cartesian_mode =
+            index.modes.col(1).cwiseQuotient(std::sqrt(mass_scale) * root);
+        const double initial = cartesian_mode.dot(hessian * cartesian_mode);
+        const double lifted = cartesian_mode.dot(moved_hessian * cartesian_mode);
+        const double expected_lift = 2.0 * std::max(-certificate.positive_lower, 0.0) +
+                                     0.1 * index.resolution;
+        EXPECT_NEAR(mass_scale * (lifted - initial),
+                    mass_scale * expected_lift, 1.0e-9);
+        if (mass_scale == 1.0)
+            unit_scale_length = continuation.length;
+        else
+            EXPECT_NEAR(continuation.length, unit_scale_length, 1.0e-8);
+    }
+}
+
 TEST(StencilIndex, ContinuationsAreBounded)
 {
     int continuations = 0;
