@@ -27,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -1826,9 +1827,17 @@ public:
     /// above the force tolerance, or a local fit that did not converge);
     /// a positive `every` runs it on every such fit regardless. The box
     /// half-width is the length-scale prior's scale.
+    /// A build without the anneal subproject refuses the stage instead of
+    /// accepting the request and fitting without it.
     void setAnnealStage(bool enabled, std::size_t budget, std::size_t replicas,
-                        std::size_t every, std::uint64_t seed) noexcept
+                        std::size_t every, std::uint64_t seed)
     {
+#ifndef USE_ANNEAL
+        if (enabled)
+            throw std::invalid_argument(
+                "the anneal stage is not compiled into this build: configure "
+                "with -Duse_anneal=enabled (the anneal subproject needs rgmin)");
+#endif
         anneal_enabled_ = enabled;
         anneal_budget_ = budget;
         anneal_replicas_ = replicas == 0 ? 1 : replicas;

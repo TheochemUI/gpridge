@@ -934,9 +934,12 @@ endif
 # the hyperparameter box, driven through the rgmin callbacks.
 anneal_opt = get_option('use_anneal')
 if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
+    # A dependency that is only auto never reaches the wrap's fallback, so
+    # the stage was absent from every build that did not ask for it.
     anneal_dep = dependency(
         'anneal-core',
         required: anneal_opt.enabled(),
+        allow_fallback: true,
         default_options: [
             'with_tests=false',
             'with_examples=false',

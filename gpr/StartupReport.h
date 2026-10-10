@@ -24,4 +24,21 @@ using Field = std::pair<std::string, std::string>;
     return out;
 }
 
+/// Whether the anneal box-ensemble stage is compiled into this build.
+[[nodiscard]] constexpr bool annealStageCompiled() noexcept
+{
+#ifdef USE_ANNEAL
+    return true;
+#else
+    return false;
+#endif
+}
+
+/// "[startup] anneal stage=compiled|absent requested=true|false".
+[[nodiscard]] inline std::string annealLine(bool requested)
+{
+    return line("anneal", {{"stage", annealStageCompiled() ? "compiled" : "absent"},
+                           {"requested", requested ? "true" : "false"}});
+}
+
 }  // namespace gpr::startup

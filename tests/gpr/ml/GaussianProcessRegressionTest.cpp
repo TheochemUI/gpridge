@@ -7,6 +7,7 @@
  */
 
 #include "GaussianProcessRegressionTest.h"
+#include "gpr/StartupReport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2088,6 +2089,18 @@ TEST_F(GaussianProcessRegressionTest,
                 }
             }
         }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest, AnnealStageIsRefusedWhereItIsNotCompiled)
+{
+    GaussianProcessRegression gpr;
+    EXPECT_NO_THROW(gpr.setAnnealStage(false, 0, 4, 0, 0));
+    if (gpr::startup::annealStageCompiled()) {
+        EXPECT_NO_THROW(gpr.setAnnealStage(true, 0, 4, 0, 0));
+    } else {
+        EXPECT_THROW(gpr.setAnnealStage(true, 0, 4, 0, 0),
+                     std::invalid_argument);
     }
 }
 

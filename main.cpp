@@ -55,6 +55,7 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 }
 #endif
 #include "gpr/AbiReport.h"
+#include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
 #include "rgpot/LennardJones/LJPot.hpp"
 #ifdef RGPOT_HAS_XTB
@@ -2544,9 +2545,11 @@ int main(int argc, char** argv)
 
     auto cli = parseCli(argc, argv);
     gpr::abi::requireAllOrExit();
-    if (shouldReportProcessStatus())
+    if (shouldReportProcessStatus()) {
         for (const auto& line: gpr::abi::reportLines())
             std::cout << line << "\n";
+        std::cout << gpr::startup::annealLine(cli.gp_anneal_stage) << "\n";
+    }
 
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
