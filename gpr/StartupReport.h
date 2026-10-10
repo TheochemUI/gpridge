@@ -46,7 +46,8 @@ using Field = std::pair<std::string, std::string>;
 [[nodiscard]] inline std::string linalgLine(const std::string& mode,
                                             int threads)
 {
-    return line("linalg", {{"mode", mode}, {"threads", std::to_string(threads)}});
+    return line("linalg",
+                {{"mode", mode}, {"threads", std::to_string(threads)}});
 }
 
 }  // namespace gpr::startup

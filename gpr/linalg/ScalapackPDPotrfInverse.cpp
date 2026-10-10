@@ -140,7 +140,8 @@ DistributedState& ScalapackPDPotrfInverse::state() const
 void ScalapackPDPotrfInverse::require_factor() const
 {
     if (!factored_ || grid_generation_ != state().grid_generation() ||
-        factorization_generation_ != DistributedState::factorization_generation())
+        factorization_generation_ !=
+            DistributedState::factorization_generation())
         throw std::logic_error(
             "distributed inverse requires a factor on its active grid and "
             "factorization");

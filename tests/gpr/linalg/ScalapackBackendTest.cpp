@@ -272,8 +272,7 @@ TEST(ScalapackBackendTest, LinalgModeSelectsReproducibleOrLibraryFactorization)
             EXPECT_EQ(std::memcmp(solution.data(), reference_solution.data(),
                                   sizeof(double) * n),
                       0);
-            EXPECT_EQ(std::memcmp(&log_det, &reference_log_det,
-                                  sizeof(double)),
+            EXPECT_EQ(std::memcmp(&log_det, &reference_log_det, sizeof(double)),
                       0);
         }
     }

@@ -2253,11 +2253,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             pdtrsm_("R", "L", "T", "N", &k, &n_old, &plus_one, factor.data(),
                     &one, &one, desc, factor.data(), &trailing, &one, desc);
             pdsyrk_("L", "N", &k, &n_old, &minus_one, factor.data(), &trailing,
-                    &one, desc, &plus_one, factor.data(), &trailing,
-                    &trailing, desc);
+                    &one, desc, &plus_one, factor.data(), &trailing, &trailing,
+                    desc);
             int info = 0;
-            pdpotrf_("L", &k, factor.data(), &trailing, &trailing, desc,
-                     &info);
+            pdpotrf_("L", &k, factor.data(), &trailing, &trailing, desc, &info);
             if (info != 0) {
                 signature.valid = false;
                 return false;

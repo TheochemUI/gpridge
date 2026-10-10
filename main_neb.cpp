@@ -276,8 +276,8 @@ struct CliArgs {
     int linalg_threads = 1;         // --linalg-threads
     gpr::linalg::DistributedFactorization linalg_mode =
         gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
-    long oracle_batch_chunk = 0;    // --oracle-batch-chunk K
-    int kernel_threads = 1;         // --kernel-threads
+    long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
+    int kernel_threads = 1;       // --kernel-threads
     std::string environment_gpu_library;
     std::string training_product_library;
     double spring_constant = 5.0;       // --spring-constant (k_max). The
