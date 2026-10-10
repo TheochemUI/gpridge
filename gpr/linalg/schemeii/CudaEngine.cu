@@ -126,6 +126,79 @@ __global__ void transposeRows(const std::int8_t* __restrict__ in,
     }
 }
 
+// Moduli of the residue pass.
+struct Moduli {
+    int count;
+    double p[kMaxModuli];
+    double inverse[kMaxModuli];  // 1.0 / p, as the host computes it
+};
+
+// The operations of the host residue pass (Context::Impl::prepare): the
+// integer y = rint(v 2^h 2^(s-h)) and its symmetric residues
+// r = y - p rint(y / p), applied twice; fma returns y - q p exactly.
+__device__ inline void residuesOf(double v, int exponent, const Moduli& mod,
+                                  std::int8_t* out, std::int64_t step)
+{
+    const int h = exponent / 2;
+    const double y = rint(
+        __dmul_rn(__dmul_rn(v, ldexp(1.0, h)), ldexp(1.0, exponent - h)));
+    for (int t = 0; t < mod.count; ++t) {
+        const double p = mod.p[t];
+        const double inverse = mod.inverse[t];
+        const double low = -floor(p / 2);
+        const double high = p - 1 + low;
+        double r = fma(-rint(__dmul_rn(y, inverse)), p, y);
+        r = fma(-rint(__dmul_rn(r, inverse)), p, r);
+        r = r > high ? r - p : r;
+        r = r < low ? r + p : r;
+        out[t * step] = static_cast<std::int8_t>(
+            static_cast<std::uint8_t>(static_cast<int>(r)));
+    }
+}
+
+// Row operand slab: in[l * extent + e] for l < count (inner offset l0)
+// to out[t * stride + e * pitch + l0 + l], transposed through shared memory.
+__global__ void rowResidues(const double* __restrict__ in, std::int64_t extent,
+                            std::int64_t l0, std::int64_t count,
+                            const int* __restrict__ exponents, Moduli mod,
+                            std::int8_t* __restrict__ out, std::int64_t pitch,
+                            std::int64_t stride)
+{
+    __shared__ std::int8_t tile[kMaxModuli][32][33];
+    const std::int64_t e0 = static_cast<std::int64_t>(blockIdx.x) * 32;
+    const std::int64_t lb = static_cast<std::int64_t>(blockIdx.y) * 32;
+    for (int dy = threadIdx.y; dy < 32; dy += blockDim.y) {
+        const std::int64_t e = e0 + threadIdx.x, l = lb + dy;
+        if (e < extent && l < count)
+            residuesOf(in[l * extent + e], exponents[e], mod,
+                       &tile[0][dy][threadIdx.x], 32 * 33);
+    }
+    __syncthreads();
+    for (int dy = threadIdx.y; dy < 32; dy += blockDim.y) {
+        const std::int64_t e = e0 + dy, l = lb + threadIdx.x;
+        if (e < extent && l < count)
+            for (int t = 0; t < mod.count; ++t)
+                out[t * stride + e * pitch + l0 + l] = tile[t][threadIdx.x][dy];
+    }
+}
+
+// Column operand slab: in[(e - e0) * depth + l] for e in [e0, e0 + count)
+// to out[t * stride + e * pitch + l].
+__global__ void columnResidues(const double* __restrict__ in,
+                               std::int64_t depth, std::int64_t e0,
+                               std::int64_t count,
+                               const int* __restrict__ exponents, Moduli mod,
+                               std::int8_t* __restrict__ out,
+                               std::int64_t pitch, std::int64_t stride)
+{
+    const std::int64_t l =
+        static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const std::int64_t e = e0 + blockIdx.y;
+    if (l >= depth || blockIdx.y >= count) return;
+    residuesOf(in[(e - e0) * depth + l], exponents[e], mod,
+               out + e * pitch + l, stride);
+}
+
 __device__ inline int residue(int value, int p)
 {
     const int r = value % p;  // exact; the sign follows value
@@ -334,6 +407,46 @@ struct Engine {
               "copy column residues");
     }
 
+    // Residues of an operand given by its binary64 values, formed on the
+    // device in slabs of at most 32 Mi values.
+    void uploadValues(const gpr_scheme2_cuda_operand_v1& h, DeviceOperand& d,
+                      const Moduli& mod)
+    {
+        constexpr std::int64_t slab = std::int64_t{32} << 20;
+        const std::int64_t length = h.rows ? h.extent : h.depth;
+        const std::int64_t columns = h.rows ? h.depth : h.extent;
+        const std::int64_t group =
+            std::max<std::int64_t>(1, slab / std::max<std::int64_t>(1, length));
+        staging.reserve(static_cast<std::size_t>(
+                            std::min(group, columns) * length) *
+                        sizeof(double));
+        for (std::int64_t c0 = 0; c0 < columns; c0 += group) {
+            const std::int64_t count = std::min(group, columns - c0);
+            check(cudaMemcpyAsync(staging.pointer, h.values + c0 * length,
+                                  static_cast<std::size_t>(count * length) *
+                                      sizeof(double),
+                                  cudaMemcpyHostToDevice, stream),
+                  "copy operand values");
+            if (h.rows) {
+                const dim3 block(32, 8);
+                const dim3 grid(static_cast<unsigned>((h.extent + 31) / 32),
+                                static_cast<unsigned>((count + 31) / 32));
+                rowResidues<<<grid, block, 0, stream>>>(
+                    staging.as<double>(), h.extent, c0, count,
+                    d.exponents.as<int>(), mod, d.data.as<std::int8_t>(),
+                    d.pitch, d.stride);
+            } else {
+                const dim3 grid(static_cast<unsigned>((h.depth + 255) / 256),
+                                static_cast<unsigned>(count));
+                columnResidues<<<grid, 256, 0, stream>>>(
+                    staging.as<double>(), h.depth, c0, count,
+                    d.exponents.as<int>(), mod, d.data.as<std::int8_t>(),
+                    d.pitch, d.stride);
+            }
+            check(cudaGetLastError(), "operand residues");
+        }
+    }
+
     void allocate(DeviceOperand& d, std::int64_t extent, std::int64_t depth,
                   int count)
     {
@@ -397,7 +510,7 @@ struct Engine {
         crt.inverse_modulus = table.inverse_modulus;
         for (int t = 0; t < count; ++t) {
             crt.moduli[t] = table.moduli[t];
-            if (table.moduli[t] > 256)
+            if (table.moduli[t] > 256 || !table.inverse_p)
                 throw std::invalid_argument("INT8 moduli exceed 256");
         }
         for (int q = 0; q < count * table.limbs; ++q)
@@ -405,6 +518,12 @@ struct Engine {
         for (int l = 0; l < table.limbs; ++l) {
             crt.modulus[l] = table.modulus[l];
             crt.place[l] = std::ldexp(1.0, l * table.beta_bits);
+        }
+        Moduli mod{};
+        mod.count = count;
+        for (int t = 0; t < count; ++t) {
+            mod.p[t] = static_cast<double>(table.moduli[t]);
+            mod.inverse[t] = table.inverse_p[t];
         }
         // Operands, once per call.
         begin();
@@ -417,6 +536,20 @@ struct Engine {
             depth = h.depth;
             auto& d = operands[static_cast<std::size_t>(o)];
             allocate(d, h.extent, h.depth, count);
+            d.exponents.reserve(
+                static_cast<std::size_t>(std::max<std::int64_t>(h.extent, 1)) *
+                sizeof(int));
+            check(cudaMemcpyAsync(d.exponents.pointer, h.exponents,
+                                  static_cast<std::size_t>(h.extent) *
+                                      sizeof(int),
+                                  cudaMemcpyHostToDevice, stream),
+                  "copy exponents");
+            if (h.values) {
+                uploadValues(h, d, mod);
+                continue;
+            }
+            if (!h.residues)
+                throw std::invalid_argument("Scheme II operand without data");
             const std::int64_t block = h.extent * h.depth;
             for (int t = 0; t < count; ++t) {
                 std::int8_t* out = d.data.as<std::int8_t>() + t * d.stride;
@@ -427,14 +560,6 @@ struct Engine {
                     uploadColumns(h.residues + t * block, h.extent, h.depth,
                                   h.depth, out, d.pitch);
             }
-            d.exponents.reserve(
-                static_cast<std::size_t>(std::max<std::int64_t>(h.extent, 1)) *
-                sizeof(int));
-            check(cudaMemcpyAsync(d.exponents.pointer, h.exponents,
-                                  static_cast<std::size_t>(h.extent) *
-                                      sizeof(int),
-                                  cudaMemcpyHostToDevice, stream),
-                  "copy exponents");
         }
         end(0);
         if (depth <= 0) throw std::invalid_argument("empty Scheme II product");
