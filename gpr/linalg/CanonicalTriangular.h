@@ -36,6 +36,7 @@
 #include <Eigen/Core>
 #include <Eigen/Dense>
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -55,6 +56,17 @@
 namespace gpr {
 namespace linalg {
 namespace canonical {
+
+/// Panels the tile Cholesky factors before it applies them, together, to
+/// the trailing tiles. Every tile still receives the updates of the panels
+/// one at a time in ascending order, so the factor does not depend on this
+/// count; a trailing tile is loaded and stored once per group instead of
+/// once per panel.
+inline std::atomic<int>& choleskyPanelGroup() noexcept
+{
+    static std::atomic<int> group{4};
+    return group;
+}
 
 /// Tile geometry of an n x m block-cyclic matrix whose first block sits on
 /// process (0, 0).
@@ -1447,9 +1459,17 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
         std::vector<int> rows, cols;
         std::vector<std::size_t> row_offset, col_slot, chunk_offset;
     };
-    Panel panels[2];
+    const int group = std::max(1, choleskyPanelGroup().load());
+    // Two sets of `group` panels: the set of one group is read by its
+    // trailing update while the next group factors into the other set.
+    std::vector<Panel> panels(2 * static_cast<std::size_t>(group));
     for (Panel& p: panels)
         p.col_slot.assign(static_cast<std::size_t>(tiles), 0);
+    const auto panelOf = [&](int k) -> Panel& {
+        const int offset = k - first_new;
+        return panels[static_cast<std::size_t>((offset / group) % 2 * group +
+                                               offset % group)];
+    };
     std::vector<double> diagonal;
     Eigen::MatrixXd scratch;
 
@@ -1564,9 +1584,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
         }
     };
 
-    // Trailing update A_ij -= L_ik L_jk^T of the tiles this rank owns in
-    // tile columns [j_first, j_last], one whole-tile product per tile.
-    std::vector<std::pair<int, int>> next_pairs, rest_pairs;
+    // Tiles (i, j) this rank owns with i >= j and j in [j_first, j_last],
+    // listed as (position of i in the rows of p, j).
     const auto collect = [&](const Panel& p, int j_first, int j_last,
                              std::vector<std::pair<int, int>>& pairs) {
         pairs.clear();
@@ -1575,52 +1594,81 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 if (j >= j_first && j <= j_last && j <= p.rows[q])
                     pairs.emplace_back(static_cast<int>(q), j);
     };
-    const auto update = [&](int k, const Panel& p,
+    // A_ij -= L_ik L_jk^T for the panels k in [k_first, k_last], ascending,
+    // one whole-tile product per panel on one aligned copy of the tile.
+    // `rows` is the panel whose row list `pairs` indexes.
+    const auto update = [&](int k_first, int k_last, const Panel& rows,
                             const std::vector<std::pair<int, int>>& pairs,
                             long u) {
-        const int bk = g.span(k, n);
-        const std::size_t q =
-            static_cast<std::size_t>(pairs[static_cast<std::size_t>(u)].first);
-        const int i = p.rows[q];
-        const int j = pairs[static_cast<std::size_t>(u)].second;
+        const auto& pair = pairs[static_cast<std::size_t>(u)];
+        const int i = rows.rows[static_cast<std::size_t>(pair.first)];
+        const int j = pair.second;
         const int bi = g.span(i, n);
         const int bj = g.span(j, n);
-        const AlignedMap left(p.row + p.row_offset[q], bi, bk);
-        const AlignedMap right(p.col + p.col_slot[static_cast<std::size_t>(j)],
-                               bj, bk);
         TileMap target = tileAt(A, lld, g, i, j, bi, bj);
         AlignedTile sum(target);
-        sum.map().noalias() -= left * right.transpose();
+        for (int k = k_first; k <= k_last; ++k) {
+            const Panel& p = panelOf(k);
+            const int bk = g.span(k, n);
+            const std::size_t q =
+                static_cast<std::size_t>((i - p.rows.front()) / g.nprow);
+            const AlignedMap left(p.row + p.row_offset[q], bi, bk);
+            const AlignedMap right(
+                p.col + p.col_slot[static_cast<std::size_t>(j)], bj, bk);
+            sum.map().noalias() -= left * right.transpose();
+        }
         target = sum.map();
+    };
+    // Factors the panels [k0, k_end) of a group whose columns hold every
+    // update of the earlier groups. Each panel updates the later columns of
+    // its own group before the next panel factors.
+    std::vector<std::pair<int, int>> group_pairs;
+    const auto factorGroup = [&](int k0, int k_end) {
+        for (int k = k0; k < k_end; ++k) {
+            factorPanel(k, panelOf(k));
+            if (k + 1 >= k_end) break;
+            collect(panelOf(k), k + 1, k_end - 1, group_pairs);
+            parallelFor(static_cast<long>(group_pairs.size()), [&](long u) {
+                update(k, k, panelOf(k), group_pairs, u);
+            });
+        }
     };
 
     if (first_new > 0 && first_new < tiles)
         extendBorder(st, comms, g, A, lld, n, first_new, tiles);
-    if (first_new < tiles) factorPanel(first_new, panels[first_new % 2]);
+    if (first_new < tiles)
+        factorGroup(first_new, std::min(tiles, first_new + group));
     // Every tile receives the updates of the panels in ascending order, as in
-    // the plain right-looking loop; only the schedule changes. Column k + 1
-    // takes the update of panel k first, and panel k + 1 is factored and
-    // broadcast on the calling thread while the workers apply panel k to
-    // the columns beyond it, which no step of panel k + 1 reads or writes.
-    for (int k = first_new; k + 1 < tiles; ++k) {
-        const Panel& current = panels[k % 2];
-        collect(current, k + 1, k + 1, next_pairs);
-        collect(current, k + 2, tiles - 1, rest_pairs);
-        parallelFor(static_cast<long>(next_pairs.size()),
-                    [&](long u) { update(k, current, next_pairs, u); });
+    // the plain right-looking loop; only the schedule changes. The columns
+    // of the next group take the updates of the current group first, and the
+    // next group is factored and broadcast on the calling thread while the
+    // workers apply the current group to the columns beyond it, which no
+    // step of the next group reads or writes.
+    std::vector<std::pair<int, int>> next_pairs, rest_pairs;
+    for (int k0 = first_new;; k0 += group) {
+        const int k_end = std::min(tiles, k0 + group);
+        if (k_end >= tiles) break;
+        const int next_end = std::min(tiles, k_end + group);
+        const Panel& last = panelOf(k_end - 1);
+        collect(last, k_end, next_end - 1, next_pairs);
+        collect(last, next_end, tiles - 1, rest_pairs);
+        parallelFor(static_cast<long>(next_pairs.size()), [&](long u) {
+            update(k0, k_end - 1, last, next_pairs, u);
+        });
+        const auto rest = [&](long u) {
+            update(k0, k_end - 1, last, rest_pairs, u);
+        };
         if (static_cast<long>(rest_pairs.size()) <
             2L * tileThreadCount().load()) {
-            // Too few products to cover the panel: the panel solve gains
+            // Too few tiles to cover the next group: its panel solves gain
             // more from the threads than from the overlap.
-            parallelFor(static_cast<long>(rest_pairs.size()),
-                        [&](long u) { update(k, current, rest_pairs, u); });
-            factorPanel(k + 1, panels[(k + 1) % 2]);
+            parallelFor(static_cast<long>(rest_pairs.size()), rest);
+            factorGroup(k_end, next_end);
             continue;
         }
-        TileBackground rest(static_cast<long>(rest_pairs.size()),
-                            [&](long u) { update(k, current, rest_pairs, u); });
-        factorPanel(k + 1, panels[(k + 1) % 2]);
-        rest.finish();
+        TileBackground background(static_cast<long>(rest_pairs.size()), rest);
+        factorGroup(k_end, next_end);
+        background.finish();
     }
     MPI_Allreduce(MPI_IN_PLACE, &healthy, 1, MPI_INT, MPI_MIN, st.world_comm());
     return healthy != 0;
