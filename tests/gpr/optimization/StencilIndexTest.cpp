@@ -248,6 +248,28 @@ TEST(StencilIndex, ContinuationRunsWhereTheWeakCurvatureRises)
             .valid);
 }
 
+TEST(StencilIndex, ContinuationRespectsABoundSmallerThanTheStencilStep)
+{
+    gpr::optim::StencilIndexCertificate certificate;
+    certificate.weak_step = 0.01;
+    certificate.weak_direction = Eigen::VectorXd::Unit(3, 0);
+    certificate.positive_lower = -0.01;
+    const Eigen::VectorXd gradient = Eigen::VectorXd::Zero(3);
+    for (const double third: {-100.0, -0.1, 0.0, 0.1, 100.0}) {
+        SCOPED_TRACE(third);
+        certificate.weak_even = 0.5 * third * certificate.weak_step *
+                                certificate.weak_step *
+                                certificate.weak_direction;
+        const auto continuation = gpr::optim::weakModeContinuation(
+            certificate, gradient, 0.01, 0.005);
+        ASSERT_TRUE(continuation.valid);
+        EXPECT_DOUBLE_EQ(continuation.length, 0.005);
+        EXPECT_DOUBLE_EQ((continuation.length * continuation.direction).norm(),
+                         0.005);
+        EXPECT_DOUBLE_EQ(continuation.direction(0), third < 0.0 ? -1.0 : 1.0);
+    }
+}
+
 TEST(StencilIndex, WeakNegativeModeIsContinuedAlongItselfUntilCertified)
 {
     constexpr double h = 0.01;

@@ -446,7 +446,7 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
 /// The continuation runs along the mode, signed so
 /// that the curvature rises, by the displacement expected to lift the
 /// positive lower bound above zero with a tenth of the resolution as margin:
-/// at least one stencil step and at most `step_bound`.
+/// at least one stencil step when the bound permits, and at most `step_bound`.
 struct WeakModeContinuation {
     bool valid = false;
     /// Unit Cartesian direction, signed so that the weak curvature rises.
@@ -485,7 +485,7 @@ inline WeakModeContinuation weakModeContinuation(
     const double bound =
         std::isfinite(step_bound) && step_bound > 0.0 ? step_bound : 0.05;
     out.direction = (third < 0.0 ? -1.0 : 1.0) * d.normalized();
-    out.length = std::clamp(length, h, std::max(h, bound));
+    out.length = std::clamp(length, std::min(h, bound), bound);
     out.third = third;
     out.valid = true;
     return out;
