@@ -262,6 +262,12 @@ inline TileMap tileAt(double* base, int lld, const TileGeometry& g,
  * column k. A substitution step then needs no broadcast of a panel of the
  * factor, only of the solved block row. With a single process column the
  * rank's own storage already is this layout and is used in place.
+ *
+ * A copy on every rank of a process row multiplies the memory of the
+ * triangle by the process-column count. Up to two process columns that is
+ * at most the rank's share of the factor and every rank holds one; beyond
+ * that only process column 0, which owns a right-hand side of one tile
+ * column, holds the copy, and wider right-hand sides broadcast the panels.
  */
 struct RowReplica {
     const double* base = nullptr;    // view into the distributed storage
@@ -313,7 +319,23 @@ inline double* alignedStart(std::vector<double>& storage) noexcept
     return storage.data() + ((64 - address % 64) % 64) / sizeof(double);
 }
 
-/// Fills storage with the replica of the tiles of M and returns a view of it.
+/// Process column that holds the row replica, or -1 for every column; a
+/// function of the grid alone, so every call on a factor agrees.
+inline int replicaHolder(const TileGeometry& g) noexcept
+{
+    return g.npcol <= 2 ? -1 : 0;
+}
+
+/// True when a substitution with ncols right-hand-side columns reads the
+/// row replica: the replica's holders own every right-hand-side tile.
+inline bool replicaServes(const TileGeometry& g, int ncols) noexcept
+{
+    return replicaHolder(g) < 0 || ncols <= g.nb;
+}
+
+/// Fills storage, on the ranks that hold it (see replicaHolder), with the
+/// replica of the tiles of M and returns a view of it; on the other ranks
+/// the view is empty. Collective over the grid when fill is set.
 inline RowReplica buildRowReplica(DistributedState& st, const double* M,
                                   const int* desc, int n, bool lower,
                                   std::vector<double>& storage, bool fill)
@@ -343,8 +365,10 @@ inline RowReplica buildRowReplica(DistributedState& st, const double* M,
         packed_size +=
             static_cast<std::size_t>(last - first + 1) * rep.stride(i);
     }
+    const int holder = replicaHolder(g);
+    const bool holds = holder < 0 || g.mycol == holder;
     if (!fill) {
-        rep.packed = alignedStart(storage);
+        if (holds) rep.packed = alignedStart(storage);
         return rep;
     }
     std::vector<int> counts(static_cast<std::size_t>(g.npcol), 0),
@@ -378,10 +402,20 @@ inline RowReplica buildRowReplica(DistributedState& st, const double* M,
             }
         }
     }
-    std::vector<double> gathered(static_cast<std::size_t>(total));
-    MPI_Allgatherv(send.data(), counts[static_cast<std::size_t>(g.mycol)],
-                   MPI_DOUBLE, gathered.data(), counts.data(), displs.data(),
-                   MPI_DOUBLE, comms.row);
+    // Row communicator ranks follow the process column.
+    std::vector<double> gathered(holds ? static_cast<std::size_t>(total) : 0);
+    if (holder < 0)
+        MPI_Allgatherv(send.data(), counts[static_cast<std::size_t>(g.mycol)],
+                       MPI_DOUBLE, gathered.data(), counts.data(),
+                       displs.data(), MPI_DOUBLE, comms.row);
+    else
+        MPI_Gatherv(send.data(), counts[static_cast<std::size_t>(g.mycol)],
+                    MPI_DOUBLE, gathered.data(), counts.data(), displs.data(),
+                    MPI_DOUBLE, holder, comms.row);
+    if (!holds) {
+        std::vector<double>().swap(storage);
+        return rep;
+    }
     // Repack by tile row.
     // Eight spare doubles leave room to start the packed tiles aligned.
     storage.assign(packed_size + 8, 0.0);
@@ -485,7 +519,9 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
 
         // Row k of the solution: the diagonal tile is shared along the
         // process row that owns the block row, each owner solves its tiles.
-        if (g.myrow == kr) {
+        // With a replica no collective runs here, and ranks without
+        // right-hand-side columns hold no replica.
+        if (g.myrow == kr && (replica == nullptr || !active_cols.empty())) {
             diagonal.assign(static_cast<std::size_t>(bk) * bk, 0.0);
             if (replica != nullptr) {
                 Eigen::Map<Eigen::MatrixXd>(diagonal.data(), bk, bk) =
@@ -793,10 +829,14 @@ inline void trsmCachedLowerFactor(DistributedState& st, double* B,
     if (transpose && !st.has_cached_U())
         st.cache_U(transposeFactor(st, st.cached_L(), st.cached_L_desc(), n));
     const double* factor = transpose ? st.cached_U() : st.cached_L();
-    // The first substitution broadcasts the panels; the replica is built for
-    // the second and kept until the factor changes.
+    // The first substitution that the replica serves broadcasts the panels;
+    // the replica is built for the second and kept until the factor
+    // changes. Others broadcast the panels (see RowReplica).
+    const bool serves =
+        replicaServes(geometryOf(st, st.cached_L_desc()), ncols);
     const bool replicate =
-        st.has_row_replica(which) || st.row_replica_uses(which)++ >= 1;
+        serves &&
+        (st.has_row_replica(which) || st.row_replica_uses(which)++ >= 1);
     if (!replicate) {
         trsm(st, transpose ? Triangle::Upper : Triangle::Lower, factor,
              st.cached_L_desc(), B, desc_b, n, ncols, false);
@@ -845,7 +885,9 @@ inline void trsmLowerFactorCached(DistributedState& st,
         cache.has_upper = true;
     }
     const double* factor = transpose ? cache.upper.data() : L;
-    if (!cache.has_replica[which] && cache.uses[which]++ < 1) {
+    // As in trsmCachedLowerFactor.
+    if (!replicaServes(geometryOf(st, desc_l), ncols) ||
+        (!cache.has_replica[which] && cache.uses[which]++ < 1)) {
         trsm(st, transpose ? Triangle::Upper : Triangle::Lower, factor, desc_l,
              B, desc_b, n, ncols, false);
         return;
