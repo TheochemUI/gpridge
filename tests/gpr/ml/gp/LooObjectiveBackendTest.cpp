@@ -137,9 +137,9 @@ TEST(LooObjectiveBackend, GradientMatchesCentralDifferences)
             return e;
         };
         for (const auto& t: thetas) {
-            SCOPED_TRACE(::testing::Message() << "sigma2=" << sigma2
-                                              << " theta=" << t[0] << ", "
-                                              << t[1]);
+            SCOPED_TRACE(::testing::Message()
+                         << "sigma2=" << sigma2 << " theta=" << t[0] << ", "
+                         << t[1]);
             Eigen::VectorXd w(2);
             w << t[0], t[1];
             Eigen::VectorXd g;
@@ -168,8 +168,7 @@ TEST(LooObjectiveBackend, GradientMatchesCentralDifferences)
                     Eigen::VectorXd p = w, m = w;
                     p(j) += step;
                     m(j) -= step;
-                    return (eval(p, nullptr) - eval(m, nullptr)) /
-                           (2.0 * step);
+                    return (eval(p, nullptr) - eval(m, nullptr)) / (2.0 * step);
                 };
                 const double fd = (4.0 * central(h) - central(2.0 * h)) / 3.0;
                 ASSERT_TRUE(std::isfinite(fd));

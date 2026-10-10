@@ -544,8 +544,7 @@ TEST(StencilIndexTest, PairRitzProbeProvesASecondNegativeMode)
     // eigenvectors returns both curvatures; on the first and a positive
     // eigenvector its larger Ritz curvature is positive.
     Eigen::MatrixXd basis =
-        Eigen::HouseholderQR<Eigen::MatrixXd>(
-            Eigen::MatrixXd::Random(6, 6))
+        Eigen::HouseholderQR<Eigen::MatrixXd>(Eigen::MatrixXd::Random(6, 6))
             .householderQ();
     Eigen::VectorXd curvatures(6);
     curvatures << -1.0, -0.01, 0.5, 1.0, 2.0, 3.0;
@@ -566,8 +565,8 @@ TEST(StencilIndexTest, PairRitzProbeProvesASecondNegativeMode)
     EXPECT_NEAR(negative.lower, -1.0, 1e-9);
     EXPECT_NEAR(negative.upper, -0.01, 1e-9);
     EXPECT_LT(negative.asymmetry, 1e-9);
-    const auto mixed = gpr::optim::probePairRitz(
-        center, masses, basis.col(0), basis.col(2), 1e-3, gradients);
+    const auto mixed = gpr::optim::probePairRitz(center, masses, basis.col(0),
+                                                 basis.col(2), 1e-3, gradients);
     ASSERT_TRUE(mixed.measured);
     EXPECT_GT(mixed.upper, 0.0);
 }
@@ -577,15 +576,15 @@ TEST(StencilIndexTest, PairRitzProbeIsAnUpperBoundOnTheSecondCurvature)
     // Courant--Fischer: on any pair the larger Ritz curvature bounds the
     // second-smallest curvature from above, here with unequal masses.
     Eigen::MatrixXd basis =
-        Eigen::HouseholderQR<Eigen::MatrixXd>(
-            Eigen::MatrixXd::Random(6, 6))
+        Eigen::HouseholderQR<Eigen::MatrixXd>(Eigen::MatrixXd::Random(6, 6))
             .householderQ();
     Eigen::VectorXd curvatures(6);
     curvatures << -2.0, -0.3, 0.1, 0.7, 1.5, 4.0;
     Eigen::VectorXd masses(2);
     masses << 1.0, 12.0;
     Eigen::VectorXd root(6);
-    for (Eigen::Index k = 0; k < 6; ++k) root(k) = std::sqrt(masses(k / 3));
+    for (Eigen::Index k = 0; k < 6; ++k)
+        root(k) = std::sqrt(masses(k / 3));
     // Cartesian Hessian whose mass-weighted form has these curvatures.
     const Eigen::MatrixXd mass_weighted =
         basis * curvatures.asDiagonal() * basis.transpose();
