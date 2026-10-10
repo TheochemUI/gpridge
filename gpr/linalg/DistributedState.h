@@ -914,6 +914,14 @@ public:
         return owner_row == myrow_ && owner_col == mycol_;
     }
 
+    // Row owner on the nprocs x 1 grid. Every rank has column coordinate 0,
+    // so a rank that owns the row owns every column of that row.
+    bool owns_lin_entry(int global_row, int global_col) const
+    {
+        (void)global_col;
+        return (global_row / mb_) % nprocs_ == lin_myrow_;
+    }
+
     /// Local storage of the cached inverse at a global entry this rank
     /// owns, with the leading dimension of the local buffer; entries of the
     /// same block-cyclic block follow at unit row and leading-dimension

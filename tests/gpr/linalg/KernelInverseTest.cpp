@@ -397,6 +397,26 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLT)
     EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
 }
 
+TEST(ScalapackPDPotrfInverseTest, LinearGridSolveMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 11);
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const Eigen::VectorXd x_ref = ref.solve(b);
+
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    int desc[9];
+    auto distributed = state.scatter_lin(K, kFixtureN, kFixtureN, desc);
+    EXPECT_EQ(desc[1], state.lin_context());
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(distributed), desc, kFixtureN));
+    const Eigen::VectorXd x = op.solve(b);
+    const double rel = (x - x_ref).norm() / x_ref.norm();
+    EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
+}
+
 TEST(ScalapackPDPotrfInverseTest,
      PanelStoragePreservesRankLocalLifetimeAndCopyIsolation)
 {
