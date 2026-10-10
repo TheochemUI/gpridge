@@ -2590,10 +2590,9 @@ int main(int argc, char** argv)
                           << ", "
                           << (verdict.weak_higher_order
                                   ? "negative within the weak block"
-                              : verdict.higher_order ? "higher order"
-                              : verdict.weak_uncertified
-                                  ? "uncertified"
-                                  : "certified")
+                              : verdict.higher_order     ? "higher order"
+                              : verdict.weak_uncertified ? "uncertified"
+                                                         : "certified")
                           << ".\n";
             // A midpoint whose weak modes the stencil cannot certify
             // positive, or whose second negative mode is a weak mode, is
@@ -2624,11 +2623,11 @@ int main(int argc, char** argv)
             }
             if (action == gpr::optim::StencilAction::Accept) {
                 if (weak_continuations > 0 && shouldReportProcessStatus())
-                    std::cout << "Weak-mode certification: "
-                              << (verdict.certified ? "certified"
-                                                    : "not certified")
-                              << " after " << weak_continuations
-                              << " continuations.\n";
+                    std::cout
+                        << "Weak-mode certification: "
+                        << (verdict.certified ? "certified" : "not certified")
+                        << " after " << weak_continuations
+                        << " continuations.\n";
                 break;
             }
             // This stencil refused the midpoint, so it was search cost.

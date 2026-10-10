@@ -7183,8 +7183,8 @@ void AtomicDimerTest::verifyWeakModeRestart()
     // without a call.
     EXPECT_FALSE(dimer.restartAlongWeakMode(Eigen::VectorXd(), 0.02,
                                             gpr::Observation(), oracle));
-    EXPECT_FALSE(dimer.restartAlongWeakMode(direction, 0.0,
-                                            gpr::Observation(), oracle));
+    EXPECT_FALSE(
+        dimer.restartAlongWeakMode(direction, 0.0, gpr::Observation(), oracle));
     EXPECT_FALSE(dimer.restartAlongWeakMode(direction.head(3), 0.02,
                                             gpr::Observation(), oracle));
     EXPECT_EQ(dimer.getTotalForceCalls(), measured);

@@ -195,8 +195,7 @@ TEST(StencilIndex, ContinuationRunsWhereTheWeakCurvatureRises)
     // 0.021; at a rate of 1 per Angstrom that is 0.021 A, inside
     // [h, 0.05].
     const auto rising = gpr::optim::weakModeContinuation(
-        weakCertificate(direction, 1.0, h, -0.01), centre_gradient, 0.01,
-        0.05);
+        weakCertificate(direction, 1.0, h, -0.01), centre_gradient, 0.01, 0.05);
     ASSERT_TRUE(rising.valid);
     EXPECT_NEAR(rising.third, 1.0, 1e-12);
     EXPECT_NEAR(rising.direction.dot(direction), 1.0, 1e-12);
@@ -216,8 +215,8 @@ TEST(StencilIndex, ContinuationRunsWhereTheWeakCurvatureRises)
                     .length,
                 h, 1e-12);
     EXPECT_NEAR(gpr::optim::weakModeContinuation(
-                    weakCertificate(direction, 1e-6, h, -0.01),
-                    centre_gradient, 0.01, 0.05)
+                    weakCertificate(direction, 1e-6, h, -0.01), centre_gradient,
+                    0.01, 0.05)
                     .length,
                 0.05, 1e-12);
     EXPECT_NEAR(gpr::optim::weakModeContinuation(
@@ -226,18 +225,17 @@ TEST(StencilIndex, ContinuationRunsWhereTheWeakCurvatureRises)
                     .length,
                 0.05, 1e-12);
     // An unresolved bound lifts by the resolution margin alone.
-    EXPECT_NEAR(
-        gpr::optim::weakModeContinuation(
-            weakCertificate(direction, 1.0, h,
-                            -std::numeric_limits<double>::infinity()),
-            centre_gradient, 0.01, 0.05)
-            .length,
-        h, 1e-12);
+    EXPECT_NEAR(gpr::optim::weakModeContinuation(
+                    weakCertificate(direction, 1.0, h,
+                                    -std::numeric_limits<double>::infinity()),
+                    centre_gradient, 0.01, 0.05)
+                    .length,
+                h, 1e-12);
     // A certificate without a refined weak mode offers no continuation.
     gpr::optim::StencilIndexCertificate bare;
-    EXPECT_FALSE(gpr::optim::weakModeContinuation(bare, centre_gradient, 0.01,
-                                                  0.05)
-                     .valid);
+    EXPECT_FALSE(
+        gpr::optim::weakModeContinuation(bare, centre_gradient, 0.01, 0.05)
+            .valid);
 }
 
 TEST(StencilIndex, WeakNegativeModeIsContinuedAlongItselfUntilCertified)
@@ -284,9 +282,9 @@ TEST(StencilIndex, ContinuationsAreBounded)
 {
     int continuations = 0;
     using gpr::optim::StencilAction;
-    EXPECT_EQ(gpr::optim::nextStencilAction(false, false, false, continuations,
-                                            3),
-              StencilAction::Accept);
+    EXPECT_EQ(
+        gpr::optim::nextStencilAction(false, false, false, continuations, 3),
+        StencilAction::Accept);
     EXPECT_EQ(continuations, 0);
     // A second negative mode of the coarse stencil is left at once.
     EXPECT_EQ(
@@ -294,9 +292,9 @@ TEST(StencilIndex, ContinuationsAreBounded)
         StencilAction::LeaveHigherOrder);
     EXPECT_EQ(continuations, 0);
     for (int round = 1; round <= 3; ++round) {
-        EXPECT_EQ(gpr::optim::nextStencilAction(false, false, true,
-                                                continuations, 3),
-                  StencilAction::ContinueUncertified);
+        EXPECT_EQ(
+            gpr::optim::nextStencilAction(false, false, true, continuations, 3),
+            StencilAction::ContinueUncertified);
         EXPECT_EQ(continuations, round);
     }
     // A mode that stays uncertified ends at the bound with its verdict.
