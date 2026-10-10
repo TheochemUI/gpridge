@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 if [[ -n "${PIXI_PROJECT_ROOT:-}" ]]; then
     ROOT="${PIXI_PROJECT_ROOT}"
@@ -38,6 +39,12 @@ sha256sum "${ARCHIVE}"
 tar -xzf "${ARCHIVE}" -C "${WORK_DIR}"
 
 cd "${BUILD_DIR}"
+if [[ ${VERSION} == 3.5 ]]; then
+    # BFD uses void pointers and formats addresses with the owning object.
+    # Its static library also needs the sframe and zstd dependencies.
+    patch -p1 < "${SCRIPT_DIR}/patches/mpip/3.5-bfd.patch"
+    autoconf
+fi
 CC=mpicc F77=no ./configure --prefix="${PREFIX}" --disable-fortranxlate
 make -j"${GPR_MPIP_JOBS:-4}"
 make install
