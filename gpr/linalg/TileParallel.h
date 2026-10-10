@@ -48,7 +48,13 @@ public:
     template <class F>
     void run(long count, F&& fn)
     {
-        const int threads = tileThreadCount().load();
+        runWith(tileThreadCount().load(), count, std::forward<F>(fn));
+    }
+
+    /// run() with an explicit thread count in place of the configured one.
+    template <class F>
+    void runWith(int threads, long count, F&& fn)
+    {
         if (count <= 0) return;
         if (threads <= 1 || count == 1 || in_worker()) {
             for (long i = 0; i < count; ++i)
@@ -66,7 +72,8 @@ public:
             error_ = nullptr;
             // Only as many workers as there are items beyond the caller's own.
             wanted_ = static_cast<int>(
-                std::min<long>(count - 1, static_cast<long>(workers_.size())));
+                std::min<long>({count - 1, static_cast<long>(workers_.size()),
+                                static_cast<long>(threads - 1)}));
             busy_ = wanted_;
             ++generation_;
         }
