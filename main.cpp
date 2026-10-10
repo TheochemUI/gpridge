@@ -468,7 +468,7 @@ struct CliArgs {
     double oracle_stencil_step = 0.01;
     /// Continuations the search may take from a midpoint whose weak modes
     /// the complete stencil cannot certify positive.
-    int weak_mode_continuations = 0;
+    int weak_mode_continuations = 3;
     std::string config_file;  // --config params.bin
     std::string gp_environment_types;
     bool gp_active_posterior = false;
@@ -978,9 +978,8 @@ CliArgs parseCli(int argc, char** argv)
             .argName("COUNT")
             .help("continuations along the softest weak mode from a midpoint "
                   "whose weak modes the complete stencil cannot certify "
-                  "positive or whose second negative mode is weak; default 0 "
-                  "returns "
-                  "or leaves it at once")
+                  "positive or whose second negative mode is weak; default 3; "
+                  "0 returns or leaves it at once")
             .handler([&](std::string_view value) {
                 const double count = parseCliDouble(value);
                 if (!(count >= 0.0) || count != std::floor(count) ||
