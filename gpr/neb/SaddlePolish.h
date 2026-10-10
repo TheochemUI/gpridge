@@ -89,8 +89,7 @@ struct ClimbingImageIndexCertificate {
     const NEBOracle& oracle, ActiveLearningSession& session,
     const Eigen::VectorXd& x_ci, double e_ci, const Eigen::VectorXd& g_ci,
     double hessian_fd_step, double max_move, double force_tol,
-    const NEBBatchOracle* batch_oracle = nullptr,
-    Eigen::Index batch_chunk = 0);
+    const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0);
 
 /// Whole-band resolution check on the surrogate: the climbing image must
 /// be at least as high as each segment midpoint's energy mean plus two

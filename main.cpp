@@ -535,7 +535,7 @@ struct CliArgs {
     bool nn_auto = true;     // --radius-only disables radius-seeded NN default
     int linalg_threads = 1;  // --linalg-threads
     long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
-    int kernel_threads = 1;  // --kernel-threads
+    int kernel_threads = 1;       // --kernel-threads
     std::string environment_gpu_library;
     std::string training_product_library;
     std::string variance_convention = "latent";  // --gp-variance-convention

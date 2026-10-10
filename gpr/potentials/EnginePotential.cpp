@@ -39,7 +39,8 @@ std::string torchLibraryDirectory(void* handle)
     }
     // The link map is one chain over every object of the namespace; the
     // engine's own entry sits somewhere inside it.
-    while (map->l_prev != nullptr) map = map->l_prev;
+    while (map->l_prev != nullptr)
+        map = map->l_prev;
     for (; map != nullptr; map = map->l_next) {
         if (map->l_name == nullptr) continue;
         const std::string name(map->l_name);
@@ -127,8 +128,7 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
             const char* e = dlerror();
             const std::string loader_error = e != nullptr ? e : "unknown";
             dlclose(handle);
-            err = "dlopen " + cuda_library + ": " +
-                  loader_error +
+            err = "dlopen " + cuda_library + ": " + loader_error +
                   " (a CUDA device needs the CUDA build of torch next to "
                   "the engine's libtorch_cpu)";
             return nullptr;
