@@ -199,6 +199,96 @@ TEST(ScalapackBackendTest, VectorSolvesMatchMatrixSolvesAcrossGrids)
 }
 #endif
 
+#if defined(GPR_LINALG_SCALAPACK) && !defined(GPR_LINALG_SLATE)
+// The reproducible factorization gives the same factor, solution and
+// log-determinant bits on every process grid; the library routines agree
+// with the dense factorization to rounding. Switching the mode drops the
+// cached factor.
+TEST(ScalapackBackendTest, LinalgModeSelectsReproducibleOrLibraryFactorization)
+{
+    using gpr::linalg::DistributedFactorization;
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    const DistributedFactorization previous = state.factorization();
+
+    const int n = 37;
+    gpr::EigenMatrix factor_input = gpr::EigenMatrix::Zero(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            factor_input(i, j) = ((7 * i + 3 * j) % 11 - 5) / 16.0;
+    const gpr::EigenMatrix C =
+        factor_input * factor_input.transpose() +
+        static_cast<double>(n) * gpr::EigenMatrix::Identity(n, n);
+    Eigen::VectorXd rhs(n);
+    for (int i = 0; i < n; ++i)
+        rhs(i) = (i % 5 - 2) / 4.0;
+    const Eigen::VectorXd dense_solution = C.llt().solve(rhs);
+    // log_det_cholesky returns the sum of the logarithms of diag(L).
+    const gpr::EigenMatrix dense_factor = C.llt().matrixL();
+    const double dense_log_det = dense_factor.diagonal().array().log().sum();
+
+    for (const DistributedFactorization mode:
+         {DistributedFactorization::Reproducible,
+          DistributedFactorization::Library}) {
+        state.set_factorization(mode);
+        ASSERT_EQ(state.factorization(), mode);
+        ASSERT_EQ(gpr::linalg::distributedFactorization(), mode);
+        bool have_reference = false;
+        gpr::EigenMatrix reference_factor;
+        Eigen::VectorXd reference_solution;
+        double reference_log_det = 0.0;
+        for (const int rows: {1, ranks, 0}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "mode="
+                         << gpr::linalg::distributedFactorizationName(mode)
+                         << " grid rows=" << rows);
+            ScopedDistributedGrid grid(4, rows);
+            gpr::EigenMatrix L;
+            ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+            const gpr::EigenMatrix factor = gather_cached_L(true);
+            const gpr::EigenMatrix cached;
+            const Eigen::VectorXd forward =
+                gpr::linalg::forward_solve(cached, rhs);
+            const Eigen::VectorXd solution =
+                gpr::linalg::back_solve(cached, forward);
+            const double log_det = gpr::linalg::log_det_cholesky(cached);
+            ASSERT_EQ(factor.rows(), n);
+            ASSERT_EQ(solution.size(), n);
+            EXPECT_LE((solution - dense_solution).lpNorm<Eigen::Infinity>(),
+                      1e-12);
+            EXPECT_NEAR(log_det, dense_log_det, 1e-11);
+            if (mode == DistributedFactorization::Library) continue;
+            if (!have_reference) {
+                reference_factor = factor;
+                reference_solution = solution;
+                reference_log_det = log_det;
+                have_reference = true;
+                continue;
+            }
+            EXPECT_EQ(std::memcmp(factor.data(), reference_factor.data(),
+                                  sizeof(double) * n * n),
+                      0);
+            EXPECT_EQ(std::memcmp(solution.data(), reference_solution.data(),
+                                  sizeof(double) * n),
+                      0);
+            EXPECT_EQ(std::memcmp(&log_det, &reference_log_det,
+                                  sizeof(double)),
+                      0);
+        }
+    }
+
+    // A factor cached under one mode is not served under the other.
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+    ASSERT_TRUE(state.has_cached_L());
+    state.set_factorization(DistributedFactorization::Reproducible);
+    EXPECT_FALSE(state.has_cached_L());
+    EXPECT_FALSE(state.has_cached_inv());
+    state.set_factorization(previous);
+}
+#endif
+
 TEST(ScalapackBackendTest, CholeskyPD)
 {
     gpr::EigenMatrix C = make_spd_3x3();
