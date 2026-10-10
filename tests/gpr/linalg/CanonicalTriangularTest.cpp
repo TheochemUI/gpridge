@@ -11,6 +11,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <vector>
@@ -19,7 +20,10 @@
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/DistributedState.h"
 #include "gpr/linalg/ExactSum.h"
+#include "gpr/linalg/FixedOrderKernels.h"
 #include "gpr/linalg/ScalapackBackend.h"
+#include "gpr/linalg/TrainingProduct.h"
+#include "gpr/linalg/schemeii/SchemeII.h"
 
 namespace {
 
@@ -80,7 +84,7 @@ int span(int t, int n, int nb)
 }
 
 // Serial evaluation of the tile Cholesky (same operations, same order).
-Mat refPotrf(Mat a, int nb)
+Mat refPotrfTiles(Mat a, int nb)
 {
     const int n = static_cast<int>(a.rows());
     const int nt = tilesOf(n, nb);
@@ -113,7 +117,7 @@ Mat refPotrf(Mat a, int nb)
 }
 
 // Serial tile triangular solve T X = B; T lower (forward) or upper.
-Mat refTrsm(const Mat& t, Mat b, int nb, bool forward, bool lower_rhs)
+Mat refTrsmTiles(const Mat& t, Mat b, int nb, bool forward, bool lower_rhs)
 {
     const int n = static_cast<int>(t.rows());
     const int ncols = static_cast<int>(b.cols());
@@ -147,6 +151,121 @@ Mat refTrsm(const Mat& t, Mat b, int nb, bool forward, bool lower_rhs)
             }
     }
     return b;
+}
+
+// With a Scheme II engine configured the kernels run the exact algorithm:
+// fixed-order diagonal and panel work, fixed-order updates inside an outer
+// block of exactOuterWidth() rows, one exact product per outer block for the
+// rest of the trailing matrix. The serial references below evaluate the
+// same operations on whole matrices; an exact product does not depend on
+// how its rows and columns are partitioned.
+std::shared_ptr<const gpr::linalg::schemeii::Context> g_exact;
+
+Mat refPotrfExact(Mat a, int nb)
+{
+    namespace fixed = gpr::linalg::fixed;
+    const int n = static_cast<int>(a.rows());
+    const int nt = tilesOf(n, nb);
+    const int outer = std::max(1, canonical::exactOuterWidth() / nb);
+    for (int t0 = 0; t0 < nt; t0 += outer) {
+        const int t1 = std::min(nt, t0 + outer);
+        for (int k = t0; k < t1; ++k) {
+            const int bk = span(k, n, nb);
+            double* diag =
+                a.data() + k * nb + static_cast<Eigen::Index>(k) * nb * n;
+            if (!fixed::choleskyLower(diag, n, bk)) return a;
+            for (int c = 1; c < bk; ++c)
+                for (int r = 0; r < c; ++r)
+                    diag[r + static_cast<Eigen::Index>(c) * n] = 0.0;
+            const int below = n - (k * nb + bk);
+            if (below > 0)
+                fixed::solveRightLowerTranspose(diag, n, bk, diag + bk, n,
+                                                below);
+            for (int j = k + 1; j < t1; ++j)
+                for (int i = j; i < nt; ++i) {
+                    const int bi = span(i, n, nb), bj = span(j, n, nb);
+                    fixed::subtractProductTransposed(
+                        a.data() + i * nb +
+                            static_cast<Eigen::Index>(k) * nb * n,
+                        n,
+                        a.data() + j * nb +
+                            static_cast<Eigen::Index>(k) * nb * n,
+                        n,
+                        a.data() + i * nb +
+                            static_cast<Eigen::Index>(j) * nb * n,
+                        n, bi, bj, bk);
+                }
+        }
+        if (t1 >= nt) continue;
+        const int r0 = t1 * nb, width = t1 * nb - t0 * nb, rest = n - r0;
+        const Mat panel = a.block(r0, t0 * nb, rest, width);
+        Mat update = a.block(r0, r0, rest, rest);
+        g_exact->gemm(false, true, rest, rest, width, -1.0, panel.data(), rest,
+                      panel.data(), rest, 1.0, update.data(), rest);
+        for (int j = t1; j < nt; ++j)
+            for (int i = j; i < nt; ++i)
+                a.block(i * nb, j * nb, span(i, n, nb), span(j, n, nb)) =
+                    update.block((i - t1) * nb, (j - t1) * nb, span(i, n, nb),
+                                 span(j, n, nb));
+    }
+    return a;
+}
+
+Mat refTrsmExact(const Mat& t, Mat b, int nb, bool forward, bool lower_rhs)
+{
+    namespace fixed = gpr::linalg::fixed;
+    const int n = static_cast<int>(t.rows());
+    const int ncols = static_cast<int>(b.cols());
+    const int nt = tilesOf(n, nb), nc = tilesOf(ncols, nb);
+    for (int s = 0; s < nt; ++s) {
+        const int k = forward ? s : nt - 1 - s;
+        const int bk = span(k, n, nb);
+        const Mat d = t.block(k * nb, k * nb, bk, bk);
+        for (int j = 0; j < nc; ++j) {
+            if (lower_rhs && j > k) continue;
+            const int bj = span(j, ncols, nb);
+            Mat x = b.block(k * nb, j * nb, bk, bj);
+            fixed::solveLeftTriangular(d.data(), bk, bk, forward, x.data(), bk,
+                                       bj);
+            b.block(k * nb, j * nb, bk, bj) = x;
+        }
+        const int first = forward ? k + 1 : 0;
+        const int last = forward ? nt : k;
+        if (first >= last) continue;
+        const int r0 = first * nb;
+        const int rows = (last - 1) * nb + span(last - 1, n, nb) - r0;
+        const int active = lower_rhs ? std::min(nc, k + 1) : nc;
+        const int width = (active - 1) * nb + span(active - 1, ncols, nb);
+        const Mat p = t.block(r0, k * nb, rows, bk);
+        const Mat x = b.block(k * nb, 0, bk, width);
+        Mat update = b.block(r0, 0, rows, width);
+        if (ncols >= canonical::kExactMinColumns)
+            g_exact->gemm(false, false, rows, width, bk, -1.0, p.data(), rows,
+                          x.data(), bk, 1.0, update.data(), rows);
+        else
+            fixed::subtractProduct(p.data(), rows, false, x.data(), bk,
+                                   update.data(), rows, rows, width, bk);
+        for (int i = first; i < last; ++i)
+            for (int j = 0; j < active; ++j) {
+                if (lower_rhs && j > i) continue;
+                b.block(i * nb, j * nb, span(i, n, nb), span(j, ncols, nb)) =
+                    update.block((i - first) * nb, j * nb, span(i, n, nb),
+                                 span(j, ncols, nb));
+            }
+    }
+    return b;
+}
+
+Mat refPotrf(Mat a, int nb)
+{
+    return g_exact ? refPotrfExact(std::move(a), nb)
+                   : refPotrfTiles(std::move(a), nb);
+}
+
+Mat refTrsm(const Mat& t, Mat b, int nb, bool forward, bool lower_rhs)
+{
+    return g_exact ? refTrsmExact(t, std::move(b), nb, forward, lower_rhs)
+                   : refTrsmTiles(t, std::move(b), nb, forward, lower_rhs);
 }
 
 Mat tileUpper(const Mat& l, int nb)
@@ -196,7 +315,7 @@ void exerciseGrid(DistributedState& st, int n, int nb)
           "Cholesky reconstructs the matrix" + tag);
 
     // Solves with one and several right-hand sides.
-    for (int ncols: {1, 5, nb + 3}) {
+    for (int ncols: {1, 5, nb + 3, 2 * nb + 9}) {
         Mat rhs = makeSpd(std::max(n, ncols), 77).topLeftCorner(n, ncols);
         int desc_b[9];
         std::vector<double> work = st.scatter(rhs, n, ncols, desc_b);
@@ -423,6 +542,12 @@ int main(int argc, char** argv)
 {
     (void)argc;
     (void)argv;
+    // GPR_TRAINING_PRODUCT_LIB=scheme2:... runs the exact kernels.
+    if (const char* spec = std::getenv("GPR_TRAINING_PRODUCT_LIB");
+        spec && *spec) {
+        gpr::linalg::configureTrainingProductLibrary(spec);
+        g_exact = gpr::linalg::schemeIIContext();
+    }
     DistributedState& st = DistributedState::instance();
     st.initialize();
     g_rank = st.myrank();
@@ -433,7 +558,7 @@ int main(int argc, char** argv)
             if (np % nprow != 0) continue;
             st.configure(nb, nprow);
             st.initialize();
-            for (int n: {1, 7, 13, 26, 40, 61, 100}) {
+            for (int n: {1, 7, 13, 26, 40, 61, 100, 133}) {
                 exerciseGrid(st, n, nb);
                 exerciseReductions(st, n, nb);
             }
