@@ -263,6 +263,24 @@ struct RowReplica {
     using ConstTile =
         Eigen::Map<const Eigen::MatrixXd, 0, Eigen::OuterStride<>>;
 
+    /// Doubles between consecutive packed tiles of tile row i: whole
+    /// multiples of eight, so every packed tile starts 64-byte aligned.
+    std::size_t stride(int i) const
+    {
+        return AlignedBuffer::padded(static_cast<std::size_t>(g.span(i, n)) *
+                                     g.nb);
+    }
+
+    /// Packed tile (i, k), aligned with its row count as leading dimension,
+    /// or null when the replica is a view of the distributed storage.
+    const double* packedTile(int i, int k) const
+    {
+        if (packed == nullptr) return nullptr;
+        const int first = lower ? 0 : i;
+        return packed + row_offset[static_cast<std::size_t>(i / g.nprow)] +
+               static_cast<std::size_t>(k - first) * stride(i);
+    }
+
     ConstTile tile(int i, int k) const
     {
         const int bi = g.span(i, n), bk = g.span(k, n);
@@ -272,13 +290,16 @@ struct RowReplica {
                                  static_cast<std::size_t>(k / g.npcol) * g.nb *
                                      static_cast<std::size_t>(lld),
                              bi, bk, Eigen::OuterStride<>(lld));
-        const int first = lower ? 0 : i;
-        return ConstTile(packed +
-                             row_offset[static_cast<std::size_t>(i / g.nprow)] +
-                             static_cast<std::size_t>(k - first) * bi * g.nb,
-                         bi, bk, Eigen::OuterStride<>(bi));
+        return ConstTile(packedTile(i, k), bi, bk, Eigen::OuterStride<>(bi));
     }
 };
+
+/// First 64-byte aligned address in storage.
+inline double* alignedStart(std::vector<double>& storage) noexcept
+{
+    const auto address = reinterpret_cast<std::uintptr_t>(storage.data());
+    return storage.data() + ((64 - address % 64) % 64) / sizeof(double);
+}
 
 /// Fills storage with the replica of the tiles of M and returns a view of it.
 inline RowReplica buildRowReplica(DistributedState& st, const double* M,
@@ -297,7 +318,6 @@ inline RowReplica buildRowReplica(DistributedState& st, const double* M,
     }
     DistributedState::TileCommunicators comms = st.tile_communicators();
     const int tiles = g.tiles(n);
-    const int nb = g.nb;
     const auto range = [&](int i, int& first, int& last) {
         first = lower ? 0 : i;
         last = lower ? i : tiles - 1;
@@ -308,12 +328,11 @@ inline RowReplica buildRowReplica(DistributedState& st, const double* M,
         rep.row_offset.push_back(packed_size);
         int first, last;
         range(i, first, last);
-        for (int k = first; k <= last; ++k)
-            packed_size +=
-                static_cast<std::size_t>(g.span(i, n)) * g.span(k, n);
+        packed_size +=
+            static_cast<std::size_t>(last - first + 1) * rep.stride(i);
     }
     if (!fill) {
-        rep.packed = storage.data();
+        rep.packed = alignedStart(storage);
         return rep;
     }
     std::vector<int> counts(static_cast<std::size_t>(g.npcol), 0),
@@ -352,7 +371,9 @@ inline RowReplica buildRowReplica(DistributedState& st, const double* M,
                    MPI_DOUBLE, gathered.data(), counts.data(), displs.data(),
                    MPI_DOUBLE, comms.row);
     // Repack by tile row.
-    storage.assign(packed_size, 0.0);
+    // Eight spare doubles leave room to start the packed tiles aligned.
+    storage.assign(packed_size + 8, 0.0);
+    double* const packed = alignedStart(storage);
     std::vector<std::size_t> cursor(static_cast<std::size_t>(g.npcol));
     for (int c = 0; c < g.npcol; ++c)
         cursor[static_cast<std::size_t>(c)] =
@@ -365,8 +386,8 @@ inline RowReplica buildRowReplica(DistributedState& st, const double* M,
             const int bk = g.span(k, n);
             const int c = k % g.npcol;
             Eigen::Map<Eigen::MatrixXd>(
-                storage.data() + rep.row_offset[static_cast<std::size_t>(r)] +
-                    static_cast<std::size_t>(k - first) * bi * nb,
+                packed + rep.row_offset[static_cast<std::size_t>(r)] +
+                    static_cast<std::size_t>(k - first) * rep.stride(i),
                 bi, bk) =
                 Eigen::Map<const Eigen::MatrixXd>(
                     gathered.data() + cursor[static_cast<std::size_t>(c)], bi,
@@ -375,7 +396,7 @@ inline RowReplica buildRowReplica(DistributedState& st, const double* M,
                 static_cast<std::size_t>(bi) * bk;
         }
     }
-    rep.packed = storage.data();
+    rep.packed = packed;
     return rep;
 }
 
@@ -418,11 +439,19 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     for (int j = g.mycol; j < col_tiles; j += g.npcol)
         my_col_tiles.push_back(j);
 
-    std::vector<double> diagonal, solved, panel, left_stack;
+    // The solved block row and the broadcast panel are packed aligned, so
+    // the update products read them in place.
+    std::vector<double> diagonal;
+    AlignedBuffer solved_store, panel_store;
+    std::vector<double> left_stack;
     std::vector<int> active_cols, active_rows;
     const auto exact = schemeIIContext();
     std::vector<std::size_t> col_offset, row_offset;
-    Eigen::MatrixXd scratch;
+    // Tiles are packed at aligned offsets for the tile kernels; the Scheme
+    // II products read the solved block row as one dense matrix.
+    const auto pad = [&](std::size_t count) {
+        return exact ? count : AlignedBuffer::padded(count);
+    };
 
     for (int step = 0; step < row_tiles; ++step) {
         const int k = forward ? step : row_tiles - 1 - step;
@@ -438,9 +467,9 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             if (lower_rhs && j > k) continue;
             active_cols.push_back(j);
             col_offset.push_back(solved_size);
-            solved_size += static_cast<std::size_t>(bk) * g.span(j, ncols);
+            solved_size += pad(static_cast<std::size_t>(bk) * g.span(j, ncols));
         }
-        solved.assign(solved_size, 0.0);
+        double* const solved = solved_store.reserve(solved_size);
 
         // Row k of the solution: the diagonal tile is shared along the
         // process row that owns the block row, each owner solves its tiles.
@@ -459,33 +488,35 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                 MPI_Bcast(diagonal.data(), bk * bk, MPI_DOUBLE, kc, comms.row);
             }
             Eigen::Map<const Eigen::MatrixXd> d(diagonal.data(), bk, bk);
-            for (std::size_t q = 0; q < active_cols.size(); ++q) {
+            // One aligned copy of the diagonal tile serves every column.
+            AlignedTile factor(d);
+            // Columns are independent; each solve runs on one thread.
+            parallelFor(static_cast<long>(active_cols.size()), [&](long c) {
+                const std::size_t q = static_cast<std::size_t>(c);
                 const int j = active_cols[q];
                 const int bj = g.span(j, ncols);
                 TileMap target = tileAt(B, lld_b, g, k, j, bk, bj);
                 if (exact) {
                     fixed::solveLeftTriangular(diagonal.data(), bk, bk, forward,
                                                target.data(), lld_b, bj);
-                    Eigen::Map<Eigen::MatrixXd>(solved.data() + col_offset[q],
-                                                bk, bj) = target;
-                    continue;
+                    Eigen::Map<Eigen::MatrixXd>(solved + col_offset[q], bk,
+                                                bj) = target;
+                    return;
                 }
-                AlignedTile factor(d), rhs(target);
+                AlignedMap rhs(solved + col_offset[q], bk, bj);
+                rhs = target;
                 if (forward)
                     factor.map().triangularView<Eigen::Lower>().solveInPlace(
-                        rhs.map());
+                        rhs);
                 else
                     factor.map().triangularView<Eigen::Upper>().solveInPlace(
-                        rhs.map());
-                scratch = rhs.map();
-                target = scratch;
-                Eigen::Map<Eigen::MatrixXd>(solved.data() + col_offset[q], bk,
-                                            bj) = scratch;
-            }
+                        rhs);
+                target = rhs;
+            });
         }
         if (solved_size > 0)
-            MPI_Bcast(solved.data(), static_cast<int>(solved_size), MPI_DOUBLE,
-                      kr, comms.col);
+            MPI_Bcast(solved, static_cast<int>(solved_size), MPI_DOUBLE, kr,
+                      comms.col);
 
         // Panel of T below (forward) or above (backward) the diagonal tile,
         // restricted to the tile rows of this process row.
@@ -498,27 +529,24 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
         for (int i = start; i < last; i += g.nprow) {
             active_rows.push_back(i);
             row_offset.push_back(panel_size);
-            panel_size += static_cast<std::size_t>(g.span(i, n)) * bk;
+            panel_size += pad(static_cast<std::size_t>(g.span(i, n)) * bk);
         }
-        if (active_rows.empty() || active_cols.empty()) {
-            // Still participate in the row broadcast so that the process
-            // row's collective counts agree.
-        }
+        double* const panel =
+            replica == nullptr ? panel_store.reserve(panel_size) : nullptr;
         if (replica == nullptr) {
-            panel.assign(panel_size, 0.0);
             if (g.mycol == kc) {
                 for (std::size_t q = 0; q < active_rows.size(); ++q) {
                     const int i = active_rows[q];
                     const int bi = g.span(i, n);
                     TileMap source =
                         tileAt(const_cast<double*>(T), lld_t, g, i, k, bi, bk);
-                    Eigen::Map<Eigen::MatrixXd>(panel.data() + row_offset[q],
-                                                bi, bk) = source;
+                    Eigen::Map<Eigen::MatrixXd>(panel + row_offset[q], bi, bk) =
+                        source;
                 }
             }
             if (panel_size > 0)
-                MPI_Bcast(panel.data(), static_cast<int>(panel_size),
-                          MPI_DOUBLE, kc, comms.row);
+                MPI_Bcast(panel, static_cast<int>(panel_size), MPI_DOUBLE, kc,
+                          comms.row);
         }
 
         // Update: B_ij -= T_ik X_kj. With a Scheme II engine: one exact
@@ -545,7 +573,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     out = replica->tile(i, k);
                 else
                     out = Eigen::Map<const Eigen::MatrixXd>(
-                        panel.data() + row_offset[q], bi, bk);
+                        panel + row_offset[q], bi, bk);
             }
             // Rows of the output for active column q: all active rows, or
             // with a lower right-hand side the rows i >= j.
@@ -569,7 +597,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     left_stack.data(), static_cast<std::int64_t>(total_rows),
                     false, static_cast<std::int64_t>(total_rows), bk, plan);
                 const schemeii::Operand right = exact->prepareColumns(
-                    solved.data(), bk, false, bk,
+                    solved, bk, false, bk,
                     static_cast<std::int64_t>(solved_size / bk), plan);
                 std::vector<schemeii::Task> tasks;
                 for (std::size_t qj = 0; qj < active_cols.size(); ++qj) {
@@ -592,8 +620,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     fixed::subtractProduct(
                         left_stack.data() + stacked[qi],
                         static_cast<std::int64_t>(total_rows), false,
-                        solved.data() + col_offset[qj], bk, target_of(qi, j),
-                        lld_b,
+                        solved + col_offset[qj], bk, target_of(qi, j), lld_b,
                         static_cast<std::int64_t>(total_rows - stacked[qi]),
                         g.span(j, ncols), bk);
                 });
@@ -612,17 +639,20 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             if (lower_rhs && j > i) return;
             const int bi = g.span(i, n);
             const int bj = g.span(j, ncols);
-            Eigen::Map<const Eigen::MatrixXd> x(solved.data() + col_offset[qj],
-                                                bk, bj);
+            const AlignedMap right(solved + col_offset[qj], bk, bj);
             TileMap target = tileAt(B, lld_b, g, i, j, bi, bj);
-            AlignedTile result(target), right(x);
-            if (replica != nullptr) {
-                AlignedTile left(replica->tile(i, k));
-                result.map().noalias() -= left.map() * right.map();
+            AlignedTile result(target);
+            if (replica == nullptr) {
+                const AlignedMap left(panel + row_offset[qi], bi, bk);
+                result.map().noalias() -= left * right;
+            } else if (const double* packed = replica->packedTile(i, k)) {
+                const AlignedMap left(const_cast<double*>(packed), bi, bk);
+                result.map().noalias() -= left * right;
             } else {
-                AlignedTile left(Eigen::Map<const Eigen::MatrixXd>(
-                    panel.data() + row_offset[qi], bi, bk));
-                result.map().noalias() -= left.map() * right.map();
+                // A view of the distributed storage keeps its leading
+                // dimension; the kernel reads an aligned copy.
+                AlignedTile left(replica->tile(i, k));
+                result.map().noalias() -= left.map() * right;
             }
             target = result.map();
         });
