@@ -35,9 +35,15 @@ std::vector<std::string> engineSpecs()
     if (const char* dnnl = std::getenv("GPR_SCHEME2_ONEDNN"); dnnl && *dnnl)
         specs.push_back(std::string("scheme2:int8:provider=onednn:library=") +
                         dnnl);
-    if (const char* cuda = std::getenv("GPR_SCHEME2_CUDA"); cuda && *cuda)
+    // The CUDA provider twice: every run on the device (device_min=0), and
+    // with its default size threshold, below which runs stay on the host.
+    if (const char* cuda = std::getenv("GPR_SCHEME2_CUDA"); cuda && *cuda) {
+        specs.push_back(
+            std::string("scheme2:int8:provider=cuda:device_min=0:library=") +
+            cuda);
         specs.push_back(std::string("scheme2:int8:provider=cuda:library=") +
                         cuda);
+    }
     return specs;
 }
 

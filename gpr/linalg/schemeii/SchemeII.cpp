@@ -295,6 +295,9 @@ Options parseOptions(std::string_view spec)
             options.library = value;
         else if (key == "device")
             options.device = static_cast<int>(integer(value, "device"));
+        else if (key == "device_min")
+            options.device_min =
+                static_cast<double>(integer(value, "device_min"));
         else if (key == "block_rows")
             options.block_rows = integer(value, "block_rows");
         else if (key == "block_cols")
@@ -1405,6 +1408,60 @@ struct Context::Impl {
         return finite;
     }
 
+    // A small run of the CUDA provider on the host: an FP64 engine with the
+    // same bits prepares the operands from their values and exponents and
+    // returns the same entries (SchemeII.h: an entry depends on its row, its
+    // column and bits only).
+    mutable std::mutex host_mutex;
+    mutable std::vector<std::pair<int, std::unique_ptr<Context>>> host_engines;
+
+    const Context& hostEngine(int bits) const
+    {
+        std::lock_guard lock(host_mutex);
+        for (const auto& [b, engine]: host_engines)
+            if (b == bits) return *engine;
+        Options fp64;
+        fp64.engine = Engine::Fp64;
+        fp64.bits = bits;
+        fp64.threads = options.threads;
+        fp64.block_rows = options.block_rows;
+        fp64.block_cols = options.block_cols;
+        auto engine = std::make_unique<Context>(fp64);
+        engine->setThreadSource(thread_source);
+        host_engines.emplace_back(bits, std::move(engine));
+        return *host_engines.back().second;
+    }
+
+    void runHost(std::span<const Task> tasks, const Table& tab) const
+    {
+        const Context& host = hostEngine(tab.plan.bits);
+        const Plan plan = host.plan(tab.plan.k);
+        if (plan.bits != tab.plan.bits)
+            throw std::logic_error("Scheme II host engine with other bits");
+        std::vector<const Operand::Data*> unique;
+        std::vector<Operand> prepared;
+        const auto operand = [&](const Operand::Data* d) -> const Operand* {
+            for (std::size_t q = 0; q < unique.size(); ++q)
+                if (unique[q] == d) return &prepared[q];
+            const bool transpose = d->rows ? d->l_contiguous : !d->l_contiguous;
+            unique.push_back(d);
+            prepared.push_back(host.impl_->prepare(
+                d->rows, d->source, d->source_ld, transpose, d->extent,
+                d->depth, plan, d->exponents.data(), false, true));
+            return &prepared.back();
+        };
+        prepared.reserve(2 * tasks.size());
+        std::vector<Task> mapped;
+        for (const Task& task: tasks) {
+            if (task.m <= 0 || task.n <= 0) continue;
+            Task t = task;
+            t.rows = operand(task.rows->data_.get());
+            t.cols = operand(task.cols->data_.get());
+            mapped.push_back(t);
+        }
+        host.run(mapped);
+    }
+
     // Every task of a run on the device: operands cross the bus once, the
     // device returns the unscaled products and the host applies alpha and
     // beta with finishColumn.
@@ -1568,7 +1625,16 @@ struct Context::Impl {
                     "Scheme II operand from another plan");
         if (options.engine == Engine::Int8 &&
             options.provider == Int8Provider::Cuda) {
-            runDevice(tasks, tab);
+            double work = 0.0;
+            for (const Task& task: tasks)
+                if (task.m > 0 && task.n > 0)
+                    work += static_cast<double>(task.m) *
+                            static_cast<double>(task.n) *
+                            static_cast<double>(depth);
+            if (work < options.device_min)
+                runHost(tasks, tab);
+            else
+                runDevice(tasks, tab);
             return;
         }
         const BlasThreads& blas = blasThreads();

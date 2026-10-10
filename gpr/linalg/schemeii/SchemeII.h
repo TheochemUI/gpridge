@@ -79,10 +79,16 @@ struct Options {
     /// Bytes of prepared operand residues in one Context::gemm call; larger
     /// products are processed in row and column panels.
     std::size_t panel_bytes = std::size_t{2} << 30;
+    /// provider=cuda: runs whose products total fewer multiply-adds
+    /// (sum of m n k) stay on the host, in an FP64 engine with the same bits
+    /// and therefore the same results; transfers and launches would cost
+    /// more than the product.
+    double device_min = 1073741824.0;
 };
 
 /// Parses "scheme2:<fp64|int8>[:bits=B][:moduli=N][:provider=P]
-/// [:library=PATH][:device=D][:threads=T][:block_rows=R][:block_cols=C]".
+/// [:library=PATH][:device=D][:device_min=W][:threads=T][:block_rows=R]
+/// [:block_cols=C]".
 /// provider=cuda multiplies on INT8 tensor cores through
 /// libgpr_scheme2_cuda.so (CudaEngine.h) and returns the bits of the CPU
 /// providers: residues are prepared on the host, every product and
