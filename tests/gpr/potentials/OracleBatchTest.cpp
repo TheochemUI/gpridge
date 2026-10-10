@@ -7,6 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -168,6 +171,38 @@ TEST(OracleBatch, EveryRankAgreesOnTheOwnersValuesBitForBit)
                   ref_energy[static_cast<std::size_t>(i)]);
         for (Eigen::Index j = 0; j < D; ++j)
             EXPECT_EQ(gradient(i, j), ref_gradient(i, j));
+    }
+}
+
+TEST(OracleBatch, CollectivePreservesSignedZeroAndExtremeFiniteValues)
+{
+    initializeMpi();
+    const auto layout = pot::OracleBatchLayout::world();
+    const std::vector<double> reference = {
+        -0.0, 0.0, std::numeric_limits<double>::denorm_min(),
+        -std::numeric_limits<double>::denorm_min(),
+        std::numeric_limits<double>::max(),
+        -std::numeric_limits<double>::max(), std::nextafter(1.0, 2.0)};
+    std::vector<double> energy(reference.size(), 0.0);
+    Eigen::MatrixXd gradient = Eigen::MatrixXd::Zero(reference.size(), 3);
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        if (pot::oracleBatchOwner(i, reference.size(), layout) != layout.rank)
+            continue;
+        energy[i] = reference[i];
+        for (Eigen::Index j = 0; j < gradient.cols(); ++j)
+            gradient(i, j) = reference[(i + j) % reference.size()];
+    }
+    pot::allreduceOwnedOracleValues(energy, gradient, layout);
+    const auto bits = [](double value) {
+        std::uint64_t result;
+        std::memcpy(&result, &value, sizeof result);
+        return result;
+    };
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        EXPECT_EQ(bits(energy[i]), bits(reference[i])) << i;
+        for (Eigen::Index j = 0; j < gradient.cols(); ++j)
+            EXPECT_EQ(bits(gradient(i, j)),
+                      bits(reference[(i + j) % reference.size()])) << i << ',' << j;
     }
 }
 
