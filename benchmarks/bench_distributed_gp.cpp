@@ -77,7 +77,8 @@ struct Options {
         "\nusage: bench_distributed_gp --n N [--dim D] [--nb NB] [--nprow R]"
         " [--threads T] [--linalg-mode reproducible,library]"
         " [--training-product LIB] [--rhs K] [--trace-cols M|-1]"
-        " [--reps R] [--panel-group G] [--lengthscale L] [--noise S2] [--seed S]"
+        " [--reps R] [--panel-group G] [--lengthscale L] [--noise S2] [--seed "
+        "S]"
         " [--json FILE] [--label TEXT]");
 }
 
@@ -493,11 +494,10 @@ int main(int argc, char** argv)
                      << ",\"nprocs\":" << st.nprocs() << ",\"nodes\":" << nodes
                      << ",\"nprow\":" << st.nprow()
                      << ",\"npcol\":" << st.npcol()
-                     << ",\"threads\":" << o.threads
-                     << ",\"panel_group\":"
-                     << gpr::linalg::canonical::choleskyPanelGroup().load() << ",\"mode\":\""
-                     << mode_name << "\",\"product\":\"" << o.product
-                     << "\",\"rhs\":" << o.rhs
+                     << ",\"threads\":" << o.threads << ",\"panel_group\":"
+                     << gpr::linalg::canonical::choleskyPanelGroup().load()
+                     << ",\"mode\":\"" << mode_name << "\",\"product\":\""
+                     << o.product << "\",\"rhs\":" << o.rhs
                      << ",\"trace_cols\":" << o.trace_cols
                      << ",\"t_assemble\":" << number(t_assemble)
                      << ",\"t_cholesky\":" << number(t_cholesky)

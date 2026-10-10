@@ -1915,8 +1915,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             {
                 ScopedPhaseTimer inverse_timer(
                     PhaseTimers::gradient_inverse_seconds);
-                inverse_ok = backend().factor_inverse_lower(
-                    L, dk_n, inverse, inverse_desc);
+                inverse_ok = backend().factor_inverse_lower(L, dk_n, inverse,
+                                                            inverse_desc);
             }
             if (!inverse_ok)
                 throw std::runtime_error(
