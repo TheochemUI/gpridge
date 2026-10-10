@@ -108,10 +108,9 @@ PotentialWrapper GprMeanPotential::asWrapper()
         });
     wrapper.setForceBatch([self](long N, std::size_t B, const double* R,
                                  const int* atomicNrs, double* F, double* U,
-                                 double* V, const double* box) {
+                                 const double* box) {
         // The batch predicts means only; the single call carries the
         // gate variance.
-        if (V != nullptr) std::fill_n(V, B, 0.0);
         self->forceBatch(N, B, R, atomicNrs, F, U, box);
     });
     return wrapper;

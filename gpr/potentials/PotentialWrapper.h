@@ -53,13 +53,20 @@ public:
     using ForceWithUncertaintyFn = std::function<void(
         long N, const double* R, const int* atomicNrs, double* F, double* U,
         double* energy_noise_rms, double* force_noise_rms, const double* box)>;
-    /// Batched evaluation: B same-composition systems, R and F hold
-    /// B * 3N doubles, U holds B energies, V (nullable) holds B force
-    /// noise estimates on the same scale as the single call's
-    /// force_noise_rms, one shared box.
+    /// Batched means: B same-composition systems, B * 3N coordinates
+    /// and forces, B energies, and one shared box.
     using ForceBatchFn = std::function<void(
         long N, std::size_t B, const double* R, const int* atomicNrs, double* F,
+        double* U, const double* box)>;
+    /// A batch with force noise and zero energy noise.
+    using ForceBatchWithForceNoiseFn = std::function<void(
+        long N, std::size_t B, const double* R, const int* atomicNrs, double* F,
         double* U, double* V, const double* box)>;
+    /// Both optional noise arrays use the single-call RMS conventions.
+    using ForceBatchWithUncertaintyFn = std::function<void(
+        long N, std::size_t B, const double* R, const int* atomicNrs, double* F,
+        double* U, double* energy_noise_rms, double* force_noise_rms,
+        const double* box)>;
 
     explicit PotentialWrapper(ForceFn fn)
     {
@@ -104,24 +111,90 @@ public:
     /// batch in one call (rgpot forceBatch surface).
     [[nodiscard]] bool hasForceBatch() const noexcept
     {
-        return static_cast<bool>(m_force_batch);
+        return static_cast<bool>(m_force_batch) || hasForceBatchWithUncertainty();
+    }
+
+    [[nodiscard]] bool hasForceBatchWithUncertainty() const noexcept
+    {
+        return static_cast<bool>(m_force_batch_with_uncertainty);
     }
 
     void setForceBatch(ForceBatchFn fn)
     {
         m_force_batch = std::move(fn);
+        m_force_batch_with_uncertainty = {};
     }
 
-    /// Batched evaluation; requires hasForceBatch(). @p V may be null.
+    void setForceBatch(ForceBatchWithForceNoiseFn fn)
+    {
+        if (!fn) {
+            setForceBatchWithUncertainty({});
+            return;
+        }
+        setForceBatchWithUncertainty(
+            [fn = std::move(fn)](long N, std::size_t B, const double* R,
+                                 const int* atomicNrs, double* F, double* U,
+                                 double* energy_noise, double* force_noise,
+                                 const double* box) {
+                if (energy_noise) std::fill_n(energy_noise, B, 0.0);
+                fn(N, B, R, atomicNrs, F, U, force_noise, box);
+            });
+    }
+
+    void setForceBatchWithUncertainty(ForceBatchWithUncertaintyFn fn)
+    {
+        m_force_batch_with_uncertainty = std::move(fn);
+        m_force_batch = {};
+    }
+
+    /// Batched means; requires hasForceBatch().
+    void forceBatch(long N, std::size_t B, const double* R,
+                    const int* atomicNrs, double* F, double* U,
+                    const double* box)
+    {
+        if (m_force_batch_with_uncertainty) {
+            m_force_batch_with_uncertainty(N, B, R, atomicNrs, F, U, nullptr,
+                                           nullptr, box);
+        } else if (m_force_batch) {
+            m_force_batch(N, B, R, atomicNrs, F, U, box);
+        } else {
+            throw std::logic_error(
+                "PotentialWrapper: no batch surface on this potential");
+        }
+    }
+
+    /// Batched evaluation with optional force noise.
     void forceBatch(long N, std::size_t B, const double* R,
                     const int* atomicNrs, double* F, double* U, double* V,
                     const double* box)
     {
-        if (!m_force_batch) {
-            throw std::logic_error(
-                "PotentialWrapper: no batch surface on this potential");
+        if (!V) {
+            forceBatch(N, B, R, atomicNrs, F, U, box);
+            return;
         }
-        m_force_batch(N, B, R, atomicNrs, F, U, V, box);
+        forceBatchWithUncertainty(N, B, R, atomicNrs, F, U, nullptr, V, box);
+    }
+
+    /// Preserve both noise channels, using single calls if the batch
+    /// surface provides only means.
+    void forceBatchWithUncertainty(long N, std::size_t B, const double* R,
+                                   const int* atomicNrs, double* F, double* U,
+                                   double* energy_noise, double* force_noise,
+                                   const double* box)
+    {
+        if (m_force_batch_with_uncertainty) {
+            m_force_batch_with_uncertainty(N, B, R, atomicNrs, F, U,
+                                           energy_noise, force_noise, box);
+            return;
+        }
+        const auto stride = static_cast<std::size_t>(3 * N);
+        for (std::size_t b = 0; b < B; ++b) {
+            forceWithUncertainty(N, R + b * stride, atomicNrs,
+                                  F ? F + b * stride : nullptr,
+                                  U ? U + b : nullptr,
+                                  energy_noise ? energy_noise + b : nullptr,
+                                  force_noise ? force_noise + b : nullptr, box);
+        }
     }
 
     /**
@@ -228,11 +301,10 @@ public:
         if constexpr (requires(RgPot& p, rgpot::ForceBatch& b) {
                           p.forceBatch(b);
                       }) {
-            wrapper.m_force_batch = [pot = std::move(pot)](
+            ForceBatchFn batch_means = [pot = std::move(pot)](
                                         long N, std::size_t B, const double* R,
                                         const int* atomicNrs, double* F,
-                                        double* U, double* V,
-                                        const double* box) {
+                                        double* U, const double* box) {
                 // ForceInput carries const members: build in place.
                 std::vector<rgpot::ForceInput> in;
                 std::vector<rgpot::ForceOut> out;
@@ -249,9 +321,28 @@ public:
                 pot->forceBatch(batch);
                 for (std::size_t b = 0; b < B; ++b) {
                     U[b] = out[b].energy;
-                    if (V != nullptr) V[b] = out[b].variance;
                 }
             };
+            using Result = std::invoke_result_t<
+                RgPot&, const rgpot::types::AtomMatrix&,
+                const std::vector<int>&,
+                const std::array<std::array<double, 3>, 3>&>;
+            if constexpr (std::tuple_size<std::decay_t<Result>>::value == 2) {
+                // A two-value callable supplies zero noise on the single
+                // surface, irrespective of the native batch variance slot.
+                wrapper.setForceBatchWithUncertainty(
+                    [batch_means = std::move(batch_means)](
+                        long N, std::size_t B, const double* R,
+                        const int* atomicNrs, double* F, double* U,
+                        double* energy_noise, double* force_noise,
+                        const double* box) {
+                        batch_means(N, B, R, atomicNrs, F, U, box);
+                        if (energy_noise) std::fill_n(energy_noise, B, 0.0);
+                        if (force_noise) std::fill_n(force_noise, B, 0.0);
+                    });
+            } else {
+                wrapper.setForceBatch(std::move(batch_means));
+            }
         } else {
             // Walk the systems so the surface still answers. Leaving it
             // unset would be legal -- hasForceBatch() models absence --
@@ -261,11 +352,8 @@ public:
             wrapper.m_force_batch = [pot = std::move(pot)](
                                         long N, std::size_t B, const double* R,
                                         const int* atomicNrs, double* F,
-                                        double* U, double* V,
-                                        const double* box) {
+                                        double* U, const double* box) {
                 const auto n = static_cast<std::size_t>(N);
-                // The trampoline's tuple carries no uncertainty.
-                if (V != nullptr) std::fill_n(V, B, 0.0);
                 std::array<std::array<double, 3>, 3> cell{};
                 if (box != nullptr) {
                     for (std::size_t r = 0; r < 3; ++r)
@@ -308,6 +396,7 @@ public:
 
 private:
     ForceBatchFn m_force_batch;
+    ForceBatchWithUncertaintyFn m_force_batch_with_uncertainty;
 
     template <typename T>
     struct dependent_false : std::false_type { };
