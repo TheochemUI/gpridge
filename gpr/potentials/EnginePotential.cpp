@@ -33,22 +33,20 @@ using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,
 /// or empty when the engine does not use torch.
 std::string torchLibraryDirectory(void* handle)
 {
-    struct link_map* map = nullptr;
-    if (dlinfo(handle, RTLD_DI_LINKMAP, &map) != 0 || map == nullptr) {
+    // An explicit handle limits symbol lookup to the engine and its
+    // dependencies. The AOTI C shim identifies the defining Torch library
+    // without traversing other engines loaded into the same namespace.
+    const void* marker = dlsym(handle, "aoti_torch_device_type_cpu");
+    Dl_info info{};
+    if (marker == nullptr || dladdr(marker, &info) == 0 ||
+        info.dli_fname == nullptr) {
         return {};
     }
-    // The link map is one chain over every object of the namespace; the
-    // engine's own entry sits somewhere inside it.
-    while (map->l_prev != nullptr)
-        map = map->l_prev;
-    for (; map != nullptr; map = map->l_next) {
-        if (map->l_name == nullptr) continue;
-        const std::string name(map->l_name);
-        const std::string tail = "/libtorch_cpu.so";
-        if (name.size() > tail.size() &&
-            name.compare(name.size() - tail.size(), tail.size(), tail) == 0) {
-            return name.substr(0, name.size() - tail.size() + 1);
-        }
+    const std::string name(info.dli_fname);
+    const std::string tail = "/libtorch_cpu.so";
+    if (name.size() > tail.size() &&
+        name.compare(name.size() - tail.size(), tail.size(), tail) == 0) {
+        return name.substr(0, name.size() - tail.size() + 1);
     }
     return {};
 }
