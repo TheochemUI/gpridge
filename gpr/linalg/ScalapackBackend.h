@@ -246,6 +246,12 @@ inline void cached_trsm_left_lower(
     const char* fn, DistributedState& st = DistributedState::instance())
 {
 #ifdef GPR_LINALG_SLATE
+    if (st.reproducible() && schemeIIContext()) {
+        // The exact tile substitution of the factor the engine produced.
+        canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols,
+                                         transpose);
+        return;
+    }
     if (slate_kernels::trsm_left_lower(st.cached_L(), st.cached_L_desc(), m,
                                        b_buf, desc_b, ncols, transpose, st)) {
         return;
@@ -351,12 +357,17 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
     if (!equilibrateDistributedLower(buf_std, desc_std, n, scaling, st))
         return false;
 
-    if (trainingCholeskySelected(n)) {
+    if (trainingCholeskyDistributedSelected(n)) {
         if (!trainingCholeskyDistributed(buf_std.data(), desc_std, n, st))
             return false;
     } else {
 #ifdef GPR_LINALG_SLATE
-        if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
+        // Reproducible runs with a Scheme II engine use the canonical tile
+        // factorization, whose products are exact.
+        if (st.reproducible() && schemeIIContext()) {
+            if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
+                return false;
+        } else if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
             return false;
 #else
         if (st.reproducible()) {
@@ -388,12 +399,18 @@ inline bool cholesky_distributed(
     if (!equilibrateDistributedLower(C_dist, local_desc, n, scaling, st))
         return false;
 
-    if (trainingCholeskySelected(n)) {
+    if (trainingCholeskyDistributedSelected(n)) {
         if (!trainingCholeskyDistributed(C_dist.data(), local_desc, n, st))
             return false;
     } else {
 #ifdef GPR_LINALG_SLATE
-        if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n, st))
+        // Reproducible runs with a Scheme II engine use the canonical tile
+        // factorization, whose products are exact.
+        if (st.reproducible() && schemeIIContext()) {
+            if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
+                return false;
+        } else if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n,
+                                               st))
             return false;
 #else
         if (st.reproducible()) {

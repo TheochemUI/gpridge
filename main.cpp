@@ -704,8 +704,14 @@ CliArgs parseCli(int argc, char** argv)
     Parser parser;
 
     parser.add(Option("--training-product-library")
-                   .argName("PATH")
-                   .help("Scheme II GPU library for training matrix products.")
+                   .argName("PATH|scheme2:ENGINE")
+                   .help("Scheme II product for training matrices: a GPU "
+                         "library path, or scheme2:fp64 / scheme2:int8 for "
+                         "the CPU engines (options :moduli=N :bits=B "
+                         ":provider=mkl|onednn|builtin :library=PATH). With "
+                         "--linalg-mode reproducible the distributed tile "
+                         "factorization and solves take their products from "
+                         "the CPU engine.")
                    .handler([&](std::string_view value) {
                        args.training_product_library = value;
                    }));
