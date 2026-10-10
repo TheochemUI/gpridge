@@ -301,6 +301,19 @@ void exerciseGrid(DistributedState& st, int n, int nb)
                             std::to_string(st.npcol()) + ")";
     check(sameBits(l_dist, l_ref, nb, true),
           "Cholesky matches serial tiles" + tag);
+    // The number of panels applied together to a trailing tile changes the
+    // schedule only.
+    const int default_group = canonical::choleskyPanelGroup().load();
+    for (int group: {1, 2, 3, 5}) {
+        canonical::choleskyPanelGroup().store(group);
+        std::vector<double> grouped = buffer;
+        check(canonical::potrfLower(st, grouped.data(), desc, n),
+              "potrfLower succeeds with panel group " + std::to_string(group));
+        check(sameBits(st.gather(grouped.data(), desc, n, n), l_ref, nb, true),
+              "Cholesky matches serial tiles with panel group " +
+                  std::to_string(group) + tag);
+    }
+    canonical::choleskyPanelGroup().store(default_group);
     // Entries on and below the diagonal of the factor; the rest of the
     // reference matrix still holds the original upper triangle.
     const Mat tiled_lower = [&] {
