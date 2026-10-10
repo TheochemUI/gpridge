@@ -990,8 +990,7 @@ CliArgs parseCli(int argc, char** argv)
             .argName("COUNT")
             .help("continuations along the softest weak mode from a midpoint "
                   "whose weak modes the complete stencil cannot certify "
-                  "positive or whose second negative mode is weak; default 3; "
-                  "0 returns or leaves it at once")
+                  "positive; default 3; 0 returns it at once")
             .handler([&](std::string_view value) {
                 const double count = parseCliDouble(value);
                 if (!(count >= 0.0) || count != std::floor(count) ||
@@ -2455,6 +2454,10 @@ struct StencilVerdict {
     double weak_length = 0.0;
     Eigen::MatrixXd cartesian_hessian;
     Eigen::VectorXd kick;
+    /// The second negative mode is weak, or coarse within twice the
+    /// resolution; such a midpoint is left by a measured second-order
+    /// refinement from the stencil Hessian.
+    bool soft_higher_order = false;
     gpr::Observation refinement_rows;
     int refinement_calls = 0;
     int stencil_calls = 0;
@@ -2610,6 +2613,14 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             verdict->cartesian_hessian =
                 root.asDiagonal() * certificate.hessian * root.asDiagonal();
             verdict->kick = certificate.escape.cwiseQuotient(root).normalized();
+            // A coarse second negative curvature within twice the
+            // resolution is as flat on the force scale as a weak one: the
+            // force along it stays below the threshold over displacements
+            // much longer than a dimer step.
+            verdict->soft_higher_order =
+                certificate.weak_higher_order ||
+                certificate.negative_pair_upper - index.resolution >=
+                    -2.0 * index.resolution;
         }
         if (shouldReportProcessStatus())
             std::cout << "Cartesian saddle certificate: first_order="
@@ -2770,12 +2781,12 @@ int main(int argc, char** argv)
                               : verdict.weak_uncertified ? "uncertified"
                                                          : "certified")
                           << ".\n";
-            // A midpoint whose weak modes the stencil cannot certify
-            // positive, or whose second negative mode is a weak mode, is
-            // continued from along the softest weak mode, where its
-            // curvature rises, a bounded number of times; a higher-order
-            // midpoint is left by the order-one search while the restarts
-            // allow.
+            // A higher-order midpoint is left while the restarts allow: by
+            // a measured second-order refinement from the stencil Hessian
+            // when its second negative mode is soft, by the order-one search
+            // otherwise. A midpoint whose weak modes the stencil cannot
+            // certify positive is continued from along the softest weak
+            // mode, where its curvature rises, a bounded number of times.
             const auto action = gpr::optim::nextStencilAction(
                 verdict.higher_order && round < restarts,
                 verdict.weak_higher_order, verdict.weak_uncertified,
@@ -2818,6 +2829,15 @@ int main(int argc, char** argv)
                 if (!atomic_dimer.restartAlongWeakMode(
                         verdict.weak_direction, verdict.weak_length,
                         verdict.refinement_rows, potential))
+                    break;
+            } else if (verdict.soft_higher_order) {
+                // The second negative mode is soft: the stencil Hessian
+                // seeds a measured second-order refinement, and the
+                // refinement rows, all within one stencil step of the
+                // midpoint it leaves, stay out of the training set.
+                continued_direction.resize(0);
+                if (!atomic_dimer.refineSaddleFromMeasuredHessian(
+                        verdict.cartesian_hessian, potential))
                     break;
             } else {
                 // A higher-order restart leaves the continued line.
