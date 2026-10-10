@@ -306,10 +306,16 @@ public:
         if constexpr (requires(RgPot& p, rgpot::ForceBatch& b) {
                           p.forceBatch(b);
                       }) {
-            ForceBatchFn batch_means =
+            using Result = std::invoke_result_t<
+                RgPot&, const rgpot::types::AtomMatrix&,
+                const std::vector<int>&,
+                const std::array<std::array<double, 3>, 3>&>;
+            constexpr auto arity = std::tuple_size<std::decay_t<Result>>::value;
+            ForceBatchWithUncertaintyFn native_batch =
                 [pot = std::move(pot)](long N, std::size_t B, const double* R,
                                        const int* atomicNrs, double* F,
-                                       double* U, const double* box) {
+                                       double* U, double* energy_noise,
+                                       double* force_noise, const double* box) {
                     // ForceInput carries const members: build in place.
                     std::vector<rgpot::ForceInput> in;
                     std::vector<rgpot::ForceOut> out;
@@ -326,27 +332,29 @@ public:
                     pot->forceBatch(batch);
                     for (std::size_t b = 0; b < B; ++b) {
                         U[b] = out[b].energy;
+                        if (energy_noise) {
+                            if constexpr (arity >= 3)
+                                energy_noise[b] = out[b].variance;
+                            else
+                                energy_noise[b] = 0.0;
+                        }
+                        if (force_noise) force_noise[b] = 0.0;
                     }
                 };
-            using Result = std::invoke_result_t<
-                RgPot&, const rgpot::types::AtomMatrix&,
-                const std::vector<int>&,
-                const std::array<std::array<double, 3>, 3>&>;
-            if constexpr (std::tuple_size<std::decay_t<Result>>::value == 2) {
-                // A two-value callable supplies zero noise on the single
-                // surface, irrespective of the native batch variance slot.
-                wrapper.setForceBatchWithUncertainty(
-                    [batch_means = std::move(batch_means)](
+            if constexpr (arity <= 3) {
+                // rgpot's third tuple value is ForceOut::variance, which
+                // the single-call adapter carries as energy noise.
+                wrapper.setForceBatchWithUncertainty(std::move(native_batch));
+            } else {
+                // One variance slot cannot represent two noise channels.
+                wrapper.setForceBatch(
+                    [native_batch = std::move(native_batch)](
                         long N, std::size_t B, const double* R,
                         const int* atomicNrs, double* F, double* U,
-                        double* energy_noise, double* force_noise,
                         const double* box) {
-                        batch_means(N, B, R, atomicNrs, F, U, box);
-                        if (energy_noise) std::fill_n(energy_noise, B, 0.0);
-                        if (force_noise) std::fill_n(force_noise, B, 0.0);
+                        native_batch(N, B, R, atomicNrs, F, U, nullptr,
+                                     nullptr, box);
                     });
-            } else {
-                wrapper.setForceBatch(std::move(batch_means));
             }
         } else {
             // Walk the systems so the surface still answers. Leaving it

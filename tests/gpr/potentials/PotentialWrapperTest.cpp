@@ -66,6 +66,8 @@ struct NativeBatchRgPot : Base {
             std::copy_n(std::get<1>(result).data(), positions.size(),
                         batch.out[b].F);
             batch.out[b].variance = 99.0;
+            if constexpr (std::tuple_size<decltype(result)>::value >= 3)
+                batch.out[b].variance = std::get<2>(result);
         }
     }
 };
@@ -244,8 +246,10 @@ TEST(PotentialWrapperTest, SharedCallableBatchPreservesOptionalNoiseChannels)
 TEST(PotentialWrapperTest, NativeBatchNoiseMatchesTheCallableContract)
 {
     const auto pair = std::make_shared<NativeBatchRgPot<PairRgPot>>();
+    const auto triple = std::make_shared<NativeBatchRgPot<TupleRgPot>>();
     const auto quad = std::make_shared<NativeBatchRgPot<QuadRgPot>>();
     auto pair_wrapper = pot::PotentialWrapper::from_rgpot(pair);
+    auto triple_wrapper = pot::PotentialWrapper::from_rgpot(triple);
     auto quad_wrapper = pot::PotentialWrapper::from_rgpot(quad);
     const double positions[6] = {1, 2, 3, 4, 5, 6};
     const int types[1] = {1};
@@ -260,6 +264,15 @@ TEST(PotentialWrapperTest, NativeBatchNoiseMatchesTheCallableContract)
         EXPECT_EQ(fn[b], 0.0);
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(forces[3 * b + j], 2.0);
+    }
+    triple_wrapper.forceBatchWithUncertainty(1, 2, positions, types, forces,
+                                             energy, en, fn, box);
+    EXPECT_EQ(triple->batches, 1);
+    for (int b = 0; b < 2; ++b) {
+        EXPECT_EQ(energy[b], 7.25);
+        EXPECT_EQ(en[b], 0.125);
+        EXPECT_EQ(fn[b], 0.0);
+        for (int j = 0; j < 3; ++j) EXPECT_EQ(forces[3 * b + j], -4.0);
     }
     quad_wrapper.forceBatchWithUncertainty(1, 2, positions, types, forces,
                                            energy, en, fn, box);
