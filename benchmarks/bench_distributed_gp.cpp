@@ -233,6 +233,22 @@ int countNodes(MPI_Comm comm)
     return nodes;
 }
 
+/// Peak resident set of this process in bytes (VmHWM), or 0 when unknown.
+double peakResidentBytes()
+{
+    std::ifstream status("/proc/self/status");
+    std::string key;
+    while (status >> key) {
+        if (key == "VmHWM:") {
+            double kib = 0.0;
+            status >> kib;
+            return kib * 1024.0;
+        }
+        std::getline(status, key);
+    }
+    return 0.0;
+}
+
 std::string hex(std::uint64_t value)
 {
     char text[19];
@@ -483,6 +499,11 @@ int main(int argc, char** argv)
                 diff_trace = std::abs(trace - ref.trace) / std::abs(ref.trace);
             }
 
+            // Peak resident memory over ranks, in units of this rank's
+            // share of the n x n matrix: a value that grows with the rank
+            // count marks replication.
+            const double peak_rss = maxOver(peakResidentBytes(), comm);
+            const double share = 8.0 * n * n / st.nprocs();
             const double flop_cholesky = n * n * n / 3.0;
             const double flop_solve = 2.0 * n * n * o.rhs;
             const double flop_trace = 2.0 * n * n * o.trace_cols;
@@ -516,6 +537,8 @@ int main(int argc, char** argv)
                      << number(o.trace_cols > 0
                                    ? flop_trace / t_trace / 1e9 / nodes
                                    : std::numeric_limits<double>::quiet_NaN())
+                     << ",\"peak_rss_bytes\":" << number(peak_rss)
+                     << ",\"peak_rss_per_share\":" << number(peak_rss / share)
                      << ",\"logdet\":" << number(logdet)
                      << ",\"logdet_bits\":\"" << hex(bitsOf(logdet))
                      << "\",\"trace\":" << number(trace) << ",\"trace_bits\":\""
