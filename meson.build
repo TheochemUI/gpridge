@@ -469,6 +469,7 @@ gpr_optim_sources = files(
     'gpr/linalg/PredictProduct.cpp',
     'gpr/linalg/TrainingProduct.cpp',
     'gpr/linalg/TrainingCholesky.cpp',
+    'gpr/linalg/schemeii/SchemeII.cpp',
     'gpr/linalg/TwoStageEigen.cpp',
     'gpr/linalg/ArrowheadEigen.cpp',
     'gpr/linalg/CusolverInverse.cpp',
@@ -1083,6 +1084,48 @@ libgpr_optim = library(
     install: get_option('do_install'),
 )
 
+# The v1 training-product C ABI over the CPU Scheme II engines, for programs
+# that load a product library by path (--training-product-library PATH, with
+# GPR_SCHEME2 selecting the engine). In-process runs pass a scheme2:...
+# specification instead and do not load it.
+libgpr_scheme2_product = shared_library(
+    'gpr_scheme2_product',
+    files(
+        'gpr/linalg/schemeii/SchemeII.cpp',
+        'gpr/linalg/schemeii/TrainingProductAbi.cpp',
+    ),
+    dependencies: gpr_optim_deps,
+    cpp_args: gpr_optim_args,
+    include_directories: gpr_optim_incdirs,
+    link_depends: openblas_uma_link_depends,
+    build_rpath: env_libdir,
+    install_rpath: env_libdir,
+    gnu_symbol_visibility: 'hidden',
+    install: get_option('do_install'),
+)
+
+# MKL reaches the INT8 Scheme II engine only through this shim: its MKL
+# dependencies stay in the shim's local symbol scope (see SchemeII.cpp).
+scheme2_mkl_shim = []
+if get_option('mkl_libdir') != ''
+    _mkl_dir = get_option('mkl_libdir')
+    scheme2_mkl_shim = shared_library(
+        'gpr_scheme2_mkl',
+        files('gpr/linalg/schemeii/MklShim.c'),
+        link_args: [
+            '-L' + _mkl_dir,
+            '-Wl,--no-as-needed',
+            '-lmkl_intel_lp64',
+            '-lmkl_sequential',
+            '-lmkl_core',
+            '-Wl,--as-needed',
+        ],
+        build_rpath: _mkl_dir,
+        install_rpath: _mkl_dir,
+        install: get_option('do_install'),
+    )
+endif
+
 gpr_optim_dep = declare_dependency(
     link_with: libgpr_optim,
     include_directories: gpr_optim_incdirs,
@@ -1653,6 +1696,7 @@ if get_option('do_install')
             'EigenBackend.h',
             'EnvironmentGpuExecutor.h',
             'ExactSum.h',
+            'FixedOrderKernels.h',
             'KernelInverse.h',
             'KokkosBackend.h',
             'LinalgThreads.h',
@@ -1670,6 +1714,9 @@ if get_option('do_install')
             'TileParallel.h',
             'TrainingCholesky.h',
             'TrainingProduct.h',
+        ],
+        'gpr/linalg/schemeii': [
+            'SchemeII.h',
         ],
         'gpr/ml': [
             'BayesianModelAveraging.h',
