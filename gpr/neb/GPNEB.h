@@ -675,9 +675,10 @@ struct GPNEBConfig {
     // True lowers the opening step of the whole cold session so its first
     // trial moves at most the bound; false caps the first step only.
     bool rgmin_initial_log_move_whole_session = true;
-    // Keep the previous MAP fit's record for the next fit; false opens
-    // every fit cold (GaussianProcessRegression::setRgminWarmStart).
-    bool rgmin_warm_start = true;
+    // Transplant the previous MAP fit's curvature record into the next fit
+    // (GaussianProcessRegression::setRgminWarmStart); off opens every fit
+    // afresh at the previous optimum.
+    bool rgmin_warm_start = false;
     // Hold theta when an append leaves the fit subset as the last converged
     // fit left it (GaussianProcessRegression::setSkipUnchangedSubsetFit).
     bool skip_unchanged_subset_fit = false;

@@ -2521,6 +2521,7 @@ TEST_F(GaussianProcessRegressionTest,
     };
     gpr::GaussianProcessRegression kept;
     configure(kept);
+    kept.setRgminWarmStart(true);
     kept.optimize(observation);
     EXPECT_EQ(kept.rgminWarmStartsForTesting(), 0u);
     kept.optimize(observation);
@@ -2528,12 +2529,25 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT(kept.rgminWarmPairsForTesting(), 0u);
     EXPECT_FALSE(kept.failedOptim());
 
+    // Rows the posterior cannot explain drop the record: the next fit
+    // opens cold.
+    gpr::Observation contradicting = observation;
+    contradicting.G.array() *= 25.0;
+    EXPECT_EQ(kept.measuredRowsAgreeWithPosterior(
+                  contradicting, ConvergenceNormType::MAX_FORCE_ON_ATOM),
+              gpr::GaussianProcessRegression::MeasuredRowVerdict::Contradicted);
+    kept.optimize(observation);
+    EXPECT_EQ(kept.rgminWarmStartsForTesting(), 1u);
+    EXPECT_FALSE(kept.failedOptim());
+
     gpr::GaussianProcessRegression cold;
     configure(cold);
     cold.setRgminWarmStart(false);
     cold.optimize(observation);
     cold.optimize(observation);
-    EXPECT_EQ(cold.rgminWarmStartsForTesting(), 0u);
+    // The second fit still opens at the previous optimum (a warm start);
+    // with the record off it takes no pairs.
+    EXPECT_EQ(cold.rgminWarmStartsForTesting(), 1u);
     EXPECT_EQ(cold.rgminWarmPairsForTesting(), 0u);
     EXPECT_FALSE(cold.failedOptim());
 }

@@ -602,7 +602,7 @@ struct CliArgs {
         -1.0;                            // --variance-accept-tau-relative
     double theta_shift_skip_tol = 0.0;   // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;  // --theta-shift-skip-auto
-    bool gp_map_warm_start = true;       // --gp-map-warm-start
+    bool gp_map_warm_start = false;      // --gp-map-warm-start
     bool gp_anneal_stage = false;        // --gp-anneal-stage
     int gp_anneal_budget = 0;            // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;          // --gp-anneal-replicas
@@ -1253,10 +1253,10 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--gp-map-warm-start")
                    .argName("[BOOL]")
-                   .help("open each MAP fit with the previous fit's record "
-                         "(curvature pairs taken when they describe the new "
-                         "objective); false fits cold [true|false] "
-                         "(bare=true)")
+                   .help("transplant the previous MAP fit's curvature record "
+                         "into the next fit (taken when it describes the new "
+                         "objective); false opens each fit afresh at the "
+                         "previous optimum [true|false] (bare=true)")
                    .handler([&](std::optional<std::string_view> v) {
                        args.gp_map_warm_start = true;
                        if (v.has_value()) {
