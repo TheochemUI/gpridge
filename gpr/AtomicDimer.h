@@ -1483,7 +1483,7 @@ private:
     /// another complete terminal stencil can decide acceptance.
     bool higher_order_restart_ = false;
     void retainMeasuredNegativeSubspace(const Eigen::MatrixXd& hessian,
-                                       const gpr::Coord& position);
+                                        const gpr::Coord& position);
     /// Order-one search on the fitted surrogate from a measured higher-order
     /// point. Measures and retains a distinct endpoint inside the trust
     /// region; the caller checks physical convergence and saddle index.
