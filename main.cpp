@@ -2435,7 +2435,63 @@ struct StencilVerdict {
     gpr::Observation refinement_rows;
     int refinement_calls = 0;
     int stencil_calls = 0;
+    /// Finite-difference resolution of the stencil's mass-weighted Hessian.
+    double resolution = 0.0;
 };
+
+/// The weak-pair probe at a midpoint reached by a weak-mode continuation:
+/// gpr::optim::probePairRitz on the dimer's mode and the continued weak
+/// direction, with the oracle rows it measured.
+struct WeakPairProbe {
+    gpr::optim::PairRitzProbe ritz;
+    int calls = 0;
+    gpr::Observation rows;
+};
+
+WeakPairProbe probeWeakPair(const CliArgs& cli, const atmd::AtomicDimer& dimer,
+                            const std::array<double, 9>& cell,
+                            pot::PotentialWrapper& potential,
+                            const Eigen::VectorXd& weak_direction)
+{
+    WeakPairProbe out;
+    const auto& atoms = dimer.atoms_config;
+    gpr::Coord positions;
+    aux::ProblemSetUp setup;
+    setup.updateConf(dimer.getFinalCoordOfMidPoint().transpose(), atoms,
+                     positions);
+    const gpr::Coord& orientation = dimer.getFinalOrientation();
+    if (orientation.rows() < 1 || orientation.cols() != positions.cols())
+        return out;
+    std::vector<int> numbers(atoms.atomicNrs.data(),
+                             atoms.atomicNrs.data() + atoms.atomicNrs.size());
+    int local_calls = 0;
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        const Eigen::Index dof = points.rows();
+        Eigen::MatrixXd rows(points.cols(), dof);
+        out.rows.R.resize(points.cols(), dof);
+        out.rows.E.resize(points.cols(), 1);
+        out.rows.G.resize(points.cols(), dof);
+        for (Eigen::Index i = 0; i < points.cols(); ++i) {
+            const Eigen::VectorXd point = points.col(i);
+            double energy = 0.0;
+            Eigen::VectorXd forces(dof);
+            ++local_calls;
+            potential.force(numbers.size(), point.data(), numbers.data(),
+                            forces.data(), &energy, nullptr, cell.data());
+            rows.row(i) = -forces.transpose();
+            out.rows.R.row(i) = point.transpose();
+            out.rows.E(i, 0) = energy;
+            out.rows.G.row(i) = rows.row(i);
+        }
+        return rows;
+    };
+    out.ritz = gpr::optim::probePairRitz(
+        positions.row(0).transpose(), atoms.atomic_masses,
+        orientation.row(0).transpose(), weak_direction,
+        cli.oracle_stencil_step, gradients);
+    out.calls = gpr::neb::reduceOracleProviderCalls(local_calls);
+    return out;
+}
 
 bool measureDimerOracleStencil(const CliArgs& cli,
                                const atmd::AtomicDimer& dimer,
@@ -2477,6 +2533,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         const Eigen::VectorXd& masses = atoms.atomic_masses;
         const auto index =
             gpr::optim::analyzeStencilIndex(columns, center, masses);
+        verdict->resolution = index.resolution;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             const auto state =
                 gpr::neb::detail::evaluateOwnedOraclePositions(points, oracle);
@@ -2623,8 +2680,50 @@ int main(int argc, char** argv)
                 : 0;
         long index_check_calls = 0;
         int weak_continuations = 0;
+        // The last continuation: its direction, length and the resolution
+        // of the stencil that chose it.
+        Eigen::VectorXd continued_direction;
+        double continued_length = 0.0;
+        double continued_resolution = 0.0;
         for (Eigen::Index round = 0;; ++round) {
             if (!atomic_dimer.getConverged()) break;
+            // A midpoint reached by a weak-mode continuation is refused by
+            // the four-call weak-pair probe while the pair still carries a
+            // second negative curvature; the complete stencil is measured
+            // only where the probe cannot refuse, or once the
+            // continuations are spent.
+            if (continued_direction.size() > 0 &&
+                weak_continuations < cli.weak_mode_continuations) {
+                const auto probe =
+                    probeWeakPair(cli, atomic_dimer, validation_cell,
+                                  potential, continued_direction);
+                index_check_calls += probe.calls;
+                const double tolerance =
+                    std::max(continued_resolution, probe.ritz.asymmetry);
+                if (probe.ritz.measured && probe.ritz.upper < -tolerance) {
+                    if (shouldReportProcessStatus())
+                        std::cout << "Weak-pair probe: Ritz curvatures "
+                                  << std::setprecision(8) << probe.ritz.lower
+                                  << ", " << probe.ritz.upper << " below -"
+                                  << tolerance << " in " << probe.calls
+                                  << " calls; second negative mode, "
+                                     "continuing without the complete "
+                                     "stencil.\n";
+                    ++weak_continuations;
+                    if (!atomic_dimer.restartAlongWeakMode(
+                            continued_direction, continued_length,
+                            probe.rows, potential))
+                        break;
+                    atomic_dimer.execute(potential);
+                    continue;
+                }
+                if (shouldReportProcessStatus() && probe.ritz.measured)
+                    std::cout << "Weak-pair probe: Ritz curvatures "
+                              << std::setprecision(8) << probe.ritz.lower << ", "
+                              << probe.ritz.upper << " (tolerance " << tolerance
+                              << ") in " << probe.calls
+                              << " calls; measuring the complete stencil.\n";
+            }
             StencilVerdict verdict;
             oracle_stencil_ok = measureDimerOracleStencil(
                 cli, atomic_dimer, validation_cell, potential, &verdict);
@@ -2682,14 +2781,20 @@ int main(int argc, char** argv)
                 // Bounded continuation leaves index certification to the
                 // complete stencil. The higher-order escape enables the
                 // broader in-search recovery path.
+                continued_direction = verdict.weak_direction;
+                continued_length = verdict.weak_length;
+                continued_resolution = verdict.resolution;
                 if (!atomic_dimer.restartAlongWeakMode(
                         verdict.weak_direction, verdict.weak_length,
                         verdict.refinement_rows, potential))
                     break;
-            } else if (!atomic_dimer.restartFromHigherOrderPoint(
-                           verdict.cartesian_hessian, verdict.kick,
-                           verdict.refinement_rows, potential)) {
-                break;
+            } else {
+                // A higher-order restart leaves the continued line.
+                continued_direction.resize(0);
+                if (!atomic_dimer.restartFromHigherOrderPoint(
+                        verdict.cartesian_hessian, verdict.kick,
+                        verdict.refinement_rows, potential))
+                    break;
             }
             atomic_dimer.execute(potential);
         }
