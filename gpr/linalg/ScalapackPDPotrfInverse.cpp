@@ -248,8 +248,9 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 
     auto& st = state();
     st.initialize();
-    if (desc == nullptr || desc[1] != st.context() || desc[2] != n ||
-        desc[3] != n)
+    if (desc == nullptr ||
+        (desc[1] != st.context() && desc[1] != st.lin_context()) ||
+        desc[2] != n || desc[3] != n)
         return false;
 
     int local_desc[9];
@@ -290,7 +291,10 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     auto& st = state();
     int desc_b[9];
     int ncols = 1;
-    std::vector<double> work = st.scatter_colvector_root(b, n_, desc_b);
+    const bool linear = L_desc_[1] == st.lin_context();
+    std::vector<double> work = linear
+                                   ? st.scatter_lin_colvector_root(b, n_, desc_b)
+                                   : st.scatter_colvector_root(b, n_, desc_b);
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
                                         work.data(), desc_b, ncols,
@@ -309,7 +313,8 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
             L_desc_, work.data(), &one, &one, desc_b);
 #endif
-    return st.gather_colvector_root(work.data(), desc_b, n_);
+    return linear ? st.gather_lin_colvector_root(work.data(), desc_b, n_)
+                 : st.gather_colvector_root(work.data(), desc_b, n_);
 }
 
 EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
@@ -320,7 +325,9 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
     auto& st = state();
     int desc_b[9];
     int ncols = static_cast<int>(B.cols());
-    std::vector<double> work = st.scatter(B, n_, ncols, desc_b);
+    const bool linear = L_desc_[1] == st.lin_context();
+    std::vector<double> work = linear ? st.scatter_lin(B, n_, ncols, desc_b)
+                                      : st.scatter(B, n_, ncols, desc_b);
 #ifdef GPR_LINALG_SLATE
     if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
                                         work.data(), desc_b, ncols,
