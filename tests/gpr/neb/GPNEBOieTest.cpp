@@ -622,7 +622,8 @@ TEST(GPNEBTest, EveryOracleStepGoesThroughTheBatchOracleWhenOneIsSet)
         batch_rows += static_cast<int>(points.size());
         std::vector<std::pair<double, Eigen::VectorXd>> rows;
         rows.reserve(points.size());
-        for (const Eigen::VectorXd& point: points) rows.push_back(quadratic(point));
+        for (const Eigen::VectorXd& point: points)
+            rows.push_back(quadratic(point));
         return rows;
     };
 

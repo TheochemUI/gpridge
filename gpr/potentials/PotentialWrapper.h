@@ -111,7 +111,8 @@ public:
     /// batch in one call (rgpot forceBatch surface).
     [[nodiscard]] bool hasForceBatch() const noexcept
     {
-        return static_cast<bool>(m_force_batch) || hasForceBatchWithUncertainty();
+        return static_cast<bool>(m_force_batch) ||
+               hasForceBatchWithUncertainty();
     }
 
     [[nodiscard]] bool hasForceBatchWithUncertainty() const noexcept
@@ -189,11 +190,10 @@ public:
         }
         const auto stride = static_cast<std::size_t>(3 * N);
         for (std::size_t b = 0; b < B; ++b) {
-            forceWithUncertainty(N, R + b * stride, atomicNrs,
-                                  F ? F + b * stride : nullptr,
-                                  U ? U + b : nullptr,
-                                  energy_noise ? energy_noise + b : nullptr,
-                                  force_noise ? force_noise + b : nullptr, box);
+            forceWithUncertainty(
+                N, R + b * stride, atomicNrs, F ? F + b * stride : nullptr,
+                U ? U + b : nullptr, energy_noise ? energy_noise + b : nullptr,
+                force_noise ? force_noise + b : nullptr, box);
         }
     }
 
@@ -301,28 +301,28 @@ public:
         if constexpr (requires(RgPot& p, rgpot::ForceBatch& b) {
                           p.forceBatch(b);
                       }) {
-            ForceBatchFn batch_means = [pot = std::move(pot)](
-                                        long N, std::size_t B, const double* R,
-                                        const int* atomicNrs, double* F,
-                                        double* U, const double* box) {
-                // ForceInput carries const members: build in place.
-                std::vector<rgpot::ForceInput> in;
-                std::vector<rgpot::ForceOut> out;
-                in.reserve(B);
-                out.reserve(B);
-                for (std::size_t b = 0; b < B; ++b) {
-                    in.push_back(rgpot::ForceInput{static_cast<std::size_t>(N),
-                                                   R + b * 3 * N, atomicNrs,
-                                                   box});
-                    out.emplace_back();
-                    out.back().F = F + b * 3 * N;
-                }
-                rgpot::ForceBatch batch{B, in.data(), out.data()};
-                pot->forceBatch(batch);
-                for (std::size_t b = 0; b < B; ++b) {
-                    U[b] = out[b].energy;
-                }
-            };
+            ForceBatchFn batch_means =
+                [pot = std::move(pot)](long N, std::size_t B, const double* R,
+                                       const int* atomicNrs, double* F,
+                                       double* U, const double* box) {
+                    // ForceInput carries const members: build in place.
+                    std::vector<rgpot::ForceInput> in;
+                    std::vector<rgpot::ForceOut> out;
+                    in.reserve(B);
+                    out.reserve(B);
+                    for (std::size_t b = 0; b < B; ++b) {
+                        in.push_back(
+                            rgpot::ForceInput{static_cast<std::size_t>(N),
+                                              R + b * 3 * N, atomicNrs, box});
+                        out.emplace_back();
+                        out.back().F = F + b * 3 * N;
+                    }
+                    rgpot::ForceBatch batch{B, in.data(), out.data()};
+                    pot->forceBatch(batch);
+                    for (std::size_t b = 0; b < B; ++b) {
+                        U[b] = out[b].energy;
+                    }
+                };
             using Result = std::invoke_result_t<
                 RgPot&, const rgpot::types::AtomMatrix&,
                 const std::vector<int>&,

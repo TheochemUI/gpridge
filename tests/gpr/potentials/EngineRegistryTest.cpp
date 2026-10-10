@@ -222,7 +222,8 @@ TEST(EngineRegistry, EveryNameOpensThroughAnExplicitLibrary)
 TEST(EngineRegistry, NonTorchEnginesDoNotRequireTorchForCudaDevices)
 {
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
-    for (const char* name: {"cpmd", "xtb", "gfn2", "gfnff", "lj", "cuh2", "mopac"}) {
+    for (const char* name:
+         {"cpmd", "xtb", "gfn2", "gfnff", "lj", "cuh2", "mopac"}) {
         auto request = uma();
         request.potential = name;
         request.library = fakeLibrary();

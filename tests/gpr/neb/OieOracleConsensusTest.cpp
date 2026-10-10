@@ -167,19 +167,20 @@ TEST(OieOracleConsensusTest, NonstandardOracleExceptionsInvalidateOwnedColumns)
     initializeMpiIfAvailable();
     const int count = 2 * mpiSize();
     const Eigen::MatrixXd positions = Eigen::MatrixXd::Ones(3, count);
-    const auto single = [&](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    const auto single =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         if (mpiRank() == mpiSize() - 1) throw 42;
         return {3.0, x};
     };
     const gpr::neb::NEBBatchOracle batch =
         [&](const std::vector<Eigen::VectorXd>& points) {
             std::vector<std::pair<double, Eigen::VectorXd>> result;
-            for (const auto& point: points) result.push_back(single(point));
+            for (const auto& point: points)
+                result.push_back(single(point));
             return result;
         };
-    for (const auto* provider: {static_cast<const gpr::neb::NEBBatchOracle*>(nullptr),
-                                &batch}) {
+    for (const auto* provider:
+         {static_cast<const gpr::neb::NEBBatchOracle*>(nullptr), &batch}) {
         const auto measured = gpr::neb::detail::evaluateOwnedOraclePositions(
             positions, single, provider, 0);
         ASSERT_EQ(measured.valid.size(), static_cast<std::size_t>(count));
@@ -596,26 +597,29 @@ TEST(OieOracleConsensusTest, LazyBatchKeepsBothNoiseMediansAndCountsFailures)
                 if (fn) *fn = 0.06 * R[0];
             };
             auto wrapper = pot::PotentialWrapper::from_force_with_uncertainty(
-                [&, evaluate](long N, const double* R, const int* Z,
-                               double* F, double* U, double* en, double* fn,
-                               const double* cell) {
+                [&, evaluate](long N, const double* R, const int* Z, double* F,
+                              double* U, double* en, double* fn,
+                              const double* cell) {
                     ++singles;
                     evaluate(N, R, Z, F, U, en, fn, cell);
                 });
             wrapper.setForceBatchWithUncertainty(
                 [&, evaluate](long N, std::size_t B, const double* R,
-                               const int* Z, double* F, double* U, double* en,
-                               double* fn, const double* cell) {
+                              const int* Z, double* F, double* U, double* en,
+                              double* fn, const double* cell) {
                     ++batches;
                     for (std::size_t b = 0; b < B; ++b)
                         evaluate(N, R + 3 * N * b, Z, F + 3 * N * b, U + b,
-                                 en ? en + b : nullptr, fn ? fn + b : nullptr, cell);
+                                 en ? en + b : nullptr, fn ? fn + b : nullptr,
+                                 cell);
                 });
             return wrapper;
-        }, {1}, box, calls, &seconds, &energy_noise, nullptr, &force_noise, &state);
-    const std::vector<Eigen::VectorXd> points = {
-        Eigen::Vector3d(1, 0, 0), Eigen::Vector3d(2, 0, 0),
-        Eigen::Vector3d(3, 0, 0)};
+        },
+        {1}, box, calls, &seconds, &energy_noise, nullptr, &force_noise,
+        &state);
+    const std::vector<Eigen::VectorXd> points = {Eigen::Vector3d(1, 0, 0),
+                                                 Eigen::Vector3d(2, 0, 0),
+                                                 Eigen::Vector3d(3, 0, 0)};
     const auto batch = gpr::neb::makeLazyPotentialBatchOracle(state);
     const auto result = batch(points);
     ASSERT_EQ(result.size(), 3U);
@@ -647,17 +651,18 @@ TEST(OieOracleConsensusTest, LazyFallbackCountsOnlyAttemptedPointsOnFailure)
     const std::array<double, 9> box = {10, 0, 0, 0, 10, 0, 0, 0, 10};
     gpr::neb::makeLazyPotentialOracle(
         [] {
-            return pot::PotentialWrapper(
-                [](long N, const double* R, const int*, double* F, double* U,
-                   double*, const double*) {
-                    if (R[0] == 2.0) throw std::runtime_error("point refused");
-                    std::copy_n(R, 3 * N, F);
-                    *U = R[0];
-                });
-        }, {1}, box, calls, &seconds, nullptr, nullptr, nullptr, &state);
-    const std::vector<Eigen::VectorXd> points = {
-        Eigen::Vector3d(1, 0, 0), Eigen::Vector3d(2, 0, 0),
-        Eigen::Vector3d(3, 0, 0)};
+            return pot::PotentialWrapper([](long N, const double* R, const int*,
+                                            double* F, double* U, double*,
+                                            const double*) {
+                if (R[0] == 2.0) throw std::runtime_error("point refused");
+                std::copy_n(R, 3 * N, F);
+                *U = R[0];
+            });
+        },
+        {1}, box, calls, &seconds, nullptr, nullptr, nullptr, &state);
+    const std::vector<Eigen::VectorXd> points = {Eigen::Vector3d(1, 0, 0),
+                                                 Eigen::Vector3d(2, 0, 0),
+                                                 Eigen::Vector3d(3, 0, 0)};
     const auto batch = gpr::neb::makeLazyPotentialBatchOracle(state);
     EXPECT_THROW(batch(points), std::runtime_error);
     EXPECT_EQ(calls, 2);
