@@ -480,6 +480,10 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     const int row_tiles = g.tiles(n);
     const int col_tiles = g.tiles(ncols);
     const bool forward = triangle == Triangle::Lower;
+    // A right-hand side of one tile column lives on process column 0 alone;
+    // the factor tiles then go from their owning column to column 0 only,
+    // in place of a broadcast to the whole process row.
+    const bool single = col_tiles == 1;
 
     std::vector<int> my_col_tiles;
     for (int j = g.mycol; j < col_tiles; j += g.npcol)
@@ -521,7 +525,11 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
         // process row that owns the block row, each owner solves its tiles.
         // With a replica no collective runs here, and ranks without
         // right-hand-side columns hold no replica.
-        if (g.myrow == kr && (replica == nullptr || !active_cols.empty())) {
+        const bool sends_diagonal = replica == nullptr && single &&
+                                    kc != 0 && g.mycol == kc;
+        if (g.myrow == kr &&
+            (!active_cols.empty() ||
+             (replica == nullptr && (!single || sends_diagonal)))) {
             diagonal.assign(static_cast<std::size_t>(bk) * bk, 0.0);
             if (replica != nullptr) {
                 Eigen::Map<Eigen::MatrixXd>(diagonal.data(), bk, bk) =
@@ -533,7 +541,15 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     Eigen::Map<Eigen::MatrixXd>(diagonal.data(), bk, bk) =
                         source;
                 }
-                MPI_Bcast(diagonal.data(), bk * bk, MPI_DOUBLE, kc, comms.row);
+                if (!single)
+                    MPI_Bcast(diagonal.data(), bk * bk, MPI_DOUBLE, kc,
+                              comms.row);
+                else if (sends_diagonal)
+                    MPI_Send(diagonal.data(), bk * bk, MPI_DOUBLE, 0, 0,
+                             comms.row);
+                else if (kc != 0)
+                    MPI_Recv(diagonal.data(), bk * bk, MPI_DOUBLE, kc, 0,
+                             comms.row, MPI_STATUS_IGNORE);
             }
             Eigen::Map<const Eigen::MatrixXd> d(diagonal.data(), bk, bk);
             // One aligned copy of the diagonal tile serves every column.
@@ -592,9 +608,17 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                         source;
                 }
             }
-            if (panel_size > 0)
-                MPI_Bcast(panel, static_cast<int>(panel_size), MPI_DOUBLE, kc,
-                          comms.row);
+            if (panel_size > 0) {
+                if (!single)
+                    MPI_Bcast(panel, static_cast<int>(panel_size), MPI_DOUBLE,
+                              kc, comms.row);
+                else if (kc != 0 && g.mycol == kc)
+                    MPI_Send(panel, static_cast<int>(panel_size), MPI_DOUBLE, 0,
+                             1, comms.row);
+                else if (kc != 0 && g.mycol == 0)
+                    MPI_Recv(panel, static_cast<int>(panel_size), MPI_DOUBLE,
+                             kc, 1, comms.row, MPI_STATUS_IGNORE);
+            }
         }
 
         // Update: B_ij -= T_ik X_kj. With a Scheme II engine: one exact
