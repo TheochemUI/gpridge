@@ -694,11 +694,16 @@ struct Operand::Data {
     std::vector<std::int8_t> i8;  // Engine::Int8 residues
     // Column residues for a provider with unsigned columns, in [0, p).
     bool unsigned_values = false;
-    // provider=cuda: the operand values in storage layout ([l * extent + e]
-    // for rows, [e * depth + l] for columns) instead of residues. The device
-    // forms the residues; the host forms them (into i8) only when a single
-    // block product asks for them.
+    // provider=cuda: the operand values instead of residues, in the
+    // orientation of the source: element (e, l) at source[l * ld + e], or at
+    // source[e * ld + l] when l_contiguous. `source` points into `values`, or
+    // into the caller's matrix for the operands of one Context::gemm call.
+    // The device forms the residues; the host forms them (into i8) only
+    // when a single block product asks for them.
     bool deferred = false;
+    bool l_contiguous = false;
+    const double* source = nullptr;
+    std::int64_t source_ld = 0;
     std::vector<double> values;
     std::mutex materialize_mutex;
     std::size_t stride() const
@@ -892,7 +897,8 @@ struct Context::Impl {
 
     Operand prepare(bool rows, const double* x, std::int64_t ld, bool transpose,
                     std::int64_t extent, std::int64_t depth, const Plan& plan,
-                    const int* exponents, bool host_residues = false) const
+                    const int* exponents, bool host_residues = false,
+                    bool borrow = false) const
     {
         if (extent < 0 || depth < 0 || (extent * depth > 0 && !x))
             throw std::invalid_argument("invalid Scheme II operand");
@@ -922,7 +928,7 @@ struct Context::Impl {
         d.deferred = int8_engine && options.provider == Int8Provider::Cuda &&
                      !host_residues;
         if (d.deferred)
-            d.values.resize(d.stride());
+            d.l_contiguous = element_major;
         else if (int8_engine)
             d.i8.resize(static_cast<std::size_t>(count) * d.stride());
         else
@@ -1012,30 +1018,41 @@ struct Context::Impl {
             rest_scale[static_cast<std::size_t>(e)] = std::ldexp(1.0, sh - h);
         }
         if (d.deferred) {
-            // The values in storage layout; exponents supplied by the caller
-            // are checked here as the residue pass would check them.
+            // The values in the orientation of the source, compacted unless
+            // borrowed; exponents supplied by the caller are checked here as
+            // the residue pass would check them.
+            const std::int64_t outer = element_major ? extent : depth;
+            const std::int64_t inner = element_major ? depth : extent;
+            if (borrow) {
+                d.source = x;
+                d.source_ld = ld;
+            } else {
+                d.values.resize(d.stride());
+                d.source = d.values.data();
+                d.source_ld = inner;
+            }
+            const std::int64_t span = std::max<std::int64_t>(
+                1, 65536 / std::max<std::int64_t>(1, inner));
+            const long parts = static_cast<long>((outer + span - 1) / span);
             std::atomic<bool> within_all{true};
-            TilePool::instance().runWith(threads, pieces, [&](long piece) {
+            TilePool::instance().runWith(threads, parts, [&](long part) {
                 const PhaseTimer piece_timer(profile, Phase::Prepare);
-                const std::int64_t first = piece * group;
-                const std::int64_t last = std::min(columns, first + group);
+                const std::int64_t first = part * span;
+                const std::int64_t last = std::min(outer, first + span);
                 bool within = true;
-                for (std::int64_t col = first; col < last; ++col) {
-                    double* out =
-                        d.values.data() + static_cast<std::size_t>(col * length);
-                    for (std::int64_t q = 0; q < length; ++q) {
-                        const std::int64_t e = rows ? q : col;
-                        const std::int64_t l = rows ? col : q;
-                        const double v = at(e, l);
-                        out[q] = v;
-                        if (exponents)
-                            within =
-                                within &
-                                (std::abs(std::rint(
-                                     v *
-                                     half_scale[static_cast<std::size_t>(e)] *
-                                     rest_scale[static_cast<std::size_t>(e)])) <=
-                                 limit);
+                for (std::int64_t o = first; o < last; ++o) {
+                    const double* in = x + o * ld;
+                    if (!borrow)
+                        std::copy_n(in, inner,
+                                    d.values.data() +
+                                        static_cast<std::size_t>(o * inner));
+                    if (!exponents) continue;
+                    for (std::int64_t q = 0; q < inner; ++q) {
+                        const std::size_t e =
+                            static_cast<std::size_t>(element_major ? o : q);
+                        within = within &
+                                 (std::abs(std::rint(in[q] * half_scale[e] *
+                                                     rest_scale[e])) <= limit);
                     }
                 }
                 if (!within) within_all = false;
@@ -1131,9 +1148,12 @@ struct Context::Impl {
         std::lock_guard lock(m.materialize_mutex);
         if (!m.i8.empty() || m.stride() == 0) return;
         const Plan plan = table(d.plan_k)->plan;
+        // Rows read op(A)(e, l) l-contiguously when transposed, columns
+        // read op(B)(l, e) l-contiguously when not transposed.
+        const bool transpose = d.rows ? d.l_contiguous : !d.l_contiguous;
         const Operand host =
-            prepare(d.rows, d.values.data(), d.rows ? d.extent : d.depth, false,
-                    d.extent, d.depth, plan, d.exponents.data(), true);
+            prepare(d.rows, d.source, d.source_ld, transpose, d.extent,
+                    d.depth, plan, d.exponents.data(), true);
         m.i8 = std::move(host.data_->i8);
     }
 
@@ -1398,17 +1418,23 @@ struct Context::Impl {
             unique.push_back(d);
             return static_cast<std::int32_t>(unique.size() - 1);
         };
+        // With alpha = 1 and beta = 0 the device writes C itself; otherwise
+        // it writes P to a buffer and the host forms alpha P + beta C.
         std::vector<gpr_scheme2_cuda_task_v1> device_tasks;
-        std::vector<std::vector<double>> values;
+        std::vector<std::unique_ptr<double[]>> values;
         std::vector<const Task*> sources;
         for (const Task& task: tasks) {
             if (task.m <= 0 || task.n <= 0) continue;
-            values.emplace_back(static_cast<std::size_t>(task.m * task.n));
+            const bool direct = task.alpha == 1.0 && task.beta == 0.0;
+            values.emplace_back(
+                direct ? nullptr
+                       : new double[static_cast<std::size_t>(task.m * task.n)]);
             sources.push_back(&task);
-            device_tasks.push_back({index(task.rows->data_.get()),
-                                    index(task.cols->data_.get()), task.row0,
-                                    task.m, task.col0, task.n,
-                                    values.back().data(), task.m});
+            device_tasks.push_back(
+                {index(task.rows->data_.get()), index(task.cols->data_.get()),
+                 task.row0, task.m, task.col0, task.n,
+                 direct ? task.c : values.back().get(),
+                 direct ? task.ldc : task.m});
         }
         if (device_tasks.empty()) return;
         std::vector<gpr_scheme2_cuda_operand_v1> operands;
@@ -1416,7 +1442,8 @@ struct Context::Impl {
             if (d->unsigned_values)
                 throw std::invalid_argument(
                     "Scheme II operand prepared for another provider");
-            operands.push_back({d->deferred ? d->values.data() : nullptr,
+            operands.push_back({d->deferred ? d->source : nullptr,
+                                d->source_ld, d->l_contiguous ? 1 : 0,
                                 d->deferred ? nullptr : d->i8.data(), d->extent,
                                 d->depth, d->rows ? 1 : 0,
                                 d->exponents.data()});
@@ -1442,15 +1469,38 @@ struct Context::Impl {
                 throw std::runtime_error(error);
         }
         const PhaseTimer timer(profile, Phase::Reconstruct);
-        bool finite = true;
+        // Column groups of the tasks; every entry is independent.
+        struct Group {
+            std::size_t task;
+            std::int64_t j0, j1;
+        };
+        std::vector<Group> groups;
         for (std::size_t u = 0; u < sources.size(); ++u) {
             const Task& task = *sources[u];
-            for (std::int64_t j = 0; j < task.n; ++j)
-                finite = finishColumn(values[u].data() + j * task.m, task.m,
-                                      task.alpha, task.beta,
-                                      task.c + j * task.ldc) &
-                         finite;
+            const std::int64_t span = std::max<std::int64_t>(
+                1, 65536 / std::max<std::int64_t>(1, task.m));
+            for (std::int64_t j = 0; j < task.n; j += span)
+                groups.push_back({u, j, std::min(task.n, j + span)});
         }
+        std::atomic<bool> finite{true};
+        TilePool::instance().runWith(
+            threads(), static_cast<long>(groups.size()), [&](long g) {
+                const Group& group = groups[static_cast<std::size_t>(g)];
+                const Task& task = *sources[group.task];
+                const double* p = values[group.task].get();
+                bool ok = true;
+                for (std::int64_t j = group.j0; j < group.j1; ++j) {
+                    double* out = task.c + j * task.ldc;
+                    if (p)
+                        ok = finishColumn(p + j * task.m, task.m, task.alpha,
+                                          task.beta, out) &
+                             ok;
+                    else
+                        for (std::int64_t i = 0; i < task.m; ++i)
+                            ok = ok & std::isfinite(out[i]);
+                }
+                if (!ok) finite = false;
+            });
         if (!finite) throw std::runtime_error("nonfinite Scheme II result");
     }
 
@@ -1657,14 +1707,16 @@ void Context::gemm(bool transpose_a, bool transpose_b, std::int64_t m,
     col_panel = std::min(col_panel, n);
     const auto prepare_columns = [&](std::int64_t j, std::int64_t cols) {
         const double* b_panel = transpose_b ? b + j : b + j * ldb;
-        return prepareColumns(b_panel, ldb, transpose_b, k, cols, p);
+        return impl_->prepare(false, b_panel, ldb, transpose_b, cols, k, p,
+                              nullptr, false, true);
     };
     Operand whole_right;
     if (col_panel == n) whole_right = prepare_columns(0, n);
     for (std::int64_t i = 0; i < m; i += row_panel) {
         const std::int64_t rows = std::min(row_panel, m - i);
         const double* a_panel = transpose_a ? a + i * lda : a + i;
-        const Operand left = prepareRows(a_panel, lda, transpose_a, rows, k, p);
+        const Operand left = impl_->prepare(true, a_panel, lda, transpose_a,
+                                            rows, k, p, nullptr, false, true);
         for (std::int64_t j = 0; j < n; j += col_panel) {
             const std::int64_t cols = std::min(col_panel, n - j);
             Operand panel_right;
