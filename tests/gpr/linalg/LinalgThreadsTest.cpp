@@ -102,6 +102,59 @@ int checkTileParallel()
             std::cerr << "FAIL: exception lost at " << threads << " threads\n";
             ++failures;
         }
+        // Items started in the background run once each while the caller
+        // works; loops of the caller in between run in order on it, and an
+        // exception reaches the caller at the join.
+        for (long count: {0L, 1L, 5L, 2000L}) {
+            std::vector<std::atomic<int>> hits(static_cast<std::size_t>(count));
+            std::vector<long> order;
+            {
+                gpr::linalg::TileBackground background(count, [&](long i) {
+                    ++hits[static_cast<std::size_t>(i)];
+                });
+                gpr::linalg::parallelFor(40,
+                                         [&](long i) { order.push_back(i); });
+                background.finish();
+            }
+            for (const auto& h: hits)
+                if (h.load() != 1) {
+                    std::cerr << "FAIL: background item run " << h.load()
+                              << " times at " << threads << " threads\n";
+                    ++failures;
+                    break;
+                }
+            for (long i = 0; i < 40; ++i)
+                if (order.size() != 40 ||
+                    order[static_cast<std::size_t>(i)] != i) {
+                    std::cerr << "FAIL: caller loop out of order during a "
+                                 "background loop at "
+                              << threads << " threads\n";
+                    ++failures;
+                    break;
+                }
+        }
+        caught = false;
+        try {
+            gpr::linalg::TileBackground background(50, [&](long i) {
+                if (i == 17) throw std::runtime_error("item failed");
+            });
+            background.finish();
+        } catch (const std::runtime_error&) {
+            caught = true;
+        }
+        if (!caught) {
+            std::cerr << "FAIL: background exception lost at " << threads
+                      << " threads\n";
+            ++failures;
+        }
+        // The pool still runs ordinary loops after a background loop.
+        std::atomic<long> after{0};
+        gpr::linalg::parallelFor(100, [&](long) { ++after; });
+        if (after.load() != 100) {
+            std::cerr << "FAIL: loop after a background loop at " << threads
+                      << " threads\n";
+            ++failures;
+        }
     }
     gpr::linalg::configureTileThreads(1);
     return failures;
