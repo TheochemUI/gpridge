@@ -126,6 +126,11 @@ public:
         m_force_batch_with_uncertainty = {};
     }
 
+    void setForceBatch(std::nullptr_t)
+    {
+        setForceBatch(ForceBatchFn{});
+    }
+
     void setForceBatch(ForceBatchWithForceNoiseFn fn)
     {
         if (!fn) {

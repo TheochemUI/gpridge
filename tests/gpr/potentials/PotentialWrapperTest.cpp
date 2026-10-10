@@ -303,6 +303,10 @@ TEST(PotentialWrapperTest, LegacyBatchMeansDoNotReplaceSingleCallUncertainty)
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(forces[3 * b + j], 1.5);
     }
+    wrapper.setForceBatch(nullptr);
+    EXPECT_FALSE(wrapper.hasForceBatch());
+    EXPECT_THROW(wrapper.forceBatch(1, 2, positions, types, forces, energy, box),
+                 std::logic_error);
 }
 
 TEST(PotentialWrapperTest, ComposeGeometryAndEnergyUncertaintyKeepsChannels)
