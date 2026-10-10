@@ -3092,6 +3092,40 @@ int main(int argc, char** argv)
                   << atomic_dimer.getFinalForceNormForConvergence() << '\n';
     }
 
+    if (shouldReportProcessStatus()) {
+        // Where the host time went, from the model's phase timers, in the
+        // band driver's format: the hyperparameter objective, the
+        // factorizations of the conditioned model, the predictions, the
+        // residual model, and the oracle, so a campaign's breakdown closes.
+        std::cout << "communication_seconds="
+                  << gpr::PhaseTimers::communication_seconds << "\n";
+        std::cout << "GP phase times: objective "
+                  << gpr::PhaseTimers::objective_seconds << "s across "
+                  << gpr::PhaseTimers::objective_count
+                  << " evaluations (assembly "
+                  << gpr::PhaseTimers::assembly_seconds << "s, gradient "
+                  << gpr::PhaseTimers::gradient_seconds << "s); factorization "
+                  << gpr::PhaseTimers::factorization_seconds << "s across "
+                  << gpr::PhaseTimers::factorization_count << " (cholesky "
+                  << gpr::PhaseTimers::cholesky_seconds << "s); predict "
+                  << gpr::PhaseTimers::predict_seconds << "s across "
+                  << gpr::PhaseTimers::predict_count << " (variance "
+                  << gpr::PhaseTimers::variance_seconds << "s across "
+                  << gpr::PhaseTimers::variance_count << "); residual "
+                  << gpr::PhaseTimers::residual_seconds << "s, correction "
+                  << gpr::PhaseTimers::correction_seconds << "s, conditioning "
+                  << gpr::PhaseTimers::condition_seconds << "s, subset "
+                  << gpr::PhaseTimers::subset_seconds << "s, support "
+                  << gpr::PhaseTimers::support_seconds << "s (refit "
+                  << gpr::PhaseTimers::support_refit_seconds << "s), projection "
+                  << (gpr::PhaseTimers::projection_assembly_seconds +
+                      gpr::PhaseTimers::projection_factor_seconds +
+                      gpr::PhaseTimers::projection_cross_seconds +
+                      gpr::PhaseTimers::projection_solve_seconds +
+                      gpr::PhaseTimers::projection_schur_seconds)
+                  << "s across " << gpr::PhaseTimers::projection_count
+                  << ", oracle " << gpr::PhaseTimers::oracle_seconds << "s\n";
+    }
     mpi_lifetime.finalize();
     return exit_code;
 }
