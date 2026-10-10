@@ -24,7 +24,8 @@
  * surface where it has one. The owner map is a function of the point
  * index and the layout alone, so the point a rank evaluates never depends
  * on timing, and the values every rank holds afterwards are the owner's
- * values bit for bit (the union is a sum with zeros, which is exact).
+ * values bit for bit. A bitwise union preserves each owner's binary64
+ * representation, including signed zero.
  *
  * Two policies decide the groups, see OracleBatchLayout::chunk. A failure
  * on any owner is agreed on by every rank before a value collective, so
@@ -97,7 +98,7 @@ OracleBatchOutcome agreeOracleBatchStatus(OracleBatchStatus local_status,
                                           const OracleBatchLayout& layout);
 
 /// Union of the owners' values. Entries a rank does not own must be zero
-/// on entry; the sum then reproduces the owner's bits exactly. The time
+/// positive zero on entry; the bitwise union preserves the owner's bits. The time
 /// spent in the collectives is added to @p communication_seconds when
 /// given.
 void allreduceOwnedOracleValues(std::vector<double>& energies,
