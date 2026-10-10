@@ -23,6 +23,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -246,8 +248,19 @@ struct DeviceOperand {
     Buffer exponents;
 };
 
+// Device seconds per phase of the runs, from CUDA events, when
+// GPR_SCHEME2_PROFILE is set: operand upload, INT8 products, reduction and
+// reconstruction, result download.
+struct Phases {
+    bool enabled = false;
+    cudaEvent_t mark[2] = {nullptr, nullptr};
+    double seconds[4] = {0, 0, 0, 0};
+    double gemm_ops = 0.0;  // 2 m n k per modulus, padded shapes
+};
+
 struct Engine {
     int device = 0;
+    Phases phases;
     cudaStream_t stream = nullptr;
     cublasHandle_t handle = nullptr;
     cudaDeviceProp properties{};
@@ -264,11 +277,34 @@ struct Engine {
         operands.clear();
         if (handle) cublasDestroy(handle);
         if (stream) cudaStreamDestroy(stream);
-        if (std::getenv("GPR_SCHEME2_PROFILE"))
+        if (phases.enabled) {
             std::fprintf(stderr,
                          "[scheme2-cuda] device=%d runs=%zu gemms=%zu "
-                         "wall_seconds=%.6f\n",
-                         device, runs, gemms, seconds);
+                         "wall_seconds=%.6f upload=%.6f gemm=%.6f "
+                         "reconstruct=%.6f download=%.6f int8_tops=%.2f\n",
+                         device, runs, gemms, seconds, phases.seconds[0],
+                         phases.seconds[1], phases.seconds[2],
+                         phases.seconds[3],
+                         phases.seconds[1] > 0
+                             ? phases.gemm_ops / phases.seconds[1] * 1e-12
+                             : 0.0);
+            for (cudaEvent_t e: phases.mark)
+                if (e) cudaEventDestroy(e);
+        }
+    }
+
+    void begin()
+    {
+        if (phases.enabled) cudaEventRecord(phases.mark[0], stream);
+    }
+    void end(int phase)
+    {
+        if (!phases.enabled) return;
+        cudaEventRecord(phases.mark[1], stream);
+        cudaEventSynchronize(phases.mark[1]);
+        float ms = 0.0f;
+        cudaEventElapsedTime(&ms, phases.mark[0], phases.mark[1]);
+        phases.seconds[phase] += ms * 1e-3;
     }
 
     // Copies one modulus block of a row operand ([l * extent + e]) and
@@ -333,6 +369,7 @@ struct Engine {
                   CUBLAS_GEMM_DEFAULT),
               "INT8 batched GEMM");
         ++gemms;
+        phases.gemm_ops += 2.0 * mp * np * kp * count;
     }
 
     std::size_t freeBytes() const
@@ -370,6 +407,7 @@ struct Engine {
             crt.place[l] = std::ldexp(1.0, l * table.beta_bits);
         }
         // Operands, once per call.
+        begin();
         operands.resize(static_cast<std::size_t>(op_count));
         std::int64_t depth = -1;
         for (int o = 0; o < op_count; ++o) {
@@ -398,6 +436,7 @@ struct Engine {
                                   cudaMemcpyHostToDevice, stream),
                   "copy exponents");
         }
+        end(0);
         if (depth <= 0) throw std::invalid_argument("empty Scheme II product");
         const std::int64_t chunks = (depth + table.chunk - 1) / table.chunk;
         // Output tiles: per entry `count` INT32 products, as many residues
@@ -435,6 +474,7 @@ struct Engine {
                                             count * sizeof(std::int32_t));
                     values.reserve(static_cast<std::size_t>(mt * nt) *
                                    sizeof(double));
+                    begin();
                     for (std::int64_t ch = 0; ch < chunks; ++ch) {
                         const std::int64_t l0 = ch * table.chunk;
                         const std::int64_t kc =
@@ -452,6 +492,8 @@ struct Engine {
                             check(cudaGetLastError(), "accumulate residues");
                         }
                     }
+                    end(1);
+                    begin();
                     const dim3 grid(static_cast<unsigned>((mt + 127) / 128),
                                     static_cast<unsigned>(nt));
                     reconstruct<<<grid, 128, 0, stream>>>(
@@ -462,6 +504,8 @@ struct Engine {
                         s.exponents.as<int>() + task.col0 + j0, crt,
                         values.as<double>());
                     check(cudaGetLastError(), "reconstruct");
+                    end(2);
+                    begin();
                     check(cudaMemcpy2DAsync(
                               task.values + i0 + j0 * task.ld,
                               static_cast<std::size_t>(task.ld) * sizeof(double),
@@ -472,6 +516,7 @@ struct Engine {
                               cudaMemcpyDeviceToHost, stream),
                           "copy products");
                     check(cudaStreamSynchronize(stream), "Scheme II product");
+                    end(3);
                 }
         }
         check(cudaStreamSynchronize(stream), "Scheme II run");
@@ -536,6 +581,12 @@ gpr_scheme2_cuda_create_v1(int device, char* error, size_t capacity)
               "cublasSetStream");
         check(cublasSetPointerMode(engine->handle, CUBLAS_POINTER_MODE_HOST),
               "cublasSetPointerMode");
+        if (const char* flag = std::getenv("GPR_SCHEME2_PROFILE");
+            flag && *flag) {
+            engine->phases.enabled = true;
+            for (cudaEvent_t& e: engine->phases.mark)
+                check(cudaEventCreate(&e), "cudaEventCreate");
+        }
         return engine.release();
     } catch (const std::exception& exception) {
         diagnostic(error, capacity, exception.what());
