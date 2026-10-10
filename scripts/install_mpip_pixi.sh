@@ -9,9 +9,8 @@ elif git rev-parse --show-toplevel >/dev/null 2>&1; then
 else
     ROOT="$(pwd)"
 fi
-# The pinned source includes shared-object offsets and per-object BFD symbols.
-VERSION="${GPR_MPIP_VERSION:-8a2ae9e9458af16f6271b3280b1d5dbe4f121388}"
-PREFIX="${GPR_MPIP_PREFIX:-${ROOT}/.pixi/profilers/mpip-${VERSION}}"
+VERSION="${GPR_MPIP_VERSION:-3.5}"
+PREFIX="${GPR_MPIP_PREFIX:-${ROOT}/.pixi/profilers/mpip-${VERSION}-bfd}}"
 SRC_ROOT="${GPR_MPIP_SOURCE_ROOT:-${ROOT}/.pixi/profilers/src}"
 URL="https://github.com/LLNL/mpiP/archive/${VERSION}.tar.gz"
 
@@ -43,6 +42,8 @@ cd "${BUILD_DIR}"
 if [[ ${VERSION} == 3.5 ]]; then
     # BFD uses void pointers and formats addresses with the owning object.
     patch -p1 < "${SCRIPT_DIR}/patches/mpip/3.5-bfd.patch"
+    # Shared-object lookup from upstream 43c91aec0782851c1d9da1642033f9be5fea6b5e.
+    patch -p1 < "${SCRIPT_DIR}/patches/mpip/3.5-shared-objects.patch"
 fi
 # Static BFD links its compression and frame-decoding dependencies explicitly.
 patch -p1 < "${SCRIPT_DIR}/patches/mpip/bfd-static-libs.patch"
