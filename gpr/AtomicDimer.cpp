@@ -57,6 +57,7 @@
 #include "optimization/SpectralResidualStep.h"
 #include "optimization/SpectralTrustRegion.h"
 #include "optimization/StationaryCurvature.h"
+#include "optimization/StencilIndex.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 
@@ -2447,6 +2448,176 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     log_man << "Higher-order restart: complete stencil refused the "
                "converged midpoint; order-one search moved "
             << (recovery.R - midpoint.R).norm() << ".\n";
+    return true;
+}
+
+bool AtomicDimer::refineSaddleFromMeasuredHessian(
+    const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential)
+{
+    const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
+    const Eigen::Index dof = origin.size();
+    if (dof < 6 || dof % 3 != 0 || cartesian_hessian.rows() != dof ||
+        cartesian_hessian.cols() != dof || !cartesian_hessian.allFinite() ||
+        gpr_model == nullptr)
+        return false;
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(dof / 3);
+    if (atoms_config.atomic_masses.size() == dof / 3)
+        masses = atoms_config.atomic_masses;
+    Eigen::VectorXd root(dof);
+    for (Eigen::Index k = 0; k < dof; ++k)
+        root(k) = std::sqrt(masses(k / 3));
+    // The model lives on all 3N mass-weighted coordinates; each step
+    // projects it onto the vibrational complement of rigid motion at the
+    // current geometry, so the rotation a long walk accumulates against a
+    // basis fixed at the start does not appear as a flat mode.
+    Eigen::MatrixXd model =
+        (0.5 * (cartesian_hessian + cartesian_hessian.transpose()))
+            .cwiseProduct(root.cwiseInverse() *
+                          root.cwiseInverse().transpose());
+    const auto vibrational = [&](const Eigen::VectorXd& positions) {
+        const Eigen::MatrixXd rigid =
+            gpr::optim::massWeightedRigidMotions(positions, masses);
+        const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
+        Eigen::Index rank = 0;
+        for (Eigen::Index k = 0; k < svd.singularValues().size(); ++k)
+            if (svd.singularValues()(k) > 1e-8) ++rank;
+        return Eigen::MatrixXd(svd.matrixU().rightCols(dof - rank));
+    };
+    // Probes stay out of the training set; every rank uses the root's
+    // measurement, so every rank takes the same steps.
+    const auto probe = [&](const Eigen::VectorXd& position,
+                           gpr::Observation& out) {
+        out = gpr::Observation();
+        out.R.resize(1, dof);
+        out.R.row(0) = position.transpose();
+        const bool ok = evaluateAccurateProbe(out, potential);
+        broadcastObservation(out);
+        return ok && out.E.size() == 1 && std::isfinite(out.E(0, 0)) &&
+               out.G.rows() == 1 && out.G.cols() == dof && out.G.allFinite();
+    };
+    gpr::Observation current;
+    if (!probe(origin, current)) return false;
+    const double start_energy = current.E(0, 0);
+    double force = forceNormForConvergence(current.R.row(0), current.G.row(0));
+    const double tolerance = stop_citeria_dimer.force;
+    const double limit = std::isfinite(transition_param.max_step_length) &&
+                                 transition_param.max_step_length > 0.0
+                             ? transition_param.max_step_length
+                             : std::max(dimer_sep, 1.0e-3);
+    // A Cartesian trust radius of four translation limits; a step that
+    // triples the force beyond the tolerance halves it.
+    double radius = 4.0 * limit;
+    bool converged = false;
+    Eigen::Index steps = 0;
+    Eigen::VectorXd lowest;
+    for (Eigen::Index iteration = 0; iteration < 4 * dof; ++iteration) {
+        const Eigen::VectorXd x = current.R.row(0).transpose();
+        const Eigen::MatrixXd basis = vibrational(x);
+        const Eigen::Index n = basis.cols();
+        if (n < 2) break;
+        const Eigen::MatrixXd reduced = basis.transpose() * model * basis;
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+            0.5 * (reduced + reduced.transpose()));
+        if (spectrum.info() != Eigen::Success) break;
+        const Eigen::VectorXd& curvature = spectrum.eigenvalues();
+        const Eigen::MatrixXd& modes = spectrum.eigenvectors();
+        lowest = basis * modes.col(0);
+        // An index-one model with the measured force inside the tolerance
+        // ends the refinement; the complete stencil then judges the point.
+        if (steps > 0 && curvature(0) < 0.0 && curvature(1) > 0.0 &&
+            force <= tolerance) {
+            converged = true;
+            break;
+        }
+        // Partitioned rational-function step (Baker 1986): the lowest mode
+        // is maximized, all others minimized with the shift of their
+        // augmented Hessian, so a negative or flat mode with a small
+        // gradient takes a long downhill step, bounded by the radius.
+        const Eigen::VectorXd gradient =
+            basis.transpose() *
+            current.G.row(0).transpose().cwiseQuotient(root);
+        const Eigen::VectorXd projected = modes.transpose() * gradient;
+        Eigen::VectorXd step(n);
+        const double b0 = curvature(0);
+        const double up =
+            0.5 * b0 + std::sqrt(0.25 * b0 * b0 + projected(0) * projected(0));
+        step(0) = up != b0 ? -projected(0) / (b0 - up) : 0.0;
+        Eigen::MatrixXd augmented = Eigen::MatrixXd::Zero(n, n);
+        augmented.diagonal().head(n - 1) = curvature.tail(n - 1);
+        augmented.col(n - 1).head(n - 1) = projected.tail(n - 1);
+        augmented.row(n - 1).head(n - 1) = projected.tail(n - 1).transpose();
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> shift(
+            augmented, Eigen::EigenvaluesOnly);
+        if (shift.info() != Eigen::Success) break;
+        const double down = std::min(shift.eigenvalues()(0), 0.0);
+        for (Eigen::Index k = 1; k < n; ++k) {
+            const double denominator = curvature(k) - down;
+            step(k) =
+                std::abs(denominator) > 0.0 ? -projected(k) / denominator : 0.0;
+        }
+        Eigen::VectorXd weighted = basis * (modes * step);
+        Eigen::VectorXd displacement = weighted.cwiseQuotient(root);
+        const double length = displacement.norm();
+        if (!(length > 0.0) || !displacement.allFinite()) break;
+        if (length > radius) {
+            weighted *= radius / length;
+            displacement *= radius / length;
+        }
+        gpr::Observation trial;
+        if (!probe(x + displacement, trial)) break;
+        const double next =
+            forceNormForConvergence(trial.R.row(0), trial.G.row(0));
+        if (next > 3.0 * std::max(force, tolerance)) {
+            radius *= 0.5;
+            if (radius < 1e-3 * limit) break;
+            continue;
+        }
+        // Bofill update of the mass-weighted model from the measured step:
+        // Murtagh-Sargent and Powell-symmetric-Broyden, weighted by the
+        // angle between the residual and the step.
+        const Eigen::VectorXd change =
+            (trial.G.row(0) - current.G.row(0)).transpose().cwiseQuotient(root);
+        const Eigen::VectorXd residual = change - model * weighted;
+        const double rs = residual.dot(weighted);
+        const double ss = weighted.squaredNorm();
+        const double rr = residual.squaredNorm();
+        if (ss > 0.0 && rr > 0.0) {
+            const double phi = rs * rs / (rr * ss);
+            Eigen::MatrixXd update =
+                (1.0 - phi) *
+                ((residual * weighted.transpose() +
+                  weighted * residual.transpose()) /
+                     ss -
+                 rs / (ss * ss) * weighted * weighted.transpose());
+            if (std::abs(rs) > 0.0)
+                update += phi * residual * residual.transpose() / rs;
+            if (update.allFinite())
+                model += 0.5 * (update + update.transpose());
+        }
+        current = trial;
+        force = next;
+        ++steps;
+    }
+    if (steps == 0) return false;
+    retainStructuralObservation(current);
+    synchronizeObservedData();
+    curvature_requires_full_refit_ = true;
+    middle_point_init = current;
+    if (lowest.size() == dof && lowest.norm() > 0.0) {
+        orient_init.resize(1, dof);
+        orient_init.row(0) =
+            lowest.cwiseQuotient(root).normalized().transpose();
+    } else if (getFinalOrientation().size() == dof) {
+        orient_init = getFinalOrientation();
+    }
+    log_man << "Soft second negative mode: measured partitioned RFO from the "
+               "stencil Hessian took "
+            << steps << " steps, moved "
+            << (current.R.row(0).transpose() - origin).norm()
+            << ", energy change " << current.E(0, 0) - start_energy
+            << ", force " << force
+            << (converged ? ", index-one model." : ", index one not reached.")
+            << "\n";
     return true;
 }
 

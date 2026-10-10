@@ -612,6 +612,24 @@ public:
                                      const Eigen::VectorXd& kick,
                                      const gpr::Observation& measured_rows,
                                      pot::PotentialWrapper& potential);
+    /// From a converged midpoint whose complete stencil shows a soft
+    /// second negative mode (a weak mode resolved by the refinement, or a
+    /// coarse curvature within twice the resolution): the force along it
+    /// stays below the convergence threshold over displacements far longer
+    /// than a dimer step, so a force-driven search stops anywhere on that
+    /// ridge. Starting from the measured `cartesian_hessian` (eV/A^2),
+    /// partitioned rational-function steps on the oracle maximize along the
+    /// lowest mode and minimize along all others, with a Bofill update of a
+    /// mass-weighted model from each measured gradient, rigid motion
+    /// projected at the current geometry, and a Cartesian trust radius of
+    /// four translation limits. They stop once the model has index one and
+    /// the measured force is inside the tolerance, or after 4 * 3N steps.
+    /// One oracle call per step; the probes stay out of the training set,
+    /// the end point becomes its only new row, and the next execute starts
+    /// from it along the model's lowest mode.
+    bool refineSaddleFromMeasuredHessian(
+        const Eigen::MatrixXd& cartesian_hessian,
+        pot::PotentialWrapper& potential);
     /// The complete stencil cannot certify the weak modes of the converged
     /// midpoint positive. The curvature of the softest weak mode changes
     /// along the flat valley it spans; the search continues from the point
