@@ -83,6 +83,8 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--variance-accept-tau-relative` | `TAU` | float | variance-accept-tau-relative |
 | `--theta-shift-skip-tol` | `TOL` | float | theta-shift-skip-tol |
 | `--theta-shift-skip-auto` | `[BOOL]` | bool | theta-shift-skip-auto [true\|false] (bare=true) |
+| `--scalapack-block-size` | `N` | int | ScaLAPACK block size of the distributed kernel factorization; 0 uses the backend default |
+| `--scalapack-nprow` | `N` | int | ScaLAPACK process-grid row count; 0 uses the backend default |
 | `--gp-map-warm-start` | `[BOOL]` | bool | transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum [true\|false] (bare=true) |
 | `--gp-anneal-stage` | `[BOOL]` | bool | anneal box-ensemble stage before the local hyperparameter fit [true\|false] (bare=true) |
 | `--gp-anneal-budget` | `N` | int | work units of the anneal stage (0 = what the last local fit spent) |
