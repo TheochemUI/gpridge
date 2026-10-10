@@ -751,6 +751,32 @@ foreach test : test_array
         depends: runtime_dependencies,
         timeout: test.get(0) in ['test_gpneb', 'test_atomic_dimer'] ? 300 : 30,
     )
+    # The training-product suite once per CPU Scheme II engine in process
+    # and once through the v1 C ABI library.
+    if test.get(0) == 'test_training_product'
+        scheme2_product_runs = {
+            'fp64': 'scheme2:fp64',
+            'int8_builtin': 'scheme2:int8:provider=builtin',
+            'abi': libgpr_scheme2_product.full_path(),
+        }
+        foreach suffix, selection : scheme2_product_runs
+            scheme2_env = environment()
+            scheme2_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+            if conda_prefix != ''
+                scheme2_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+            endif
+            scheme2_env.set('GPR_TRAINING_PRODUCT_LIB', selection)
+            scheme2_env.set('GPR_SCHEME2', 'scheme2:int8:provider=builtin')
+            test(
+                'test_training_product_scheme2_' + suffix,
+                test_executable,
+                workdir: meson.project_source_root(),
+                env: scheme2_env,
+                depends: libgpr_scheme2_product,
+                timeout: 60,
+            )
+        endforeach
+    endif
     if test.get(0) == 'test_gpneb' and linalg_backend in ['scalapack', 'slate']
         test(
             'test_gpneb_model_lease_np4',

@@ -223,7 +223,12 @@ EigenMatrix ScalapackPDPotrfInverse::precision() const
     require_factor();
     auto work = L_dist_;
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::potri_lower(work.data(), L_desc_, n_, state()))
+    if (state().reproducible() && schemeIIContext()) {
+        std::vector<double> inverse_values;
+        canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
+                                        inverse_values);
+        work = std::move(inverse_values);
+    } else if (!slate_kernels::potri_lower(work.data(), L_desc_, n_, state()))
         throw std::runtime_error("distributed Cholesky inverse failed");
 #else
     if (state().reproducible()) {
@@ -268,14 +273,19 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
-    if (trainingCholeskySelected(n)) {
+    if (trainingCholeskyDistributedSelected(n)) {
         if (!trainingCholeskyDistributed(K_distributed.data(), local_desc, n,
                                          st))
             return false;
     } else {
 #ifdef GPR_LINALG_SLATE
-        if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc, n,
-                                        st)) {
+        // Reproducible runs with a Scheme II engine use the canonical tile
+        // factorization, whose products are exact.
+        if (st.reproducible() && schemeIIContext()) {
+            if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
+                return false;
+        } else if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc,
+                                               n, st)) {
             return false;
         }
 #else
@@ -313,12 +323,18 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     int ncols = 1;
     std::vector<double> work = st.scatter_colvector_root(b, n_, desc_b);
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_b, ncols,
-                                        /*transpose=*/false, st) ||
-        !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_b, ncols,
-                                        /*transpose=*/true, st)) {
+    // Reproducible runs with a Scheme II engine keep the exact
+    // tile substitution of the factor they produced.
+    if (st.reproducible() && schemeIIContext()) {
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_b, n_,
+                                          ncols);
+    } else if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_b, ncols,
+                                               /*transpose=*/false, st) ||
+               !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_b, ncols,
+                                               /*transpose=*/true, st)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
@@ -349,12 +365,18 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
     int ncols = static_cast<int>(B.cols());
     std::vector<double> work = st.scatter(B, n_, ncols, desc_b);
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_b, ncols,
-                                        /*transpose=*/false, st) ||
-        !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_b, ncols,
-                                        /*transpose=*/true, st)) {
+    // Reproducible runs with a Scheme II engine keep the exact
+    // tile substitution of the factor they produced.
+    if (st.reproducible() && schemeIIContext()) {
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_b, n_,
+                                          ncols);
+    } else if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_b, ncols,
+                                               /*transpose=*/false, st) ||
+               !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_b, ncols,
+                                               /*transpose=*/true, st)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
@@ -410,12 +432,18 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
     int ncols = static_cast<int>(A.cols());
     std::vector<double> work = st.scatter(A, n_, ncols, desc_a);
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_a, ncols,
-                                        /*transpose=*/false, st) ||
-        !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                        work.data(), desc_a, ncols,
-                                        /*transpose=*/true, st)) {
+    // Reproducible runs with a Scheme II engine keep the exact
+    // tile substitution of the factor they produced.
+    if (st.reproducible() && schemeIIContext()) {
+        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                          L_desc_, work.data(), desc_a, n_,
+                                          ncols);
+    } else if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_a, ncols,
+                                               /*transpose=*/false, st) ||
+               !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                               work.data(), desc_a, ncols,
+                                               /*transpose=*/true, st)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }

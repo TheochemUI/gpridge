@@ -827,8 +827,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "1. Default 1."},
     {"Runtime", "--environment-gpu-library <PATH>",
      "stdpar GPU library for environment GP fitting and prediction."},
-    {"Runtime", "--training-product-library <PATH>",
-     "Scheme II GPU library for training matrix products."},
+    {"Runtime", "--training-product-library <PATH|scheme2:ENGINE>",
+     "Scheme II product for training matrices: a GPU library path, or "
+     "scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N "
+     ":bits=B :provider=mkl|onednn|builtin :library=PATH). With --linalg-mode "
+     "reproducible the distributed tile factorization and solves take their "
+     "products from the CPU engine."},
     // -- L-BFGS inner relaxation --------------------------------------
     {"NEB core", "--ci-index-certificate <bool>",
      "Additional true-PES first-order-saddle certificate on the converged "
