@@ -47,7 +47,7 @@ fi
 # Static BFD links its compression and frame-decoding dependencies explicitly.
 patch -p1 < "${SCRIPT_DIR}/patches/mpip/bfd-static-libs.patch"
 autoconf
-CC=mpicc F77=no ./configure --prefix="${PREFIX}" --disable-fortranxlate
+CC=mpicc F77=no ./configure --prefix="${PREFIX}"
 make -j"${GPR_MPIP_JOBS:-4}"
 make install
 
