@@ -7615,11 +7615,8 @@ std::vector<EvalResult> parallelEvaluate(
                    : NEBOracleEvaluationContext{};
     };
 
-    // 1. Local evaluations. A refusal on one rank must reach every rank
-    // before the collectives below: on 12_h2co the AOTI oracle threw on
-    // one rank, that rank left this function through the exception and
-    // the other three waited in MPI_Allreduce until the cell's cap.
-    // Each rank records its own refusal and the ranks agree on it first.
+    // 1. Each rank records its own refusal. All ranks agree on failure
+    // before sharing values, so a throwing owner cannot strand its peers.
     pot::OracleBatchStatus status = pot::OracleBatchStatus::Ok;
     std::string refusal;
     for (const auto& group: pot::ownedOracleGroups(n_pts, layout)) {
