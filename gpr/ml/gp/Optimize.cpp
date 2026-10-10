@@ -3626,11 +3626,17 @@ bool GaussianProcessRegression::observationBandInfluence(
     EigenMatrix local_lower;
     Eigen::PermutationMatrix<Eigen::Dynamic, Eigen::Dynamic, int>
         observation_major;
+    // A collective call shares the covariance blocks out across the ranks;
+    // the disjoint exact sum returns the single-rank matrix to every rank.
+    bool collective_assembly = false;
+#ifdef GPR_LINALG_SCALAPACK
+    collective_assembly = collective && backend().mpi().is_distributed();
+#endif
     if (!reuse_factor) {
         if (order != n_obs * block) return false;
         EigenMatrix covariance;
-        evaluateTrainingCovarianceMatrix(x, x_ind, covariance,
-                                         /*serial_per_rank=*/true);
+        evaluateTrainingCovarianceMatrix(
+            x, x_ind, covariance, /*serial_per_rank=*/!collective_assembly);
         if (covariance.rows() != order) return false;
         // Channel-major row j + b n_obs is observation-major row j b + b.
         observation_major.resize(order);
@@ -3721,8 +3727,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     // solves are collective and stay on every rank.
     int owner_rank = 0, owners = 1;
 #ifdef GPR_LINALG_SCALAPACK
-    const bool share_geometries =
-        !reuse_factor && collective && backend().mpi().is_distributed();
+    const bool share_geometries = !reuse_factor && collective_assembly;
     if (share_geometries) {
         owner_rank = backend().mpi().rank;
         owners = backend().mpi().nprocs;
