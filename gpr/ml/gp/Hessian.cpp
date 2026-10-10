@@ -199,11 +199,11 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         second = gpr::permuteSymmetricMatrix(second, training_permutation_);
     }
 
-#ifdef GPR_LINALG_SCALAPACK
-    const bool use_solve_based_trace = backend().distributed().nprocs() > 1;
-#else
+    // One trace formula at every rank count: the directional curvature's
+    // trace term goes through the explicit inverse, as the hyperparameter
+    // gradient's trace terms do, so a run's trajectory does not change
+    // formula, and rounding, between one rank and several.
     const bool use_solve_based_trace = false;
-#endif
 
     const double prior_curvature =
         -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
