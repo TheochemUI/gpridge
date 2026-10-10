@@ -1,1 +1,1 @@
-The stencil-index helpers expose a two-mode rejection test using eight gradient evaluations. A negative bound rejects a candidate; the pair cannot certify index one. The production driver uses the complete Cartesian stencil for each continuation and final acceptance.
+The stencil-index helpers expose a two-mode rejection test using eight gradient evaluations. A negative bound detects at least two negative modes within the measured error envelope. The production driver uses the complete Cartesian stencil for each continuation and final acceptance.
