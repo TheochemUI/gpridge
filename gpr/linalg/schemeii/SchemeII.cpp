@@ -10,8 +10,6 @@
 
 #include "SchemeII.h"
 
-#include "CudaEngine.h"
-
 #include <dlfcn.h>
 
 #include <Eigen/Core>
@@ -30,6 +28,7 @@
 #include <tuple>
 
 #include "../TileParallel.h"
+#include "CudaEngine.h"
 
 namespace gpr::linalg::schemeii {
 namespace {
@@ -544,9 +543,11 @@ struct CudaInt8 final : Int8Gemm {
     CudaInt8(const std::string& library, int device_index)
     {
         handle = openFirst(library, {"libgpr_scheme2_cuda.so"}, path);
-        if (!handle) throw std::runtime_error("CUDA Scheme II library not found");
-        const auto create = reinterpret_cast<decltype(&gpr_scheme2_cuda_create_v1)>(
-            dlsym(handle, "gpr_scheme2_cuda_create_v1"));
+        if (!handle)
+            throw std::runtime_error("CUDA Scheme II library not found");
+        const auto create =
+            reinterpret_cast<decltype(&gpr_scheme2_cuda_create_v1)>(
+                dlsym(handle, "gpr_scheme2_cuda_create_v1"));
         const auto describe =
             reinterpret_cast<decltype(&gpr_scheme2_cuda_describe_v1)>(
                 dlsym(handle, "gpr_scheme2_cuda_describe_v1"));
@@ -1152,8 +1153,8 @@ struct Context::Impl {
         // read op(B)(l, e) l-contiguously when not transposed.
         const bool transpose = d.rows ? d.l_contiguous : !d.l_contiguous;
         const Operand host =
-            prepare(d.rows, d.source, d.source_ld, transpose, d.extent,
-                    d.depth, plan, d.exponents.data(), true);
+            prepare(d.rows, d.source, d.source_ld, transpose, d.extent, d.depth,
+                    plan, d.exponents.data(), true);
         m.i8 = std::move(host.data_->i8);
     }
 
@@ -1430,11 +1431,11 @@ struct Context::Impl {
                 direct ? nullptr
                        : new double[static_cast<std::size_t>(task.m * task.n)]);
             sources.push_back(&task);
-            device_tasks.push_back(
-                {index(task.rows->data_.get()), index(task.cols->data_.get()),
-                 task.row0, task.m, task.col0, task.n,
-                 direct ? task.c : values.back().get(),
-                 direct ? task.ldc : task.m});
+            device_tasks.push_back({index(task.rows->data_.get()),
+                                    index(task.cols->data_.get()), task.row0,
+                                    task.m, task.col0, task.n,
+                                    direct ? task.c : values.back().get(),
+                                    direct ? task.ldc : task.m});
         }
         if (device_tasks.empty()) return;
         std::vector<gpr_scheme2_cuda_operand_v1> operands;
@@ -1442,11 +1443,10 @@ struct Context::Impl {
             if (d->unsigned_values)
                 throw std::invalid_argument(
                     "Scheme II operand prepared for another provider");
-            operands.push_back({d->deferred ? d->source : nullptr,
-                                d->source_ld, d->l_contiguous ? 1 : 0,
-                                d->deferred ? nullptr : d->i8.data(), d->extent,
-                                d->depth, d->rows ? 1 : 0,
-                                d->exponents.data()});
+            operands.push_back(
+                {d->deferred ? d->source : nullptr, d->source_ld,
+                 d->l_contiguous ? 1 : 0, d->deferred ? nullptr : d->i8.data(),
+                 d->extent, d->depth, d->rows ? 1 : 0, d->exponents.data()});
         }
         const gpr_scheme2_cuda_table_v1 table{
             static_cast<std::int32_t>(tab.plan.moduli.size()),

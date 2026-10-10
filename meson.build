@@ -1141,7 +1141,9 @@ if get_option('scheme2_cuda')
     scheme2_cuda_args = ['-std=c++17', '-fmad=false', '-Xcompiler=-fPIC']
     _arches = get_option('scheme2_cuda_arch').split(',')
     foreach arch : _arches
-        scheme2_cuda_args += ['-gencode=arch=compute_' + arch + ',code=sm_' + arch]
+        scheme2_cuda_args += [
+            '-gencode=arch=compute_' + arch + ',code=sm_' + arch,
+        ]
     endforeach
     scheme2_cuda_args += [
         '-gencode=arch=compute_' + _arches[-1] + ',code=compute_' + _arches[-1],
