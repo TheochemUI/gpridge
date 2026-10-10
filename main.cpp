@@ -2372,6 +2372,8 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
 struct StencilVerdict {
     bool certified = false;
     bool higher_order = false;
+    /// A fresh negative pair refuses this point without a complete stencil.
+    bool pair_rejection = false;
     /// Weak modes exist beside a certified negative mode, and the positive
     /// restriction's lower bound is not above zero after the adaptive
     /// refinement.
@@ -2397,7 +2399,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                                const atmd::AtomicDimer& dimer,
                                const std::array<double, 9>& cell,
                                pot::PotentialWrapper& potential,
-                               StencilVerdict* verdict = nullptr)
+                               StencilVerdict* verdict = nullptr,
+                               const Eigen::MatrixXd* weak_hessian = nullptr)
 {
     // Calls of the stencil alone: the validation reuses exactly these rows.
     const auto& atoms = dimer.atoms_config;
@@ -2416,9 +2419,51 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                         forces.data(), &energy, nullptr, cell.data());
         return std::pair<double, Eigen::VectorXd>{energy, -forces};
     };
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        const auto state =
+            gpr::neb::detail::evaluateOwnedOraclePositions(points, oracle);
+        gpr::Observation& rows = verdict->refinement_rows;
+        const Eigen::Index offset = rows.R.rows();
+        rows.R.conservativeResize(offset + points.cols(), points.rows());
+        rows.R.bottomRows(points.cols()) = points.transpose();
+        rows.E.conservativeResize(offset + points.cols(), 1);
+        for (Eigen::Index i = 0; i < points.cols(); ++i)
+            rows.E(offset + i, 0) = state.energy[static_cast<std::size_t>(i)];
+        rows.G.conservativeResize(offset + points.cols(), points.rows());
+        rows.G.bottomRows(points.cols()) = state.gradient;
+        for (char valid: state.valid)
+            if (!valid)
+                return Eigen::MatrixXd(Eigen::MatrixXd::Constant(
+                    1, 1, std::numeric_limits<double>::quiet_NaN()));
+        return Eigen::MatrixXd(state.gradient);
+    };
+    if (verdict != nullptr && weak_hessian != nullptr) {
+        const auto pair = gpr::optim::rejectMeasuredNegativePair(
+            *weak_hessian, positions.row(0).transpose(), atoms.atomic_masses,
+            dimer.getFinalForceAtMidPoint(), cli.oracle_stencil_step,
+            dimer.getMaxStepLength(), gradients);
+        if (pair.higher_order && pair.continuation.valid) {
+            verdict->higher_order = true;
+            verdict->pair_rejection = true;
+            verdict->weak_higher_order = true;
+            verdict->weak_direction = pair.continuation.direction;
+            verdict->weak_length = pair.continuation.length;
+            verdict->refinement_calls =
+                gpr::neb::reduceOracleProviderCalls(local_calls);
+            if (shouldReportProcessStatus())
+                std::cout << "Measured weak pair: higher_order=1 upper="
+                          << pair.upper << " calls="
+                          << verdict->refinement_calls << '\n';
+            return true;
+        }
+    }
+    // A pair that does not reject the point says nothing about its full
+    // index. Its measurements count as search, and acceptance uses the
+    // complete Cartesian stencil and its independent validation artifact.
+    const int pair_local_calls = local_calls;
     const auto stencil = gpr::neb::evaluateCartesianOracleStencil(
         positions.row(0).transpose(), cli.oracle_stencil_step, oracle);
-    const int stencil_local_calls = local_calls;
+    const int stencil_local_calls = local_calls - pair_local_calls;
     if (verdict != nullptr && stencil.complete() &&
         atoms.atomic_masses.size() * 3 == positions.cols()) {
         const Eigen::Index dof = positions.cols();
@@ -2433,25 +2478,6 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         const Eigen::VectorXd& masses = atoms.atomic_masses;
         const auto index =
             gpr::optim::analyzeStencilIndex(columns, center, masses);
-        const auto gradients = [&](const Eigen::MatrixXd& points) {
-            const auto state =
-                gpr::neb::detail::evaluateOwnedOraclePositions(points, oracle);
-            gpr::Observation& rows = verdict->refinement_rows;
-            const Eigen::Index offset = rows.R.rows();
-            rows.R.conservativeResize(offset + points.cols(), points.rows());
-            rows.R.bottomRows(points.cols()) = points.transpose();
-            rows.E.conservativeResize(offset + points.cols(), 1);
-            for (Eigen::Index i = 0; i < points.cols(); ++i)
-                rows.E(offset + i, 0) =
-                    state.energy[static_cast<std::size_t>(i)];
-            rows.G.conservativeResize(offset + points.cols(), points.rows());
-            rows.G.bottomRows(points.cols()) = state.gradient;
-            for (char valid: state.valid)
-                if (!valid)
-                    return Eigen::MatrixXd(Eigen::MatrixXd::Constant(
-                        1, 1, std::numeric_limits<double>::quiet_NaN()));
-            return Eigen::MatrixXd(state.gradient);
-        };
         const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
             index, center, masses, h, gradients);
         verdict->certified = certificate.first_order;
@@ -2577,13 +2603,25 @@ int main(int argc, char** argv)
                 : 0;
         long index_check_calls = 0;
         int weak_continuations = 0;
+        Eigen::MatrixXd weak_hessian;
         for (Eigen::Index round = 0;; ++round) {
             if (!atomic_dimer.getConverged()) break;
             StencilVerdict verdict;
+            const bool can_continue_weak =
+                weak_continuations > 0 &&
+                weak_continuations < cli.weak_mode_continuations &&
+                round < restarts && weak_hessian.size() > 0;
             oracle_stencil_ok = measureDimerOracleStencil(
-                cli, atomic_dimer, validation_cell, potential, &verdict);
+                cli, atomic_dimer, validation_cell, potential, &verdict,
+                can_continue_weak ? &weak_hessian : nullptr);
             oracle_stencil_ok = oracle_stencil_ok && verdict.certified;
             index_check_calls += verdict.refinement_calls;
+            if (!verdict.pair_rejection) {
+                if (verdict.weak_higher_order)
+                    weak_hessian = verdict.cartesian_hessian;
+                else
+                    weak_hessian.resize(0, 0);
+            }
             if (verdict.weak_modes_present && shouldReportProcessStatus())
                 std::cout << "Stencil weak modes: positive lower bound "
                           << std::setprecision(8) << verdict.weak_lower_bound
