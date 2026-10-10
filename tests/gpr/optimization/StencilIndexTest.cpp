@@ -159,15 +159,15 @@ TEST(StencilIndex, FreshNegativePairRejectsWithEightGradients)
 TEST(StencilIndex, NegativePairProposalCannotReplaceFreshCurvature)
 {
     const WeakModeSurface proposal_surface(-1.0e-3, 0.0, 0.0);
-    const auto proposal = proposal_surface.indexAt(proposal_surface.reference,
-                                                  0.001);
+    const auto proposal =
+        proposal_surface.indexAt(proposal_surface.reference, 0.001);
     const Eigen::MatrixXd& basis = proposal.modes;
-    for (bool unseen_negative : {false, true}) {
+    for (bool unseen_negative: {false, true}) {
         Eigen::VectorXd values = proposal.curvatures;
         values(1) = 1.0e-3;
         if (unseen_negative) values(2) = -0.5;
-        const Eigen::MatrixXd hessian = basis * values.asDiagonal() *
-                                         basis.transpose();
+        const Eigen::MatrixXd hessian =
+            basis * values.asDiagonal() * basis.transpose();
         Eigen::Index calls = 0;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             calls += points.cols();
@@ -194,16 +194,18 @@ TEST(StencilIndex, NegativePairContinuationPreservesMassUnits)
     const WeakModeSurface geometry(-1e-4, 0.0, 0.0);
     Eigen::VectorXd masses(4);
     masses << 1.0, 12.0, 16.0, 2.0;
-    const Eigen::MatrixXd rigid = gpr::optim::massWeightedRigidMotions(
-        geometry.reference, masses);
+    const Eigen::MatrixXd rigid =
+        gpr::optim::massWeightedRigidMotions(geometry.reference, masses);
     const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
     const Eigen::MatrixXd basis = svd.matrixU().rightCols(6);
     Eigen::VectorXd root(12);
-    for (Eigen::Index i = 0; i < 12; ++i) root(i) = std::sqrt(masses(i / 3));
+    for (Eigen::Index i = 0; i < 12; ++i)
+        root(i) = std::sqrt(masses(i / 3));
     Eigen::VectorXd values(6);
     values << -1.0, -1e-4, 0.02, 0.1, 1.5, 2.0;
     const Eigen::MatrixXd hessian = root.asDiagonal() * basis *
-        values.asDiagonal() * basis.transpose() * root.asDiagonal();
+                                    values.asDiagonal() * basis.transpose() *
+                                    root.asDiagonal();
     const Eigen::VectorXd direction =
         basis.col(1).cwiseQuotient(root).normalized();
     const auto gradients = [&](const Eigen::MatrixXd& points) {
@@ -211,7 +213,8 @@ TEST(StencilIndex, NegativePairContinuationPreservesMassUnits)
         for (Eigen::Index i = 0; i < points.cols(); ++i) {
             const Eigen::VectorXd delta = points.col(i) - geometry.reference;
             const double x = direction.dot(delta);
-            rows.row(i) = (hessian * delta + 0.05 * x * x * direction).transpose();
+            rows.row(i) =
+                (hessian * delta + 0.05 * x * x * direction).transpose();
         }
         return rows;
     };
@@ -227,8 +230,9 @@ TEST(StencilIndex, NegativePairContinuationPreservesMassUnits)
     ASSERT_TRUE(base.continuation.valid);
     ASSERT_TRUE(scaled.continuation.valid);
     EXPECT_NEAR(base.upper, 7.0 * scaled.upper, 1e-11);
-    EXPECT_LT((base.continuation.direction - scaled.continuation.direction).norm(),
-              1e-10);
+    EXPECT_LT(
+        (base.continuation.direction - scaled.continuation.direction).norm(),
+        1e-10);
     EXPECT_NEAR(base.continuation.length, scaled.continuation.length, 1e-10);
     EXPECT_GT(base.continuation.length, 0.001);
     EXPECT_LT(base.continuation.length, 0.05);
