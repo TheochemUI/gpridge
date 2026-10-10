@@ -3,12 +3,12 @@
 #pragma once
 
 // C ABI of libgpr_scheme2_cuda.so, the device half of the INT8 Scheme II
-// engine (provider=cuda). The host prepares the scaled residues exactly as
-// for the CPU INT8 providers (SchemeII.cpp); the device multiplies them on
-// INT8 tensor cores with INT32 accumulation, which is exact, reduces the
-// products modulo each p_t and reconstructs the integer A'B' with the same
-// limb arithmetic as the CPU reconstruction, so every output entry has the
-// bits of the CPU engines.
+// engine (provider=cuda). The host computes the scale exponents; the device
+// scales the operands and forms their residues with the operations of the
+// CPU residue pass (SchemeII.cpp), multiplies them on INT8 tensor cores
+// with INT32 accumulation, which is exact, reduces the products modulo each
+// p_t and reconstructs the integer A'B' with the limb arithmetic of the CPU
+// reconstruction, so every output entry has the bits of the CPU engines.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -27,12 +27,15 @@ typedef struct gpr_scheme2_cuda_table_v1 {
     const double* weight;      // count * limbs, weight[t * limbs + l]
     const double* modulus;     // limbs of M
     double inverse_modulus;    // 2^-log2(M)
+    const double* inverse_p;   // count, 1.0 / p_t
 } gpr_scheme2_cuda_table_v1;
 
-/// Signed residues of one prepared operand, `count` blocks of
-/// extent * depth bytes. Row operands (m x k) store block t as
-/// [l * extent + e], column operands (k x n) as [e * depth + l].
+/// One prepared operand in storage layout: row operands (m x k) as
+/// [l * extent + e], column operands (k x n) as [e * depth + l]. Either
+/// `values` (binary64, residues formed on the device) or `residues`
+/// (`count` blocks of extent * depth signed bytes) is given.
 typedef struct gpr_scheme2_cuda_operand_v1 {
+    const double* values;
     const int8_t* residues;
     int64_t extent;
     int64_t depth;

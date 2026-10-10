@@ -694,6 +694,13 @@ struct Operand::Data {
     std::vector<std::int8_t> i8;  // Engine::Int8 residues
     // Column residues for a provider with unsigned columns, in [0, p).
     bool unsigned_values = false;
+    // provider=cuda: the operand values in storage layout ([l * extent + e]
+    // for rows, [e * depth + l] for columns) instead of residues. The device
+    // forms the residues; the host forms them (into i8) only when a single
+    // block product asks for them.
+    bool deferred = false;
+    std::vector<double> values;
+    std::mutex materialize_mutex;
     std::size_t stride() const
     {
         return static_cast<std::size_t>(extent * depth);
@@ -719,7 +726,9 @@ const std::vector<int>& Operand::exponents() const noexcept
 }
 std::size_t Operand::bytes() const noexcept
 {
-    return data_ ? data_->f64.size() * sizeof(double) + data_->i8.size() : 0;
+    return data_ ? (data_->f64.size() + data_->values.size()) * sizeof(double) +
+                       data_->i8.size()
+                 : 0;
 }
 
 struct Context::Impl {
@@ -883,7 +892,7 @@ struct Context::Impl {
 
     Operand prepare(bool rows, const double* x, std::int64_t ld, bool transpose,
                     std::int64_t extent, std::int64_t depth, const Plan& plan,
-                    const int* exponents) const
+                    const int* exponents, bool host_residues = false) const
     {
         if (extent < 0 || depth < 0 || (extent * depth > 0 && !x))
             throw std::invalid_argument("invalid Scheme II operand");
@@ -910,7 +919,11 @@ struct Context::Impl {
         const int count = d.moduli;
         const bool int8_engine = options.engine == Engine::Int8;
         d.unsigned_values = int8_engine && !rows && int8->unsignedColumns();
-        if (int8_engine)
+        d.deferred = int8_engine && options.provider == Int8Provider::Cuda &&
+                     !host_residues;
+        if (d.deferred)
+            d.values.resize(d.stride());
+        else if (int8_engine)
             d.i8.resize(static_cast<std::size_t>(count) * d.stride());
         else
             d.f64.resize(static_cast<std::size_t>(count) * d.stride());
@@ -998,6 +1011,40 @@ struct Context::Impl {
             half_scale[static_cast<std::size_t>(e)] = std::ldexp(1.0, h);
             rest_scale[static_cast<std::size_t>(e)] = std::ldexp(1.0, sh - h);
         }
+        if (d.deferred) {
+            // The values in storage layout; exponents supplied by the caller
+            // are checked here as the residue pass would check them.
+            std::atomic<bool> within_all{true};
+            TilePool::instance().runWith(threads, pieces, [&](long piece) {
+                const PhaseTimer piece_timer(profile, Phase::Prepare);
+                const std::int64_t first = piece * group;
+                const std::int64_t last = std::min(columns, first + group);
+                bool within = true;
+                for (std::int64_t col = first; col < last; ++col) {
+                    double* out =
+                        d.values.data() + static_cast<std::size_t>(col * length);
+                    for (std::int64_t q = 0; q < length; ++q) {
+                        const std::int64_t e = rows ? q : col;
+                        const std::int64_t l = rows ? col : q;
+                        const double v = at(e, l);
+                        out[q] = v;
+                        if (exponents)
+                            within =
+                                within &
+                                (std::abs(std::rint(
+                                     v *
+                                     half_scale[static_cast<std::size_t>(e)] *
+                                     rest_scale[static_cast<std::size_t>(e)])) <=
+                                 limit);
+                    }
+                }
+                if (!within) within_all = false;
+            });
+            if (!within_all)
+                throw std::invalid_argument(
+                    "Scheme II operand exceeds its scale exponent");
+            return out;
+        }
         TilePool::instance().runWith(threads, pieces, [&](long piece) {
             const PhaseTimer piece_timer(profile, Phase::Prepare);
             std::vector<double>& y = scratch();
@@ -1075,6 +1122,21 @@ struct Context::Impl {
         return out;
     }
 
+    // Host residues of a deferred operand, formed once from its values and
+    // exponents by the residue pass of prepare().
+    void materialize(const Operand::Data& d) const
+    {
+        if (!d.deferred) return;
+        auto& m = const_cast<Operand::Data&>(d);
+        std::lock_guard lock(m.materialize_mutex);
+        if (!m.i8.empty() || m.stride() == 0) return;
+        const Plan plan = table(d.plan_k)->plan;
+        const Operand host =
+            prepare(d.rows, d.values.data(), d.rows ? d.extent : d.depth, false,
+                    d.extent, d.depth, plan, d.exponents.data(), true);
+        m.i8 = std::move(host.data_->i8);
+    }
+
     static std::vector<double>& scratch()
     {
         thread_local std::vector<double> buffer;
@@ -1112,6 +1174,8 @@ struct Context::Impl {
         if (k == 0) return;
         const bool int8_engine = options.engine == Engine::Int8;
         if (int8_engine) {
+            materialize(r);
+            materialize(s);
             int8->prepareThread();
             w.integer.resize(size);
         }
@@ -1352,8 +1416,10 @@ struct Context::Impl {
             if (d->unsigned_values)
                 throw std::invalid_argument(
                     "Scheme II operand prepared for another provider");
-            operands.push_back({d->i8.data(), d->extent, d->depth,
-                                d->rows ? 1 : 0, d->exponents.data()});
+            operands.push_back({d->deferred ? d->values.data() : nullptr,
+                                d->deferred ? nullptr : d->i8.data(), d->extent,
+                                d->depth, d->rows ? 1 : 0,
+                                d->exponents.data()});
         }
         const gpr_scheme2_cuda_table_v1 table{
             static_cast<std::int32_t>(tab.plan.moduli.size()),
@@ -1363,7 +1429,8 @@ struct Context::Impl {
             tab.plan.moduli.data(),
             tab.weight.data(),
             tab.modulus.data(),
-            tab.inverse_modulus};
+            tab.inverse_modulus,
+            tab.inverse_p.data()};
         char error[1024]{};
         {
             const PhaseTimer gemm_timer(profile, Phase::Gemm);
