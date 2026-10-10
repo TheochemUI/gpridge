@@ -38,7 +38,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -88,6 +90,50 @@ inline TileGeometry geometryOf(DistributedState& st, const int* desc)
 }
 
 using TileMap = Eigen::Map<Eigen::MatrixXd, 0, Eigen::OuterStride<>>;
+
+/// A tile copied into storage aligned to 64 bytes. The vector kernels of
+/// Eigen and of the BLAS split a product or a reduction at the first
+/// aligned address of an operand, so the order of the additions follows the
+/// operand's address modulo the vector width; heap blocks from the system
+/// allocator are aligned to 16 bytes, which leaves that order to address
+/// randomisation. Copying every operand of a tile kernel to a 64-byte
+/// boundary (the widest vector, AVX-512) with a fixed leading dimension
+/// fixes the order, so a run repeats its rounding bit for bit.
+class AlignedTile {
+public:
+    template <typename Derived>
+    explicit AlignedTile(const Eigen::MatrixBase<Derived>& source)
+        : rows_(source.rows()),
+          cols_(source.cols()),
+          storage_(static_cast<double*>(std::aligned_alloc(
+              64, padded(static_cast<std::size_t>(source.rows()) *
+                         static_cast<std::size_t>(source.cols())))))
+    {
+        if (storage_ == nullptr && rows_ * cols_ > 0) throw std::bad_alloc();
+        map() = source;
+    }
+    AlignedTile(const AlignedTile&) = delete;
+    AlignedTile& operator=(const AlignedTile&) = delete;
+    ~AlignedTile()
+    {
+        std::free(storage_);
+    }
+    [[nodiscard]] Eigen::Map<Eigen::MatrixXd, Eigen::Aligned64> map() noexcept
+    {
+        return Eigen::Map<Eigen::MatrixXd, Eigen::Aligned64>(storage_, rows_,
+                                                             cols_);
+    }
+
+private:
+    static std::size_t padded(std::size_t count) noexcept
+    {
+        const std::size_t bytes =
+            std::max<std::size_t>(count, 1) * sizeof(double);
+        return (bytes + 63) / 64 * 64;
+    }
+    Eigen::Index rows_ = 0, cols_ = 0;
+    double* storage_ = nullptr;
+};
 
 inline TileMap tileAt(double* base, int lld, const TileGeometry& g,
                       int row_tile, int col_tile, int rows, int cols)
@@ -312,11 +358,14 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                 const int j = active_cols[q];
                 const int bj = g.span(j, ncols);
                 TileMap target = tileAt(B, lld_b, g, k, j, bk, bj);
-                scratch = target;
+                AlignedTile factor(d), rhs(target);
                 if (forward)
-                    d.triangularView<Eigen::Lower>().solveInPlace(scratch);
+                    factor.map().triangularView<Eigen::Lower>().solveInPlace(
+                        rhs.map());
                 else
-                    d.triangularView<Eigen::Upper>().solveInPlace(scratch);
+                    factor.map().triangularView<Eigen::Upper>().solveInPlace(
+                        rhs.map());
+                scratch = rhs.map();
                 target = scratch;
                 Eigen::Map<Eigen::MatrixXd>(solved.data() + col_offset[q], bk,
                                             bj) = scratch;
@@ -376,12 +425,16 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             Eigen::Map<const Eigen::MatrixXd> x(solved.data() + col_offset[qj],
                                                 bk, bj);
             TileMap target = tileAt(B, lld_b, g, i, j, bi, bj);
-            if (replica != nullptr)
-                target.noalias() -= replica->tile(i, k) * x;
-            else
-                target.noalias() -= Eigen::Map<const Eigen::MatrixXd>(
-                                        panel.data() + row_offset[qi], bi, bk) *
-                                    x;
+            AlignedTile result(target), right(x);
+            if (replica != nullptr) {
+                AlignedTile left(replica->tile(i, k));
+                result.map().noalias() -= left.map() * right.map();
+            } else {
+                AlignedTile left(Eigen::Map<const Eigen::MatrixXd>(
+                    panel.data() + row_offset[qi], bi, bk));
+                result.map().noalias() -= left.map() * right.map();
+            }
+            target = result.map();
         });
     }
 }
@@ -597,18 +650,20 @@ inline Eigen::MatrixXd gramTiles(const Eigen::MatrixXd& x, int nb)
     for (int k = 0; k < row_tiles; ++k) {
         const int bk = std::min(nb, rows - k * nb);
         const Eigen::MatrixXd slab = x.middleRows(k * nb, bk);
-        parallelFor(static_cast<long>(col_tiles) * (col_tiles + 1) / 2,
-                    [&](long pair) {
-                        int i = 0;
-                        while ((i + 1) * (i + 2) / 2 <= pair)
-                            ++i;
-                        const int j = pair - i * (i + 1) / 2;
-                        const int bi = std::min(nb, cols - i * nb);
-                        const int bj = std::min(nb, cols - j * nb);
-                        gram.block(i * nb, j * nb, bi, bj).noalias() +=
-                            slab.middleCols(i * nb, bi).transpose() *
-                            slab.middleCols(j * nb, bj);
-                    });
+        parallelFor(
+            static_cast<long>(col_tiles) * (col_tiles + 1) / 2, [&](long pair) {
+                int i = 0;
+                while ((i + 1) * (i + 2) / 2 <= pair)
+                    ++i;
+                const int j = pair - i * (i + 1) / 2;
+                const int bi = std::min(nb, cols - i * nb);
+                const int bj = std::min(nb, cols - j * nb);
+                AlignedTile left(slab.middleCols(i * nb, bi)),
+                    right(slab.middleCols(j * nb, bj)),
+                    sum(gram.block(i * nb, j * nb, bi, bj));
+                sum.map().noalias() += left.map().transpose() * right.map();
+                gram.block(i * nb, j * nb, bi, bj) = sum.map();
+            });
     }
     for (int j = 0; j < cols; ++j)
         for (int i = 0; i < j; ++i)
@@ -753,17 +808,20 @@ inline void extendBorder(DistributedState& st,
                 const int i = mine[static_cast<std::size_t>(q)];
                 const int bi = g.span(i, n);
                 TileMap tile = tileAt(A, lld, g, i, j, bi, nb);
-                Eigen::MatrixXd pending = tile;
+                AlignedTile pending(tile);
                 for (int k = 0; k < j; ++k) {
-                    const Eigen::Map<const Eigen::MatrixXd> lk = factor_tile(k);
-                    pending.noalias() -=
+                    AlignedTile left(
                         xrow[static_cast<std::size_t>(q)].middleCols(
-                            static_cast<Eigen::Index>(k) * nb, nb) *
-                        lk.transpose();
+                            static_cast<Eigen::Index>(k) * nb, nb)),
+                        right(factor_tile(k));
+                    pending.map().noalias() -=
+                        left.map() * right.map().transpose();
                 }
-                const Eigen::MatrixXd solved =
-                    upper.triangularView<Eigen::Upper>()
-                        .solve<Eigen::OnTheRight>(pending);
+                AlignedTile factor(upper);
+                factor.map()
+                    .triangularView<Eigen::Upper>()
+                    .solveInPlace<Eigen::OnTheRight>(pending.map());
+                const Eigen::MatrixXd solved = pending.map();
                 tile = solved;
                 xrow[static_cast<std::size_t>(q)].middleCols(
                     static_cast<Eigen::Index>(j) * nb, nb) = solved;
@@ -831,11 +889,14 @@ inline void extendBorder(DistributedState& st,
         TileMap target = tileAt(A, lld, g, i1, i2, b1, b2);
         const Eigen::MatrixXd& other =
             column_rows[static_cast<std::size_t>(i2)];
-        for (int j = 0; j < first_new; ++j)
-            target.noalias() -=
-                xrow[q].middleCols(static_cast<Eigen::Index>(j) * nb, nb) *
-                other.middleCols(static_cast<Eigen::Index>(j) * nb, nb)
-                    .transpose();
+        AlignedTile sum(target);
+        for (int j = 0; j < first_new; ++j) {
+            AlignedTile left(
+                xrow[q].middleCols(static_cast<Eigen::Index>(j) * nb, nb)),
+                right(other.middleCols(static_cast<Eigen::Index>(j) * nb, nb));
+            sum.map().noalias() -= left.map() * right.map().transpose();
+        }
+        target = sum.map();
     });
 }
 
@@ -886,9 +947,11 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 TileMap tile = tileAt(A, lld, g, k, k, bk, bk);
                 scratch = tile;
                 if (k >= first_new) {
-                    Eigen::LLT<Eigen::MatrixXd> llt(scratch);
+                    AlignedTile block(scratch);
+                    auto factor = block.map();
+                    Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> llt(factor);
                     if (llt.info() == Eigen::Success) {
-                        scratch = llt.matrixL();
+                        scratch = block.map().triangularView<Eigen::Lower>();
                     } else {
                         healthy = 0;
                         scratch.setIdentity(bk, bk);
@@ -924,9 +987,11 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 const int bi = g.span(i, n);
                 TileMap tile = tileAt(A, lld, g, i, k, bi, bk);
                 // X L^T = A_ik with L^T as an explicit upper factor.
-                const Eigen::MatrixXd solved_tile =
-                    upper.triangularView<Eigen::Upper>()
-                        .solve<Eigen::OnTheRight>(Eigen::MatrixXd(tile));
+                AlignedTile factor(upper), rhs(tile);
+                factor.map()
+                    .triangularView<Eigen::Upper>()
+                    .solveInPlace<Eigen::OnTheRight>(rhs.map());
+                const Eigen::MatrixXd solved_tile = rhs.map();
                 tile = solved_tile;
                 Eigen::Map<Eigen::MatrixXd>(
                     row_panel.data() + row_offset[static_cast<std::size_t>(q)],
@@ -1010,7 +1075,9 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 col_panel.data() + col_slot[static_cast<std::size_t>(j)], bj,
                 bk);
             TileMap target = tileAt(A, lld, g, i, j, bi, bj);
-            target.noalias() -= li * lj.transpose();
+            AlignedTile sum(target), left(li), right(lj);
+            sum.map().noalias() -= left.map() * right.map().transpose();
+            target = sum.map();
         });
     }
     MPI_Allreduce(MPI_IN_PLACE, &healthy, 1, MPI_INT, MPI_MIN, st.world_comm());
