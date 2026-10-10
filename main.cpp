@@ -978,7 +978,8 @@ CliArgs parseCli(int argc, char** argv)
             .argName("COUNT")
             .help("continuations along the softest weak mode from a midpoint "
                   "whose weak modes the complete stencil cannot certify "
-                  "positive or whose second negative mode is weak; default 0 returns "
+                  "positive or whose second negative mode is weak; default 0 "
+                  "returns "
                   "or leaves it at once")
             .handler([&](std::string_view value) {
                 const double count = parseCliDouble(value);
