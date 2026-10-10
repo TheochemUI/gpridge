@@ -1,0 +1,1 @@
+Oracle batches preserve energy and force uncertainty separately and count attempted evaluations when callbacks fail. MPI sharing retains the owner's binary64 values, including signed zero. CUDA requests load the Torch runtime only for engines that use Torch.
