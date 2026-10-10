@@ -524,17 +524,15 @@ TEST(StencilIndex, ContinuationsAreBounded)
     int none = 0;
     EXPECT_EQ(gpr::optim::nextStencilAction(false, false, true, none, 0),
               StencilAction::AcceptUncertified);
-    // A weak second negative mode is continued from first, then left by
-    // the escape while the restarts allow, and returned when they do not.
+    // A weak second negative mode is left at once while the restarts
+    // allow, without spending continuations, and returned when they do not.
     int weak = 0;
     EXPECT_EQ(gpr::optim::nextStencilAction(true, true, false, weak, 1),
-              StencilAction::ContinueUncertified);
-    EXPECT_EQ(weak, 1);
-    EXPECT_EQ(gpr::optim::nextStencilAction(true, true, false, weak, 1),
               StencilAction::LeaveHigherOrder);
+    EXPECT_EQ(weak, 0);
     EXPECT_EQ(gpr::optim::nextStencilAction(false, true, false, weak, 1),
               StencilAction::AcceptUncertified);
-    EXPECT_EQ(weak, 1);
+    EXPECT_EQ(weak, 0);
 }
 
 TEST(StencilIndexTest, PairRitzProbeProvesASecondNegativeMode)
