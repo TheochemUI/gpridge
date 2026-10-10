@@ -83,7 +83,7 @@ struct Options {
     /// (sum of m n k) stay on the host, in an FP64 engine with the same bits
     /// and therefore the same results; transfers and launches would cost
     /// more than the product.
-    double device_min = 1073741824.0;
+    double device_min = 16777216.0;
 };
 
 /// Parses "scheme2:<fp64|int8>[:bits=B][:moduli=N][:provider=P]
