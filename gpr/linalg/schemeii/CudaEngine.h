@@ -30,12 +30,16 @@ typedef struct gpr_scheme2_cuda_table_v1 {
     const double* inverse_p;   // count, 1.0 / p_t
 } gpr_scheme2_cuda_table_v1;
 
-/// One prepared operand in storage layout: row operands (m x k) as
-/// [l * extent + e], column operands (k x n) as [e * depth + l]. Either
-/// `values` (binary64, residues formed on the device) or `residues`
-/// (`count` blocks of extent * depth signed bytes) is given.
+/// One prepared operand, element (e, l) with e < extent indexing rows of
+/// op(A) or columns of op(B) and l < depth the inner dimension. Either
+/// `values` (binary64 at values[l * ld + e], or values[e * ld + l] when
+/// l_contiguous; residues formed on the device) or `residues` (`count`
+/// blocks of extent * depth signed bytes, [l * extent + e] for row
+/// operands and [e * depth + l] for column operands) is given.
 typedef struct gpr_scheme2_cuda_operand_v1 {
     const double* values;
+    int64_t ld;
+    int32_t l_contiguous;
     const int8_t* residues;
     int64_t extent;
     int64_t depth;

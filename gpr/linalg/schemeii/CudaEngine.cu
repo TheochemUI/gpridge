@@ -156,8 +156,9 @@ __device__ inline void residuesOf(double v, int exponent, const Moduli& mod,
     }
 }
 
-// Row operand slab: in[l * extent + e] for l < count (inner offset l0)
-// to out[t * stride + e * pitch + l0 + l], transposed through shared memory.
+// Slab with e contiguous: in[l * extent + e] for l < count (inner offset
+// l0) to out[t * stride + e * pitch + l0 + l], transposed through shared
+// memory.
 __global__ void rowResidues(const double* __restrict__ in, std::int64_t extent,
                             std::int64_t l0, std::int64_t count,
                             const int* __restrict__ exponents, Moduli mod,
@@ -182,8 +183,8 @@ __global__ void rowResidues(const double* __restrict__ in, std::int64_t extent,
     }
 }
 
-// Column operand slab: in[(e - e0) * depth + l] for e in [e0, e0 + count)
-// to out[t * stride + e * pitch + l].
+// Slab with l contiguous: in[(e - e0) * depth + l] for e in
+// [e0, e0 + count) to out[t * stride + e * pitch + l].
 __global__ void columnResidues(const double* __restrict__ in,
                                std::int64_t depth, std::int64_t e0,
                                std::int64_t count,
@@ -408,13 +409,16 @@ struct Engine {
     }
 
     // Residues of an operand given by its binary64 values, formed on the
-    // device in slabs of at most 32 Mi values.
+    // device in slabs of at most 32 Mi values. Values with e contiguous are
+    // transposed through shared memory; the residues are [e * pitch + l].
     void uploadValues(const gpr_scheme2_cuda_operand_v1& h, DeviceOperand& d,
                       const Moduli& mod)
     {
         constexpr std::int64_t slab = std::int64_t{32} << 20;
-        const std::int64_t length = h.rows ? h.extent : h.depth;
-        const std::int64_t columns = h.rows ? h.depth : h.extent;
+        const bool l_major = h.l_contiguous != 0;
+        const std::int64_t length = l_major ? h.depth : h.extent;
+        const std::int64_t columns = l_major ? h.extent : h.depth;
+        if (h.ld < length) throw std::invalid_argument("invalid operand stride");
         const std::int64_t group =
             std::max<std::int64_t>(1, slab / std::max<std::int64_t>(1, length));
         staging.reserve(static_cast<std::size_t>(
@@ -422,12 +426,16 @@ struct Engine {
                         sizeof(double));
         for (std::int64_t c0 = 0; c0 < columns; c0 += group) {
             const std::int64_t count = std::min(group, columns - c0);
-            check(cudaMemcpyAsync(staging.pointer, h.values + c0 * length,
-                                  static_cast<std::size_t>(count * length) *
-                                      sizeof(double),
-                                  cudaMemcpyHostToDevice, stream),
+            check(cudaMemcpy2DAsync(
+                      staging.pointer,
+                      static_cast<std::size_t>(length) * sizeof(double),
+                      h.values + c0 * h.ld,
+                      static_cast<std::size_t>(h.ld) * sizeof(double),
+                      static_cast<std::size_t>(length) * sizeof(double),
+                      static_cast<std::size_t>(count), cudaMemcpyHostToDevice,
+                      stream),
                   "copy operand values");
-            if (h.rows) {
+            if (!l_major) {
                 const dim3 block(32, 8);
                 const dim3 grid(static_cast<unsigned>((h.extent + 31) / 32),
                                 static_cast<unsigned>((count + 31) / 32));
