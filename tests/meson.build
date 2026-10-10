@@ -772,6 +772,21 @@ foreach test : test_array
             timeout: 60,
         )
         test(
+            'test_dimer_weak_continuation_np4',
+            mpiexec,
+            args: [
+                '-np',
+                '4',
+                '--oversubscribe',
+                test_executable,
+                '--gtest_filter=AtomicDimerTest.WeakModeRestartMovesTheStartAlongTheMode',
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            depends: escape_runtime_fixture,
+            timeout: 60,
+        )
+        test(
             'test_dimer_recovery_np4',
             mpiexec,
             args: [
