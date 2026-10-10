@@ -3638,8 +3638,27 @@ bool GaussianProcessRegression::observationBandInfluence(
             for (Eigen::Index b = 0; b < block; ++b)
                 observation_major.indices()(j + b * n_obs) =
                     static_cast<int>(j * block + b);
-        local_lower = observation_major * covariance *
-                      observation_major.transpose();
+        // Q C Q^T, lower triangle only (the factorization and every solve
+        // read no other entry). Each target column gathers contiguous
+        // channel segments of one source column.
+        local_lower = EigenMatrix::Zero(order, order);
+        for (Eigen::Index j = 0; j < n_obs; ++j) {
+            for (Eigen::Index b = 0; b < block; ++b) {
+                const Eigen::Index target = j * block + b;
+                const double* source = covariance.col(j + b * n_obs).data();
+                double* column = local_lower.col(target).data();
+                for (Eigen::Index channel = 0; channel < block; ++channel) {
+                    const double* segment = source + channel * n_obs;
+                    // Rows j' block + channel at or below the diagonal.
+                    const Eigen::Index first =
+                        target > channel
+                            ? (target - channel + block - 1) / block
+                            : 0;
+                    for (Eigen::Index row = first; row < n_obs; ++row)
+                        column[row * block + channel] = segment[row];
+                }
+            }
+        }
         covariance.resize(0, 0);
         if (jitter_sigma2 > 0.0)
             local_lower.diagonal().array() += jitter_sigma2;
