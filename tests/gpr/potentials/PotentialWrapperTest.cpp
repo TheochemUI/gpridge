@@ -193,6 +193,61 @@ TEST(PotentialWrapperTest, RgpotQuadReturnPreservesEnergyAndForceNoise)
     EXPECT_DOUBLE_EQ(legacy_variance, 0.03);
 }
 
+TEST(PotentialWrapperTest, SharedCallableBatchPreservesOptionalNoiseChannels)
+{
+    auto triple = pot::PotentialWrapper::from_rgpot(std::make_shared<TupleRgPot>());
+    auto quad = pot::PotentialWrapper::from_rgpot(std::make_shared<QuadRgPot>());
+    const double positions[6] = {1, 2, 3, 4, 5, 6};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    for (auto* wrapper: {&triple, &quad}) {
+        double forces[6]{}, energy[2]{}, energy_noise[2]{}, force_noise[2]{};
+        ASSERT_TRUE(wrapper->hasForceBatch());
+        wrapper->forceBatchWithUncertainty(1, 2, positions, types, forces,
+                                           energy, energy_noise, force_noise, box);
+        for (int b = 0; b < 2; ++b) {
+            double ref_force[3]{}, ref_energy = 0, ref_en = 0, ref_fn = 0;
+            wrapper->forceWithUncertainty(1, positions + 3 * b, types, ref_force,
+                                          &ref_energy, &ref_en, &ref_fn, box);
+            EXPECT_EQ(energy[b], ref_energy);
+            EXPECT_EQ(energy_noise[b], ref_en);
+            EXPECT_EQ(force_noise[b], ref_fn);
+            for (int j = 0; j < 3; ++j)
+                EXPECT_EQ(forces[3 * b + j], ref_force[j]);
+        }
+    }
+}
+
+TEST(PotentialWrapperTest, LegacyBatchMeansDoNotReplaceSingleCallUncertainty)
+{
+    auto wrapper = pot::PotentialWrapper::from_rgpot(std::make_shared<QuadRgPot>());
+    int batches = 0;
+    pot::PotentialWrapper::ForceBatchFn means =
+        [&](long N, std::size_t B, const double*, const int*, double* F,
+            double* U, const double*) {
+            ++batches;
+            std::fill_n(F, 3 * N * B, 1.5);
+            std::fill_n(U, B, 2.5);
+        };
+    wrapper.setForceBatch(means);
+    EXPECT_FALSE(wrapper.hasForceBatchWithUncertainty());
+    const double positions[6] = {1, 2, 3, 4, 5, 6};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    double forces[6]{}, energy[2]{}, en[2]{}, fn[2]{};
+    wrapper.forceBatch(1, 2, positions, types, forces, energy, box);
+    EXPECT_EQ(batches, 1);
+    wrapper.forceBatchWithUncertainty(1, 2, positions, types, forces, energy,
+                                       en, fn, box);
+    EXPECT_EQ(batches, 1);
+    for (int b = 0; b < 2; ++b) {
+        EXPECT_EQ(energy[b], 2.5);
+        EXPECT_EQ(en[b], 0.03);
+        EXPECT_EQ(fn[b], 0.07);
+        for (int j = 0; j < 3; ++j) EXPECT_EQ(forces[3 * b + j], 1.5);
+    }
+}
+
 TEST(PotentialWrapperTest, ComposeGeometryAndEnergyUncertaintyKeepsChannels)
 {
     int geometry_calls = 0;
