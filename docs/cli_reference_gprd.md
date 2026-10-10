@@ -60,6 +60,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--mopac-model` | `N` | int | OpenMOPAC model; 4 is AM1 (default 4) |
 | `--gp-variance-convention` | `NAME` | string | reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic, nugget included); default latent |
 | `--linalg-threads` | `N` | int | dense linear-algebra threads: Eigen, OpenBLAS, OpenMP (default 1) |
+| `--linalg-mode` | `NAME` | string | distributed factorization: reproducible (tile-ordered kernels, same bits at every rank and thread count) or library (ScaLAPACK/SLATE routines, threaded BLAS); default reproducible |
 | `--oracle-batch-chunk` | `K` | int | oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K (default 0) |
 | `--kernel-threads` | `N` | int | independent kernel-block threads per MPI rank (default 1) |
 | `--environment-gpu-library` | `PATH` | path | stdpar GPU library for environment GP fitting and prediction |
