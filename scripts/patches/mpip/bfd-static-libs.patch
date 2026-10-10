@@ -1,6 +1,8 @@
 --- a/configure.ac
 +++ b/configure.ac
-@@ -490,1 +490,3 @@
+@@ -442,3 +442,5 @@
+   AC_CHECK_LIB(z,inflate, BFD_AUX_LIBS="$BFD_AUX_LIBS -lz")  # newer versions of binutils have a zlib dependency
+   AC_CHECK_LIB(intl,dcgettext__, BFD_AUX_LIBS="$BFD_AUX_LIBS -lintl")  #libintl required only on some platforms, eg AIX
    AC_CHECK_LIB(iberty,objalloc_create, BFD_AUX_LIBS="$BFD_AUX_LIBS -liberty")
 +  AC_CHECK_LIB(zstd,ZSTD_decompress, BFD_AUX_LIBS="$BFD_AUX_LIBS -lzstd")
 +  AC_CHECK_LIB(sframe,sframe_decode, BFD_AUX_LIBS="$BFD_AUX_LIBS -lsframe")

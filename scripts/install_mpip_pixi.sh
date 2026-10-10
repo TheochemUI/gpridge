@@ -41,12 +41,12 @@ tar -xzf "${ARCHIVE}" -C "${WORK_DIR}"
 cd "${BUILD_DIR}"
 if [[ ${VERSION} == 3.5 ]]; then
     # BFD uses void pointers and formats addresses with the owning object.
-    patch -p1 < "${SCRIPT_DIR}/patches/mpip/3.5-bfd.patch"
+    patch --fuzz=0 -p1 < "${SCRIPT_DIR}/patches/mpip/3.5-bfd.patch"
     # Shared-object lookup from upstream 43c91aec0782851c1d9da1642033f9be5fea6b5e.
-    patch -p1 < "${SCRIPT_DIR}/patches/mpip/3.5-shared-objects.patch"
+    patch --fuzz=0 -p1 < "${SCRIPT_DIR}/patches/mpip/3.5-shared-objects.patch"
 fi
 # Static BFD links its compression and frame-decoding dependencies explicitly.
-patch -p1 < "${SCRIPT_DIR}/patches/mpip/bfd-static-libs.patch"
+patch --fuzz=0 -p1 < "${SCRIPT_DIR}/patches/mpip/bfd-static-libs.patch"
 autoconf
 CC=mpicc F77=no ./configure --prefix="${PREFIX}"
 make -j"${GPR_MPIP_JOBS:-4}"
