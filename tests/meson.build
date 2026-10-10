@@ -779,7 +779,7 @@ foreach test : test_array
                 '4',
                 '--oversubscribe',
                 test_executable,
-                '--gtest_filter=AtomicDimerTest.WeakModeRestartMovesTheStartAlongTheMode',
+                '--gtest_filter=AtomicDimerTest.WeakModeRestartMovesTheStartAlongTheMode:AtomicDimerTest.WeakNegativeRestartRequiresMeasuredIndexRecovery',
             ],
             workdir: meson.project_source_root(),
             env: test_env,
