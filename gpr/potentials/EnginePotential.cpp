@@ -125,9 +125,10 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
         cuda_runtime = dlopen(cuda_library.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (cuda_runtime == nullptr) {
             const char* e = dlerror();
+            const std::string loader_error = e != nullptr ? e : "unknown";
             dlclose(handle);
             err = "dlopen " + cuda_library + ": " +
-                  (e != nullptr ? e : "unknown") +
+                  loader_error +
                   " (a CUDA device needs the CUDA build of torch next to "
                   "the engine's libtorch_cpu)";
             return nullptr;
