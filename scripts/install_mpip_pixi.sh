@@ -10,7 +10,7 @@ else
     ROOT="$(pwd)"
 fi
 VERSION="${GPR_MPIP_VERSION:-3.5}"
-PREFIX="${GPR_MPIP_PREFIX:-${ROOT}/.pixi/profilers/mpip-${VERSION}-bfd}}"
+PREFIX="${GPR_MPIP_PREFIX:-${ROOT}/.pixi/profilers/mpip-${VERSION}-bfd}"
 SRC_ROOT="${GPR_MPIP_SOURCE_ROOT:-${ROOT}/.pixi/profilers/src}"
 URL="https://github.com/LLNL/mpiP/archive/${VERSION}.tar.gz"
 
