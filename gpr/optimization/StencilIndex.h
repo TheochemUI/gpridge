@@ -471,9 +471,9 @@ inline WeakModeContinuation weakModeContinuation(
         !certificate.weak_even.allFinite() || !(d.norm() > 0.0) ||
         !(inverse_mass > 0.0) || !std::isfinite(inverse_mass))
         return out;
-    const double third =
-        2.0 * inverse_mass * d.dot(certificate.weak_even - centre_gradient) /
-        (h * h);
+    const double third = 2.0 * inverse_mass *
+                         d.dot(certificate.weak_even - centre_gradient) /
+                         (h * h);
     if (!std::isfinite(third)) return out;
     const double deficit = std::isfinite(certificate.positive_lower)
                                ? std::max(-certificate.positive_lower, 0.0)
