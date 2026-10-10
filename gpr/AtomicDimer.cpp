@@ -552,6 +552,7 @@ void AtomicDimer::clear()
     rgmin_trans_.forget();
 #endif
     surrogate_spectrum_ = SurrogateSpectrum{};
+    higher_order_restart_ = false;
     measured_negative_directions_.clear();
     measured_negative_reference_.resize(0, 0);
     index_search_directions_.resize(0, 0);
