@@ -19,15 +19,15 @@ extern "C" {
 
 /// Moduli and CRT tables of one inner dimension (Context::Impl::Table).
 typedef struct gpr_scheme2_cuda_table_v1 {
-    int32_t count;      // moduli
-    int32_t limbs;      // limbs of M and of the CRT weights
-    int32_t beta_bits;  // limb width
-    int64_t chunk;      // inner length of one exact INT32 product
-    const uint32_t* moduli;    // count
-    const double* weight;      // count * limbs, weight[t * limbs + l]
-    const double* modulus;     // limbs of M
-    double inverse_modulus;    // 2^-log2(M)
-    const double* inverse_p;   // count, 1.0 / p_t
+    int32_t count;            // moduli
+    int32_t limbs;            // limbs of M and of the CRT weights
+    int32_t beta_bits;        // limb width
+    int64_t chunk;            // inner length of one exact INT32 product
+    const uint32_t* moduli;   // count
+    const double* weight;     // count * limbs, weight[t * limbs + l]
+    const double* modulus;    // limbs of M
+    double inverse_modulus;   // 2^-log2(M)
+    const double* inverse_p;  // count, 1.0 / p_t
 } gpr_scheme2_cuda_table_v1;
 
 /// One prepared operand, element (e, l) with e < extent indexing rows of
@@ -43,7 +43,7 @@ typedef struct gpr_scheme2_cuda_operand_v1 {
     const int8_t* residues;
     int64_t extent;
     int64_t depth;
-    int32_t rows;  // nonzero for a row operand
+    int32_t rows;              // nonzero for a row operand
     const int32_t* exponents;  // extent scale exponents
 } gpr_scheme2_cuda_operand_v1;
 
@@ -75,10 +75,10 @@ int gpr_scheme2_cuda_run_v1(void* engine,
                             int32_t task_count, char* error, size_t capacity);
 /// Column-major INT32 C (m x n) = R (m x k) S (k x n) for signed INT8
 /// operands, k at most 65536.
-int gpr_scheme2_cuda_gemm_s8_v1(void* engine, int64_t m, int64_t n,
-                                int64_t k, const int8_t* r, int64_t ldr,
-                                const int8_t* s, int64_t lds, int32_t* c,
-                                int64_t ldc, char* error, size_t capacity);
+int gpr_scheme2_cuda_gemm_s8_v1(void* engine, int64_t m, int64_t n, int64_t k,
+                                const int8_t* r, int64_t ldr, const int8_t* s,
+                                int64_t lds, int32_t* c, int64_t ldc,
+                                char* error, size_t capacity);
 
 #ifdef __cplusplus
 }
