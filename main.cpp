@@ -2452,8 +2452,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                 gpr::neb::reduceOracleProviderCalls(local_calls);
             if (shouldReportProcessStatus())
                 std::cout << "Measured weak pair: higher_order=1 upper="
-                          << pair.upper << " calls="
-                          << verdict->refinement_calls << '\n';
+                          << pair.upper
+                          << " calls=" << verdict->refinement_calls << '\n';
             return true;
         }
     }
