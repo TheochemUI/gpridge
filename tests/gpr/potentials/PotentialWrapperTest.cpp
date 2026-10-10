@@ -272,7 +272,8 @@ TEST(PotentialWrapperTest, NativeBatchNoiseMatchesTheCallableContract)
         EXPECT_EQ(energy[b], 7.25);
         EXPECT_EQ(en[b], 0.125);
         EXPECT_EQ(fn[b], 0.0);
-        for (int j = 0; j < 3; ++j) EXPECT_EQ(forces[3 * b + j], -4.0);
+        for (int j = 0; j < 3; ++j)
+            EXPECT_EQ(forces[3 * b + j], -4.0);
     }
     quad_wrapper.forceBatchWithUncertainty(1, 2, positions, types, forces,
                                            energy, en, fn, box);

@@ -347,14 +347,14 @@ public:
                 wrapper.setForceBatchWithUncertainty(std::move(native_batch));
             } else {
                 // One variance slot cannot represent two noise channels.
-                wrapper.setForceBatch(
-                    [native_batch = std::move(native_batch)](
-                        long N, std::size_t B, const double* R,
-                        const int* atomicNrs, double* F, double* U,
-                        const double* box) {
-                        native_batch(N, B, R, atomicNrs, F, U, nullptr,
-                                     nullptr, box);
-                    });
+                wrapper.setForceBatch([native_batch = std::move(native_batch)](
+                                          long N, std::size_t B,
+                                          const double* R, const int* atomicNrs,
+                                          double* F, double* U,
+                                          const double* box) {
+                    native_batch(N, B, R, atomicNrs, F, U, nullptr, nullptr,
+                                 box);
+                });
             }
         } else {
             // Walk the systems so the surface still answers. Leaving it
