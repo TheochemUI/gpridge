@@ -34,8 +34,11 @@ struct WeakModeSurface {
 
     WeakModeSurface(double a, double b, double g, double c = 0.0,
                     double complement = 1.0e-3)
-        : weak_curvature(a), slope(b), coupling(g),
-          complement_curvature(complement), cubic(c)
+        : weak_curvature(a),
+          slope(b),
+          coupling(g),
+          complement_curvature(complement),
+          cubic(c)
     {
         reference.resize(dof);
         reference << 0.0, 0.0, 0.0, 1.1, 0.1, 0.0, 0.2, 1.0, 0.1, 0.1, 0.3, 1.2;
@@ -302,8 +305,10 @@ TEST(StencilIndex, ContinuationLiftsCurvatureWithUnequalMassesAndMassRescaling)
     Eigen::VectorXd curvatures(6);
     curvatures << -1.0, -0.01, 1.0, 2.0, 3.0, 4.0;
     const Eigen::MatrixXd hessian = root.asDiagonal() * modes *
-        curvatures.asDiagonal() * modes.transpose() * root.asDiagonal();
-    const Eigen::VectorXd direction = modes.col(1).cwiseQuotient(root).normalized();
+                                    curvatures.asDiagonal() *
+                                    modes.transpose() * root.asDiagonal();
+    const Eigen::VectorXd direction =
+        modes.col(1).cwiseQuotient(root).normalized();
     const auto gradient = [&](const Eigen::VectorXd& x) -> Eigen::VectorXd {
         const Eigen::VectorXd displacement = x - geometry.reference;
         const double q = direction.dot(displacement);
@@ -316,7 +321,7 @@ TEST(StencilIndex, ContinuationLiftsCurvatureWithUnequalMassesAndMassRescaling)
         return rows;
     };
     double unit_scale_length = 0.0;
-    for (const double mass_scale : {1.0, 12.0, 100.0}) {
+    for (const double mass_scale: {1.0, 12.0, 100.0}) {
         SCOPED_TRACE(mass_scale);
         const Eigen::VectorXd scaled_masses = mass_scale * masses;
         auto index = gpr::optim::analyzeStencilIndex(
@@ -337,19 +342,21 @@ TEST(StencilIndex, ContinuationLiftsCurvatureWithUnequalMassesAndMassRescaling)
         // The analytic Cartesian Hessian changes by slope*q*d*d^T.
         // Its mass-weighted Rayleigh quotient must gain the requested
         // lift, independent of the uniform choice of mass scale.
-        const Eigen::VectorXd moved = geometry.reference +
-            continuation.length * continuation.direction;
+        const Eigen::VectorXd moved =
+            geometry.reference + continuation.length * continuation.direction;
         const double q = direction.dot(moved - geometry.reference);
         const Eigen::MatrixXd moved_hessian =
             hessian + slope * q * direction * direction.transpose();
         const Eigen::VectorXd cartesian_mode =
             index.modes.col(1).cwiseQuotient(std::sqrt(mass_scale) * root);
         const double initial = cartesian_mode.dot(hessian * cartesian_mode);
-        const double lifted = cartesian_mode.dot(moved_hessian * cartesian_mode);
-        const double expected_lift = 2.0 * std::max(-certificate.positive_lower, 0.0) +
-                                     0.1 * index.resolution;
-        EXPECT_NEAR(mass_scale * (lifted - initial),
-                    mass_scale * expected_lift, 1.0e-9);
+        const double lifted =
+            cartesian_mode.dot(moved_hessian * cartesian_mode);
+        const double expected_lift =
+            2.0 * std::max(-certificate.positive_lower, 0.0) +
+            0.1 * index.resolution;
+        EXPECT_NEAR(mass_scale * (lifted - initial), mass_scale * expected_lift,
+                    1.0e-9);
         if (mass_scale == 1.0)
             unit_scale_length = continuation.length;
         else
