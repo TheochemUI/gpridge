@@ -10002,6 +10002,88 @@ TEST_F(AtomicDimerTest, HigherOrderRestartUsesThePhysicalMassMetric)
     verifyMeasuredFallbackConsumesFittedCurvature(true, false, true, true);
 }
 
+void AtomicDimerTest::verifySoftSecondModeRefinement()
+{
+    // A saddle ridge with a flat second negative mode. Along the unit
+    // directions v and w of the vibrational space the energy is
+    // -a t^2 / 2 + b s - eps s^2 / 2 + q s^4 / 4 (t = v . d, s = w . d), and
+    // the rest is a stiff well. At d = 0 the force along w is b = 1e-4, far
+    // inside the dimer's force tolerance, and the curvature -eps lies inside
+    // a stencil resolution; the index-one saddle is at t = 0 and the root of
+    // b - eps s + q s^3 near s = -sqrt(eps / q) = -0.2, where the curvature
+    // along w is positive. The measured refinement from the stencil Hessian
+    // at d = 0 must reach it.
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 0.01;
+    dimer.stop_citeria_dimer.force = 1e-5;
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    const Eigen::Index dof = reference.cols();
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    ASSERT_EQ(physical.cols(), 3);
+    const Eigen::VectorXd v = physical.col(0).normalized();
+    const Eigen::VectorXd w = physical.col(1).normalized();
+    const Eigen::VectorXd u = physical.col(2).normalized();
+    constexpr double a = 1.0, eps = 0.02, q = 0.5, b = 1e-4, stiff = 2.0;
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const Eigen::VectorXd d = x - reference.row(0).transpose();
+        const double t = v.dot(d);
+        const double s = w.dot(d);
+        const double r = u.dot(d);
+        *energy = -0.5 * a * t * t + b * s - 0.5 * eps * s * s +
+                  0.25 * q * s * s * s * s + 0.5 * stiff * r * r;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -(-a * t * v + (b - eps * s + q * s * s * s) * w + stiff * r * u);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, dof);
+    midpoint.G.row(0) = b * w.transpose();
+    dimer.middle_point_final = midpoint;
+    const Eigen::MatrixXd hessian = -a * v * v.transpose() -
+                                    eps * w * w.transpose() +
+                                    stiff * u * u.transpose();
+    const auto rows = dimer.all_obs.R.rows();
+
+    ASSERT_TRUE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
+
+    const gpr::Observation point = dimer.middle_point_init;
+    ASSERT_EQ(point.R.rows(), 1);
+    const Eigen::VectorXd d = (point.R.row(0) - reference.row(0)).transpose();
+    double minimum = -std::sqrt(eps / q);
+    for (int k = 0; k < 20; ++k)
+        minimum -= (b - eps * minimum + q * minimum * minimum * minimum) /
+                   (-eps + 3.0 * q * minimum * minimum);
+    EXPECT_NEAR(w.dot(d), minimum, 1e-3);
+    EXPECT_NEAR(v.dot(d), 0.0, 1e-3);
+    EXPECT_GT(-eps + 3.0 * q * w.dot(d) * w.dot(d), 0.0)
+        << "the end point is an index-one saddle";
+    EXPECT_LT(point.E(0, 0), 0.0);
+    // Only the end point becomes a training row.
+    EXPECT_EQ(dimer.all_obs.R.rows(), rows + 1);
+    // The next execute starts along the climbing mode.
+    ASSERT_EQ(dimer.orient_init.cols(), dof);
+    EXPECT_GT(std::abs(dimer.orient_init.row(0).dot(v.transpose())), 0.99);
+    // One call for the start and one per step, at most 4 * 3N steps.
+    EXPECT_LE(calls, static_cast<std::size_t>(4 * dof + 1));
+}
+
+TEST_F(AtomicDimerTest, SoftSecondModeRefinementReachesTheIndexOneSaddle)
+{
+    verifySoftSecondModeRefinement();
+}
+
 void AtomicDimerTest::verifyIdenticalMidpointRetainsFittedModel(bool supplied)
 {
     initializeRecoveryCommunicator();
