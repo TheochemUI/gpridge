@@ -2465,9 +2465,9 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         verdict->weak_higher_order =
             certificate.higher_order && certificate.weak_higher_order;
         if (verdict->weak_uncertified || verdict->weak_higher_order) {
-            // The curvature of the softest weak mode along itself changes
-            // at the rate of the third derivative of the energy along it,
-            // measured by the refinement's rows about the centre.
+            // The refinement rows measure the Cartesian third derivative.
+            // The continuation converts it to the bound's mass-weighted
+            // units before choosing a displacement.
             const auto continuation = gpr::optim::weakModeContinuation(
                 certificate, stencil.observations.gradient.row(0).transpose(),
                 index.resolution, dimer.getMaxStepLength());
