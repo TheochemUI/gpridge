@@ -522,8 +522,8 @@ TEST(GPNEBTest, SeededGpOieWithoutSetupConvergesOnMeasuredInterior)
 }
 
 // A GP band starts without the row of an image the oracle refused in the
-// seeded design: the image stays unmeasured, the search continues and
-// measures the band in the outer loop.
+// seeded design: the image stays unmeasured, the other design rows are
+// kept, and the search continues to convergence on the measured rows.
 TEST(GPNEBTest, SeededGpOieContinuesPastARefusedDesignImage)
 {
     Eigen::VectorXd initial(2), final_state(2);
@@ -551,7 +551,9 @@ TEST(GPNEBTest, SeededGpOieContinuesPastARefusedDesignImage)
     gpr::neb::GPNEBResult result;
     ASSERT_NO_THROW(result =
                         gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg));
-    EXPECT_GT(calls, 5) << "the search measured past the refused image";
+    // Endpoints (2) and the design (3, one refused): no repeated request.
+    EXPECT_EQ(calls, 5);
+    EXPECT_EQ(result.oracle_calls, 5);
     EXPECT_TRUE(result.converged);
 }
 
