@@ -3534,6 +3534,40 @@ void AtomicDimer::setMeasuredTrialAnchor(const gpr::Coord& measured)
     measured_trial_region_.setTrainingData(measured_trial_anchor_);
 }
 
+void AtomicDimer::shrinkMeasuredTrialTrust(double displacement,
+                                           const gpr::Coord& accepted)
+{
+    if (!measured_trial_trust_) {
+        gpr::ScaleFreeTrustConfig trust;
+        trust.tau = 1.0;
+        // The acquisition radius is independent of the roundoff criterion
+        // for numerical stagnation.
+        trust.radius_floor = 1e-6;
+        trust.radius_ceiling =
+            std::max(displacement, transition_param.max_step_length);
+        measured_trial_trust_.emplace(trust);
+        measured_trial_trust_->initFromTrainingSpread(displacement);
+    } else if (displacement < measured_trial_trust_->radius()) {
+        measured_trial_trust_->initFromTrainingSpread(displacement);
+    }
+    measured_trial_trust_->updateRadiusFromRhoValue(0.0);
+    setMeasuredTrialAnchor(accepted);
+}
+
+void AtomicDimer::recordOracleTrialFailure(const std::string& what)
+{
+    ++consecutive_oracle_failures_;
+    log_man << "True-PES evaluation failed (" << consecutive_oracle_failures_
+            << " of at most " << kMaxConsecutiveOracleFailures
+            << " in a row): " << what << "; rejecting the trial.\n";
+    if (consecutive_oracle_failures_ > kMaxConsecutiveOracleFailures)
+        throw std::runtime_error(
+            "the oracle failed at " +
+            std::to_string(consecutive_oracle_failures_) +
+            " consecutive trial geometries, past the bound of " +
+            std::to_string(kMaxConsecutiveOracleFailures) + "; last: " + what);
+}
+
 bool AtomicDimer::limitMeasuredTrial(const gpr::Coord& current,
                                      gpr::Coord& proposed)
 {
@@ -5303,7 +5337,19 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         middle_point.G = middle_point_init.G;
     } else {
         const auto start = std::chrono::steady_clock::now();
-        callPotential(middle_point);
+        // The search starts from a measured point; without one there is no
+        // accepted state to fall back to, so a failure here ends the run.
+        try {
+            callPotential(middle_point);
+        } catch (const std::exception& error) {
+            throw std::runtime_error(
+                std::string("the oracle failed at the start geometry: ") +
+                error.what());
+        }
+        if (!middle_point.E.allFinite() || !middle_point.G.allFinite())
+            throw std::runtime_error(
+                "the oracle returned a non-finite energy or force at the "
+                "start geometry");
         archiveObservations(middle_point);
         if (profile_phase_timing_) {
             accurate_potential_seconds_ +=
@@ -6008,9 +6054,16 @@ bool AtomicDimer::evaluateAccurateProbe(
             atoms_config, cell_dimensions, obs, general_potential,
             num_of_gen_potential_calls, oracle_batch_chunk_);
     } catch (const std::exception& error) {
-        log_man << "True-PES probe failed: " << error.what() << ".\n";
+        obs.E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        obs.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        recordOracleTrialFailure(std::string("probe: ") + error.what());
         return false;
     }
+    if (!obs.E.allFinite() || !obs.G.allFinite()) {
+        recordOracleTrialFailure("probe: non-finite energy or force");
+        return false;
+    }
+    consecutive_oracle_failures_ = 0;
     archiveObservations(obs);
     if (profile_phase_timing_) {
         accurate_potential_seconds_ +=
@@ -6049,14 +6102,24 @@ AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
     };
 
     const auto start = std::chrono::steady_clock::now();
+    // A raised oracle error and a non-finite energy or force are the same
+    // failed measurement: the values are marked non-finite for callers that
+    // read them, no row is kept, and the failure counts toward the bound.
+    const auto rejectTrial = [&](const std::string& what) {
+        obs.E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        obs.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        recordOracleTrialFailure(what);
+        return AccurateObservationResult{false, false};
+    };
     try {
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         callPotential(obs);
     } catch (const std::exception& error) {
-        log_man << "True-PES evaluation failed: " << error.what()
-                << "; rejecting the trial.\n";
-        return {false, false};
+        return rejectTrial(error.what());
     }
+    if (!obs.E.allFinite() || !obs.G.allFinite())
+        return rejectTrial("non-finite energy or force");
+    consecutive_oracle_failures_ = 0;
     archiveObservations(obs);
     if (profile_phase_timing_) {
         accurate_potential_seconds_ +=
@@ -6663,8 +6726,16 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             if (evaluation.measured) {
                 middle_point = std::move(trial);
             } else {
+                // A failed evaluation is a rejected trial: no row, the
+                // accepted midpoint back, and a shorter next step, so the
+                // surrogate does not propose the same geometry again.
                 log_man << "Oracle trial SCF/potential failed; restoring "
                            "the last accepted midpoint.\n";
+                const double displacement =
+                    (trial.R - accepted_oracle_midpoint.R).norm();
+                if (std::isfinite(displacement) && displacement > 0.0)
+                    shrinkMeasuredTrialTrust(displacement,
+                                             accepted_oracle_midpoint.R);
                 middle_point = accepted_oracle_midpoint;
                 midpoint_oracle_certified = false;
             }
@@ -6882,21 +6953,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 measured_trial_refit_pending = true;
                 const double displacement =
                     (middle_point.R - accepted_oracle_midpoint.R).norm();
-                if (!measured_trial_trust_) {
-                    gpr::ScaleFreeTrustConfig trust;
-                    trust.tau = 1.0;
-                    // The acquisition radius is independent of the
-                    // roundoff criterion for numerical stagnation.
-                    trust.radius_floor = 1e-6;
-                    trust.radius_ceiling = std::max(
-                        displacement, transition_param.max_step_length);
-                    measured_trial_trust_.emplace(trust);
-                    measured_trial_trust_->initFromTrainingSpread(displacement);
-                } else if (displacement < measured_trial_trust_->radius()) {
-                    measured_trial_trust_->initFromTrainingSpread(displacement);
-                }
-                measured_trial_trust_->updateRadiusFromRhoValue(0.0);
-                setMeasuredTrialAnchor(accepted_oracle_midpoint.R);
+                shrinkMeasuredTrialTrust(displacement,
+                                         accepted_oracle_midpoint.R);
                 log_man << "Measured trial trust: rejected displacement "
                         << displacement << ", radius "
                         << measured_trial_trust_->radius() << ".\n";
