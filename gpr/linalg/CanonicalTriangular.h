@@ -541,8 +541,8 @@ inline void alltoallvLarge(const double* send,
             return v <= std::numeric_limits<int>::max();
         });
     };
-    int narrow = fits(send_counts) && fits(send_displs) &&
-                 fits(recv_counts) && fits(recv_displs);
+    int narrow = fits(send_counts) && fits(send_displs) && fits(recv_counts) &&
+                 fits(recv_displs);
     MPI_Allreduce(MPI_IN_PLACE, &narrow, 1, MPI_INT, MPI_MIN, comm);
     if (narrow) {
         std::vector<int> sc(np), sd(np), rc(np), rd(np);
@@ -568,12 +568,12 @@ inline void alltoallvLarge(const double* send,
             MPI_Request request;
             if (sending)
                 MPI_Isend(send + base + at, length, MPI_DOUBLE,
-                          static_cast<int>(peer), static_cast<int>(piece),
-                          comm, &request);
+                          static_cast<int>(peer), static_cast<int>(piece), comm,
+                          &request);
             else
                 MPI_Irecv(recv + base + at, length, MPI_DOUBLE,
-                          static_cast<int>(peer), static_cast<int>(piece),
-                          comm, &request);
+                          static_cast<int>(peer), static_cast<int>(piece), comm,
+                          &request);
             requests.push_back(request);
         }
     };

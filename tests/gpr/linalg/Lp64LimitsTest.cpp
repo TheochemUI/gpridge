@@ -7,13 +7,13 @@
 // overflow 32-bit offsets (n = 100000 on four processes) are checked without
 // 2^31 entries of memory.
 
-#include "../../../gpr/linalg/Lp64Limits.h"
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+
+#include "../../../gpr/linalg/Lp64Limits.h"
 
 namespace {
 
@@ -46,9 +46,8 @@ TEST(Lp64LimitsTest, LocalExtentMatchesOwnerEnumeration)
                 for (int iproc = 0; iproc < p; ++iproc)
                     for (int n = 0; n <= 300; n += 7) {
                         SCOPED_TRACE(::testing::Message()
-                                     << "n=" << n << " nb=" << nb
-                                     << " p=" << p << " isrc=" << isrc
-                                     << " iproc=" << iproc);
+                                     << "n=" << n << " nb=" << nb << " p=" << p
+                                     << " isrc=" << isrc << " iproc=" << iproc);
                         EXPECT_EQ(blockCyclicLocalExtent(n, nb, iproc, isrc, p),
                                   ownedByEnumeration(n, nb, iproc, isrc, p));
                     }
@@ -69,8 +68,8 @@ TEST(Lp64LimitsTest, LargestLocalArrayIsTheMaximumOverTheGrid)
                                     largest = std::max(
                                         largest,
                                         std::max<std::int64_t>(
-                                            1, ownedByEnumeration(m, mb, r,
-                                                                  rsrc, nprow)) *
+                                            1, ownedByEnumeration(
+                                                   m, mb, r, rsrc, nprow)) *
                                             ownedByEnumeration(n, nb, c, csrc,
                                                                npcol));
                             EXPECT_EQ(largestLocalEntries(m, n, mb, nb, rsrc,

@@ -427,16 +427,16 @@ TEST(ScalapackBackendTest, LibraryCallsPastTheIndexLimitRunOnTheTileKernels)
         EXPECT_EQ(std::memcmp(routed.factor.data(), reference.factor.data(),
                               sizeof(double) * n * n),
                   0);
-        EXPECT_EQ(std::memcmp(routed.solution.data(),
-                              reference.solution.data(), sizeof(double) * n),
+        EXPECT_EQ(std::memcmp(routed.solution.data(), reference.solution.data(),
+                              sizeof(double) * n),
                   0);
         ASSERT_EQ(routed.inverse.size(), reference.inverse.size());
         EXPECT_EQ(std::memcmp(routed.inverse.data(), reference.inverse.data(),
                               sizeof(double) * reference.inverse.size()),
                   0);
-        EXPECT_LE((routed.solution - C.llt().solve(rhs))
-                      .lpNorm<Eigen::Infinity>(),
-                  1e-12);
+        EXPECT_LE(
+            (routed.solution - C.llt().solve(rhs)).lpNorm<Eigen::Infinity>(),
+            1e-12);
     }
     state.set_factorization(previous);
 }

@@ -87,10 +87,8 @@ constexpr std::int64_t largestLocalEntries(std::int64_t m, std::int64_t n,
                                            std::int64_t nprow,
                                            std::int64_t npcol) noexcept
 {
-    const std::int64_t rows =
-        blockCyclicLocalExtent(m, mb, rsrc, rsrc, nprow);
-    const std::int64_t cols =
-        blockCyclicLocalExtent(n, nb, csrc, csrc, npcol);
+    const std::int64_t rows = blockCyclicLocalExtent(m, mb, rsrc, rsrc, nprow);
+    const std::int64_t cols = blockCyclicLocalExtent(n, nb, csrc, csrc, npcol);
     return std::max<std::int64_t>(1, rows) * cols;
 }
 

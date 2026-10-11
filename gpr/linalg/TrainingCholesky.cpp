@@ -158,21 +158,20 @@ bool trainingCholeskyDistributed(double* lower, const int* desc, int order,
         MPI_Bcast(panel.data(), panel_rows * width, MPI_DOUBLE, 0,
                   state.world_comm());
         {
-            const auto row_first = static_cast<int>(
-                std::lower_bound(global_rows.begin(), global_rows.end(),
-                                 first) -
-                global_rows.begin());
-            const auto column_first = static_cast<int>(
-                std::lower_bound(global_columns.begin(), global_columns.end(),
-                                 first) -
-                global_columns.begin());
+            const auto row_first =
+                static_cast<int>(std::lower_bound(global_rows.begin(),
+                                                  global_rows.end(), first) -
+                                 global_rows.begin());
+            const auto column_first =
+                static_cast<int>(std::lower_bound(global_columns.begin(),
+                                                  global_columns.end(), first) -
+                                 global_columns.begin());
             for (int column = column_first;
                  column < columns && global_columns[column] < first + width;
                  ++column)
                 for (int row = row_first; row < rows; ++row)
-                    local(row, column) =
-                        panel(global_rows[row] - first,
-                              global_columns[column] - first);
+                    local(row, column) = panel(global_rows[row] - first,
+                                               global_columns[column] - first);
         }
         if (panel_rows == width) break;
         const int row_start =

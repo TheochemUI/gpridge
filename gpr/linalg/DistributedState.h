@@ -700,8 +700,8 @@ public:
             if (is_root() && global != nullptr)
                 std::copy_n(global + static_cast<std::size_t>(first) * m,
                             panel.size(), panel.data());
-            MPI_Bcast(panel.data(), static_cast<int>(panel.size()),
-                      MPI_DOUBLE, 0, gpr_comm_);
+            MPI_Bcast(panel.data(), static_cast<int>(panel.size()), MPI_DOUBLE,
+                      0, gpr_comm_);
             for (int j = first; j < first + columns; ++j) {
                 if ((j / desc[5] + desc[7]) % npcol != col) continue;
                 const int jl = (j / desc[5] / npcol) * desc[5] + j % desc[5];
@@ -709,7 +709,8 @@ public:
                 const double* source =
                     panel.data() + static_cast<std::size_t>(j - first) * m;
                 for (int il = 0; il < local_rows_here; ++il)
-                    target[il] = source[owned_rows[static_cast<std::size_t>(il)]];
+                    target[il] =
+                        source[owned_rows[static_cast<std::size_t>(il)]];
             }
         }
     }
@@ -782,11 +783,9 @@ public:
         if (nprocs_ == 1) {
             global.resize(m, n);
             for (int j = 0; j < n; ++j)
-                std::copy_n(local +
-                                static_cast<std::size_t>(col0 + j) * desc[8] +
-                                row0,
-                            m,
-                            global.data() + static_cast<std::size_t>(j) * m);
+                std::copy_n(
+                    local + static_cast<std::size_t>(col0 + j) * desc[8] + row0,
+                    m, global.data() + static_cast<std::size_t>(j) * m);
             return global;
         }
 
@@ -817,8 +816,8 @@ public:
         if (is_root()) {
             global_rows.resize(grid_rows);
             for (int i = row0; i < row_end; ++i)
-                global_rows[(i / desc[4] + desc[6]) % grid_rows].push_back(i -
-                                                                           row0);
+                global_rows[(i / desc[4] + desc[6]) % grid_rows].push_back(
+                    i - row0);
         }
         constexpr int transfer_elements = 1024 * 1024;
         const int panel_columns =
@@ -840,11 +839,11 @@ public:
                 const int local_column =
                     (j / desc[5] / grid_columns) * desc[5] + j % desc[5];
                 if (local_count > 0) {
-                    std::copy_n(local +
-                                    static_cast<std::size_t>(local_column) *
-                                        desc[8] +
-                                    local_first,
-                                local_count, send.data() + at);
+                    std::copy_n(
+                        local +
+                            static_cast<std::size_t>(local_column) * desc[8] +
+                            local_first,
+                        local_count, send.data() + at);
                     at += local_count;
                 }
             }
