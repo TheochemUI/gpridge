@@ -144,24 +144,37 @@ bool trainingCholeskyDistributed(double* lower, const int* desc, int order,
         if (panel_rows > std::numeric_limits<int>::max() / width)
             throw std::length_error(
                 "training Cholesky panel exceeds MPI count");
-        Eigen::MatrixXd panel(panel_rows, width);
-        int panel_desc[9], zero = 0, info = 0;
-        const int context = state.context();
-        descinit_(panel_desc, &panel_rows, &width, &panel_rows, &width, &zero,
-                  &zero, &context, &panel_rows, &info);
-        if (info != 0)
-            throw std::runtime_error("invalid training panel descriptor");
-        Cpdgemr2d(panel_rows, width, values, first + 1, first + 1, desc,
-                  panel.data(), 1, 1, panel_desc, context);
+        // The panel moves by a hand-packed gather and owner-side writes with
+        // local offsets in std::size_t; Cpdgemr2d forms LP64 offsets and
+        // cannot reach past 2^31 - 1 local entries.
+        Eigen::MatrixXd panel =
+            state.gather_block(values, desc, first, first, panel_rows, width,
+                               /*broadcast_result=*/false);
         int valid = 1;
         if (state.is_root()) valid = factorPanel(panel);
         MPI_Bcast(&valid, 1, MPI_INT, 0, state.world_comm());
         if (!valid) return false;
-        Cpdgemr2d(panel_rows, width, panel.data(), 1, 1, panel_desc, values,
-                  first + 1, first + 1, desc, context);
-        if (panel_rows == width) break;
+        if (!state.is_root()) panel.resize(panel_rows, width);
         MPI_Bcast(panel.data(), panel_rows * width, MPI_DOUBLE, 0,
                   state.world_comm());
+        {
+            const auto row_first = static_cast<int>(
+                std::lower_bound(global_rows.begin(), global_rows.end(),
+                                 first) -
+                global_rows.begin());
+            const auto column_first = static_cast<int>(
+                std::lower_bound(global_columns.begin(), global_columns.end(),
+                                 first) -
+                global_columns.begin());
+            for (int column = column_first;
+                 column < columns && global_columns[column] < first + width;
+                 ++column)
+                for (int row = row_first; row < rows; ++row)
+                    local(row, column) =
+                        panel(global_rows[row] - first,
+                              global_columns[column] - first);
+        }
+        if (panel_rows == width) break;
         const int row_start =
             std::lower_bound(global_rows.begin(), global_rows.end(),
                              first + width) -

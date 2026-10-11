@@ -81,6 +81,15 @@ void configureLinalgThreads(int threads)
     configured_threads.store(threads, std::memory_order_relaxed);
 }
 
+void configureProductThreads(int threads)
+{
+    if (threads < 1) threads = 1;
+    Eigen::setNbThreads(threads);
+#ifdef EIGEN_USE_BLAS
+    openblas_set_num_threads(threads);
+#endif
+}
+
 void configureTileThreads(int threads)
 {
     requested_tile_threads.store(threads, std::memory_order_relaxed);

@@ -196,17 +196,11 @@ CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
                         first,
                     rows, panel.col(column).data());
         } else {
-            Eigen::MatrixXd transfer(rows, columns);
-            int descriptor[9], zero = 0, info = 0;
-            const int context = st.context();
-            descinit_(descriptor, &rows, &columns, &rows, &columns, &zero,
-                      &zero, &context, &rows, &info);
-            if (info != 0)
-                throw std::runtime_error("invalid Cholesky panel descriptor");
-            Cpdgemr2d(rows, columns, source, first + 1, first + 1, L_desc_,
-                      transfer.data(), 1, 1, descriptor, context);
-            MPI_Bcast(transfer.data(), rows * columns, MPI_DOUBLE, 0,
-                      st.world_comm());
+            // Packed by hand: Cpdgemr2d forms LP64 offsets into the local
+            // factor and cannot reach past 2^31 - 1 local entries.
+            const Eigen::MatrixXd transfer =
+                st.gather_block(source, L_desc_, first, first, rows, columns,
+                                /*broadcast_result=*/true);
             if (storage.writer) panels.panel(i) = transfer;
         }
         first += columns;
@@ -231,7 +225,8 @@ EigenMatrix ScalapackPDPotrfInverse::precision() const
     } else if (!slate_kernels::potri_lower(work.data(), L_desc_, n_, state()))
         throw std::runtime_error("distributed Cholesky inverse failed");
 #else
-    if (state().reproducible()) {
+    if (state().tile_kernels(L_desc_, "pdpotri")) {
+        ScopedTileKernelThreads tile_threads(state());
         std::vector<double> inverse_values;
         canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
                                         inverse_values);
@@ -289,7 +284,8 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
             return false;
         }
 #else
-        if (st.reproducible()) {
+        if (st.tile_kernels(local_desc, "pdpotrf")) {
+            ScopedTileKernelThreads tile_threads(st);
             if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
                 return false;
         } else {
@@ -339,7 +335,8 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    if (st.reproducible()) {
+    if (st.tile_kernels(L_desc_, "pdtrsm", desc_b)) {
+        ScopedTileKernelThreads tile_threads(st);
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
@@ -381,7 +378,8 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    if (st.reproducible()) {
+    if (st.tile_kernels(L_desc_, "pdtrsm", desc_b)) {
+        ScopedTileKernelThreads tile_threads(st);
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
@@ -448,7 +446,8 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
 #else
-    if (st.reproducible()) {
+    if (st.tile_kernels(L_desc_, "pdtrsm", desc_a)) {
+        ScopedTileKernelThreads tile_threads(st);
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_a, n_,
                                           ncols);

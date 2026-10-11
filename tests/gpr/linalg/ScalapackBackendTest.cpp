@@ -286,6 +286,161 @@ TEST(ScalapackBackendTest, LinalgModeSelectsReproducibleOrLibraryFactorization)
     EXPECT_FALSE(state.has_cached_inv());
     state.set_factorization(previous);
 }
+
+// The LP64 decision on descriptors of an order that faulted in pdpotf2
+// (n = 100000, nb = 64), without allocating the arrays. On one process and
+// on 2 x 2 the local array passes 2^31 - 1 entries; on six processes it
+// does not. Every rank must reach the same decision, or the ranks would
+// enter different collectives.
+TEST(ScalapackBackendTest, Lp64DecisionOnSyntheticDescriptorsIsCollective)
+{
+    using gpr::linalg::DistributedFactorization;
+    auto& state = gpr::linalg::DistributedState::instance();
+    ScopedDistributedGrid grid(64, 0);
+    const DistributedFactorization previous = state.factorization();
+    int large[9], small[9];
+    state.make_desc(100000, 100000, large);
+    state.make_desc(64, 64, small);
+    const bool expected =
+        gpr::linalg::largestLocalEntries(large, state.nprow(), state.npcol()) >
+        gpr::linalg::kLp64IndexLimit;
+    if (state.nprocs() == 1 || state.nprocs() == 4) EXPECT_TRUE(expected);
+    if (state.nprocs() == 6) EXPECT_FALSE(expected);
+    EXPECT_EQ(state.exceeds_lp64(large), expected);
+    EXPECT_FALSE(state.exceeds_lp64(small));
+
+    state.set_factorization(DistributedFactorization::Library);
+    EXPECT_EQ(state.tile_kernels(large, "test"), expected);
+    EXPECT_FALSE(state.tile_kernels(small, "test"));
+    EXPECT_EQ(state.tile_kernels(small, "test", large), expected);
+    if (expected)
+        EXPECT_THROW(state.require_lp64(large, "test"), std::length_error);
+    else
+        EXPECT_NO_THROW(state.require_lp64(large, "test"));
+    EXPECT_NO_THROW(state.require_lp64(small, "test"));
+    const int mine = state.tile_kernels(large, "test") ? 1 : 0;
+    int lowest = 0, highest = 0;
+    MPI_Allreduce(&mine, &lowest, 1, MPI_INT, MPI_MIN, state.world_comm());
+    MPI_Allreduce(&mine, &highest, 1, MPI_INT, MPI_MAX, state.world_comm());
+    EXPECT_EQ(lowest, highest);
+
+    state.set_factorization(DistributedFactorization::Reproducible);
+    EXPECT_TRUE(state.tile_kernels(small, "test"));
+    state.set_factorization(previous);
+}
+
+// Scatter and block gather past the index limit move entries by hand-packed
+// panels in place of Cpdgemr2d; the local arrays and the gathered blocks
+// carry the same bits as the redistribution below the limit.
+TEST(ScalapackBackendTest, ScatterAndGatherPastTheIndexLimitMatchRedistribution)
+{
+    constexpr int rows = 29, columns = 31;
+    gpr::EigenMatrix expected(rows, columns);
+    for (int j = 0; j < columns; ++j)
+        for (int i = 0; i < rows; ++i)
+            expected(i, j) = 0.125 * i - 0.75 * j + 1.0 / (1 + i + j);
+    expected(3, 5) = -0.0;
+    auto& state = gpr::linalg::DistributedState::instance();
+    for (const int grid_rows: {1, 0}) {
+        SCOPED_TRACE(grid_rows);
+        ScopedDistributedGrid grid(4, grid_rows);
+        int reference_desc[9], routed_desc[9];
+        const std::vector<double> reference =
+            state.scatter(expected, rows, columns, reference_desc);
+        std::vector<double> routed;
+        {
+            gpr::linalg::ScopedLp64IndexLimit limit(0);
+            ASSERT_TRUE(state.exceeds_lp64(reference_desc));
+            routed = state.scatter(expected, rows, columns, routed_desc);
+        }
+        ASSERT_EQ(routed.size(), reference.size());
+        EXPECT_EQ(std::memcmp(routed.data(), reference.data(),
+                              routed.size() * sizeof(double)),
+                  0);
+        for (const bool replicate: {false, true}) {
+            const auto block = state.gather_block(routed.data(), routed_desc, 5,
+                                                  7, 17, 13, replicate);
+            if (!replicate && !state.is_root()) {
+                EXPECT_EQ(block.size(), 0);
+                continue;
+            }
+            const gpr::EigenMatrix wanted = expected.block(5, 7, 17, 13);
+            ASSERT_EQ(block.rows(), 17);
+            ASSERT_EQ(block.cols(), 13);
+            EXPECT_EQ(std::memcmp(block.data(), wanted.data(),
+                                  wanted.size() * sizeof(double)),
+                      0);
+        }
+    }
+}
+
+#ifndef GPR_LINALG_SLATE
+// Library calls whose LP64 offsets would overflow run on the tile kernels:
+// with the limit lowered to zero, the library selection gives the factor,
+// the substitutions and the inverse of the reproducible selection bit for
+// bit on every grid, so the rerouted path is the 64-bit tile path.
+TEST(ScalapackBackendTest, LibraryCallsPastTheIndexLimitRunOnTheTileKernels)
+{
+    using gpr::linalg::DistributedFactorization;
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int ranks = state.nprocs();
+    const DistributedFactorization previous = state.factorization();
+    const int n = 41;
+    gpr::EigenMatrix factor_input(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            factor_input(i, j) = ((5 * i + 11 * j) % 13 - 6) / 8.0;
+    const gpr::EigenMatrix C =
+        factor_input * factor_input.transpose() +
+        static_cast<double>(n) * gpr::EigenMatrix::Identity(n, n);
+    Eigen::VectorXd rhs(n);
+    for (int i = 0; i < n; ++i)
+        rhs(i) = (i % 7 - 3) / 5.0;
+    struct Result {
+        gpr::EigenMatrix factor, inverse;
+        Eigen::VectorXd solution;
+    };
+    const auto run = [&]() {
+        Result result;
+        gpr::EigenMatrix L;
+        EXPECT_TRUE(gpr::linalg::cholesky(C, L));
+        result.factor = gather_cached_L(true);
+        const gpr::EigenMatrix cached;
+        result.solution = gpr::linalg::back_solve(
+            cached, gpr::linalg::forward_solve(cached, rhs));
+        result.inverse = gpr::linalg::cholesky_inverse(cached);
+        return result;
+    };
+    for (const int rows: {1, ranks, 0}) {
+        SCOPED_TRACE(::testing::Message() << "grid rows=" << rows);
+        ScopedDistributedGrid grid(4, rows);
+        state.set_factorization(DistributedFactorization::Reproducible);
+        const Result reference = run();
+        state.set_factorization(DistributedFactorization::Library);
+        Result routed;
+        {
+            gpr::linalg::ScopedLp64IndexLimit limit(0);
+            routed = run();
+        }
+        ASSERT_EQ(routed.factor.rows(), n);
+        EXPECT_EQ(std::memcmp(routed.factor.data(), reference.factor.data(),
+                              sizeof(double) * n * n),
+                  0);
+        EXPECT_EQ(std::memcmp(routed.solution.data(),
+                              reference.solution.data(), sizeof(double) * n),
+                  0);
+        ASSERT_EQ(routed.inverse.size(), reference.inverse.size());
+        EXPECT_EQ(std::memcmp(routed.inverse.data(), reference.inverse.data(),
+                              sizeof(double) * reference.inverse.size()),
+                  0);
+        EXPECT_LE((routed.solution - C.llt().solve(rhs))
+                      .lpNorm<Eigen::Infinity>(),
+                  1e-12);
+    }
+    state.set_factorization(previous);
+}
+#endif
 #endif
 
 TEST(ScalapackBackendTest, CholeskyPD)

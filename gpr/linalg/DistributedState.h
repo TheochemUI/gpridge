@@ -11,12 +11,15 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -26,9 +29,11 @@
 // calls below are unchanged. Conda-forge scalapack 2.1.0 bundles BLACS into
 // libscalapack.so. See ScalapackLib.h for the runtime-vs-Eigen rationale.
 #include "LinalgThreads.h"
+#include "Lp64Limits.h"
 #include "MpiCommunicator.h"
 #include "MpiThreading.h"
 #include "ScalapackLib.h"
+#include "TileParallel.h"
 
 namespace gpr {
 namespace linalg {
@@ -132,6 +137,62 @@ public:
     [[nodiscard]] bool reproducible() const noexcept
     {
         return factorization() == DistributedFactorization::Reproducible;
+    }
+
+    /// True when an LP64 ScaLAPACK routine cannot index the local arrays of
+    /// desc on its process grid (Lp64Limits.h). The answer depends on the
+    /// descriptor fields only, so every process of the grid agrees.
+    [[nodiscard]] bool exceeds_lp64(const int* desc) const
+    {
+        int rows = 0, cols = 0;
+        descriptor_grid(desc, rows, cols);
+        return exceedsLp64(desc, rows, cols);
+    }
+
+    /// True when a factorization, substitution or inverse on desc (and on
+    /// the second operand other, when given) runs on the tile kernels:
+    /// always under the reproducible selection, and under the library
+    /// selection when the LP64 ScaLAPACK routine would overflow its element
+    /// offsets on either operand. The tile kernels index in 64 bits. The
+    /// first rerouted call of a process prints one line on the root rank.
+    [[nodiscard]] bool tile_kernels(const int* desc, const char* routine,
+                                    const int* other = nullptr) const
+    {
+        if (reproducible()) return true;
+        if (other != nullptr && !exceeds_lp64(desc) && exceeds_lp64(other))
+            desc = other;
+        if (!exceeds_lp64(desc)) return false;
+        static std::atomic<bool> reported{false};
+        if (is_root() && !reported.exchange(true)) {
+            int rows = 0, cols = 0;
+            descriptor_grid(desc, rows, cols);
+            std::fprintf(
+                stderr,
+                "[gpr::linalg] library factorization: %s on order %d needs "
+                "%lld local entries on a %d x %d grid, past the %lld an "
+                "LP64 ScaLAPACK indexes; operations on this order run on "
+                "the tile kernels\n",
+                routine, desc[2],
+                static_cast<long long>(largestLocalEntries(desc, rows, cols)),
+                rows, cols, static_cast<long long>(lp64IndexLimit()));
+        }
+        return true;
+    }
+
+    /// Throws std::length_error, on every process alike, when routine has no
+    /// tile counterpart and its LP64 offsets on desc would overflow.
+    void require_lp64(const int* desc, const char* routine) const
+    {
+        if (!exceeds_lp64(desc)) return;
+        int rows = 0, cols = 0;
+        descriptor_grid(desc, rows, cols);
+        throw std::length_error(
+            std::string(routine) + ": a " + std::to_string(desc[2]) + " x " +
+            std::to_string(desc[3]) + " matrix on a " + std::to_string(rows) +
+            " x " + std::to_string(cols) + " grid needs " +
+            std::to_string(largestLocalEntries(desc, rows, cols)) +
+            " local entries, past the " + std::to_string(lp64IndexLimit()) +
+            " an LP64 ScaLAPACK indexes; run on more processes");
     }
 
     /// Select the factorization and drop every cached factor, transpose,
@@ -419,11 +480,16 @@ public:
         assert(info == 0);
 
         double dummy = 0.0;
-        const double* global_data =
-            (lin_myrow_ == 0 && lin_mycol_ == 0 &&
-             global.size() == static_cast<Eigen::Index>(m) * n)
-                ? global.data()
-                : &dummy;
+        const bool root_has_data =
+            lin_myrow_ == 0 && lin_mycol_ == 0 &&
+            global.size() == static_cast<Eigen::Index>(m) * n;
+        if (exceeds_lp64(desc_g) || exceeds_lp64(desc)) {
+            // Grid process (0, 0) of the linear grid is world rank 0.
+            scatter_by_panels(root_has_data ? global.data() : nullptr, m, n,
+                              desc, local.data(), lin_myrow_, 0, nprocs_, 1);
+            return local;
+        }
+        const double* global_data = root_has_data ? global.data() : &dummy;
         Cpdgemr2d(m, n, global_data, 1, 1, desc_g, local.data(), 1, 1, desc,
                   lin_ictxt_);
         return local;
@@ -592,13 +658,60 @@ public:
         // ranks may keep the dense matrix empty when the caller only
         // materializes the assembled covariance on the root rank.
         double dummy = 0.0;
-        const double* global_data =
-            (is_root() && global.size() == static_cast<Eigen::Index>(m) * n)
-                ? global.data()
-                : &dummy;
+        const bool root_has_data =
+            is_root() && global.size() == static_cast<Eigen::Index>(m) * n;
+        if (exceeds_lp64(desc_g) || exceeds_lp64(desc)) {
+            scatter_by_panels(root_has_data ? global.data() : nullptr, m, n,
+                              desc, local.data(), myrow_, mycol_, nprow_,
+                              npcol_);
+            return local;
+        }
+        const double* global_data = root_has_data ? global.data() : &dummy;
         Cpdgemr2d(m, n, global_data, 1, 1, desc_g, local.data(), 1, 1, desc,
                   ictxt_);
         return local;
+    }
+
+    // Scatter from rank 0 without Cpdgemr2d, whose LP64 offsets cannot reach
+    // a root matrix or local array past 2^31 - 1 entries. Root broadcasts
+    // bounded column panels and every rank copies the entries it owns in
+    // the layout of desc on the (row, col) coordinate of an nprow x npcol
+    // grid, with every offset in std::size_t. global is read on rank 0
+    // only; null there scatters zeros. Collective.
+    void scatter_by_panels(const double* global, int m, int n, const int* desc,
+                           double* local, int row, int col, int nprow,
+                           int npcol) const
+    {
+        constexpr int transfer_elements = 1024 * 1024;
+        const int panel_columns =
+            std::max(1, transfer_elements / std::max(1, m));
+        const int local_rows_here =
+            numroc_(&m, &desc[4], &row, &desc[6], &nprow);
+        std::vector<int> owned_rows(static_cast<std::size_t>(local_rows_here));
+        for (int il = 0; il < local_rows_here; ++il)
+            owned_rows[static_cast<std::size_t>(il)] =
+                ((il / desc[4]) * nprow + (row - desc[6] + nprow) % nprow) *
+                    desc[4] +
+                il % desc[4];
+        std::vector<double> panel;
+        for (int first = 0; first < n; first += panel_columns) {
+            const int columns = std::min(panel_columns, n - first);
+            panel.assign(static_cast<std::size_t>(m) * columns, 0.0);
+            if (is_root() && global != nullptr)
+                std::copy_n(global + static_cast<std::size_t>(first) * m,
+                            panel.size(), panel.data());
+            MPI_Bcast(panel.data(), static_cast<int>(panel.size()),
+                      MPI_DOUBLE, 0, gpr_comm_);
+            for (int j = first; j < first + columns; ++j) {
+                if ((j / desc[5] + desc[7]) % npcol != col) continue;
+                const int jl = (j / desc[5] / npcol) * desc[5] + j % desc[5];
+                double* target = local + static_cast<std::size_t>(jl) * desc[8];
+                const double* source =
+                    panel.data() + static_cast<std::size_t>(j - first) * m;
+                for (int il = 0; il < local_rows_here; ++il)
+                    target[il] = source[owned_rows[static_cast<std::size_t>(il)]];
+            }
+        }
     }
 
     // Allocate a zero-filled block-cyclic local buffer for an m x n distributed
@@ -653,12 +766,26 @@ public:
     EigenMatrix gather(const double* local, const int* desc, int m, int n,
                        bool broadcast_result = true) const
     {
+        return gather_block(local, desc, 0, 0, m, n, broadcast_result);
+    }
+
+    // Gather the m x n block whose first entry is global (row0, col0) of a
+    // distributed buffer. Owned entries are packed by hand in bounded column
+    // panels, with every local offset formed in std::size_t, so the block
+    // is reachable at any local array size (Cpdgemr2d forms LP64 offsets).
+    EigenMatrix gather_block(const double* local, const int* desc, int row0,
+                             int col0, int m, int n,
+                             bool broadcast_result = true) const
+    {
         EigenMatrix global;
 
         if (nprocs_ == 1) {
             global.resize(m, n);
             for (int j = 0; j < n; ++j)
-                std::copy_n(local + static_cast<std::size_t>(j) * desc[8], m,
+                std::copy_n(local +
+                                static_cast<std::size_t>(col0 + j) * desc[8] +
+                                row0,
+                            m,
                             global.data() + static_cast<std::size_t>(j) * m);
             return global;
         }
@@ -678,13 +805,20 @@ public:
         std::vector<int> owners(2 * nprocs_);
         MPI_Gather(coordinates, 2, MPI_INT, owners.data(), 2, MPI_INT, 0,
                    gpr_comm_);
+        // Local rows ascend with global rows, so the owned rows of the block
+        // are the contiguous local range [local_first, local_first + count).
+        const int row_end = row0 + m;
+        const int local_first =
+            numroc_(&row0, &desc[4], &row, &desc[6], &grid_rows);
         const int local_count =
-            numroc_(&m, &desc[4], &row, &desc[6], &grid_rows);
+            numroc_(&row_end, &desc[4], &row, &desc[6], &grid_rows) -
+            local_first;
         std::vector<std::vector<int>> global_rows;
         if (is_root()) {
             global_rows.resize(grid_rows);
-            for (int i = 0; i < m; ++i)
-                global_rows[(i / desc[4] + desc[6]) % grid_rows].push_back(i);
+            for (int i = row0; i < row_end; ++i)
+                global_rows[(i / desc[4] + desc[6]) % grid_rows].push_back(i -
+                                                                           row0);
         }
         constexpr int transfer_elements = 1024 * 1024;
         const int panel_columns =
@@ -696,18 +830,20 @@ public:
         for (int first = 0; first < n;) {
             const int columns = std::min(panel_columns, n - first);
             std::fill(column_counts.begin(), column_counts.end(), 0);
-            for (int j = first; j < first + columns; ++j)
+            for (int j = col0 + first; j < col0 + first + columns; ++j)
                 ++column_counts[(j / desc[5] + desc[7]) % grid_columns];
             const int send_count = local_count * column_counts[column];
             send.resize(send_count);
             int at = 0;
-            for (int j = first; j < first + columns; ++j) {
+            for (int j = col0 + first; j < col0 + first + columns; ++j) {
                 if ((j / desc[5] + desc[7]) % grid_columns != column) continue;
                 const int local_column =
                     (j / desc[5] / grid_columns) * desc[5] + j % desc[5];
                 if (local_count > 0) {
-                    std::copy_n(local + static_cast<std::size_t>(local_column) *
-                                            desc[8],
+                    std::copy_n(local +
+                                    static_cast<std::size_t>(local_column) *
+                                        desc[8] +
+                                    local_first,
                                 local_count, send.data() + at);
                     at += local_count;
                 }
@@ -734,7 +870,7 @@ public:
                     const auto& rows = global_rows[owners[2 * rank]];
                     const int owner_column = owners[2 * rank + 1];
                     for (int j = first; j < first + columns; ++j) {
-                        if ((j / desc[5] + desc[7]) % grid_columns !=
+                        if (((col0 + j) / desc[5] + desc[7]) % grid_columns !=
                             owner_column)
                             continue;
                         for (const int i: rows)
@@ -1087,6 +1223,19 @@ public:
 private:
     DistributedState() = default;
 
+    /// Process grid of the BLACS context in desc; the primary grid when the
+    /// context is not one this process belongs to.
+    void descriptor_grid(const int* desc, int& rows, int& cols) const
+    {
+        int row = 0, col = 0;
+        rows = cols = 0;
+        if (initialized_) Cblacs_gridinfo(desc[1], &rows, &cols, &row, &col);
+        if (rows <= 0 || cols <= 0) {
+            rows = nprow_;
+            cols = npcol_;
+        }
+    }
+
     [[nodiscard]] bool L_current() const noexcept
     {
         return has_L_ && L_generation_ == factorization_generation();
@@ -1178,6 +1327,39 @@ private:
     };
     mutable std::vector<DescCacheEntry> desc_cache_;
     mutable std::mutex desc_cache_mutex_;
+};
+
+/**
+ * Thread split for a library-mode call that DistributedState::tile_kernels
+ * sends to the tile kernels. The library selection runs tiles on the
+ * calling thread and threads inside BLAS; for the duration of the scope the
+ * configured threads go to independent tiles and each product runs on one
+ * thread, the split of the reproducible selection. The tile pool count is
+ * the inline copy of the translation unit that runs the kernels, so the
+ * scope lives in a header. No effect under the reproducible selection.
+ */
+class ScopedTileKernelThreads {
+public:
+    explicit ScopedTileKernelThreads(const DistributedState& st)
+        : active_(!st.reproducible() && configuredLinalgThreads() > 1),
+          previous_(tileThreadCount().load())
+    {
+        if (!active_) return;
+        configureProductThreads(1);
+        setTileThreads(configuredLinalgThreads());
+    }
+    ~ScopedTileKernelThreads()
+    {
+        if (!active_) return;
+        setTileThreads(previous_);
+        configureProductThreads(configuredLinalgThreads());
+    }
+    ScopedTileKernelThreads(const ScopedTileKernelThreads&) = delete;
+    ScopedTileKernelThreads& operator=(const ScopedTileKernelThreads&) = delete;
+
+private:
+    bool active_;
+    int previous_;
 };
 
 }  // namespace linalg
