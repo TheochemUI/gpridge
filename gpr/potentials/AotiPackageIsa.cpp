@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -258,6 +259,10 @@ std::vector<std::string> missingIsa(const AotiPackageTarget& target, const HostI
 
 void requireAotiPackageRunsOn(const std::string& path, const HostIsa& host)
 {
+    // A model that cannot be read is the loader's to report, with its own
+    // message; this check only refuses packages it can read.
+    std::error_code ignored;
+    if (!std::filesystem::is_regular_file(path, ignored)) return;
     const AotiPackageTarget target = readAotiPackageTarget(path);
     if (!target.metadata_found || target.cpu_isa.empty()) return;
     std::string lacking, unknown;

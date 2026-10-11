@@ -204,8 +204,10 @@ TEST_F(AotiPackageIsaTest, UnknownTokensAndMissingMetadataPass)
 
 TEST_F(AotiPackageIsaTest, MissingFileThrows)
 {
-    EXPECT_THROW(pot::readAotiPackageTarget((directory_ / "absent.pt2").string()),
-                 std::runtime_error);
+    const std::string absent = (directory_ / "absent.pt2").string();
+    EXPECT_THROW(pot::readAotiPackageTarget(absent), std::runtime_error);
+    // The host check leaves a missing model to the loader's own report.
+    EXPECT_NO_THROW(pot::requireAotiPackageRunsOn(absent, zen()));
 }
 
 TEST_F(AotiPackageIsaTest, HostDetectionIsConsistent)
