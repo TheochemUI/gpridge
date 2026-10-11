@@ -2634,9 +2634,11 @@ using OieClimbingEnergyChange = std::function<double(const NEBPath&, int)>;
 /// climbing step d of applyOieMeasuredClimbingImageStep at the radius: the
 /// trust-region step of the model with its lowest curvature reversed, in
 /// the complement of the rigid motions. NaN without a negative curvature.
-[[nodiscard]] double oieClimbingStepEnergyChange(
-    const NEBPath& path, int image_idx, ActiveLearningSession& session,
-    bool project_rotations, double radius);
+[[nodiscard]] double oieClimbingStepEnergyChange(const NEBPath& path,
+                                                 int image_idx,
+                                                 ActiveLearningSession& session,
+                                                 bool project_rotations,
+                                                 double radius);
 
 /// The measured candidate's predicted saddle energy E + change does not
 /// exceed the measured incumbent's.
@@ -2665,8 +2667,7 @@ void refreshOieClimbingImageAfterRefit(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int previous_ci_idx, int protected_ci_idx,
     const std::vector<double>& posterior_energy_variance,
-    double variance_ceiling,
-    const OieClimbingEnergyChange& climb_change = {});
+    double variance_ceiling, const OieClimbingEnergyChange& climb_change = {});
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,

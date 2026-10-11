@@ -12580,8 +12580,7 @@ GPNEBResult runGpOieNeb(
             image_observed_current[static_cast<std::size_t>(ci_candidate_idx)];
         const bool ci_candidate_handover_certified =
             detail::hasTrueClimbingImageHandoverCertificate(
-                path, ci_candidate_idx, ci_active ? ci_idx : -1,
-                climb_change);
+                path, ci_candidate_idx, ci_active ? ci_idx : -1, climb_change);
         const int recovery_candidate_certificate_image =
             detail::selectOieRecoveryCandidateCertificateImage(
                 path.numImages(), fixed_image,
@@ -12592,9 +12591,8 @@ GPNEBResult runGpOieNeb(
         // stays refuted whatever its neighbours measure: the stencil would
         // buy rows for a handover the measurement has decided against.
         const bool ci_candidate_handover_refuted =
-            ci_active &&
-            detail::measuredClimbRefutesHandover(path, ci_candidate_idx, ci_idx,
-                                                 climb_change);
+            ci_active && detail::measuredClimbRefutesHandover(
+                             path, ci_candidate_idx, ci_idx, climb_change);
         if (ci_active && ci_candidate_idx != ci_idx &&
             (ci_candidate_posterior_confident ||
              recovery_candidate_certificate_image == ci_candidate_idx) &&
