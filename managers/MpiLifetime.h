@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Theochem
 #pragma once
 
+#include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
@@ -11,6 +13,34 @@
 #endif
 
 namespace gpr {
+
+/// Whether the launcher placed every rank of this run on one node: the
+/// Open MPI launcher's world and node-local sizes agree, a Slurm step spans
+/// one node, or no launcher started the process (a singleton). Unknown
+/// launches count as several nodes.
+inline bool launchedOnOneNode() noexcept
+{
+    const char* world = std::getenv("OMPI_COMM_WORLD_SIZE");
+    const char* local = std::getenv("OMPI_COMM_WORLD_LOCAL_SIZE");
+    if (world != nullptr && local != nullptr)
+        return std::strcmp(world, local) == 0;
+    if (const char* nodes = std::getenv("SLURM_STEP_NUM_NODES"))
+        return std::strcmp(nodes, "1") == 0;
+    return world == nullptr && std::getenv("PMIX_RANK") == nullptr &&
+           std::getenv("PMI_RANK") == nullptr;
+}
+
+/// Open MPI's libfabric BTL sleeps for one second when MPI_Finalize
+/// closes it (mca_btl_ofi_component_close), on every rank of every run
+/// that opened it. Ranks on one node exchange messages through the UCX or
+/// shared-memory transports and never use it, so a single-node launch
+/// leaves it out unless the caller chose the BTLs (OMPI_MCA_btl). Other
+/// MPI implementations ignore the variable.
+inline void excludeLibfabricBtlOnOneNode() noexcept
+{
+    if (std::getenv("OMPI_MCA_btl") != nullptr || !launchedOnOneNode()) return;
+    setenv("OMPI_MCA_btl", "^ofi", /*overwrite=*/0);
+}
 
 /// A native entry point finalizes only the MPI world it initializes.
 class MpiLifetime {
@@ -27,6 +57,7 @@ public:
         borrowed_ = initialized != 0;
         int provided = MPI_THREAD_SINGLE;
         if (!borrowed_) {
+            excludeLibfabricBtlOnOneNode();
             if (MPI_Init_thread(&argc, &argv,
                                 linalg::requiredMpiThreadSupport(),
                                 &provided) != MPI_SUCCESS)
