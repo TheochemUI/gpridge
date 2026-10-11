@@ -22,6 +22,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -3724,6 +3725,12 @@ int main(int argc, char** argv)
     engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
     // The report prints once per run however many handles the factory opens.
     auto engine_reported = std::make_shared<std::atomic<bool>>(false);
+    // Only the reporting rank states the model digest. Its worker thread
+    // reads the file while this rank prepares the band and loads the
+    // engine, so the digest costs no wall time the search waits on.
+    std::shared_future<std::string> model_digest;
+    if (oracle_engine && log_rank == 0)
+        model_digest = pot::startModelDigest(engine_request.model_path);
     const gpr::neb::NEBMode neb_mode = parseNebMode(cli.nebmode);
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
@@ -3751,7 +3758,7 @@ int main(int argc, char** argv)
                                    adaptive_so3_session,
                                    adaptive_so3_transition_enabled,
                                    nwchem_config, oracle_engine, engine_request,
-                                   engine_reported, log_rank] {
+                                   engine_reported, model_digest, log_rank] {
         ::gpr::rgpot_abi::requireCompatibleLibrary();
         if (oracle_engine) {
             // One handle per factory call: the engine ABI makes no
@@ -3772,13 +3779,14 @@ int main(int argc, char** argv)
                 std::cerr << "oracle path engine: " << engine_error << "\n";
                 std::exit(1);
             }
-            if (!engine_reported->exchange(true)) {
+            if (log_rank == 0 && !engine_reported->exchange(true)) {
                 const pot::EngineReport report =
-                    pot::reportEngine(*engine, binding);
-                if (log_rank == 0) {
-                    std::cout << pot::formatEngineReport(report) << "\n";
-                    pot::recordEngineProvenance(report);
-                }
+                    model_digest.valid()
+                        ? pot::reportEngine(*engine, binding,
+                                            model_digest.get())
+                        : pot::reportEngine(*engine, binding);
+                std::cout << pot::formatEngineReport(report) << "\n";
+                pot::recordEngineProvenance(report);
             }
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
             // The engine library maps the same libtorch this binary links, so
