@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ActiveGP.h"
+#include "AotiPackageIsa.h"
 #include "NestedEngineOracle.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/neb/Session.h"
@@ -54,6 +55,15 @@ bool oracleFromSpec(::PotentialSpec::Reader spec, std::string& library,
 {
     switch (spec.which()) {
         case ::PotentialSpec::UMA:
+            // A package compiled for CPU extensions this host lacks would
+            // stop at its first force call with SIGILL.
+            try {
+                pot::requireAotiPackageRunsOnHost(
+                    spec.getUma().getModelPath().cStr());
+            } catch (const std::exception& error) {
+                err = error.what();
+                return false;
+            }
             library = pot::engineLibraryForSpecArm("uma");
             config = reserialise<::UmaParams::Reader, ::UmaParams::Builder>(
                 spec.getUma());
