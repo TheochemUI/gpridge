@@ -8,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -3015,6 +3016,12 @@ int main(int argc, char** argv)
             request.engine_dir = cli.engine_dir;
             request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
             request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+            // The reporting rank hashes the model on a worker thread while
+            // the engine loads it; the other ranks state no digest.
+            const bool reporting = shouldReportProcessStatus();
+            std::shared_future<std::string> model_digest;
+            if (reporting)
+                model_digest = pot::startModelDigest(request.model_path);
             std::string engine_error;
             pot::EngineBinding binding;
             std::shared_ptr<pot::EnginePotential> engine =
@@ -3025,12 +3032,12 @@ int main(int argc, char** argv)
                 mpi_lifetime.finalize();
                 return 1;
             }
-            const pot::EngineReport engine_report =
-                pot::reportEngine(*engine, binding);
-            if (shouldReportProcessStatus()) {
+            if (reporting) {
+                const pot::EngineReport engine_report = pot::reportEngine(
+                    *engine, binding, model_digest.get());
                 std::cout << pot::formatEngineReport(engine_report) << "\n";
+                pot::recordEngineProvenance(engine_report);
             }
-            pot::recordEngineProvenance(engine_report);
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
             // The engine library maps the same libtorch this binary links, so
             // its thread count is the one set here.
