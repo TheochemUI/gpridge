@@ -3987,6 +3987,89 @@ TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
     EXPECT_EQ(evaluated[3], 1);
 }
 
+TEST(GPNEBTest, OieMeasuredClimbPredictionRefutesHandover)
+{
+    // The band runs along x; the y gradient is the force perpendicular to
+    // the path, on a unit perpendicular curvature, so a measured image's
+    // climb gives back g_y^2 / 2. A measured peak whose predicted saddle
+    // energy does not exceed the incumbent's does not take the marker.
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, 3, 1.0);
+    const std::vector<double> energies{0.0, 2.0, 4.0, 6.0, 0.0};
+    const auto prepare = [&](double candidate_perpendicular,
+                             bool incumbent_measured) {
+        for (int i = 0; i < path.numImages(); ++i) {
+            path.image(i).energy = energies[i];
+            path.image(i).gradient << 0.0, 0.01;
+            path.image(i).evaluated = true;
+            path.image(i).is_climbing = i == 1;
+        }
+        path.image(3).gradient << 0.0, candidate_perpendicular;
+        path.image(1).evaluated = incumbent_measured;
+        path.computeNEBForces();
+    };
+    const gpr::neb::detail::OieClimbingEnergyChange excess =
+        [](const gpr::neb::NEBPath& band, int image) {
+            const double g = band.image(image).gradient(1);
+            return -0.5 * g * g;
+        };
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.ucb_kappa = 0.0;
+    const std::vector<double> variances(path.numImages(), 0.0);
+    const auto refresh = [&] {
+        gpr::neb::detail::refreshOieClimbingImageAfterRefit(
+            config, path, true, 3, 1, -1, variances, 1.0, excess);
+        return gpr::neb::detail::activeClimbingMarkerIndex(path);
+    };
+
+    // 6 - 4.5 against 2 - 0.00005: the advantage is perpendicular excess.
+    prepare(3.0, true);
+    EXPECT_EQ(refresh(), 1);
+    // 6 - 2 against 2: a higher point on the path.
+    prepare(2.0, true);
+    EXPECT_EQ(refresh(), 3);
+    // An incumbent without a measurement at its geometry offers no measured
+    // comparison; the energy ordering decides.
+    prepare(3.0, false);
+    EXPECT_EQ(refresh(), 3);
+
+    // The marker restore at the start of an outer applies the same test,
+    // and without a prediction the measured energies decide.
+    prepare(3.0, true);
+    gpr::Observation obs;
+    obs.R.resize(4, 2);
+    obs.E.resize(4, 1);
+    obs.G.resize(4, 2);
+    for (int row = 0; row < 4; ++row) {
+        const int image = row + 1;
+        obs.R.row(row) = path.image(image).positions.transpose();
+        obs.E(row, 0) = path.image(image).energy;
+        obs.G.row(row) = path.image(image).gradient.transpose();
+    }
+    std::vector<char> observed_current;
+    std::vector<char> evaluated;
+    auto state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true, /*posterior_candidate_idx=*/3,
+        /*certified_ci_idx=*/1, variances, /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated,
+        /*require_true_handover_certificate=*/true, /*protected_ci_idx=*/-1,
+        excess);
+    EXPECT_EQ(state.ci_idx, 1);
+    path.image(1).is_climbing = true;
+    path.image(3).is_climbing = false;
+    state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true, /*posterior_candidate_idx=*/3,
+        /*certified_ci_idx=*/1, variances, /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated,
+        /*require_true_handover_certificate=*/true);
+    EXPECT_EQ(state.ci_idx, 3);
+}
+
 TEST(GPNEBTest, OieMeasuredPeakHandoverDoesNotRequireForceConvergence)
 {
     Eigen::VectorXd initial(2), final_state(2);
