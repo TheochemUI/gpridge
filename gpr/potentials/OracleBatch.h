@@ -106,6 +106,13 @@ void allreduceOwnedOracleValues(std::vector<double>& energies,
                                 const OracleBatchLayout& layout,
                                 double* communication_seconds = nullptr);
 
+/// Union of the owners' acceptance mask. A zero entry contributes no
+/// bits, so a point stays accepted only when its owner accepted it.
+/// Every rank enters the collective. A caller that cannot keep a
+/// partial batch throws on the agreed failure and does not call this.
+void allreduceOwnedOracleMask(std::vector<char>& accepted,
+                              const OracleBatchLayout& layout);
+
 }  // namespace pot
 
 #endif  // GPR_POTENTIALS_ORACLEBATCH_H_
