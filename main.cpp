@@ -3033,8 +3033,8 @@ int main(int argc, char** argv)
                 return 1;
             }
             if (reporting) {
-                const pot::EngineReport engine_report = pot::reportEngine(
-                    *engine, binding, model_digest.get());
+                const pot::EngineReport engine_report =
+                    pot::reportEngine(*engine, binding, model_digest.get());
                 std::cout << pot::formatEngineReport(engine_report) << "\n";
                 pot::recordEngineProvenance(engine_report);
             }
