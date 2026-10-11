@@ -2272,11 +2272,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             const int old_rows = st.local_rows(n_old);
             const int old_cols = st.local_cols(n_old);
             for (int column = 0; column < old_cols && old_rows > 0; ++column)
-                std::copy_n(snapshot.values.data() +
-                                static_cast<std::size_t>(column) * old_desc[8],
-                            old_rows,
-                            factor.data() +
-                                static_cast<std::size_t>(column) * desc[8]);
+                std::copy_n(
+                    snapshot.values.data() +
+                        static_cast<std::size_t>(column) * old_desc[8],
+                    old_rows,
+                    factor.data() + static_cast<std::size_t>(column) * desc[8]);
         } else {
             st.require_lp64(old_desc, "Cpdgemr2d");
             st.require_lp64(desc, "Cpdgemr2d");
