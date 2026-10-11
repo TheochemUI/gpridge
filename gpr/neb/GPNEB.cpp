@@ -7581,13 +7581,17 @@ private:
 /// before the values are exchanged, so no rank waits in a collective for
 /// a rank that left through an exception, and every rank returns the
 /// owners' energies and gradients bit for bit at every rank count.
+/// When @p accepted is null, any refusal throws on every rank and the
+/// value collective does not run. When @p accepted is set, a refused
+/// point stays unaccepted and the points that returned are kept.
 std::vector<EvalResult> parallelEvaluate(
     const std::vector<Eigen::VectorXd>& points, const NEBOracle& oracle,
     const std::vector<NEBOracleEvaluationContext>* contexts = nullptr,
     const std::function<void(const NEBOracleEvaluationContext&)>& context_hook =
         {},
     const std::function<bool()>& session_restart_requested = {},
-    const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0)
+    const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0,
+    std::vector<char>* accepted = nullptr, std::string* refusal_out = nullptr)
 {
     const auto n_pts = static_cast<Eigen::Index>(points.size());
     std::vector<EvalResult> results(static_cast<std::size_t>(n_pts));
@@ -7617,10 +7621,22 @@ std::vector<EvalResult> parallelEvaluate(
 
     // 1. Each rank records its own refusal. All ranks agree on failure
     // before sharing values, so a throwing owner cannot strand its peers.
+    // A caller that passes `accepted` keeps every geometry this rank
+    // evaluated. One refused point does not drop the rest of its group,
+    // and the mask says which rows are real after the union.
     pot::OracleBatchStatus status = pot::OracleBatchStatus::Ok;
     std::string refusal;
+    std::vector<char> accepted_local(static_cast<std::size_t>(n_pts), 0);
+    const auto note_failure = [&](const std::string& message) {
+        status = pot::OracleBatchStatus::Failed;
+        if (refusal.empty()) refusal = message;
+    };
+    const auto accept_point = [&](Eigen::Index i) {
+        accepted_local[static_cast<std::size_t>(i)] = 1;
+    };
     for (const auto& group: pot::ownedOracleGroups(n_pts, layout)) {
-        if (status != pot::OracleBatchStatus::Ok) break;
+        if (status == pot::OracleBatchStatus::Restart) break;
+        if (accepted == nullptr && status != pot::OracleBatchStatus::Ok) break;
         try {
             if (batched) {
                 std::vector<Eigen::VectorXd> owned;
@@ -7633,31 +7649,49 @@ std::vector<EvalResult> parallelEvaluate(
                         "batch oracle returned a different number of rows "
                         "than points");
                 }
-                for (std::size_t k = 0; k < group.size(); ++k)
+                for (std::size_t k = 0; k < group.size(); ++k) {
                     store(group[k], rows[k].first, rows[k].second);
-            } else {
+                    accept_point(group[k]);
+                }
+            } else if (accepted == nullptr) {
                 for (const Eigen::Index i: group) {
                     const ScopedOracleEvaluationContext context_scope(
                         context_hook, context_of(i));
                     const auto [e, g] = oracle(points[i]);
                     store(i, e, g);
+                    accept_point(i);
+                }
+            } else {
+                for (const Eigen::Index i: group) {
+                    try {
+                        const ScopedOracleEvaluationContext context_scope(
+                            context_hook, context_of(i));
+                        const auto [e, g] = oracle(points[i]);
+                        store(i, e, g);
+                        accept_point(i);
+                    } catch (const OracleSessionRestartRequested&) {
+                        status = pot::OracleBatchStatus::Restart;
+                        break;
+                    } catch (const std::exception& error) {
+                        note_failure(error.what());
+                    } catch (...) {
+                        note_failure("oracle raised a non-standard exception");
+                    }
                 }
             }
         } catch (const OracleSessionRestartRequested&) {
             status = pot::OracleBatchStatus::Restart;
         } catch (const std::exception& error) {
-            status = pot::OracleBatchStatus::Failed;
-            refusal = error.what();
+            note_failure(error.what());
         } catch (...) {
-            status = pot::OracleBatchStatus::Failed;
-            refusal = "oracle raised a non-standard exception";
+            note_failure("oracle raised a non-standard exception");
         }
     }
 
     const auto outcome = pot::agreeOracleBatchStatus(status, refusal, layout);
     if (outcome.status == pot::OracleBatchStatus::Restart)
         throw OracleSessionRestartRequested{};
-    if (outcome.status != pot::OracleBatchStatus::Ok) {
+    if (accepted == nullptr && outcome.status != pot::OracleBatchStatus::Ok) {
         throw std::runtime_error(
             outcome.message.empty()
                 ? "oracle refused a geometry on another rank"
@@ -7666,8 +7700,18 @@ std::vector<EvalResult> parallelEvaluate(
 
     // 2. Union of the owners' values; a rank that evaluated nothing holds
     // positive zeros, so the bitwise union preserves each owner's values.
+    // The partial path shares the mask in the same step. A refused point
+    // stays zero and unaccepted on every rank. Callers that throw on any
+    // failure never reach here with a failed batch, and they do not pay
+    // for the mask collective.
+    if (accepted != nullptr)
+        pot::allreduceOwnedOracleMask(accepted_local, layout);
     pot::allreduceOwnedOracleValues(energies, gradients, layout,
                                     &gpr::PhaseTimers::communication_seconds);
+    if (accepted != nullptr) {
+        *accepted = std::move(accepted_local);
+        if (refusal_out != nullptr) *refusal_out = outcome.message;
+    }
     for (Eigen::Index i = 0; i < n_pts; ++i) {
         results[static_cast<std::size_t>(i)].energy =
             energies[static_cast<std::size_t>(i)];
@@ -13440,31 +13484,81 @@ GPNEBResult runGpOieNeb(
             // The potential can refuse a geometry (the UMA graph raised an
             // index error on a band image of 10_tetrazine and the process
             // aborted). A refusal is a failed measurement: the outer keeps
-            // its band, records the geometry so it is not asked again, and
-            // the acquisition moves on. Single-rank contract: every rank
+            // its band, records that geometry so it is not asked again, and
+            // the acquisition moves on. The other geometries in the same
+            // step stay. One refused image does not drop the measurements
+            // that returned. Single-rank contract: every rank
             // evaluates its own points, so a refusal on one rank of a
-            // multi-rank run still propagates.
+            // multi-rank run still propagates through the agreed mask.
             std::vector<EvalResult> oracle_results;
             bool oracle_refused = false;
+            std::vector<char> oracle_accepted(oracle_positions_batch.size(), 0);
+            std::string oracle_refusal;
             try {
                 oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
                     config.oracle_evaluation_context,
                     config.oracle_session_restart_requested,
-                    &config.batch_oracle, config.oracle_batch_chunk);
+                    &config.batch_oracle, config.oracle_batch_chunk,
+                    &oracle_accepted, &oracle_refusal);
             } catch (const OracleSessionRestartRequested&) {
                 throw;
             } catch (const std::exception& error) {
+                oracle_accepted.assign(oracle_positions_batch.size(), 0);
+                oracle_refusal = error.what();
+            }
+            if (oracle_accepted.size() != oracle_positions_batch.size())
+                oracle_accepted.assign(oracle_positions_batch.size(), 0);
+            int oracle_kept = 0;
+            int oracle_refused_count = 0;
+            for (std::size_t i = 0; i < oracle_positions_batch.size(); ++i) {
+                if (oracle_accepted[i]) {
+                    ++oracle_kept;
+                    continue;
+                }
+                ++oracle_refused_count;
+                rememberOracleRefusal(oracle_positions_batch[i]);
+            }
+            if (oracle_refused_count > 0 && log_rank == 0) {
+                neb_log() << "[oracle-refused] outer=" << outer
+                          << " geometries=" << oracle_refused_count;
+                if (oracle_kept > 0) neb_log() << " kept=" << oracle_kept;
+                neb_log() << " what=" << oracle_refusal << std::endl;
+            }
+            if (oracle_kept == 0) {
                 oracle_refused = true;
                 acquisition_refused = true;
-                for (const Eigen::VectorXd& refused: oracle_positions_batch)
-                    rememberOracleRefusal(refused);
-                if (log_rank == 0) {
-                    neb_log() << "[oracle-refused] outer=" << outer
-                              << " geometries=" << oracle_positions_batch.size()
-                              << " what=" << error.what() << std::endl;
+            } else if (oracle_refused_count > 0) {
+                std::vector<int> kept_indices;
+                std::vector<Eigen::VectorXd> kept_positions;
+                std::vector<char> kept_off_path;
+                std::vector<NEBOracleEvaluationContext> kept_contexts;
+                std::vector<EvalResult> kept_results;
+                kept_indices.reserve(static_cast<std::size_t>(oracle_kept));
+                kept_positions.reserve(static_cast<std::size_t>(oracle_kept));
+                kept_off_path.reserve(static_cast<std::size_t>(oracle_kept));
+                kept_contexts.reserve(static_cast<std::size_t>(oracle_kept));
+                kept_results.reserve(static_cast<std::size_t>(oracle_kept));
+                for (std::size_t i = 0; i < oracle_positions_batch.size();
+                     ++i) {
+                    if (!oracle_accepted[i]) continue;
+                    kept_indices.push_back(oracle_indices[i]);
+                    kept_positions.push_back(oracle_positions_batch[i]);
+                    kept_off_path.push_back(oracle_off_path_position[i]);
+                    kept_contexts.push_back(oracle_context_batch[i]);
+                    kept_results.push_back(oracle_results[i]);
                 }
+                oracle_indices.swap(kept_indices);
+                oracle_positions_batch.swap(kept_positions);
+                oracle_off_path_position.swap(kept_off_path);
+                oracle_context_batch.swap(kept_contexts);
+                oracle_results.swap(kept_results);
             }
+            // The fidelity probe was taken at the original first geometry.
+            // A refusal of that geometry leaves the probe pointing at a
+            // row the kept batch no longer starts with.
+            if (oracle_accepted.empty() || !oracle_accepted[0])
+                rho_pred_gradient.resize(0);
             gpr::PhaseTimers::notePeak("after_oracle");
             if (!oracle_refused) {
                 if (config.active_posterior_refits) {
