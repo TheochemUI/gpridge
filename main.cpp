@@ -2664,7 +2664,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
 // main
 // ---------------------------------------------------------------------------
 
-int main(int argc, char** argv)
+static int runGprd(int argc, char** argv)
 {
     // BLAS threading default: this binary parallelizes across MPI
     // ranks, and the GP host code issues large numbers of small dense
@@ -3302,4 +3302,17 @@ int main(int argc, char** argv)
     }
     mpi_lifetime.finalize();
     return exit_code;
+}
+
+int main(int argc, char** argv)
+{
+    // An exception that escapes the driver ends the run with its message
+    // and exit status 1, not std::terminate's abort and core dump.
+    try {
+        return runGprd(argc, argv);
+    } catch (const std::exception& error) {
+        return gpr::reportFatal("gprd", error.what());
+    } catch (...) {
+        return gpr::reportFatal("gprd", "unknown exception");
+    }
 }
