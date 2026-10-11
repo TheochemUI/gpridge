@@ -1736,6 +1736,7 @@ if get_option('do_install')
             'KokkosBackend.h',
             'LinalgThreads.h',
             'LocalExecutor.h',
+            'Lp64Limits.h',
             'MpiCollectives.h',
             'MpiCommunicator.h',
             'MpiContext.h',
