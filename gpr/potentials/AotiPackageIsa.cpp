@@ -36,12 +36,13 @@ std::uint64_t little(const std::string& bytes, std::size_t at, int width)
         throw std::out_of_range("truncated zip record");
     std::uint64_t value = 0;
     for (int b = width - 1; b >= 0; --b)
-        value = (value << 8) |
-                static_cast<unsigned char>(bytes[at + static_cast<std::size_t>(b)]);
+        value = (value << 8) | static_cast<unsigned char>(
+                                   bytes[at + static_cast<std::size_t>(b)]);
     return value;
 }
 
-std::string readAt(std::ifstream& file, std::uint64_t offset, std::uint64_t count)
+std::string readAt(std::ifstream& file, std::uint64_t offset,
+                   std::uint64_t count)
 {
     std::string bytes(static_cast<std::size_t>(count), '\0');
     file.clear();
@@ -100,7 +101,8 @@ std::vector<std::string> metadataEntries(const std::string& path)
         end >= 20 && little(tail, end - 20, 4) == kZip64Locator) {
         const std::uint64_t record = little(tail, end - 20 + 8, 8);
         const std::string zip64 = readAt(file, record, 56);
-        if (zip64.size() == 56 && little(zip64, 0, 4) == kZip64EndOfCentralDirectory) {
+        if (zip64.size() == 56 &&
+            little(zip64, 0, 4) == kZip64EndOfCentralDirectory) {
             count = little(zip64, 32, 8);
             directory_size = little(zip64, 40, 8);
             directory = little(zip64, 48, 8);
@@ -115,8 +117,10 @@ std::vector<std::string> metadataEntries(const std::string& path)
         const auto method = little(listing, at + 10, 2);
         std::uint64_t stored = little(listing, at + 20, 4);
         std::uint64_t original = little(listing, at + 24, 4);
-        const auto name_length = static_cast<std::size_t>(little(listing, at + 28, 2));
-        const auto extra_length = static_cast<std::size_t>(little(listing, at + 30, 2));
+        const auto name_length =
+            static_cast<std::size_t>(little(listing, at + 28, 2));
+        const auto extra_length =
+            static_cast<std::size_t>(little(listing, at + 30, 2));
         const auto comment_length =
             static_cast<std::size_t>(little(listing, at + 32, 2));
         std::uint64_t local = little(listing, at + 42, 4);
@@ -125,7 +129,8 @@ std::vector<std::string> metadataEntries(const std::string& path)
         for (std::size_t extra = at + 46 + name_length;
              extra + 4 <= at + 46 + name_length + extra_length;) {
             const auto id = little(listing, extra, 2);
-            const auto length = static_cast<std::size_t>(little(listing, extra + 2, 2));
+            const auto length =
+                static_cast<std::size_t>(little(listing, extra + 2, 2));
             if (id == 0x0001) {
                 std::size_t field = extra + 4;
                 if (original == 0xffffffff) {
@@ -145,9 +150,10 @@ std::vector<std::string> metadataEntries(const std::string& path)
             stored != original || stored > kMetadataLimit)
             continue;
         const std::string header = readAt(file, local, 30);
-        if (header.size() < 30 || little(header, 0, 4) != kLocalHeader) continue;
-        const std::uint64_t data = local + 30 + little(header, 26, 2) +
-                                   little(header, 28, 2);
+        if (header.size() < 30 || little(header, 0, 4) != kLocalHeader)
+            continue;
+        const std::uint64_t data =
+            local + 30 + little(header, 26, 2) + little(header, 28, 2);
         entries.push_back(readAt(file, data, stored));
     }
     return entries;
@@ -213,12 +219,14 @@ AotiPackageTarget readAotiPackageTarget(const std::string& path)
     }
     for (const std::string& json: entries) {
         target.metadata_found = true;
-        if (target.device.empty()) target.device = jsonString(json, "AOTI_DEVICE_KEY");
+        if (target.device.empty())
+            target.device = jsonString(json, "AOTI_DEVICE_KEY");
         std::istringstream words(jsonString(json, "AOTI_CPU_ISA"));
         for (std::string word; words >> word;) {
-            std::transform(word.begin(), word.end(), word.begin(), [](unsigned char ch) {
-                return static_cast<char>(std::toupper(ch));
-            });
+            std::transform(word.begin(), word.end(), word.begin(),
+                           [](unsigned char ch) {
+                               return static_cast<char>(std::toupper(ch));
+                           });
             if (std::find(target.cpu_isa.begin(), target.cpu_isa.end(), word) ==
                 target.cpu_isa.end())
                 target.cpu_isa.push_back(word);
@@ -227,7 +235,8 @@ AotiPackageTarget readAotiPackageTarget(const std::string& path)
     return target;
 }
 
-std::vector<std::string> missingIsa(const AotiPackageTarget& target, const HostIsa& host)
+std::vector<std::string> missingIsa(const AotiPackageTarget& target,
+                                    const HostIsa& host)
 {
     std::vector<std::string> missing;
     for (const std::string& token: target.cpu_isa) {
@@ -237,7 +246,8 @@ std::vector<std::string> missingIsa(const AotiPackageTarget& target, const HostI
         else if (token == "AVX2")
             present = host.avx2 && host.fma;
         else if (token == "AVX512")
-            present = host.avx512f && host.avx512dq && host.avx512bw && host.avx512vl;
+            present =
+                host.avx512f && host.avx512dq && host.avx512bw && host.avx512vl;
         else if (token == "AVX512_VNNI")
             present = host.avx512_vnni;
         else if (token == "AVX512_BF16")
@@ -274,7 +284,8 @@ void requireAotiPackageRunsOn(const std::string& path, const HostIsa& host)
     }
     if (!unknown.empty())
         std::cerr << "[model] " << path << " names CPU extensions this check "
-                  << "does not know (" << unknown << "); loading it unchecked\n";
+                  << "does not know (" << unknown
+                  << "); loading it unchecked\n";
     if (lacking.empty()) return;
     std::string isa;
     for (const std::string& token: target.cpu_isa)
@@ -282,16 +293,18 @@ void requireAotiPackageRunsOn(const std::string& path, const HostIsa& host)
     std::string available;
     const std::pair<const char*, bool> extensions[] = {
         {"AVX2", host.avx2 && host.fma},
-        {"AVX512", host.avx512f && host.avx512dq && host.avx512bw &&
-                       host.avx512vl},
+        {"AVX512",
+         host.avx512f && host.avx512dq && host.avx512bw && host.avx512vl},
         {"AVX512_VNNI", host.avx512_vnni},
         {"AVX512_BF16", host.avx512_bf16},
         {"AMX_TILE", host.amx_tile},
         {"AMX_BF16", host.amx_bf16},
         {"AMX_INT8", host.amx_int8}};
     for (const auto& [name, present]: extensions)
-        if (present) available += (available.empty() ? "" : " ") + std::string(name);
-    if (available.empty()) available = "none of the vector extensions above SSE";
+        if (present)
+            available += (available.empty() ? "" : " ") + std::string(name);
+    if (available.empty())
+        available = "none of the vector extensions above SSE";
     throw std::runtime_error(
         "model package " + path + " requires CPU extensions " + isa +
         "; this host provides " + available + " and lacks " + lacking +
