@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -479,6 +480,11 @@ struct Engine {
     {
         const std::int64_t kp = roundUp(kc, kAlign);
         const std::int32_t one = 1, zero = 0;
+        // cuBLAS takes the dimensions and leading dimensions as int.
+        constexpr std::int64_t int_limit = std::numeric_limits<int>::max();
+        if (std::max({mp, np, kp, r.pitch, s.pitch}) > int_limit)
+            throw std::length_error("INT8 batched GEMM dimension exceeds the "
+                                    "32-bit range of cuBLAS");
         check(cublasGemmStridedBatchedEx(
                   handle, CUBLAS_OP_T, CUBLAS_OP_N, static_cast<int>(mp),
                   static_cast<int>(np), static_cast<int>(kp), &one,
