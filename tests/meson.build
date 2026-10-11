@@ -299,6 +299,7 @@ test_array = [  #
     ['test_scheme_ii', files('gpr/linalg/SchemeIITest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
+    ['test_lp64_limits', files('gpr/linalg/Lp64LimitsTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
     ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
