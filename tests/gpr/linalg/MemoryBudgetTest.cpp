@@ -5,8 +5,6 @@
 // The per-rank memory decision taken before a large distributed workspace,
 // on the sizes of the n = 93000 solve that exhausted a 188 GB node.
 
-#include "../../../gpr/linalg/MemoryBudget.h"
-
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -14,6 +12,7 @@
 #include <string>
 
 #include "../../../gpr/linalg/Lp64Limits.h"
+#include "../../../gpr/linalg/MemoryBudget.h"
 
 namespace {
 
@@ -43,8 +42,8 @@ TEST(MemoryBudgetTest, TransposeOfTheNinetyThreeThousandFactorFitsInBatches)
 TEST(MemoryBudgetTest, ShortfallNamesNeededAndAvailablePerRank)
 {
     try {
-        requireRankShare("the transposed Cholesky factor", 40 * GiB,
-                         64 * GiB, 4);
+        requireRankShare("the transposed Cholesky factor", 40 * GiB, 64 * GiB,
+                         4);
         FAIL() << "40 GiB per rank must not fit 16 GiB per rank";
     } catch (const std::runtime_error& error) {
         const std::string message = error.what();
