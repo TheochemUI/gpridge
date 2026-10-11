@@ -521,11 +521,12 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
 }
 
 /**
- * MPI_Alltoallv of doubles with 64-bit counts and displacements. When every
- * count and displacement on every rank fits int it is one MPI_Alltoallv;
- * otherwise each pair of ranks exchanges point-to-point messages of at most
- * 2^30 entries, which MPI-3 counts reach. The choice is agreed over comm,
- * so every rank takes the same path. Collective.
+ * MPI_Alltoallv of doubles with 64-bit counts and displacements: each pair
+ * of ranks exchanges point-to-point messages of at most 2^30 entries, so no
+ * count passes the int range of MPI-3. Only pairs with a nonzero count
+ * communicate, and no rank waits on a peer it exchanges nothing with; a
+ * rank whose counts are all zero returns at once, as MPI_Alltoallv with zero
+ * counts does.
  */
 inline void alltoallvLarge(const double* send,
                            const std::vector<std::int64_t>& send_counts,
@@ -536,26 +537,8 @@ inline void alltoallvLarge(const double* send,
                            MPI_Comm comm)
 {
     const std::size_t np = send_counts.size();
-    const auto fits = [](const std::vector<std::int64_t>& values) {
-        return std::all_of(values.begin(), values.end(), [](std::int64_t v) {
-            return v <= std::numeric_limits<int>::max();
-        });
-    };
-    int narrow = fits(send_counts) && fits(send_displs) && fits(recv_counts) &&
-                 fits(recv_displs);
-    MPI_Allreduce(MPI_IN_PLACE, &narrow, 1, MPI_INT, MPI_MIN, comm);
-    if (narrow) {
-        std::vector<int> sc(np), sd(np), rc(np), rd(np);
-        for (std::size_t r = 0; r < np; ++r) {
-            sc[r] = static_cast<int>(send_counts[r]);
-            sd[r] = static_cast<int>(send_displs[r]);
-            rc[r] = static_cast<int>(recv_counts[r]);
-            rd[r] = static_cast<int>(recv_displs[r]);
-        }
-        MPI_Alltoallv(send, sc.data(), sd.data(), MPI_DOUBLE, recv, rc.data(),
-                      rd.data(), MPI_DOUBLE, comm);
-        return;
-    }
+    // Tags apart from the tile kernels' point-to-point messages (tag 0).
+    constexpr int tag_base = 0x5400;
     constexpr std::int64_t chunk = std::int64_t{1} << 30;
     std::vector<MPI_Request> requests;
     const auto post = [&](bool sending, std::size_t peer) {
@@ -568,12 +551,12 @@ inline void alltoallvLarge(const double* send,
             MPI_Request request;
             if (sending)
                 MPI_Isend(send + base + at, length, MPI_DOUBLE,
-                          static_cast<int>(peer), static_cast<int>(piece), comm,
-                          &request);
+                          static_cast<int>(peer),
+                          tag_base + static_cast<int>(piece), comm, &request);
             else
                 MPI_Irecv(recv + base + at, length, MPI_DOUBLE,
-                          static_cast<int>(peer), static_cast<int>(piece), comm,
-                          &request);
+                          static_cast<int>(peer),
+                          tag_base + static_cast<int>(piece), comm, &request);
             requests.push_back(request);
         }
     };
