@@ -41,6 +41,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <new>
 #include <stdexcept>
@@ -520,6 +521,71 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
 }
 
 /**
+ * MPI_Alltoallv of doubles with 64-bit counts and displacements. When every
+ * count and displacement on every rank fits int it is one MPI_Alltoallv;
+ * otherwise each pair of ranks exchanges point-to-point messages of at most
+ * 2^30 entries, which MPI-3 counts reach. The choice is agreed over comm,
+ * so every rank takes the same path. Collective.
+ */
+inline void alltoallvLarge(const double* send,
+                           const std::vector<std::int64_t>& send_counts,
+                           const std::vector<std::int64_t>& send_displs,
+                           double* recv,
+                           const std::vector<std::int64_t>& recv_counts,
+                           const std::vector<std::int64_t>& recv_displs,
+                           MPI_Comm comm)
+{
+    const std::size_t np = send_counts.size();
+    const auto fits = [](const std::vector<std::int64_t>& values) {
+        return std::all_of(values.begin(), values.end(), [](std::int64_t v) {
+            return v <= std::numeric_limits<int>::max();
+        });
+    };
+    int narrow = fits(send_counts) && fits(send_displs) &&
+                 fits(recv_counts) && fits(recv_displs);
+    MPI_Allreduce(MPI_IN_PLACE, &narrow, 1, MPI_INT, MPI_MIN, comm);
+    if (narrow) {
+        std::vector<int> sc(np), sd(np), rc(np), rd(np);
+        for (std::size_t r = 0; r < np; ++r) {
+            sc[r] = static_cast<int>(send_counts[r]);
+            sd[r] = static_cast<int>(send_displs[r]);
+            rc[r] = static_cast<int>(recv_counts[r]);
+            rd[r] = static_cast<int>(recv_displs[r]);
+        }
+        MPI_Alltoallv(send, sc.data(), sd.data(), MPI_DOUBLE, recv, rc.data(),
+                      rd.data(), MPI_DOUBLE, comm);
+        return;
+    }
+    constexpr std::int64_t chunk = std::int64_t{1} << 30;
+    std::vector<MPI_Request> requests;
+    const auto post = [&](bool sending, std::size_t peer) {
+        const std::int64_t count =
+            sending ? send_counts[peer] : recv_counts[peer];
+        const std::int64_t base =
+            sending ? send_displs[peer] : recv_displs[peer];
+        for (std::int64_t at = 0, piece = 0; at < count; at += chunk, ++piece) {
+            const int length = static_cast<int>(std::min(chunk, count - at));
+            MPI_Request request;
+            if (sending)
+                MPI_Isend(send + base + at, length, MPI_DOUBLE,
+                          static_cast<int>(peer), static_cast<int>(piece),
+                          comm, &request);
+            else
+                MPI_Irecv(recv + base + at, length, MPI_DOUBLE,
+                          static_cast<int>(peer), static_cast<int>(piece),
+                          comm, &request);
+            requests.push_back(request);
+        }
+    };
+    for (std::size_t peer = 0; peer < np; ++peer)
+        post(false, peer);
+    for (std::size_t peer = 0; peer < np; ++peer)
+        post(true, peer);
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(),
+                MPI_STATUSES_IGNORE);
+}
+
+/**
  * Returns U = L^T in the tile layout of L: tile (i, k) of U is the transpose
  * of tile (k, i) of L. Only the lower triangle of L is read. Collective.
  */
@@ -561,8 +627,10 @@ inline std::vector<double> transposeFactor(DistributedState& st,
     // U ordered by (row tile i, column tile k >= i). The tiles this rank
     // sends and receives are listed with their buffer offsets, so packing
     // and unpacking run on the tile threads.
-    std::vector<int> send_counts(np, 0), recv_counts(np, 0);
-    std::vector<int> send_displs(np, 0), recv_displs(np, 0);
+    // Counts and displacements are 64-bit: one peer's share of the factor
+    // passes 2^31 - 1 entries once n^2 / (2 np) does.
+    std::vector<std::int64_t> send_counts(np, 0), recv_counts(np, 0);
+    std::vector<std::int64_t> send_displs(np, 0), recv_displs(np, 0);
     const auto world_rank = [&](int row, int col) {
         return comms.rank_of[static_cast<std::size_t>(row) * g.npcol + col];
     };
@@ -573,7 +641,8 @@ inline std::vector<double> transposeFactor(DistributedState& st,
     std::vector<Move> sends, recvs;
     for (int i = 0; i < tiles; ++i)
         for (int k = i; k < tiles; ++k) {
-            const int size = g.span(i, n) * g.span(k, n);
+            const std::int64_t size =
+                static_cast<std::int64_t>(g.span(i, n)) * g.span(k, n);
             const int src = world_rank(g.ownerRow(k), g.ownerCol(i));
             const int dst = world_rank(g.ownerRow(i), g.ownerCol(k));
             if (src == st.myrank()) {
@@ -587,7 +656,7 @@ inline std::vector<double> transposeFactor(DistributedState& st,
                 recv_counts[src] += size;
             }
         }
-    int send_total = 0, recv_total = 0;
+    std::int64_t send_total = 0, recv_total = 0;
     for (int r = 0; r < np; ++r) {
         send_displs[r] = send_total;
         recv_displs[r] = recv_total;
@@ -601,9 +670,8 @@ inline std::vector<double> transposeFactor(DistributedState& st,
         transposeTile(m.i, m.k, send.data() + send_displs[m.peer] + m.offset,
                       g.span(m.i, n));
     });
-    MPI_Alltoallv(send.data(), send_counts.data(), send_displs.data(),
-                  MPI_DOUBLE, recv.data(), recv_counts.data(),
-                  recv_displs.data(), MPI_DOUBLE, st.world_comm());
+    alltoallvLarge(send.data(), send_counts, send_displs, recv.data(),
+                   recv_counts, recv_displs, st.world_comm());
     parallelFor(static_cast<long>(recvs.size()), [&](long q) {
         const Move& m = recvs[static_cast<std::size_t>(q)];
         const int bi = g.span(m.i, n), bk = g.span(m.k, n);
