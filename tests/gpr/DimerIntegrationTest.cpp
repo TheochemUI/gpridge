@@ -1094,17 +1094,16 @@ struct FailingSpringSearch {
                                             double* F, double* U, double*,
                                             const double*) {
             ++calls;
-            const bool raise =
-                std::find(fail_calls.begin(), fail_calls.end(), calls) !=
-                    fail_calls.end() ||
-                (fail_from > 0 && calls >= fail_from);
+            const bool raise = std::find(fail_calls.begin(), fail_calls.end(),
+                                         calls) != fail_calls.end() ||
+                               (fail_from > 0 && calls >= fail_from);
             if (raise)
                 throw std::runtime_error(
                     "CuH2 potential failed (status 3): two atoms occupy the "
                     "same position");
             const double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
-            const double r = std::max(1e-10, std::sqrt(dx * dx + dy * dy +
-                                                       dz * dz));
+            const double r =
+                std::max(1e-10, std::sqrt(dx * dx + dy * dy + dz * dz));
             const double dr = r - 2.9;
             if (U) *U = -0.5 * dr * dr;
             const double f = -dr / r;
@@ -1126,7 +1125,8 @@ struct FailingSpringSearch {
 // A failed oracle evaluation at a trial geometry (a raised error, or a
 // non-finite force) is a rejected trial: the search keeps its accepted
 // midpoint, shortens the step and still reaches the saddle.
-TEST_F(DimerIntegrationTest, TrialOracleFailuresAreRejectedAndTheSearchConverges)
+TEST_F(DimerIntegrationTest,
+       TrialOracleFailuresAreRejectedAndTheSearchConverges)
 {
     auto params = makeParams();
     params.num_bigiter.value = 30;

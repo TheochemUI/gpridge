@@ -7886,10 +7886,9 @@ std::vector<EvalResult> evaluateTrialPoints(
 {
     measured.assign(points.size(), 0);
     try {
-        auto results =
-            parallelEvaluate(points, oracle, contexts, context_hook,
-                             session_restart_requested, batch_oracle,
-                             batch_chunk);
+        auto results = parallelEvaluate(points, oracle, contexts, context_hook,
+                                        session_restart_requested, batch_oracle,
+                                        batch_chunk);
         measured.assign(points.size(), 1);
         return results;
     } catch (const OracleSessionRestartRequested&) {
@@ -7902,12 +7901,11 @@ std::vector<EvalResult> evaluateTrialPoints(
         std::vector<NEBOracleEvaluationContext> one;
         if (contexts && i < contexts->size()) one.push_back((*contexts)[i]);
         try {
-            results[i] =
-                parallelEvaluate({points[i]}, oracle,
-                                 one.empty() ? nullptr : &one, context_hook,
-                                 session_restart_requested, batch_oracle,
-                                 batch_chunk)
-                    .front();
+            results[i] = parallelEvaluate(
+                             {points[i]}, oracle, one.empty() ? nullptr : &one,
+                             context_hook, session_restart_requested,
+                             batch_oracle, batch_chunk)
+                             .front();
             measured[i] = 1;
         } catch (const OracleSessionRestartRequested&) {
             throw;
@@ -7937,8 +7935,8 @@ public:
                 std::string("the oracle failed at ") +
                 std::to_string(consecutive_) + " consecutive " + where +
                 " evaluations, past the bound of " +
-                std::to_string(kMaxConsecutiveOracleFailures) + "; last: " +
-                what);
+                std::to_string(kMaxConsecutiveOracleFailures) +
+                "; last: " + what);
     }
 
 private:
@@ -9416,8 +9414,8 @@ GPNEBResult runGpOieNeb(
             }
             if (refused) {
                 if (config.verbose)
-                    neb_log() << "[oracle-refused] band target what="
-                              << failure << std::endl;
+                    neb_log() << "[oracle-refused] band target what=" << failure
+                              << std::endl;
                 oracle_failures.failed("band", failure);
             } else {
                 oracle_failures.measured();
@@ -15563,8 +15561,7 @@ GPNEBResult runGpOieNeb(
                     }
                     std::vector<char> stencil_measured;
                     const auto stencil_results = evaluateBandTargets(
-                        stencil_positions, &stencil_contexts,
-                        stencil_measured);
+                        stencil_positions, &stencil_contexts, stencil_measured);
                     result.oracle_calls +=
                         static_cast<int>(hook_missing_stencil.size());
                     result.oracle_calls_outer +=
@@ -16717,13 +16714,13 @@ GPNEBResult runGpOieNeb(
             if (!saddle_measured.front()) {
                 result.max_energy_image = gp_max_idx;
             } else {
-            path.image(gp_max_idx).energy = e_saddle;
-            path.image(gp_max_idx).gradient = g_saddle;
-            path.image(gp_max_idx).evaluated = true;
-            if (session)
-                session->appendObservation(gp_max_idx, saddle_pos, e_saddle,
-                                           g_saddle);
-            result.max_energy_image = gp_max_idx;
+                path.image(gp_max_idx).energy = e_saddle;
+                path.image(gp_max_idx).gradient = g_saddle;
+                path.image(gp_max_idx).evaluated = true;
+                if (session)
+                    session->appendObservation(gp_max_idx, saddle_pos, e_saddle,
+                                               g_saddle);
+                result.max_energy_image = gp_max_idx;
             }
         } else {
             result.max_energy_image =
@@ -17074,8 +17071,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (!all_measured) {
                     oracle_failures.failed("band", failure);
                     if (config.verbose)
-                        neb_log() << "[oracle-refused] band refresh what="
-                                  << failure << std::endl;
+                        neb_log()
+                            << "[oracle-refused] band refresh what=" << failure
+                            << std::endl;
                     path.computeNEBForces();
                     return false;
                 }
