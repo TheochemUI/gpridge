@@ -56,6 +56,12 @@ parseDistributedFactorization(std::string_view name) noexcept;
 /// runtimes receive the count.
 void configureLinalgThreads(int threads);
 
+/// Thread count of the Eigen and BLAS products alone, leaving the
+/// configured count (configuredLinalgThreads) unchanged. A library-mode call
+/// that runs on the tile kernels sets one product thread for its duration
+/// and restores the configured count after it.
+void configureProductThreads(int threads);
+
 /// Threads one rank devotes to independent tile products of the canonical
 /// factorization and solves. Each product runs on one thread, so the values
 /// do not depend on this count. Under the Library factorization the tiles

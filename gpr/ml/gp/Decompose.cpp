@@ -2261,9 +2261,28 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             }
         }
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
-        Cpdgemr2d(n_old, n_old, snapshot.values.data(), 1, 1,
-                  snapshot.descriptor.data(), factor.data(), 1, 1, desc,
-                  st.context());
+        const int* old_desc = snapshot.descriptor.data();
+        if (old_desc[1] == desc[1] && old_desc[4] == desc[4] &&
+            old_desc[5] == desc[5] && old_desc[6] == desc[6] &&
+            old_desc[7] == desc[7]) {
+            // Same grid and blocking: a global entry keeps its local
+            // position, so the old factor moves column by column with
+            // offsets in std::size_t. Cpdgemr2d forms LP64 offsets and
+            // cannot reach past 2^31 - 1 local entries.
+            const int old_rows = st.local_rows(n_old);
+            const int old_cols = st.local_cols(n_old);
+            for (int column = 0; column < old_cols && old_rows > 0; ++column)
+                std::copy_n(snapshot.values.data() +
+                                static_cast<std::size_t>(column) * old_desc[8],
+                            old_rows,
+                            factor.data() +
+                                static_cast<std::size_t>(column) * desc[8]);
+        } else {
+            st.require_lp64(old_desc, "Cpdgemr2d");
+            st.require_lp64(desc, "Cpdgemr2d");
+            Cpdgemr2d(n_old, n_old, snapshot.values.data(), 1, 1, old_desc,
+                      factor.data(), 1, 1, desc, st.context());
+        }
 #ifdef GPR_LINALG_SLATE
         if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
                 factor.data(), desc, n, n_old, st)) {
@@ -2271,9 +2290,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             return false;
         }
 #else
-        if (st.reproducible()) {
+        if (st.tile_kernels(desc, "pdpotrf")) {
             // Tile-ordered extension: the border tiles receive the same
             // updates in the same order whatever the process grid.
+            linalg::ScopedTileKernelThreads tile_threads(st);
             if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
                                                n_old)) {
                 signature.valid = false;
