@@ -897,9 +897,11 @@ TEST(GprnCliTest, ExplicitFileGpValuesReachTheInitializationCallback)
 TEST(GprnCliTest, EscapingExceptionExitsWithItsMessage)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    std::array<char*, 5> argv = {
-        const_cast<char*>("gprn"), const_cast<char*>("--kernel-threads"),
-        const_cast<char*>("2"), const_cast<char*>("--linalg-threads"),
+    std::array<char*, 9> argv = {
+        const_cast<char*>("gprn"),    const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),   const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),   const_cast<char*>("--kernel-threads"),
+        const_cast<char*>("2"),       const_cast<char*>("--linalg-threads"),
         const_cast<char*>("2"),
     };
     EXPECT_EXIT(std::exit(gprn_main_for_test(static_cast<int>(argv.size()),
