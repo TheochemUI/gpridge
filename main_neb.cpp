@@ -3674,8 +3674,7 @@ static int runGprn(int argc, char** argv)
 #endif
     // A UMA package compiled for CPU extensions this host lacks would stop
     // at its first force call with SIGILL; refuse it before any work.
-    if ((cli.potential == "uma" || cli.potential == "omol") &&
-        cli.model_path) {
+    if ((cli.potential == "uma" || cli.potential == "omol") && cli.model_path) {
         try {
             pot::requireAotiPackageRunsOnHost(cli.model_path);
         } catch (const std::exception& error) {

@@ -6,8 +6,6 @@
 // stored zip archives written by the test with the metadata entries a UMA
 // export carries, so the check runs without torch or a model.
 
-#include "../../../gpr/potentials/AotiPackageIsa.h"
-
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -20,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "../../../gpr/potentials/AotiPackageIsa.h"
+
 namespace {
 
 void put(std::string& out, std::uint64_t value, int width)
@@ -30,7 +30,8 @@ void put(std::string& out, std::uint64_t value, int width)
 
 /// A stored (uncompressed) zip archive of the given entries. CRCs are left
 /// zero; the reader does not check them.
-std::string storedZip(const std::vector<std::pair<std::string, std::string>>& files)
+std::string storedZip(
+    const std::vector<std::pair<std::string, std::string>>& files)
 {
     std::string body, directory;
     for (const auto& [name, data]: files) {
@@ -90,9 +91,10 @@ protected:
 
     void SetUp() override
     {
-        directory_ = std::filesystem::temp_directory_path() /
-                     ("aoti-isa-" + std::to_string(::getpid()) + "-" +
-                      ::testing::UnitTest::GetInstance()->current_test_info()->name());
+        directory_ =
+            std::filesystem::temp_directory_path() /
+            ("aoti-isa-" + std::to_string(::getpid()) + "-" +
+             ::testing::UnitTest::GetInstance()->current_test_info()->name());
         std::filesystem::create_directories(directory_);
     }
     void TearDown() override
@@ -112,14 +114,14 @@ protected:
                         const std::string& isa)
     {
         const std::string model = name + "/data/aotinductor/model/";
-        return write(name + ".pt2",
-                     storedZip({{name + "/archive_format", "pt2"},
-                                {model + "c1.wrapper.cpp", "// source"},
-                                {model + "c1.wrapper_metadata.json",
-                                 metadata(device, isa)},
-                                {model + "c2.kernel_metadata.json",
-                                 metadata(device, isa)},
-                                {model + "c1.wrapper.so", std::string(4096, '\x90')}}));
+        return write(
+            name + ".pt2",
+            storedZip(
+                {{name + "/archive_format", "pt2"},
+                 {model + "c1.wrapper.cpp", "// source"},
+                 {model + "c1.wrapper_metadata.json", metadata(device, isa)},
+                 {model + "c2.kernel_metadata.json", metadata(device, isa)},
+                 {model + "c1.wrapper.so", std::string(4096, '\x90')}}));
     }
 };
 
@@ -142,16 +144,18 @@ pot::HostIsa cascadeLake()
 
 TEST_F(AotiPackageIsaTest, ReadsTheTargetOfAUmaExport)
 {
-    const auto target =
-        pot::readAotiPackageTarget(package("11_grignard", "cpu", "AVX512 AVX512_VNNI"));
+    const auto target = pot::readAotiPackageTarget(
+        package("11_grignard", "cpu", "AVX512 AVX512_VNNI"));
     EXPECT_TRUE(target.metadata_found);
     EXPECT_EQ(target.device, "cpu");
-    EXPECT_EQ(target.cpu_isa, (std::vector<std::string>{"AVX512", "AVX512_VNNI"}));
+    EXPECT_EQ(target.cpu_isa,
+              (std::vector<std::string>{"AVX512", "AVX512_VNNI"}));
 }
 
 TEST_F(AotiPackageIsaTest, AvxFiveTwelvePackageIsRefusedOnZen)
 {
-    const std::string path = package("11_grignard", "cpu", "AVX512 AVX512_VNNI");
+    const std::string path =
+        package("11_grignard", "cpu", "AVX512 AVX512_VNNI");
     EXPECT_EQ(pot::missingIsa(pot::readAotiPackageTarget(path), zen()),
               (std::vector<std::string>{"AVX512", "AVX512_VNNI"}));
     try {
@@ -186,7 +190,8 @@ TEST_F(AotiPackageIsaTest, UnknownTokensAndMissingMetadataPass)
     EXPECT_EQ(pot::missingIsa(pot::readAotiPackageTarget(future), zen()),
               (std::vector<std::string>{"unknown:AVX10_2"}));
     EXPECT_NO_THROW(pot::requireAotiPackageRunsOn(future, zen()));
-    const std::string bare = write("bare.pt2", storedZip({{"m/archive_format", "pt2"}}));
+    const std::string bare =
+        write("bare.pt2", storedZip({{"m/archive_format", "pt2"}}));
     EXPECT_FALSE(pot::readAotiPackageTarget(bare).metadata_found);
     EXPECT_NO_THROW(pot::requireAotiPackageRunsOn(bare, zen()));
     const std::string text = write("model.pt", "not a zip archive");
@@ -214,7 +219,8 @@ TEST_F(AotiPackageIsaTest, HostDetectionIsConsistent)
 {
     const pot::HostIsa host = pot::HostIsa::detect();
     // AVX-512 subsets imply the foundation; VNNI implies AVX-512.
-    if (host.avx512dq || host.avx512bw || host.avx512vl) EXPECT_TRUE(host.avx512f);
+    if (host.avx512dq || host.avx512bw || host.avx512vl)
+        EXPECT_TRUE(host.avx512f);
     if (host.avx512_vnni) EXPECT_TRUE(host.avx512f);
 #if defined(__AVX2__)
     // This binary was compiled for AVX2 and runs, so the host has it.
