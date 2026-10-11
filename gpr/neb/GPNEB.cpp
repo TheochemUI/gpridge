@@ -7869,12 +7869,12 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
 }
 
 /**
- * parallelEvaluate for trial geometries. A refused batch (a raised oracle
- * error or a non-finite value at any point) is resolved point by point, so
- * one failing geometry does not discard the others. measured[i] is 1 for
- * each point the oracle measured; a refused point's result holds NaN, and
- * failure receives the last refusal. A session restart still propagates.
- * Collective, as parallelEvaluate.
+ * parallelEvaluate for trial geometries, through its accepted-mask mode: a
+ * refused point (a raised oracle error or a non-finite value) stays
+ * unmeasured and the others are kept. measured[i] is 1 for each point the
+ * oracle measured; a refused point's result holds NaN, and failure receives
+ * the agreed refusal. A session restart still propagates. Collective, as
+ * parallelEvaluate.
  */
 std::vector<EvalResult> evaluateTrialPoints(
     const std::vector<Eigen::VectorXd>& points, const NEBOracle& oracle,
@@ -7885,37 +7885,18 @@ std::vector<EvalResult> evaluateTrialPoints(
     std::vector<char>& measured, std::string& failure)
 {
     measured.assign(points.size(), 0);
-    try {
-        auto results = parallelEvaluate(points, oracle, contexts, context_hook,
-                                        session_restart_requested, batch_oracle,
-                                        batch_chunk);
-        measured.assign(points.size(), 1);
-        return results;
-    } catch (const OracleSessionRestartRequested&) {
-        throw;
-    } catch (const std::exception& error) {
-        failure = error.what();
+    auto results = parallelEvaluate(points, oracle, contexts, context_hook,
+                                    session_restart_requested, batch_oracle,
+                                    batch_chunk, &measured, &failure);
+    for (std::size_t i = 0; i < results.size(); ++i) {
+        if (measured[i]) continue;
+        results[i].energy = std::numeric_limits<double>::quiet_NaN();
+        results[i].gradient = Eigen::VectorXd::Constant(
+            points[i].size(), std::numeric_limits<double>::quiet_NaN());
     }
-    std::vector<EvalResult> results(points.size());
-    for (std::size_t i = 0; i < points.size(); ++i) {
-        std::vector<NEBOracleEvaluationContext> one;
-        if (contexts && i < contexts->size()) one.push_back((*contexts)[i]);
-        try {
-            results[i] = parallelEvaluate(
-                             {points[i]}, oracle, one.empty() ? nullptr : &one,
-                             context_hook, session_restart_requested,
-                             batch_oracle, batch_chunk)
-                             .front();
-            measured[i] = 1;
-        } catch (const OracleSessionRestartRequested&) {
-            throw;
-        } catch (const std::exception& error) {
-            failure = error.what();
-            results[i].energy = std::numeric_limits<double>::quiet_NaN();
-            results[i].gradient = Eigen::VectorXd::Constant(
-                points[i].size(), std::numeric_limits<double>::quiet_NaN());
-        }
-    }
+    if (failure.empty() &&
+        std::find(measured.begin(), measured.end(), 0) != measured.end())
+        failure = "oracle refused a geometry";
     return results;
 }
 
