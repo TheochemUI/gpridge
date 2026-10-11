@@ -12,6 +12,7 @@
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 #if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
@@ -273,12 +274,25 @@ void requireAotiPackageRunsOn(const std::string& path, const HostIsa& host)
     std::string isa;
     for (const std::string& token: target.cpu_isa)
         isa += (isa.empty() ? "" : " ") + token;
+    std::string available;
+    const std::pair<const char*, bool> extensions[] = {
+        {"AVX2", host.avx2 && host.fma},
+        {"AVX512", host.avx512f && host.avx512dq && host.avx512bw &&
+                       host.avx512vl},
+        {"AVX512_VNNI", host.avx512_vnni},
+        {"AVX512_BF16", host.avx512_bf16},
+        {"AMX_TILE", host.amx_tile},
+        {"AMX_BF16", host.amx_bf16},
+        {"AMX_INT8", host.amx_int8}};
+    for (const auto& [name, present]: extensions)
+        if (present) available += (available.empty() ? "" : " ") + std::string(name);
+    if (available.empty()) available = "none of the vector extensions above SSE";
     throw std::runtime_error(
-        "model package " + path + " was compiled for CPU extensions " + isa +
-        " and this host lacks " + lacking +
-        "; its code would stop with an illegal instruction. Export the "
-        "package on a host of this CPU family (or one without " + lacking +
-        ") and pass that package with --model");
+        "model package " + path + " requires CPU extensions " + isa +
+        "; this host provides " + available + " and lacks " + lacking +
+        ", so the package would stop with an illegal instruction. AOTInductor "
+        "packages are compiled per host family: run on a host with " +
+        lacking + " or pass a package exported on this host family");
 }
 
 void requireAotiPackageRunsOnHost(const std::string& path)
