@@ -14,6 +14,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "CanonicalTriangular.h"
@@ -241,6 +243,28 @@ private:
     bool raised_ = false;
 };
 
+/**
+ * LP64 INTEGER workspace length from the ScaLAPACK workspace query result
+ * query. The largest query over the grid decides, so every process either
+ * proceeds or throws std::length_error naming routine. Collective.
+ */
+inline int lp64Workspace(double query, const char* routine,
+                         const DistributedState& st)
+{
+    double size = std::ceil(std::max(1.0, query));
+    if (st.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &size, 1, MPI_DOUBLE, MPI_MAX,
+                      st.world_comm());
+    if (!(size <= static_cast<double>(kLp64IndexLimit)))
+        throw std::length_error(
+            std::string(routine) + " asks for a workspace of " +
+            std::to_string(size) + " entries, past the " +
+            std::to_string(kLp64IndexLimit) +
+            " an LP64 ScaLAPACK indexes; run on more processes");
+    // This process's own query is at most the grid's largest, so it fits.
+    return static_cast<int>(std::ceil(std::max(1.0, query)));
+}
+
 inline void cached_trsm_left_lower(
     int m, int ncols, double* b_buf, const int* desc_b, bool transpose,
     const char* fn, DistributedState& st = DistributedState::instance())
@@ -263,8 +287,9 @@ inline void cached_trsm_left_lower(
     std::abort();
 #else
     (void)fn;
-    if (st.reproducible()) {
+    if (st.tile_kernels(st.cached_L_desc(), "pdtrsm", desc_b)) {
         // Tile-ordered substitution: the result does not depend on the grid.
+        ScopedTileKernelThreads tile_threads(st);
         canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols,
                                          transpose);
         return;
@@ -370,7 +395,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
         } else if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
             return false;
 #else
-        if (st.reproducible()) {
+        if (st.tile_kernels(desc_std, "pdpotrf")) {
+            ScopedTileKernelThreads tile_threads(st);
             if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
                 return false;
         } else {
@@ -413,7 +439,8 @@ inline bool cholesky_distributed(
                                                st))
             return false;
 #else
-        if (st.reproducible()) {
+        if (st.tile_kernels(local_desc, "pdpotrf")) {
+            ScopedTileKernelThreads tile_threads(st);
             if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
                 return false;
         } else {
@@ -468,6 +495,12 @@ inline bool distributed_thin_svd(
     const int k = std::min(m, n);
 
     int descA[9], descU[9], descVT[9];
+    st.make_desc(m, n, descA);
+    st.make_desc(m, k, descU);
+    st.make_desc(k, n, descVT);
+    // pdgesvd has no 64-bit counterpart here; refuse before any work.
+    for (const int* desc: {descA, descU, descVT})
+        st.require_lp64(desc, "pdgesvd");
     std::vector<double> Aloc = st.scatter(A, m, n, descA);     // m x n
     std::vector<double> Uloc = st.alloc_local(m, k, descU);    // m x k
     std::vector<double> VTloc = st.alloc_local(k, n, descVT);  // k x n
@@ -479,8 +512,8 @@ inline bool distributed_thin_svd(
              Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
              &wq, &lwork, &info);  // workspace query
     if (info != 0) return false;
-    lwork = static_cast<int>(wq);
-    std::vector<double> work(static_cast<size_t>(std::max(1, lwork)), 0.0);
+    lwork = lp64Workspace(wq, "pdgesvd", st);
+    std::vector<double> work(static_cast<size_t>(lwork), 0.0);
     pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
              Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
              work.data(), &lwork, &info);
@@ -513,6 +546,9 @@ inline bool distributed_symmetric_eigen(
     }
 
     int descA[9], descZ[9];
+    // The eigensolvers have no 64-bit counterpart here; refuse before work.
+    st.make_desc(n, n, descA);
+    st.require_lp64(descA, "pdsyev");
     std::vector<double> Aloc = st.scatter(A, n, n, descA);
     const std::vector<double> Aloc_input = Aloc;
     std::vector<double> Zloc = st.alloc_local(n, n, descZ);
@@ -527,7 +563,7 @@ inline bool distributed_symmetric_eigen(
         pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
                 Zloc.data(), &one, &one, descZ, &wq, &lwork, &info);
         if (info != 0) return false;
-        lwork = std::max(1, static_cast<int>(std::ceil(wq)));
+        lwork = lp64Workspace(wq, "pdsyev", st);
         std::vector<double> work(static_cast<size_t>(lwork), 0.0);
         Aloc = Aloc_input;
         info = 0;
@@ -548,7 +584,7 @@ inline bool distributed_symmetric_eigen(
                  Zloc.data(), &one, &one, descZ, &wq, &lwork, &iwq, &liwork,
                  &info);
         if (info != 0) return false;
-        lwork = std::max(1, static_cast<int>(std::ceil(wq)));
+        lwork = lp64Workspace(wq, "pdsyev", st);
         liwork = std::max(1, iwq);
         std::vector<double> work(static_cast<size_t>(lwork), 0.0);
         std::vector<int> iwork(static_cast<size_t>(liwork), 0);
@@ -573,7 +609,7 @@ inline bool distributed_symmetric_eigen(
                  &il, &iu, &m, &nz, Wvec.data(), Zloc.data(), &one, &one, descZ,
                  &wq, &lwork, &iwq, &liwork, &info);
         if (info != 0) return false;
-        lwork = std::max(1, static_cast<int>(std::ceil(wq)));
+        lwork = lp64Workspace(wq, "pdsyev", st);
         liwork = std::max(1, iwq);
         std::vector<double> work(static_cast<size_t>(lwork), 0.0);
         std::vector<int> iwork(static_cast<size_t>(liwork), 0);
@@ -636,6 +672,13 @@ inline bool distributed_thin_svd_colblock(
 
     int descSrc[9], descA[9], descU[9], descVT[9];
     st.make_col_desc(m, n, descSrc);  // 1 x np contiguous column blocks
+    st.make_desc(m, n, descA);
+    st.make_desc(m, k, descU);
+    st.make_desc(k, n, descVT);
+    // Cpdgemr2d and pdgesvd have no 64-bit counterpart here; refuse before
+    // any work.
+    for (const int* desc: {descSrc, descA, descU, descVT})
+        st.require_lp64(desc, "pdgesvd");
     std::vector<double> Aloc = st.alloc_local(m, n, descA);  // block-cyclic
     std::vector<double> Uloc = st.alloc_local(m, k, descU);
     std::vector<double> VTloc = st.alloc_local(k, n, descVT);
@@ -655,8 +698,8 @@ inline bool distributed_thin_svd_colblock(
              Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
              &wq, &lwork, &info);  // workspace query
     if (info != 0) return false;
-    lwork = static_cast<int>(wq);
-    std::vector<double> work(static_cast<size_t>(std::max(1, lwork)), 0.0);
+    lwork = lp64Workspace(wq, "pdgesvd", st);
+    std::vector<double> work(static_cast<size_t>(lwork), 0.0);
     pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
              Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
              work.data(), &lwork, &info);
@@ -720,6 +763,15 @@ inline bool distributed_thin_svd_tsqr(
     std::vector<int> rows_all(np);
     MPI_Allgather(&my_rows, 1, MPI_INT, rows_all.data(), 1, MPI_INT, comm);
     std::vector<int> elem_counts(np), elem_displs(np);
+    // MPI counts and displacements are int; rows_all is the same on every
+    // rank, so the check throws on all of them or on none.
+    std::int64_t stacked_elems = 0;
+    for (int i = 0; i < np; ++i)
+        stacked_elems += static_cast<std::int64_t>(rows_all[i]) * nobs;
+    if (exceedsLp64(stacked_elems))
+        throw std::length_error("TSQR: stacked R factors of " +
+                                std::to_string(stacked_elems) +
+                                " entries exceed the MPI count range");
     int total_rows = 0, total_elems = 0;
     for (int i = 0; i < np; ++i) {
         elem_displs[i] = total_elems;
@@ -765,6 +817,13 @@ inline bool distributed_thin_svd_tsqr(
     }
     std::vector<int> vrows(np), vcounts(np), vdispls(np);
     MPI_Allgather(&count, 1, MPI_INT, vrows.data(), 1, MPI_INT, comm);
+    std::int64_t gathered_elems = 0;
+    for (int i = 0; i < np; ++i)
+        gathered_elems += static_cast<std::int64_t>(vrows[i]) * k;
+    if (exceedsLp64(gathered_elems))
+        throw std::length_error("TSQR: right singular vectors of " +
+                                std::to_string(gathered_elems) +
+                                " entries exceed the MPI count range");
     int vtot = 0;
     for (int i = 0; i < np; ++i) {
         vdispls[i] = vtot;
@@ -913,15 +972,15 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
         st.gather(product.data(), desc_product, ncols, ncols);
     return gathered.selfadjointView<Eigen::Lower>();
 #else
-    if (st.reproducible()) {
+    int desc_product[9];
+    st.make_desc(ncols, ncols, desc_product);
+    if (st.tile_kernels(local_desc_b, "pdsyrk", desc_product)) {
         // The solved block is replicated and multiplied in a fixed tile
         // order, so the covariance carries the same bits on every grid.
         const EigenMatrix solved =
             st.gather(b_buf.data(), local_desc_b, m, ncols);
         return canonical::gramTiles(solved, local_desc_b[4]);
     }
-    int desc_product[9];
-    st.make_desc(ncols, ncols, desc_product);
     std::vector<double> product(
         static_cast<std::size_t>(desc_product[8]) * st.local_cols(ncols), 0.0);
     const int one = 1;
@@ -972,9 +1031,10 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         st.cache_L(std::move(local_factor), desc, order);
     }
 #ifndef GPR_LINALG_SLATE
-    if (st.reproducible()) {
+    if (st.tile_kernels(st.cached_L_desc(), "pdtrtri")) {
         // Column j of L^{-1} has squared norm (K^{-1})_{jj}. The tile-ordered
         // solve and the exact column sums give the same bits on every grid.
+        ScopedTileKernelThreads tile_threads(st);
         const int* descriptor = st.cached_L_desc();
         const std::size_t count =
             static_cast<std::size_t>(descriptor[8]) * st.local_cols(order);
@@ -1224,9 +1284,10 @@ inline bool factor_inverse_lower(const EigenMatrix& L, int n,
     copyFactor();
     return slate_kernels::potri_lower(inverse.data(), desc, n, st);
 #else
-    if (st.reproducible()) {
+    if (st.tile_kernels(desc, "pdpotri")) {
         // The transposed factor serves the back substitutions too; keep it
         // with the factor rather than build a second one here.
+        ScopedTileKernelThreads tile_threads(st);
         if (!st.has_cached_U())
             st.cache_U(canonical::transposeFactor(st, st.cached_L(), desc, n));
         canonical::choleskyInverseLower(st, st.cached_L(), desc, n, inverse,
@@ -1348,7 +1409,8 @@ inline EigenMatrix cholesky_inverse(
         return EigenMatrix{};
     }
 #else
-    if (st.reproducible()) {
+    if (st.tile_kernels(desc, "pdpotri")) {
+        ScopedTileKernelThreads tile_threads(st);
         std::vector<double> inverse;
         canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
         work = std::move(inverse);
@@ -1403,7 +1465,8 @@ inline void cache_cholesky_inverse(
         return;
     }
 #else
-    if (st.reproducible()) {
+    if (st.tile_kernels(desc, "pdpotri")) {
+        ScopedTileKernelThreads tile_threads(st);
         std::vector<double> inverse;
         canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
         work = std::move(inverse);
@@ -1594,7 +1657,8 @@ inline EigenMatrix cholesky_inverse_root(
         work = st.scatter(L, n, n, desc);
     }
 
-    if (st.reproducible()) {
+    if (st.tile_kernels(desc, "pdpotri")) {
+        ScopedTileKernelThreads tile_threads(st);
         std::vector<double> inverse;
         canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
         work = std::move(inverse);
