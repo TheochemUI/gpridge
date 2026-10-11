@@ -142,7 +142,10 @@ TEST(Lp64LimitsTest, ScopedLimitLowersAndRestores)
     {
         gpr::linalg::ScopedLp64IndexLimit limit(64 * 64 - 1);
         EXPECT_TRUE(exceedsLp64(small.data(), 1, 1));
-        EXPECT_FALSE(exceedsLp64(small.data(), 2, 1));
+        // On two process rows each rank holds 32 x 64 with leading
+        // dimension 32.
+        const auto halved = descriptor(64, 64, 8, 8, 0, 0, 32);
+        EXPECT_FALSE(exceedsLp64(halved.data(), 2, 1));
     }
     EXPECT_EQ(gpr::linalg::lp64IndexLimit(), kLp64IndexLimit);
     EXPECT_FALSE(exceedsLp64(small.data(), 1, 1));
