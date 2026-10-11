@@ -3781,10 +3781,9 @@ int main(int argc, char** argv)
             }
             if (log_rank == 0 && !engine_reported->exchange(true)) {
                 const pot::EngineReport report =
-                    model_digest.valid()
-                        ? pot::reportEngine(*engine, binding,
-                                            model_digest.get())
-                        : pot::reportEngine(*engine, binding);
+                    model_digest.valid() ? pot::reportEngine(*engine, binding,
+                                                             model_digest.get())
+                                         : pot::reportEngine(*engine, binding);
                 std::cout << pot::formatEngineReport(report) << "\n";
                 pot::recordEngineProvenance(report);
             }
