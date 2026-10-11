@@ -4170,6 +4170,11 @@ int main(int argc, char** argv)
 
     auto t_start = std::chrono::steady_clock::now();
 
+    // Every rank loads its potential here, all at once. Built on first use,
+    // a rank that owns no endpoint loads it in the next oracle step while
+    // the ranks that do wait for it in that step's collective.
+    if (oracle_state) oracle_state->wrapped();
+
     // OCINEB controller: NEB + optional dimer refinement on the
     // climbing image, sharing a single ActiveLearningSession so the
     // dimer phase warm-starts on the NEB's accumulated training_obs.
