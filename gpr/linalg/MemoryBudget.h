@@ -59,8 +59,10 @@ inline std::int64_t availableHostBytes() noexcept
             current_file >> current) {
             std::int64_t limit = 0;
             std::istringstream(max_text) >> limit;
-            const std::int64_t headroom = std::max<std::int64_t>(0, limit - current);
-            available = available > 0 ? std::min(available, headroom) : headroom;
+            const std::int64_t headroom =
+                std::max<std::int64_t>(0, limit - current);
+            available =
+                available > 0 ? std::min(available, headroom) : headroom;
         }
         break;
     }
@@ -89,9 +91,8 @@ inline void requireRankShare(const char* what, std::int64_t needed,
     };
     throw std::runtime_error(
         std::string(what) + " needs " + gib(needed) + " per rank; " +
-        gib(available / std::max(1, node_ranks)) +
-        " is available per rank (" + gib(available) + " on the node over " +
-        std::to_string(node_ranks) +
+        gib(available / std::max(1, node_ranks)) + " is available per rank (" +
+        gib(available) + " on the node over " + std::to_string(node_ranks) +
         " ranks). Run on more nodes or with fewer ranks per node.");
 }
 
