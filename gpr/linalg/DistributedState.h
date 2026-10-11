@@ -1044,6 +1044,11 @@ public:
         has_U_ = false;
         has_L_lin_ = false;
         L_owner_ = nullptr;
+        // Each buffer is a share of an n x n matrix; held after invalidation
+        // it sits beside the next factorization's covariance and factor.
+        release(L_cache_);
+        release(U_cache_);
+        release(L_lin_cache_);
     }
 
     // Row-distributed (nprocs x 1) replica of the cached factor.
@@ -1105,12 +1110,21 @@ public:
     void invalidate_inv()
     {
         has_inv_ = false;
+        release(Inv_cache_);
     }
 
     void invalidate_derived_cholesky()
     {
         has_inv_ = false;
         has_L_lin_ = false;
+        release(Inv_cache_);
+        release(L_lin_cache_);
+    }
+
+    /// Returns the storage of buffer to the allocator.
+    static void release(std::vector<double>& buffer) noexcept
+    {
+        std::vector<double>().swap(buffer);
     }
 
     bool owns_global_entry(int global_row, int global_col) const

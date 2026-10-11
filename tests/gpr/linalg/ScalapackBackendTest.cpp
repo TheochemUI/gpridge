@@ -292,6 +292,28 @@ TEST(ScalapackBackendTest, LinalgModeSelectsReproducibleOrLibraryFactorization)
 // on 2 x 2 the local array passes 2^31 - 1 entries; on six processes it
 // does not. Every rank must reach the same decision, or the ranks would
 // enter different collectives.
+// An invalidated factor, transpose or inverse gives its storage back: a
+// held buffer is a share of an n x n matrix that would sit beside the next
+// factorization (the n = 93000 benchmark was OOM-killed assembling its
+// second covariance next to the first factor and its transpose).
+TEST(ScalapackBackendTest, InvalidatedCachesReleaseTheirStorage)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+    ASSERT_TRUE(state.has_cached_L());
+    state.cache_U(std::vector<double>(64, 1.0));
+    state.cache_inv(std::vector<double>(64, 1.0), state.cached_L_desc(), 3);
+    state.invalidate_L();
+    state.invalidate_inv();
+    EXPECT_FALSE(state.has_cached_L());
+    EXPECT_EQ(state.cached_L(), nullptr);
+    EXPECT_EQ(state.cached_U(), nullptr);
+    EXPECT_EQ(state.cached_inv(), nullptr);
+}
+
 TEST(ScalapackBackendTest, Lp64DecisionOnSyntheticDescriptorsIsCollective)
 {
     using gpr::linalg::DistributedFactorization;
