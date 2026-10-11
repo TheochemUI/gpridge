@@ -65,8 +65,9 @@ std::vector<std::string> missingIsa(const AotiPackageTarget& target,
 
 /// Throws std::runtime_error, before the package is loaded, when the
 /// package at path needs a known CPU extension the calling host lacks. A
-/// package without metadata, or one naming only unknown tokens, passes and
-/// the unknown tokens are reported on stderr.
+/// path that is not a readable file, a package without metadata, or one
+/// naming only unknown tokens passes (the loader reports a missing model);
+/// unknown tokens are reported on stderr.
 void requireAotiPackageRunsOnHost(const std::string& path);
 
 /// requireAotiPackageRunsOnHost against an explicit host description.
