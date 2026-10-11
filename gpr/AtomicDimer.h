@@ -459,6 +459,12 @@ struct DimerSaddleMeritBacktrackResult {
     return result;
 }
 
+/// Consecutive trial geometries at which the oracle may fail (raise, or
+/// return a non-finite energy or force) before the dimer search stops with
+/// an error. Each failure is a rejected trial: no training row, a shorter
+/// next step.
+inline constexpr int kMaxConsecutiveOracleFailures = 8;
+
 /**
  * @brief Atomic dimer
  */
@@ -1610,6 +1616,16 @@ private:
     gpr::Coord measured_trial_anchor_;
     bool limitMeasuredTrial(const gpr::Coord& current, gpr::Coord& proposed);
     void setMeasuredTrialAnchor(const gpr::Coord& measured);
+    /// Shrinks the accepted-center region after a rejected measured trial
+    /// at displacement from the accepted midpoint, and anchors it there,
+    /// so the next surrogate phase proposes a shorter step.
+    void shrinkMeasuredTrialTrust(double displacement,
+                                  const gpr::Coord& accepted);
+    /// Oracle failures since the last measured trial.
+    int consecutive_oracle_failures_ = 0;
+    /// Counts a failed trial evaluation (what names the cause) and throws
+    /// std::runtime_error once kMaxConsecutiveOracleFailures is passed.
+    void recordOracleTrialFailure(const std::string& what);
     /// The midpoint the final oracle stencil last refused: a refusal at the
     /// same midpoint again is the surrogate's fixed point the oracle
     /// rejects, and no further rows there change it.
