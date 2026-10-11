@@ -531,7 +531,8 @@ TEST(GPNEBTest, SeededGpOieContinuesPastARefusedDesignImage)
     final_state << 1.0, 0.0;
     int calls = 0;
     auto oracle =
-        [&calls](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        [&calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         ++calls;
         if (calls == 4)
             throw std::runtime_error(
@@ -548,8 +549,8 @@ TEST(GPNEBTest, SeededGpOieContinuesPastARefusedDesignImage)
     cfg.verbose = true;
     cfg.use_idpp = false;
     gpr::neb::GPNEBResult result;
-    ASSERT_NO_THROW(
-        result = gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg));
+    ASSERT_NO_THROW(result =
+                        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg));
     EXPECT_GT(calls, 5) << "the search measured past the refused image";
     EXPECT_TRUE(result.converged);
 }
