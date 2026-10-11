@@ -386,8 +386,22 @@ public:
         Cblacs_gridinfo(col_ictxt_, &col_nprow, &col_npcol, &col_myrow_,
                         &col_mycol_);
 
+        // Ranks sharing this node's memory, for the per-rank memory budget
+        // of large workspaces (MemoryBudget.h).
+        MPI_Comm node = MPI_COMM_NULL;
+        MPI_Comm_split_type(gpr_comm_, MPI_COMM_TYPE_SHARED, myrank_,
+                            MPI_INFO_NULL, &node);
+        MPI_Comm_size(node, &node_ranks_);
+        MPI_Comm_free(&node);
+
         initialized_ = true;
         ++grid_generation_;
+    }
+
+    /// Ranks of this process group on this node (one before initialize).
+    [[nodiscard]] int node_ranks() const noexcept
+    {
+        return node_ranks_;
     }
 
     // Linear-grid descriptor (nprocs x 1 distribution). Used for
@@ -1260,6 +1274,7 @@ private:
     int nprow_ = 1, npcol_ = 1;
     int myrow_ = 0, mycol_ = 0;
     int nprocs_ = 1, myrank_ = 0;
+    int node_ranks_ = 1;
     int mb_ = 64;
     int configured_block_size_ = 0;
     int configured_nprow_ = 0;

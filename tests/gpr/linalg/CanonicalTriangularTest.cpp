@@ -375,6 +375,26 @@ void exerciseGrid(DistributedState& st, int n, int nb)
     }
     st.invalidate_L();
 
+    // Transposed factor: one tile per message batch gives the same local
+    // array as the default batches, and its upper tiles are L^T exactly.
+    {
+        const std::vector<double> batched =
+            canonical::transposeFactor(st, factor.data(), desc, n);
+        const std::vector<double> per_tile =
+            canonical::transposeFactor(st, factor.data(), desc, n, 1);
+        check(batched.size() == per_tile.size() &&
+                  std::memcmp(batched.data(), per_tile.data(),
+                              batched.size() * sizeof(double)) == 0,
+              "transpose batches of one tile match the default batches" + tag);
+        const Mat u_dist = st.gather(batched.data(), desc, n, n);
+        bool exact = true;
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i <= j; ++i)
+                exact = exact && std::memcmp(&u_dist(i, j), &l_dist(j, i),
+                                             sizeof(double)) == 0;
+        check(exact, "transposed factor is L^T bit for bit" + tag);
+    }
+
     // Inverse.
     std::vector<double> inverse;
     canonical::choleskyInverseLower(st, factor.data(), desc, n, inverse);

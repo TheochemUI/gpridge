@@ -50,6 +50,7 @@
 
 #include "DistributedState.h"
 #include "FixedOrderKernels.h"
+#include "MemoryBudget.h"
 #include "TileParallel.h"
 #include "TrainingProduct.h"
 #include "schemeii/SchemeII.h"
@@ -520,69 +521,50 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     }
 }
 
-/**
- * MPI_Alltoallv of doubles with 64-bit counts and displacements: each pair
- * of ranks exchanges point-to-point messages of at most 2^30 entries, so no
- * count passes the int range of MPI-3. Only pairs with a nonzero count
- * communicate, and no rank waits on a peer it exchanges nothing with; a
- * rank whose counts are all zero returns at once, as MPI_Alltoallv with zero
- * counts does.
- */
-inline void alltoallvLarge(const double* send,
-                           const std::vector<std::int64_t>& send_counts,
-                           const std::vector<std::int64_t>& send_displs,
-                           double* recv,
-                           const std::vector<std::int64_t>& recv_counts,
-                           const std::vector<std::int64_t>& recv_displs,
-                           MPI_Comm comm)
+/// Entries of one message batch of the factor transpose: 2^24 doubles
+/// (128 MiB), at least one tile.
+inline constexpr std::int64_t kTransposeBatchEntries = std::int64_t{1} << 24;
+
+/// Bytes transposeFactor claims beyond the factor: the transposed factor
+/// (the local array of desc) and one send and one receive batch.
+inline std::int64_t transposeWorkspaceBytes(const int* desc, int local_cols,
+                                            std::int64_t batch_entries)
 {
-    const std::size_t np = send_counts.size();
-    // Tags apart from the tile kernels' point-to-point messages (tag 0).
-    constexpr int tag_base = 0x5400;
-    constexpr std::int64_t chunk = std::int64_t{1} << 30;
-    std::vector<MPI_Request> requests;
-    const auto post = [&](bool sending, std::size_t peer) {
-        const std::int64_t count =
-            sending ? send_counts[peer] : recv_counts[peer];
-        const std::int64_t base =
-            sending ? send_displs[peer] : recv_displs[peer];
-        for (std::int64_t at = 0, piece = 0; at < count; at += chunk, ++piece) {
-            const int length = static_cast<int>(std::min(chunk, count - at));
-            MPI_Request request;
-            if (sending)
-                MPI_Isend(send + base + at, length, MPI_DOUBLE,
-                          static_cast<int>(peer),
-                          tag_base + static_cast<int>(piece), comm, &request);
-            else
-                MPI_Irecv(recv + base + at, length, MPI_DOUBLE,
-                          static_cast<int>(peer),
-                          tag_base + static_cast<int>(piece), comm, &request);
-            requests.push_back(request);
-        }
-    };
-    for (std::size_t peer = 0; peer < np; ++peer)
-        post(false, peer);
-    for (std::size_t peer = 0; peer < np; ++peer)
-        post(true, peer);
-    MPI_Waitall(static_cast<int>(requests.size()), requests.data(),
-                MPI_STATUSES_IGNORE);
+    return (static_cast<std::int64_t>(desc[8]) * local_cols +
+            2 * batch_entries) *
+           static_cast<std::int64_t>(sizeof(double));
 }
 
 /**
  * Returns U = L^T in the tile layout of L: tile (i, k) of U is the transpose
  * of tile (k, i) of L. Only the lower triangle of L is read. Collective.
+ *
+ * Tiles move between each pair of ranks in batches of at most batch_entries
+ * (kTransposeBatchEntries when zero), so the workspace beyond U is two
+ * batches rather than a copy of every tile sent and received. Before U is
+ * allocated, U and the batches are compared with this rank's share of the
+ * node's available memory; a shortfall throws std::runtime_error naming
+ * both, in place of an allocation the OOM killer ends mid-run.
  */
 inline std::vector<double> transposeFactor(DistributedState& st,
                                            const double* L, const int* desc,
-                                           int n)
+                                           int n,
+                                           std::int64_t batch_entries = 0)
 {
     const TileGeometry g = geometryOf(st, desc);
     DistributedState::TileCommunicators comms = st.tile_communicators();
     const int lld = desc[8];
     const int tiles = g.tiles(n);
     const int np = st.nprocs();
-    const std::size_t local_size =
-        static_cast<std::size_t>(lld) * st.local_cols(n);
+    const int local_cols = st.local_cols(n);
+    const std::size_t local_size = static_cast<std::size_t>(lld) * local_cols;
+    if (batch_entries <= 0) batch_entries = kTransposeBatchEntries;
+    batch_entries = std::max<std::int64_t>(
+        batch_entries, static_cast<std::int64_t>(g.nb) * g.nb);
+    requireRankShare(
+        "the transposed Cholesky factor",
+        transposeWorkspaceBytes(desc, local_cols, np > 1 ? batch_entries : 0),
+        availableHostBytes(), st.node_ranks());
     std::vector<double> U(local_size, 0.0);
     // Tile (k, i) of L, i <= k, transposed into tile (i, k) of U; only the
     // lower triangle of a diagonal tile is read.
@@ -606,62 +588,105 @@ inline std::vector<double> transposeFactor(DistributedState& st,
         return U;
     }
 
-    // Destination enumeration is identical on sender and receiver: tiles of
-    // U ordered by (row tile i, column tile k >= i). The tiles this rank
-    // sends and receives are listed with their buffer offsets, so packing
-    // and unpacking run on the tile threads.
-    // Counts and displacements are 64-bit: one peer's share of the factor
-    // passes 2^31 - 1 entries once n^2 / (2 np) does.
-    std::vector<std::int64_t> send_counts(np, 0), recv_counts(np, 0);
-    std::vector<std::int64_t> send_displs(np, 0), recv_displs(np, 0);
+    // The tiles of U each pair of ranks exchanges, in the (row tile i,
+    // column tile k >= i) order that sender and receiver both enumerate, so
+    // both cut the list into the same batches. Tiles this rank both owns in
+    // L and in U are transposed in place.
     const auto world_rank = [&](int row, int col) {
         return comms.rank_of[static_cast<std::size_t>(row) * g.npcol + col];
     };
-    struct Move {
-        int i, k, peer;
-        std::size_t offset;
-    };
-    std::vector<Move> sends, recvs;
+    const int me = st.myrank();
+    std::vector<std::vector<std::pair<int, int>>> to(np), from(np);
     for (int i = 0; i < tiles; ++i)
         for (int k = i; k < tiles; ++k) {
-            const std::int64_t size =
-                static_cast<std::int64_t>(g.span(i, n)) * g.span(k, n);
             const int src = world_rank(g.ownerRow(k), g.ownerCol(i));
             const int dst = world_rank(g.ownerRow(i), g.ownerCol(k));
-            if (src == st.myrank()) {
-                sends.push_back(
-                    {i, k, dst, static_cast<std::size_t>(send_counts[dst])});
-                send_counts[dst] += size;
+            if (src == me) to[static_cast<std::size_t>(dst)].emplace_back(i, k);
+            if (dst == me && src != me)
+                from[static_cast<std::size_t>(src)].emplace_back(i, k);
+        }
+    const auto entries = [&](const std::pair<int, int>& tile) {
+        return static_cast<std::int64_t>(g.span(tile.first, n)) *
+               g.span(tile.second, n);
+    };
+    const auto& local = to[static_cast<std::size_t>(me)];
+    parallelFor(static_cast<long>(local.size()), [&](long q) {
+        const auto [i, k] = local[static_cast<std::size_t>(q)];
+        TileMap dst = tileAt(U.data(), lld, g, i, k, g.span(i, n), g.span(k, n));
+        transposeTile(i, k, dst.data(), lld);
+    });
+    // Batch boundaries of a tile list: [first, end) spans of at most
+    // batch_entries entries (or one tile), with their buffer offsets.
+    struct Batch {
+        std::size_t first = 0, end = 0;
+        std::vector<std::int64_t> offset;
+        std::int64_t size = 0;
+    };
+    const auto batches = [&](const std::vector<std::pair<int, int>>& list) {
+        std::vector<Batch> out;
+        for (std::size_t t = 0; t < list.size();) {
+            Batch b;
+            b.first = t;
+            while (t < list.size() &&
+                   (t == b.first || b.size + entries(list[t]) <= batch_entries)) {
+                b.offset.push_back(b.size);
+                b.size += entries(list[t++]);
             }
-            if (dst == st.myrank()) {
-                recvs.push_back(
-                    {i, k, src, static_cast<std::size_t>(recv_counts[src])});
-                recv_counts[src] += size;
+            b.end = t;
+            out.push_back(std::move(b));
+        }
+        return out;
+    };
+    // Tags apart from the tile kernels' point-to-point messages (tag 0);
+    // the round and batch index keep consecutive messages of a pair apart.
+    constexpr int tag_base = 0x4000;
+    std::vector<double> send_buffer, recv_buffer;
+    for (int round = 1; round < np; ++round) {
+        const int dst = (me + round) % np;
+        const int src = (me - round + np) % np;
+        const auto& out_list = to[static_cast<std::size_t>(dst)];
+        const auto& in_list = from[static_cast<std::size_t>(src)];
+        const std::vector<Batch> out_batches = batches(out_list);
+        const std::vector<Batch> in_batches = batches(in_list);
+        const std::size_t steps = std::max(out_batches.size(), in_batches.size());
+        for (std::size_t s = 0; s < steps; ++s) {
+            MPI_Request requests[2];
+            int pending = 0;
+            const int tag = tag_base + static_cast<int>(s % 0x3fff);
+            if (s < in_batches.size()) {
+                recv_buffer.resize(static_cast<std::size_t>(in_batches[s].size));
+                MPI_Irecv(recv_buffer.data(), static_cast<int>(in_batches[s].size),
+                          MPI_DOUBLE, src, tag, st.world_comm(),
+                          &requests[pending++]);
+            }
+            if (s < out_batches.size()) {
+                const Batch& b = out_batches[s];
+                send_buffer.resize(static_cast<std::size_t>(b.size));
+                parallelFor(static_cast<long>(b.end - b.first), [&](long q) {
+                    const auto [i, k] = out_list[b.first + static_cast<std::size_t>(q)];
+                    transposeTile(i, k,
+                                  send_buffer.data() +
+                                      b.offset[static_cast<std::size_t>(q)],
+                                  g.span(i, n));
+                });
+                MPI_Isend(send_buffer.data(), static_cast<int>(b.size), MPI_DOUBLE,
+                          dst, tag, st.world_comm(), &requests[pending++]);
+            }
+            MPI_Waitall(pending, requests, MPI_STATUSES_IGNORE);
+            if (s < in_batches.size()) {
+                const Batch& b = in_batches[s];
+                parallelFor(static_cast<long>(b.end - b.first), [&](long q) {
+                    const auto [i, k] = in_list[b.first + static_cast<std::size_t>(q)];
+                    const int bi = g.span(i, n), bk = g.span(k, n);
+                    tileAt(U.data(), lld, g, i, k, bi, bk) =
+                        Eigen::Map<const Eigen::MatrixXd>(
+                            recv_buffer.data() +
+                                b.offset[static_cast<std::size_t>(q)],
+                            bi, bk);
+                });
             }
         }
-    std::int64_t send_total = 0, recv_total = 0;
-    for (int r = 0; r < np; ++r) {
-        send_displs[r] = send_total;
-        recv_displs[r] = recv_total;
-        send_total += send_counts[r];
-        recv_total += recv_counts[r];
     }
-    std::vector<double> send(static_cast<std::size_t>(send_total)),
-        recv(static_cast<std::size_t>(recv_total));
-    parallelFor(static_cast<long>(sends.size()), [&](long q) {
-        const Move& m = sends[static_cast<std::size_t>(q)];
-        transposeTile(m.i, m.k, send.data() + send_displs[m.peer] + m.offset,
-                      g.span(m.i, n));
-    });
-    alltoallvLarge(send.data(), send_counts, send_displs, recv.data(),
-                   recv_counts, recv_displs, st.world_comm());
-    parallelFor(static_cast<long>(recvs.size()), [&](long q) {
-        const Move& m = recvs[static_cast<std::size_t>(q)];
-        const int bi = g.span(m.i, n), bk = g.span(m.k, n);
-        tileAt(U.data(), lld, g, m.i, m.k, bi, bk) =
-            Eigen::Map<const Eigen::MatrixXd>(
-                recv.data() + recv_displs[m.peer] + m.offset, bi, bk);
-    });
     return U;
 }
 
@@ -801,6 +826,12 @@ inline void choleskyInverseLower(DistributedState& st, const double* L,
     const TileGeometry g = geometryOf(st, desc);
     const std::size_t local_size =
         static_cast<std::size_t>(desc[8]) * st.local_cols(n);
+    // The inverse takes a local array; without a cached transpose it is
+    // followed by transposeFactor's, which that call checks itself.
+    requireRankShare("the Cholesky inverse",
+                     static_cast<std::int64_t>(local_size) *
+                         static_cast<std::int64_t>(sizeof(double)),
+                     availableHostBytes(), st.node_ranks());
     inverse.assign(local_size, 0.0);
     // Identity right-hand side, tile by tile on the diagonal.
     for (int k = 0; k < g.tiles(n); ++k) {
