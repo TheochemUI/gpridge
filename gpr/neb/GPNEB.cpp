@@ -12217,10 +12217,26 @@ GPNEBResult runGpOieNeb(
             }
             return -1;
         }();
-        const int ci_candidate_idx =
-            (ci_active && prev_ci > 0)
-                ? path.highestLocalMaximumImageIndexPreferring(prev_ci)
-                : path.highestLocalMaximumImageIndex();
+        // An image held at its measured source by the adjacent-MEP recovery
+        // carries a measured perpendicular force above the climbing image's
+        // residual (the recovery's arming condition): it lies off the MEP,
+        // so its energy includes the perpendicular excess and is no
+        // estimate of a higher point on the path. It cannot be the climbing
+        // candidate until its trial moves it. 19_hnccs: image 15 held at
+        // 6 eV/A outranked the climbing image by 0.01 eV, took the marker
+        // through a handover stencil, and the measurement of its trial was
+        // displaced by handovers 14 -> 15 -> 13 -> 14 for 12 outers.
+        const int ci_candidate_idx = [&]() {
+            if (!(ci_active && prev_ci > 0))
+                return path.highestLocalMaximumImageIndex();
+            const int candidate =
+                path.highestLocalMaximumImageIndexPreferring(prev_ci);
+            const bool candidate_held_off_path =
+                candidate != prev_ci &&
+                adjacent_mep_recovery.targetImage() == candidate &&
+                adjacent_mep_recovery.ciIndex() == prev_ci;
+            return candidate_held_off_path ? prev_ci : candidate;
+        }();
         const double ci_candidate_gp_force =
             (ci_candidate_idx > 0 && ci_candidate_idx < path.numImages() - 1)
                 ? path.nebForce(ci_candidate_idx).norm()
