@@ -207,6 +207,12 @@ private:
 
 struct OracleSessionRestartRequested { };
 
+/// Consecutive band geometries at which the oracle may fail (raise, or
+/// return a non-finite energy or force) before the search stops with an
+/// error. Each failure is a rejected trial: the image keeps its last
+/// measured state, no row is recorded, and the band step shrinks.
+inline constexpr int kMaxConsecutiveOracleFailures = 8;
+
 enum class GPNEBConvergenceStatus {
     NotConverged = 0,
     ForceTolerance = 1,

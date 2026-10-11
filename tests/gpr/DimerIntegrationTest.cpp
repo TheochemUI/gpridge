@@ -8,7 +8,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 #include "../../gpr/AtomicDimer.h"
 #include "../../gpr/AtomicDimerExitStatus.h"
@@ -1070,4 +1077,156 @@ TEST(DimerStallRule, EndsAtTheDocumentedRunLength)
         atmd::dimerSearchStalled(atmd::kMaxStalledDegenerateProbes - 1));
     EXPECT_TRUE(atmd::dimerSearchStalled(atmd::kMaxStalledDegenerateProbes));
     EXPECT_TRUE(atmd::dimerSearchStalled(104987));
+}
+
+namespace {
+
+/// Saddle of the inverted bond spring at r0 = 2.9, searched from r = 3.1.
+struct FailingSpringSearch {
+    std::vector<int> fail_calls;  ///< 1-based oracle calls that raise
+    std::vector<int> nan_calls;   ///< 1-based oracle calls that return NaN
+    int fail_from = 0;            ///< every call from this one raises
+    int calls = 0;
+
+    pot::PotentialWrapper potential()
+    {
+        return pot::PotentialWrapper([this](long, const double* R, const int*,
+                                            double* F, double* U, double*,
+                                            const double*) {
+            ++calls;
+            const bool raise =
+                std::find(fail_calls.begin(), fail_calls.end(), calls) !=
+                    fail_calls.end() ||
+                (fail_from > 0 && calls >= fail_from);
+            if (raise)
+                throw std::runtime_error(
+                    "CuH2 potential failed (status 3): two atoms occupy the "
+                    "same position");
+            const double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+            const double r = std::max(1e-10, std::sqrt(dx * dx + dy * dy +
+                                                       dz * dz));
+            const double dr = r - 2.9;
+            if (U) *U = -0.5 * dr * dr;
+            const double f = -dr / r;
+            F[0] = f * dx;
+            F[1] = f * dy;
+            F[2] = f * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
+            if (std::find(nan_calls.begin(), nan_calls.end(), calls) !=
+                nan_calls.end())
+                F[5] = std::numeric_limits<double>::quiet_NaN();
+        });
+    }
+};
+
+}  // namespace
+
+// A failed oracle evaluation at a trial geometry (a raised error, or a
+// non-finite force) is a rejected trial: the search keeps its accepted
+// midpoint, shortens the step and still reaches the saddle.
+TEST_F(DimerIntegrationTest, TrialOracleFailuresAreRejectedAndTheSearchConverges)
+{
+    auto params = makeParams();
+    params.num_bigiter.value = 30;
+    params.num_iter.value = 30;
+    auto atoms_config = makeConfig();
+    const auto run = [&](FailingSpringSearch& oracle_spec) {
+        gpr::Observation init_mid;
+        init_mid.R = gpr::Coord::Zero(1, 6);
+        init_mid.R(0, 5) = 3.1;
+        gpr::Observation init_obs;
+        init_obs.clear();
+        gpr::Coord orient = gpr::Coord::Zero(1, 6);
+        orient(0, 2) = -1.0;
+        orient(0, 5) = 1.0;
+        orient /= orient.norm();
+        atmd::AtomicDimer dimer;
+        isolateTrace(dimer);
+        dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+        auto potential = oracle_spec.potential();
+        dimer.execute(potential);
+        const Eigen::VectorXd x = dimer.getFinalCoordOfMidPoint();
+        return std::make_pair(dimer.getConverged(),
+                              std::abs(x(5) - x(2)) - 2.9);
+    };
+    FailingSpringSearch clean;
+    const auto [clean_converged, clean_error] = run(clean);
+    ASSERT_TRUE(clean_converged);
+    FailingSpringSearch failing;
+    failing.fail_calls = {3, 5};
+    failing.nan_calls = {7};
+    bool converged = false;
+    double error = 0.0;
+    ASSERT_NO_THROW(std::tie(converged, error) = run(failing));
+    EXPECT_GT(failing.calls, 7) << "the search continued past the failures";
+    EXPECT_TRUE(converged);
+    EXPECT_LT(std::abs(error), 0.05) << "distance from the saddle bond";
+}
+
+// The start geometry has no accepted state to fall back to: a failure
+// there stops the search with a message naming it.
+TEST_F(DimerIntegrationTest, OracleFailureAtTheStartStopsWithAClearError)
+{
+    auto params = makeParams();
+    auto atoms_config = makeConfig();
+    gpr::Observation init_mid;
+    init_mid.R = gpr::Coord::Zero(1, 6);
+    init_mid.R(0, 5) = 3.1;
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    FailingSpringSearch failing;
+    failing.fail_calls = {1};
+    auto potential = failing.potential();
+    try {
+        dimer.execute(potential);
+        FAIL() << "a failure at the start geometry must stop the search";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("start geometry"),
+                  std::string::npos)
+            << error.what();
+    }
+}
+
+// Failures past the documented bound stop the search with an error.
+TEST_F(DimerIntegrationTest, RepeatedOracleFailuresStopPastTheBound)
+{
+    auto params = makeParams();
+    params.num_bigiter.value = 200;
+    params.num_iter.value = 200;
+    auto atoms_config = makeConfig();
+    gpr::Observation init_mid;
+    init_mid.R = gpr::Coord::Zero(1, 6);
+    init_mid.R(0, 5) = 3.1;
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    FailingSpringSearch failing;
+    failing.fail_from = 3;
+    auto potential = failing.potential();
+    try {
+        dimer.execute(potential);
+        FAIL() << "unbounded oracle failures must stop the search";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("consecutive"),
+                  std::string::npos)
+            << error.what();
+        // The ninth consecutive failure (calls 3 through 11) stops it.
+        EXPECT_EQ(failing.calls,
+                  failing.fail_from + atmd::kMaxConsecutiveOracleFailures);
+    }
 }
