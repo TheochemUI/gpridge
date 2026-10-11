@@ -160,7 +160,11 @@ TEST_F(AotiPackageIsaTest, AvxFiveTwelvePackageIsRefusedOnZen)
     } catch (const std::runtime_error& error) {
         const std::string message = error.what();
         EXPECT_NE(message.find(path), std::string::npos) << message;
-        EXPECT_NE(message.find("this host lacks AVX512 AVX512_VNNI"),
+        EXPECT_NE(message.find("requires CPU extensions AVX512 AVX512_VNNI"),
+                  std::string::npos)
+            << message;
+        EXPECT_NE(message.find("this host provides AVX2 and lacks AVX512 "
+                               "AVX512_VNNI"),
                   std::string::npos)
             << message;
     }
