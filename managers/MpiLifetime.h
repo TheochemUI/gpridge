@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Theochem
 #pragma once
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <stdexcept>
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
@@ -81,7 +83,21 @@ public:
 
     ~MpiLifetime()
     {
+        // While an exception unwinds the driver, MPI_Finalize would wait for
+        // ranks that may sit in another collective. The world stays open and
+        // reportFatal ends it once the error is printed.
+        if (std::uncaught_exceptions() > unwinding_) {
+            if (owns_) ownedWorldPending() = true;
+            return;
+        }
         finalize();
+    }
+
+    /// Set when an owned world was left open by an escaping exception.
+    static bool& ownedWorldPending() noexcept
+    {
+        static bool pending = false;
+        return pending;
     }
 
     void finalize() noexcept
@@ -103,6 +119,33 @@ public:
 private:
     bool owns_ = false;
     bool borrowed_ = false;
+    int unwinding_ = std::uncaught_exceptions();
 };
+
+/**
+ * Ends a driver after an exception escaped it: prints the message and
+ * returns the exit status 1. On more than one rank the job is aborted
+ * through MPI_Abort, since the other ranks may wait in a collective the
+ * failing rank never reaches; on one rank an MPI world the driver
+ * initialized is finalized. This replaces std::terminate, whose abort
+ * leaves a core dump and no message on most launchers.
+ */
+inline int reportFatal(const char* program, const char* what) noexcept
+{
+    std::fprintf(stderr, "%s: error: %s\n", program, what);
+    std::fflush(stderr);
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    int initialized = 0, finalized = 0;
+    MPI_Initialized(&initialized);
+    MPI_Finalized(&finalized);
+    if (initialized && !finalized) {
+        int size = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &size);
+        if (size > 1) MPI_Abort(MPI_COMM_WORLD, 1);
+        if (MpiLifetime::ownedWorldPending()) MPI_Finalize();
+    }
+#endif
+    return 1;
+}
 
 }  // namespace gpr

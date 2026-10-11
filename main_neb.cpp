@@ -3471,7 +3471,7 @@ rgsaddle_status_t oracleRgsaddleSurface(void* user,
 
 }  // namespace
 
-int main(int argc, char** argv)
+static int runGprn(int argc, char** argv)
 {
     // Parallelism policy (Baker 16 layer isolation, 2026-06-26):
     //
@@ -4992,4 +4992,17 @@ int main(int argc, char** argv)
     // oracle resources and flushes profiler buffers registered at exit.
     return overall_converged && oracle_stencil_ok ? 0 : 2;
 #endif  // USE_READCON
+}
+
+int main(int argc, char** argv)
+{
+    // An exception that escapes the driver ends the run with its message
+    // and exit status 1, not std::terminate's abort and core dump.
+    try {
+        return runGprn(argc, argv);
+    } catch (const std::exception& error) {
+        return gpr::reportFatal("gprn", error.what());
+    } catch (...) {
+        return gpr::reportFatal("gprn", "unknown exception");
+    }
 }
