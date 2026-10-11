@@ -1027,6 +1027,26 @@ if get_option('use_rgpot_nwchem')
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
+# rgpot builds potserv whenever its RPC arm is on; with metatomic or UMA the
+# server compiles MetatomicPot.hpp and takes the torch headers through the
+# wrap's potserv-metatomic-deps.patch. The test fails when it does not link.
+_rgpot_builds_potserv = (
+    rgpot_proj.get_variable('rpc_enabled')
+    and not ('-DRGPOT_RPC_CLIENT_ONLY=TRUE' in rgpot_proj.get_variable('_args'))
+)
+if get_option('with_tests') and _rgpot_builds_potserv
+    _rgpot_potserv = rgpot_proj.get_variable('server')
+    test(
+        'rgpot_potserv_builds',
+        find_program('python3'),
+        args: [
+            '-c',
+            'import os, sys; sys.exit(0 if os.access(sys.argv[1], os.X_OK) else 1)',
+            _rgpot_potserv.full_path(),
+        ],
+        depends: _rgpot_potserv,
+    )
+endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 # The rgpot-core C ABI gpr_optim is written against: major 1, minor 0 or a
 # newer minor (the minor that introduced the stamp). Keep in step with
