@@ -565,8 +565,17 @@ int main(int argc, char** argv)
             }
         }
     } catch (const std::exception& error) {
-        if (world_rank == 0)
-            std::cerr << "bench_distributed_gp: " << error.what() << "\n";
+        // Any rank may fail alone (a per-rank memory budget, say); its peers
+        // would wait in the next collective, so the job ends here.
+        std::cerr << "bench_distributed_gp (rank " << world_rank
+                  << "): " << error.what() << std::endl;
+        int initialized = 0, finalized = 0, size = 1;
+        MPI_Initialized(&initialized);
+        MPI_Finalized(&finalized);
+        if (initialized && !finalized) {
+            MPI_Comm_size(MPI_COMM_WORLD, &size);
+            if (size > 1) MPI_Abort(MPI_COMM_WORLD, 1);
+        }
         status = 1;
     }
     return status;

@@ -1738,6 +1738,7 @@ if get_option('do_install')
             'LinalgThreads.h',
             'LocalExecutor.h',
             'Lp64Limits.h',
+            'MemoryBudget.h',
             'MpiCollectives.h',
             'MpiCommunicator.h',
             'MpiContext.h',

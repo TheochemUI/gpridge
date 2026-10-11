@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+// The per-rank memory decision taken before a large distributed workspace,
+// on the sizes of the n = 93000 solve that exhausted a 188 GB node.
+
+#include "../../../gpr/linalg/MemoryBudget.h"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+
+#include "../../../gpr/linalg/Lp64Limits.h"
+
+namespace {
+
+using gpr::linalg::fitsRankShare;
+using gpr::linalg::requireRankShare;
+
+constexpr std::int64_t GiB = std::int64_t{1} << 30;
+
+TEST(MemoryBudgetTest, TransposeOfTheNinetyThreeThousandFactorFitsInBatches)
+{
+    // n = 93000, nb = 64, 2 x 2 grid: each rank holds 46528 x 46528.
+    const std::int64_t local =
+        gpr::linalg::largestLocalEntries(93000, 93000, 64, 64, 0, 0, 2, 2);
+    EXPECT_EQ(local, std::int64_t{46528} * 46528);
+    const std::int64_t factor = local * 8;
+    // After the four factors, a 188 GB node keeps about 188 - 4 x 16.1 GiB.
+    const std::int64_t available = 175 * GiB - 4 * factor;
+    // The transpose and two 128 MiB batches fit each rank's share; the
+    // whole-exchange buffers the transpose used before (a second copy of
+    // the factor's share in flight) do not.
+    const std::int64_t batched = factor + 2 * (std::int64_t{1} << 24) * 8;
+    const std::int64_t whole_exchange = 2 * factor;
+    EXPECT_TRUE(fitsRankShare(batched, available, 4));
+    EXPECT_FALSE(fitsRankShare(whole_exchange, available, 4));
+}
+
+TEST(MemoryBudgetTest, ShortfallNamesNeededAndAvailablePerRank)
+{
+    try {
+        requireRankShare("the transposed Cholesky factor", 40 * GiB,
+                         64 * GiB, 4);
+        FAIL() << "40 GiB per rank must not fit 16 GiB per rank";
+    } catch (const std::runtime_error& error) {
+        const std::string message = error.what();
+        EXPECT_NE(message.find("the transposed Cholesky factor needs 40.0 GiB "
+                               "per rank; 16.0 GiB is available per rank "
+                               "(64.0 GiB on the node over 4 ranks)"),
+                  std::string::npos)
+            << message;
+    }
+    EXPECT_NO_THROW(requireRankShare("small", 1 * GiB, 64 * GiB, 4));
+    // Unknown availability does not refuse.
+    EXPECT_NO_THROW(requireRankShare("unknown", 1000 * GiB, 0, 4));
+}
+
+TEST(MemoryBudgetTest, HostReportsAvailableMemory)
+{
+#ifdef __linux__
+    EXPECT_GT(gpr::linalg::availableHostBytes(), 0);
+#endif
+}
+
+}  // namespace
