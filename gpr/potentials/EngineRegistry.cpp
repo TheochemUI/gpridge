@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <stdexcept>
+
+#include "AotiPackageIsa.h"
 
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
@@ -216,6 +219,12 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
         case Arm::Uma: {
             if (request.model_path.empty()) {
                 err = "--model is required for '" + request.potential + "'";
+                return false;
+            }
+            try {
+                requireAotiPackageRunsOnHost(request.model_path);
+            } catch (const std::exception& error) {
+                err = error.what();
                 return false;
             }
             auto params = message.initRoot<::UmaParams>();

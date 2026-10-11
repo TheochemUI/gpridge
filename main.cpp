@@ -33,6 +33,7 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/optimization/StencilIndex.h"
+#include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
@@ -3090,6 +3091,15 @@ int main(int argc, char** argv)
 #ifdef RGPOT_HAS_UMA
             if (cli.model_path.empty()) {
                 std::cerr << "Error: --model required for uma/omol potential\n";
+                mpi_lifetime.finalize();
+                return 1;
+            }
+            // A package compiled for CPU extensions this host lacks would
+            // stop at its first force call with SIGILL.
+            try {
+                pot::requireAotiPackageRunsOnHost(cli.model_path);
+            } catch (const std::exception& error) {
+                std::cerr << "Error: " << error.what() << '\n';
                 mpi_lifetime.finalize();
                 return 1;
             }

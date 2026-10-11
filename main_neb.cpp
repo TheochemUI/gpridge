@@ -72,6 +72,7 @@
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
+#include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
@@ -3671,6 +3672,17 @@ int main(int argc, char** argv)
         std::exit(1);
     }
 #endif
+    // A UMA package compiled for CPU extensions this host lacks would stop
+    // at its first force call with SIGILL; refuse it before any work.
+    if ((cli.potential == "uma" || cli.potential == "omol") &&
+        cli.model_path) {
+        try {
+            pot::requireAotiPackageRunsOnHost(cli.model_path);
+        } catch (const std::exception& error) {
+            std::cerr << "Error: " << error.what() << "\n";
+            std::exit(1);
+        }
+    }
 #ifdef RGPOT_HAS_SKALA
     potential_available = potential_available || cli.potential == "skala";
 #endif
@@ -3848,6 +3860,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef RGPOT_HAS_UMA
         if (potential_name == "uma" || potential_name == "omol") {
+            // An AOTInductor package built for wider vector units than this
+            // host has stops at its first force call with SIGILL.
+            pot::requireAotiPackageRunsOnHost(model_path);
             configureMetatomicTorchThreads();
             rgpot::UmaConfig ucfg;
             ucfg.model_path = model_path;
