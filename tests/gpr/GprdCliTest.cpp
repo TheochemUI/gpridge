@@ -1149,8 +1149,9 @@ TEST(GprdCliTest, EscapingExceptionExitsWithItsMessage)
         const_cast<char*>("2"),    const_cast<char*>("--linalg-threads"),
         const_cast<char*>("2"),    nullptr,
     };
-    EXPECT_EXIT(std::exit(gprd_main_for_test(
-                    static_cast<int>(argv.size()) - 1, argv.data())),
-                ::testing::ExitedWithCode(1),
-                "gprd: error: parallel kernel blocks require --linalg-threads 1");
+    EXPECT_EXIT(
+        std::exit(
+            gprd_main_for_test(static_cast<int>(argv.size()) - 1, argv.data())),
+        ::testing::ExitedWithCode(1),
+        "gprd: error: parallel kernel blocks require --linalg-threads 1");
 }
