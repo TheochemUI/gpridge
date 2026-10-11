@@ -612,7 +612,8 @@ inline std::vector<double> transposeFactor(DistributedState& st,
     const auto& local = to[static_cast<std::size_t>(me)];
     parallelFor(static_cast<long>(local.size()), [&](long q) {
         const auto [i, k] = local[static_cast<std::size_t>(q)];
-        TileMap dst = tileAt(U.data(), lld, g, i, k, g.span(i, n), g.span(k, n));
+        TileMap dst =
+            tileAt(U.data(), lld, g, i, k, g.span(i, n), g.span(k, n));
         transposeTile(i, k, dst.data(), lld);
     });
     // Batch boundaries of a tile list: [first, end) spans of at most
@@ -627,8 +628,9 @@ inline std::vector<double> transposeFactor(DistributedState& st,
         for (std::size_t t = 0; t < list.size();) {
             Batch b;
             b.first = t;
-            while (t < list.size() &&
-                   (t == b.first || b.size + entries(list[t]) <= batch_entries)) {
+            while (
+                t < list.size() &&
+                (t == b.first || b.size + entries(list[t]) <= batch_entries)) {
                 b.offset.push_back(b.size);
                 b.size += entries(list[t++]);
             }
@@ -648,35 +650,40 @@ inline std::vector<double> transposeFactor(DistributedState& st,
         const auto& in_list = from[static_cast<std::size_t>(src)];
         const std::vector<Batch> out_batches = batches(out_list);
         const std::vector<Batch> in_batches = batches(in_list);
-        const std::size_t steps = std::max(out_batches.size(), in_batches.size());
+        const std::size_t steps =
+            std::max(out_batches.size(), in_batches.size());
         for (std::size_t s = 0; s < steps; ++s) {
             MPI_Request requests[2];
             int pending = 0;
             const int tag = tag_base + static_cast<int>(s % 0x3fff);
             if (s < in_batches.size()) {
-                recv_buffer.resize(static_cast<std::size_t>(in_batches[s].size));
-                MPI_Irecv(recv_buffer.data(), static_cast<int>(in_batches[s].size),
-                          MPI_DOUBLE, src, tag, st.world_comm(),
-                          &requests[pending++]);
+                recv_buffer.resize(
+                    static_cast<std::size_t>(in_batches[s].size));
+                MPI_Irecv(recv_buffer.data(),
+                          static_cast<int>(in_batches[s].size), MPI_DOUBLE, src,
+                          tag, st.world_comm(), &requests[pending++]);
             }
             if (s < out_batches.size()) {
                 const Batch& b = out_batches[s];
                 send_buffer.resize(static_cast<std::size_t>(b.size));
                 parallelFor(static_cast<long>(b.end - b.first), [&](long q) {
-                    const auto [i, k] = out_list[b.first + static_cast<std::size_t>(q)];
+                    const auto [i, k] =
+                        out_list[b.first + static_cast<std::size_t>(q)];
                     transposeTile(i, k,
                                   send_buffer.data() +
                                       b.offset[static_cast<std::size_t>(q)],
                                   g.span(i, n));
                 });
-                MPI_Isend(send_buffer.data(), static_cast<int>(b.size), MPI_DOUBLE,
-                          dst, tag, st.world_comm(), &requests[pending++]);
+                MPI_Isend(send_buffer.data(), static_cast<int>(b.size),
+                          MPI_DOUBLE, dst, tag, st.world_comm(),
+                          &requests[pending++]);
             }
             MPI_Waitall(pending, requests, MPI_STATUSES_IGNORE);
             if (s < in_batches.size()) {
                 const Batch& b = in_batches[s];
                 parallelFor(static_cast<long>(b.end - b.first), [&](long q) {
-                    const auto [i, k] = in_list[b.first + static_cast<std::size_t>(q)];
+                    const auto [i, k] =
+                        in_list[b.first + static_cast<std::size_t>(q)];
                     const int bi = g.span(i, n), bk = g.span(k, n);
                     tileAt(U.data(), lld, g, i, k, bi, bk) =
                         Eigen::Map<const Eigen::MatrixXd>(
