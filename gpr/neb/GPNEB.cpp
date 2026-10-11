@@ -5052,8 +5052,114 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
-bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
-                                             int candidate_idx)
+/// Measured evidence against a handover. Each measured image predicts the
+/// energy of the stationary point its climb leads to: its measured energy
+/// plus the change the surrogate's quadratic model gives for the climbing
+/// step from it (oieClimbingStepEnergyChange). A candidate whose predicted
+/// saddle energy does not exceed the measured incumbent's is no evidence of
+/// a higher saddle on the path: a measured energy advantage at a point off
+/// the MEP is perpendicular excess its climb gives back, and two images on
+/// one flat ridge predict the same saddle, where the incumbent's
+/// measurement keeps the marker. Without a measured pair, or without a
+/// prediction, the measured energies decide.
+bool measuredClimbRefutesHandover(const NEBPath& path, int candidate_idx,
+                                  int incumbent_idx,
+                                  const OieClimbingEnergyChange& climb_change)
+{
+    const int n = path.numImages();
+    if (!climb_change || candidate_idx <= 0 || candidate_idx >= n - 1 ||
+        incumbent_idx <= 0 || incumbent_idx >= n - 1 ||
+        candidate_idx == incumbent_idx) {
+        return false;
+    }
+    const Image& candidate = path.image(candidate_idx);
+    const Image& incumbent = path.image(incumbent_idx);
+    if (!candidate.evaluated || !incumbent.evaluated ||
+        !std::isfinite(candidate.energy) || !std::isfinite(incumbent.energy)) {
+        return false;
+    }
+    const double candidate_change = climb_change(path, candidate_idx);
+    const double incumbent_change = climb_change(path, incumbent_idx);
+    if (!std::isfinite(candidate_change) || !std::isfinite(incumbent_change)) {
+        return false;
+    }
+    return candidate.energy + candidate_change <=
+           incumbent.energy + incumbent_change;
+}
+
+double oieClimbingStepEnergyChange(const NEBPath& path, int image_idx,
+                                   ActiveLearningSession& session,
+                                   bool project_rotations, double radius)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    if (image_idx <= 0 || image_idx >= path.numImages() - 1) return nan;
+    const Image& image = path.image(image_idx);
+    const Eigen::Index dof = image.positions.size();
+    if (!image.evaluated || dof == 0 || dof % 3 != 0 ||
+        image.gradient.size() != dof || !image.gradient.allFinite() ||
+        !image.positions.allFinite() ||
+        !(std::isfinite(radius) && radius > 0.0))
+        return nan;
+    gpr::Observation probe;
+    probe.R.resize(1, dof);
+    probe.R.row(0) = image.positions.transpose();
+    // The physical subspace: the complement of the rigid motions.
+    const Eigen::MatrixXd rigid =
+        dimer::rigid_motion_basis(probe.R, project_rotations);
+    Eigen::MatrixXd Q;
+    if (rigid.cols() > 0 && rigid.cols() < dof) {
+        Eigen::HouseholderQR<Eigen::MatrixXd> qr(rigid);
+        const Eigen::MatrixXd full = qr.householderQ();
+        Q = full.rightCols(dof - rigid.cols());
+    } else if (rigid.cols() == 0) {
+        Q = Eigen::MatrixXd::Identity(dof, dof);
+    } else {
+        return nan;
+    }
+    auto model = session.acquireGlobalModel();
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    const bool have_prepared =
+        model.gp().prepareMeanHessianVectorHssvd(probe.R, prepared);
+    Eigen::MatrixXd HQ;
+    const bool have_block =
+        have_prepared &&
+        model.gp().applyMeanHessianBlockHssvd(prepared, Q, HQ) &&
+        HQ.rows() == dof && HQ.cols() == Q.cols() && HQ.allFinite();
+    if (!have_block) {
+        HQ.resize(dof, Q.cols());
+        for (Eigen::Index c = 0; c < Q.cols(); ++c) {
+            Eigen::VectorXd hv;
+            const Eigen::VectorXd q = Q.col(c);
+            const bool ok =
+                have_prepared
+                    ? model.gp().applyMeanHessianVectorHssvd(prepared, q, hv)
+                    : model.gp().calculateMeanHessianVectorDispatched(probe.R,
+                                                                      q, hv);
+            if (!ok || hv.size() != dof || !hv.allFinite()) return nan;
+            HQ.col(c) = hv;
+        }
+    }
+    Eigen::MatrixXd Hsub = Q.transpose() * HQ;
+    Hsub = (0.5 * (Hsub + Hsub.transpose())).eval();
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
+    if (es.info() != Eigen::Success || es.eigenvalues().size() == 0 ||
+        !(es.eigenvalues()(0) < 0.0))
+        return nan;
+    // The climbing step of applyOieMeasuredClimbingImageStep, and the change
+    // the unmodified quadratic model gives along it.
+    const gpr::optim::SpectralTrustRegionStep solved =
+        gpr::optim::spectralTrustRegionStep(
+            es.eigenvalues(), Eigen::MatrixXd(Q * es.eigenvectors()), 0,
+            Eigen::VectorXd(-image.gradient), radius, {});
+    if (!solved.valid || solved.step.size() != dof) return nan;
+    const Eigen::VectorXd reduced = Q.transpose() * solved.step;
+    return image.gradient.dot(solved.step) +
+           0.5 * solved.step.dot(HQ * reduced);
+}
+
+bool hasTrueClimbingImageHandoverCertificate(
+    const NEBPath& path, int candidate_idx, int incumbent_idx,
+    const OieClimbingEnergyChange& climb_change)
 {
     if (candidate_idx <= 0 || candidate_idx >= path.numImages() - 1) {
         return false;
@@ -5067,24 +5173,28 @@ bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
         return false;
     }
     // Measured energy ordering identifies the peak that must climb. Its
-    // perpendicular force belongs to relaxation and terminal convergence.
+    // perpendicular force belongs to relaxation and terminal convergence,
+    // except through the saddle energy its climb predicts.
     return candidate.energy > left.energy && candidate.energy > right.energy &&
            isTruePesSaddleEnergyCandidate(
                candidate.energy, path.image(0).energy,
-               path.image(path.numImages() - 1).energy);
+               path.image(path.numImages() - 1).energy) &&
+           !measuredClimbRefutesHandover(path, candidate_idx, incumbent_idx,
+                                         climb_change);
 }
 
 void refreshOieClimbingImageAfterRefit(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int previous_ci_idx, int protected_ci_idx,
     const std::vector<double>& posterior_energy_variance,
-    double variance_ceiling)
+    double variance_ceiling, const OieClimbingEnergyChange& climb_change)
 {
     const int candidate_after_refit =
         protected_ci_idx > 0 ? protected_ci_idx
         : previous_ci_idx > 0 && posterior_candidate_idx != previous_ci_idx &&
                 !hasTrueClimbingImageHandoverCertificate(
-                    path, posterior_candidate_idx)
+                    path, posterior_candidate_idx, previous_ci_idx,
+                    climb_change)
             ? previous_ci_idx
             : posterior_candidate_idx;
     refreshOieClimbingImageMarkerFromPosteriorCandidate(
@@ -5100,7 +5210,7 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated, bool require_true_handover_certificate,
-    int protected_ci_idx)
+    int protected_ci_idx, const OieClimbingEnergyChange& climb_change)
 {
     OieCurrentObservationState state;
     state.restored_current_observations = restoreObservedImagesAndRefreshForces(
@@ -5118,7 +5228,8 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
         } else if (require_true_handover_certificate &&
                    candidate_changes_marker &&
                    !hasTrueClimbingImageHandoverCertificate(
-                       path, posterior_candidate_idx)) {
+                       path, posterior_candidate_idx, certified_ci_idx,
+                       climb_change)) {
             refresh_candidate_idx = certified_ci_idx;
         }
         refreshOieClimbingImageMarkerFromPosteriorCandidate(
@@ -12245,6 +12356,15 @@ GPNEBResult runGpOieNeb(
         std::vector<char> image_observed_current(path.numImages(), 0);
         std::vector<char> image_posterior_certified_current(path.numImages(),
                                                             0);
+        const detail::OieClimbingEnergyChange climb_change =
+            [&](const NEBPath& band, int image_idx) {
+                return session ? detail::oieClimbingStepEnergyChange(
+                                     band, image_idx, *session,
+                                     !gpr::geometry::cellIsMicLattice(
+                                         atoms_config.cell),
+                                     band_max_step)
+                               : std::numeric_limits<double>::quiet_NaN();
+            };
         auto current_observation_state =
             detail::restoreOieCurrentObservationsAndMarker(
                 training_obs, path, ci_active, ci_candidate_idx,
@@ -12252,7 +12372,7 @@ GPNEBResult runGpOieNeb(
                 config.ucb_kappa, uncertainty_threshold, image_observed_current,
                 image_evaluated,
                 /*require_true_handover_certificate=*/true,
-                protected_oie_ci_idx);
+                protected_oie_ci_idx, climb_change);
         std::vector<char> image_acquisition_unavailable(path.numImages(), 0);
         for (int i = 1; i < path.numImages() - 1; ++i) {
             image_acquisition_unavailable[i] =
@@ -12459,18 +12579,27 @@ GPNEBResult runGpOieNeb(
                 static_cast<int>(image_observed_current.size()) &&
             image_observed_current[static_cast<std::size_t>(ci_candidate_idx)];
         const bool ci_candidate_handover_certified =
-            detail::hasTrueClimbingImageHandoverCertificate(path,
-                                                            ci_candidate_idx);
+            detail::hasTrueClimbingImageHandoverCertificate(
+                path, ci_candidate_idx, ci_active ? ci_idx : -1,
+                climb_change);
         const int recovery_candidate_certificate_image =
             detail::selectOieRecoveryCandidateCertificateImage(
                 path.numImages(), fixed_image,
                 fixed_image_lease.model_growth_required, ci_candidate_idx,
                 ci_candidate_handover_certified);
         std::vector<int> ci_candidate_handover_targets;
+        // A measured candidate already refuted by its perpendicular residual
+        // stays refuted whatever its neighbours measure: the stencil would
+        // buy rows for a handover the measurement has decided against.
+        const bool ci_candidate_handover_refuted =
+            ci_active &&
+            detail::measuredClimbRefutesHandover(path, ci_candidate_idx, ci_idx,
+                                                 climb_change);
         if (ci_active && ci_candidate_idx != ci_idx &&
             (ci_candidate_posterior_confident ||
              recovery_candidate_certificate_image == ci_candidate_idx) &&
-            !ci_candidate_handover_certified) {
+            !ci_candidate_handover_certified &&
+            !ci_candidate_handover_refuted) {
             ci_candidate_handover_targets =
                 session ? detail::selectOciHandoffCertificateOracleTargets(
                               ci_candidate_idx, path, *session)
@@ -14039,7 +14168,8 @@ GPNEBResult runGpOieNeb(
                 .count();
         detail::refreshOieClimbingImageAfterRefit(
             config, path, ci_active, ci_candidate_idx, ci_marker_before_refit,
-            protected_oie_ci_idx, per_image_var, uncertainty_threshold);
+            protected_oie_ci_idx, per_image_var, uncertainty_threshold,
+            climb_change);
         const bool measured_anchor_improved_after_refit =
             updateMeasuredAnchor();
         if (detail::shouldProtectMeasuredProposalRestart(
