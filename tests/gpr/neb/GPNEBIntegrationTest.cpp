@@ -351,7 +351,7 @@ TEST(GPNEBTest, StandardBandRejectsRefusedStepsAndConverges)
                                            standardMullerBrownConfig());
     ASSERT_TRUE(reference.converged);
     FailingMullerBrown failing;
-    // Past the endpoints (2 calls) and the initial band (3 calls).
+    // Past the endpoints (2 calls) and the initial band (5 calls).
     failing.fail_calls = {9, 17};
     failing.nan_calls = {25};
     bool converged = false;
@@ -363,6 +363,8 @@ TEST(GPNEBTest, StandardBandRejectsRefusedStepsAndConverges)
         barrier = result.barrier_energy;
     });
     EXPECT_GT(failing.calls, 25) << "the search continued past the failures";
+    EXPECT_GT(failing.calls, clean.calls)
+        << "rejected steps are measured again on a shorter step";
     EXPECT_TRUE(converged);
     EXPECT_NEAR(barrier, reference.barrier_energy,
                 0.05 * std::abs(reference.barrier_energy));
@@ -393,7 +395,9 @@ TEST(GPNEBTest, RepeatedBandFailuresStopPastTheBound)
     const Eigen::VectorXd min1 = mullerBrownMinimum(0);
     const Eigen::VectorXd min2 = mullerBrownMinimum(1);
     FailingMullerBrown failing;
-    for (int call = 6; call < 4000; ++call)
+    // Every call after the endpoints (2) and the initial band (5 interior
+    // images) fails.
+    for (int call = 8; call < 4000; ++call)
         failing.fail_calls.push_back(call);
     try {
         (void)gpr::neb::gpNEB(failing.oracle(), min1, min2, 5,

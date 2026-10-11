@@ -521,6 +521,39 @@ TEST(GPNEBTest, SeededGpOieWithoutSetupConvergesOnMeasuredInterior)
     EXPECT_EQ(result.oracle_calls, 5);
 }
 
+// A GP band starts without the row of an image the oracle refused in the
+// seeded design: the image stays unmeasured, the search continues and
+// measures the band in the outer loop.
+TEST(GPNEBTest, SeededGpOieContinuesPastARefusedDesignImage)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    int calls = 0;
+    auto oracle =
+        [&calls](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        if (calls == 4)
+            throw std::runtime_error(
+                "engine evaluation failed at this input (status 2)");
+        return {0.0, Eigen::VectorXd::Zero(x.size())};
+    };
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.gp_setup = nullptr;
+    cfg.seed_full_chain = true;
+    cfg.max_outer_iter = 6;
+    cfg.conv_tol = 0.5;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.use_idpp = false;
+    gpr::neb::GPNEBResult result;
+    ASSERT_NO_THROW(
+        result = gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg));
+    EXPECT_GT(calls, 5) << "the search measured past the refused image";
+    EXPECT_TRUE(result.converged);
+}
+
 TEST(GPNEBTest, ModelFreeSwitchMarksOracleImageAndKeepsZeroEnergyOffClimb)
 {
     Eigen::VectorXd initial(2), final_state(2);
