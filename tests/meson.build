@@ -313,6 +313,7 @@ test_array = [  #
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_lp64_limits', files('gpr/linalg/Lp64LimitsTest.cpp')],
+    ['test_memory_budget', files('gpr/linalg/MemoryBudgetTest.cpp')],
     ['test_aoti_package_isa', files('gpr/potentials/AotiPackageIsaTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
