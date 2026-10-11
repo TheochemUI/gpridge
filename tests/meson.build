@@ -4,7 +4,20 @@ test_deps = gpr_optim_deps
 # Set up test environment so transitive shared library deps (e.g. HDF5 from
 # conda/pixi) are found at runtime. RUNPATH on the test executable does not
 # propagate to libraries it loads, so we need LD_LIBRARY_PATH.
-test_env = environment()
+#
+# Every test process starts with one BLAS and OpenMP thread, the policy
+# gprn and gprd set for themselves in main. Without it OpenBLAS and OpenMP
+# size their pools to every core of the machine in each MPI rank, and their
+# workers spin while waiting: four ranks of four concurrent tests on 32
+# cores ran test_dimer_recovery_np4 in about 100 s against 13 s alone, and
+# in under 3 s either way with one thread. Tests that measure threading
+# configure the count themselves.
+test_thread_env = {
+    'OPENBLAS_NUM_THREADS': '1',
+    'OMP_NUM_THREADS': '1',
+    'MKL_NUM_THREADS': '1',
+}
+test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 if conda_prefix != ''
@@ -78,7 +91,7 @@ if host_machine.system() == 'linux'
         cpp_args: test_args,
         export_dynamic: true,
     )
-    environment_runtime_env = environment()
+    environment_runtime_env = environment(test_thread_env)
     environment_runtime_env.set(
         'GPR_TEST_ENVIRONMENT_LIBRARY',
         environment_runtime_fixture.full_path(),
@@ -429,7 +442,7 @@ if linalg_backend in ['scalapack', 'slate']
     endif
     foreach engine, spec : exact_engines
         foreach ranks : ['1', '2', '4']
-            exact_env = environment()
+            exact_env = environment(test_thread_env)
             exact_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
             if conda_prefix != ''
                 exact_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
@@ -759,7 +772,7 @@ foreach test : test_array
         get_option('mkl_libdir') != ''
         or get_option('onednn_library') != ''
     )
-        provider_env = environment()
+        provider_env = environment(test_thread_env)
         provider_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             provider_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
@@ -784,7 +797,7 @@ foreach test : test_array
     # The engine tests on the GPU: every engine check, CRT included, with
     # the CUDA provider next to the CPU engines it must match bit for bit.
     if test.get(0) == 'test_scheme_ii' and get_option('scheme2_cuda')
-        cuda_env = environment()
+        cuda_env = environment(test_thread_env)
         cuda_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             cuda_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
@@ -821,7 +834,7 @@ foreach test : test_array
             }
         endif
         foreach suffix, selection : scheme2_product_runs
-            scheme2_env = environment()
+            scheme2_env = environment(test_thread_env)
             scheme2_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
             if conda_prefix != ''
                 scheme2_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
