@@ -2626,6 +2626,24 @@ struct OieClimbingImageActivationState {
 [[nodiscard]] bool oieClimbingImageActivationCertificate(
     bool band_force_gate_ready, bool saddle_exists) noexcept;
 
+/// The change of energy a measured image's climbing step predicts (NaN when
+/// there is no prediction); see oieClimbingStepEnergyChange.
+using OieClimbingEnergyChange = std::function<double(const NEBPath&, int)>;
+
+/// g.d + d^T H d / 2 on the surrogate Hessian H at a measured image for the
+/// climbing step d of applyOieMeasuredClimbingImageStep at the radius: the
+/// trust-region step of the model with its lowest curvature reversed, in
+/// the complement of the rigid motions. NaN without a negative curvature.
+[[nodiscard]] double oieClimbingStepEnergyChange(
+    const NEBPath& path, int image_idx, ActiveLearningSession& session,
+    bool project_rotations, double radius);
+
+/// The measured candidate's predicted saddle energy E + change does not
+/// exceed the measured incumbent's.
+[[nodiscard]] bool measuredClimbRefutesHandover(
+    const NEBPath& path, int candidate_idx, int incumbent_idx,
+    const OieClimbingEnergyChange& climb_change);
+
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int certified_ci_idx,
@@ -2633,7 +2651,8 @@ struct OieClimbingImageActivationState {
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated,
-    bool require_true_handover_certificate = false, int protected_ci_idx = -1);
+    bool require_true_handover_certificate = false, int protected_ci_idx = -1,
+    const OieClimbingEnergyChange& climb_change = {});
 
 [[nodiscard]] OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
@@ -2646,7 +2665,8 @@ void refreshOieClimbingImageAfterRefit(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int previous_ci_idx, int protected_ci_idx,
     const std::vector<double>& posterior_energy_variance,
-    double variance_ceiling);
+    double variance_ceiling,
+    const OieClimbingEnergyChange& climb_change = {});
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
