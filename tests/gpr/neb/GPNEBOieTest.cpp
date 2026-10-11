@@ -380,6 +380,60 @@ TEST(GPNEBTest, GpOieOracleRefusalTriesOtherImagesWithoutRepeatingTheRequest)
     }
 }
 
+TEST(GPNEBTest, OneRefusedGeometryKeepsItsBatchMates)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(5, 6);
+    // Interior bonds 8, 9 and 10 lie outside the prediction kernel of the
+    // endpoints (2 and 3) and above their contact floor, so this outer
+    // measures the unsupported interiors in one step. The first interior
+    // the oracle sees throws.
+    cfg.initial_path.col(5) << 2.0, 8.0, 9.0, 10.0, 3.0;
+    cfg.max_outer_iter = 4;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial = cfg.initial_path.row(0).transpose();
+    const Eigen::VectorXd final_state = cfg.initial_path.row(4).transpose();
+    int refusal_calls = 0;
+    int mate_calls = 0;
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const bool endpoint =
+            x.isApprox(initial, 1e-8) || x.isApprox(final_state, 1e-8);
+        if (!endpoint && refusal_calls == 0 && mate_calls == 0) {
+            ++refusal_calls;
+            throw std::runtime_error("orbitals not converged within MAXITER");
+        }
+        if (!endpoint) ++mate_calls;
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = std::max(delta.norm(), 1e-12);
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.5) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.5, 2), gradient};
+    };
+    gpr::neb::ActiveLearningSession session;
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg, &session);
+
+    EXPECT_EQ(refusal_calls, 1);
+    EXPECT_GE(mate_calls, 1);
+    EXPECT_GT(session.training_obs.R.rows(), 2);
+    EXPECT_GT(result.oracle_calls, 2);
+}
+
 TEST(GPNEBTest, UnavailableCurrentImageDoesNotBlockDistinctOffPathAcquisition)
 {
     using namespace gpr::neb::detail;

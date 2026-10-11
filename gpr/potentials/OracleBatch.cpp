@@ -184,4 +184,26 @@ void allreduceOwnedOracleValues(std::vector<double>& energies,
 #endif
 }
 
+void allreduceOwnedOracleMask(std::vector<char>& accepted,
+                              const OracleBatchLayout& layout)
+{
+#ifdef GPR_HAVE_MPI
+    if (layout.nprocs <= 1 || !mpiRunning() || accepted.empty()) return;
+    std::vector<unsigned char> bits(accepted.begin(), accepted.end());
+    for (std::size_t offset = 0; offset < bits.size();) {
+        const int count = static_cast<int>(std::min(
+            bits.size() - offset,
+            static_cast<std::size_t>(std::numeric_limits<int>::max())));
+        MPI_Allreduce(MPI_IN_PLACE, bits.data() + offset, count,
+                      MPI_UNSIGNED_CHAR, MPI_BOR, layout.comm);
+        offset += static_cast<std::size_t>(count);
+    }
+    for (std::size_t i = 0; i < bits.size(); ++i)
+        accepted[i] = static_cast<char>(bits[i] ? 1 : 0);
+#else
+    (void)accepted;
+    (void)layout;
+#endif
+}
+
 }  // namespace pot
