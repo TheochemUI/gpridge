@@ -21,7 +21,10 @@ TEST(TilePoolTest, DecreasingBudgetsBoundSynchronousAndOverlappedCallbacks)
 {
     struct RestoreBudget {
         int value = gpr::linalg::tileThreadCount().load();
-        ~RestoreBudget() { gpr::linalg::tileThreadCount().store(value); }
+        ~RestoreBudget()
+        {
+            gpr::linalg::tileThreadCount().store(value);
+        }
     } restore;
     auto& pool = gpr::linalg::TilePool::instance();
     for (const bool overlap: {false, true}) {
