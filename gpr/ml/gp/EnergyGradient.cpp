@@ -10,6 +10,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/Distance.h"
+#include "../../linalg/ExactSum.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
@@ -1015,6 +1016,29 @@ void GaussianProcessRegression::
                                          1) += -gprior_lik(0, 0);
         }
     }
+    if (std::getenv("GPR_LOO_TRACE")) {
+        static int loo_trace_count = 0;
+        std::fprintf(stderr,
+                     "[loo-trace] eval=%d n=%lld theta=", loo_trace_count++,
+                     static_cast<long long>(n));
+        for (Eigen::Index j = 0; j < w.size(); ++j)
+            std::fprintf(stderr, " %.17g", w(j));
+        std::fprintf(stderr,
+                     "\n[loo-trace]   covnorm=%.17g covtrace=%.17g "
+                     "covsum=%.17g sigma2=%.17g rank=%d\n",
+                     noisy_cov.norm(), noisy_cov.trace(), noisy_cov.sum(),
+                     total_sigma2, loo_basis.rank());
+        std::fprintf(stderr, "[loo-trace]   S=");
+        for (Eigen::Index j = 0; j < loo_basis.singularValues().size(); ++j)
+            std::fprintf(stderr, " %.17g", loo_basis.singularValues()(j));
+        std::fprintf(stderr,
+                     "\n[loo-trace]   loo_data=%.17g eprior=%.17g "
+                     "energy=%.17g grad=",
+                     loo_data, eprior, energy_and_gradient.energy);
+        for (Eigen::Index j = 0; j < energy_and_gradient.gradient.size(); ++j)
+            std::fprintf(stderr, " %.17g", energy_and_gradient.gradient(j));
+        std::fprintf(stderr, "\n");
+    }
 }
 
 namespace {
@@ -1298,20 +1322,19 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     }
 #endif
 
-    // Rank r owns geometries with i % nprocs == r. The ordered reduction
-    // fixes the order of these partial sums for one process partition.
-    // Changing the rank count changes the locally rounded partial sums;
-    // the reduction cannot guarantee identical results across rank counts.
-    double local_sum = 0.0;
+    // Rank r owns geometries with i % nprocs == r. Each term is a
+    // deterministic double, so an exact accumulator merged by integer
+    // addition gives the same objective for every rank count.
+    linalg::ExactSum objective;
     for (Eigen::Index i = 0; i < n_geom; ++i) {
         if (static_cast<int>(i % nprocs) != rank) continue;
-        local_sum += evaluateLocalLooGeometryTerm(
-            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2);
+        objective.add(evaluateLocalLooGeometryTerm(
+            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2));
     }
 
 #ifdef GPR_LINALG_SCALAPACK
     if (nprocs > 1) {
-        backend().ordered_sum_bcast(&local_sum, 1);
+        backend().exact_sum_bcast(&objective, 1);
     }
 #endif
 
@@ -1319,7 +1342,7 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
-    return local_sum + eprior;
+    return objective.value() + eprior;
 }
 
 void GaussianProcessRegression::

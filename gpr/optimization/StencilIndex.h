@@ -566,15 +566,17 @@ NegativePairRejection rejectMeasuredNegativePair(
 }
 
 /// What the search does with the verdict of a complete stencil. A midpoint
-/// whose coarse stencil resolves a second negative mode is left by the
-/// order-one escape. A midpoint whose weak modes are not certified positive,
-/// or whose second negative mode is a weak mode (its curvature changes along
-/// the flat valley it spans, so the escape moves far for a tiny descent), is
-/// continued from along the weak mode, at most `maximum_continuations`
-/// times; after that a weak higher-order midpoint is left by the escape
-/// while `higher_order` allows it, and an uncertified one is returned with
-/// the verdict recorded, so a run that cannot certify a flat or zero mode
-/// ends and says so.
+/// with a second negative mode is left while `higher_order` allows it,
+/// whether the coarse stencil resolves that mode or the refinement of the
+/// weak block does, and returned with its verdict once the restarts are
+/// spent. A weak second negative mode is not continued from: its force is
+/// below the convergence threshold over the whole flat ridge, so a short
+/// continuation leaves the midpoint on it. A midpoint whose weak modes are
+/// only not
+/// certified positive is continued from along the softest weak mode, at
+/// most `maximum_continuations` times, and then returned with the verdict
+/// recorded, so a run that cannot certify a flat or zero mode ends and says
+/// so.
 enum class StencilAction {
     Accept,
     LeaveHigherOrder,
@@ -588,14 +590,13 @@ inline StencilAction nextStencilAction(bool higher_order,
                                        int& continuations,
                                        int maximum_continuations)
 {
-    if (higher_order && !weak_higher_order)
-        return StencilAction::LeaveHigherOrder;
-    if (!weak_higher_order && !weak_uncertified) return StencilAction::Accept;
+    if (higher_order) return StencilAction::LeaveHigherOrder;
+    if (weak_higher_order) return StencilAction::AcceptUncertified;
+    if (!weak_uncertified) return StencilAction::Accept;
     if (continuations < maximum_continuations) {
         ++continuations;
         return StencilAction::ContinueUncertified;
     }
-    if (higher_order) return StencilAction::LeaveHigherOrder;
     return StencilAction::AcceptUncertified;
 }
 
@@ -679,6 +680,78 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
             break;
         out = std::move(refined);
     }
+    return out;
+}
+
+/// Ritz curvatures of the mass-weighted Hessian on span(u, v), measured by
+/// central differences of the gradient (four calls). By Courant--Fischer
+/// the second-smallest curvature of the whole Hessian is at most the larger
+/// Ritz curvature on any two-dimensional subspace, so a pair whose larger
+/// Ritz curvature is below minus the finite-difference resolution proves a
+/// second negative mode without the complete stencil. u and v are Cartesian
+/// directions; the pair is orthonormalized in the mass-weighted metric.
+struct PairRitzProbe {
+    bool measured = false;
+    double lower = 0.0;
+    double upper = 0.0;
+    /// Half the asymmetry of the measured 2 x 2 block.
+    double asymmetry = 0.0;
+    /// The four displaced points (columns) and their gradients (rows).
+    Eigen::MatrixXd points;
+    Eigen::MatrixXd gradients;
+};
+
+template <typename Gradients>
+PairRitzProbe probePairRitz(const Eigen::VectorXd& center,
+                            const Eigen::VectorXd& masses,
+                            const Eigen::VectorXd& u, const Eigen::VectorXd& v,
+                            double step, const Gradients& gradients)
+{
+    PairRitzProbe out;
+    const Eigen::Index dof = center.size();
+    if (masses.size() * 3 != dof || u.size() != dof || v.size() != dof ||
+        !(step > 0.0))
+        return out;
+    Eigen::VectorXd root(dof);
+    for (Eigen::Index k = 0; k < dof; ++k)
+        root(k) = std::sqrt(masses(k / 3));
+    Eigen::VectorXd yu = root.cwiseProduct(u);
+    if (!(yu.norm() > 0.0)) return out;
+    yu.normalize();
+    Eigen::VectorXd yv = root.cwiseProduct(v);
+    yv -= yu.dot(yv) * yu;
+    if (!(yv.norm() > 1e-8)) return out;
+    yv.normalize();
+    out.points.resize(dof, 4);
+    const Eigen::VectorXd xu = yu.cwiseQuotient(root);
+    const Eigen::VectorXd xv = yv.cwiseQuotient(root);
+    out.points.col(0) = center + step * xu;
+    out.points.col(1) = center - step * xu;
+    out.points.col(2) = center + step * xv;
+    out.points.col(3) = center - step * xv;
+    out.gradients = gradients(out.points);
+    if (out.gradients.rows() != 4 || out.gradients.cols() != dof ||
+        !out.gradients.allFinite())
+        return out;
+    // H_mw y = M^{-1/2} H x, H x by the central difference.
+    const Eigen::VectorXd hu =
+        ((out.gradients.row(0) - out.gradients.row(1)).transpose() /
+         (2.0 * step))
+            .cwiseQuotient(root);
+    const Eigen::VectorXd hv =
+        ((out.gradients.row(2) - out.gradients.row(3)).transpose() /
+         (2.0 * step))
+            .cwiseQuotient(root);
+    const double a = yu.dot(hu);
+    const double d = yv.dot(hv);
+    const double b_uv = yu.dot(hv);
+    const double b_vu = yv.dot(hu);
+    const double b = 0.5 * (b_uv + b_vu);
+    const double radius = std::hypot(0.5 * (a - d), b);
+    out.lower = 0.5 * (a + d) - radius;
+    out.upper = 0.5 * (a + d) + radius;
+    out.asymmetry = 0.5 * std::abs(b_uv - b_vu);
+    out.measured = std::isfinite(out.lower) && std::isfinite(out.upper);
     return out;
 }
 

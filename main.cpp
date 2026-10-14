@@ -8,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -32,6 +33,7 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/optimization/StencilIndex.h"
+#include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
@@ -55,6 +57,7 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 }
 #endif
 #include "gpr/AbiReport.h"
+#include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
 #include "rgpot/LennardJones/LJPot.hpp"
 #ifdef RGPOT_HAS_XTB
@@ -537,6 +540,8 @@ struct CliArgs {
     int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
     bool nn_auto = true;     // --radius-only disables radius-seeded NN default
     int linalg_threads = 1;  // --linalg-threads
+    gpr::linalg::DistributedFactorization linalg_mode =
+        gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
     long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
     int kernel_threads = 1;       // --kernel-threads
     std::string environment_gpu_library;
@@ -601,6 +606,9 @@ struct CliArgs {
         -1.0;                            // --variance-accept-tau-relative
     double theta_shift_skip_tol = 0.0;   // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;  // --theta-shift-skip-auto
+    bool gp_map_warm_start = false;      // --gp-map-warm-start
+    int scalapack_block_size = 0;        // --scalapack-block-size
+    int scalapack_nprow = 0;             // --scalapack-nprow
     bool gp_anneal_stage = false;        // --gp-anneal-stage
     int gp_anneal_budget = 0;            // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;          // --gp-anneal-replicas
@@ -698,8 +706,14 @@ CliArgs parseCli(int argc, char** argv)
     Parser parser;
 
     parser.add(Option("--training-product-library")
-                   .argName("PATH")
-                   .help("Scheme II GPU library for training matrix products.")
+                   .argName("PATH|scheme2:ENGINE")
+                   .help("Scheme II product for training matrices: a GPU "
+                         "library path, or scheme2:fp64 / scheme2:int8 for "
+                         "the CPU engines (options :moduli=N :bits=B "
+                         ":provider=mkl|onednn|builtin :library=PATH). With "
+                         "--linalg-mode reproducible the distributed tile "
+                         "factorization and solves take their products from "
+                         "the CPU engine.")
                    .handler([&](std::string_view value) {
                        args.training_product_library = value;
                    }));
@@ -978,8 +992,7 @@ CliArgs parseCli(int argc, char** argv)
             .argName("COUNT")
             .help("continuations along the softest weak mode from a midpoint "
                   "whose weak modes the complete stencil cannot certify "
-                  "positive or whose second negative mode is weak; default 3; "
-                  "0 returns or leaves it at once")
+                  "positive; default 3; 0 returns it at once")
             .handler([&](std::string_view value) {
                 const double count = parseCliDouble(value);
                 if (!(count >= 0.0) || count != std::floor(count) ||
@@ -1100,6 +1113,21 @@ CliArgs parseCli(int argc, char** argv)
                   "(default 1)")
             .handler([&](std::string_view value) {
                 args.linalg_threads = parseCliInt(value);
+            }));
+    parser.add(
+        Option("--linalg-mode")
+            .argName("NAME")
+            .help("distributed factorization: reproducible (tile-ordered "
+                  "kernels, same bits at every rank and thread count) or "
+                  "library (ScaLAPACK/SLATE routines, threaded BLAS); "
+                  "default reproducible")
+            .handler([&](std::string_view value) {
+                const auto mode =
+                    gpr::linalg::parseDistributedFactorization(value);
+                if (!mode)
+                    throw std::invalid_argument(
+                        "--linalg-mode requires reproducible or library");
+                args.linalg_mode = *mode;
             }));
     parser.add(
         Option("--oracle-batch-chunk")
@@ -1247,6 +1275,42 @@ CliArgs parseCli(int argc, char** argv)
                            auto s = *v;
                            if (s == "false" || s == "0")
                                args.theta_shift_skip_auto = false;
+                       }
+                   }));
+    parser.add(Option("--scalapack-block-size")
+                   .argName("N")
+                   .help("ScaLAPACK block size of the distributed kernel "
+                         "factorization; 0 uses the backend default")
+                   .handler([&](std::string_view value) {
+                       args.scalapack_block_size = parseCliInt(value);
+                       if (args.scalapack_block_size < 0)
+                           throw std::invalid_argument(
+                               "--scalapack-block-size requires a "
+                               "non-negative integer");
+                   }));
+    parser.add(Option("--scalapack-nprow")
+                   .argName("N")
+                   .help("ScaLAPACK process-grid row count; 0 uses the "
+                         "backend default")
+                   .handler([&](std::string_view value) {
+                       args.scalapack_nprow = parseCliInt(value);
+                       if (args.scalapack_nprow < 0)
+                           throw std::invalid_argument(
+                               "--scalapack-nprow requires a non-negative "
+                               "integer");
+                   }));
+    parser.add(Option("--gp-map-warm-start")
+                   .argName("[BOOL]")
+                   .help("transplant the previous MAP fit's curvature record "
+                         "into the next fit (taken when it describes the new "
+                         "objective); false opens each fit afresh at the "
+                         "previous optimum [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.gp_map_warm_start = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0")
+                               args.gp_map_warm_start = false;
                        }
                    }));
     parser.add(Option("--gp-anneal-stage")
@@ -1963,6 +2027,10 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setRgminInitialLogMove(cli.gp_initial_log_move);
     gp->setRgminInitialLogMoveWholeSession(
         cli.gp_initial_log_move_whole_session);
+    gp->setRgminWarmStart(cli.gp_map_warm_start);
+    if (cli.scalapack_block_size > 0)
+        gp->setScalapackBlockSize(cli.scalapack_block_size);
+    if (cli.scalapack_nprow > 0) gp->setScalapackNprow(cli.scalapack_nprow);
     gp->setSkipUnchangedSubsetFit(cli.skip_unchanged_subset_fit);
     gp->setKappaMax(cli.kappa_max);
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
@@ -2388,10 +2456,70 @@ struct StencilVerdict {
     double weak_length = 0.0;
     Eigen::MatrixXd cartesian_hessian;
     Eigen::VectorXd kick;
+    /// The second negative mode is weak, or coarse within twice the
+    /// resolution; such a midpoint is left by a measured second-order
+    /// refinement from the stencil Hessian.
+    bool soft_higher_order = false;
     gpr::Observation refinement_rows;
     int refinement_calls = 0;
     int stencil_calls = 0;
+    /// Finite-difference resolution of the stencil's mass-weighted Hessian.
+    double resolution = 0.0;
 };
+
+/// The weak-pair probe at a midpoint reached by a weak-mode continuation:
+/// gpr::optim::probePairRitz on the dimer's mode and the continued weak
+/// direction, with the oracle rows it measured.
+struct WeakPairProbe {
+    gpr::optim::PairRitzProbe ritz;
+    int calls = 0;
+    gpr::Observation rows;
+};
+
+WeakPairProbe probeWeakPair(const CliArgs& cli, const atmd::AtomicDimer& dimer,
+                            const std::array<double, 9>& cell,
+                            pot::PotentialWrapper& potential,
+                            const Eigen::VectorXd& weak_direction)
+{
+    WeakPairProbe out;
+    const auto& atoms = dimer.atoms_config;
+    gpr::Coord positions;
+    aux::ProblemSetUp setup;
+    setup.updateConf(dimer.getFinalCoordOfMidPoint().transpose(), atoms,
+                     positions);
+    const gpr::Coord& orientation = dimer.getFinalOrientation();
+    if (orientation.rows() < 1 || orientation.cols() != positions.cols())
+        return out;
+    std::vector<int> numbers(atoms.atomicNrs.data(),
+                             atoms.atomicNrs.data() + atoms.atomicNrs.size());
+    int local_calls = 0;
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        const Eigen::Index dof = points.rows();
+        Eigen::MatrixXd rows(points.cols(), dof);
+        out.rows.R.resize(points.cols(), dof);
+        out.rows.E.resize(points.cols(), 1);
+        out.rows.G.resize(points.cols(), dof);
+        for (Eigen::Index i = 0; i < points.cols(); ++i) {
+            const Eigen::VectorXd point = points.col(i);
+            double energy = 0.0;
+            Eigen::VectorXd forces(dof);
+            ++local_calls;
+            potential.force(numbers.size(), point.data(), numbers.data(),
+                            forces.data(), &energy, nullptr, cell.data());
+            rows.row(i) = -forces.transpose();
+            out.rows.R.row(i) = point.transpose();
+            out.rows.E(i, 0) = energy;
+            out.rows.G.row(i) = rows.row(i);
+        }
+        return rows;
+    };
+    out.ritz = gpr::optim::probePairRitz(
+        positions.row(0).transpose(), atoms.atomic_masses,
+        orientation.row(0).transpose(), weak_direction, cli.oracle_stencil_step,
+        gradients);
+    out.calls = gpr::neb::reduceOracleProviderCalls(local_calls);
+    return out;
+}
 
 bool measureDimerOracleStencil(const CliArgs& cli,
                                const atmd::AtomicDimer& dimer,
@@ -2433,6 +2561,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         const Eigen::VectorXd& masses = atoms.atomic_masses;
         const auto index =
             gpr::optim::analyzeStencilIndex(columns, center, masses);
+        verdict->resolution = index.resolution;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             const auto state =
                 gpr::neb::detail::evaluateOwnedOraclePositions(points, oracle);
@@ -2486,6 +2615,14 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             verdict->cartesian_hessian =
                 root.asDiagonal() * certificate.hessian * root.asDiagonal();
             verdict->kick = certificate.escape.cwiseQuotient(root).normalized();
+            // A coarse second negative curvature within twice the
+            // resolution is as flat on the force scale as a weak one: the
+            // force along it stays below the threshold over displacements
+            // much longer than a dimer step.
+            verdict->soft_higher_order =
+                certificate.weak_higher_order ||
+                certificate.negative_pair_upper - index.resolution >=
+                    -2.0 * index.resolution;
         }
         if (shouldReportProcessStatus())
             std::cout << "Cartesian saddle certificate: first_order="
@@ -2527,7 +2664,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
 // main
 // ---------------------------------------------------------------------------
 
-int main(int argc, char** argv)
+static int runGprd(int argc, char** argv)
 {
     // BLAS threading default: this binary parallelizes across MPI
     // ranks, and the GP host code issues large numbers of small dense
@@ -2544,11 +2681,21 @@ int main(int argc, char** argv)
 
     auto cli = parseCli(argc, argv);
     gpr::abi::requireAllOrExit();
-    if (shouldReportProcessStatus())
+    if (shouldReportProcessStatus()) {
         for (const auto& line: gpr::abi::reportLines())
             std::cout << line << "\n";
+        std::cout << gpr::startup::annealLine(cli.gp_anneal_stage) << "\n";
+    }
 
+    gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
+    gpr::linalg::configureTileThreads(cli.linalg_threads);
+    if (shouldReportProcessStatus())
+        std::cout << gpr::startup::linalgLine(
+                         gpr::linalg::distributedFactorizationName(
+                             cli.linalg_mode),
+                         cli.linalg_threads)
+                  << "\n";
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");
@@ -2577,8 +2724,50 @@ int main(int argc, char** argv)
                 : 0;
         long index_check_calls = 0;
         int weak_continuations = 0;
+        // The last continuation: its direction, length and the resolution
+        // of the stencil that chose it.
+        Eigen::VectorXd continued_direction;
+        double continued_length = 0.0;
+        double continued_resolution = 0.0;
         for (Eigen::Index round = 0;; ++round) {
             if (!atomic_dimer.getConverged()) break;
+            // A midpoint reached by a weak-mode continuation is refused by
+            // the four-call weak-pair probe while the pair still carries a
+            // second negative curvature; the complete stencil is measured
+            // only where the probe cannot refuse, or once the
+            // continuations are spent.
+            if (continued_direction.size() > 0 &&
+                weak_continuations < cli.weak_mode_continuations) {
+                const auto probe =
+                    probeWeakPair(cli, atomic_dimer, validation_cell, potential,
+                                  continued_direction);
+                index_check_calls += probe.calls;
+                const double tolerance =
+                    std::max(continued_resolution, probe.ritz.asymmetry);
+                if (probe.ritz.measured && probe.ritz.upper < -tolerance) {
+                    if (shouldReportProcessStatus())
+                        std::cout << "Weak-pair probe: Ritz curvatures "
+                                  << std::setprecision(8) << probe.ritz.lower
+                                  << ", " << probe.ritz.upper << " below -"
+                                  << tolerance << " in " << probe.calls
+                                  << " calls; second negative mode, "
+                                     "continuing without the complete "
+                                     "stencil.\n";
+                    ++weak_continuations;
+                    if (!atomic_dimer.restartAlongWeakMode(
+                            continued_direction, continued_length, probe.rows,
+                            potential))
+                        break;
+                    atomic_dimer.execute(potential);
+                    continue;
+                }
+                if (shouldReportProcessStatus() && probe.ritz.measured)
+                    std::cout << "Weak-pair probe: Ritz curvatures "
+                              << std::setprecision(8) << probe.ritz.lower
+                              << ", " << probe.ritz.upper << " (tolerance "
+                              << tolerance << ") in " << probe.calls
+                              << " calls; measuring the complete stencil.\n";
+            }
             StencilVerdict verdict;
             oracle_stencil_ok = measureDimerOracleStencil(
                 cli, atomic_dimer, validation_cell, potential, &verdict);
@@ -2594,12 +2783,12 @@ int main(int argc, char** argv)
                               : verdict.weak_uncertified ? "uncertified"
                                                          : "certified")
                           << ".\n";
-            // A midpoint whose weak modes the stencil cannot certify
-            // positive, or whose second negative mode is a weak mode, is
-            // continued from along the softest weak mode, where its
-            // curvature rises, a bounded number of times; a higher-order
-            // midpoint is left by the order-one search while the restarts
-            // allow.
+            // A higher-order midpoint is left while the restarts allow: by
+            // a measured second-order refinement from the stencil Hessian
+            // when its second negative mode is soft, by the order-one search
+            // otherwise. A midpoint whose weak modes the stencil cannot
+            // certify positive is continued from along the softest weak
+            // mode, where its curvature rises, a bounded number of times.
             const auto action = gpr::optim::nextStencilAction(
                 verdict.higher_order && round < restarts,
                 verdict.weak_higher_order, verdict.weak_uncertified,
@@ -2636,14 +2825,29 @@ int main(int argc, char** argv)
                 // Bounded continuation leaves index certification to the
                 // complete stencil. The higher-order escape enables the
                 // broader in-search recovery path.
+                continued_direction = verdict.weak_direction;
+                continued_length = verdict.weak_length;
+                continued_resolution = verdict.resolution;
                 if (!atomic_dimer.restartAlongWeakMode(
                         verdict.weak_direction, verdict.weak_length,
                         verdict.refinement_rows, potential))
                     break;
-            } else if (!atomic_dimer.restartFromHigherOrderPoint(
-                           verdict.cartesian_hessian, verdict.kick,
-                           verdict.refinement_rows, potential)) {
-                break;
+            } else if (verdict.soft_higher_order) {
+                // The second negative mode is soft: the stencil Hessian
+                // seeds a measured second-order refinement, and the
+                // refinement rows, all within one stencil step of the
+                // midpoint it leaves, stay out of the training set.
+                continued_direction.resize(0);
+                if (!atomic_dimer.refineSaddleFromMeasuredHessian(
+                        verdict.cartesian_hessian, potential))
+                    break;
+            } else {
+                // A higher-order restart leaves the continued line.
+                continued_direction.resize(0);
+                if (!atomic_dimer.restartFromHigherOrderPoint(
+                        verdict.cartesian_hessian, verdict.kick,
+                        verdict.refinement_rows, potential))
+                    break;
             }
             atomic_dimer.execute(potential);
         }
@@ -2813,6 +3017,12 @@ int main(int argc, char** argv)
             request.engine_dir = cli.engine_dir;
             request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
             request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+            // The reporting rank hashes the model on a worker thread while
+            // the engine loads it; the other ranks state no digest.
+            const bool reporting = shouldReportProcessStatus();
+            std::shared_future<std::string> model_digest;
+            if (reporting)
+                model_digest = pot::startModelDigest(request.model_path);
             std::string engine_error;
             pot::EngineBinding binding;
             std::shared_ptr<pot::EnginePotential> engine =
@@ -2823,12 +3033,12 @@ int main(int argc, char** argv)
                 mpi_lifetime.finalize();
                 return 1;
             }
-            const pot::EngineReport engine_report =
-                pot::reportEngine(*engine, binding);
-            if (shouldReportProcessStatus()) {
+            if (reporting) {
+                const pot::EngineReport engine_report =
+                    pot::reportEngine(*engine, binding, model_digest.get());
                 std::cout << pot::formatEngineReport(engine_report) << "\n";
+                pot::recordEngineProvenance(engine_report);
             }
-            pot::recordEngineProvenance(engine_report);
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
             // The engine library maps the same libtorch this binary links, so
             // its thread count is the one set here.
@@ -2881,6 +3091,15 @@ int main(int argc, char** argv)
 #ifdef RGPOT_HAS_UMA
             if (cli.model_path.empty()) {
                 std::cerr << "Error: --model required for uma/omol potential\n";
+                mpi_lifetime.finalize();
+                return 1;
+            }
+            // A package compiled for CPU extensions this host lacks would
+            // stop at its first force call with SIGILL.
+            try {
+                pot::requireAotiPackageRunsOnHost(cli.model_path);
+            } catch (const std::exception& error) {
+                std::cerr << "Error: " << error.what() << '\n';
                 mpi_lifetime.finalize();
                 return 1;
             }
@@ -3046,6 +3265,54 @@ int main(int argc, char** argv)
                   << atomic_dimer.getFinalForceNormForConvergence() << '\n';
     }
 
+    if (shouldReportProcessStatus()) {
+        // Where the host time went, from the model's phase timers, in the
+        // band driver's format: the hyperparameter objective, the
+        // factorizations of the conditioned model, the predictions, the
+        // residual model, and the oracle, so a campaign's breakdown closes.
+        std::cout << "communication_seconds="
+                  << gpr::PhaseTimers::communication_seconds << "\n";
+        std::cout << "GP phase times: objective "
+                  << gpr::PhaseTimers::objective_seconds << "s across "
+                  << gpr::PhaseTimers::objective_count
+                  << " evaluations (assembly "
+                  << gpr::PhaseTimers::assembly_seconds << "s, gradient "
+                  << gpr::PhaseTimers::gradient_seconds << "s); factorization "
+                  << gpr::PhaseTimers::factorization_seconds << "s across "
+                  << gpr::PhaseTimers::factorization_count << " (cholesky "
+                  << gpr::PhaseTimers::cholesky_seconds << "s); predict "
+                  << gpr::PhaseTimers::predict_seconds << "s across "
+                  << gpr::PhaseTimers::predict_count << " (variance "
+                  << gpr::PhaseTimers::variance_seconds << "s across "
+                  << gpr::PhaseTimers::variance_count << "); residual "
+                  << gpr::PhaseTimers::residual_seconds << "s, correction "
+                  << gpr::PhaseTimers::correction_seconds << "s, conditioning "
+                  << gpr::PhaseTimers::condition_seconds << "s, subset "
+                  << gpr::PhaseTimers::subset_seconds << "s, support "
+                  << gpr::PhaseTimers::support_seconds << "s (refit "
+                  << gpr::PhaseTimers::support_refit_seconds
+                  << "s), projection "
+                  << (gpr::PhaseTimers::projection_assembly_seconds +
+                      gpr::PhaseTimers::projection_factor_seconds +
+                      gpr::PhaseTimers::projection_cross_seconds +
+                      gpr::PhaseTimers::projection_solve_seconds +
+                      gpr::PhaseTimers::projection_schur_seconds)
+                  << "s across " << gpr::PhaseTimers::projection_count
+                  << ", oracle " << gpr::PhaseTimers::oracle_seconds << "s\n";
+    }
     mpi_lifetime.finalize();
     return exit_code;
+}
+
+int main(int argc, char** argv)
+{
+    // An exception that escapes the driver ends the run with its message
+    // and exit status 1, not std::terminate's abort and core dump.
+    try {
+        return runGprd(argc, argv);
+    } catch (const std::exception& error) {
+        return gpr::reportFatal("gprd", error.what());
+    } catch (...) {
+        return gpr::reportFatal("gprd", "unknown exception");
+    }
 }

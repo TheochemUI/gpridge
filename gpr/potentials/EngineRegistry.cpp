@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <stdexcept>
 
+#include "AotiPackageIsa.h"
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/Sha256.h"
@@ -218,6 +220,12 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
                 err = "--model is required for '" + request.potential + "'";
                 return false;
             }
+            try {
+                requireAotiPackageRunsOnHost(request.model_path);
+            } catch (const std::exception& error) {
+                err = error.what();
+                return false;
+            }
             auto params = message.initRoot<::UmaParams>();
             params.setModelPath(request.model_path);
             params.setTaskName(request.task_name);
@@ -333,16 +341,34 @@ std::unique_ptr<EnginePotential> openEngine(const EngineRequest& request,
 EngineReport reportEngine(const EnginePotential& engine,
                           const EngineBinding& binding)
 {
+    return reportEngine(engine, binding,
+                        binding.model_path.empty()
+                            ? std::string()
+                            : gpr::sha256File(binding.model_path));
+}
+
+EngineReport reportEngine(const EnginePotential& engine,
+                          const EngineBinding& binding,
+                          const std::string& model_sha256)
+{
     EngineReport report;
     report.library = engine.library();
     report.resolved_path = engine.resolvedPath();
     report.params_arm = binding.params_arm;
     report.abi_version = engine.abiVersion();
     report.model_path = binding.model_path;
-    if (!binding.model_path.empty()) {
-        report.model_sha256 = gpr::sha256File(binding.model_path);
-    }
+    if (!binding.model_path.empty()) report.model_sha256 = model_sha256;
     return report;
+}
+
+std::shared_future<std::string> startModelDigest(const std::string& model_path)
+{
+    if (model_path.empty()) {
+        std::promise<std::string> empty;
+        empty.set_value(std::string());
+        return empty.get_future().share();
+    }
+    return std::async(std::launch::async, gpr::sha256File, model_path).share();
 }
 
 std::string formatEngineReport(const EngineReport& report)

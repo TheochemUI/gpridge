@@ -23,6 +23,7 @@
 
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
+#include "../../linalg/ExactSum.h"
 #include "../../linalg/ScalapackBackend.h"
 #endif
 
@@ -657,8 +658,6 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                           Eigen::RowMajor>
                 mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                          Eigen::RowMajor>::Zero(N_im, D);
-            bool reduce_alpha_k_mean = false;
-
             const auto predict_full_training_set = [&]() {
                 sexpat_cov_func->predictMeanAlphaK(
                     R_matrix.topRows(num_train_pts), image1.R,
@@ -666,68 +665,84 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                     mu_G_out);
             };
 
-            if (!training_cholesky_is_distributed_ || num_train_pts <= 64) {
-                // Fast single-rank path: no slicing, no reduce. The
-                // multi-rank slicing path copies (D + 1) * num_train_pts
-                // doubles per call into a freshly-allocated
-                // alpha_G_flat_slice, which is material at np=1.
-                // A few dozen rows are also cheaper to contract on every
-                // rank than to slice and reduce. The contraction is linear,
-                // so that local full sum is the reduced answer.
+            // The training points are contracted in chunks of a fixed size
+            // that does not depend on the rank count. A chunk is evaluated
+            // whole on one rank, so its partial means are a function of its
+            // contents alone, and the chunk partials enter exact accumulators
+            // whose merge is an integer sum. The reduced mean therefore
+            // carries the same bits at every rank count, at one rank as well,
+            // which contracts every chunk itself. A training set of one chunk
+            // is the full contraction.
+            constexpr Eigen::Index kAlphaKChunk = 64;
+            const Eigen::Index chunks =
+                (num_train_pts + kAlphaKChunk - 1) / kAlphaKChunk;
+            if (chunks <= 1) {
                 predict_full_training_set();
             } else {
-                auto& alpha_st = backend().distributed();
-                alpha_st.initialize();
-                const int mpi_np = alpha_st.nprocs();
-                const int mpi_rank = alpha_st.myrank();
-
-                // Multi-rank: partition the training-point loop across
-                // ranks. predictMeanAlphaK is linear in i for both
-                // mu_E and A_p (which drives mu_G), so per-rank
-                // partial sums summed via ordered_sum_bcast equal the
-                // full-train answer.
-                if (mpi_np <= 1) {
-                    predict_full_training_set();
-                } else {
-                    const Eigen::Index per_rank =
-                        (num_train_pts + mpi_np - 1) / mpi_np;
-                    const Eigen::Index slice_start = std::min<Eigen::Index>(
-                        mpi_rank * per_rank, num_train_pts);
+                int mpi_np = 1, mpi_rank = 0;
+                if (training_cholesky_is_distributed_) {
+                    auto& alpha_st = backend().distributed();
+                    alpha_st.initialize();
+                    mpi_np = alpha_st.nprocs();
+                    mpi_rank = alpha_st.myrank();
+                }
+                std::vector<linalg::ExactSum> mean_E(
+                    static_cast<std::size_t>(N_im));
+                std::vector<linalg::ExactSum> mean_G(
+                    static_cast<std::size_t>(N_im * D));
+                Eigen::VectorXd mu_E_chunk(N_im);
+                Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                              Eigen::RowMajor>
+                    mu_G_chunk(N_im, D);
+                Eigen::VectorXd alpha_G_flat_slice;
+                for (Eigen::Index chunk = mpi_rank; chunk < chunks;
+                     chunk += mpi_np) {
+                    const Eigen::Index slice_start = chunk * kAlphaKChunk;
                     const Eigen::Index slice_count = std::min<Eigen::Index>(
-                        per_rank, num_train_pts - slice_start);
-
-                    if (slice_count > 0) {
-                        const EigenMatrix x_train_slice =
-                            R_matrix.middleRows(slice_start, slice_count);
-                        const Eigen::VectorXd alpha_E_slice =
-                            a_unpermuted.segment(slice_start, slice_count);
-
-                        // Re-pack alpha_G_flat for the train-slice layout
-                        // predictMeanAlphaK expects: entry
-                        // [d * slice_count + i] = full alpha
-                        // [d * num_train_full + (slice_start + i)].
-                        Eigen::VectorXd alpha_G_flat_slice(slice_count *
-                                                           (D + 1));
-                        for (Eigen::Index d = 0; d <= D; ++d) {
-                            alpha_G_flat_slice.segment(d * slice_count,
-                                                       slice_count) =
-                                a_unpermuted.segment(
-                                    d * num_train_pts + slice_start,
-                                    slice_count);
-                        }
-
-                        sexpat_cov_func->predictMeanAlphaK(
-                            x_train_slice, image1.R, alpha_E_slice,
-                            alpha_G_flat_slice, mu_E_out, mu_G_out);
+                        kAlphaKChunk, num_train_pts - slice_start);
+                    const EigenMatrix x_train_slice =
+                        R_matrix.middleRows(slice_start, slice_count);
+                    const Eigen::VectorXd alpha_E_slice =
+                        a_unpermuted.segment(slice_start, slice_count);
+                    // Re-pack alpha_G_flat for the train-slice layout
+                    // predictMeanAlphaK expects: entry
+                    // [d * slice_count + i] = full alpha
+                    // [d * num_train_full + (slice_start + i)].
+                    alpha_G_flat_slice.resize(slice_count * (D + 1));
+                    for (Eigen::Index d = 0; d <= D; ++d) {
+                        alpha_G_flat_slice.segment(d * slice_count,
+                                                   slice_count) =
+                            a_unpermuted.segment(
+                                d * num_train_pts + slice_start, slice_count);
                     }
-                    // slice_count == 0 ranks keep mu_E_out / mu_G_out at zero.
-                    reduce_alpha_k_mean = true;
+                    mu_E_chunk.setZero();
+                    mu_G_chunk.setZero();
+                    sexpat_cov_func->predictMeanAlphaK(
+                        x_train_slice, image1.R, alpha_E_slice,
+                        alpha_G_flat_slice, mu_E_chunk, mu_G_chunk);
+                    for (Eigen::Index m = 0; m < N_im; ++m) {
+                        mean_E[static_cast<std::size_t>(m)].add(mu_E_chunk(m));
+                        for (Eigen::Index d = 0; d < D; ++d)
+                            mean_G[static_cast<std::size_t>(m * D + d)].add(
+                                mu_G_chunk(m, d));
+                    }
+                }
+                if (mpi_np > 1) {
+                    backend().exact_sum_bcast(mean_E.data(),
+                                              static_cast<int>(mean_E.size()));
+                    backend().exact_sum_bcast(mean_G.data(),
+                                              static_cast<int>(mean_G.size()));
+                }
+                for (Eigen::Index m = 0; m < N_im; ++m) {
+                    mu_E_out(m) = mean_E[static_cast<std::size_t>(m)].value();
+                    for (Eigen::Index d = 0; d < D; ++d)
+                        mu_G_out(m, d) =
+                            mean_G[static_cast<std::size_t>(m * D + d)].value();
                 }
             }
 
-            // Splice partial (or full, for np=1) mu_E + mu_G into
-            // alpha_k_mean using the column-major (m, d) layout
-            // matching image1.E / image1.G downstream.
+            // Splice mu_E + mu_G into alpha_k_mean using the column-major
+            // (m, d) layout matching image1.E / image1.G downstream.
             for (Index_t m = 0; m < N_im; ++m) {
                 alpha_k_mean(m) += mu_E_out(m);
             }
@@ -735,10 +750,6 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 for (Index_t m = 0; m < N_im; ++m) {
                     alpha_k_mean(N_im + d * N_im + m) += mu_G_out(m, d);
                 }
-            }
-            if (reduce_alpha_k_mean) {
-                backend().ordered_sum_bcast(
-                    alpha_k_mean.data(), static_cast<int>(alpha_k_mean.size()));
             }
             EG_R_local += alpha_k_mean;
         } else {

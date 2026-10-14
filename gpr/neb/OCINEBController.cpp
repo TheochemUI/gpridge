@@ -12,6 +12,8 @@
 #include <limits>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include "../auxiliary/MlflowFileStore.h"
@@ -5164,9 +5166,19 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
         result.band_midpoint_segment = -1;
         if (!neb_config.band_midpoint_certificate) return;
         int midpoint_calls = 0;
-        const auto mid = certifyBandMidpointsMeasured(
-            session, *result.neb_result.path, neb_config.conv_tol, oracle,
-            result.neb_result.path->numImages() - 1, &midpoint_calls);
+        BandMidpointCertificate mid;
+        try {
+            mid = certifyBandMidpointsMeasured(
+                session, *result.neb_result.path, neb_config.conv_tol, oracle,
+                result.neb_result.path->numImages() - 1, &midpoint_calls);
+        } catch (const OracleSessionRestartRequested&) {
+            throw;
+        } catch (const std::exception& error) {
+            // A refused midpoint leaves the certificate unevaluated.
+            std::cout << "[ocineb] band midpoint certificate refused by the "
+                         "oracle: "
+                      << error.what() << std::endl;
+        }
         result.neb_result.oracle_calls += midpoint_calls;
         result.neb_result.oracle_calls_outer += midpoint_calls;
         result.band_midpoint_evaluated = mid.evaluated;
@@ -5194,12 +5206,29 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             if (!image.evaluated ||
                 image.gradient.size() != image.positions.size())
                 break;
-            const auto cert = certifyClimbingImageIndex(
-                oracle, session, image.positions, image.energy, image.gradient,
-                neb_config.ci_stencil_step > 0.0 ? neb_config.ci_stencil_step
-                                                 : 0.01,
-                neb_config.lbfgs_max_move, neb_config.conv_tol,
-                &neb_config.batch_oracle, neb_config.oracle_batch_chunk);
+            ClimbingImageIndexCertificate cert;
+            try {
+                cert = certifyClimbingImageIndex(
+                    oracle, session, image.positions, image.energy,
+                    image.gradient,
+                    neb_config.ci_stencil_step > 0.0
+                        ? neb_config.ci_stencil_step
+                        : 0.01,
+                    neb_config.lbfgs_max_move, neb_config.conv_tol,
+                    &neb_config.batch_oracle, neb_config.oracle_batch_chunk);
+            } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const std::exception& error) {
+                // A refused stencil leaves the index unmeasured; the
+                // image is not certified.
+                std::cout << "[ocineb] index certificate refused by the "
+                             "oracle: "
+                          << error.what() << std::endl;
+                result.ci_index_evaluated = false;
+                result.ci_index_certified = false;
+                result.ci_index_attempts = attempt + 1;
+                break;
+            }
             gpr::PhaseTimers::notePeak("after_certificate");
             certificate_calls += cert.oracle_calls;
             result.ci_index_evaluated = cert.evaluated;
@@ -5265,13 +5294,24 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 // The point's index is two but the stationary point's is
                 // undetermined: converge the image to the certificate's
                 // force target on the surrogate and certify again.
-                const auto polished = polishSaddleOnSurrogate(
-                    oracle, session, image.positions, image.energy,
-                    image.gradient, cert.polish_force_target,
-                    std::max(1, neb_config.n_atoms), neb_config.lbfgs_max_move,
-                    neb_config.ci_stencil_step > 0.0
-                        ? neb_config.ci_stencil_step
-                        : 0.01);
+                SaddlePolishResult polished;
+                try {
+                    polished = polishSaddleOnSurrogate(
+                        oracle, session, image.positions, image.energy,
+                        image.gradient, cert.polish_force_target,
+                        std::max(1, neb_config.n_atoms),
+                        neb_config.lbfgs_max_move,
+                        neb_config.ci_stencil_step > 0.0
+                            ? neb_config.ci_stencil_step
+                            : 0.01);
+                } catch (const OracleSessionRestartRequested&) {
+                    throw;
+                } catch (const std::exception& error) {
+                    std::cout << "[ocineb] index certificate polish refused "
+                                 "by the oracle: "
+                              << error.what() << std::endl;
+                    break;
+                }
                 certificate_calls += polished.oracle_calls;
                 std::cout << "[ocineb] index certificate polish: force "
                           << polished.initial_max_atom_force << " -> "
@@ -5295,9 +5335,21 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             // the same independent index certificate. A failed recovery or
             // midpoint certificate restarts the band from the measured seed.
             const double e_refused = image.energy;
-            const auto [e_d, g_d] = detail::evaluateOieOraclePosition(
-                cert.displaced_positions, oracle);
+            double e_d = std::numeric_limits<double>::quiet_NaN();
+            Eigen::VectorXd g_d;
             ++certificate_calls;
+            try {
+                std::tie(e_d, g_d) = detail::evaluateOieOraclePosition(
+                    cert.displaced_positions, oracle);
+            } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const std::exception& error) {
+                // The escape geometry was refused: the certificate stays
+                // failed and the band keeps its measured climbing image.
+                std::cout << "[ocineb] index escape refused by the oracle: "
+                          << error.what() << std::endl;
+                break;
+            }
             if (!std::isfinite(e_d) || g_d.size() != image.positions.size() ||
                 !g_d.allFinite())
                 break;

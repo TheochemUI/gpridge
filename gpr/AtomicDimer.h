@@ -459,6 +459,12 @@ struct DimerSaddleMeritBacktrackResult {
     return result;
 }
 
+/// Consecutive trial geometries at which the oracle may fail (raise, or
+/// return a non-finite energy or force) before the dimer search stops with
+/// an error. Each failure is a rejected trial: no training row, a shorter
+/// next step.
+inline constexpr int kMaxConsecutiveOracleFailures = 8;
+
 /**
  * @brief Atomic dimer
  */
@@ -612,6 +618,24 @@ public:
                                      const Eigen::VectorXd& kick,
                                      const gpr::Observation& measured_rows,
                                      pot::PotentialWrapper& potential);
+    /// From a converged midpoint whose complete stencil shows a soft
+    /// second negative mode (a weak mode resolved by the refinement, or a
+    /// coarse curvature within twice the resolution): the force along it
+    /// stays below the convergence threshold over displacements far longer
+    /// than a dimer step, so a force-driven search stops anywhere on that
+    /// ridge. Starting from the measured `cartesian_hessian` (eV/A^2),
+    /// partitioned rational-function steps on the oracle maximize along the
+    /// lowest mode and minimize along all others, with a Bofill update of a
+    /// mass-weighted model from each measured gradient, rigid motion
+    /// projected at the current geometry, and a Cartesian trust radius of
+    /// four translation limits. They stop once the model has index one and
+    /// the measured force is inside the tolerance, or after 4 * 3N steps.
+    /// One oracle call per step; the probes stay out of the training set,
+    /// the end point becomes its only new row, and the next execute starts
+    /// from it along the model's lowest mode.
+    bool refineSaddleFromMeasuredHessian(
+        const Eigen::MatrixXd& cartesian_hessian,
+        pot::PotentialWrapper& potential);
     /// The complete stencil cannot certify the weak modes of the converged
     /// midpoint positive. The curvature of the softest weak mode changes
     /// along the flat valley it spans; the search continues from the point
@@ -1029,6 +1053,13 @@ private:
     /// hyperparameter refit (see setLikelihoodNoiseFloorSigma2).
     void applyLikelihoodNoiseFloorAfterRefit();
     void refreshGPRModelFixedTheta();
+    /// True while a contradiction of the given evidence would refit the
+    /// hyperparameters to the values the last such refit returned.
+    [[nodiscard]] bool contradictionRefitWouldBeFutile(
+        double evidence_nats) const;
+    /// After a hyperparameter fit: remember whether a contradiction-driven
+    /// fit left the hyperparameters where they were.
+    void recordContradictionRefitOutcome(const Eigen::VectorXd& theta_before);
     bool refreshGPRModelFixedThetaIfObjectiveStationary();
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
@@ -1241,6 +1272,19 @@ private:
     /// Measured curvature or rotation rejection requires a full posterior
     /// refit.
     bool curvature_requires_full_refit_ = false;
+    /// Evidence (nats) of the measured-row contradiction that is sending
+    /// the model to a hyperparameter fit; NaN when no contradiction drives
+    /// the fit. The fit's outcome decides whether the next contradiction
+    /// of the same size refits again.
+    double pending_contradiction_evidence_nats_ =
+        std::numeric_limits<double>::quiet_NaN();
+    /// Evidence of the last contradiction whose refit returned the fitted
+    /// hyperparameters unchanged; NaN when the last such refit moved them.
+    /// A contradiction the kernel cannot resolve by refitting is a
+    /// statement about its calibration, and repeating the fit buys a full
+    /// rebuild for the same posterior.
+    double futile_refit_evidence_nats_ =
+        std::numeric_limits<double>::quiet_NaN();
     /// Oracle calls the last second-mode escape spent following the
     /// measured descent beyond its first accepted displacement.
     std::size_t last_escape_descent_calls_ = 0;
@@ -1572,6 +1616,16 @@ private:
     gpr::Coord measured_trial_anchor_;
     bool limitMeasuredTrial(const gpr::Coord& current, gpr::Coord& proposed);
     void setMeasuredTrialAnchor(const gpr::Coord& measured);
+    /// Shrinks the accepted-center region after a rejected measured trial
+    /// at displacement from the accepted midpoint, and anchors it there,
+    /// so the next surrogate phase proposes a shorter step.
+    void shrinkMeasuredTrialTrust(double displacement,
+                                  const gpr::Coord& accepted);
+    /// Oracle failures since the last measured trial.
+    int consecutive_oracle_failures_ = 0;
+    /// Counts a failed trial evaluation (what names the cause) and throws
+    /// std::runtime_error once kMaxConsecutiveOracleFailures is passed.
+    void recordOracleTrialFailure(const std::string& what);
     /// The midpoint the final oracle stencil last refused: a refusal at the
     /// same midpoint again is the surrogate's fixed point the oracle
     /// rejects, and no further rows there change it.

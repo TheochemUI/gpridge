@@ -8,6 +8,9 @@
 #include <stdexcept>
 #include <vector>
 
+#include "FixedOrderKernels.h"
+#include "schemeii/SchemeII.h"
+
 #ifdef GPR_LINALG_SCALAPACK
 #include "DistributedState.h"
 #endif
@@ -16,26 +19,57 @@ namespace gpr::linalg {
 namespace {
 constexpr int panel_width = 256;
 
+// Fixed-order panel factor: the Cholesky factor of the leading block, then
+// the rows below by X L^-T. The rounding depends on the panel values only.
 bool factorPanel(ProductMatrix panel)
 {
     const Eigen::Index width = panel.cols();
-    Eigen::LLT<Eigen::MatrixXd> factor(panel.topRows(width));
-    if (factor.info() != Eigen::Success) return false;
-    panel.topRows(width) = factor.matrixL();
-    if (panel.rows() > width) {
-        Eigen::MatrixXd right =
-            panel.bottomRows(panel.rows() - width).transpose();
-        factor.matrixL().solveInPlace(right);
-        panel.bottomRows(panel.rows() - width) = right.transpose();
-    }
+    if (!fixed::choleskyLower(panel.data(), panel.outerStride(), width))
+        return false;
+    if (panel.rows() > width)
+        fixed::solveRightLowerTranspose(
+            panel.data(), panel.outerStride(), width, panel.data() + width,
+            panel.outerStride(), panel.rows() - width);
     return panel.allFinite();
 }
 
-void updateTrailing(ConstProductMatrix left, ConstProductMatrix right,
-                    ProductMatrix trailing, bool partitioned = false)
+// trailing -= left right^T on and below the diagonal of a square trailing
+// block (left and right are the same border). The in-process Scheme II
+// engine computes only the lower block columns from prepared residues.
+void updateTrailingLower(ConstProductMatrix border, ProductMatrix trailing)
 {
+    const auto scheme = schemeIIContext();
+    if (!scheme) {
+        if (!tryTrainingProduct(border, border, trailing, false, true, -1.0,
+                                1.0, true))
+            trailing.noalias() -= border * border.transpose();
+        return;
+    }
+    const Eigen::Index rows = border.rows(), width = border.cols();
+    const schemeii::Plan plan = scheme->plan(width);
+    const schemeii::Operand left = scheme->prepareRows(
+        border.data(), border.outerStride(), false, rows, width, plan);
+    const schemeii::Operand right = scheme->prepareColumns(
+        border.data(), border.outerStride(), true, width, rows, plan);
+    std::vector<schemeii::Task> tasks;
+    for (Eigen::Index first = 0; first < rows; first += panel_width) {
+        const Eigen::Index columns =
+            std::min<Eigen::Index>(panel_width, rows - first);
+        tasks.push_back(
+            {&left, first, rows - first, &right, first, columns, -1.0, 1.0,
+             trailing.data() + first + first * trailing.outerStride(),
+             trailing.outerStride()});
+    }
+    scheme->run(tasks);
+}
+
+void updateTrailing(ConstProductMatrix left, ConstProductMatrix right,
+                    ProductMatrix trailing)
+{
+    // Partitioned: the arithmetic of a local block cannot depend on its
+    // size, which follows the process grid.
     if (!tryTrainingProduct(left, right, trailing, false, true, -1.0, 1.0,
-                            partitioned))
+                            true))
         trailing.noalias() -= left * right.transpose();
 }
 }  // namespace
@@ -43,6 +77,14 @@ void updateTrailing(ConstProductMatrix left, ConstProductMatrix right,
 bool trainingCholeskySelected(Eigen::Index order)
 {
     return order >= 2 * panel_width && trainingProductConfigured();
+}
+
+bool trainingCholeskyDistributedSelected(Eigen::Index order)
+{
+    // The in-process Scheme II engine serves the reproducible tile
+    // factorization instead, which keeps the block-cyclic layout and gathers
+    // no panel on one rank.
+    return order >= 2 * panel_width && trainingProductLibraryLoaded();
 }
 
 bool trainingCholeskyLower(ProductMatrix lower)
@@ -57,8 +99,8 @@ bool trainingCholeskyLower(ProductMatrix lower)
         const Eigen::Index remaining = rows - width;
         if (remaining > 0) {
             const auto border = panel.bottomRows(remaining);
-            updateTrailing(border, border,
-                           lower.bottomRightCorner(remaining, remaining));
+            updateTrailingLower(border,
+                                lower.bottomRightCorner(remaining, remaining));
         }
     }
     lower.triangularView<Eigen::StrictlyUpper>().setZero();
@@ -102,24 +144,36 @@ bool trainingCholeskyDistributed(double* lower, const int* desc, int order,
         if (panel_rows > std::numeric_limits<int>::max() / width)
             throw std::length_error(
                 "training Cholesky panel exceeds MPI count");
-        Eigen::MatrixXd panel(panel_rows, width);
-        int panel_desc[9], zero = 0, info = 0;
-        const int context = state.context();
-        descinit_(panel_desc, &panel_rows, &width, &panel_rows, &width, &zero,
-                  &zero, &context, &panel_rows, &info);
-        if (info != 0)
-            throw std::runtime_error("invalid training panel descriptor");
-        Cpdgemr2d(panel_rows, width, values, first + 1, first + 1, desc,
-                  panel.data(), 1, 1, panel_desc, context);
+        // The panel moves by a hand-packed gather and owner-side writes with
+        // local offsets in std::size_t; Cpdgemr2d forms LP64 offsets and
+        // cannot reach past 2^31 - 1 local entries.
+        Eigen::MatrixXd panel =
+            state.gather_block(values, desc, first, first, panel_rows, width,
+                               /*broadcast_result=*/false);
         int valid = 1;
         if (state.is_root()) valid = factorPanel(panel);
         MPI_Bcast(&valid, 1, MPI_INT, 0, state.world_comm());
         if (!valid) return false;
-        Cpdgemr2d(panel_rows, width, panel.data(), 1, 1, panel_desc, values,
-                  first + 1, first + 1, desc, context);
-        if (panel_rows == width) break;
+        if (!state.is_root()) panel.resize(panel_rows, width);
         MPI_Bcast(panel.data(), panel_rows * width, MPI_DOUBLE, 0,
                   state.world_comm());
+        {
+            const auto row_first =
+                static_cast<int>(std::lower_bound(global_rows.begin(),
+                                                  global_rows.end(), first) -
+                                 global_rows.begin());
+            const auto column_first =
+                static_cast<int>(std::lower_bound(global_columns.begin(),
+                                                  global_columns.end(), first) -
+                                 global_columns.begin());
+            for (int column = column_first;
+                 column < columns && global_columns[column] < first + width;
+                 ++column)
+                for (int row = row_first; row < rows; ++row)
+                    local(row, column) = panel(global_rows[row] - first,
+                                               global_columns[column] - first);
+        }
+        if (panel_rows == width) break;
         const int row_start =
             std::lower_bound(global_rows.begin(), global_rows.end(),
                              first + width) -
@@ -140,14 +194,9 @@ bool trainingCholeskyDistributed(double* lower, const int* desc, int order,
                 for (int column = column_start; column < columns; ++column)
                     right.row(column - column_start) =
                         panel.row(global_columns[column] - first);
-                if (panel_rows - width >= 128)
-                    updateTrailing(
-                        left, right,
-                        local.bottomRightCorner(left.rows(), right.rows()),
-                        true);
-                else
-                    local.bottomRightCorner(left.rows(), right.rows())
-                        .noalias() -= left * right.transpose();
+                updateTrailing(
+                    left, right,
+                    local.bottomRightCorner(left.rows(), right.rows()));
             }
         } catch (const std::exception& exception) {
             failed = 1;

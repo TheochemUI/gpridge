@@ -57,6 +57,7 @@
 #include "optimization/SpectralResidualStep.h"
 #include "optimization/SpectralTrustRegion.h"
 #include "optimization/StationaryCurvature.h"
+#include "optimization/StencilIndex.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 
@@ -818,11 +819,13 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << measured_trial_rejected << "\n";
     gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                   reinitialize, reinitialize);
+    const Eigen::VectorXd theta_before = gpr_model->fittedKernelParameters();
     if (measured_trial_rejected ||
         gpr_model->hasPendingActivePosteriorRefit() ||
         gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
         !refreshGPRModelFixedThetaIfObjectiveStationary())
         optimizeGPRModel();
+    recordContradictionRefitOutcome(theta_before);
     gpr_model->clearModeRefitHint();
     applyLikelihoodNoiseFloorAfterRefit();
     reseedAttachedModelIfWarmStartInfeasible();
@@ -849,9 +852,12 @@ bool AtomicDimer::retainFittedKernelForConsistentRows()
         gpr_model->isDecomposedSuccessfully())
         return true;
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
-    double force_error = 0.0, force_sd = 0.0;
+    // The rows are judged against the variance the last measured trial
+    // calibrated, the same calibration the next walk stops on.
+    double force_error = 0.0, force_sd = 0.0, evidence_nats = 0.0;
     const Verdict verdict = gpr_model->measuredRowsAgreeWithPosterior(
-        refit_oracle_batch_, convergence_force_norm, &force_error, &force_sd);
+        refit_oracle_batch_, convergence_force_norm, &force_error, &force_sd,
+        &evidence_nats, trial_variance_calibration_);
     if (verdict == Verdict::Unmeasurable) {
         if (gpr_model->isDecomposedSuccessfully()) return false;
         // A fitted kernel without a conditioned posterior: the archive
@@ -867,14 +873,76 @@ bool AtomicDimer::retainFittedKernelForConsistentRows()
             << refit_oracle_batch_.R.rows() << ", force error " << force_error
             << (verdict == Verdict::Consistent ? " within" : " exceeds")
             << " posterior force uncertainty " << force_sd
+            << " (variance calibration " << trial_variance_calibration_
+            << ", evidence " << evidence_nats << " nats)"
             << (verdict == Verdict::Consistent
                     ? "; retaining the fitted kernel.\n"
                     : "; refitting hyperparameters.\n");
-    if (verdict != Verdict::Consistent) return false;
+    if (verdict != Verdict::Consistent) {
+        if (contradictionRefitWouldBeFutile(evidence_nats)) {
+            log_man << "Fixed-theta refresh: the last refit of a contradiction "
+                       "of "
+                    << futile_refit_evidence_nats_
+                    << " nats returned the same hyperparameters; a "
+                       "contradiction of "
+                    << evidence_nats
+                    << " nats conditions the fitted kernel instead.\n";
+            refreshGPRModelFixedTheta();
+            if (!gpr_model->isDecomposedSuccessfully()) return false;
+            markGPRModelOptimizedForObservedData();
+            return true;
+        }
+        pending_contradiction_evidence_nats_ = evidence_nats;
+        return false;
+    }
     refreshGPRModelFixedTheta();
     if (!gpr_model->isDecomposedSuccessfully()) return false;
     markGPRModelOptimizedForObservedData();
     return true;
+}
+
+bool AtomicDimer::contradictionRefitWouldBeFutile(double evidence_nats) const
+{
+    // The guard holds while a contradiction is no stronger than twice the
+    // one whose refit changed nothing: the kernel the fit returns is the
+    // kernel already conditioned, so the fit buys a full rebuild of the
+    // same posterior. A contradiction beyond that margin is new evidence
+    // and refits.
+    return std::isfinite(futile_refit_evidence_nats_) &&
+           std::isfinite(evidence_nats) &&
+           evidence_nats <= 2.0 * futile_refit_evidence_nats_;
+}
+
+void AtomicDimer::recordContradictionRefitOutcome(
+    const Eigen::VectorXd& theta_before)
+{
+    const double evidence = pending_contradiction_evidence_nats_;
+    pending_contradiction_evidence_nats_ =
+        std::numeric_limits<double>::quiet_NaN();
+    const Eigen::VectorXd theta_after = gpr_model->fittedKernelParameters();
+    if (theta_after.size() == 0 || theta_after.size() != theta_before.size() ||
+        !theta_after.allFinite() || !theta_before.allFinite()) {
+        futile_refit_evidence_nats_ = std::numeric_limits<double>::quiet_NaN();
+        return;
+    }
+    // A shift the optimizer's own step tolerance calls no move.
+    const double step_tolerance = gpr_model->fitStepTolerance();
+    const double unchanged_shift =
+        std::isfinite(step_tolerance) && step_tolerance > 0.0 ? step_tolerance
+                                                              : 1e-3;
+    const double shift = (theta_after - theta_before).cwiseAbs().maxCoeff();
+    if (shift > unchanged_shift) {
+        futile_refit_evidence_nats_ = std::numeric_limits<double>::quiet_NaN();
+        return;
+    }
+    // A fit for another reason that left the hyperparameters where they
+    // were leaves the guard as it stands.
+    if (!std::isfinite(evidence)) return;
+    futile_refit_evidence_nats_ = evidence;
+    log_man << "Dimer GP refit: a contradiction of " << evidence
+            << " nats refit the hyperparameters to within " << shift
+            << " of their previous values; the next contradiction of that "
+               "size conditions the fitted kernel instead.\n";
 }
 
 void AtomicDimer::refreshGPRModelFixedTheta()
@@ -2383,6 +2451,176 @@ bool AtomicDimer::restartFromHigherOrderPoint(
     return true;
 }
 
+bool AtomicDimer::refineSaddleFromMeasuredHessian(
+    const Eigen::MatrixXd& cartesian_hessian, pot::PotentialWrapper& potential)
+{
+    const Eigen::VectorXd origin = getFinalCoordOfMidPoint();
+    const Eigen::Index dof = origin.size();
+    if (dof < 6 || dof % 3 != 0 || cartesian_hessian.rows() != dof ||
+        cartesian_hessian.cols() != dof || !cartesian_hessian.allFinite() ||
+        gpr_model == nullptr)
+        return false;
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(dof / 3);
+    if (atoms_config.atomic_masses.size() == dof / 3)
+        masses = atoms_config.atomic_masses;
+    Eigen::VectorXd root(dof);
+    for (Eigen::Index k = 0; k < dof; ++k)
+        root(k) = std::sqrt(masses(k / 3));
+    // The model lives on all 3N mass-weighted coordinates; each step
+    // projects it onto the vibrational complement of rigid motion at the
+    // current geometry, so the rotation a long walk accumulates against a
+    // basis fixed at the start does not appear as a flat mode.
+    Eigen::MatrixXd model =
+        (0.5 * (cartesian_hessian + cartesian_hessian.transpose()))
+            .cwiseProduct(root.cwiseInverse() *
+                          root.cwiseInverse().transpose());
+    const auto vibrational = [&](const Eigen::VectorXd& positions) {
+        const Eigen::MatrixXd rigid =
+            gpr::optim::massWeightedRigidMotions(positions, masses);
+        const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
+        Eigen::Index rank = 0;
+        for (Eigen::Index k = 0; k < svd.singularValues().size(); ++k)
+            if (svd.singularValues()(k) > 1e-8) ++rank;
+        return Eigen::MatrixXd(svd.matrixU().rightCols(dof - rank));
+    };
+    // Probes stay out of the training set; every rank uses the root's
+    // measurement, so every rank takes the same steps.
+    const auto probe = [&](const Eigen::VectorXd& position,
+                           gpr::Observation& out) {
+        out = gpr::Observation();
+        out.R.resize(1, dof);
+        out.R.row(0) = position.transpose();
+        const bool ok = evaluateAccurateProbe(out, potential);
+        broadcastObservation(out);
+        return ok && out.E.size() == 1 && std::isfinite(out.E(0, 0)) &&
+               out.G.rows() == 1 && out.G.cols() == dof && out.G.allFinite();
+    };
+    gpr::Observation current;
+    if (!probe(origin, current)) return false;
+    const double start_energy = current.E(0, 0);
+    double force = forceNormForConvergence(current.R.row(0), current.G.row(0));
+    const double tolerance = stop_citeria_dimer.force;
+    const double limit = std::isfinite(transition_param.max_step_length) &&
+                                 transition_param.max_step_length > 0.0
+                             ? transition_param.max_step_length
+                             : std::max(dimer_sep, 1.0e-3);
+    // A Cartesian trust radius of four translation limits; a step that
+    // triples the force beyond the tolerance halves it.
+    double radius = 4.0 * limit;
+    bool converged = false;
+    Eigen::Index steps = 0;
+    Eigen::VectorXd lowest;
+    for (Eigen::Index iteration = 0; iteration < 4 * dof; ++iteration) {
+        const Eigen::VectorXd x = current.R.row(0).transpose();
+        const Eigen::MatrixXd basis = vibrational(x);
+        const Eigen::Index n = basis.cols();
+        if (n < 2) break;
+        const Eigen::MatrixXd reduced = basis.transpose() * model * basis;
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+            0.5 * (reduced + reduced.transpose()));
+        if (spectrum.info() != Eigen::Success) break;
+        const Eigen::VectorXd& curvature = spectrum.eigenvalues();
+        const Eigen::MatrixXd& modes = spectrum.eigenvectors();
+        lowest = basis * modes.col(0);
+        // An index-one model with the measured force inside the tolerance
+        // ends the refinement; the complete stencil then judges the point.
+        if (steps > 0 && curvature(0) < 0.0 && curvature(1) > 0.0 &&
+            force <= tolerance) {
+            converged = true;
+            break;
+        }
+        // Partitioned rational-function step (Baker 1986): the lowest mode
+        // is maximized, all others minimized with the shift of their
+        // augmented Hessian, so a negative or flat mode with a small
+        // gradient takes a long downhill step, bounded by the radius.
+        const Eigen::VectorXd gradient =
+            basis.transpose() *
+            current.G.row(0).transpose().cwiseQuotient(root);
+        const Eigen::VectorXd projected = modes.transpose() * gradient;
+        Eigen::VectorXd step(n);
+        const double b0 = curvature(0);
+        const double up =
+            0.5 * b0 + std::sqrt(0.25 * b0 * b0 + projected(0) * projected(0));
+        step(0) = up != b0 ? -projected(0) / (b0 - up) : 0.0;
+        Eigen::MatrixXd augmented = Eigen::MatrixXd::Zero(n, n);
+        augmented.diagonal().head(n - 1) = curvature.tail(n - 1);
+        augmented.col(n - 1).head(n - 1) = projected.tail(n - 1);
+        augmented.row(n - 1).head(n - 1) = projected.tail(n - 1).transpose();
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> shift(
+            augmented, Eigen::EigenvaluesOnly);
+        if (shift.info() != Eigen::Success) break;
+        const double down = std::min(shift.eigenvalues()(0), 0.0);
+        for (Eigen::Index k = 1; k < n; ++k) {
+            const double denominator = curvature(k) - down;
+            step(k) =
+                std::abs(denominator) > 0.0 ? -projected(k) / denominator : 0.0;
+        }
+        Eigen::VectorXd weighted = basis * (modes * step);
+        Eigen::VectorXd displacement = weighted.cwiseQuotient(root);
+        const double length = displacement.norm();
+        if (!(length > 0.0) || !displacement.allFinite()) break;
+        if (length > radius) {
+            weighted *= radius / length;
+            displacement *= radius / length;
+        }
+        gpr::Observation trial;
+        if (!probe(x + displacement, trial)) break;
+        const double next =
+            forceNormForConvergence(trial.R.row(0), trial.G.row(0));
+        if (next > 3.0 * std::max(force, tolerance)) {
+            radius *= 0.5;
+            if (radius < 1e-3 * limit) break;
+            continue;
+        }
+        // Bofill update of the mass-weighted model from the measured step:
+        // Murtagh-Sargent and Powell-symmetric-Broyden, weighted by the
+        // angle between the residual and the step.
+        const Eigen::VectorXd change =
+            (trial.G.row(0) - current.G.row(0)).transpose().cwiseQuotient(root);
+        const Eigen::VectorXd residual = change - model * weighted;
+        const double rs = residual.dot(weighted);
+        const double ss = weighted.squaredNorm();
+        const double rr = residual.squaredNorm();
+        if (ss > 0.0 && rr > 0.0) {
+            const double phi = rs * rs / (rr * ss);
+            Eigen::MatrixXd update =
+                (1.0 - phi) *
+                ((residual * weighted.transpose() +
+                  weighted * residual.transpose()) /
+                     ss -
+                 rs / (ss * ss) * weighted * weighted.transpose());
+            if (std::abs(rs) > 0.0)
+                update += phi * residual * residual.transpose() / rs;
+            if (update.allFinite())
+                model += 0.5 * (update + update.transpose());
+        }
+        current = trial;
+        force = next;
+        ++steps;
+    }
+    if (steps == 0) return false;
+    retainStructuralObservation(current);
+    synchronizeObservedData();
+    curvature_requires_full_refit_ = true;
+    middle_point_init = current;
+    if (lowest.size() == dof && lowest.norm() > 0.0) {
+        orient_init.resize(1, dof);
+        orient_init.row(0) =
+            lowest.cwiseQuotient(root).normalized().transpose();
+    } else if (getFinalOrientation().size() == dof) {
+        orient_init = getFinalOrientation();
+    }
+    log_man << "Soft second negative mode: measured partitioned RFO from the "
+               "stencil Hessian took "
+            << steps << " steps, moved "
+            << (current.R.row(0).transpose() - origin).norm()
+            << ", energy change " << current.E(0, 0) - start_energy
+            << ", force " << force
+            << (converged ? ", index-one model." : ", index one not reached.")
+            << "\n";
+    return true;
+}
+
 void AtomicDimer::retainMeasuredNegativeSubspace(
     const Eigen::MatrixXd& cartesian_hessian, const gpr::Coord& position)
 {
@@ -3294,6 +3532,40 @@ void AtomicDimer::setMeasuredTrialAnchor(const gpr::Coord& measured)
 {
     measured_trial_anchor_ = measured;
     measured_trial_region_.setTrainingData(measured_trial_anchor_);
+}
+
+void AtomicDimer::shrinkMeasuredTrialTrust(double displacement,
+                                           const gpr::Coord& accepted)
+{
+    if (!measured_trial_trust_) {
+        gpr::ScaleFreeTrustConfig trust;
+        trust.tau = 1.0;
+        // The acquisition radius is independent of the roundoff criterion
+        // for numerical stagnation.
+        trust.radius_floor = 1e-6;
+        trust.radius_ceiling =
+            std::max(displacement, transition_param.max_step_length);
+        measured_trial_trust_.emplace(trust);
+        measured_trial_trust_->initFromTrainingSpread(displacement);
+    } else if (displacement < measured_trial_trust_->radius()) {
+        measured_trial_trust_->initFromTrainingSpread(displacement);
+    }
+    measured_trial_trust_->updateRadiusFromRhoValue(0.0);
+    setMeasuredTrialAnchor(accepted);
+}
+
+void AtomicDimer::recordOracleTrialFailure(const std::string& what)
+{
+    ++consecutive_oracle_failures_;
+    log_man << "True-PES evaluation failed (" << consecutive_oracle_failures_
+            << " of at most " << kMaxConsecutiveOracleFailures
+            << " in a row): " << what << "; rejecting the trial.\n";
+    if (consecutive_oracle_failures_ > kMaxConsecutiveOracleFailures)
+        throw std::runtime_error(
+            "the oracle failed at " +
+            std::to_string(consecutive_oracle_failures_) +
+            " consecutive trial geometries, past the bound of " +
+            std::to_string(kMaxConsecutiveOracleFailures) + "; last: " + what);
 }
 
 bool AtomicDimer::limitMeasuredTrial(const gpr::Coord& current,
@@ -5065,7 +5337,19 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         middle_point.G = middle_point_init.G;
     } else {
         const auto start = std::chrono::steady_clock::now();
-        callPotential(middle_point);
+        // The search starts from a measured point; without one there is no
+        // accepted state to fall back to, so a failure here ends the run.
+        try {
+            callPotential(middle_point);
+        } catch (const std::exception& error) {
+            throw std::runtime_error(
+                std::string("the oracle failed at the start geometry: ") +
+                error.what());
+        }
+        if (!middle_point.E.allFinite() || !middle_point.G.allFinite())
+            throw std::runtime_error(
+                "the oracle returned a non-finite energy or force at the "
+                "start geometry");
         archiveObservations(middle_point);
         if (profile_phase_timing_) {
             accurate_potential_seconds_ +=
@@ -5770,9 +6054,16 @@ bool AtomicDimer::evaluateAccurateProbe(
             atoms_config, cell_dimensions, obs, general_potential,
             num_of_gen_potential_calls, oracle_batch_chunk_);
     } catch (const std::exception& error) {
-        log_man << "True-PES probe failed: " << error.what() << ".\n";
+        obs.E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        obs.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        recordOracleTrialFailure(std::string("probe: ") + error.what());
         return false;
     }
+    if (!obs.E.allFinite() || !obs.G.allFinite()) {
+        recordOracleTrialFailure("probe: non-finite energy or force");
+        return false;
+    }
+    consecutive_oracle_failures_ = 0;
     archiveObservations(obs);
     if (profile_phase_timing_) {
         accurate_potential_seconds_ +=
@@ -5811,14 +6102,24 @@ AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
     };
 
     const auto start = std::chrono::steady_clock::now();
+    // A raised oracle error and a non-finite energy or force are the same
+    // failed measurement: the values are marked non-finite for callers that
+    // read them, no row is kept, and the failure counts toward the bound.
+    const auto rejectTrial = [&](const std::string& what) {
+        obs.E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        obs.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        recordOracleTrialFailure(what);
+        return AccurateObservationResult{false, false};
+    };
     try {
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         callPotential(obs);
     } catch (const std::exception& error) {
-        log_man << "True-PES evaluation failed: " << error.what()
-                << "; rejecting the trial.\n";
-        return {false, false};
+        return rejectTrial(error.what());
     }
+    if (!obs.E.allFinite() || !obs.G.allFinite())
+        return rejectTrial("non-finite energy or force");
+    consecutive_oracle_failures_ = 0;
     archiveObservations(obs);
     if (profile_phase_timing_) {
         accurate_potential_seconds_ +=
@@ -6425,8 +6726,16 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             if (evaluation.measured) {
                 middle_point = std::move(trial);
             } else {
+                // A failed evaluation is a rejected trial: no row, the
+                // accepted midpoint back, and a shorter next step, so the
+                // surrogate does not propose the same geometry again.
                 log_man << "Oracle trial SCF/potential failed; restoring "
                            "the last accepted midpoint.\n";
+                const double displacement =
+                    (trial.R - accepted_oracle_midpoint.R).norm();
+                if (std::isfinite(displacement) && displacement > 0.0)
+                    shrinkMeasuredTrialTrust(displacement,
+                                             accepted_oracle_midpoint.R);
                 middle_point = accepted_oracle_midpoint;
                 midpoint_oracle_certified = false;
             }
@@ -6644,21 +6953,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 measured_trial_refit_pending = true;
                 const double displacement =
                     (middle_point.R - accepted_oracle_midpoint.R).norm();
-                if (!measured_trial_trust_) {
-                    gpr::ScaleFreeTrustConfig trust;
-                    trust.tau = 1.0;
-                    // The acquisition radius is independent of the
-                    // roundoff criterion for numerical stagnation.
-                    trust.radius_floor = 1e-6;
-                    trust.radius_ceiling = std::max(
-                        displacement, transition_param.max_step_length);
-                    measured_trial_trust_.emplace(trust);
-                    measured_trial_trust_->initFromTrainingSpread(displacement);
-                } else if (displacement < measured_trial_trust_->radius()) {
-                    measured_trial_trust_->initFromTrainingSpread(displacement);
-                }
-                measured_trial_trust_->updateRadiusFromRhoValue(0.0);
-                setMeasuredTrialAnchor(accepted_oracle_midpoint.R);
+                shrinkMeasuredTrialTrust(displacement,
+                                         accepted_oracle_midpoint.R);
                 log_man << "Measured trial trust: rejected displacement "
                         << displacement << ", radius "
                         << measured_trial_trust_->radius() << ".\n";
