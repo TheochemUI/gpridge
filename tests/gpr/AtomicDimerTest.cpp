@@ -9665,6 +9665,43 @@ TEST_F(AtomicDimerTest, RefitGuardConditionsAfterFutileFitOnEveryRank)
     verifyRefitGuardConditionsAfterFutileFit();
 }
 
+void AtomicDimerTest::verifyRefitGuardTracksLikelihoodNoise()
+{
+    double spread = 0.0;
+    prepareFittedPosteriorWithMeasuredRow(spread);
+    auto* model = dimer.getGPRModel();
+    const Eigen::VectorXd theta_before = model->fittedKernelParameters();
+    const double noise_before = model->likelihoodNoiseVariance();
+    ASSERT_TRUE(std::isfinite(noise_before));
+    ASSERT_GE(noise_before, 0.0);
+    dimer.pending_contradiction_evidence_nats_ = 1.5;
+    dimer.recordContradictionRefitOutcome(theta_before, noise_before);
+    ASSERT_TRUE(dimer.contradictionRefitWouldBeFutile(1.5));
+
+    const double noise_after = noise_before + std::max(noise_before, 1e-4);
+    model->setLikelihoodNoiseVariance(noise_after, dimer.all_obs);
+    ASSERT_EQ(model->likelihoodNoiseVariance(), noise_after);
+    ASSERT_TRUE((model->fittedKernelParameters().array() ==
+                 theta_before.array()).all());
+    // A noise change outside the fit also invalidates the retained verdict.
+    EXPECT_FALSE(dimer.contradictionRefitWouldBeFutile(1.5));
+    dimer.pending_contradiction_evidence_nats_ = 1.5;
+    dimer.recordContradictionRefitOutcome(theta_before, noise_before);
+    EXPECT_FALSE(std::isfinite(dimer.futile_refit_evidence_nats_));
+    EXPECT_FALSE(dimer.contradictionRefitWouldBeFutile(1.5));
+
+    // Unchanged noise still allows a futile fit to be recognized.
+    dimer.pending_contradiction_evidence_nats_ = 1.5;
+    dimer.recordContradictionRefitOutcome(theta_before, noise_after);
+    EXPECT_TRUE(dimer.contradictionRefitWouldBeFutile(1.5));
+    EXPECT_FALSE(dimer.contradictionRefitWouldBeFutile(3.1));
+}
+
+TEST_F(AtomicDimerTest, RefitGuardTracksLikelihoodNoiseOnEveryRank)
+{
+    verifyRefitGuardTracksLikelihoodNoise();
+}
+
 TEST_F(AtomicDimerTest, RefitConsistencyUsesTheActivePosterior)
 {
     verifyRefitChecksCurrentPosterior(false);
