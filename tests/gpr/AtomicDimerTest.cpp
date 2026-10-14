@@ -9490,6 +9490,181 @@ void AtomicDimerTest::verifyRefitChecksCurrentPosterior(
     EXPECT_FALSE(dimer.curvature_requires_full_refit_);
 }
 
+gpr::Observation AtomicDimerTest::prepareFittedPosteriorWithMeasuredRow(
+    double& spread)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    auto* model = dimer.getGPRModel();
+    model->setHssvdBackend(true);
+    model->setDisableOutputNormalization(true);
+    model->setActivePosteriorRefits(false);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    model->markHyperparametersFitted();
+    dimer.preserveSeedKernel();
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.profile_phase_timing_ = true;
+    dimer.stop_citeria_dimer.force = 0.0514221;
+    gpr::Observation consistent;
+    consistent.R = reference;
+    consistent.R(0, 5) += 0.1;
+    const auto [energy, gradient] = surface(consistent.R.row(0).transpose());
+    gpr::Observation acquired = consistent;
+    acquired.E = gpr::FieldMatrixd::Constant(1, 1, 1000.0 * energy);
+    acquired.G = 1000.0 * gradient.transpose();
+    dimer.all_obs.append(acquired);
+    dimer.refreshGPRModelFixedTheta();
+    model->calculatePotentialDispatched(consistent);
+    double error = 0.0;
+    spread = 0.0;
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    EXPECT_EQ(model->measuredRowsAgreeWithPosterior(
+                  consistent, dimer.convergence_force_norm, &error, &spread),
+              Verdict::Consistent);
+    EXPECT_GT(spread, 0.0);
+    return consistent;
+}
+
+namespace {
+// Every rank must reach the same evidence to the bit; the verdict is a
+// decision the search path follows.
+void expectEvidenceAgreesOnEveryRank(double evidence)
+{
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) return;
+    double lowest = evidence, highest = evidence;
+    MPI_Allreduce(MPI_IN_PLACE, &lowest, 1, MPI_DOUBLE, MPI_MIN,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &highest, 1, MPI_DOUBLE, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_EQ(lowest, highest);
+    EXPECT_EQ(lowest, evidence);
+#else
+    (void)evidence;
+#endif
+}
+}  // namespace
+
+void AtomicDimerTest::verifyRefitVerdictUsesTrialCalibration()
+{
+    double spread = 0.0;
+    const gpr::Observation consistent =
+        prepareFittedPosteriorWithMeasuredRow(spread);
+    auto* model = dimer.getGPRModel();
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    gpr::Observation predicted = consistent;
+    model->calculatePotentialDispatched(predicted);
+    const auto perturbed = [&](double spreads) {
+        gpr::Observation row = predicted;
+        row.G(0, 0) += spreads * spread;
+        return row;
+    };
+    // Two spreads is 1.5 nats against the raw posterior; under a variance
+    // calibration of four the same row sits at one spread and adds no
+    // evidence, while four spreads is still 1.5 nats.
+    double evidence = 0.0;
+    EXPECT_EQ(model->measuredRowsAgreeWithPosterior(
+                  perturbed(2.0), dimer.convergence_force_norm, nullptr,
+                  nullptr, &evidence),
+              Verdict::Contradicted);
+    expectEvidenceAgreesOnEveryRank(evidence);
+    EXPECT_EQ(model->measuredRowsAgreeWithPosterior(
+                  perturbed(2.0), dimer.convergence_force_norm, nullptr,
+                  nullptr, &evidence, 4.0),
+              Verdict::Consistent);
+    // One spread up to the rounding of the scaled spread: (r^2 - 1)/2
+    // with r = 1 + O(eps) is O(1e-14) nats, no evidence at the one-nat scale.
+    EXPECT_LT(evidence, 1e-9);
+    EXPECT_EQ(model->measuredRowsAgreeWithPosterior(
+                  perturbed(4.0), dimer.convergence_force_norm, nullptr,
+                  nullptr, &evidence, 4.0),
+              Verdict::Contradicted);
+    expectEvidenceAgreesOnEveryRank(evidence);
+    // The dimer passes the calibration its last trial measured: the same
+    // row refits without it and conditions the fitted kernel with it.
+    const gpr::Coord axis = gpr::Coord::Zero(1, consistent.R.cols());
+    dimer.trial_variance_calibration_ = 4.0;
+    dimer.all_obs.append(perturbed(2.0));
+    dimer.refit_oracle_batch_ = perturbed(2.0);
+    dimer.markObservedDataChanged();
+    const auto fits = dimer.gp_optimize_calls_;
+    dimer.refitGPRModel(false, consistent, axis);
+    EXPECT_EQ(dimer.gp_optimize_calls_, fits);
+    EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+}
+
+void AtomicDimerTest::verifyRefitGuardConditionsAfterFutileFit()
+{
+    double spread = 0.0;
+    const gpr::Observation consistent =
+        prepareFittedPosteriorWithMeasuredRow(spread);
+    auto* model = dimer.getGPRModel();
+    // A row at the measured geometry displaced from the current prediction
+    // by a number of current spreads, so its evidence is (k^2 - 1)/2 nats
+    // whatever the posterior has been conditioned on since.
+    const auto perturbed = [&](double spreads) {
+        gpr::Observation row = consistent;
+        model->calculatePotentialDispatched(row);
+        double error = 0.0, current_spread = 0.0;
+        model->measuredRowsAgreeWithPosterior(row, dimer.convergence_force_norm,
+                                              &error, &current_spread);
+        row.G(0, 0) += spreads * current_spread;
+        return row;
+    };
+    const gpr::Coord axis = gpr::Coord::Zero(1, consistent.R.cols());
+    // Every contradiction fits (no stationarity skip), and the fit's
+    // tolerances are so wide that it stops where it starts: the shift it
+    // reports is within its own step tolerance, which is what the guard
+    // detects.
+    model->setObjectiveStationaritySkipAuto(false);
+    model->setObjectiveStationaritySkipThreshold(0.0);
+    model->setFitTolerancesForTesting(1e6, 1e6);
+    const auto refit_with = [&](double spreads) {
+        const auto fits = dimer.gp_optimize_calls_;
+        const gpr::Observation row = perturbed(spreads);
+        dimer.all_obs.append(row);
+        dimer.refit_oracle_batch_ = row;
+        dimer.markObservedDataChanged();
+        dimer.refitGPRModel(false, consistent, axis);
+        EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
+        return dimer.gp_optimize_calls_ - fits;
+    };
+    // A contradiction of 1.5 nats fits once and arms the guard.
+    EXPECT_EQ(refit_with(2.0), 1);
+    EXPECT_TRUE(std::isfinite(dimer.futile_refit_evidence_nats_));
+    expectEvidenceAgreesOnEveryRank(dimer.futile_refit_evidence_nats_);
+    // The same contradiction again conditions the kernel without a fit.
+    EXPECT_EQ(refit_with(2.0), 0);
+    EXPECT_TRUE(std::isfinite(dimer.futile_refit_evidence_nats_));
+    // Four spreads is 7.5 nats, beyond twice the guarded evidence: a fit
+    // that arms the guard at 7.5 nats.
+    EXPECT_EQ(refit_with(4.0), 1);
+    EXPECT_TRUE(std::isfinite(dimer.futile_refit_evidence_nats_));
+    // A fit that moves the hyperparameters beyond its step tolerance
+    // clears the guard.
+    model->setFitTolerancesForTesting(1e-9, 1e-9);
+    const Eigen::VectorXd theta_before = model->fittedKernelParameters();
+    EXPECT_EQ(refit_with(8.0), 1);
+    const Eigen::VectorXd theta_after = model->fittedKernelParameters();
+    ASSERT_EQ(theta_after.size(), theta_before.size());
+    EXPECT_GT((theta_after - theta_before).cwiseAbs().maxCoeff(), 1e-9);
+    EXPECT_FALSE(std::isfinite(dimer.futile_refit_evidence_nats_));
+}
+
+TEST_F(AtomicDimerTest, RefitVerdictUsesTrialCalibrationOnEveryRank)
+{
+    verifyRefitVerdictUsesTrialCalibration();
+}
+
+TEST_F(AtomicDimerTest, RefitGuardConditionsAfterFutileFitOnEveryRank)
+{
+    verifyRefitGuardConditionsAfterFutileFit();
+}
+
 TEST_F(AtomicDimerTest, RefitConsistencyUsesTheActivePosterior)
 {
     verifyRefitChecksCurrentPosterior(false);
@@ -9825,6 +10000,88 @@ TEST_F(AtomicDimerTest, FullStencilRejectionRecoversWithoutSaddleRuntime)
 TEST_F(AtomicDimerTest, HigherOrderRestartUsesThePhysicalMassMetric)
 {
     verifyMeasuredFallbackConsumesFittedCurvature(true, false, true, true);
+}
+
+void AtomicDimerTest::verifySoftSecondModeRefinement()
+{
+    // A saddle ridge with a flat second negative mode. Along the unit
+    // directions v and w of the vibrational space the energy is
+    // -a t^2 / 2 + b s - eps s^2 / 2 + q s^4 / 4 (t = v . d, s = w . d), and
+    // the rest is a stiff well. At d = 0 the force along w is b = 1e-4, far
+    // inside the dimer's force tolerance, and the curvature -eps lies inside
+    // a stencil resolution; the index-one saddle is at t = 0 and the root of
+    // b - eps s + q s^3 near s = -sqrt(eps / q) = -0.2, where the curvature
+    // along w is positive. The measured refinement from the stencil Hessian
+    // at d = 0 must reach it.
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.transition_param.max_step_length = 0.01;
+    dimer.stop_citeria_dimer.force = 1e-5;
+    dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
+    const Eigen::Index dof = reference.cols();
+    const Eigen::MatrixXd physical =
+        gpr::optim::physicalCurvatureBasis(reference, dimer.atoms_config);
+    ASSERT_EQ(physical.cols(), 3);
+    const Eigen::VectorXd v = physical.col(0).normalized();
+    const Eigen::VectorXd w = physical.col(1).normalized();
+    const Eigen::VectorXd u = physical.col(2).normalized();
+    constexpr double a = 1.0, eps = 0.02, q = 0.5, b = 1e-4, stiff = 2.0;
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        const Eigen::VectorXd d = x - reference.row(0).transpose();
+        const double t = v.dot(d);
+        const double s = w.dot(d);
+        const double r = u.dot(d);
+        *energy = -0.5 * a * t * t + b * s - 0.5 * eps * s * s +
+                  0.25 * q * s * s * s * s + 0.5 * stiff * r * r;
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) =
+            -(-a * t * v + (b - eps * s + q * s * s * s) * w + stiff * r * u);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, dof);
+    midpoint.G.row(0) = b * w.transpose();
+    dimer.middle_point_final = midpoint;
+    const Eigen::MatrixXd hessian = -a * v * v.transpose() -
+                                    eps * w * w.transpose() +
+                                    stiff * u * u.transpose();
+    const auto rows = dimer.all_obs.R.rows();
+
+    ASSERT_TRUE(dimer.refineSaddleFromMeasuredHessian(hessian, oracle));
+
+    const gpr::Observation point = dimer.middle_point_init;
+    ASSERT_EQ(point.R.rows(), 1);
+    const Eigen::VectorXd d = (point.R.row(0) - reference.row(0)).transpose();
+    double minimum = -std::sqrt(eps / q);
+    for (int k = 0; k < 20; ++k)
+        minimum -= (b - eps * minimum + q * minimum * minimum * minimum) /
+                   (-eps + 3.0 * q * minimum * minimum);
+    EXPECT_NEAR(w.dot(d), minimum, 1e-3);
+    EXPECT_NEAR(v.dot(d), 0.0, 1e-3);
+    EXPECT_GT(-eps + 3.0 * q * w.dot(d) * w.dot(d), 0.0)
+        << "the end point is an index-one saddle";
+    EXPECT_LT(point.E(0, 0), 0.0);
+    // Only the end point becomes a training row.
+    EXPECT_EQ(dimer.all_obs.R.rows(), rows + 1);
+    // The next execute starts along the climbing mode.
+    ASSERT_EQ(dimer.orient_init.cols(), dof);
+    EXPECT_GT(std::abs(dimer.orient_init.row(0).dot(v.transpose())), 0.99);
+    // One call for the start and one per step, at most 4 * 3N steps.
+    EXPECT_LE(calls, static_cast<std::size_t>(4 * dof + 1));
+}
+
+TEST_F(AtomicDimerTest, SoftSecondModeRefinementReachesTheIndexOneSaddle)
+{
+    verifySoftSecondModeRefinement();
 }
 
 void AtomicDimerTest::verifyIdenticalMidpointRetainsFittedModel(bool supplied)

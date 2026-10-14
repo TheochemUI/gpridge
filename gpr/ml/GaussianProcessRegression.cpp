@@ -446,10 +446,11 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
                               (static_cast<double>(alpha.size()) - shrink_sum);
     } else if (use_solve_based_trace) {
 #ifdef GPR_LINALG_SCALAPACK
-        const Eigen::Index n = alpha.size();
-        const EigenMatrix identity = EigenMatrix::Identity(n, n);
+        // Inverse from the factor and an exact sum of its diagonal: the
+        // same formula at every rank count, at a third of the cost of
+        // substitutions on the n columns of the identity.
         trace_inv =
-            backend().trace_cholesky_solve_scalapack(L_factor, identity);
+            backend().trace_inverse(L_factor, static_cast<int>(alpha.size()));
 #else
         trace_inv = invC.trace();
 #endif

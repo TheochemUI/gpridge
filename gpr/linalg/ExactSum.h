@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file ExactSum.h
+ * @brief Exact floating-point accumulator (Kulisch long accumulator).
+ *
+ * Every finite double is an integer multiple of 2^-1074. The accumulator
+ * stores a sum of doubles as a signed integer in that unit, split over
+ * 32-bit digits held in 64-bit limbs. Addition of a double touches three
+ * limbs and performs no rounding, so the accumulated value is the exact sum
+ * of the addends regardless of the order or the grouping in which they are
+ * added. value() rounds the exact sum once to the nearest double (ties to
+ * even).
+ *
+ * Merging two accumulators, or reducing accumulators across MPI ranks with
+ * an integer MPI_SUM, is again exact. A reduction that feeds a decision
+ * therefore returns the same bits for every partition of the addends over
+ * ranks and threads, provided each addend is itself a deterministic double.
+ */
+
+#ifndef GPR_LINALG_EXACT_SUM_H_
+#define GPR_LINALG_EXACT_SUM_H_
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+
+namespace gpr {
+namespace linalg {
+
+class ExactSum {
+public:
+    /// Digits of 32 bits; digit k has weight 2^(32 k - 1074). The largest
+    /// double occupies bits up to 2^1024, i.e. digit 66; two spare digits
+    /// absorb sign extension and carries.
+    static constexpr int kLimbs = 70;
+
+    ExactSum() noexcept
+    {
+        std::memset(limb_, 0, sizeof(limb_));
+    }
+
+    /// Adds a double exactly. Non-finite addends are tracked separately and
+    /// propagate to value().
+    void add(double x) noexcept
+    {
+        std::uint64_t bits;
+        std::memcpy(&bits, &x, sizeof(bits));
+        const std::uint64_t exponent = (bits >> 52) & 0x7ffu;
+        if (exponent == 0x7ffu) {
+            nonfinite_ += x;
+            return;
+        }
+        std::uint64_t mantissa = bits & ((std::uint64_t{1} << 52) - 1);
+        std::uint64_t position = 0;
+        if (exponent != 0) {
+            mantissa |= std::uint64_t{1} << 52;
+            position = exponent - 1;
+        }
+        if (mantissa == 0) return;
+        const unsigned digit = static_cast<unsigned>(position >> 5);
+        const unsigned shift = static_cast<unsigned>(position & 31u);
+        const unsigned __int128 wide = static_cast<unsigned __int128>(mantissa)
+                                       << shift;
+        const std::int64_t low = static_cast<std::int64_t>(wide & 0xffffffffu);
+        const std::int64_t mid =
+            static_cast<std::int64_t>((wide >> 32) & 0xffffffffu);
+        const std::int64_t high = static_cast<std::int64_t>(wide >> 64);
+        if (bits >> 63) {
+            limb_[digit] -= low;
+            limb_[digit + 1] -= mid;
+            limb_[digit + 2] -= high;
+        } else {
+            limb_[digit] += low;
+            limb_[digit + 1] += mid;
+            limb_[digit + 2] += high;
+        }
+        if (++pending_ >= kNormalizeInterval) normalize();
+    }
+
+    /// Adds the exact product a * b (error-free transformation with an FMA).
+    void addProduct(double a, double b) noexcept
+    {
+        const double product = a * b;
+        add(product);
+        if (std::isfinite(product)) add(std::fma(a, b, -product));
+    }
+
+    /// Adds the exact product a * b * c: a * b is split into a rounded product
+    /// and its exact residual, each of which is multiplied by c exactly.
+    void addTripleProduct(double a, double b, double c) noexcept
+    {
+        const double ab = a * b;
+        const double residual = std::fma(a, b, -ab);
+        addProduct(ab, c);
+        addProduct(residual, c);
+    }
+
+    /// Replaces the digits with canonical digits received from message
+    /// passing (see limbs()).
+    void assignLimbs(const std::int64_t* digits) noexcept
+    {
+        std::memcpy(limb_, digits, sizeof(limb_));
+        pending_ = 0;
+        normalize();
+    }
+
+    /// Adds another accumulator exactly.
+    void merge(const ExactSum& other) noexcept
+    {
+        normalize();
+        ExactSum copy = other;
+        copy.normalize();
+        for (int k = 0; k < kLimbs; ++k)
+            limb_[k] += copy.limb_[k];
+        nonfinite_ += copy.nonfinite_;
+        normalize();
+    }
+
+    /// Carry-propagates so that digits 0..kLimbs-2 lie in [0, 2^32). The
+    /// representation is then canonical: equal sums have equal digits.
+    void normalize() noexcept
+    {
+        for (int k = 0; k + 1 < kLimbs; ++k) {
+            const std::int64_t carry = limb_[k] >> 32;
+            limb_[k] -= carry * (std::int64_t{1} << 32);
+            limb_[k + 1] += carry;
+        }
+        pending_ = 0;
+    }
+
+    /// Canonical digits for message passing: normalize(), then limbs().
+    std::int64_t* limbs() noexcept
+    {
+        return limb_;
+    }
+    const std::int64_t* limbs() const noexcept
+    {
+        return limb_;
+    }
+
+    /// Sum of the non-finite addends (0 when every addend was finite).
+    double nonfinite() const noexcept
+    {
+        return nonfinite_;
+    }
+    void setNonfinite(double value) noexcept
+    {
+        nonfinite_ = value;
+    }
+
+    /// The exact sum rounded once to the nearest double, ties to even.
+    double value() const noexcept
+    {
+        if (nonfinite_ != 0.0 || std::isnan(nonfinite_)) return nonfinite_;
+        ExactSum work = *this;
+        work.normalize();
+        bool negative = work.limb_[kLimbs - 1] < 0;
+        if (negative) {
+            for (int k = 0; k < kLimbs; ++k)
+                work.limb_[k] = -work.limb_[k];
+            work.normalize();
+        }
+        int top = kLimbs - 1;
+        while (top >= 0 && work.limb_[top] == 0)
+            --top;
+        if (top < 0) return 0.0;
+        int top_bit = 63;
+        while (!((static_cast<std::uint64_t>(work.limb_[top]) >> top_bit) & 1u))
+            --top_bit;
+        const long msb = 32L * top + top_bit;  // weight 2^(msb - 1074)
+        const auto bit = [&](long index) -> std::uint64_t {
+            if (index < 0) return 0;
+            return (static_cast<std::uint64_t>(work.limb_[index >> 5]) >>
+                    (index & 31)) &
+                   1u;
+        };
+        std::uint64_t mantissa = 0;
+        long scale = 0;
+        if (msb <= 52) {
+            for (long i = msb; i >= 0; --i)
+                mantissa = (mantissa << 1) | bit(i);
+            scale = -1074;
+        } else {
+            for (long i = msb; i > msb - 53; --i)
+                mantissa = (mantissa << 1) | bit(i);
+            const std::uint64_t round_bit = bit(msb - 53);
+            bool sticky = false;
+            for (long i = msb - 54; i >= 0 && !sticky; --i)
+                sticky = bit(i) != 0;
+            if (round_bit && (sticky || (mantissa & 1u))) ++mantissa;
+            scale = msb - 52 - 1074;
+        }
+        const double magnitude =
+            std::ldexp(static_cast<double>(mantissa), static_cast<int>(scale));
+        return negative ? -magnitude : magnitude;
+    }
+
+private:
+    static constexpr int kNormalizeInterval = 1 << 28;
+
+    std::int64_t limb_[kLimbs];
+    double nonfinite_ = 0.0;
+    int pending_ = 0;
+};
+
+}  // namespace linalg
+}  // namespace gpr
+
+#endif  // GPR_LINALG_EXACT_SUM_H_

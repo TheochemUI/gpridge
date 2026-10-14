@@ -5052,8 +5052,114 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
-bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
-                                             int candidate_idx)
+/// Measured evidence against a handover. Each measured image predicts the
+/// energy of the stationary point its climb leads to: its measured energy
+/// plus the change the surrogate's quadratic model gives for the climbing
+/// step from it (oieClimbingStepEnergyChange). A candidate whose predicted
+/// saddle energy does not exceed the measured incumbent's is no evidence of
+/// a higher saddle on the path: a measured energy advantage at a point off
+/// the MEP is perpendicular excess its climb gives back, and two images on
+/// one flat ridge predict the same saddle, where the incumbent's
+/// measurement keeps the marker. Without a measured pair, or without a
+/// prediction, the measured energies decide.
+bool measuredClimbRefutesHandover(const NEBPath& path, int candidate_idx,
+                                  int incumbent_idx,
+                                  const OieClimbingEnergyChange& climb_change)
+{
+    const int n = path.numImages();
+    if (!climb_change || candidate_idx <= 0 || candidate_idx >= n - 1 ||
+        incumbent_idx <= 0 || incumbent_idx >= n - 1 ||
+        candidate_idx == incumbent_idx) {
+        return false;
+    }
+    const Image& candidate = path.image(candidate_idx);
+    const Image& incumbent = path.image(incumbent_idx);
+    if (!candidate.evaluated || !incumbent.evaluated ||
+        !std::isfinite(candidate.energy) || !std::isfinite(incumbent.energy)) {
+        return false;
+    }
+    const double candidate_change = climb_change(path, candidate_idx);
+    const double incumbent_change = climb_change(path, incumbent_idx);
+    if (!std::isfinite(candidate_change) || !std::isfinite(incumbent_change)) {
+        return false;
+    }
+    return candidate.energy + candidate_change <=
+           incumbent.energy + incumbent_change;
+}
+
+double oieClimbingStepEnergyChange(const NEBPath& path, int image_idx,
+                                   ActiveLearningSession& session,
+                                   bool project_rotations, double radius)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    if (image_idx <= 0 || image_idx >= path.numImages() - 1) return nan;
+    const Image& image = path.image(image_idx);
+    const Eigen::Index dof = image.positions.size();
+    if (!image.evaluated || dof == 0 || dof % 3 != 0 ||
+        image.gradient.size() != dof || !image.gradient.allFinite() ||
+        !image.positions.allFinite() ||
+        !(std::isfinite(radius) && radius > 0.0))
+        return nan;
+    gpr::Observation probe;
+    probe.R.resize(1, dof);
+    probe.R.row(0) = image.positions.transpose();
+    // The physical subspace: the complement of the rigid motions.
+    const Eigen::MatrixXd rigid =
+        dimer::rigid_motion_basis(probe.R, project_rotations);
+    Eigen::MatrixXd Q;
+    if (rigid.cols() > 0 && rigid.cols() < dof) {
+        Eigen::HouseholderQR<Eigen::MatrixXd> qr(rigid);
+        const Eigen::MatrixXd full = qr.householderQ();
+        Q = full.rightCols(dof - rigid.cols());
+    } else if (rigid.cols() == 0) {
+        Q = Eigen::MatrixXd::Identity(dof, dof);
+    } else {
+        return nan;
+    }
+    auto model = session.acquireGlobalModel();
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    const bool have_prepared =
+        model.gp().prepareMeanHessianVectorHssvd(probe.R, prepared);
+    Eigen::MatrixXd HQ;
+    const bool have_block =
+        have_prepared &&
+        model.gp().applyMeanHessianBlockHssvd(prepared, Q, HQ) &&
+        HQ.rows() == dof && HQ.cols() == Q.cols() && HQ.allFinite();
+    if (!have_block) {
+        HQ.resize(dof, Q.cols());
+        for (Eigen::Index c = 0; c < Q.cols(); ++c) {
+            Eigen::VectorXd hv;
+            const Eigen::VectorXd q = Q.col(c);
+            const bool ok =
+                have_prepared
+                    ? model.gp().applyMeanHessianVectorHssvd(prepared, q, hv)
+                    : model.gp().calculateMeanHessianVectorDispatched(probe.R,
+                                                                      q, hv);
+            if (!ok || hv.size() != dof || !hv.allFinite()) return nan;
+            HQ.col(c) = hv;
+        }
+    }
+    Eigen::MatrixXd Hsub = Q.transpose() * HQ;
+    Hsub = (0.5 * (Hsub + Hsub.transpose())).eval();
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
+    if (es.info() != Eigen::Success || es.eigenvalues().size() == 0 ||
+        !(es.eigenvalues()(0) < 0.0))
+        return nan;
+    // The climbing step of applyOieMeasuredClimbingImageStep, and the change
+    // the unmodified quadratic model gives along it.
+    const gpr::optim::SpectralTrustRegionStep solved =
+        gpr::optim::spectralTrustRegionStep(
+            es.eigenvalues(), Eigen::MatrixXd(Q * es.eigenvectors()), 0,
+            Eigen::VectorXd(-image.gradient), radius, {});
+    if (!solved.valid || solved.step.size() != dof) return nan;
+    const Eigen::VectorXd reduced = Q.transpose() * solved.step;
+    return image.gradient.dot(solved.step) +
+           0.5 * solved.step.dot(HQ * reduced);
+}
+
+bool hasTrueClimbingImageHandoverCertificate(
+    const NEBPath& path, int candidate_idx, int incumbent_idx,
+    const OieClimbingEnergyChange& climb_change)
 {
     if (candidate_idx <= 0 || candidate_idx >= path.numImages() - 1) {
         return false;
@@ -5067,24 +5173,28 @@ bool hasTrueClimbingImageHandoverCertificate(const NEBPath& path,
         return false;
     }
     // Measured energy ordering identifies the peak that must climb. Its
-    // perpendicular force belongs to relaxation and terminal convergence.
+    // perpendicular force belongs to relaxation and terminal convergence,
+    // except through the saddle energy its climb predicts.
     return candidate.energy > left.energy && candidate.energy > right.energy &&
            isTruePesSaddleEnergyCandidate(
                candidate.energy, path.image(0).energy,
-               path.image(path.numImages() - 1).energy);
+               path.image(path.numImages() - 1).energy) &&
+           !measuredClimbRefutesHandover(path, candidate_idx, incumbent_idx,
+                                         climb_change);
 }
 
 void refreshOieClimbingImageAfterRefit(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int previous_ci_idx, int protected_ci_idx,
     const std::vector<double>& posterior_energy_variance,
-    double variance_ceiling)
+    double variance_ceiling, const OieClimbingEnergyChange& climb_change)
 {
     const int candidate_after_refit =
         protected_ci_idx > 0 ? protected_ci_idx
         : previous_ci_idx > 0 && posterior_candidate_idx != previous_ci_idx &&
                 !hasTrueClimbingImageHandoverCertificate(
-                    path, posterior_candidate_idx)
+                    path, posterior_candidate_idx, previous_ci_idx,
+                    climb_change)
             ? previous_ci_idx
             : posterior_candidate_idx;
     refreshOieClimbingImageMarkerFromPosteriorCandidate(
@@ -5100,7 +5210,7 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated, bool require_true_handover_certificate,
-    int protected_ci_idx)
+    int protected_ci_idx, const OieClimbingEnergyChange& climb_change)
 {
     OieCurrentObservationState state;
     state.restored_current_observations = restoreObservedImagesAndRefreshForces(
@@ -5118,7 +5228,8 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
         } else if (require_true_handover_certificate &&
                    candidate_changes_marker &&
                    !hasTrueClimbingImageHandoverCertificate(
-                       path, posterior_candidate_idx)) {
+                       path, posterior_candidate_idx, certified_ci_idx,
+                       climb_change)) {
             refresh_candidate_idx = certified_ci_idx;
         }
         refreshOieClimbingImageMarkerFromPosteriorCandidate(
@@ -7581,13 +7692,17 @@ private:
 /// before the values are exchanged, so no rank waits in a collective for
 /// a rank that left through an exception, and every rank returns the
 /// owners' energies and gradients bit for bit at every rank count.
+/// When @p accepted is null, any refusal throws on every rank and the
+/// value collective does not run. When @p accepted is set, a refused
+/// point stays unaccepted and the points that returned are kept.
 std::vector<EvalResult> parallelEvaluate(
     const std::vector<Eigen::VectorXd>& points, const NEBOracle& oracle,
     const std::vector<NEBOracleEvaluationContext>* contexts = nullptr,
     const std::function<void(const NEBOracleEvaluationContext&)>& context_hook =
         {},
     const std::function<bool()>& session_restart_requested = {},
-    const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0)
+    const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0,
+    std::vector<char>* accepted = nullptr, std::string* refusal_out = nullptr)
 {
     const auto n_pts = static_cast<Eigen::Index>(points.size());
     std::vector<EvalResult> results(static_cast<std::size_t>(n_pts));
@@ -7606,6 +7721,12 @@ std::vector<EvalResult> parallelEvaluate(
             throw std::runtime_error(
                 "oracle gradient dimension differs from its position");
         }
+        // A non-finite value is a failed measurement like a raised error:
+        // it becomes the batch's refusal, and the caller rejects the trial.
+        if (!std::isfinite(energy) || !gradient.allFinite()) {
+            throw std::runtime_error(
+                "oracle returned a non-finite energy or force");
+        }
         energies[static_cast<std::size_t>(i)] = energy;
         gradients.row(i) = gradient.transpose();
     };
@@ -7617,10 +7738,22 @@ std::vector<EvalResult> parallelEvaluate(
 
     // 1. Each rank records its own refusal. All ranks agree on failure
     // before sharing values, so a throwing owner cannot strand its peers.
+    // A caller that passes `accepted` keeps every geometry this rank
+    // evaluated. One refused point does not drop the rest of its group,
+    // and the mask says which rows are real after the union.
     pot::OracleBatchStatus status = pot::OracleBatchStatus::Ok;
     std::string refusal;
+    std::vector<char> accepted_local(static_cast<std::size_t>(n_pts), 0);
+    const auto note_failure = [&](const std::string& message) {
+        status = pot::OracleBatchStatus::Failed;
+        if (refusal.empty()) refusal = message;
+    };
+    const auto accept_point = [&](Eigen::Index i) {
+        accepted_local[static_cast<std::size_t>(i)] = 1;
+    };
     for (const auto& group: pot::ownedOracleGroups(n_pts, layout)) {
-        if (status != pot::OracleBatchStatus::Ok) break;
+        if (status == pot::OracleBatchStatus::Restart) break;
+        if (accepted == nullptr && status != pot::OracleBatchStatus::Ok) break;
         try {
             if (batched) {
                 std::vector<Eigen::VectorXd> owned;
@@ -7633,31 +7766,49 @@ std::vector<EvalResult> parallelEvaluate(
                         "batch oracle returned a different number of rows "
                         "than points");
                 }
-                for (std::size_t k = 0; k < group.size(); ++k)
+                for (std::size_t k = 0; k < group.size(); ++k) {
                     store(group[k], rows[k].first, rows[k].second);
-            } else {
+                    accept_point(group[k]);
+                }
+            } else if (accepted == nullptr) {
                 for (const Eigen::Index i: group) {
                     const ScopedOracleEvaluationContext context_scope(
                         context_hook, context_of(i));
                     const auto [e, g] = oracle(points[i]);
                     store(i, e, g);
+                    accept_point(i);
+                }
+            } else {
+                for (const Eigen::Index i: group) {
+                    try {
+                        const ScopedOracleEvaluationContext context_scope(
+                            context_hook, context_of(i));
+                        const auto [e, g] = oracle(points[i]);
+                        store(i, e, g);
+                        accept_point(i);
+                    } catch (const OracleSessionRestartRequested&) {
+                        status = pot::OracleBatchStatus::Restart;
+                        break;
+                    } catch (const std::exception& error) {
+                        note_failure(error.what());
+                    } catch (...) {
+                        note_failure("oracle raised a non-standard exception");
+                    }
                 }
             }
         } catch (const OracleSessionRestartRequested&) {
             status = pot::OracleBatchStatus::Restart;
         } catch (const std::exception& error) {
-            status = pot::OracleBatchStatus::Failed;
-            refusal = error.what();
+            note_failure(error.what());
         } catch (...) {
-            status = pot::OracleBatchStatus::Failed;
-            refusal = "oracle raised a non-standard exception";
+            note_failure("oracle raised a non-standard exception");
         }
     }
 
     const auto outcome = pot::agreeOracleBatchStatus(status, refusal, layout);
     if (outcome.status == pot::OracleBatchStatus::Restart)
         throw OracleSessionRestartRequested{};
-    if (outcome.status != pot::OracleBatchStatus::Ok) {
+    if (accepted == nullptr && outcome.status != pot::OracleBatchStatus::Ok) {
         throw std::runtime_error(
             outcome.message.empty()
                 ? "oracle refused a geometry on another rank"
@@ -7666,8 +7817,18 @@ std::vector<EvalResult> parallelEvaluate(
 
     // 2. Union of the owners' values; a rank that evaluated nothing holds
     // positive zeros, so the bitwise union preserves each owner's values.
+    // The partial path shares the mask in the same step. A refused point
+    // stays zero and unaccepted on every rank. Callers that throw on any
+    // failure never reach here with a failed batch, and they do not pay
+    // for the mask collective.
+    if (accepted != nullptr)
+        pot::allreduceOwnedOracleMask(accepted_local, layout);
     pot::allreduceOwnedOracleValues(energies, gradients, layout,
                                     &gpr::PhaseTimers::communication_seconds);
+    if (accepted != nullptr) {
+        *accepted = std::move(accepted_local);
+        if (refusal_out != nullptr) *refusal_out = outcome.message;
+    }
     for (Eigen::Index i = 0; i < n_pts; ++i) {
         results[static_cast<std::size_t>(i)].energy =
             energies[static_cast<std::size_t>(i)];
@@ -7706,6 +7867,62 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
     for (Eigen::Index j = 0; j < D; ++j)
         obs.G(k, j) = gradient(j);
 }
+
+/**
+ * parallelEvaluate for trial geometries, through its accepted-mask mode: a
+ * refused point (a raised oracle error or a non-finite value) stays
+ * unmeasured and the others are kept. measured[i] is 1 for each point the
+ * oracle measured; a refused point's result holds NaN, and failure receives
+ * the agreed refusal. A session restart still propagates. Collective, as
+ * parallelEvaluate.
+ */
+std::vector<EvalResult> evaluateTrialPoints(
+    const std::vector<Eigen::VectorXd>& points, const NEBOracle& oracle,
+    const std::vector<NEBOracleEvaluationContext>* contexts,
+    const std::function<void(const NEBOracleEvaluationContext&)>& context_hook,
+    const std::function<bool()>& session_restart_requested,
+    const NEBBatchOracle* batch_oracle, Eigen::Index batch_chunk,
+    std::vector<char>& measured, std::string& failure)
+{
+    measured.assign(points.size(), 0);
+    auto results = parallelEvaluate(points, oracle, contexts, context_hook,
+                                    session_restart_requested, batch_oracle,
+                                    batch_chunk, &measured, &failure);
+    for (std::size_t i = 0; i < results.size(); ++i) {
+        if (measured[i]) continue;
+        results[i].energy = std::numeric_limits<double>::quiet_NaN();
+        results[i].gradient = Eigen::VectorXd::Constant(
+            points[i].size(), std::numeric_limits<double>::quiet_NaN());
+    }
+    if (failure.empty() &&
+        std::find(measured.begin(), measured.end(), 0) != measured.end())
+        failure = "oracle refused a geometry";
+    return results;
+}
+
+/// Consecutive failed oracle measurements at trial geometries; past
+/// kMaxConsecutiveOracleFailures the search stops with an error.
+class OracleFailureBudget {
+public:
+    void measured() noexcept
+    {
+        consecutive_ = 0;
+    }
+    void failed(const char* where, const std::string& what)
+    {
+        ++consecutive_;
+        if (consecutive_ > kMaxConsecutiveOracleFailures)
+            throw std::runtime_error(
+                std::string("the oracle failed at ") +
+                std::to_string(consecutive_) + " consecutive " + where +
+                " evaluations, past the bound of " +
+                std::to_string(kMaxConsecutiveOracleFailures) +
+                "; last: " + what);
+    }
+
+private:
+    int consecutive_ = 0;
+};
 
 }  // namespace
 
@@ -7772,8 +7989,11 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setRgminInitialLogMove(config.rgmin_initial_log_move);
     gp.setRgminInitialLogMoveWholeSession(
         config.rgmin_initial_log_move_whole_session);
+    gp.setRgminWarmStart(config.rgmin_warm_start);
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
+    if (gpr::linalg::distributedFactorization() != config.linalg_mode)
+        gpr::linalg::configureDistributedFactorization(config.linalg_mode);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);
     if (config.scalapack_nprow > 0)
@@ -9153,6 +9373,36 @@ GPNEBResult runGpOieNeb(
         if (!oracleGeometryRefused(positions))
             oracle_refused_geometries.push_back(positions);
     };
+    // Consecutive refused measurements at band geometries; past
+    // kMaxConsecutiveOracleFailures the run stops with an error.
+    OracleFailureBudget oracle_failures;
+    // Evaluates stencil or certificate targets; a refused target stays
+    // unevaluated and is remembered, so it is not requested again.
+    auto evaluateBandTargets =
+        [&](const std::vector<Eigen::VectorXd>& positions,
+            const std::vector<NEBOracleEvaluationContext>* contexts,
+            std::vector<char>& measured) {
+            std::string failure;
+            auto results = evaluateTrialPoints(
+                positions, oracle, contexts, config.oracle_evaluation_context,
+                config.oracle_session_restart_requested, &config.batch_oracle,
+                config.oracle_batch_chunk, measured, failure);
+            bool refused = false;
+            for (std::size_t k = 0; k < positions.size(); ++k) {
+                if (measured[k]) continue;
+                refused = true;
+                rememberOracleRefusal(positions[k]);
+            }
+            if (refused) {
+                if (config.verbose)
+                    neb_log() << "[oracle-refused] band target what=" << failure
+                              << std::endl;
+                oracle_failures.failed("band", failure);
+            } else {
+                oracle_failures.measured();
+            }
+            return results;
+        };
     detail::OieRecoveryStencilAnchor recovery_stencil_anchor;
     detail::ProposalAcquisitionTarget recovery_growth_backtrack_target;
     // Barrier of the last certified-best snapshot whose restore fired
@@ -12170,10 +12420,26 @@ GPNEBResult runGpOieNeb(
             }
             return -1;
         }();
-        const int ci_candidate_idx =
-            (ci_active && prev_ci > 0)
-                ? path.highestLocalMaximumImageIndexPreferring(prev_ci)
-                : path.highestLocalMaximumImageIndex();
+        // An image held at its measured source by the adjacent-MEP recovery
+        // carries a measured perpendicular force above the climbing image's
+        // residual (the recovery's arming condition): it lies off the MEP,
+        // so its energy includes the perpendicular excess and is no
+        // estimate of a higher point on the path. It cannot be the climbing
+        // candidate until its trial moves it. 19_hnccs: image 15 held at
+        // 6 eV/A outranked the climbing image by 0.01 eV, took the marker
+        // through a handover stencil, and the measurement of its trial was
+        // displaced by handovers 14 -> 15 -> 13 -> 14 for 12 outers.
+        const int ci_candidate_idx = [&]() {
+            if (!(ci_active && prev_ci > 0))
+                return path.highestLocalMaximumImageIndex();
+            const int candidate =
+                path.highestLocalMaximumImageIndexPreferring(prev_ci);
+            const bool candidate_held_off_path =
+                candidate != prev_ci &&
+                adjacent_mep_recovery.targetImage() == candidate &&
+                adjacent_mep_recovery.ciIndex() == prev_ci;
+            return candidate_held_off_path ? prev_ci : candidate;
+        }();
         const double ci_candidate_gp_force =
             (ci_candidate_idx > 0 && ci_candidate_idx < path.numImages() - 1)
                 ? path.nebForce(ci_candidate_idx).norm()
@@ -12182,6 +12448,15 @@ GPNEBResult runGpOieNeb(
         std::vector<char> image_observed_current(path.numImages(), 0);
         std::vector<char> image_posterior_certified_current(path.numImages(),
                                                             0);
+        const detail::OieClimbingEnergyChange climb_change =
+            [&](const NEBPath& band, int image_idx) {
+                return session ? detail::oieClimbingStepEnergyChange(
+                                     band, image_idx, *session,
+                                     !gpr::geometry::cellIsMicLattice(
+                                         atoms_config.cell),
+                                     band_max_step)
+                               : std::numeric_limits<double>::quiet_NaN();
+            };
         auto current_observation_state =
             detail::restoreOieCurrentObservationsAndMarker(
                 training_obs, path, ci_active, ci_candidate_idx,
@@ -12189,7 +12464,7 @@ GPNEBResult runGpOieNeb(
                 config.ucb_kappa, uncertainty_threshold, image_observed_current,
                 image_evaluated,
                 /*require_true_handover_certificate=*/true,
-                protected_oie_ci_idx);
+                protected_oie_ci_idx, climb_change);
         std::vector<char> image_acquisition_unavailable(path.numImages(), 0);
         for (int i = 1; i < path.numImages() - 1; ++i) {
             image_acquisition_unavailable[i] =
@@ -12396,18 +12671,25 @@ GPNEBResult runGpOieNeb(
                 static_cast<int>(image_observed_current.size()) &&
             image_observed_current[static_cast<std::size_t>(ci_candidate_idx)];
         const bool ci_candidate_handover_certified =
-            detail::hasTrueClimbingImageHandoverCertificate(path,
-                                                            ci_candidate_idx);
+            detail::hasTrueClimbingImageHandoverCertificate(
+                path, ci_candidate_idx, ci_active ? ci_idx : -1, climb_change);
         const int recovery_candidate_certificate_image =
             detail::selectOieRecoveryCandidateCertificateImage(
                 path.numImages(), fixed_image,
                 fixed_image_lease.model_growth_required, ci_candidate_idx,
                 ci_candidate_handover_certified);
         std::vector<int> ci_candidate_handover_targets;
+        // A measured candidate already refuted by its perpendicular residual
+        // stays refuted whatever its neighbours measure: the stencil would
+        // buy rows for a handover the measurement has decided against.
+        const bool ci_candidate_handover_refuted =
+            ci_active && detail::measuredClimbRefutesHandover(
+                             path, ci_candidate_idx, ci_idx, climb_change);
         if (ci_active && ci_candidate_idx != ci_idx &&
             (ci_candidate_posterior_confident ||
              recovery_candidate_certificate_image == ci_candidate_idx) &&
-            !ci_candidate_handover_certified) {
+            !ci_candidate_handover_certified &&
+            !ci_candidate_handover_refuted) {
             ci_candidate_handover_targets =
                 session ? detail::selectOciHandoffCertificateOracleTargets(
                               ci_candidate_idx, path, *session)
@@ -13437,31 +13719,81 @@ GPNEBResult runGpOieNeb(
             // The potential can refuse a geometry (the UMA graph raised an
             // index error on a band image of 10_tetrazine and the process
             // aborted). A refusal is a failed measurement: the outer keeps
-            // its band, records the geometry so it is not asked again, and
-            // the acquisition moves on. Single-rank contract: every rank
+            // its band, records that geometry so it is not asked again, and
+            // the acquisition moves on. The other geometries in the same
+            // step stay. One refused image does not drop the measurements
+            // that returned. Single-rank contract: every rank
             // evaluates its own points, so a refusal on one rank of a
-            // multi-rank run still propagates.
+            // multi-rank run still propagates through the agreed mask.
             std::vector<EvalResult> oracle_results;
             bool oracle_refused = false;
+            std::vector<char> oracle_accepted(oracle_positions_batch.size(), 0);
+            std::string oracle_refusal;
             try {
                 oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
                     config.oracle_evaluation_context,
                     config.oracle_session_restart_requested,
-                    &config.batch_oracle, config.oracle_batch_chunk);
+                    &config.batch_oracle, config.oracle_batch_chunk,
+                    &oracle_accepted, &oracle_refusal);
             } catch (const OracleSessionRestartRequested&) {
                 throw;
             } catch (const std::exception& error) {
+                oracle_accepted.assign(oracle_positions_batch.size(), 0);
+                oracle_refusal = error.what();
+            }
+            if (oracle_accepted.size() != oracle_positions_batch.size())
+                oracle_accepted.assign(oracle_positions_batch.size(), 0);
+            int oracle_kept = 0;
+            int oracle_refused_count = 0;
+            for (std::size_t i = 0; i < oracle_positions_batch.size(); ++i) {
+                if (oracle_accepted[i]) {
+                    ++oracle_kept;
+                    continue;
+                }
+                ++oracle_refused_count;
+                rememberOracleRefusal(oracle_positions_batch[i]);
+            }
+            if (oracle_refused_count > 0 && log_rank == 0) {
+                neb_log() << "[oracle-refused] outer=" << outer
+                          << " geometries=" << oracle_refused_count;
+                if (oracle_kept > 0) neb_log() << " kept=" << oracle_kept;
+                neb_log() << " what=" << oracle_refusal << std::endl;
+            }
+            if (oracle_kept == 0) {
                 oracle_refused = true;
                 acquisition_refused = true;
-                for (const Eigen::VectorXd& refused: oracle_positions_batch)
-                    rememberOracleRefusal(refused);
-                if (log_rank == 0) {
-                    neb_log() << "[oracle-refused] outer=" << outer
-                              << " geometries=" << oracle_positions_batch.size()
-                              << " what=" << error.what() << std::endl;
+            } else if (oracle_refused_count > 0) {
+                std::vector<int> kept_indices;
+                std::vector<Eigen::VectorXd> kept_positions;
+                std::vector<char> kept_off_path;
+                std::vector<NEBOracleEvaluationContext> kept_contexts;
+                std::vector<EvalResult> kept_results;
+                kept_indices.reserve(static_cast<std::size_t>(oracle_kept));
+                kept_positions.reserve(static_cast<std::size_t>(oracle_kept));
+                kept_off_path.reserve(static_cast<std::size_t>(oracle_kept));
+                kept_contexts.reserve(static_cast<std::size_t>(oracle_kept));
+                kept_results.reserve(static_cast<std::size_t>(oracle_kept));
+                for (std::size_t i = 0; i < oracle_positions_batch.size();
+                     ++i) {
+                    if (!oracle_accepted[i]) continue;
+                    kept_indices.push_back(oracle_indices[i]);
+                    kept_positions.push_back(oracle_positions_batch[i]);
+                    kept_off_path.push_back(oracle_off_path_position[i]);
+                    kept_contexts.push_back(oracle_context_batch[i]);
+                    kept_results.push_back(oracle_results[i]);
                 }
+                oracle_indices.swap(kept_indices);
+                oracle_positions_batch.swap(kept_positions);
+                oracle_off_path_position.swap(kept_off_path);
+                oracle_context_batch.swap(kept_contexts);
+                oracle_results.swap(kept_results);
             }
+            // The fidelity probe was taken at the original first geometry.
+            // A refusal of that geometry leaves the probe pointing at a
+            // row the kept batch no longer starts with.
+            if (oracle_accepted.empty() || !oracle_accepted[0])
+                rho_pred_gradient.resize(0);
             gpr::PhaseTimers::notePeak("after_oracle");
             if (!oracle_refused) {
                 if (config.active_posterior_refits) {
@@ -13926,7 +14258,8 @@ GPNEBResult runGpOieNeb(
                 .count();
         detail::refreshOieClimbingImageAfterRefit(
             config, path, ci_active, ci_candidate_idx, ci_marker_before_refit,
-            protected_oie_ci_idx, per_image_var, uncertainty_threshold);
+            protected_oie_ci_idx, per_image_var, uncertainty_threshold,
+            climb_change);
         const bool measured_anchor_improved_after_refit =
             updateMeasuredAnchor();
         if (detail::shouldProtectMeasuredProposalRestart(
@@ -14356,6 +14689,8 @@ GPNEBResult runGpOieNeb(
                                 session->training_obs, path.image(ti))) {
                             continue;
                         }
+                        if (oracleGeometryRefused(path.image(ti).positions))
+                            continue;
                         rest_targets.push_back(ti);
                     }
                     if (!rest_targets.empty()) {
@@ -14372,16 +14707,15 @@ GPNEBResult runGpOieNeb(
                             ctx.force_stencil = true;
                             rest_ctx.push_back(ctx);
                         }
-                        const auto rest_res = parallelEvaluate(
-                            rest_pos, oracle, &rest_ctx,
-                            config.oracle_evaluation_context,
-                            config.oracle_session_restart_requested,
-                            &config.batch_oracle, config.oracle_batch_chunk);
+                        std::vector<char> rest_measured;
+                        const auto rest_res = evaluateBandTargets(
+                            rest_pos, &rest_ctx, rest_measured);
                         result.oracle_calls +=
                             static_cast<int>(rest_targets.size());
                         result.oracle_calls_outer +=
                             static_cast<int>(rest_targets.size());
                         for (std::size_t k = 0; k < rest_targets.size(); ++k) {
+                            if (!rest_measured[k]) continue;
                             const int ti = rest_targets[k];
                             path.image(ti).energy = rest_res[k].energy;
                             path.image(ti).gradient = rest_res[k].gradient;
@@ -14482,7 +14816,8 @@ GPNEBResult runGpOieNeb(
             std::vector<int> missing_conv_stencil;
             for (int i = conv_ci_idx - 1; i <= conv_ci_idx + 1; i += 2) {
                 if (i < 1 || i >= path.numImages() - 1) continue;
-                if (conv_image_evaluated[static_cast<std::size_t>(i)] == 0) {
+                if (conv_image_evaluated[static_cast<std::size_t>(i)] == 0 &&
+                    !oracleGeometryRefused(path.image(i).positions)) {
                     missing_conv_stencil.push_back(i);
                 }
             }
@@ -14501,17 +14836,16 @@ GPNEBResult runGpOieNeb(
                     ctx.force_stencil = true;
                     stencil_contexts.push_back(ctx);
                 }
-                const auto stencil_results = parallelEvaluate(
-                    stencil_positions, oracle, &stencil_contexts,
-                    config.oracle_evaluation_context,
-                    config.oracle_session_restart_requested,
-                    &config.batch_oracle, config.oracle_batch_chunk);
+                std::vector<char> stencil_measured;
+                const auto stencil_results = evaluateBandTargets(
+                    stencil_positions, &stencil_contexts, stencil_measured);
                 result.oracle_calls +=
                     static_cast<int>(missing_conv_stencil.size());
                 result.oracle_calls_outer +=
                     static_cast<int>(missing_conv_stencil.size());
                 int stencil_appended = 0;
                 for (std::size_t k = 0; k < missing_conv_stencil.size(); ++k) {
+                    if (!stencil_measured[k]) continue;
                     const int image_idx = missing_conv_stencil[k];
                     const double e_oracle = stencil_results[k].energy;
                     const Eigen::VectorXd& g_oracle =
@@ -14618,6 +14952,8 @@ GPNEBResult runGpOieNeb(
                                     session->training_obs, path.image(ti))) {
                                 continue;
                             }
+                            if (oracleGeometryRefused(path.image(ti).positions))
+                                continue;
                             rest_targets.push_back(ti);
                         }
                         if (!rest_targets.empty()) {
@@ -14634,18 +14970,16 @@ GPNEBResult runGpOieNeb(
                                 ctx.force_stencil = true;
                                 rest_ctx.push_back(ctx);
                             }
-                            const auto rest_res = parallelEvaluate(
-                                rest_pos, oracle, &rest_ctx,
-                                config.oracle_evaluation_context,
-                                config.oracle_session_restart_requested,
-                                &config.batch_oracle,
-                                config.oracle_batch_chunk);
+                            std::vector<char> rest_measured;
+                            const auto rest_res = evaluateBandTargets(
+                                rest_pos, &rest_ctx, rest_measured);
                             result.oracle_calls +=
                                 static_cast<int>(rest_targets.size());
                             result.oracle_calls_outer +=
                                 static_cast<int>(rest_targets.size());
                             for (std::size_t k = 0; k < rest_targets.size();
                                  ++k) {
+                                if (!rest_measured[k]) continue;
                                 const int ti = rest_targets[k];
                                 path.image(ti).energy = rest_res[k].energy;
                                 path.image(ti).gradient = rest_res[k].gradient;
@@ -15206,17 +15540,16 @@ GPNEBResult runGpOieNeb(
                         ctx.force_stencil = true;
                         stencil_contexts.push_back(ctx);
                     }
-                    const auto stencil_results = parallelEvaluate(
-                        stencil_positions, oracle, &stencil_contexts,
-                        config.oracle_evaluation_context,
-                        config.oracle_session_restart_requested,
-                        &config.batch_oracle, config.oracle_batch_chunk);
+                    std::vector<char> stencil_measured;
+                    const auto stencil_results = evaluateBandTargets(
+                        stencil_positions, &stencil_contexts, stencil_measured);
                     result.oracle_calls +=
                         static_cast<int>(hook_missing_stencil.size());
                     result.oracle_calls_outer +=
                         static_cast<int>(hook_missing_stencil.size());
                     for (std::size_t k = 0; k < hook_missing_stencil.size();
                          ++k) {
+                        if (!stencil_measured[k]) continue;
                         const int image_idx = hook_missing_stencil[k];
                         path.image(image_idx).energy =
                             stencil_results[k].energy;
@@ -16335,23 +16668,41 @@ GPNEBResult runGpOieNeb(
             // Phase-1 case: oracle the highest-energy image once so
             // the reported barrier is true-PES.
             const Eigen::VectorXd saddle_pos = path.image(gp_max_idx).positions;
+            std::vector<char> saddle_measured;
+            std::string saddle_failure;
             const auto saddle_result =
-                parallelEvaluate({saddle_pos}, oracle, nullptr, {},
-                                 config.oracle_session_restart_requested,
-                                 &config.batch_oracle,
-                                 config.oracle_batch_chunk)
+                evaluateTrialPoints({saddle_pos}, oracle, nullptr, {},
+                                    config.oracle_session_restart_requested,
+                                    &config.batch_oracle,
+                                    config.oracle_batch_chunk, saddle_measured,
+                                    saddle_failure)
                     .front();
-            const double e_saddle = saddle_result.energy;
-            const Eigen::VectorXd g_saddle = saddle_result.gradient;
             result.oracle_calls++;
             result.oracle_calls_validation++;
-            path.image(gp_max_idx).energy = e_saddle;
-            path.image(gp_max_idx).gradient = g_saddle;
-            path.image(gp_max_idx).evaluated = true;
-            if (session)
-                session->appendObservation(gp_max_idx, saddle_pos, e_saddle,
-                                           g_saddle);
-            result.max_energy_image = gp_max_idx;
+            if (!saddle_measured.front()) {
+                // Without a true-PES energy at the band maximum the
+                // barrier is the surrogate's; the result does not claim
+                // convergence.
+                if (config.verbose)
+                    neb_log() << "[oracle-refused] saddle validation what="
+                              << saddle_failure << std::endl;
+                result.converged = false;
+                result.convergence_status =
+                    GPNEBConvergenceStatus::NotConverged;
+            }
+            const double e_saddle = saddle_result.energy;
+            const Eigen::VectorXd g_saddle = saddle_result.gradient;
+            if (!saddle_measured.front()) {
+                result.max_energy_image = gp_max_idx;
+            } else {
+                path.image(gp_max_idx).energy = e_saddle;
+                path.image(gp_max_idx).gradient = g_saddle;
+                path.image(gp_max_idx).evaluated = true;
+                if (session)
+                    session->appendObservation(gp_max_idx, saddle_pos, e_saddle,
+                                               g_saddle);
+                result.max_energy_image = gp_max_idx;
+            }
         } else {
             result.max_energy_image =
                 (converged_worst_idx >= 0) ? converged_worst_idx : gp_max_idx;
@@ -16466,10 +16817,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             std::vector<Eigen::VectorXd> endpoints = {
                 path.image(0).positions,
                 path.image(path.numImages() - 1).positions};
-            auto res = parallelEvaluate(endpoints, oracle, nullptr, {},
-                                        config.oracle_session_restart_requested,
-                                        &config.batch_oracle,
-                                        config.oracle_batch_chunk);
+            // The endpoints are the given minima the band hangs from; a
+            // band has no accepted state without them, so a failure there
+            // ends the run.
+            std::vector<EvalResult> res;
+            try {
+                res = parallelEvaluate(endpoints, oracle, nullptr, {},
+                                       config.oracle_session_restart_requested,
+                                       &config.batch_oracle,
+                                       config.oracle_batch_chunk);
+            } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const std::exception& error) {
+                throw std::runtime_error(
+                    std::string("the oracle failed at a band endpoint (the "
+                                "given reactant or product): ") +
+                    error.what());
+            }
 
             path.image(0).energy = res[0].energy;
             path.image(0).gradient = res[0].gradient;
@@ -16524,12 +16888,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             pending_idx.push_back(i);
         }
         if (!intermediates.empty()) {
-            auto res = parallelEvaluate(intermediates, oracle, nullptr, {},
-                                        config.oracle_session_restart_requested,
-                                        &config.batch_oracle,
-                                        config.oracle_batch_chunk);
+            // A GP band can start without a failed image's row; a band
+            // relaxed on the true forces cannot move an image it has no
+            // force for, so there a failure ends the run.
+            std::vector<char> measured;
+            std::string failure;
+            auto res = evaluateTrialPoints(
+                intermediates, oracle, nullptr, {},
+                config.oracle_session_restart_requested, &config.batch_oracle,
+                config.oracle_batch_chunk, measured, failure);
             for (int k = 0; k < static_cast<int>(pending_idx.size()); ++k) {
                 const int i = pending_idx[k];
+                if (!measured[static_cast<std::size_t>(k)]) {
+                    if (!isGpOieMode(config.mode))
+                        throw std::runtime_error(
+                            "the oracle failed at image " + std::to_string(i) +
+                            " of the initial band: " + failure);
+                    if (config.verbose)
+                        neb_log() << "[oracle-refused] initial image=" << i
+                                  << " what=" << failure << std::endl;
+                    continue;
+                }
                 path.image(i).energy = res[k].energy;
                 path.image(i).gradient = res[k].gradient;
                 path.image(i).evaluated = true;
@@ -16631,6 +17010,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     ndl_band_options.sketch_seed = config.lbfgs_sketch_seed;
     ndl_band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
     detail::GlobalLBFGSOptimizer ndl_band_optimizer(ndl_band_options);
+    // Consecutive refused band evaluations; past the bound the run stops.
+    OracleFailureBudget oracle_failures;
     auto ndl_refresh = [&]() {
         // Standard / AIE relax the band on the TRUE potential. The L-BFGS
         // chain optimizer probes the objective at perturbed band geometries
@@ -16647,23 +17028,45 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pts.push_back(path.image(i).positions);
             }
             if (!pts.empty()) {
-                auto res = parallelEvaluate(
+                // A refused image keeps its last measured state, and the
+                // refresh reports failure so the optimizer rejects the
+                // probe that led there.
+                std::vector<char> measured;
+                std::string failure;
+                auto res = evaluateTrialPoints(
                     pts, oracle, nullptr, {},
                     config.oracle_session_restart_requested,
-                    &config.batch_oracle, config.oracle_batch_chunk);
+                    &config.batch_oracle, config.oracle_batch_chunk, measured,
+                    failure);
+                bool all_measured = true;
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
+                    if (!measured[static_cast<std::size_t>(i)]) {
+                        all_measured = false;
+                        continue;
+                    }
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
                 }
                 result.oracle_calls += static_cast<int>(pts.size());
                 result.oracle_calls_outer += static_cast<int>(pts.size());
+                if (!all_measured) {
+                    oracle_failures.failed("band", failure);
+                    if (config.verbose)
+                        neb_log()
+                            << "[oracle-refused] band refresh what=" << failure
+                            << std::endl;
+                    path.computeNEBForces();
+                    return false;
+                }
+                oracle_failures.measured();
             }
         }
         path.computeNEBForces();
         return true;
     };
     detail::NEBBandObjective ndl_band_objective(path, ndl_refresh);
-    const double ndl_band_max_step = config.lbfgs_max_move;
+    // Halved after a band step whose geometry the oracle refused.
+    double ndl_band_max_step = config.lbfgs_max_move;
     // Running maximum of the initial NEB force across the band. eOn's
     // relative CI activation rule fires once the current max NEB
     // force drops below ci_activation_factor * initial_max_force,
@@ -16802,6 +17205,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // park the barrier near the saddle while leaving max force
         // above conv_tol; L-BFGS is the force-reducing step.
         path.computeNEBForces();
+        // The measured band before the step, restored when the oracle
+        // refuses a geometry the step moved an image to.
+        std::vector<Image> band_before_step;
+        band_before_step.reserve(static_cast<std::size_t>(path.numImages()));
+        for (int i = 0; i < path.numImages(); ++i)
+            band_before_step.push_back(path.image(i));
         const int prev_hist = ndl_band_optimizer.historySize();
         (void)ndl_band_optimizer.step(ndl_band_objective, ndl_band_max_step);
         const int post_hist = ndl_band_optimizer.historySize();
@@ -16831,16 +17240,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     pts.push_back(path.image(i).positions);
                 }
-                auto res = parallelEvaluate(
+                std::vector<char> measured;
+                std::string failure;
+                auto res = evaluateTrialPoints(
                     pts, oracle, nullptr, {},
                     config.oracle_session_restart_requested,
-                    &config.batch_oracle, config.oracle_batch_chunk);
+                    &config.batch_oracle, config.oracle_batch_chunk, measured,
+                    failure);
+                result.oracle_calls += static_cast<int>(pts.size());
+                result.oracle_calls_outer += static_cast<int>(pts.size());
+                if (std::find(measured.begin(), measured.end(), 0) !=
+                    measured.end()) {
+                    // A rejected band step: the measured band comes back,
+                    // the step bound halves, and the curvature pairs that
+                    // aimed at the refused geometry are dropped.
+                    oracle_failures.failed("band", failure);
+                    for (int i = 0; i < path.numImages(); ++i)
+                        path.image(i) =
+                            band_before_step[static_cast<std::size_t>(i)];
+                    path.computeNEBForces();
+                    ndl_band_max_step *= 0.5;
+                    ndl_band_optimizer.reset();
+                    if (config.verbose)
+                        neb_log() << "[oracle-refused] band step rejected, "
+                                     "max move "
+                                  << ndl_band_max_step << " what=" << failure
+                                  << std::endl;
+                    break;
+                }
+                oracle_failures.measured();
                 for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
                 }
-                result.oracle_calls += static_cast<int>(pts.size());
-                result.oracle_calls_outer += static_cast<int>(pts.size());
                 // OCINEB MMF on the climbing image, true-potential dimer.
                 // Standard/AIE relax the band but otherwise never run the
                 // minimum-mode-following step, so they were plain CI-NEB and
@@ -16925,10 +17357,35 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int idx: to_eval) {
                     pts_to_eval.push_back(path.image(idx).positions);
                 }
-                auto res = parallelEvaluate(
+                std::vector<char> measured;
+                std::string failure;
+                auto res = evaluateTrialPoints(
                     pts_to_eval, oracle, nullptr, {},
                     config.oracle_session_restart_requested,
-                    &config.batch_oracle, config.oracle_batch_chunk);
+                    &config.batch_oracle, config.oracle_batch_chunk, measured,
+                    failure);
+                if (std::find(measured.begin(), measured.end(), 0) !=
+                    measured.end()) {
+                    // As for the full-band modes: the step that moved the
+                    // image onto the refused geometry is rejected.
+                    result.oracle_calls += static_cast<int>(to_eval.size());
+                    result.oracle_calls_outer +=
+                        static_cast<int>(to_eval.size());
+                    oracle_failures.failed("band", failure);
+                    for (int i = 0; i < path.numImages(); ++i)
+                        path.image(i) =
+                            band_before_step[static_cast<std::size_t>(i)];
+                    path.computeNEBForces();
+                    ndl_band_max_step *= 0.5;
+                    ndl_band_optimizer.reset();
+                    if (config.verbose)
+                        neb_log() << "[oracle-refused] band step rejected, "
+                                     "max move "
+                                  << ndl_band_max_step << " what=" << failure
+                                  << std::endl;
+                    break;
+                }
+                oracle_failures.measured();
                 for (int i = 0; i < static_cast<int>(to_eval.size()); ++i) {
                     int idx = to_eval[i];
                     path.image(idx).energy = res[i].energy;

@@ -82,6 +82,7 @@ example, precedence rules, and the exact binary field list.
 | `--midrun-realign <bool>` | bool | false | IRA-align each image onto its predecessor at the reparam cadence. GP-transparent. |
 | `--seed <N>` | uint | 42 | RNG seed. |
 | `--linalg-threads <N>` | int | 1 | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
+| `--linalg-mode <reproducible\|library>` | string | `reproducible` | Distributed factorization. `reproducible` factors, solves and inverts with the tile-ordered kernels at one BLAS thread per tile product, so a run gives the same bits at every rank and `--linalg-threads` count. `library` calls the ScaLAPACK (or SLATE) routines with the BLAS threaded at `--linalg-threads`; its rounding depends on the process grid. The startup line `[startup] linalg mode=... threads=...` reports the selection. |
 | `--oracle-batch-chunk <K>` | int | 0 | Oracle points per batch chunk shared out over the MPI ranks. `0` shares the points of a step out one by one and evaluates every point a rank owns in one call through the potential's batch surface; `K` cuts a step into contiguous chunks of `K` points, one call each, so an engine whose batched forward depends on the batch composition (a UMA band package traced at a fixed batch size) returns the same values at every rank count once `K` is that batch size. |
 | `--geodesic-retraction <bool>` | bool | false | With a geodesic path, retract every band step in the image's internal coordinates (true) or take the Cartesian step (false). Default false. |
 | `--neb-hold-refined-spacing <bool>` | bool | true | A refined band attempt holds the chord-leak equidistribution spacing through spring rest lengths. Off: the resampled band relaxes under the plain springs. |
@@ -210,7 +211,8 @@ trust metric, and training-chain seeding.
 | `--gp-nonperiodic <bool>` | bool | false | Use an isolated molecular GP and band independently of the CON vacuum box. Exclude molecular rigid rotations in dimer searches. Default false. |
 | `--gp-pair-cutoff <angstrom>` | float | 0 | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances. Default 0. |
 | `--gp-pair-cutoff-width <angstrom>` | float | 0 | C2 switching-shell width. Zero selects min(1 A, cutoff / 5). Default 0. |
-| `--gp-anneal-stage <bool>` | bool | see description | Anneal box-ensemble stage before the local hyperparameter fit |
+| `--gp-map-warm-start <bool>` | bool | false | Transplant the previous MAP fit's curvature record (its accepted steps as pairs) into the next fit, taken when the move it proposes for the new gradient stays within `--gp-initial-log-move` and the decrease it claims stays within one nat per parameter, and dropped when measured rows contradict the posterior (one nat of evidence). `false`, the default, opens each fit afresh at the previous optimum with the cold opening step. |
+| `--gp-anneal-stage <bool>` | bool | see description | Anneal box-ensemble stage before the local hyperparameter fit. A build without the anneal subproject refuses `true`; the startup line `[startup] anneal stage=...` says which build this is. |
 | `--gp-anneal-budget N` | int | see description | Work units of the stage (0 = what the last local fit spent) |
 | `--gp-anneal-replicas N` | int | see description | Chains of the anneal stage (4) |
 | `--gp-anneal-every N` | int | see description | Run the stage on every N-th full fit (0 = on the first and on evidence against the surrogate) |

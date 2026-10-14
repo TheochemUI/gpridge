@@ -44,6 +44,7 @@
 #include "gpr/Enums.h"  // gpr::HyperparameterOptimizationMode
 #include "gpr/auxiliary/ElementPairContactFloor.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
@@ -205,6 +206,12 @@ private:
 };
 
 struct OracleSessionRestartRequested { };
+
+/// Consecutive band geometries at which the oracle may fail (raise, or
+/// return a non-finite energy or force) before the search stops with an
+/// error. Each failure is a rejected trial: the image keeps its last
+/// measured state, no row is recorded, and the band step shrinks.
+inline constexpr int kMaxConsecutiveOracleFailures = 8;
 
 enum class GPNEBConvergenceStatus {
     NotConverged = 0,
@@ -675,6 +682,10 @@ struct GPNEBConfig {
     // True lowers the opening step of the whole cold session so its first
     // trial moves at most the bound; false caps the first step only.
     bool rgmin_initial_log_move_whole_session = true;
+    // Transplant the previous MAP fit's curvature record into the next fit
+    // (GaussianProcessRegression::setRgminWarmStart); off opens every fit
+    // afresh at the previous optimum.
+    bool rgmin_warm_start = false;
     // Hold theta when an append leaves the fit subset as the last converged
     // fit left it (GaussianProcessRegression::setSkipUnchangedSubsetFit).
     bool skip_unchanged_subset_fit = false;
@@ -708,6 +719,10 @@ struct GPNEBConfig {
     int per_image_knn = 10;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
+    // Distributed factorization; applied process-wide before the first
+    // factorization (see gpr::linalg::configureDistributedFactorization).
+    gpr::linalg::DistributedFactorization linalg_mode =
+        gpr::linalg::DistributedFactorization::Reproducible;
     // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
     // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
     // tolerance at the current MAP parameters. Zero disables the gate.
@@ -2617,6 +2632,26 @@ struct OieClimbingImageActivationState {
 [[nodiscard]] bool oieClimbingImageActivationCertificate(
     bool band_force_gate_ready, bool saddle_exists) noexcept;
 
+/// The change of energy a measured image's climbing step predicts (NaN when
+/// there is no prediction); see oieClimbingStepEnergyChange.
+using OieClimbingEnergyChange = std::function<double(const NEBPath&, int)>;
+
+/// g.d + d^T H d / 2 on the surrogate Hessian H at a measured image for the
+/// climbing step d of applyOieMeasuredClimbingImageStep at the radius: the
+/// trust-region step of the model with its lowest curvature reversed, in
+/// the complement of the rigid motions. NaN without a negative curvature.
+[[nodiscard]] double oieClimbingStepEnergyChange(const NEBPath& path,
+                                                 int image_idx,
+                                                 ActiveLearningSession& session,
+                                                 bool project_rotations,
+                                                 double radius);
+
+/// The measured candidate's predicted saddle energy E + change does not
+/// exceed the measured incumbent's.
+[[nodiscard]] bool measuredClimbRefutesHandover(
+    const NEBPath& path, int candidate_idx, int incumbent_idx,
+    const OieClimbingEnergyChange& climb_change);
+
 [[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int certified_ci_idx,
@@ -2624,7 +2659,8 @@ struct OieClimbingImageActivationState {
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated,
-    bool require_true_handover_certificate = false, int protected_ci_idx = -1);
+    bool require_true_handover_certificate = false, int protected_ci_idx = -1,
+    const OieClimbingEnergyChange& climb_change = {});
 
 [[nodiscard]] OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
@@ -2637,7 +2673,7 @@ void refreshOieClimbingImageAfterRefit(
     const GPNEBConfig& config, NEBPath& path, bool ci_active,
     int posterior_candidate_idx, int previous_ci_idx, int protected_ci_idx,
     const std::vector<double>& posterior_energy_variance,
-    double variance_ceiling);
+    double variance_ceiling, const OieClimbingEnergyChange& climb_change = {});
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,

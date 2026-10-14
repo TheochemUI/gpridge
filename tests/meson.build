@@ -4,7 +4,20 @@ test_deps = gpr_optim_deps
 # Set up test environment so transitive shared library deps (e.g. HDF5 from
 # conda/pixi) are found at runtime. RUNPATH on the test executable does not
 # propagate to libraries it loads, so we need LD_LIBRARY_PATH.
-test_env = environment()
+#
+# Every test process starts with one BLAS and OpenMP thread, the policy
+# gprn and gprd set for themselves in main. Without it OpenBLAS and OpenMP
+# size their pools to every core of the machine in each MPI rank, and their
+# workers spin while waiting: four ranks of four concurrent tests on 32
+# cores ran test_dimer_recovery_np4 in about 100 s against 13 s alone, and
+# in under 3 s either way with one thread. Tests that measure threading
+# configure the count themselves.
+test_thread_env = {
+    'OPENBLAS_NUM_THREADS': '1',
+    'OMP_NUM_THREADS': '1',
+    'MKL_NUM_THREADS': '1',
+}
+test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 if conda_prefix != ''
@@ -78,7 +91,7 @@ if host_machine.system() == 'linux'
         cpp_args: test_args,
         export_dynamic: true,
     )
-    environment_runtime_env = environment()
+    environment_runtime_env = environment(test_thread_env)
     environment_runtime_env.set(
         'GPR_TEST_ENVIRONMENT_LIBRARY',
         environment_runtime_fixture.full_path(),
@@ -296,8 +309,12 @@ test_array = [  #
     ['test_ozaki_scheme_ii', files('gpr/linalg/OzakiSchemeIITest.cpp')],
     ['test_predict_product', files('gpr/linalg/PredictProductTest.cpp')],
     ['test_training_product', files('gpr/linalg/TrainingProductTest.cpp')],
+    ['test_scheme_ii', files('gpr/linalg/SchemeIITest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
+    ['test_lp64_limits', files('gpr/linalg/Lp64LimitsTest.cpp')],
+    ['test_memory_budget', files('gpr/linalg/MemoryBudgetTest.cpp')],
+    ['test_aoti_package_isa', files('gpr/potentials/AotiPackageIsaTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
     ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
@@ -313,6 +330,10 @@ test_array = [  #
     [
         'test_hssvd_cholesky_agreement',
         files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
+    ],
+    [
+        'test_loo_objective_backend',
+        files('gpr/ml/gp/LooObjectiveBackendTest.cpp'),
     ],
     [
         'test_band_variance_resolved',
@@ -385,6 +406,82 @@ if linalg_backend in ['scalapack', 'slate']
             )
         endforeach
     endforeach
+    canonical_triangular_test_exe = executable(
+        'test_canonical_triangular',
+        sources: files('gpr/linalg/CanonicalTriangularTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    foreach ranks : ['1', '2', '4']
+        test(
+            'test_canonical_triangular_np' + ranks,
+            mpiexec,
+            args: [
+                '-np',
+                ranks,
+                '--oversubscribe',
+                canonical_triangular_test_exe,
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 600,
+        )
+    endforeach
+    # The exact kernels: Scheme II trailing and substitution products with
+    # fixed-order panels, outer blocks of two or three tiles.
+    exact_engines = {
+        'fp64': 'scheme2:fp64',
+        'int8': 'scheme2:int8:provider=builtin',
+    }
+    if get_option('scheme2_cuda')
+        exact_engines += {
+            'cuda': 'scheme2:int8:provider=cuda:device_min=0:library=' + scheme2_cuda_lib.full_path(),
+        }
+    endif
+    foreach engine, spec : exact_engines
+        foreach ranks : ['1', '2', '4']
+            exact_env = environment(test_thread_env)
+            exact_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+            if conda_prefix != ''
+                exact_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+            endif
+            exact_env.set('GPR_TRAINING_PRODUCT_LIB', spec)
+            exact_env.set('GPR_SCHEME2_OUTER_WIDTH', '32')
+            test(
+                'test_canonical_triangular_scheme2_' + engine + '_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    canonical_triangular_test_exe,
+                ],
+                workdir: meson.project_source_root(),
+                env: exact_env,
+                depends: scheme2_cuda_lib,
+                timeout: 600,
+            )
+        endforeach
+    endforeach
+    linalg_threads_test_exe = executable(
+        'test_linalg_threads',
+        sources: files('gpr/linalg/LinalgThreadsTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    test(
+        'test_linalg_threads',
+        linalg_threads_test_exe,
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 300,
+    )
     scalapack_test_exe = executable(
         'test_scalapackbackend',
         sources: files('gpr/linalg/ScalapackBackendTest.cpp'),
@@ -670,6 +767,52 @@ foreach test : test_array
     )
     # Suites that run whole searches take 11 to 14 s alone and exceed meson's
     # 30 s default when other tests share the machine.
+    # The engine tests also run the MKL and oneDNN INT8 providers when the
+    # build names them.
+    if test.get(0) == 'test_scheme_ii' and (
+        get_option('mkl_libdir') != ''
+        or get_option('onednn_library') != ''
+    )
+        provider_env = environment(test_thread_env)
+        provider_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            provider_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        provider_depends = []
+        if get_option('mkl_libdir') != ''
+            provider_env.set('GPR_SCHEME2_MKL', scheme2_mkl_shim.full_path())
+            provider_depends += scheme2_mkl_shim
+        endif
+        if get_option('onednn_library') != ''
+            provider_env.set('GPR_SCHEME2_ONEDNN', get_option('onednn_library'))
+        endif
+        test(
+            'test_scheme_ii_providers',
+            test_executable,
+            workdir: meson.project_source_root(),
+            env: provider_env,
+            depends: provider_depends,
+            timeout: 120,
+        )
+    endif
+    # The engine tests on the GPU: every engine check, CRT included, with
+    # the CUDA provider next to the CPU engines it must match bit for bit.
+    if test.get(0) == 'test_scheme_ii' and get_option('scheme2_cuda')
+        cuda_env = environment(test_thread_env)
+        cuda_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+        if conda_prefix != ''
+            cuda_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        endif
+        cuda_env.set('GPR_SCHEME2_CUDA', scheme2_cuda_lib.full_path())
+        test(
+            'test_scheme_ii_cuda',
+            test_executable,
+            workdir: meson.project_source_root(),
+            env: cuda_env,
+            depends: scheme2_cuda_lib,
+            timeout: 300,
+        )
+    endif
     test(
         test.get(0),
         test_executable,
@@ -678,6 +821,37 @@ foreach test : test_array
         depends: runtime_dependencies,
         timeout: test.get(0) in ['test_gpneb', 'test_atomic_dimer'] ? 300 : 30,
     )
+    # The training-product suite once per CPU Scheme II engine in process
+    # and once through the v1 C ABI library.
+    if test.get(0) == 'test_training_product'
+        scheme2_product_runs = {
+            'fp64': 'scheme2:fp64',
+            'int8_builtin': 'scheme2:int8:provider=builtin',
+            'abi': libgpr_scheme2_product.full_path(),
+        }
+        if get_option('scheme2_cuda')
+            scheme2_product_runs += {
+                'cuda': 'scheme2:int8:provider=cuda:device_min=0:library=' + scheme2_cuda_lib.full_path(),
+            }
+        endif
+        foreach suffix, selection : scheme2_product_runs
+            scheme2_env = environment(test_thread_env)
+            scheme2_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+            if conda_prefix != ''
+                scheme2_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+            endif
+            scheme2_env.set('GPR_TRAINING_PRODUCT_LIB', selection)
+            scheme2_env.set('GPR_SCHEME2', 'scheme2:int8:provider=builtin')
+            test(
+                'test_training_product_scheme2_' + suffix,
+                test_executable,
+                workdir: meson.project_source_root(),
+                env: scheme2_env,
+                depends: [libgpr_scheme2_product, scheme2_cuda_lib],
+                timeout: 60,
+            )
+        endforeach
+    endif
     if test.get(0) == 'test_gpneb' and linalg_backend in ['scalapack', 'slate']
         test(
             'test_gpneb_model_lease_np4',
@@ -754,6 +928,23 @@ foreach test : test_array
                 env: test_env,
                 depends: escape_runtime_fixture,
                 timeout: 30,
+            )
+        endforeach
+        foreach ranks : ['2', '4']
+            test(
+                'test_dimer_refit_decisions_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    test_executable,
+                    '--gtest_filter=AtomicDimerTest.Refit*EveryRank',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                depends: escape_runtime_fixture,
+                timeout: 120,
             )
         endforeach
         test(
@@ -912,6 +1103,22 @@ foreach slow_test : [
             env: test_env,
             timeout: 60,
         )
+        foreach ranks : ['2', '4']
+            test(
+                'test_band_influence_np' + ranks,
+                mpiexec,
+                args: [
+                    '-np',
+                    ranks,
+                    '--oversubscribe',
+                    slow_executable,
+                    '--gtest_filter=GaussianProcessRegressionTest.StreamedBandInfluenceMatchesIndependentObservationRemoval:GaussianProcessRegressionTest.CollectiveBandInfluenceMatchesRankLocalValues',
+                ],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 120,
+            )
+        endforeach
         foreach ranks : ['1', '2', '4', '8']
             test(
                 'test_active_posterior_np' + ranks,

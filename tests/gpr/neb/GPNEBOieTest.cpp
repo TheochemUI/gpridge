@@ -380,6 +380,60 @@ TEST(GPNEBTest, GpOieOracleRefusalTriesOtherImagesWithoutRepeatingTheRequest)
     }
 }
 
+TEST(GPNEBTest, OneRefusedGeometryKeepsItsBatchMates)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(5, 6);
+    // Interior bonds 8, 9 and 10 lie outside the prediction kernel of the
+    // endpoints (2 and 3) and above their contact floor, so this outer
+    // measures the unsupported interiors in one step. The first interior
+    // the oracle sees throws.
+    cfg.initial_path.col(5) << 2.0, 8.0, 9.0, 10.0, 3.0;
+    cfg.max_outer_iter = 4;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial = cfg.initial_path.row(0).transpose();
+    const Eigen::VectorXd final_state = cfg.initial_path.row(4).transpose();
+    int refusal_calls = 0;
+    int mate_calls = 0;
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const bool endpoint =
+            x.isApprox(initial, 1e-8) || x.isApprox(final_state, 1e-8);
+        if (!endpoint && refusal_calls == 0 && mate_calls == 0) {
+            ++refusal_calls;
+            throw std::runtime_error("orbitals not converged within MAXITER");
+        }
+        if (!endpoint) ++mate_calls;
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = std::max(delta.norm(), 1e-12);
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.5) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.5, 2), gradient};
+    };
+    gpr::neb::ActiveLearningSession session;
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg, &session);
+
+    EXPECT_EQ(refusal_calls, 1);
+    EXPECT_GE(mate_calls, 1);
+    EXPECT_GT(session.training_obs.R.rows(), 2);
+    EXPECT_GT(result.oracle_calls, 2);
+}
+
 TEST(GPNEBTest, UnavailableCurrentImageDoesNotBlockDistinctOffPathAcquisition)
 {
     using namespace gpr::neb::detail;
@@ -465,6 +519,42 @@ TEST(GPNEBTest, SeededGpOieWithoutSetupConvergesOnMeasuredInterior)
     const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg);
     EXPECT_TRUE(result.converged);
     EXPECT_EQ(result.oracle_calls, 5);
+}
+
+// A GP band starts without the row of an image the oracle refused in the
+// seeded design: the image stays unmeasured, the other design rows are
+// kept, and the search continues to convergence on the measured rows.
+TEST(GPNEBTest, SeededGpOieContinuesPastARefusedDesignImage)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 0.0;
+    int calls = 0;
+    auto oracle =
+        [&calls](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        if (calls == 4)
+            throw std::runtime_error(
+                "engine evaluation failed at this input (status 2)");
+        return {0.0, Eigen::VectorXd::Zero(x.size())};
+    };
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.gp_setup = nullptr;
+    cfg.seed_full_chain = true;
+    cfg.max_outer_iter = 6;
+    cfg.conv_tol = 0.5;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.use_idpp = false;
+    gpr::neb::GPNEBResult result;
+    ASSERT_NO_THROW(result =
+                        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg));
+    // Endpoints (2) and the design (3, one refused): no repeated request.
+    EXPECT_EQ(calls, 5);
+    EXPECT_EQ(result.oracle_calls, 5);
+    EXPECT_TRUE(result.converged);
 }
 
 TEST(GPNEBTest, ModelFreeSwitchMarksOracleImageAndKeepsZeroEnergyOffClimb)
@@ -3931,6 +4021,89 @@ TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
     ASSERT_EQ(evaluated.size(), static_cast<std::size_t>(path.numImages()));
     EXPECT_EQ(observed_current[3], 1);
     EXPECT_EQ(evaluated[3], 1);
+}
+
+TEST(GPNEBTest, OieMeasuredClimbPredictionRefutesHandover)
+{
+    // The band runs along x; the y gradient is the force perpendicular to
+    // the path, on a unit perpendicular curvature, so a measured image's
+    // climb gives back g_y^2 / 2. A measured peak whose predicted saddle
+    // energy does not exceed the incumbent's does not take the marker.
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, 3, 1.0);
+    const std::vector<double> energies{0.0, 2.0, 4.0, 6.0, 0.0};
+    const auto prepare = [&](double candidate_perpendicular,
+                             bool incumbent_measured) {
+        for (int i = 0; i < path.numImages(); ++i) {
+            path.image(i).energy = energies[i];
+            path.image(i).gradient << 0.0, 0.01;
+            path.image(i).evaluated = true;
+            path.image(i).is_climbing = i == 1;
+        }
+        path.image(3).gradient << 0.0, candidate_perpendicular;
+        path.image(1).evaluated = incumbent_measured;
+        path.computeNEBForces();
+    };
+    const gpr::neb::detail::OieClimbingEnergyChange excess =
+        [](const gpr::neb::NEBPath& band, int image) {
+            const double g = band.image(image).gradient(1);
+            return -0.5 * g * g;
+        };
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.ucb_kappa = 0.0;
+    const std::vector<double> variances(path.numImages(), 0.0);
+    const auto refresh = [&] {
+        gpr::neb::detail::refreshOieClimbingImageAfterRefit(
+            config, path, true, 3, 1, -1, variances, 1.0, excess);
+        return gpr::neb::detail::activeClimbingMarkerIndex(path);
+    };
+
+    // 6 - 4.5 against 2 - 0.00005: the advantage is perpendicular excess.
+    prepare(3.0, true);
+    EXPECT_EQ(refresh(), 1);
+    // 6 - 2 against 2: a higher point on the path.
+    prepare(2.0, true);
+    EXPECT_EQ(refresh(), 3);
+    // An incumbent without a measurement at its geometry offers no measured
+    // comparison; the energy ordering decides.
+    prepare(3.0, false);
+    EXPECT_EQ(refresh(), 3);
+
+    // The marker restore at the start of an outer applies the same test,
+    // and without a prediction the measured energies decide.
+    prepare(3.0, true);
+    gpr::Observation obs;
+    obs.R.resize(4, 2);
+    obs.E.resize(4, 1);
+    obs.G.resize(4, 2);
+    for (int row = 0; row < 4; ++row) {
+        const int image = row + 1;
+        obs.R.row(row) = path.image(image).positions.transpose();
+        obs.E(row, 0) = path.image(image).energy;
+        obs.G.row(row) = path.image(image).gradient.transpose();
+    }
+    std::vector<char> observed_current;
+    std::vector<char> evaluated;
+    auto state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true, /*posterior_candidate_idx=*/3,
+        /*certified_ci_idx=*/1, variances, /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated,
+        /*require_true_handover_certificate=*/true, /*protected_ci_idx=*/-1,
+        excess);
+    EXPECT_EQ(state.ci_idx, 1);
+    path.image(1).is_climbing = true;
+    path.image(3).is_climbing = false;
+    state = gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+        obs, path, /*ci_active=*/true, /*posterior_candidate_idx=*/3,
+        /*certified_ci_idx=*/1, variances, /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+        observed_current, evaluated,
+        /*require_true_handover_certificate=*/true);
+    EXPECT_EQ(state.ci_idx, 3);
 }
 
 TEST(GPNEBTest, OieMeasuredPeakHandoverDoesNotRequireForceConvergence)

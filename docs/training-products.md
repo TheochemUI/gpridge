@@ -3,6 +3,8 @@
 `gprn` and `gprd` accept `--training-product-library PATH` to select GPU matrix
 products during covariance and HS-SVD training. The library implements Ozaki Scheme II through
 [GEMMul8](https://github.com/RIKEN-RCCS/GEMMul8).
+The same option selects the CPU engines described under
+[CPU engines](#cpu-engines) with `scheme2:fp64` or `scheme2:int8`.
 
 For Cholesky factors of order 512 or greater, the selected path uses panels of
 256 columns. Native arithmetic factors each diagonal panel and solves its
@@ -119,3 +121,118 @@ The training product API accepts host matrices and returns each result to the
 host. Its transfer boundary must change to keep a factor on the GPU throughout
 training. Compare transports over the factorization and solve together. Keep the
 matrix, rank placement, and residual checks fixed, and record peak memory.
+
+## CPU engines
+
+`--training-product-library scheme2:fp64` and `scheme2:int8` select an
+in-process implementation of Ozaki Scheme II
+([Ozaki, Uchino and Imamura, arXiv:2504.08009](https://arxiv.org/abs/2504.08009)).
+A product C = alpha op(A) op(B) + beta C proceeds in four steps:
+
+1. Row i of op(A) and column j of op(B) are scaled by powers of two and
+   rounded to integers of at most `bits` bits (default 56).
+   The exponent of a row depends on that row's largest magnitude only.
+2. The integer operands are reduced modulo N pairwise coprime moduli and
+   each residue product runs as an ordinary matrix product that is exact:
+   FP64 GEMM with primes p satisfying k ((p - 1) / 2)^2 <= 2^53 (Section 3.2
+   of the paper), or INT8 GEMM with INT32 accumulation and the largest
+   pairwise coprime moduli up to 256 (Section 3.1).
+3. The Chinese Remainder Theorem recovers the integer product exactly; the
+   moduli satisfy 2 k 2^(2 bits - 2) (1 + 2^-16) < M for their product M.
+4. The integer is rounded to binary64 and unscaled; alpha and beta apply
+   entry by entry.
+
+An entry of the result is a function of one row of op(A), one column of
+op(B) and `bits`. It does not depend on the BLAS thread count, the blocking
+of the residue products, the split of rows or columns across calls or ranks,
+or the engine: FP64 and INT8 return identical bits for the same `bits`.
+
+With a_i the largest magnitude in row i of op(A) and b_j in column j of
+op(B), the rounding to integers bounds the error before the final rounding
+by k a_i b_j (2^(2 - bits) + 2^(2 - 2 bits)). For `bits` 56 this is half of
+the worst case k u a_i b_j of an FP64 GEMM (u = 2^-53). The bound is
+normwise per row and column: entries much smaller than their row maximum
+carry the error of the row maximum, as for every Ozaki scheme.
+
+Options follow the engine name, separated by colons:
+
+| Option | Meaning |
+|---|---|
+| `bits=B` | integer width of the scaled operands, 2 to 62 |
+| `moduli=N` | number of moduli; the widest supported `bits` follows |
+| `provider=mkl\|onednn\|builtin` | INT8 GEMM: MKL `cblas_gemm_s8u8s32`, oneDNN `dnnl_gemm_s8s8s32`, or the portable kernel |
+| `library=PATH` | shared library of the INT8 provider |
+| `threads=T` | worker threads; the default follows `--linalg-threads` |
+| `provider=cuda` | INT8 tensor cores through `libgpr_scheme2_cuda.so` (see [CUDA provider](#cuda-provider)) |
+| `device=D` | CUDA device of `provider=cuda`; the default is the local rank modulo the visible devices |
+| `device_min=W` | `provider=cuda` runs whose products total fewer than W multiply-adds (sum of m n k) stay on the host; default 2^24 |
+
+oneDNN loads at run time and need not be present at build time. MKL is
+reached through `libgpr_scheme2_mkl.so`, built when `-Dmkl_libdir=DIR` names
+the directory of the MKL shared libraries. The shim keeps MKL's symbols in
+its own scope: `libmkl_rt` places MKL's BLAS and LAPACK in the global symbol
+scope, where they would replace the routines ScaLAPACK and LAPACKE call, and
+the engine refuses it. The default INT8 provider tries the MKL shim, then
+oneDNN, then the portable kernel, and the startup log names the one in use:
+
+```text
+[training-product] scheme2 int8 provider=mkl libgpr_scheme2_mkl.so bits=56 moduli=16 chunk=256 log2M=125.375636
+```
+
+With `--linalg-mode reproducible` (the default) a CPU engine also carries
+the products of the distributed tile kernels: the Cholesky factor, its
+incremental extension, the triangular solves with at least 32 right-hand
+sides, the inverse and the Gram products. Diagonal tiles, panel solves and
+the updates inside an outer block of 512 rows use fixed-order scalar
+kernels; each outer block applies one exact product to the rest of the
+trailing matrix. Narrow solves use the fixed-order kernel for their
+updates. The factor and solves give the same bits at every rank count,
+process grid and thread count that share the block size. Without an engine
+the tile kernels keep their aligned-copy dense products. With
+`--linalg-mode library` the ScaLAPACK routines run unchanged.
+
+Workspace per rank for one outer block of width W with R local rows and C
+local columns below it is W (R + C) (8 + N s) bytes for the panel copies and
+residues (s = 8 for FP64, 1 for INT8) plus T (N + 2) 512 x 256 x 8 bytes of
+block residues for T threads. A standalone product (`Context::gemm`) keeps its
+prepared residues under 2 GiB by working through row and column panels.
+
+The v1 C ABI over the same engines is `libgpr_scheme2_product.so`, for
+programs that load a product library by path; `GPR_SCHEME2` gives the
+engine specification and `GPR_SCHEME2_THREADS` its threads.
+
+## CUDA provider
+
+`scheme2:int8:provider=cuda[:library=PATH]` runs the INT8 engine on an
+NVIDIA GPU. Build `libgpr_scheme2_cuda.so` with `-Dscheme2_cuda=true` and
+name the target architectures with `-Dscheme2_cuda_arch` (default
+`80,90,120`); nvcc and cuBLAS come from the `gpu-cuda` pixi feature.
+
+The host computes the scale exponents from the row and column maxima as
+the CPU engines do. The device receives the operand values, scales them and
+forms their residues with the operations of the host residue pass, multiplies
+the residues of all sixteen moduli in one strided batched INT8 GEMM with
+INT32 accumulation per output tile, reduces the products modulo each p and
+reconstructs the integer with the limb arithmetic of the CPU reconstruction.
+The reconstruction rounds with explicit round-to-nearest operations and the
+library is compiled with `-fmad=false`, the device counterpart of
+`-ffp-contract=off`. Every partial sum of an INT32 product is an integer of
+magnitude at most 65536 x 128 x 128 = 2^30, so the product is exact for any
+kernel, split-K or summation order cuBLAS chooses. The result therefore has
+the bits of the CPU engines, on every GPU and at every rank and device
+count; the engine tests, the exact tile kernels and the training-product
+suite run the provider next to the CPU engines when it is built.
+
+Each rank uses one device, by default its node-local rank modulo the visible
+devices; ranks may share a device. A run whose products total fewer than
+`device_min` multiply-adds stays on the host in an FP64 engine with the same
+`bits`, which returns the same entries; launches, transfers and the
+time-slicing of a device shared by several ranks would cost more than such a
+product. One call moves the operand values (8
+bytes per entry) and the products (8 bytes per entry) across the bus.
+GEMMul8 itself is not used for this engine. Its shift for a row is derived
+from the number of moduli and, in its accurate mode, from a preliminary
+low-precision product of both operands, so an entry depends on the other
+operand and on k, and its results differ from the CPU engines in the last
+bits. The GEMMul8 library under `gpr/linalg/gemmul8` remains available
+through the v1 ABI by path.

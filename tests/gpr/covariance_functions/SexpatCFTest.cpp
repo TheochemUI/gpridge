@@ -722,6 +722,38 @@ TEST_F(SexpAtTest, geometryGradientBlocksReuseOutputStorage)
         "D12 same-dim");
 }
 
+TEST_F(SexpAtTest, SharedKernelEntriesDoNotDependOnTheBlockShape)
+{
+    sexpat.setConfInfo(conf_info);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    const auto theta = logTheta(2.2e-8, {1.7e-3, 3.1e-3});
+    std::vector<gpr::FieldMatrixd> distances;
+    ASSERT_TRUE(sexpat.buildSharedDistanceForTrainingGeometry(x1, distances));
+    // Synthetic scaled squared distances on a block larger than one chunk of
+    // the vectorised exponential.
+    const Eigen::Index rows = 61, cols = 83;
+    for (auto& d: distances) {
+        d = Eigen::MatrixXd::Random(rows, cols).cwiseAbs() * 2.0e-4;
+    }
+    gpr::FieldMatrixd full;
+    ASSERT_TRUE(sexpat.buildSharedKernel(distances, theta, full));
+    // Blocks whose sizes are not multiples of a packet, cut at odd offsets,
+    // as the rank-local blocks of different process grids are.
+    for (const auto& [r0, c0]:
+         {std::pair<Eigen::Index, Eigen::Index>{1, 3}, {0, 5}, {3, 1}}) {
+        const Eigen::Index nr = rows - r0 - 1, nc = cols - c0;
+        std::vector<gpr::FieldMatrixd> sub;
+        for (const auto& d: distances)
+            sub.push_back(d.block(r0, c0, nr, nc));
+        gpr::FieldMatrixd part;
+        ASSERT_TRUE(sexpat.buildSharedKernel(sub, theta, part));
+        for (Eigen::Index j = 0; j < nc; ++j)
+            for (Eigen::Index i = 0; i < nr; ++i)
+                EXPECT_EQ(part(i, j), full(r0 + i, c0 + j))
+                    << "entry (" << r0 + i << ", " << c0 + j << ")";
+    }
+}
+
 TEST_F(SexpAtTest, SelectedGeometryGradientsRetainTheFullKernel)
 {
     sexpat.setConfInfo(conf_info);

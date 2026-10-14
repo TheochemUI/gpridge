@@ -22,6 +22,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -71,6 +72,7 @@
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
+#include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/MpiLifetime.h"
@@ -86,6 +88,7 @@
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #endif
 #include "gpr/AbiReport.h"
+#include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
 #include "rgpot/LennardJones/LJPot.hpp"
 
@@ -273,8 +276,10 @@ struct CliArgs {
     double converged_force = 0.05;  // --converged-force eV/A
     int max_iterations = 200;       // --max-iterations
     int linalg_threads = 1;         // --linalg-threads
-    long oracle_batch_chunk = 0;    // --oracle-batch-chunk K
-    int kernel_threads = 1;         // --kernel-threads
+    gpr::linalg::DistributedFactorization linalg_mode =
+        gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
+    long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
+    int kernel_threads = 1;       // --kernel-threads
     std::string environment_gpu_library;
     std::string training_product_library;
     double spring_constant = 5.0;       // --spring-constant (k_max). The
@@ -532,6 +537,7 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;    // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;   // --theta-shift-skip-auto
     int gp_fps_history = 10;              // --gp-fps-history (0 = all rows)
+    bool gp_map_warm_start = false;       // --gp-map-warm-start
     bool gp_anneal_stage = false;         // --gp-anneal-stage
     int gp_anneal_budget = 0;             // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;           // --gp-anneal-replicas
@@ -810,6 +816,10 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Path initialization", "--seed <N>", "RNG seed. Default 42."},
     {"Runtime", "--linalg-threads <N>",
      "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
+    {"Runtime", "--linalg-mode <reproducible|library>",
+     "Distributed factorization: reproducible runs the tile-ordered kernels "
+     "(same bits at every rank and thread count), library calls the "
+     "ScaLAPACK/SLATE routines with threaded BLAS. Default reproducible."},
     {"Runtime", "--oracle-batch-chunk <K>",
      "Oracle points per batch chunk shared out over the MPI ranks: 0 "
      "evaluates every point a rank owns in one call, K cuts a step into "
@@ -819,8 +829,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "1. Default 1."},
     {"Runtime", "--environment-gpu-library <PATH>",
      "stdpar GPU library for environment GP fitting and prediction."},
-    {"Runtime", "--training-product-library <PATH>",
-     "Scheme II GPU library for training matrix products."},
+    {"Runtime", "--training-product-library <PATH|scheme2:ENGINE>",
+     "Scheme II product for training matrices: a GPU library path, or "
+     "scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N "
+     ":bits=B :provider=mkl|onednn|builtin :library=PATH). With --linalg-mode "
+     "reproducible the distributed tile factorization and solves take their "
+     "products from the CPU engine."},
     // -- L-BFGS inner relaxation --------------------------------------
     {"NEB core", "--ci-index-certificate <bool>",
      "Additional true-PES first-order-saddle certificate on the converged "
@@ -1101,6 +1115,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 3."},
     {"GP model", "--neb-per-image-knn N",
      "Neighbor count for per-image local GP conditioning. Default 10."},
+    {"GP model", "--gp-map-warm-start <bool>",
+     "Transplant the previous MAP fit's curvature record into the next fit "
+     "(taken when it describes the new objective); false opens each fit "
+     "afresh at the previous optimum. Default false."},
     {"GP model", "--gp-anneal-stage <bool>",
      "Anneal box-ensemble stage before the local hyperparameter fit"},
     {"GP model", "--gp-anneal-budget N",
@@ -1637,6 +1655,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.gp_initial_log_move = neb_cfg.rgmin_initial_log_move;
     a.gp_initial_log_move_session =
         neb_cfg.rgmin_initial_log_move_whole_session;
+    a.gp_map_warm_start = neb_cfg.rgmin_warm_start;
     a.skip_unchanged_subset_fit = neb_cfg.skip_unchanged_subset_fit;
     a.evidence_refit_trigger = neb_cfg.evidence_refit_trigger;
     a.kappa_max = neb_cfg.kappa_max;
@@ -1815,6 +1834,18 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--converged-force", a.converged_force);
     intOpt("--max-iterations", a.max_iterations);
     intOpt("--linalg-threads", a.linalg_threads);
+    parser.add(Option("--linalg-mode")
+                   .argName("NAME")
+                   .handler([&a, toStr](std::string_view v) {
+                       const auto mode =
+                           gpr::linalg::parseDistributedFactorization(v);
+                       if (!mode)
+                           throw std::invalid_argument(
+                               "--linalg-mode requires reproducible or "
+                               "library, got " +
+                               toStr(v));
+                       a.linalg_mode = *mode;
+                   }));
     longOpt("--oracle-batch-chunk", a.oracle_batch_chunk);
     intOpt("--kernel-threads", a.kernel_threads);
     strOpt("--environment-gpu-library", a.environment_gpu_library);
@@ -1947,6 +1978,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--neb-per-image-min-train", a.per_image_min_train);
     intOpt("--neb-per-image-knn", a.per_image_knn);
     intOpt("--gp-fps-history", a.gp_fps_history);
+    boolOpt("--gp-map-warm-start", a.gp_map_warm_start);
     boolOpt("--gp-anneal-stage", a.gp_anneal_stage);
     intOpt("--gp-anneal-budget", a.gp_anneal_budget);
     intOpt("--gp-anneal-replicas", a.gp_anneal_replicas);
@@ -2246,6 +2278,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("evals_per_iter", std::to_string(a.evals_per_iter));
     add("seed", std::to_string(a.seed));
     add("linalg_threads", std::to_string(a.linalg_threads));
+    add("linalg_mode",
+        gpr::linalg::distributedFactorizationName(a.linalg_mode));
     add("kernel_threads", std::to_string(a.kernel_threads));
     add("environment_gpu_library", a.environment_gpu_library);
     add("training_product_library", a.training_product_library);
@@ -2328,6 +2362,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("theta_shift_skip_tol", dstr(a.theta_shift_skip_tol));
     add("theta_shift_skip_auto", bstr(a.theta_shift_skip_auto));
     add("gp_fps_history", std::to_string(a.gp_fps_history));
+    add("gp_map_warm_start", bstr(a.gp_map_warm_start));
     add("gp_anneal_stage", bstr(a.gp_anneal_stage));
     add("gp_anneal_budget", std::to_string(a.gp_anneal_budget));
     add("gp_anneal_replicas", std::to_string(a.gp_anneal_replicas));
@@ -2399,6 +2434,11 @@ void dumpCliArgs(const CliArgs& a)
         std::cout << line << "\n";
     for (const auto& line: gpr::abi::reportLines())
         std::cout << line << "\n";
+    std::cout << gpr::startup::annealLine(a.gp_anneal_stage) << "\n";
+    std::cout << gpr::startup::linalgLine(
+                     gpr::linalg::distributedFactorizationName(a.linalg_mode),
+                     a.linalg_threads)
+              << "\n";
 }
 
 /// Start the tracking run on the writer rank: every CLI value is a
@@ -3308,6 +3348,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.pair_cutoff = cli.gp_pair_cutoff;
     config.pair_cutoff_width = cli.gp_pair_cutoff_width;
     config.scalapack_block_size = cli.scalapack_block_size;
+    config.linalg_mode = cli.linalg_mode;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
     config.theta_shift_skip_auto = cli.theta_shift_skip_auto;
@@ -3372,6 +3413,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.rgmin_initial_log_move = cli.gp_initial_log_move;
     config.rgmin_initial_log_move_whole_session =
         cli.gp_initial_log_move_session;
+    config.rgmin_warm_start = cli.gp_map_warm_start;
 }
 #endif
 
@@ -3429,7 +3471,7 @@ rgsaddle_status_t oracleRgsaddleSurface(void* user,
 
 }  // namespace
 
-int main(int argc, char** argv)
+static int runGprn(int argc, char** argv)
 {
     // Parallelism policy (Baker 16 layer isolation, 2026-06-26):
     //
@@ -3456,7 +3498,9 @@ int main(int argc, char** argv)
     gpr::MpiLifetime mpi_lifetime(argc, argv);
 
     auto cli = parseCli(argc, argv);
+    gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
+    gpr::linalg::configureTileThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");
@@ -3628,6 +3672,16 @@ int main(int argc, char** argv)
         std::exit(1);
     }
 #endif
+    // A UMA package compiled for CPU extensions this host lacks would stop
+    // at its first force call with SIGILL; refuse it before any work.
+    if ((cli.potential == "uma" || cli.potential == "omol") && cli.model_path) {
+        try {
+            pot::requireAotiPackageRunsOnHost(cli.model_path);
+        } catch (const std::exception& error) {
+            std::cerr << "Error: " << error.what() << "\n";
+            std::exit(1);
+        }
+    }
 #ifdef RGPOT_HAS_SKALA
     potential_available = potential_available || cli.potential == "skala";
 #endif
@@ -3682,6 +3736,12 @@ int main(int argc, char** argv)
     engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
     // The report prints once per run however many handles the factory opens.
     auto engine_reported = std::make_shared<std::atomic<bool>>(false);
+    // Only the reporting rank states the model digest. Its worker thread
+    // reads the file while this rank prepares the band and loads the
+    // engine, so the digest costs no wall time the search waits on.
+    std::shared_future<std::string> model_digest;
+    if (oracle_engine && log_rank == 0)
+        model_digest = pot::startModelDigest(engine_request.model_path);
     const gpr::neb::NEBMode neb_mode = parseNebMode(cli.nebmode);
     const bool metatomic_so3_geometry_sensitive =
         gpr::neb::AdaptiveSo3Policy::endpointPathHasNearLinearBondedTriplet(
@@ -3709,7 +3769,7 @@ int main(int argc, char** argv)
                                    adaptive_so3_session,
                                    adaptive_so3_transition_enabled,
                                    nwchem_config, oracle_engine, engine_request,
-                                   engine_reported, log_rank] {
+                                   engine_reported, model_digest, log_rank] {
         ::gpr::rgpot_abi::requireCompatibleLibrary();
         if (oracle_engine) {
             // One handle per factory call: the engine ABI makes no
@@ -3730,13 +3790,13 @@ int main(int argc, char** argv)
                 std::cerr << "oracle path engine: " << engine_error << "\n";
                 std::exit(1);
             }
-            if (!engine_reported->exchange(true)) {
+            if (log_rank == 0 && !engine_reported->exchange(true)) {
                 const pot::EngineReport report =
-                    pot::reportEngine(*engine, binding);
-                if (log_rank == 0) {
-                    std::cout << pot::formatEngineReport(report) << "\n";
-                    pot::recordEngineProvenance(report);
-                }
+                    model_digest.valid() ? pot::reportEngine(*engine, binding,
+                                                             model_digest.get())
+                                         : pot::reportEngine(*engine, binding);
+                std::cout << pot::formatEngineReport(report) << "\n";
+                pot::recordEngineProvenance(report);
             }
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
             // The engine library maps the same libtorch this binary links, so
@@ -3799,6 +3859,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef RGPOT_HAS_UMA
         if (potential_name == "uma" || potential_name == "omol") {
+            // An AOTInductor package built for wider vector units than this
+            // host has stops at its first force call with SIGILL.
+            pot::requireAotiPackageRunsOnHost(model_path);
             configureMetatomicTorchThreads();
             rgpot::UmaConfig ucfg;
             ucfg.model_path = model_path;
@@ -4119,6 +4182,11 @@ int main(int argc, char** argv)
     }
 
     auto t_start = std::chrono::steady_clock::now();
+
+    // Every rank loads its potential here, all at once. Built on first use,
+    // a rank that owns no endpoint loads it in the next oracle step while
+    // the ranks that do wait for it in that step's collective.
+    if (oracle_state) oracle_state->wrapped();
 
     // OCINEB controller: NEB + optional dimer refinement on the
     // climbing image, sharing a single ActiveLearningSession so the
@@ -4923,4 +4991,17 @@ int main(int argc, char** argv)
     // oracle resources and flushes profiler buffers registered at exit.
     return overall_converged && oracle_stencil_ok ? 0 : 2;
 #endif  // USE_READCON
+}
+
+int main(int argc, char** argv)
+{
+    // An exception that escapes the driver ends the run with its message
+    // and exit status 1, not std::terminate's abort and core dump.
+    try {
+        return runGprn(argc, argv);
+    } catch (const std::exception& error) {
+        return gpr::reportFatal("gprn", error.what());
+    } catch (...) {
+        return gpr::reportFatal("gprn", "unknown exception");
+    }
 }
