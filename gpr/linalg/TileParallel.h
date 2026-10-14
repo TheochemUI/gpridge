@@ -122,7 +122,7 @@ public:
             error_ = nullptr;
             wanted_ = static_cast<int>(
                 std::min<long>({count, static_cast<long>(workers_.size()),
-                               static_cast<long>(threads - 1)}));
+                                static_cast<long>(threads - 1)}));
             busy_ = wanted_;
             ++generation_;
         }

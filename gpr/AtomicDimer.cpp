@@ -909,8 +909,7 @@ bool AtomicDimer::contradictionRefitWouldBeFutile(double evidence_nats) const
     // kernel already conditioned, so the fit buys a full rebuild of the
     // same posterior. A contradiction beyond that margin is new evidence
     // and refits.
-    return std::isfinite(futile_refit_evidence_nats_) &&
-           gpr_model != nullptr &&
+    return std::isfinite(futile_refit_evidence_nats_) && gpr_model != nullptr &&
            gpr_model->likelihoodNoiseVariance() ==
                futile_refit_noise_variance_ &&
            std::isfinite(evidence_nats) &&

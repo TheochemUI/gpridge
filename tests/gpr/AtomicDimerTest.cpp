@@ -9681,8 +9681,9 @@ void AtomicDimerTest::verifyRefitGuardTracksLikelihoodNoise()
     const double noise_after = noise_before + std::max(noise_before, 1e-4);
     model->setLikelihoodNoiseVariance(noise_after, dimer.all_obs);
     ASSERT_EQ(model->likelihoodNoiseVariance(), noise_after);
-    ASSERT_TRUE((model->fittedKernelParameters().array() ==
-                 theta_before.array()).all());
+    ASSERT_TRUE(
+        (model->fittedKernelParameters().array() == theta_before.array())
+            .all());
     // A noise change outside the fit also invalidates the retained verdict.
     EXPECT_FALSE(dimer.contradictionRefitWouldBeFutile(1.5));
     dimer.pending_contradiction_evidence_nats_ = 1.5;
