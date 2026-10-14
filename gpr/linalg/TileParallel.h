@@ -121,7 +121,8 @@ public:
             next_.store(0);
             error_ = nullptr;
             wanted_ = static_cast<int>(
-                std::min<long>(count, static_cast<long>(workers_.size())));
+                std::min<long>({count, static_cast<long>(workers_.size()),
+                               static_cast<long>(threads - 1)}));
             busy_ = wanted_;
             ++generation_;
         }
