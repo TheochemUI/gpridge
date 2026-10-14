@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -12,8 +13,47 @@
 
 #include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/linalg/LocalExecutor.h"
+#include "../../../gpr/linalg/TileParallel.h"
 
 using gpr::linalg::LocalExecutor;
+
+TEST(TilePoolTest, DecreasingBudgetsBoundSynchronousAndOverlappedCallbacks)
+{
+    struct RestoreBudget {
+        int value = gpr::linalg::tileThreadCount().load();
+        ~RestoreBudget() { gpr::linalg::tileThreadCount().store(value); }
+    } restore;
+    auto& pool = gpr::linalg::TilePool::instance();
+    for (const bool overlap: {false, true}) {
+        SCOPED_TRACE(overlap);
+        for (const int threads: {4, 2, 1, 3, 2}) {
+            SCOPED_TRACE(threads);
+            gpr::linalg::tileThreadCount().store(threads);
+            std::atomic<int> active{0}, peak{0};
+            std::array<std::atomic<int>, 32> visits{};
+            const auto work = [&](long index) {
+                ++visits[index];
+                const int count = active.fetch_add(1) + 1;
+                int observed = peak.load();
+                while (observed < count &&
+                       !peak.compare_exchange_weak(observed, count)) { }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                active.fetch_sub(1);
+            };
+            if (overlap) {
+                pool.start(visits.size(), work);
+                pool.finish();
+            } else {
+                pool.runWith(threads, visits.size(), work);
+            }
+            EXPECT_EQ(active.load(), 0);
+            EXPECT_GE(peak.load(), 1);
+            EXPECT_LE(peak.load(), threads);
+            for (const auto& count: visits)
+                EXPECT_EQ(count.load(), 1);
+        }
+    }
+}
 
 TEST(LocalExecutorTest, ReproducibleModeLeavesTheLibraryBlasSingleThreaded)
 {
