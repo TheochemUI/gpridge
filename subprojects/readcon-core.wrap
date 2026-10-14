@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/lode-org/readcon-core.git
-# readcon-core 0.16.2: exact frame output and stable library identity.
-revision = f09b1afaf29bb9ab184d508553730b8dd8fe3f73
+# CON 3.1, exact frame output, indexed trajectories and restart fixes.
+revision = 694e808080c49979ee3099afcfa18e5420c40433
