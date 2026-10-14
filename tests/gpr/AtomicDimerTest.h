@@ -168,6 +168,7 @@ public:
     gpr::Observation prepareFittedPosteriorWithMeasuredRow(double& spread);
     void verifyRefitVerdictUsesTrialCalibration();
     void verifyRefitGuardConditionsAfterFutileFit();
+    void verifyRefitGuardTracksLikelihoodNoise();
     void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
     void verifyMeasuredFallbackConsumesFittedCurvature(
         bool restart, bool runtime_available, bool external = false,
