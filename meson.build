@@ -437,6 +437,7 @@ gpr_optim_sources = files(
     'gpr/potentials/ActiveGPPotential.cpp',
     'gpr/potentials/EnginePotential.cpp',
     'gpr/potentials/OracleBatch.cpp',
+    'gpr/potentials/AotiPackageIsa.cpp',
     'gpr/potentials/EngineRegistry.cpp',
     'gpr/potentials/NestedEngineOracle.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
@@ -469,6 +470,7 @@ gpr_optim_sources = files(
     'gpr/linalg/PredictProduct.cpp',
     'gpr/linalg/TrainingProduct.cpp',
     'gpr/linalg/TrainingCholesky.cpp',
+    'gpr/linalg/schemeii/SchemeII.cpp',
     'gpr/linalg/TwoStageEigen.cpp',
     'gpr/linalg/ArrowheadEigen.cpp',
     'gpr/linalg/CusolverInverse.cpp',
@@ -934,9 +936,12 @@ endif
 # the hyperparameter box, driven through the rgmin callbacks.
 anneal_opt = get_option('use_anneal')
 if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
+    # A dependency that is only auto never reaches the wrap's fallback, so
+    # the stage was absent from every build that did not ask for it.
     anneal_dep = dependency(
         'anneal-core',
         required: anneal_opt.enabled(),
+        allow_fallback: true,
         default_options: [
             'with_tests=false',
             'with_examples=false',
@@ -1022,6 +1027,26 @@ if get_option('use_rgpot_nwchem')
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
+# rgpot builds potserv whenever its RPC arm is on; with metatomic or UMA the
+# server compiles MetatomicPot.hpp and takes the torch headers through the
+# wrap's potserv-metatomic-deps.patch. The test fails when it does not link.
+_rgpot_builds_potserv = (
+    rgpot_proj.get_variable('rpc_enabled')
+    and not ('-DRGPOT_RPC_CLIENT_ONLY=TRUE' in rgpot_proj.get_variable('_args'))
+)
+if get_option('with_tests') and _rgpot_builds_potserv
+    _rgpot_potserv = rgpot_proj.get_variable('server')
+    test(
+        'rgpot_potserv_builds',
+        find_program('python3'),
+        args: [
+            '-c',
+            'import os, sys; sys.exit(0 if os.access(sys.argv[1], os.X_OK) else 1)',
+            _rgpot_potserv.full_path(),
+        ],
+        depends: _rgpot_potserv,
+    )
+endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 # The rgpot-core C ABI gpr_optim is written against: major 1, minor 0 or a
 # newer minor (the minor that introduced the stamp). Keep in step with
@@ -1079,6 +1104,83 @@ libgpr_optim = library(
     install_rpath: env_libdir,
     install: get_option('do_install'),
 )
+
+# The v1 training-product C ABI over the CPU Scheme II engines, for programs
+# that load a product library by path (--training-product-library PATH, with
+# GPR_SCHEME2 selecting the engine). In-process runs pass a scheme2:...
+# specification instead and do not load it.
+libgpr_scheme2_product = shared_library(
+    'gpr_scheme2_product',
+    files(
+        'gpr/linalg/schemeii/SchemeII.cpp',
+        'gpr/linalg/schemeii/TrainingProductAbi.cpp',
+    ),
+    dependencies: gpr_optim_deps,
+    cpp_args: gpr_optim_args,
+    include_directories: gpr_optim_incdirs,
+    link_depends: openblas_uma_link_depends,
+    build_rpath: env_libdir,
+    install_rpath: env_libdir,
+    gnu_symbol_visibility: 'hidden',
+    install: get_option('do_install'),
+)
+
+# MKL reaches the INT8 Scheme II engine only through this shim: its MKL
+# dependencies stay in the shim's local symbol scope (see SchemeII.cpp).
+scheme2_mkl_shim = []
+if get_option('mkl_libdir') != ''
+    _mkl_dir = get_option('mkl_libdir')
+    scheme2_mkl_shim = shared_library(
+        'gpr_scheme2_mkl',
+        files('gpr/linalg/schemeii/MklShim.c'),
+        link_args: [
+            '-L' + _mkl_dir,
+            '-Wl,--no-as-needed',
+            '-lmkl_intel_lp64',
+            '-lmkl_sequential',
+            '-lmkl_core',
+            '-Wl,--as-needed',
+        ],
+        build_rpath: _mkl_dir,
+        install_rpath: _mkl_dir,
+        install: get_option('do_install'),
+    )
+endif
+
+# Device half of the INT8 Scheme II engine (gpr/linalg/schemeii/CudaEngine.h).
+# -fmad=false keeps the reconstruction free of contracted multiply-adds, as
+# -ffp-contract=off does on the host, so the device returns the host bits.
+scheme2_cuda_lib = []
+if get_option('scheme2_cuda')
+    add_languages('cuda', native: false, required: true)
+    scheme2_cuda_dep = dependency(
+        'cuda',
+        version: '>=11',
+        modules: ['cudart', 'cublas'],
+        required: true,
+    )
+    scheme2_cuda_args = ['-std=c++17', '-fmad=false', '-Xcompiler=-fPIC']
+    _arches = get_option('scheme2_cuda_arch').split(',')
+    foreach arch : _arches
+        scheme2_cuda_args += [
+            '-gencode=arch=compute_' + arch + ',code=sm_' + arch,
+        ]
+    endforeach
+    scheme2_cuda_args += [
+        '-gencode=arch=compute_' + _arches[-1] + ',code=compute_' + _arches[-1],
+    ]
+    scheme2_cuda_lib = shared_library(
+        'gpr_scheme2_cuda',
+        files('gpr/linalg/schemeii/CudaEngine.cu'),
+        cuda_args: scheme2_cuda_args,
+        dependencies: [scheme2_cuda_dep],
+        link_language: 'cpp',
+        gnu_symbol_visibility: 'hidden',
+        build_rpath: env_libdir,
+        install_rpath: env_libdir,
+        install: get_option('do_install'),
+    )
+endif
 
 gpr_optim_dep = declare_dependency(
     link_with: libgpr_optim,
@@ -1634,6 +1736,7 @@ if get_option('do_install')
         'gpr/linalg': [
             'Backend.h',
             'BackendContext.h',
+            'CanonicalTriangular.h',
             'CholeskyPanels.h',
             'CholeskyUpdate.h',
             'CholmodBackend.h',
@@ -1648,10 +1751,14 @@ if get_option('do_install')
             'DistributedState.h',
             'EigenBackend.h',
             'EnvironmentGpuExecutor.h',
+            'ExactSum.h',
+            'FixedOrderKernels.h',
             'KernelInverse.h',
             'KokkosBackend.h',
             'LinalgThreads.h',
             'LocalExecutor.h',
+            'Lp64Limits.h',
+            'MemoryBudget.h',
             'MpiCollectives.h',
             'MpiCommunicator.h',
             'MpiContext.h',
@@ -1662,8 +1769,12 @@ if get_option('do_install')
             'SlateBackend.h',
             'SlateKernels.h',
             'StdParBackend.h',
+            'TileParallel.h',
             'TrainingCholesky.h',
             'TrainingProduct.h',
+        ],
+        'gpr/linalg/schemeii': [
+            'SchemeII.h',
         ],
         'gpr/ml': [
             'BayesianModelAveraging.h',

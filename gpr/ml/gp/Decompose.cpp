@@ -16,7 +16,9 @@
 #include <mpi.h>
 
 #include "../../linalg/Backend.h"
+#include "../../linalg/CanonicalTriangular.h"
 #include "../../linalg/DistributedState.h"
+#include "../../linalg/ExactSum.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../linalg/SlateKernels.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -32,6 +34,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <numeric>
 #include <utility>
@@ -70,6 +73,38 @@ void clampPosteriorVarianceDiagonal(Eigen::VectorXd& variance,
                               : std::numeric_limits<double>::infinity();
         }
     }
+}
+
+// Projected self-quadratic diag(K*^T (K_r + eta2 I)^+ K*) of a joint query
+// block whose first n_energy columns are the energy channels. The energy
+// block is projected by a call of exactly the shape the energy-only gate
+// (tryGateEnergyVariance) issues, and the gradient block by a second call.
+// A GEMM's per-column rounding depends on the total column count (BLAS tail
+// kernels and panel widths differ), and the posterior variance
+// prior - projected cancels the prior down to O(1e-8) relative near the
+// data, which amplifies a one-ulp difference in projected to 1e-8 relative.
+// Equal operand shapes give both routes the same kernel sequence, so the
+// gate and the joint energy channel agree bitwise on every BLAS.
+Eigen::VectorXd rangeSelfQuadraticByChannelBlock(const StableBasisND& basis,
+                                                 const Eigen::MatrixXd& Kstar,
+                                                 Eigen::Index n_energy,
+                                                 double likelihood_sigma2)
+{
+    if (n_energy <= 0 || n_energy >= Kstar.cols())
+        return basis.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
+    const Eigen::MatrixXd energy_block = Kstar.leftCols(n_energy);
+    const Eigen::MatrixXd gradient_block =
+        Kstar.rightCols(Kstar.cols() - n_energy);
+    const Eigen::VectorXd energy =
+        basis.noisyRangeSelfQuadratic(energy_block, likelihood_sigma2);
+    const Eigen::VectorXd gradient =
+        basis.noisyRangeSelfQuadratic(gradient_block, likelihood_sigma2);
+    if (energy.size() != n_energy || gradient.size() != Kstar.cols() - n_energy)
+        return Eigen::VectorXd();
+    Eigen::VectorXd projected(Kstar.cols());
+    projected.head(n_energy) = energy;
+    projected.tail(gradient.size()) = gradient;
+    return projected;
 }
 
 template <typename Emit>
@@ -1714,8 +1749,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 }
             }
             const double likelihood_sigma2 = lik_gaussian->getSigma2();
-            Eigen::VectorXd projected =
-                hssvd_basis_.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
+            Eigen::VectorXd projected = rangeSelfQuadraticByChannelBlock(
+                hssvd_basis_, Kstar, N_im, likelihood_sigma2);
             if (projected.size() == Kstar.cols() && projected.allFinite()) {
                 Eigen::VectorXd VarEG_R = prior_diag - projected;
                 clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
@@ -1769,8 +1804,9 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     }
 
     const double likelihood_sigma2 = lik_gaussian->getSigma2();
-    Eigen::VectorXd projected =
-        hssvd_basis_.noisyRangeSelfQuadratic(Kstar, likelihood_sigma2);
+    // R_mod is dim-major, so its first N_im rows are the energy channels.
+    Eigen::VectorXd projected = rangeSelfQuadraticByChannelBlock(
+        hssvd_basis_, Kstar, N_im, likelihood_sigma2);
     if (projected.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
         return;
@@ -2039,23 +2075,21 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     };
 
     auto diagonal_sum = [&](const std::vector<double>& cov_dist) {
-        double local_sum = 0.0;
+        // Exact accumulation: the trace does not depend on which rank owns
+        // a diagonal entry.
+        linalg::ExactSum sum;
         for (int i = 0; i < n; ++i) {
             if (!st.owns_global_entry(i, i)) continue;
             const int local_row_start = st.local_index_for_global(
                 i, st.block_size(), st.myrow(), st.nprow());
             const int local_col_start = st.local_index_for_global(
                 i, st.block_size(), st.mycol(), st.npcol());
-            local_sum +=
+            sum.add(
                 cov_dist[static_cast<size_t>(local_row_start) +
-                         static_cast<size_t>(local_col_start) * local_rows];
+                         static_cast<size_t>(local_col_start) * local_rows]);
         }
-
-        if (st.nprocs() == 1) return local_sum;
-
-        double global_sum = local_sum;
-        backend().ordered_sum_bcast(&global_sum, 1);
-        return global_sum;
+        if (st.nprocs() > 1) backend().exact_sum_bcast(&sum, 1);
+        return sum.value();
     };
 
     // Per-row likelihood variance over the leading ~rows~ design rows, in
@@ -2227,9 +2261,28 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             }
         }
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
-        Cpdgemr2d(n_old, n_old, snapshot.values.data(), 1, 1,
-                  snapshot.descriptor.data(), factor.data(), 1, 1, desc,
-                  st.context());
+        const int* old_desc = snapshot.descriptor.data();
+        if (old_desc[1] == desc[1] && old_desc[4] == desc[4] &&
+            old_desc[5] == desc[5] && old_desc[6] == desc[6] &&
+            old_desc[7] == desc[7]) {
+            // Same grid and blocking: a global entry keeps its local
+            // position, so the old factor moves column by column with
+            // offsets in std::size_t. Cpdgemr2d forms LP64 offsets and
+            // cannot reach past 2^31 - 1 local entries.
+            const int old_rows = st.local_rows(n_old);
+            const int old_cols = st.local_cols(n_old);
+            for (int column = 0; column < old_cols && old_rows > 0; ++column)
+                std::copy_n(
+                    snapshot.values.data() +
+                        static_cast<std::size_t>(column) * old_desc[8],
+                    old_rows,
+                    factor.data() + static_cast<std::size_t>(column) * desc[8]);
+        } else {
+            st.require_lp64(old_desc, "Cpdgemr2d");
+            st.require_lp64(desc, "Cpdgemr2d");
+            Cpdgemr2d(n_old, n_old, snapshot.values.data(), 1, 1, old_desc,
+                      factor.data(), 1, 1, desc, st.context());
+        }
 #ifdef GPR_LINALG_SLATE
         if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
                 factor.data(), desc, n, n_old, st)) {
@@ -2237,19 +2290,30 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             return false;
         }
 #else
-        const int one = 1;
-        const int trailing = n_old + 1;
-        const double plus_one = 1.0, minus_one = -1.0;
-        pdtrsm_("R", "L", "T", "N", &k, &n_old, &plus_one, factor.data(), &one,
-                &one, desc, factor.data(), &trailing, &one, desc);
-        pdsyrk_("L", "N", &k, &n_old, &minus_one, factor.data(), &trailing,
-                &one, desc, &plus_one, factor.data(), &trailing, &trailing,
-                desc);
-        int info = 0;
-        pdpotrf_("L", &k, factor.data(), &trailing, &trailing, desc, &info);
-        if (info != 0) {
-            signature.valid = false;
-            return false;
+        if (st.tile_kernels(desc, "pdpotrf")) {
+            // Tile-ordered extension: the border tiles receive the same
+            // updates in the same order whatever the process grid.
+            linalg::ScopedTileKernelThreads tile_threads(st);
+            if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
+                                               n_old)) {
+                signature.valid = false;
+                return false;
+            }
+        } else {
+            const int one = 1;
+            const int trailing = n_old + 1;
+            const double plus_one = 1.0, minus_one = -1.0;
+            pdtrsm_("R", "L", "T", "N", &k, &n_old, &plus_one, factor.data(),
+                    &one, &one, desc, factor.data(), &trailing, &one, desc);
+            pdsyrk_("L", "N", &k, &n_old, &minus_one, factor.data(), &trailing,
+                    &one, desc, &plus_one, factor.data(), &trailing, &trailing,
+                    desc);
+            int info = 0;
+            pdpotrf_("L", &k, factor.data(), &trailing, &trailing, desc, &info);
+            if (info != 0) {
+                signature.valid = false;
+                return false;
+            }
         }
 #endif
         st.cache_L(std::move(factor), desc, n);

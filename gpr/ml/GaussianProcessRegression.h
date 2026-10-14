@@ -27,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -380,10 +381,14 @@ public:
     /// carry no measured forces. ~evidence_nats~, when given, receives the
     /// contradiction evidence of the rows: the sum over rows with error e
     /// above spread sd of (e/sd)^2/2 - 1/2, in nats.
+    /// variance_calibration scales the posterior force variance before
+    /// the comparison: the dimer's own measured calibration of that
+    /// variance, never below one, so a posterior its trials found
+    /// overconfident is not contradicted by every row it predicts.
     MeasuredRowVerdict measuredRowsAgreeWithPosterior(
         const Observation& rows, ConvergenceNormType force_norm,
         double* max_force_error = nullptr, double* max_force_sd = nullptr,
-        double* evidence_nats = nullptr);
+        double* evidence_nats = nullptr, double variance_calibration = 1.0);
     /// Fitted hyperparameters installed from outside the optimizer, e.g. a
     /// seed kernel handed over by the band that produced the training rows.
     void markHyperparametersFitted() noexcept
@@ -900,7 +905,10 @@ public:
      * model's target units, so a caller prunes by comparing against the
      * likelihood noise. Returns false when the model cannot be
      * factored, in which case nothing may be pruned. With collective=true,
-     * every process in the model's group participates in factor reuse.
+     * every process in the model's group participates in factor reuse; a
+     * call that cannot reuse the training factor shares the covariance
+     * blocks and the scored observations out across the processes, and
+     * every process receives the values of a rank-local call.
      */
     [[nodiscard]] bool observationBandInfluence(const Observation& observation,
                                                 const Coord& band_positions,
@@ -1826,9 +1834,18 @@ public:
     /// above the force tolerance, or a local fit that did not converge);
     /// a positive `every` runs it on every such fit regardless. The box
     /// half-width is the length-scale prior's scale.
+    /// A build without the anneal subproject refuses the stage instead of
+    /// accepting the request and fitting without it.
     void setAnnealStage(bool enabled, std::size_t budget, std::size_t replicas,
-                        std::size_t every, std::uint64_t seed) noexcept
+                        std::size_t every, std::uint64_t seed)
     {
+#ifndef USE_ANNEAL
+        if (enabled)
+            throw std::invalid_argument(
+                "the anneal stage is not compiled into this build: configure "
+                "with -Duse_anneal=enabled (the anneal subproject needs "
+                "rgmin)");
+#endif
         anneal_enabled_ = enabled;
         anneal_budget_ = budget;
         anneal_replicas_ = replicas == 0 ? 1 : replicas;
@@ -1872,8 +1889,22 @@ public:
         return last_fit_evaluations_;
     }
 #ifdef USE_RGMIN
-    /// Fits the rgmin sessions started from the previous fit's memory.
+    /// Fits the rgmin sessions opened with the previous fit's record.
     [[nodiscard]] std::size_t rgminWarmStartsForTesting() const noexcept;
+    /// Curvature pairs the last rgmin fit transplanted from that record.
+    [[nodiscard]] std::size_t rgminWarmPairsForTesting() const noexcept;
+    /// Transplant the previous fit's record into the next fit (default
+    /// false: every fit opens a fresh session at the previous optimum with
+    /// the cold opening step). The record is the accepted steps of the last
+    /// converged fit as curvature pairs, taken only when the move they
+    /// propose for the new gradient stays within the opening trust, and
+    /// dropped when measured rows contradict the posterior
+    /// (measuredRowsAgreeWithPosterior;
+    /// funcmin::RgminOpt::setPersistentSession).
+    void setRgminWarmStart(bool keep) noexcept
+    {
+        rgmin_warm_start_ = keep;
+    }
     /// Drop the rgmin sessions' memory: the next fit starts cold. Called
     /// when the parameters move to another basin (an anneal stage).
     void forgetRgminSessions() noexcept;
@@ -1974,6 +2005,13 @@ public:
     {
         return last_warm_start_infeasible_;
     }
+    /// The kernel hyperparameters as the optimizer sees them (log
+    /// magnitude, log length scales); empty without a kernel.
+    [[nodiscard]] Eigen::VectorXd fittedKernelParameters() const
+    {
+        return sexpat_cov_func != nullptr ? sexpat_cov_func->combineParameters()
+                                          : Eigen::VectorXd();
+    }
 
     void setHyperparameterActiveMaskForTesting(const std::vector<bool>& mask)
     {
@@ -1993,6 +2031,12 @@ public:
     {
         scg_opt_settings.common.tolerance_func = objective;
         scg_opt_settings.common.tolerance_sol = step;
+    }
+    /// The fit's step tolerance: a hyperparameter shift below it is one the
+    /// optimizer itself treats as no move.
+    [[nodiscard]] double fitStepTolerance() const noexcept
+    {
+        return scg_opt_settings.common.tolerance_sol;
     }
     [[nodiscard]] bool lastScgFallbackUsedForTesting() const noexcept
     {
@@ -4097,6 +4141,7 @@ private:
     bool subset_failure_escalation_ = true;
     double rgmin_initial_log_move_ = 1.0;
     bool rgmin_initial_log_move_whole_session_ = true;
+    bool rgmin_warm_start_ = false;
     std::size_t last_fit_configurations_ = 0;
 
     // The objective and result of the last converged subset fit. A later fit

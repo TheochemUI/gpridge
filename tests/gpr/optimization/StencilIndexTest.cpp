@@ -524,15 +524,81 @@ TEST(StencilIndex, ContinuationsAreBounded)
     int none = 0;
     EXPECT_EQ(gpr::optim::nextStencilAction(false, false, true, none, 0),
               StencilAction::AcceptUncertified);
-    // A weak second negative mode is continued from first, then left by
-    // the escape while the restarts allow, and returned when they do not.
+    // A weak second negative mode is left at once while the restarts
+    // allow, without spending continuations, and returned when they do not.
     int weak = 0;
     EXPECT_EQ(gpr::optim::nextStencilAction(true, true, false, weak, 1),
-              StencilAction::ContinueUncertified);
-    EXPECT_EQ(weak, 1);
-    EXPECT_EQ(gpr::optim::nextStencilAction(true, true, false, weak, 1),
               StencilAction::LeaveHigherOrder);
+    EXPECT_EQ(weak, 0);
     EXPECT_EQ(gpr::optim::nextStencilAction(false, true, false, weak, 1),
               StencilAction::AcceptUncertified);
-    EXPECT_EQ(weak, 1);
+    EXPECT_EQ(weak, 0);
+}
+
+TEST(StencilIndexTest, PairRitzProbeProvesASecondNegativeMode)
+{
+    // Two atoms, six coordinates, unit masses: a Hessian with curvatures
+    // -1, -0.01 and four positive ones. The probe on the two negative
+    // eigenvectors returns both curvatures; on the first and a positive
+    // eigenvector its larger Ritz curvature is positive.
+    Eigen::MatrixXd basis =
+        Eigen::HouseholderQR<Eigen::MatrixXd>(Eigen::MatrixXd::Random(6, 6))
+            .householderQ();
+    Eigen::VectorXd curvatures(6);
+    curvatures << -1.0, -0.01, 0.5, 1.0, 2.0, 3.0;
+    const Eigen::MatrixXd hessian =
+        basis * curvatures.asDiagonal() * basis.transpose();
+    const Eigen::VectorXd center = Eigen::VectorXd::Constant(6, 0.3);
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(2);
+    int calls = 0;
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        calls += static_cast<int>(points.cols());
+        return Eigen::MatrixXd(
+            ((hessian * (points.colwise() - center)).transpose()));
+    };
+    const auto negative = gpr::optim::probePairRitz(
+        center, masses, basis.col(0), basis.col(1), 1e-3, gradients);
+    ASSERT_TRUE(negative.measured);
+    EXPECT_EQ(calls, 4);
+    EXPECT_NEAR(negative.lower, -1.0, 1e-9);
+    EXPECT_NEAR(negative.upper, -0.01, 1e-9);
+    EXPECT_LT(negative.asymmetry, 1e-9);
+    const auto mixed = gpr::optim::probePairRitz(center, masses, basis.col(0),
+                                                 basis.col(2), 1e-3, gradients);
+    ASSERT_TRUE(mixed.measured);
+    EXPECT_GT(mixed.upper, 0.0);
+}
+
+TEST(StencilIndexTest, PairRitzProbeIsAnUpperBoundOnTheSecondCurvature)
+{
+    // Courant--Fischer: on any pair the larger Ritz curvature bounds the
+    // second-smallest curvature from above, here with unequal masses.
+    Eigen::MatrixXd basis =
+        Eigen::HouseholderQR<Eigen::MatrixXd>(Eigen::MatrixXd::Random(6, 6))
+            .householderQ();
+    Eigen::VectorXd curvatures(6);
+    curvatures << -2.0, -0.3, 0.1, 0.7, 1.5, 4.0;
+    Eigen::VectorXd masses(2);
+    masses << 1.0, 12.0;
+    Eigen::VectorXd root(6);
+    for (Eigen::Index k = 0; k < 6; ++k)
+        root(k) = std::sqrt(masses(k / 3));
+    // Cartesian Hessian whose mass-weighted form has these curvatures.
+    const Eigen::MatrixXd mass_weighted =
+        basis * curvatures.asDiagonal() * basis.transpose();
+    const Eigen::MatrixXd hessian =
+        root.asDiagonal() * mass_weighted * root.asDiagonal();
+    const Eigen::VectorXd center = Eigen::VectorXd::Zero(6);
+    const auto gradients = [&](const Eigen::MatrixXd& points) {
+        return Eigen::MatrixXd((hessian * points).transpose());
+    };
+    for (int trial = 0; trial < 20; ++trial) {
+        const Eigen::VectorXd u = Eigen::VectorXd::Random(6);
+        const Eigen::VectorXd v = Eigen::VectorXd::Random(6);
+        const auto probe =
+            gpr::optim::probePairRitz(center, masses, u, v, 1e-3, gradients);
+        ASSERT_TRUE(probe.measured);
+        EXPECT_GE(probe.upper, -0.3 - 1e-9);
+        EXPECT_GE(probe.lower, -2.0 - 1e-9);
+    }
 }

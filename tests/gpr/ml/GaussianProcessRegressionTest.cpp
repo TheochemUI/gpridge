@@ -32,6 +32,7 @@
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
+#include "gpr/StartupReport.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/ml/gp/TiedLengthScaleObjective.h"
@@ -2091,6 +2092,18 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+TEST_F(GaussianProcessRegressionTest, AnnealStageIsRefusedWhereItIsNotCompiled)
+{
+    GaussianProcessRegression gpr;
+    EXPECT_NO_THROW(gpr.setAnnealStage(false, 0, 4, 0, 0));
+    if (gpr::startup::annealStageCompiled()) {
+        EXPECT_NO_THROW(gpr.setAnnealStage(true, 0, 4, 0, 0));
+    } else {
+        EXPECT_THROW(gpr.setAnnealStage(true, 0, 4, 0, 0),
+                     std::invalid_argument);
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, LengthScaleTiesFollowTheBasePairTypes)
 {
     const gpr::AtomsConfiguration cfg = makeTiedPairLocalConfiguration();
@@ -2405,6 +2418,8 @@ TEST_F(GaussianProcessRegressionTest, PopulationPriorAnchorsTheLengthScalePrior)
     }
 }
 
+#endif  // USE_ANNEAL
+
 #ifdef USE_RGMIN
 TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
 {
@@ -2474,8 +2489,71 @@ TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
     sequential.optimize(second);
     EXPECT_EQ(sequential.rgminWarmStartsForTesting(), before);
 }
+
+TEST_F(GaussianProcessRegressionTest,
+       RgminWarmStartTakesTheRecordOfTheSameObjective)
+{
+    // The objective of the second fit is the first's: its record describes
+    // it, so its curvature pairs are transplanted; the pairs of an
+    // objective the record does not describe are dropped (the warm-start
+    // test above), and a model fitting cold keeps no record.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    Eigen::VectorXd start = pairLocalTheta();
+    start.tail(start.size() - 1).array() -= 1.0;
+    const auto configure = [&](gpr::GaussianProcessRegression& model) {
+        configurePairLocalModel(model, cfg, start);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(false);
+        model.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        model.setRgminMethod(RGMIN_LBFGS);
+    };
+    gpr::GaussianProcessRegression kept;
+    configure(kept);
+    kept.setRgminWarmStart(true);
+    kept.optimize(observation);
+    EXPECT_EQ(kept.rgminWarmStartsForTesting(), 0u);
+    kept.optimize(observation);
+    EXPECT_EQ(kept.rgminWarmStartsForTesting(), 1u);
+    EXPECT_GT(kept.rgminWarmPairsForTesting(), 0u);
+    EXPECT_FALSE(kept.failedOptim());
+
+    // Rows the posterior cannot explain drop the record: the next fit
+    // opens cold.
+    gpr::Observation contradicting = observation;
+    contradicting.G.array() *= 25.0;
+    EXPECT_EQ(kept.measuredRowsAgreeWithPosterior(
+                  contradicting, ConvergenceNormType::MAX_FORCE_ON_ATOM),
+              gpr::GaussianProcessRegression::MeasuredRowVerdict::Contradicted);
+    kept.optimize(observation);
+    EXPECT_EQ(kept.rgminWarmStartsForTesting(), 1u);
+    EXPECT_FALSE(kept.failedOptim());
+
+    gpr::GaussianProcessRegression cold;
+    configure(cold);
+    cold.setRgminWarmStart(false);
+    cold.optimize(observation);
+    cold.optimize(observation);
+    // The second fit still opens at the previous optimum (a warm start);
+    // with the record off it takes no pairs.
+    EXPECT_EQ(cold.rgminWarmStartsForTesting(), 1u);
+    EXPECT_EQ(cold.rgminWarmPairsForTesting(), 0u);
+    EXPECT_FALSE(cold.failedOptim());
+}
 #endif
 
+#ifdef USE_ANNEAL
 TEST_F(GaussianProcessRegressionTest,
        AnnealStageSearchesTheBoxBeforeTheLocalFit)
 {
@@ -3059,6 +3137,56 @@ TEST_F(GaussianProcessRegressionTest,
             EXPECT_EQ(this->factorEpoch(), epoch);
             EXPECT_EQ(this->getAlpha(), weights);
         }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CollectiveBandInfluenceMatchesRankLocalValues)
+{
+    // Without a reusable training factor a collective call assembles the
+    // covariance blocks on their owners and scores each observation on one
+    // rank. Every value is still computed whole from the same replicated
+    // factor, so it carries the bits of the rank-local call at any rank
+    // count.
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 8, 73, 0.2);
+    const Observation observation =
+        makePairPotentialObservation(configuration, set);
+    const auto queries = makePairLocalTrainingSet(configuration, 3, 79, 0.15);
+    const Coord band = queries.x.topRows(queries.n_conf).leftCols(9);
+    configurePairLocalModel(*this, configuration, pairLocalTheta());
+    this->setJitterSigma2(0.0);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getLikGaussian().setSigma2(0.001);
+    this->setUseZBLPriorMean(false);
+    const auto reuses = this->bandInfluenceFactorReusesForTesting();
+
+    std::vector<char> protected_rows(
+        static_cast<std::size_t>(observation.R.rows()), 0);
+    protected_rows[1] = 1;
+    Eigen::VectorXd local, local_norm, shared, shared_norm;
+    ASSERT_TRUE(this->observationBandInfluence(observation, band, local,
+                                               /*collective=*/false,
+                                               protected_rows, &local_norm));
+    ASSERT_TRUE(this->observationBandInfluence(observation, band, shared,
+                                               /*collective=*/true,
+                                               protected_rows, &shared_norm));
+    EXPECT_EQ(this->bandInfluenceFactorReusesForTesting(), reuses);
+    ASSERT_EQ(local.size(), observation.R.rows());
+    ASSERT_EQ(shared.size(), observation.R.rows());
+    ASSERT_EQ(shared_norm.size(), observation.R.rows());
+    for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+        SCOPED_TRACE(row);
+        if (protected_rows[static_cast<std::size_t>(row)]) {
+            EXPECT_EQ(shared(row), std::numeric_limits<double>::infinity());
+            EXPECT_EQ(shared_norm(row),
+                      std::numeric_limits<double>::infinity());
+            continue;
+        }
+        EXPECT_TRUE(std::isfinite(local(row)));
+        EXPECT_TRUE(std::isfinite(local_norm(row)));
+        EXPECT_EQ(shared(row), local(row));
+        EXPECT_EQ(shared_norm(row), local_norm(row));
     }
 }
 

@@ -43,7 +43,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--gp-dimer-trace` | `MODE` | string | off\|auto\|<dir>: readcon-db dimer trajectory corpus (auto = <pos dir>/dimer-trace) |
 | `--oracle-stencil` | `PATH` | path | measure an independent Cartesian saddle stencil across MPI ranks and write raw energies and gradients |
 | `--oracle-stencil-step` | `ANGSTROM` | float | finite positive Cartesian validation displacement |
-| `--weak-mode-continuations` | `COUNT` | int | continuations along the softest weak mode from a midpoint whose weak modes the complete stencil cannot certify positive or whose second negative mode is weak; default 3; 0 returns or leaves it at once |
+| `--weak-mode-continuations` | `COUNT` | int | continuations along the softest weak mode from a midpoint whose weak modes the complete stencil cannot certify positive; default 3; 0 returns it at once |
 | `--model` | `PATH` | path | metatomic .pt or UMA/OMol AOTI .pt2 model path |
 | `--potential` | `NAME` | string | lj\|cuh2\|xtb\|gfn2\|gfnff\|metatomic\|nwchem\|uma\|omol\|mopac |
 | `--oracle-path` | `PATH` | path | engine\|direct: reach the potential through its rgpot engine plugin or the compiled-in backend (default direct) |
@@ -60,6 +60,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--mopac-model` | `N` | int | OpenMOPAC model; 4 is AM1 (default 4) |
 | `--gp-variance-convention` | `NAME` | string | reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic, nugget included); default latent |
 | `--linalg-threads` | `N` | int | dense linear-algebra threads: Eigen, OpenBLAS, OpenMP (default 1) |
+| `--linalg-mode` | `NAME` | string | distributed factorization: reproducible (tile-ordered kernels, same bits at every rank and thread count) or library (ScaLAPACK/SLATE routines, threaded BLAS); default reproducible |
 | `--oracle-batch-chunk` | `K` | int | oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K (default 0) |
 | `--kernel-threads` | `N` | int | independent kernel-block threads per MPI rank (default 1) |
 | `--environment-gpu-library` | `PATH` | path | stdpar GPU library for environment GP fitting and prediction |
@@ -83,6 +84,9 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--variance-accept-tau-relative` | `TAU` | float | variance-accept-tau-relative |
 | `--theta-shift-skip-tol` | `TOL` | float | theta-shift-skip-tol |
 | `--theta-shift-skip-auto` | `[BOOL]` | bool | theta-shift-skip-auto [true\|false] (bare=true) |
+| `--scalapack-block-size` | `N` | int | ScaLAPACK block size of the distributed kernel factorization; 0 uses the backend default |
+| `--scalapack-nprow` | `N` | int | ScaLAPACK process-grid row count; 0 uses the backend default |
+| `--gp-map-warm-start` | `[BOOL]` | bool | transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum [true\|false] (bare=true) |
 | `--gp-anneal-stage` | `[BOOL]` | bool | anneal box-ensemble stage before the local hyperparameter fit [true\|false] (bare=true) |
 | `--gp-anneal-budget` | `N` | int | work units of the anneal stage (0 = what the last local fit spent) |
 | `--gp-anneal-replicas` | `N` | int | chains of the anneal stage (4) |

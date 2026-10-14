@@ -5,6 +5,7 @@
 #ifndef GPR_POTENTIALS_ENGINEREGISTRY_H_
 #define GPR_POTENTIALS_ENGINEREGISTRY_H_
 
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -108,6 +109,18 @@ struct EngineReport {
 /// startup rather than per evaluation.
 EngineReport reportEngine(const EnginePotential& engine,
                           const EngineBinding& binding);
+
+/// The same report with the model digest supplied by the caller: the
+/// value of startModelDigest(binding.model_path), so no file is read here.
+EngineReport reportEngine(const EnginePotential& engine,
+                          const EngineBinding& binding,
+                          const std::string& model_sha256);
+
+/// Hash a model file on a worker thread. The digest equals the one
+/// reportEngine computes, and an empty path yields an empty digest. A
+/// driver starts it on the reporting rank before it loads the engine, so
+/// the read of the file overlaps the load instead of following it.
+std::shared_future<std::string> startModelDigest(const std::string& model_path);
 
 /// One startup line (gpr/StartupReport.h): "[startup] engine library=...
 /// abi=1 arm=UmaParams model=... sha256=...".

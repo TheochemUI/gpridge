@@ -1089,7 +1089,8 @@ bool GaussianProcessRegression::measureModeRefitTrust(
 GaussianProcessRegression::MeasuredRowVerdict
 GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     const Observation& rows, ConvergenceNormType force_norm,
-    double* max_force_error, double* max_force_sd, double* evidence_nats)
+    double* max_force_error, double* max_force_sd, double* evidence_nats,
+    double variance_calibration)
 {
     double worst_error = 0.0, worst_sd = 0.0;
     if (max_force_error) *max_force_error = worst_error;
@@ -1113,6 +1114,11 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
         double row_sd = 0.0, row_error = 0.0;
         if (!measureModeRefitTrust(measured, row_sd, row_error, force_norm))
             return MeasuredRowVerdict::Unmeasurable;
+        // The spread the row is judged against is the one the caller has
+        // measured for this posterior: the reported variance times its
+        // trial calibration.
+        if (std::isfinite(variance_calibration) && variance_calibration > 1.0)
+            row_sd *= std::sqrt(variance_calibration);
         worst_error = std::max(worst_error, row_error);
         worst_sd = std::max(worst_sd, row_sd);
         if (row_error > row_sd) {
@@ -1127,8 +1133,17 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
     if (evidence_nats) *evidence_nats = evidence;
-    return evidence >= 1.0 ? MeasuredRowVerdict::Contradicted
-                           : MeasuredRowVerdict::Consistent;
+    if (evidence >= 1.0) {
+#ifdef USE_RGMIN
+        // Rows the posterior cannot explain move the marginal likelihood by
+        // more than their expected log predictive density: the next fit
+        // may land in another basin, and the previous fit's curvature
+        // record would steer it. The fit opens cold.
+        forgetRgminSessions();
+#endif
+        return MeasuredRowVerdict::Contradicted;
+    }
+    return MeasuredRowVerdict::Consistent;
 }
 
 bool GaussianProcessRegression::configureMinimumModeRefit(
@@ -1730,7 +1745,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             optimizer.setBox(parameter_lower, parameter_upper);
-            optimizer.setPersistentSession(true);
+            optimizer.setPersistentSession(rgmin_warm_start_);
             optimizer.setInitialLogMove(rgmin_initial_log_move_);
             optimizer.setInitialLogMoveWholeSession(
                 rgmin_initial_log_move_whole_session_);
@@ -2101,7 +2116,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         auto run_alternative = [&](double gradient_tolerance) {
             last_scg_fallback_used_ = true;
             funcmin::RgminOpt& alternative = optimizer_state_->scg_alternative;
-            alternative.setPersistentSession(true);
+            alternative.setPersistentSession(rgmin_warm_start_);
             alternative.setAlgorithmSettings(optimizer_settings);
             alternative.setMethod(RGMIN_LBFGS);
             alternative.setGradTol(gradient_tolerance);
@@ -2711,6 +2726,20 @@ std::size_t GaussianProcessRegression::rgminWarmStartsForTesting()
         },
         optimizer_state_->optimizer);
     return warm;
+}
+
+std::size_t GaussianProcessRegression::rgminWarmPairsForTesting() const noexcept
+{
+    if (optimizer_state_ == nullptr) return 0;
+    std::size_t pairs = optimizer_state_->scg_alternative.warmPairs();
+    std::visit(
+        [&](const auto& optimizer) {
+            using Optimizer = std::decay_t<decltype(optimizer)>;
+            if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>)
+                pairs += optimizer.warmPairs();
+        },
+        optimizer_state_->optimizer);
+    return pairs;
 }
 
 void GaussianProcessRegression::forgetRgminSessions() noexcept
@@ -3586,11 +3615,57 @@ bool GaussianProcessRegression::observationBandInfluence(
 #else
     (void)collective;
 #endif
+    // The local factor is taken in observation-major order, so that the
+    // rows of geometry j are the contiguous block [j b, (j + 1) b),
+    // b = dim + 1. With C' = Q C Q^T = L' L'^T the precision block is
+    //   E_j^T C^-1 E_j = V_j^T V_j,   L'[s:, s:] V_j = [I_b; 0],  s = j b,
+    // because L'^-1 e_c vanishes above row c. Each block then costs a
+    // solve on the trailing (order - s) rows instead of all of them, and
+    // the blocks together cost order^3 / 3 rather than order^3.
+    // (scripts/derive_band_influence_trailing_blocks.py checks the identity.)
     EigenMatrix local_lower;
+    Eigen::PermutationMatrix<Eigen::Dynamic, Eigen::Dynamic, int>
+        observation_major;
+    // A collective call shares the covariance blocks out across the ranks;
+    // the disjoint exact sum returns the single-rank matrix to every rank.
+    bool collective_assembly = false;
+#ifdef GPR_LINALG_SCALAPACK
+    collective_assembly = collective && backend().mpi().is_distributed();
+#endif
     if (!reuse_factor) {
-        evaluateTrainingCovarianceMatrix(x, x_ind, local_lower,
-                                         /*serial_per_rank=*/true);
-        if (local_lower.rows() != order) return false;
+        if (order != n_obs * block) return false;
+        EigenMatrix covariance;
+        evaluateTrainingCovarianceMatrix(
+            x, x_ind, covariance, /*serial_per_rank=*/!collective_assembly);
+        if (covariance.rows() != order) return false;
+        // Channel-major row j + b n_obs is observation-major row j b + b.
+        observation_major.resize(order);
+        for (Eigen::Index j = 0; j < n_obs; ++j)
+            for (Eigen::Index b = 0; b < block; ++b)
+                observation_major.indices()(j + b * n_obs) =
+                    static_cast<int>(j * block + b);
+        // Q C Q^T, lower triangle only (the factorization and every solve
+        // read no other entry). Each target column gathers contiguous
+        // channel segments of one source column.
+        local_lower = EigenMatrix::Zero(order, order);
+        for (Eigen::Index j = 0; j < n_obs; ++j) {
+            for (Eigen::Index b = 0; b < block; ++b) {
+                const Eigen::Index target = j * block + b;
+                const double* source = covariance.col(j + b * n_obs).data();
+                double* column = local_lower.col(target).data();
+                for (Eigen::Index channel = 0; channel < block; ++channel) {
+                    const double* segment = source + channel * n_obs;
+                    // Rows j' block + channel at or below the diagonal.
+                    const Eigen::Index first =
+                        target > channel
+                            ? (target - channel + block - 1) / block
+                            : 0;
+                    for (Eigen::Index row = first; row < n_obs; ++row)
+                        column[row * block + channel] = segment[row];
+                }
+            }
+        }
+        covariance.resize(0, 0);
         if (jitter_sigma2 > 0.0)
             local_lower.diagonal().array() += jitter_sigma2;
         const Eigen::LLT<Eigen::Ref<EigenMatrix>> factor(local_lower);
@@ -3605,6 +3680,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
         if (reuse_factor)
             return backend().forward_solve_mat(L, permuteTrainingRows(rhs));
+        rhs = observation_major * rhs;
         local_lower.template triangularView<Eigen::Lower>().solveInPlace(rhs);
         return rhs;
     };
@@ -3619,6 +3695,7 @@ bool GaussianProcessRegression::observationBandInfluence(
             local_lower.transpose()
                 .template triangularView<Eigen::Upper>()
                 .solveInPlace(result);
+            result = observation_major.transpose() * result;
         }
         return result;
     };
@@ -3640,21 +3717,48 @@ bool GaussianProcessRegression::observationBandInfluence(
     // Only one geometry's precision block is needed at a time:
     // E_j^T C^-1 E_j = (L^-1 E_j)^T (L^-1 E_j). Streaming these
     // right-hand sides bounds scratch storage by order * (dim + 1).
-    EigenMatrix columns = EigenMatrix::Zero(order, block);
+    EigenMatrix columns;
+    if (reuse_factor) columns = EigenMatrix::Zero(order, block);
+
+    // The local factor is replicated, so the geometries can be shared out:
+    // each one's precision block, and everything derived from it, is
+    // computed whole by a single rank, and a minimum against +inf on the
+    // others hands the values back unchanged. The distributed factor's
+    // solves are collective and stay on every rank.
+    int owner_rank = 0, owners = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    const bool share_geometries = !reuse_factor && collective_assembly;
+    if (share_geometries) {
+        owner_rank = backend().mpi().rank;
+        owners = backend().mpi().nprocs;
+    }
+#endif
 
     Eigen::VectorXi idx(block);
     EigenMatrix gram(block, block);
     Eigen::VectorXd alpha_block(block);
     for (Eigen::Index j = 0; j < n_obs; ++j) {
         if (excluded(j)) continue;
+        if (j % owners != owner_rank) continue;
         for (Eigen::Index b = 0; b < block; ++b)
             idx(b) = static_cast<int>(j + b * n_obs);
-        columns.setZero();
-        for (Eigen::Index r = 0; r < block; ++r) {
+        for (Eigen::Index r = 0; r < block; ++r)
             alpha_block(r) = alpha(idx(r));
-            columns(idx(r), r) = 1.0;
+        EigenMatrix block_whitened;
+        if (reuse_factor) {
+            columns.setZero();
+            for (Eigen::Index r = 0; r < block; ++r)
+                columns(idx(r), r) = 1.0;
+            block_whitened = whiten(columns);
+        } else {
+            const Eigen::Index first = j * block;
+            const Eigen::Index trailing = order - first;
+            block_whitened = EigenMatrix::Zero(trailing, block);
+            block_whitened.topRows(block).setIdentity();
+            local_lower.bottomRightCorner(trailing, trailing)
+                .template triangularView<Eigen::Lower>()
+                .solveInPlace(block_whitened);
         }
-        const EigenMatrix block_whitened = whiten(columns);
         gram.noalias() = block_whitened.transpose() * block_whitened;
         const Eigen::LDLT<EigenMatrix> gram_solver(gram);
         if (gram_solver.info() != Eigen::Success) {
@@ -3697,6 +3801,17 @@ bool GaussianProcessRegression::observationBandInfluence(
                            ? worst
                            : std::numeric_limits<double>::infinity();
     }
+#ifdef GPR_LINALG_SCALAPACK
+    if (share_geometries) {
+        const auto context = backend().mpi();
+        MPI_Allreduce(MPI_IN_PLACE, influence.data(), static_cast<int>(n_obs),
+                      MPI_DOUBLE, MPI_MIN, context.comm);
+        if (removal_norm != nullptr)
+            MPI_Allreduce(MPI_IN_PLACE, removal_norm->data(),
+                          static_cast<int>(n_obs), MPI_DOUBLE, MPI_MIN,
+                          context.comm);
+    }
+#endif
     return true;
 }
 

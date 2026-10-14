@@ -4,12 +4,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -286,6 +288,126 @@ TEST(GPNEBTest, GpAieMeasuresEveryInteriorImageInTheOracleBatch)
     EXPECT_EQ(result.outer_iterations, 1);
     EXPECT_EQ(measured, (std::vector<bool>{false, true, true, true, false}));
     EXPECT_GE(result.oracle_calls_outer, 3);
+}
+
+/// Muller-Brown oracle that raises at chosen calls and returns a NaN force
+/// at others, counting every call.
+struct FailingMullerBrown {
+    std::vector<int> fail_calls;
+    std::vector<int> nan_calls;
+    std::vector<Eigen::VectorXd> raise_at;  ///< positions that always raise
+    int calls = 0;
+    gpr::neb::NEBOracle oracle()
+    {
+        return [this](const Eigen::VectorXd& x)
+                   -> std::pair<double, Eigen::VectorXd> {
+            ++calls;
+            for (const auto& p: raise_at)
+                if ((x - p).norm() < 1e-12)
+                    throw std::runtime_error("geometry outside the domain");
+            if (std::find(fail_calls.begin(), fail_calls.end(), calls) !=
+                fail_calls.end())
+                throw std::runtime_error(
+                    "engine evaluation failed at this input (status 2)");
+            auto [e, g] = mb_oracle(x);
+            if (std::find(nan_calls.begin(), nan_calls.end(), calls) !=
+                nan_calls.end())
+                g(0) = std::numeric_limits<double>::quiet_NaN();
+            return {e, g};
+        };
+    }
+};
+
+gpr::neb::GPNEBConfig standardMullerBrownConfig()
+{
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.max_outer_iter = 400;
+    config.conv_tol = 1.0;
+    config.spring_constant = 0.5;
+    config.inner_step_size = 0.001;
+    config.climbing_image = false;
+    config.verbose = false;
+    return config;
+}
+
+Eigen::VectorXd mullerBrownMinimum(int index)
+{
+    Eigen::VectorXd x(2);
+    x << gpr::potentials::MULLER_BROWN_MINIMA[index][0],
+        gpr::potentials::MULLER_BROWN_MINIMA[index][1];
+    return x;
+}
+
+// A failed evaluation at a band geometry (a raised error or a non-finite
+// force) rejects the band step: the measured band comes back, the step
+// bound halves, and the band still relaxes to the path.
+TEST(GPNEBTest, StandardBandRejectsRefusedStepsAndConverges)
+{
+    const Eigen::VectorXd min1 = mullerBrownMinimum(0);
+    const Eigen::VectorXd min2 = mullerBrownMinimum(1);
+    FailingMullerBrown clean;
+    const auto reference = gpr::neb::gpNEB(clean.oracle(), min1, min2, 5,
+                                           standardMullerBrownConfig());
+    ASSERT_TRUE(reference.converged);
+    FailingMullerBrown failing;
+    // Past the endpoints (2 calls) and the initial band (5 calls).
+    failing.fail_calls = {9, 17};
+    failing.nan_calls = {25};
+    bool converged = false;
+    double barrier = 0.0;
+    ASSERT_NO_THROW({
+        const auto result = gpr::neb::gpNEB(failing.oracle(), min1, min2, 5,
+                                            standardMullerBrownConfig());
+        converged = result.converged;
+        barrier = result.barrier_energy;
+    });
+    EXPECT_GT(failing.calls, 25) << "the search continued past the failures";
+    EXPECT_GT(failing.calls, clean.calls)
+        << "rejected steps are measured again on a shorter step";
+    EXPECT_TRUE(converged);
+    EXPECT_NEAR(barrier, reference.barrier_energy,
+                0.05 * std::abs(reference.barrier_energy));
+}
+
+// The endpoints are the given minima: a failure there stops the search
+// with a message naming them.
+TEST(GPNEBTest, OracleFailureAtAnEndpointStopsWithAClearError)
+{
+    const Eigen::VectorXd min1 = mullerBrownMinimum(0);
+    const Eigen::VectorXd min2 = mullerBrownMinimum(1);
+    FailingMullerBrown failing;
+    failing.raise_at = {min1};
+    try {
+        (void)gpr::neb::gpNEB(failing.oracle(), min1, min2, 5,
+                              standardMullerBrownConfig());
+        FAIL() << "a failure at an endpoint must stop the search";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("band endpoint"),
+                  std::string::npos)
+            << error.what();
+    }
+}
+
+// Failures past the documented bound stop the band with an error.
+TEST(GPNEBTest, RepeatedBandFailuresStopPastTheBound)
+{
+    const Eigen::VectorXd min1 = mullerBrownMinimum(0);
+    const Eigen::VectorXd min2 = mullerBrownMinimum(1);
+    FailingMullerBrown failing;
+    // Every call after the endpoints (2) and the initial band (5 interior
+    // images) fails.
+    for (int call = 8; call < 4000; ++call)
+        failing.fail_calls.push_back(call);
+    try {
+        (void)gpr::neb::gpNEB(failing.oracle(), min1, min2, 5,
+                              standardMullerBrownConfig());
+        FAIL() << "unbounded band failures must stop the search";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("consecutive"),
+                  std::string::npos)
+            << error.what();
+    }
 }
 
 }  // namespace

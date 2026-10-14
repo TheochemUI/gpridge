@@ -890,3 +890,25 @@ TEST(GprnCliTest, ExplicitFileGpValuesReachTheInitializationCallback)
 }
 #endif
 #endif
+
+// An exception that escapes the driver (here the refusal of parallel kernel
+// blocks next to threaded dense algebra) ends the process with its message
+// and exit status 1. Without the handler std::terminate aborts with SIGABRT.
+TEST(GprnCliTest, EscapingExceptionExitsWithItsMessage)
+{
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    // argv ends in a null pointer, as the C runtime passes it; MPI_Init
+    // reads up to it.
+    std::array<char*, 10> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--kernel-threads"),
+        const_cast<char*>("2"),     const_cast<char*>("--linalg-threads"),
+        const_cast<char*>("2"),     nullptr,
+    };
+    EXPECT_EXIT(
+        std::exit(
+            gprn_main_for_test(static_cast<int>(argv.size()) - 1, argv.data())),
+        ::testing::ExitedWithCode(1),
+        "gprn: error: parallel kernel blocks require --linalg-threads 1");
+}

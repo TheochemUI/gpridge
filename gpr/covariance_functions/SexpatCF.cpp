@@ -13,6 +13,7 @@
 #include "SexpatCF.h"
 
 #include "../auxiliary/MinImage.h"
+#include "../linalg/TileParallel.h"
 #include "KernelOperator.h"
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
@@ -37,6 +38,7 @@ thread_local bool sexpat_local_oracle_active = false;
 
 }  // namespace gpr
 
+#include <algorithm>
 #include <cfloat>
 #include <limits>
 #include <memory>
@@ -1241,6 +1243,35 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
     return false;
 }
 
+namespace {
+
+// data[k] = magnitude * exp(-0.5 * data[k]) for every entry. The exponential
+// of a vectorised array rounds the packet body and the scalar tail
+// differently, so an entry would depend on the shape of the block holding it
+// and hence on the process grid. Every entry here goes through the packet
+// path: values move through a fixed-size chunk buffer padded with zeros to a
+// whole number of packets, so the rounding is a function of the value alone.
+void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude)
+{
+    constexpr Eigen::Index kChunk = 2048;  // multiple of the widest packet
+    constexpr Eigen::Index kPacket = 8;
+    const Eigen::Index chunks = (size + kChunk - 1) / kChunk;
+    linalg::parallelFor(chunks, [&](long c) {
+        const Eigen::Index begin = c * kChunk;
+        const Eigen::Index len = std::min(kChunk, size - begin);
+        const Eigen::Index padded = (len + kPacket - 1) / kPacket * kPacket;
+        alignas(64) double buffer[kChunk];
+        std::copy_n(data + begin, len, buffer);
+        std::fill(buffer + len, buffer + padded, 0.0);
+        Eigen::Map<Eigen::ArrayXd> block(buffer, padded);
+        block = (-0.5 * block).exp();
+        for (Eigen::Index k = 0; k < len; ++k)
+            data[begin + k] = magnitude * buffer[k];
+    });
+}
+
+}  // namespace
+
 bool SexpatCF::buildSharedKernel(
     const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
     const Eigen::VectorXd& theta, FieldMatrixd& kernel_out) const
@@ -1272,7 +1303,8 @@ bool SexpatCF::buildSharedKernel(
         const double inv_length_sq = std::exp(-2.0 * log_length);
         kernel_out.noalias() += inv_length_sq * q_pt;
     }
-    kernel_out.array() = std::exp(theta(0)) * (-0.5 * kernel_out.array()).exp();
+    scaledExpOfHalfNegative(kernel_out.data(), kernel_out.size(),
+                            std::exp(theta(0)));
     return true;
 }
 

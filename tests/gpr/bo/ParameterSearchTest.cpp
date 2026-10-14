@@ -255,3 +255,30 @@ TEST(ParameterSearch, RecoversMunetohSiliconOxygenPairScales)
     EXPECT_NEAR(result.parameters[1], reference.silicon_oxygen.lambda1,
                 0.01 * reference.silicon_oxygen.lambda1);
 }
+
+TEST(ParameterSearch, NelderMeadKeepsTheStartWhenEvaluationGrowsItsStorage)
+{
+    // The polish starts from the best point of the vector that evaluate
+    // appends to, and the first append reallocates that vector.
+    std::vector<Eigen::VectorXd> points;
+    points.reserve(1);
+    Eigen::VectorXd start(3);
+    start << 0.2, 0.5, 0.9;
+    points.push_back(start);
+    ASSERT_EQ(points.capacity(), 1U);
+    auto evaluate = [&](const Eigen::VectorXd& point) {
+        points.push_back(point);
+        return point.squaredNorm();
+    };
+    gpr::bo::detail::nelderMead(evaluate, points.front(), start.squaredNorm(),
+                                3, -1.0);
+    ASSERT_EQ(points.size(), 4U);
+    for (int dim = 0; dim < 3; ++dim) {
+        Eigen::VectorXd expected = start;
+        expected[dim] += start[dim] <= 0.5 ? 0.1 : -0.1;
+        EXPECT_TRUE(
+            points[static_cast<std::size_t>(dim) + 1].isApprox(expected, 1e-12))
+            << "vertex " << dim << " is "
+            << points[static_cast<std::size_t>(dim) + 1].transpose();
+    }
+}
