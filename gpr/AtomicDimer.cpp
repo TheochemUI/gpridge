@@ -817,18 +817,19 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << reinitialize << ", curvature contradiction "
             << curvature_requires_full_refit_ << ", rejected force trial "
             << measured_trial_rejected << "\n";
+    const Eigen::VectorXd theta_before = gpr_model->fittedKernelParameters();
+    const double noise_before = gpr_model->likelihoodNoiseVariance();
     gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                   reinitialize, reinitialize);
-    const Eigen::VectorXd theta_before = gpr_model->fittedKernelParameters();
     if (measured_trial_rejected ||
         gpr_model->hasPendingActivePosteriorRefit() ||
         gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
         !refreshGPRModelFixedThetaIfObjectiveStationary())
         optimizeGPRModel();
-    recordContradictionRefitOutcome(theta_before);
     gpr_model->clearModeRefitHint();
     applyLikelihoodNoiseFloorAfterRefit();
     reseedAttachedModelIfWarmStartInfeasible();
+    recordContradictionRefitOutcome(theta_before, noise_before);
     curvature_requires_full_refit_ = false;
 }
 
@@ -909,19 +910,27 @@ bool AtomicDimer::contradictionRefitWouldBeFutile(double evidence_nats) const
     // same posterior. A contradiction beyond that margin is new evidence
     // and refits.
     return std::isfinite(futile_refit_evidence_nats_) &&
+           gpr_model != nullptr &&
+           gpr_model->likelihoodNoiseVariance() ==
+               futile_refit_noise_variance_ &&
            std::isfinite(evidence_nats) &&
            evidence_nats <= 2.0 * futile_refit_evidence_nats_;
 }
 
 void AtomicDimer::recordContradictionRefitOutcome(
-    const Eigen::VectorXd& theta_before)
+    const Eigen::VectorXd& theta_before, double noise_before)
 {
     const double evidence = pending_contradiction_evidence_nats_;
     pending_contradiction_evidence_nats_ =
         std::numeric_limits<double>::quiet_NaN();
     const Eigen::VectorXd theta_after = gpr_model->fittedKernelParameters();
+    const double noise_after = gpr_model->likelihoodNoiseVariance();
+    // A changed likelihood variance changes the posterior even when the
+    // kernel parameters stay fixed. This includes noise-floor adjustments.
     if (theta_after.size() == 0 || theta_after.size() != theta_before.size() ||
-        !theta_after.allFinite() || !theta_before.allFinite()) {
+        !theta_after.allFinite() || !theta_before.allFinite() ||
+        !std::isfinite(noise_after) || noise_after < 0.0 ||
+        noise_after != noise_before) {
         futile_refit_evidence_nats_ = std::numeric_limits<double>::quiet_NaN();
         return;
     }
@@ -939,6 +948,7 @@ void AtomicDimer::recordContradictionRefitOutcome(
     // were leaves the guard as it stands.
     if (!std::isfinite(evidence)) return;
     futile_refit_evidence_nats_ = evidence;
+    futile_refit_noise_variance_ = noise_after;
     log_man << "Dimer GP refit: a contradiction of " << evidence
             << " nats refit the hyperparameters to within " << shift
             << " of their previous values; the next contradiction of that "

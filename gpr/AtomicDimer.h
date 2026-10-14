@@ -1059,7 +1059,8 @@ private:
         double evidence_nats) const;
     /// After a hyperparameter fit: remember whether a contradiction-driven
     /// fit left the hyperparameters where they were.
-    void recordContradictionRefitOutcome(const Eigen::VectorXd& theta_before);
+    void recordContradictionRefitOutcome(const Eigen::VectorXd& theta_before,
+                                         double noise_before);
     bool refreshGPRModelFixedThetaIfObjectiveStationary();
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
@@ -1284,6 +1285,9 @@ private:
     /// statement about its calibration, and repeating the fit buys a full
     /// rebuild for the same posterior.
     double futile_refit_evidence_nats_ =
+        std::numeric_limits<double>::quiet_NaN();
+    /// Likelihood variance of the posterior whose refit left it unchanged.
+    double futile_refit_noise_variance_ =
         std::numeric_limits<double>::quiet_NaN();
     /// Oracle calls the last second-mode escape spent following the
     /// measured descent beyond its first accepted displacement.
