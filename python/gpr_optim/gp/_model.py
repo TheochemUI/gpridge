@@ -86,7 +86,8 @@ class GaussianProcess(_CALC_BASE):
         Reference structure used to materialise the GP's
         AtomsConfiguration. If omitted, the first call to
         ``add_observation`` / ``predict`` infers it from the supplied
-        atoms.
+        atoms. Periodic models use its fixed cell; observations and queries
+        must retain its atomic numbers, periodicity, and periodic cell.
     gpr_params : dict, optional
         Override for the underlying GPR parameter dict (rare; the
         defaults match the gprd binary).
@@ -225,8 +226,7 @@ class GaussianProcess(_CALC_BASE):
         Calculator attached. Subsequent ``fit()`` will pick up the new
         sample.
         """
-        if self._template_atoms is None:
-            self._template_atoms = atoms.copy()
+        self._validate_geometry(atoms)
         e = float(atoms.get_potential_energy())
         forces = atoms.get_forces().copy()
         self.add_evaluated_observation(atoms, e, forces)
@@ -237,11 +237,34 @@ class GaussianProcess(_CALC_BASE):
         Use this from drivers that have already evaluated the oracle. The
         core GP stores gradients, so ASE forces are negated on insert.
         """
+        self._validate_geometry(atoms)
         if self._template_atoms is None:
             self._template_atoms = atoms.copy()
         self._positions.append(atoms.get_positions().reshape(-1).astype(np.float64))
         self._energies.append(float(energy))
         self._gradients.append((-np.asarray(forces, dtype=np.float64)).reshape(-1))
+
+    def _validate_geometry(self, atoms) -> None:
+        periodic = np.asarray(atoms.pbc, dtype=bool)
+        if periodic.any() and not periodic.all():
+            raise NotImplementedError(
+                "the Cartesian GP requires either three periodic axes or no periodic axes"
+            )
+        if periodic.any():
+            cell = np.asarray(atoms.cell, dtype=np.float64)
+            if not np.isfinite(cell).all() or np.linalg.matrix_rank(cell) != 3:
+                raise ValueError("a periodic GP requires a finite, full-rank cell")
+        template = self._template_atoms
+        if template is None:
+            return
+        if not np.array_equal(atoms.numbers, template.numbers):
+            raise ValueError("GP geometries must retain the template atomic numbers and order")
+        if not np.array_equal(periodic, template.pbc):
+            raise ValueError("GP geometries must retain the template periodicity")
+        if periodic.any() and not np.allclose(
+            atoms.cell, template.cell, rtol=0.0, atol=1e-12
+        ):
+            raise ValueError("the Cartesian GP requires a fixed periodic cell")
 
     def fit_from_atoms(self, atoms_list: Sequence) -> "GaussianProcess":
         """Convenience: ``add_observation`` for each + ``fit``.
@@ -283,6 +306,7 @@ class GaussianProcess(_CALC_BASE):
 
         # Build the AtomsConfiguration from the template
         atoms = self._template_atoms
+        self._validate_geometry(atoms)
         n_atoms = len(atoms)
         atom_types = atoms.get_atomic_numbers().tolist()
         unique_types = sorted(set(atom_types))
@@ -304,8 +328,14 @@ class GaussianProcess(_CALC_BASE):
         )
         self._atoms_config = cfg
 
+        parameters = dict(self._gpr_params)
+        parameters["cell_dimensions"] = (
+            np.asarray(atoms.cell, dtype=np.float64).reshape(9).copy()
+            if np.any(atoms.pbc)
+            else np.zeros(9, dtype=np.float64)
+        )
         gp = GaussianProcessRegression()
-        gp.initialize(self._gpr_params, cfg)
+        gp.initialize(parameters, cfg)
         gp.set_hyperparameters(obs, cfg)
         self.chain._apply_to_gpr_model(gp)
         gp.optimize(obs)
@@ -361,6 +391,7 @@ class GaussianProcess(_CALC_BASE):
     def _empty_query_observation(self, atoms):
         if not self._is_fit:
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._validate_geometry(atoms)
         from gpr_optim._core import Observation
 
         n_atoms = len(atoms)
