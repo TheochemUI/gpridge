@@ -178,7 +178,7 @@ endif
 # calls mi_* and stays on the Cartesian difference.
 minimage_dep = dependency(
     'minimage',
-    version: '>=0.1.4',
+    version: '>=0.2.0',
     fallback: ['minimage', 'minimage_dep'],
 )
 gpr_optim_deps += minimage_dep
