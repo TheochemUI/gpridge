@@ -55,7 +55,9 @@ def test_neb_con_preserves_constraints_identity_and_cell(tmp_path):
     assert [frame.energy for frame in frames] == [0.0, 1.0, 2.0]
     assert [frame.neb_bead for frame in frames] == [0, 1, 2]
     assert [frame.metadata["role"] for frame in frames] == [
-        "reactant", "saddle", "product"
+        "reactant",
+        "saddle",
+        "product",
     ]
     for frame, original in zip(frames, images):
         by_id = {atom.atom_id: atom for atom in frame.atoms}
