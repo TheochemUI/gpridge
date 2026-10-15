@@ -138,7 +138,7 @@ click = ">=8.1,<9"
 
 [feature.python.pypi-dependencies]
 pycapnp = "==2.1.0"
-pydseamslib = ">=2.9.1"
+pydseamslib = ">=2.11.0"
 # featomic has no conda-forge build and snakemake needs python < 3.14 there,
 # so both come from PyPI.
 featomic = ">=0.6.7"

@@ -166,7 +166,7 @@ endif()
 
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
 # bonds wrap through it when the 3x3 cell is nonzero.
-find_package(minimage 0.1.4 QUIET)
+find_package(minimage 0.2.0 QUIET)
 if(NOT minimage_FOUND)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/minimage/CMakeLists.txt")
         set(MINIMAGE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -179,12 +179,12 @@ if(NOT minimage_FOUND)
         set(MINIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
         FetchContent_Declare(minimage
             GIT_REPOSITORY https://github.com/lode-org/minimage.git
-            GIT_TAG ce6dfb175f32459de1ee06dfeb70e8a718f61876)
+            GIT_TAG 7dd4982cd4bb6b8c117f736aabb1e705d8f240fd)
         FetchContent_MakeAvailable(minimage)
     endif()
 endif()
 
-find_package(linkcell 0.3.10 QUIET)
+find_package(linkcell 0.3.11 QUIET)
 if(NOT linkcell_FOUND)
     set(LINKCELL_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(LINKCELL_INSTALL OFF CACHE BOOL "" FORCE)
@@ -196,7 +196,7 @@ if(NOT linkcell_FOUND)
         include(FetchContent)
         FetchContent_Declare(linkcell
             GIT_REPOSITORY https://github.com/d-SEAMS/linkcell.git
-            GIT_TAG 1fa6e80e53b6b08ee8c2641ab9c5dd6ac2de0dce)
+            GIT_TAG b18e2ae733461d63c4379443570d1926ae9dd26f)
         FetchContent_MakeAvailable(linkcell)
     endif()
 endif()
