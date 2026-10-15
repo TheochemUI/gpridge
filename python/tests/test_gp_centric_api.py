@@ -1138,6 +1138,10 @@ def test_gpneb_write_con_emits_readcon_frames(monkeypatch, tmp_path):
             self.neb_band = None
             self.metadata = {}
 
+        @classmethod
+        def from_ase(cls, atoms):
+            return cls(atoms=atoms)
+
         def set_energy(self, value):
             self.energy = value
 
