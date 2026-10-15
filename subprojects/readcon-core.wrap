@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/lode-org/readcon-core.git
 # CON 3.1, exact frame output, indexed trajectories and restart fixes.
-revision = 694e808080c49979ee3099afcfa18e5420c40433
+revision = 16ea8a76ce050b8ea026d1eea4091e8cbaa6c7dd
