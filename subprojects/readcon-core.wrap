@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/lode-org/readcon-core.git
 # CON 3.1, physical units, indexed trajectories and parallel frame boundaries.
-revision = a5f8a2f47b94f526a5add6441391b028410432ac
+revision = 4e14bd4de13988ebaf0f5f25ca4011f210e18a3b
