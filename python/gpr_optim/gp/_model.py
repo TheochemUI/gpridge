@@ -258,7 +258,9 @@ class GaussianProcess(_CALC_BASE):
         if template is None:
             return
         if not np.array_equal(atoms.numbers, template.numbers):
-            raise ValueError("GP geometries must retain the template atomic numbers and order")
+            raise ValueError(
+                "GP geometries must retain the template atomic numbers and order"
+            )
         if not np.array_equal(periodic, template.pbc):
             raise ValueError("GP geometries must retain the template periodicity")
         if periodic.any() and not np.allclose(

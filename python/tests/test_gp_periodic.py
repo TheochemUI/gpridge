@@ -10,8 +10,10 @@ from gpr_optim.gp import GaussianProcess
 
 def geometry(distance=1.3):
     return Atoms(
-        "Ar2", positions=[[0.2, 0.4, 0.6], [8.2 - distance, 0.4, 0.6]],
-        cell=np.eye(3) * 8.0, pbc=True,
+        "Ar2",
+        positions=[[0.2, 0.4, 0.6], [8.2 - distance, 0.4, 0.6]],
+        cell=np.eye(3) * 8.0,
+        pbc=True,
     )
 
 
