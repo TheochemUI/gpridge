@@ -362,10 +362,8 @@ void setUpProblemFromCon(
         }
     }
     if (box_out) {
-        box_out->fill(0.0);
-        (*box_out)[0] = cf->cell[0];
-        (*box_out)[4] = cf->cell[1];
-        (*box_out)[8] = cf->cell[2];
+        std::copy(std::begin(parameters.cell_dimensions.value),
+                  std::end(parameters.cell_dimensions.value), box_out->begin());
     }
 
     readcon::free_c_frame(cf);
