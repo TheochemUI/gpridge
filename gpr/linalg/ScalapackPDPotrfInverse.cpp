@@ -278,7 +278,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 #ifdef GPR_LINALG_SLATE
         // Reproducible arithmetic uses the same tile order on every grid.
         if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+            slate_kernels::configure_nested_blas_threading();
             if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
                 return false;
         } else if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc,
@@ -320,9 +320,9 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     int desc_b[9];
     int ncols = 1;
     const bool linear = L_desc_[1] == st.lin_context();
-    std::vector<double> work = linear
-                                   ? st.scatter_lin_colvector_root(b, n_, desc_b)
-                                   : st.scatter_colvector_root(b, n_, desc_b);
+    std::vector<double> work =
+        linear ? st.scatter_lin_colvector_root(b, n_, desc_b)
+               : st.scatter_colvector_root(b, n_, desc_b);
 #ifdef GPR_LINALG_SLATE
     // The factor and its substitutions use the same arithmetic mode.
     if (st.reproducible()) {
@@ -355,7 +355,7 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     }
 #endif
     return linear ? st.gather_lin_colvector_root(work.data(), desc_b, n_)
-                 : st.gather_colvector_root(work.data(), desc_b, n_);
+                  : st.gather_colvector_root(work.data(), desc_b, n_);
 }
 
 EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
