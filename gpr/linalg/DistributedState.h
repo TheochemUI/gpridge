@@ -1241,7 +1241,8 @@ public:
     {
         const bool linear = context == lin_ictxt_;
         if (context >= 0 && context != ictxt_ && !linear)
-            throw std::invalid_argument("tile communicator needs an active grid");
+            throw std::invalid_argument(
+                "tile communicator needs an active grid");
         auto& row_comm = linear ? lin_tile_row_comm_ : tile_row_comm_;
         auto& col_comm = linear ? lin_tile_col_comm_ : tile_col_comm_;
         auto& rank_of = linear ? lin_tile_rank_of_ : tile_rank_of_;
@@ -1257,8 +1258,7 @@ public:
                           gpr_comm_);
             rank_of.assign(static_cast<std::size_t>(nprocs_), -1);
             for (int r = 0; r < nprocs_; ++r)
-                rank_of[static_cast<std::size_t>(coordinates[2 * r]) *
-                            columns +
+                rank_of[static_cast<std::size_t>(coordinates[2 * r]) * columns +
                         coordinates[2 * r + 1]] = r;
         }
         return {row_comm, col_comm, rank_of};

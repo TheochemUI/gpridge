@@ -427,7 +427,10 @@ TEST(ScalapackPDPotrfInverseTest,
     using namespace gpr::linalg;
     struct RestoreMode {
         DistributedFactorization mode = distributedFactorization();
-        ~RestoreMode() { configureDistributedFactorization(mode); }
+        ~RestoreMode()
+        {
+            configureDistributedFactorization(mode);
+        }
     } restore;
     auto& state = DistributedState::instance();
     state.initialize();
@@ -446,14 +449,14 @@ TEST(ScalapackPDPotrfInverseTest,
         SCOPED_TRACE(distributedFactorizationName(mode));
         configureDistributedFactorization(mode);
         int descriptor[9];
-        auto local = state.scatter_lin(covariance, kFixtureN, kFixtureN,
-                                       descriptor);
+        auto local =
+            state.scatter_lin(covariance, kFixtureN, kFixtureN, descriptor);
         ScalapackPDPotrfInverse factor;
         ASSERT_TRUE(factor.factorise(std::move(local), descriptor, kFixtureN));
         const auto solution = factor.solve_mat(rhs);
-        EXPECT_LT((solution - expected_solution).norm() /
-                      expected_solution.norm(),
-                  kScalapackRelTol);
+        EXPECT_LT(
+            (solution - expected_solution).norm() / expected_solution.norm(),
+            kScalapackRelTol);
         const auto inverse = factor.precision();
         EXPECT_LT((inverse - expected_inverse).norm() / expected_inverse.norm(),
                   kScalapackRelTol);

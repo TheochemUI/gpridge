@@ -414,10 +414,10 @@ double ScalapackPDPotrfInverse::log_det() const
         const int owner_col = (i / grid.nb) % grid.npcol;
         if (owner_row != grid.myrow || owner_col != grid.mycol) continue;
 
-        const int local_i = st.local_index_for_global(i, grid.nb, grid.myrow,
-                                                      grid.nprow);
-        const int local_j = st.local_index_for_global(i, grid.nb, grid.mycol,
-                                                      grid.npcol);
+        const int local_i =
+            st.local_index_for_global(i, grid.nb, grid.myrow, grid.nprow);
+        const int local_j =
+            st.local_index_for_global(i, grid.nb, grid.mycol, grid.npcol);
         local_sum.add(std::log(L_dist_[static_cast<size_t>(local_i) +
                                        static_cast<size_t>(local_j) *
                                            static_cast<size_t>(L_desc_[8])]));
@@ -479,10 +479,10 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
         const int owner_col = (i / grid.nb) % grid.npcol;
         if (owner_row != grid.myrow || owner_col != grid.mycol) continue;
 
-        const int local_i = st.local_index_for_global(i, grid.nb, grid.myrow,
-                                                      grid.nprow);
-        const int local_j = st.local_index_for_global(i, grid.nb, grid.mycol,
-                                                      grid.npcol);
+        const int local_i =
+            st.local_index_for_global(i, grid.nb, grid.myrow, grid.nprow);
+        const int local_j =
+            st.local_index_for_global(i, grid.nb, grid.mycol, grid.npcol);
         local_trace.add(work[static_cast<size_t>(local_i) +
                              static_cast<size_t>(local_j) *
                                  static_cast<size_t>(desc_a[8])]);

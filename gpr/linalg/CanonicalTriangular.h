@@ -299,7 +299,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     const TileGeometry g = geometryOf(st, desc_t);
     if (desc_b[4] != g.nb || desc_b[5] != g.nb)
         throw std::logic_error("canonical trsm needs matching block sizes");
-    DistributedState::TileCommunicators comms = st.tile_communicators(desc_t[1]);
+    DistributedState::TileCommunicators comms =
+        st.tile_communicators(desc_t[1]);
     const int lld_t = desc_t[8];
     const int lld_b = desc_b[8];
     const int row_tiles = g.tiles(n);
