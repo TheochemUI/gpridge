@@ -2527,14 +2527,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // A Cartesian trust radius of four translation limits; a step that
     // triples the force beyond the tolerance halves it.
     double radius = 4.0 * limit;
-    if (!kappa_dimer_client_) {
-        auto client = std::make_unique<gpr::neb::DestRgsaddleClient>();
-        if (client->load()) kappa_dimer_client_ = std::move(client);
-    }
-    const Eigen::VectorXd coordinate_masses = root.array().square();
     bool converged = false;
     Eigen::Index steps = 0;
-    Eigen::Index restricted_steps = 0;
     Eigen::VectorXd lowest;
     for (Eigen::Index iteration = 0; iteration < 4 * dof; ++iteration) {
         const Eigen::VectorXd x = current.R.row(0).transpose();
@@ -2583,40 +2577,6 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         }
         Eigen::VectorXd weighted = basis * (modes * step);
         Eigen::VectorXd displacement = weighted.cwiseQuotient(root);
-        if (kappa_dimer_client_ && kappa_dimer_client_->hasPrfoStep()) {
-            // In the mass-weighted basis the rigid block has zero gradient
-            // and positive curvature above the physical spectrum. It is
-            // decoupled from both RFO partitions, so its exact step is zero.
-            // The public Cartesian interface can then restrict the physical
-            // step to the radius using the full coordinate mass metric.
-            const Eigen::MatrixXd projector = basis * basis.transpose();
-            const double rigid_curvature =
-                1.0 + curvature.cwiseAbs().maxCoeff();
-            const Eigen::MatrixXd embedded =
-                basis * reduced * basis.transpose() +
-                rigid_curvature *
-                    (Eigen::MatrixXd::Identity(dof, dof) - projector);
-            const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                Eigen::RowMajor>
-                cartesian = embedded.cwiseProduct(root * root.transpose());
-            const Eigen::VectorXd physical_gradient =
-                (basis * gradient).cwiseProduct(root);
-            Eigen::VectorXd restricted(dof);
-            if (kappa_dimer_client_->prfoStep(
-                    dof, physical_gradient.data(), cartesian.data(),
-                    coordinate_masses.data(), radius, restricted.data()) ==
-                    RGSADDLE_OK &&
-                restricted.allFinite() &&
-                restricted.norm() <=
-                    radius *
-                        (1.0 + 64.0 * std::numeric_limits<double>::epsilon())) {
-                // Remove roundoff along the rigid block before the measured
-                // gradient difference updates the physical Hessian model.
-                weighted = projector * restricted.cwiseProduct(root);
-                displacement = weighted.cwiseQuotient(root);
-                ++restricted_steps;
-            }
-        }
         const double length = displacement.norm();
         if (!(length > 0.0) || !displacement.allFinite()) break;
         if (length > radius) {
@@ -2676,7 +2636,6 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             << (current.R.row(0).transpose() - origin).norm()
             << ", energy change " << current.E(0, 0) - start_energy
             << ", force " << force
-            << ", restricted steps " << restricted_steps
             << (converged ? ", index-one model." : ", index one not reached.")
             << "\n";
     return true;
