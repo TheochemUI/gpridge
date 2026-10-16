@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -82,6 +83,12 @@ def ensure_source(args: argparse.Namespace, env: dict[str, str]) -> None:
 def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
     args.build_dir.mkdir(parents=True, exist_ok=True)
     args.prefix.mkdir(parents=True, exist_ok=True)
+    compilers = {}
+    for language, executable in (("CXX", "mpicxx"), ("Fortran", "mpifort")):
+        compiler = shutil.which(executable, path=env.get("PATH"))
+        if compiler is None:
+            raise FileNotFoundError(f"MPI compiler not found: {executable}")
+        compilers[language] = os.path.abspath(compiler)
     run(
         [
             "cmake",
@@ -95,8 +102,8 @@ def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
             "-Dbuild_tests=off",
             f"-Dgpu_backend={args.gpu_backend}",
             "-Dblas=openblas",
-            "-DCMAKE_CXX_COMPILER=mpicxx",
-            "-DCMAKE_Fortran_COMPILER=mpifort",
+            f"-DCMAKE_CXX_COMPILER={compilers['CXX']}",
+            f"-DCMAKE_Fortran_COMPILER={compilers['Fortran']}",
         ],
         env,
     )
