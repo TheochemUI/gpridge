@@ -77,11 +77,11 @@ pixi run -e python test
 :END:
 The Baker and Birkholz publication panels use the ScaLAPACK runtime through
 [[https://github.com/HaoZeke/gpridge_repro][gpridge_repro]]. Its
-[[https://github.com/HaoZeke/gpridge_repro/blob/main/umaRuns/config/native_verified_5f1f7f754.yaml][pinned Elja configuration]] records the source, runtime, parameters and
+[[https://github.com/HaoZeke/gpridge_repro/blob/main/umaRuns/config/native_verified_5f1f7f754.yaml][pinned Elja configuration]] records the source, runtime, parameters, and
 independent validation. The
 [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/elja_panels/5f1f7f754][verification record]] contains all 24 Baker and 20 Birkholz results.
 
-The PET-MAD example below demonstrates a single search.
+The example below runs one PET-MAD search.
 
 #+begin_src bash
 # Build gprn (single entrypoint for metatomic + SLATE; run on a build host):
