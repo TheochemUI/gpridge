@@ -1237,22 +1237,31 @@ public:
         MPI_Comm col;
         const std::vector<int>& rank_of;  ///< indexed by row * npcol + col
     };
-    TileCommunicators tile_communicators()
+    TileCommunicators tile_communicators(int context = -1)
     {
-        if (tile_row_comm_ == MPI_COMM_NULL) {
-            MPI_Comm_split(gpr_comm_, myrow_, mycol_, &tile_row_comm_);
-            MPI_Comm_split(gpr_comm_, mycol_, myrow_, &tile_col_comm_);
+        const bool linear = context == lin_ictxt_;
+        if (context >= 0 && context != ictxt_ && !linear)
+            throw std::invalid_argument("tile communicator needs an active grid");
+        auto& row_comm = linear ? lin_tile_row_comm_ : tile_row_comm_;
+        auto& col_comm = linear ? lin_tile_col_comm_ : tile_col_comm_;
+        auto& rank_of = linear ? lin_tile_rank_of_ : tile_rank_of_;
+        const int row = linear ? lin_myrow_ : myrow_;
+        const int col = linear ? lin_mycol_ : mycol_;
+        const int columns = linear ? 1 : npcol_;
+        if (row_comm == MPI_COMM_NULL) {
+            MPI_Comm_split(gpr_comm_, row, col, &row_comm);
+            MPI_Comm_split(gpr_comm_, col, row, &col_comm);
             std::vector<int> coordinates(2 * static_cast<std::size_t>(nprocs_));
-            const int mine[2] = {myrow_, mycol_};
+            const int mine[2] = {row, col};
             MPI_Allgather(mine, 2, MPI_INT, coordinates.data(), 2, MPI_INT,
                           gpr_comm_);
-            tile_rank_of_.assign(static_cast<std::size_t>(nprow_) * npcol_, -1);
+            rank_of.assign(static_cast<std::size_t>(nprocs_), -1);
             for (int r = 0; r < nprocs_; ++r)
-                tile_rank_of_[static_cast<std::size_t>(coordinates[2 * r]) *
-                                  npcol_ +
-                              coordinates[2 * r + 1]] = r;
+                rank_of[static_cast<std::size_t>(coordinates[2 * r]) *
+                            columns +
+                        coordinates[2 * r + 1]] = r;
         }
-        return {tile_row_comm_, tile_col_comm_, tile_rank_of_};
+        return {row_comm, col_comm, rank_of};
     }
 
 private:
@@ -1280,7 +1289,12 @@ private:
     {
         if (tile_row_comm_ != MPI_COMM_NULL) MPI_Comm_free(&tile_row_comm_);
         if (tile_col_comm_ != MPI_COMM_NULL) MPI_Comm_free(&tile_col_comm_);
+        if (lin_tile_row_comm_ != MPI_COMM_NULL)
+            MPI_Comm_free(&lin_tile_row_comm_);
+        if (lin_tile_col_comm_ != MPI_COMM_NULL)
+            MPI_Comm_free(&lin_tile_col_comm_);
         tile_rank_of_.clear();
+        lin_tile_rank_of_.clear();
         for (int* context: {&ictxt_, &lin_ictxt_, &col_ictxt_}) {
             if (*context >= 0) Cblacs_gridexit(*context);
             *context = -1;
@@ -1307,7 +1321,7 @@ private:
     int system_handle_ = -1;
     std::uint64_t grid_generation_ = 0;
 
-    // Linear (1 x nprocs) sub-context for deterministic factorisations.
+    // Linear (nprocs x 1) sub-context for row-distributed factorisations.
     int lin_ictxt_ = -1;
     int lin_myrow_ = 0;
     int lin_mycol_ = 0;
@@ -1334,6 +1348,9 @@ private:
     MPI_Comm tile_row_comm_ = MPI_COMM_NULL;
     MPI_Comm tile_col_comm_ = MPI_COMM_NULL;
     std::vector<int> tile_rank_of_;
+    MPI_Comm lin_tile_row_comm_ = MPI_COMM_NULL;
+    MPI_Comm lin_tile_col_comm_ = MPI_COMM_NULL;
+    std::vector<int> lin_tile_rank_of_;
 
     // Cached Cholesky factor (distributed layout)
     std::vector<double> L_cache_;
