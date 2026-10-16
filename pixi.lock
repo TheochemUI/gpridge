@@ -1505,6 +1505,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/69/41/0ccaa6ef9943c0609ec5aa663a3b3e681c1712c1007147b84590cec706a0/immutables-0.21.tar.gz
       - pypi: https://files.pythonhosted.org/packages/69/90/f63fb5873511e014207a475e2bb4e8b2e570d655b00ac19a9a0ca0a385ee/jsonschema-4.26.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/71/f5/c6d5e8599528ebc77fdfe1a1cfd5ebd2b31c6d8f9c610b07d16d7cbeea21/featomic-0.6.7-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+      - pypi: https://files.pythonhosted.org/packages/76/d3/ebdff0d35f81d350a95cc4193147dc8a117b5e7811c0a109dfd074d105c6/pydseamslib-2.11.1-cp312-abi3-manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/87/4c/fc30b69fb4062aee57e3ab7ff493647c4220144908f0839c619f912045bf/conda_inject-1.3.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/8a/c5/14732c140fa0af0e59345949eaf9016c75ad3f076586f2413e3d3566a8da/smart_open-7.7.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl
@@ -1523,7 +1524,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/d2/31/18d10b7d6d2ef5829a33c52cb0148730a951f0b3ad13aac5c4fae510ccfd/metatensor_operations-0.5.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/d6/26/1ff2b0721ac66a3ec5b1402b333110b352ab0a8724052ac279a7b82d40c4/tenacity-9.2.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/dd/6e/d674f1dde91c71e2ac19e5e5cf1ee6d5845e3aefecd9c39ed9c4b0c9a696/pulp-3.3.2-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/e5/22/2e405adbe424687bc40d0491d506c60e9ed4226cfdd2e4b25178dbf9f023/pydseamslib-2.9.1-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/e6/06/77f0eba1e17dbbe9b37efcd0d5ec1a66c2dd605f4771ca132d147e721603/wigners-0.4.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/e7/e7/80988e32bf6f73919a113473a604f5a8f09094de312b9d52b79c2df7612b/jupyter_core-5.9.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/f0/0f/310fb31e39e2d734ccaa2c0fb981ee41f7bd5056ce9bc29b2248bd569169/humanfriendly-10.0-py2.py3-none-any.whl
@@ -6693,7 +6693,8 @@ packages:
   - cached_property >=2.0.1,<2.0.2.0a0
   license: BSD-3-Clause
   license_family: BSD
-  purls: []
+  purls:
+  - pkg:pypi/cached-property?source=compressed-mapping
   run_exports: {}
   size: 3720
   timestamp: 1787678456483
@@ -9014,6 +9015,27 @@ packages:
   - wigners
   - featomic-torch ; extra == 'torch'
   requires_python: '>=3.10'
+- pypi: https://files.pythonhosted.org/packages/76/d3/ebdff0d35f81d350a95cc4193147dc8a117b5e7811c0a109dfd074d105c6/pydseamslib-2.11.1-cp312-abi3-manylinux_2_28_x86_64.whl
+  name: pydseamslib
+  version: 2.11.1
+  sha256: 8030bb89a53d89a12f4140d3d14430e54feea922aa2191747e22de192667efeb
+  requires_dist:
+  - numpy>=1.24
+  - pytest>=8.0 ; extra == 'test'
+  - hypothesis>=6.0 ; extra == 'test'
+  - ase>=3.23 ; extra == 'ase'
+  - mdanalysis>=2.7 ; extra == 'mdanalysis'
+  - ase>=3.23 ; extra == 'solvis'
+  - solvis-tools>=0.1 ; extra == 'solvis'
+  - sphinx>=8 ; extra == 'docs'
+  - shibuya ; extra == 'docs'
+  - myst-parser ; extra == 'docs'
+  - sphinx-copybutton ; extra == 'docs'
+  - sphinx-design ; extra == 'docs'
+  - sphinxcontrib-bibtex ; extra == 'docs'
+  - sphinx-contributors ; extra == 'docs'
+  - sphinxcontrib-mermaid>=1.0 ; extra == 'docs'
+  requires_python: '>=3.11'
 - pypi: https://files.pythonhosted.org/packages/77/c7/2342da9830e3e9d4870305ca5d2091d2a83284f2953079b7bdd3b5e029d8/fonttools-4.63.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
   name: fonttools
   version: 4.63.0
@@ -10027,27 +10049,6 @@ packages:
   - pyyaml>=5.1.0
   - dataclasses ; python_full_version == '3.6.*'
   requires_python: '>=3.6'
-- pypi: https://files.pythonhosted.org/packages/e5/22/2e405adbe424687bc40d0491d506c60e9ed4226cfdd2e4b25178dbf9f023/pydseamslib-2.9.1-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
-  name: pydseamslib
-  version: 2.9.1
-  sha256: 19879d14b0511a924bf166b71902ebe501894648623817cb188456686e4dc4fd
-  requires_dist:
-  - numpy>=1.24
-  - pytest>=8.0 ; extra == 'test'
-  - hypothesis>=6.0 ; extra == 'test'
-  - ase>=3.23 ; extra == 'ase'
-  - mdanalysis>=2.7 ; extra == 'mdanalysis'
-  - ase>=3.23 ; extra == 'solvis'
-  - solvis-tools>=0.1 ; extra == 'solvis'
-  - sphinx>=8 ; extra == 'docs'
-  - shibuya ; extra == 'docs'
-  - myst-parser ; extra == 'docs'
-  - sphinx-copybutton ; extra == 'docs'
-  - sphinx-design ; extra == 'docs'
-  - sphinxcontrib-bibtex ; extra == 'docs'
-  - sphinx-contributors ; extra == 'docs'
-  - sphinxcontrib-mermaid>=1.0 ; extra == 'docs'
-  requires_python: '>=3.12'
 - pypi: https://files.pythonhosted.org/packages/e6/06/77f0eba1e17dbbe9b37efcd0d5ec1a66c2dd605f4771ca132d147e721603/wigners-0.4.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
   name: wigners
   version: 0.4.1
