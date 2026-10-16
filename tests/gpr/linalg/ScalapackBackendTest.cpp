@@ -123,7 +123,7 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
 
 TEST(ScalapackBackendTest, DenseSolvesRespectTheConfiguredWorkerBudget)
 {
-    const int previous_blas = std::max(1, gpr::linalg::blasThreadCount());
+    const int previous_linalg = gpr::linalg::configuredLinalgThreads();
     const int previous_workers = gpr::linalg::LocalExecutor().concurrency();
     gpr::linalg::configureKernelThreads(1);
     gpr::linalg::configureLinalgThreads(1);
@@ -140,7 +140,7 @@ TEST(ScalapackBackendTest, DenseSolvesRespectTheConfiguredWorkerBudget)
     }
     EXPECT_EQ(gpr::linalg::blasThreadCount(), selected);
     gpr::linalg::configureKernelThreads(previous_workers);
-    gpr::linalg::configureLinalgThreads(previous_blas);
+    gpr::linalg::configureLinalgThreads(previous_linalg);
 }
 
 TEST(ScalapackBackendTest, VectorSolvesMatchMatrixSolvesAcrossGrids)
