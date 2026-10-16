@@ -422,6 +422,49 @@ TEST(ScalapackPDPotrfInverseTest, LinearGridSolveMatchesDenseLLT)
 }
 
 TEST(ScalapackPDPotrfInverseTest,
+     LinearGridPosteriorOperationsMatchDenseInBothModes)
+{
+    using namespace gpr::linalg;
+    struct RestoreMode {
+        DistributedFactorization mode = distributedFactorization();
+        ~RestoreMode() { configureDistributedFactorization(mode); }
+    } restore;
+    auto& state = DistributedState::instance();
+    state.initialize();
+    const auto covariance = makeFixture(kFixtureN);
+    const auto rhs = makeRhsMatrix(kFixtureN, 5, 97);
+    const gpr::EigenMatrix identity =
+        gpr::EigenMatrix::Identity(kFixtureN, kFixtureN);
+    DenseLLTInverse reference;
+    ASSERT_TRUE(reference.factorise(covariance));
+    const auto expected_solution = reference.solve_mat(rhs);
+    const auto expected_inverse = reference.solve_mat(identity);
+    const double expected_logdet = reference.log_det();
+    const double expected_trace = reference.trace_inv_times(identity);
+    for (const auto mode: {DistributedFactorization::Reproducible,
+                           DistributedFactorization::Library}) {
+        SCOPED_TRACE(distributedFactorizationName(mode));
+        configureDistributedFactorization(mode);
+        int descriptor[9];
+        auto local = state.scatter_lin(covariance, kFixtureN, kFixtureN,
+                                       descriptor);
+        ScalapackPDPotrfInverse factor;
+        ASSERT_TRUE(factor.factorise(std::move(local), descriptor, kFixtureN));
+        const auto solution = factor.solve_mat(rhs);
+        EXPECT_LT((solution - expected_solution).norm() /
+                      expected_solution.norm(),
+                  kScalapackRelTol);
+        const auto inverse = factor.precision();
+        EXPECT_LT((inverse - expected_inverse).norm() / expected_inverse.norm(),
+                  kScalapackRelTol);
+        EXPECT_NEAR(factor.log_det(), expected_logdet,
+                    kScalapackRelTol * std::abs(expected_logdet));
+        EXPECT_NEAR(factor.trace_inv_times(identity), expected_trace,
+                    kScalapackRelTol * std::abs(expected_trace));
+    }
+}
+
+TEST(ScalapackPDPotrfInverseTest,
      PanelStoragePreservesRankLocalLifetimeAndCopyIsolation)
 {
     auto& st = gpr::linalg::DistributedState::instance();
