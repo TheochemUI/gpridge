@@ -2504,8 +2504,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         return ok && out.E.size() == 1 && std::isfinite(out.E(0, 0)) &&
                out.G.rows() == 1 && out.G.cols() == dof && out.G.allFinite();
     };
-    gpr::Observation current;
-    if (!probe(origin, current)) return false;
+    // The terminal midpoint holds a measured energy and gradient in the
+    // same energy gauge as each probe. Keep that measurement at unchanged
+    // geometry and use the root's row on every rank.
+    gpr::Observation current = middle_point_final;
+    broadcastObservation(current);
+    const bool measured_origin =
+        current.R.rows() == 1 && current.R.cols() == dof &&
+        current.R.allFinite() &&
+        (current.R.row(0).transpose().array() == origin.array()).all() &&
+        current.E.size() == 1 && current.E.allFinite() &&
+        current.G.rows() == 1 && current.G.cols() == dof &&
+        current.G.allFinite();
+    if (!measured_origin && !probe(origin, current)) return false;
     const double start_energy = current.E(0, 0);
     double force = forceNormForConvergence(current.R.row(0), current.G.row(0));
     const double tolerance = stop_citeria_dimer.force;
