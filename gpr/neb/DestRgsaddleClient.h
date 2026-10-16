@@ -72,6 +72,12 @@ public:
                    rgsaddle_report_t* out);
     int index1Position(Index1 sess, double* out);
     void index1Free(Index1 sess);
+    [[nodiscard]] bool hasPrfoStep() const noexcept
+    {
+        return loaded() && prfo_step_ != nullptr;
+    }
+    int prfoStep(int64_t n, const double* gradient, const double* hessian,
+                 const double* masses, double radius, double* displacement);
     [[nodiscard]] bool hasIndex1() const noexcept
     {
         return loaded() && idx1_create_ != nullptr && idx1_step_ != nullptr &&
@@ -147,6 +153,7 @@ private:
     using idx1_step_fn = decltype(&rgsaddle_index1_step);
     using idx1_pos_fn = decltype(&rgsaddle_index1_position);
     using idx1_free_fn = decltype(&rgsaddle_index1_free);
+    using prfo_step_fn = decltype(&rgsaddle_prfo_step);
     using mmode_create_fn = decltype(&rgsaddle_minmode_create);
     using mmode_step_fn = decltype(&rgsaddle_minmode_step);
     using mmode_pos_fn = decltype(&rgsaddle_minmode_position);
@@ -173,6 +180,7 @@ private:
     idx1_step_fn idx1_step_ = nullptr;
     idx1_pos_fn idx1_pos_ = nullptr;
     idx1_free_fn idx1_free_ = nullptr;
+    prfo_step_fn prfo_step_ = nullptr;
     mmode_create_fn mmode_create_ = nullptr;
     mmode_step_fn mmode_step_ = nullptr;
     mmode_pos_fn mmode_pos_ = nullptr;
