@@ -9641,6 +9641,18 @@ TEST_F(GaussianProcessRegressionTest, CutoffOrPairTypeChangeMatchesFreshFactor)
 TEST_F(GaussianProcessRegressionTest,
        FreshCholeskyAfterAppendKeepsObservationTilesSeparateFromBlockSize)
 {
+#ifdef GPR_LINALG_SLATE
+    struct RestoreFactorization {
+        gpr::linalg::DistributedFactorization mode =
+            gpr::linalg::distributedFactorization();
+        ~RestoreFactorization()
+        {
+            gpr::linalg::configureDistributedFactorization(mode);
+        }
+    } restore_factorization;
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Library);
+#endif
     auto& st = this->backend().distributed();
     st.configure(0, 0);
     this->setScalapackBlockSize(1);
