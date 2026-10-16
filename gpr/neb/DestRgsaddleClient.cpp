@@ -45,7 +45,6 @@ void DestRgsaddleClient::unload() noexcept
     idx1_step_ = nullptr;
     idx1_pos_ = nullptr;
     idx1_free_ = nullptr;
-    prfo_step_ = nullptr;
     mmode_create_ = nullptr;
     mmode_step_ = nullptr;
     mmode_pos_ = nullptr;
@@ -120,8 +119,6 @@ bool DestRgsaddleClient::load(const std::string& path)
         reinterpret_cast<idx1_pos_fn>(dlsym(lib_, "rgsaddle_index1_position"));
     idx1_free_ =
         reinterpret_cast<idx1_free_fn>(dlsym(lib_, "rgsaddle_index1_free"));
-    prfo_step_ =
-        reinterpret_cast<prfo_step_fn>(dlsym(lib_, "rgsaddle_prfo_step"));
     mmode_create_ = reinterpret_cast<mmode_create_fn>(
         dlsym(lib_, "rgsaddle_minmode_create"));
     mmode_step_ =
@@ -148,15 +145,6 @@ bool DestRgsaddleClient::load(const std::string& path)
     minor_ = ver.minor;
     message_.clear();
     return true;
-}
-
-int DestRgsaddleClient::prfoStep(int64_t n, const double* gradient,
-                                const double* hessian, const double* masses,
-                                double radius, double* displacement)
-{
-    return hasPrfoStep() ? prfo_step_(n, gradient, hessian, masses, radius,
-                                    RGSADDLE_PRFO_INDEX1, displacement)
-                         : RGSADDLE_NULL_SESSION;
 }
 
 int DestRgsaddleClient::kappaDimerForce(const rgsaddle_kappa_config_t* config,
