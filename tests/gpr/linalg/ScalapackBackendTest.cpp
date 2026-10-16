@@ -982,6 +982,68 @@ TEST(ScalapackBackendTest, SlateRepeatedInverseWithTwoTaskWorkers)
     }
 }
 
+TEST(ScalapackBackendTest, SlateInverseRetainsTilesAcrossRepeatedBroadcasts)
+{
+    struct ThreadBudgetRestore {
+        int dense = gpr::linalg::configuredLinalgThreads();
+        int workers = gpr::linalg::LocalExecutor().concurrency();
+        ~ThreadBudgetRestore()
+        {
+            gpr::linalg::configureKernelThreads(workers);
+            gpr::linalg::configureLinalgThreads(dense);
+            gpr::linalg::slate_kernels::configure_nested_blas_threading();
+        }
+    } restore;
+    gpr::linalg::configureKernelThreads(1);
+    gpr::linalg::configureLinalgThreads(2);
+    ScopedDistributedGrid grid(64, 0);
+    auto& state = gpr::linalg::DistributedState::instance();
+    const int n = 350;
+    Eigen::VectorXd v(n);
+    for (int i = 0; i < n; ++i)
+        v[i] = std::sin(0.013 * (i + 1)) / std::sqrt(double(n));
+    const gpr::EigenMatrix outer = v * v.transpose();
+    const gpr::EigenMatrix covariance = gpr::EigenMatrix::Identity(n, n) + outer;
+    const gpr::EigenMatrix expected =
+        gpr::EigenMatrix::Identity(n, n) - outer / (1.0 + v.squaredNorm());
+    int descriptor[9];
+    const auto original = state.scatter(covariance, n, n, descriptor);
+    int expected_descriptor[9];
+    const auto reference = state.scatter(expected, n, n, expected_descriptor);
+    std::vector<std::size_t> lower_entries;
+    for (int col = 0; col < state.local_cols(n); ++col) {
+        const int global_col = state.global_index_for_local(
+            col, state.block_size(), state.mycol(), state.npcol());
+        for (int row = 0; row < state.local_rows(n); ++row) {
+            const int global_row = state.global_index_for_local(
+                row, state.block_size(), state.myrow(), state.nprow());
+            if (global_row >= global_col)
+                lower_entries.push_back(row + std::size_t(col) * descriptor[8]);
+        }
+    }
+
+    // A partial final tile and repeated broadcasts exercise workspace reuse.
+    // The rank-one inverse supplies an independent reference without a solve.
+    for (int repeat = 0; repeat < 5000; ++repeat) {
+        SCOPED_TRACE(repeat);
+        auto local = original;
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(local.data(),
+                                                          descriptor, n));
+        ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(local.data(),
+                                                          descriptor, n));
+        double error = 0.0;
+        for (const auto entry : lower_entries) {
+            const double delta = std::abs(local[entry] - reference[entry]);
+            error = std::isfinite(delta)
+                        ? std::max(error, delta)
+                        : std::numeric_limits<double>::infinity();
+        }
+        MPI_Allreduce(MPI_IN_PLACE, &error, 1, MPI_DOUBLE, MPI_MAX,
+                      state.world_comm());
+        ASSERT_LT(error, 1e-11);
+    }
+}
+
 TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
 {
     auto& st = gpr::linalg::DistributedState::instance();
