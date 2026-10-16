@@ -10040,7 +10040,7 @@ TEST_F(AtomicDimerTest, HigherOrderRestartUsesThePhysicalMassMetric)
     verifyMeasuredFallbackConsumesFittedCurvature(true, false, true, true);
 }
 
-void AtomicDimerTest::verifySoftSecondModeRefinement()
+void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement)
 {
     // A saddle ridge with a flat second negative mode. Along the unit
     // directions v and w of the vibrational space the energy is
@@ -10068,6 +10068,7 @@ void AtomicDimerTest::verifySoftSecondModeRefinement()
     const Eigen::VectorXd u = physical.col(2).normalized();
     constexpr double a = 1.0, eps = 0.02, q = 0.5, b = 1e-4, stiff = 2.0;
     std::size_t calls = 0;
+    std::size_t origin_calls = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
                                      const int*, double* forces, double* energy,
                                      double*, const double*) {
@@ -10075,6 +10076,7 @@ void AtomicDimerTest::verifySoftSecondModeRefinement()
         const Eigen::VectorXd x =
             Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
         const Eigen::VectorXd d = x - reference.row(0).transpose();
+        if (d.isZero(0.0)) ++origin_calls;
         const double t = v.dot(d);
         const double s = w.dot(d);
         const double r = u.dot(d);
@@ -10089,6 +10091,7 @@ void AtomicDimerTest::verifySoftSecondModeRefinement()
     midpoint.G = gpr::Coord::Zero(1, dof);
     midpoint.G.row(0) = b * w.transpose();
     dimer.middle_point_final = midpoint;
+    if (missing_measurement) dimer.middle_point_final.E.resize(0, 0);
     const Eigen::MatrixXd hessian = -a * v * v.transpose() -
                                     eps * w * w.transpose() +
                                     stiff * u * u.transpose();
@@ -10113,13 +10116,19 @@ void AtomicDimerTest::verifySoftSecondModeRefinement()
     // The next execute starts along the climbing mode.
     ASSERT_EQ(dimer.orient_init.cols(), dof);
     EXPECT_GT(std::abs(dimer.orient_init.row(0).dot(v.transpose())), 0.99);
-    // One call for the start and one per step, at most 4 * 3N steps.
+    EXPECT_EQ(totalRecoveryCalls(origin_calls), missing_measurement ? 1u : 0u);
+    // At most 4 * 3N steps and one measurement for a missing starting row.
     EXPECT_LE(calls, static_cast<std::size_t>(4 * dof + 1));
 }
 
 TEST_F(AtomicDimerTest, SoftSecondModeRefinementReachesTheIndexOneSaddle)
 {
     verifySoftSecondModeRefinement();
+}
+
+TEST_F(AtomicDimerTest, SoftSecondModeRefinementMeasuresAnIncompleteMidpoint)
+{
+    verifySoftSecondModeRefinement(true);
 }
 
 void AtomicDimerTest::verifyIdenticalMidpointRetainsFittedModel(bool supplied)

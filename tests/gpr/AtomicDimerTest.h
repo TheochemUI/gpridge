@@ -173,7 +173,7 @@ public:
     void verifyMeasuredFallbackConsumesFittedCurvature(
         bool restart, bool runtime_available, bool external = false,
         bool unequal_masses = false);
-    void verifySoftSecondModeRefinement();
+    void verifySoftSecondModeRefinement(bool missing_measurement = false);
     void verifyIdenticalMidpointRetainsFittedModel(bool supplied);
     void verifyConsistentForcesAvoidCorrectionFit();
     void verifyRejectedConsistentForceTrialRefits();
