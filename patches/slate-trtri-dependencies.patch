@@ -6,7 +6,7 @@ diff --git a/src/trtri.cc b/src/trtri.cc
                  tag += 2;
  
 -                #pragma omp task depend(in:col[k+1+lookahead])
-+                #pragma omp task depend(in:col[k+lookahead])
++                #pragma omp task depend(inout:col[k+lookahead])
                  {
                      A.sub(k+lookahead, k+lookahead).releaseRemoteWorkspace();
                  }
