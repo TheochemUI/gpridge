@@ -2284,8 +2284,15 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                       factor.data(), 1, 1, desc, st.context());
         }
 #ifdef GPR_LINALG_SLATE
-        if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
-                factor.data(), desc, n, n_old, st)) {
+        if (st.reproducible()) {
+            linalg::slate_kernels::configure_nested_blas_threading();
+            if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
+                                               n_old)) {
+                signature.valid = false;
+                return false;
+            }
+        } else if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
+                       factor.data(), desc, n, n_old, st)) {
             signature.valid = false;
             return false;
         }
