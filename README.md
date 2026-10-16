@@ -126,11 +126,11 @@ Package version tracks the C++ project (`0.3.0`). Build wheels with
 The Baker and Birkholz publication panels use the ScaLAPACK runtime through
 [gpridge_repro](https://github.com/HaoZeke/gpridge_repro). Its
 [pinned Elja configuration](https://github.com/HaoZeke/gpridge_repro/blob/main/umaRuns/config/native_verified_5f1f7f754.yaml)
-records the source, runtime, parameters and independent validation. The
+records the source, runtime, parameters, and independent validation. The
 [verification record](https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/elja_panels/5f1f7f754)
 contains all 24 Baker and 20 Birkholz results.
 
-The PET-MAD example below demonstrates a single search.
+The example below runs one PET-MAD search.
 
 ```bash
 # Build gprn (single entrypoint for metatomic + SLATE; run on a build host):
