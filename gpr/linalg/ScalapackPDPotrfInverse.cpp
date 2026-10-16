@@ -217,7 +217,8 @@ EigenMatrix ScalapackPDPotrfInverse::precision() const
     require_factor();
     auto work = L_dist_;
 #ifdef GPR_LINALG_SLATE
-    if (state().reproducible() && schemeIIContext()) {
+    if (state().reproducible()) {
+        slate_kernels::configure_nested_blas_threading();
         std::vector<double> inverse_values;
         canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
                                         inverse_values);
@@ -275,9 +276,9 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
             return false;
     } else {
 #ifdef GPR_LINALG_SLATE
-        // Reproducible runs with a Scheme II engine use the canonical tile
-        // factorization, whose products are exact.
-        if (st.reproducible() && schemeIIContext()) {
+        // Reproducible arithmetic uses the same tile order on every grid.
+        if (st.reproducible()) {
+        slate_kernels::configure_nested_blas_threading();
             if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
                 return false;
         } else if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc,
@@ -323,9 +324,9 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
                                    ? st.scatter_lin_colvector_root(b, n_, desc_b)
                                    : st.scatter_colvector_root(b, n_, desc_b);
 #ifdef GPR_LINALG_SLATE
-    // Reproducible runs with a Scheme II engine keep the exact
-    // tile substitution of the factor they produced.
-    if (st.reproducible() && schemeIIContext()) {
+    // The factor and its substitutions use the same arithmetic mode.
+    if (st.reproducible()) {
+        slate_kernels::configure_nested_blas_threading();
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
@@ -369,9 +370,9 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
     std::vector<double> work = linear ? st.scatter_lin(B, n_, ncols, desc_b)
                                       : st.scatter(B, n_, ncols, desc_b);
 #ifdef GPR_LINALG_SLATE
-    // Reproducible runs with a Scheme II engine keep the exact
-    // tile substitution of the factor they produced.
-    if (st.reproducible() && schemeIIContext()) {
+    // The factor and its substitutions use the same arithmetic mode.
+    if (st.reproducible()) {
+        slate_kernels::configure_nested_blas_threading();
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
@@ -437,9 +438,9 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
     int ncols = static_cast<int>(A.cols());
     std::vector<double> work = st.scatter(A, n_, ncols, desc_a);
 #ifdef GPR_LINALG_SLATE
-    // Reproducible runs with a Scheme II engine keep the exact
-    // tile substitution of the factor they produced.
-    if (st.reproducible() && schemeIIContext()) {
+    // The factor and its substitutions use the same arithmetic mode.
+    if (st.reproducible()) {
+        slate_kernels::configure_nested_blas_threading();
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_a, n_,
                                           ncols);
