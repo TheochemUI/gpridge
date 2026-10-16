@@ -390,7 +390,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
 #ifdef GPR_LINALG_SLATE
         // Reproducible arithmetic uses the same tile order on every grid.
         if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+            slate_kernels::configure_nested_blas_threading();
             if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
                 return false;
         } else if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
@@ -433,7 +433,7 @@ inline bool cholesky_distributed(
 #ifdef GPR_LINALG_SLATE
         // Reproducible arithmetic uses the same tile order on every grid.
         if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+            slate_kernels::configure_nested_blas_threading();
             if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
                 return false;
         } else if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n,
