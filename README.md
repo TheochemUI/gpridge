@@ -123,15 +123,21 @@ Package version tracks the C++ project (`0.3.0`). Build wheels with
 `pixi run -e python build` (see also `build-slate` for native `gprn`).
 
 
-The recorded quality board is **classic Cartesian joint [E,F] GP-OIE**, not
-the Flux residual / MMF / nimages-18 harness under `bench/elja/examples/baker_flux_full/`.
+The Baker and Birkholz publication panels use the ScaLAPACK runtime through
+[gpridge_repro](https://github.com/HaoZeke/gpridge_repro). Its
+[pinned Elja configuration](https://github.com/HaoZeke/gpridge_repro/blob/main/umaRuns/config/native_verified_5f1f7f754.yaml)
+records the source, runtime, parameters and independent validation. The
+[verification record](https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/elja_panels/5f1f7f754)
+contains all 24 Baker and 20 Birkholz results.
+
+The PET-MAD example below demonstrates a single search.
 
 ```bash
 # Build gprn (single entrypoint for metatomic + SLATE; run on a build host):
 pixi run -e scalapack build-slate
 # Binary: build-slate-real/gprn
 
-# Production cell (swap 01_hcn for any of the 24 labels):
+# Diagnostic cell (swap 01_hcn for any of the 24 labels):
 ./build-slate-real/gprn \
     --reactant bench_data/baker/endpoints/01_hcn/reactant.con \
     --product bench_data/baker/endpoints/01_hcn/product.con \
@@ -163,9 +169,8 @@ requested certificate fails. Benchmark acceptance independently verifies
 the physical force, saddle index and reference energy; it is separate from
 the search termination policy.
 
-Alternate builds (`meson setup builddir`, CMake) are supported for library
-work; for **board-comparable** `gprn` results use `pixi run -e scalapack build-slate`
-so the SLATE + metatomic stack matches the documented production path.
+Meson and CMake builds also support library development. Publication runs
+use the reproducer's pinned configurations.
 
 ## Benchmarking
 
