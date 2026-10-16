@@ -96,6 +96,9 @@ def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
             str(args.source_dir),
             "-B",
             str(args.build_dir),
+            # BLAS++ must detect its Fortran ABI on each configuration;
+            # its cached library paths omit the name-mangling definitions.
+            "-Ublas*_cached",
             "-DCMAKE_BUILD_TYPE=Release",
             f"-DCMAKE_INSTALL_PREFIX={args.prefix}",
             "-DBUILD_TESTING=off",
