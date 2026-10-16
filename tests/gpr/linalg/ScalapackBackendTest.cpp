@@ -199,7 +199,94 @@ TEST(ScalapackBackendTest, VectorSolvesMatchMatrixSolvesAcrossGrids)
 }
 #endif
 
-#if defined(GPR_LINALG_SCALAPACK) && !defined(GPR_LINALG_SLATE)
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, ReproduciblePosteriorMatchesOneRankAcrossThreads)
+{
+    using namespace gpr::linalg;
+    DistributedState::instance().initialize();
+    struct Restore {
+        DistributedFactorization mode = distributedFactorization();
+        int dense = configuredLinalgThreads();
+        int tiles = tileThreadCount().load();
+        ~Restore()
+        {
+            configureDistributedFactorization(mode);
+            configureLinalgThreads(dense);
+            configureTileThreads(tiles);
+        }
+    } restore;
+    configureDistributedFactorization(DistributedFactorization::Reproducible);
+    configureLinalgThreads(1);
+    configureTileThreads(1);
+    constexpr int n = 37, columns = 11, block = 8;
+    gpr::EigenMatrix covariance(n, n), rhs(n, columns);
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j)
+            covariance(i, j) =
+                std::exp(-0.13 * std::abs(i - j)) + (i == j ? 0.1 : 0.0);
+        for (int j = 0; j < columns; ++j)
+            rhs(i, j) = std::sin(0.17 * i + 0.31 * j);
+    }
+    const auto posterior = [&](BackendContext& context) {
+        auto& state = context.distributed();
+        state.configure(block, 0);
+        gpr::EigenMatrix factor;
+        const bool ok = context.cholesky(covariance, factor);
+        EXPECT_TRUE(ok);
+        std::vector<gpr::EigenMatrix> output;
+        if (!ok) return output;
+        const gpr::EigenMatrix forward = context.forward_solve_mat(factor, rhs);
+        const gpr::EigenMatrix solution =
+            context.back_solve_mat(factor, forward);
+        const gpr::EigenMatrix inverse = context.cholesky_inverse(factor);
+        EXPECT_LT((covariance * solution - rhs).cwiseAbs().maxCoeff(), 1e-11);
+        EXPECT_LT((covariance * inverse - gpr::EigenMatrix::Identity(n, n))
+                      .cwiseAbs()
+                      .maxCoeff(),
+                  1e-11);
+        output.push_back(solution);
+        output.push_back(inverse);
+        state.invalidate_inv();
+        cache_cholesky_inverse(factor, state);
+        output.push_back(context.cholesky_inverse(factor));
+        output.push_back(
+            context.cholesky_inverse_diagonal_distributed(factor, n));
+        int descriptor[9];
+        auto cross = state.scatter(rhs, n, columns, descriptor);
+        output.push_back(context.forward_solve_mat_bilinear_distributed(
+            factor, std::move(cross), descriptor, n, columns));
+        std::vector<double> lower_inverse;
+        const bool inverted =
+            context.factor_inverse_lower(factor, n, lower_inverse, descriptor);
+        EXPECT_TRUE(inverted);
+        if (!inverted) return output;
+        const gpr::EigenMatrix gathered =
+            state.gather(lower_inverse.data(), descriptor, n, n, true);
+        output.push_back(gathered.selfadjointView<Eigen::Lower>());
+        return output;
+    };
+    BackendContext single(std::make_shared<MpiCommunicator>(MPI_COMM_SELF));
+    const auto reference = posterior(single);
+    ASSERT_EQ(reference.size(), 6);
+    for (const int threads: {1, 2}) {
+        SCOPED_TRACE(threads);
+        configureLinalgThreads(threads);
+        configureTileThreads(threads);
+        BackendContext distributed(
+            std::make_shared<MpiCommunicator>(MPI_COMM_WORLD));
+        const auto actual = posterior(distributed);
+        ASSERT_EQ(actual.size(), reference.size());
+        for (std::size_t i = 0; i < actual.size(); ++i) {
+            SCOPED_TRACE(i);
+            ASSERT_EQ(actual[i].rows(), reference[i].rows());
+            ASSERT_EQ(actual[i].cols(), reference[i].cols());
+            EXPECT_EQ(std::memcmp(actual[i].data(), reference[i].data(),
+                                  actual[i].size() * sizeof(double)),
+                      0);
+        }
+    }
+}
+
 // The reproducible factorization gives the same factor, solution and
 // log-determinant bits on every process grid; the library routines agree
 // with the dense factorization to rounding. Switching the mode drops the
