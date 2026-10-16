@@ -102,6 +102,20 @@ def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
     )
 
 
+def apply_source_patches(source_dir: Path, env: dict[str, str]) -> None:
+    """Order triangular-inverse consumers before workspace reclamation."""
+    patch = Path(__file__).resolve().parent.parent / "patches" / "slate-trtri-dependencies.patch"
+    command = ["git", "-C", str(source_dir), "apply"]
+    present = subprocess.run(
+        command + ["--reverse", "--check", str(patch)],
+        env=env, capture_output=True,
+    )
+    if present.returncode == 0:
+        return
+    run(command + ["--check", str(patch)], env)
+    run(command + [str(patch)], env)
+
+
 def cmake_jobs(requested: int) -> int:
     if requested > 0:
         return requested
@@ -166,6 +180,7 @@ def main() -> None:
     args = parse_args()
     env = build_env(args.env_prefix, args.prefix)
     ensure_source(args, env)
+    apply_source_patches(args.source_dir, env)
     cmake_configure(args, env)
     cmake_build(args, env)
     print(args.prefix)
