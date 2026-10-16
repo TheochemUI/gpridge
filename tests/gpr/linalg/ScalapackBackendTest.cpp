@@ -559,8 +559,7 @@ TEST(ScalapackBackendTest, CholeskyPD)
 
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    L = gather_cached_L(true);
 #endif
 
     // Verify L * L^T = C
