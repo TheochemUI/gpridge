@@ -5236,24 +5236,41 @@ TEST_F(GaussianProcessRegressionTest, ScalapackSettersConfigureDistributedState)
 TEST_F(GaussianProcessRegressionTest,
        SlateAutomaticTilesRespectExplicitOverrides)
 {
-    gpr::InputParameters params;
-    this->initialize(params, conf_info);
-    auto& state = this->backend().distributed();
-    EXPECT_EQ(this->getScalapackBlockSize(), 0);
-    state.initialize(7);
-    EXPECT_EQ(state.block_size(), 64);
+    struct RestoreFactorization {
+        gpr::linalg::DistributedFactorization mode =
+            gpr::linalg::distributedFactorization();
+        ~RestoreFactorization()
+        {
+            gpr::linalg::configureDistributedFactorization(mode);
+        }
+    } restore_factorization;
+    for (const auto mode : {gpr::linalg::DistributedFactorization::Library,
+                            gpr::linalg::DistributedFactorization::Reproducible}) {
+        SCOPED_TRACE(mode == gpr::linalg::DistributedFactorization::Library
+                         ? "library"
+                         : "reproducible");
+        gpr::linalg::configureDistributedFactorization(mode);
+        gpr::InputParameters params;
+        this->initialize(params, conf_info);
+        auto& state = this->backend().distributed();
+        const int automatic_block_size =
+            mode == gpr::linalg::DistributedFactorization::Library ? 64 : 7;
+        EXPECT_EQ(this->getScalapackBlockSize(), 0);
+        state.initialize(7);
+        EXPECT_EQ(state.block_size(), automatic_block_size);
 
-    this->setScalapackBlockSize(13);
-    state.initialize(7);
-    EXPECT_EQ(state.block_size(), 13);
-    this->setScalapackNprow(1);
-    state.initialize(7);
-    EXPECT_EQ(state.block_size(), 13);
+        this->setScalapackBlockSize(13);
+        state.initialize(7);
+        EXPECT_EQ(state.block_size(), 13);
+        this->setScalapackNprow(1);
+        state.initialize(7);
+        EXPECT_EQ(state.block_size(), 13);
 
-    this->setScalapackBlockSize(0);
-    state.initialize(7);
-    EXPECT_EQ(state.block_size(), 64);
-    EXPECT_EQ(this->getScalapackBlockSize(), 0);
+        this->setScalapackBlockSize(0);
+        state.initialize(7);
+        EXPECT_EQ(state.block_size(), automatic_block_size);
+        EXPECT_EQ(this->getScalapackBlockSize(), 0);
+    }
 }
 #endif
 
