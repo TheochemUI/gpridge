@@ -90,6 +90,11 @@ struct TileGeometry {
     {
         return tile % npcol;
     }
+    int localColumns(int extent) const
+    {
+        const int zero = 0;
+        return numroc_(&extent, &nb, &mycol, &zero, &npcol);
+    }
 };
 
 inline TileGeometry geometryOf(DistributedState& st, const int* desc)
@@ -100,10 +105,19 @@ inline TileGeometry geometryOf(DistributedState& st, const int* desc)
             "process (0, 0)");
     TileGeometry g;
     g.nb = desc[4];
-    g.nprow = st.nprow();
-    g.npcol = st.npcol();
-    g.myrow = st.myrow();
-    g.mycol = st.mycol();
+    if (desc[1] == st.lin_context()) {
+        g.nprow = st.nprocs();
+        g.npcol = 1;
+        g.myrow = st.lin_myrow();
+        g.mycol = st.lin_mycol();
+    } else if (desc[1] == st.context()) {
+        g.nprow = st.nprow();
+        g.npcol = st.npcol();
+        g.myrow = st.myrow();
+        g.mycol = st.mycol();
+    } else {
+        throw std::invalid_argument("canonical tiles need an active grid");
+    }
     return g;
 }
 
@@ -285,7 +299,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     const TileGeometry g = geometryOf(st, desc_t);
     if (desc_b[4] != g.nb || desc_b[5] != g.nb)
         throw std::logic_error("canonical trsm needs matching block sizes");
-    DistributedState::TileCommunicators comms = st.tile_communicators();
+    DistributedState::TileCommunicators comms = st.tile_communicators(desc_t[1]);
     const int lld_t = desc_t[8];
     const int lld_b = desc_b[8];
     const int row_tiles = g.tiles(n);
@@ -552,11 +566,11 @@ inline std::vector<double> transposeFactor(DistributedState& st,
                                            std::int64_t batch_entries = 0)
 {
     const TileGeometry g = geometryOf(st, desc);
-    DistributedState::TileCommunicators comms = st.tile_communicators();
+    DistributedState::TileCommunicators comms = st.tile_communicators(desc[1]);
     const int lld = desc[8];
     const int tiles = g.tiles(n);
     const int np = st.nprocs();
-    const int local_cols = st.local_cols(n);
+    const int local_cols = g.localColumns(n);
     const std::size_t local_size = static_cast<std::size_t>(lld) * local_cols;
     if (batch_entries <= 0) batch_entries = kTransposeBatchEntries;
     batch_entries = std::max<std::int64_t>(
@@ -832,7 +846,7 @@ inline void choleskyInverseLower(DistributedState& st, const double* L,
 {
     const TileGeometry g = geometryOf(st, desc);
     const std::size_t local_size =
-        static_cast<std::size_t>(desc[8]) * st.local_cols(n);
+        static_cast<std::size_t>(desc[8]) * g.localColumns(n);
     // The inverse takes a local array; without a cached transpose it is
     // followed by transposeFactor's, which that call checks itself.
     requireRankShare("the Cholesky inverse",
@@ -1078,7 +1092,7 @@ inline bool potrfLowerExact(DistributedState& st, const schemeii::Context& ctx,
                             double* A, const int* desc, int n, int n_factored)
 {
     const TileGeometry g = geometryOf(st, desc);
-    DistributedState::TileCommunicators comms = st.tile_communicators();
+    DistributedState::TileCommunicators comms = st.tile_communicators(desc[1]);
     const int lld = desc[8];
     const int nb = g.nb;
     const int tiles = g.tiles(n);
@@ -1348,7 +1362,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
     if (const auto exact = schemeIIContext())
         return potrfLowerExact(st, *exact, A, desc, n, n_factored);
     const TileGeometry g = geometryOf(st, desc);
-    DistributedState::TileCommunicators comms = st.tile_communicators();
+    DistributedState::TileCommunicators comms = st.tile_communicators(desc[1]);
     const int lld = desc[8];
     const int tiles = g.tiles(n);
     if (n_factored % g.nb != 0 || n_factored < 0 || n_factored > n)

@@ -407,20 +407,20 @@ double ScalapackPDPotrfInverse::log_det() const
 {
     require_factor();
     auto& st = state();
-    const int local_rows = st.local_rows(n_);
+    const auto grid = canonical::geometryOf(st, L_desc_);
     ExactSum local_sum;
     for (int i = 0; i < n_; ++i) {
-        const int owner_row = (i / st.block_size()) % st.nprow();
-        const int owner_col = (i / st.block_size()) % st.npcol();
-        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+        const int owner_row = (i / grid.nb) % grid.nprow;
+        const int owner_col = (i / grid.nb) % grid.npcol;
+        if (owner_row != grid.myrow || owner_col != grid.mycol) continue;
 
-        const int local_i = st.local_index_for_global(i, st.block_size(),
-                                                      st.myrow(), st.nprow());
-        const int local_j = st.local_index_for_global(i, st.block_size(),
-                                                      st.mycol(), st.npcol());
+        const int local_i = st.local_index_for_global(i, grid.nb, grid.myrow,
+                                                      grid.nprow);
+        const int local_j = st.local_index_for_global(i, grid.nb, grid.mycol,
+                                                      grid.npcol);
         local_sum.add(std::log(L_dist_[static_cast<size_t>(local_i) +
                                        static_cast<size_t>(local_j) *
-                                           static_cast<size_t>(local_rows)]));
+                                           static_cast<size_t>(L_desc_[8])]));
     }
     exact_sum_bcast(&local_sum, 1, st);
     return 2.0 * local_sum.value();
@@ -436,7 +436,9 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
     auto& st = state();
     int desc_a[9];
     int ncols = static_cast<int>(A.cols());
-    std::vector<double> work = st.scatter(A, n_, ncols, desc_a);
+    const bool linear = L_desc_[1] == st.lin_context();
+    std::vector<double> work = linear ? st.scatter_lin(A, n_, ncols, desc_a)
+                                      : st.scatter(A, n_, ncols, desc_a);
 #ifdef GPR_LINALG_SLATE
     // The factor and its substitutions use the same arithmetic mode.
     if (st.reproducible()) {
@@ -470,20 +472,20 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
 #endif
 
     const int diag_n = std::min(n_, ncols);
-    const int local_rows = st.local_rows(n_);
+    const auto grid = canonical::geometryOf(st, desc_a);
     ExactSum local_trace;
     for (int i = 0; i < diag_n; ++i) {
-        const int owner_row = (i / st.block_size()) % st.nprow();
-        const int owner_col = (i / st.block_size()) % st.npcol();
-        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+        const int owner_row = (i / grid.nb) % grid.nprow;
+        const int owner_col = (i / grid.nb) % grid.npcol;
+        if (owner_row != grid.myrow || owner_col != grid.mycol) continue;
 
-        const int local_i = st.local_index_for_global(i, st.block_size(),
-                                                      st.myrow(), st.nprow());
-        const int local_j = st.local_index_for_global(i, st.block_size(),
-                                                      st.mycol(), st.npcol());
+        const int local_i = st.local_index_for_global(i, grid.nb, grid.myrow,
+                                                      grid.nprow);
+        const int local_j = st.local_index_for_global(i, grid.nb, grid.mycol,
+                                                      grid.npcol);
         local_trace.add(work[static_cast<size_t>(local_i) +
                              static_cast<size_t>(local_j) *
-                                 static_cast<size_t>(local_rows)]);
+                                 static_cast<size_t>(desc_a[8])]);
     }
     exact_sum_bcast(&local_trace, 1, st);
     return local_trace.value();
