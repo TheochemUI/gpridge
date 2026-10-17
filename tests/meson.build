@@ -116,6 +116,21 @@ test(
     timeout: 300,
 )
 
+# Cap'n Proto schema evolution: no field renumbered, retyped or removed.
+foreach _schema : ['params', 'gprd_params']
+    test(
+        'test_capnp_evolution_' + _schema,
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_capnp_evolution.py',
+            meson.project_source_root() / 'schema' / (_schema + '.capnp'),
+            meson.project_source_root() / 'schema' / (
+                _schema + '.capnp.ordinals'
+            ),
+        ],
+    )
+endforeach
+
 # The header, the recorded symbol list and the built library agree.
 test(
     'test_capi_abi_symbols',

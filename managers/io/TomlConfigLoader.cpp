@@ -555,6 +555,33 @@ void populateRun(const toml::table& root,
     });
 }
 
+// [linalg]: the gprn --linalg-mode, --linalg-threads and
+// --training-product-library options.
+void populateLinalg(const toml::table& root,
+                    gpr::schema::InputParameters::Builder params)
+{
+    const auto* table = tableAt(root, "linalg");
+    if (!table) return;
+    auto linalg = params.getLinearAlgebra();
+    setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
+        if (value == "reproducible")
+            linalg.setMode(gpr::schema::LinalgMode::REPRODUCIBLE);
+        else if (value == "library")
+            linalg.setMode(gpr::schema::LinalgMode::LIBRARY);
+        else
+            throw std::invalid_argument("Unknown linalg.mode: " + value);
+    });
+    setIfPresent<int32_t>(*table, "threads", [&](const auto& value) {
+        if (value < 1)
+            throw std::invalid_argument("linalg.threads must be at least 1");
+        linalg.setThreads(value);
+    });
+    setIfPresent<std::string>(
+        *table, "training_product", [&](const auto& value) {
+            linalg.setTrainingProductLibrary(value.c_str());
+        });
+}
+
 }  // namespace
 
 void loadInputParametersFromToml(const std::string& path,
@@ -568,7 +595,9 @@ void loadInputParametersFromToml(const std::string& path,
                                  "': " + std::string(error.description()));
     }
     auto params = message.initRoot<gpr::schema::InputParameters>();
+    params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
     auto neb = params.getMethod().initNeb();
+    populateLinalg(root, params);
     populateBand(root, neb);
     populateGp(root, params);
     populateUncertainty(root, params);
