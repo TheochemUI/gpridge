@@ -8,6 +8,9 @@
 #define GPR_LINALG_DISTRIBUTEDSTATE_H_
 
 #include <mpi.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -392,6 +395,7 @@ public:
         MPI_Comm_split_type(gpr_comm_, MPI_COMM_TYPE_SHARED, myrank_,
                             MPI_INFO_NULL, &node);
         MPI_Comm_size(node, &node_ranks_);
+        cpu_share_ = node_cpu_share(node);
         MPI_Comm_free(&node);
 
         initialized_ = true;
@@ -402,6 +406,16 @@ public:
     [[nodiscard]] int node_ranks() const noexcept
     {
         return node_ranks_;
+    }
+
+    /// CPUs of this process's affinity mask divided among the ranks of the
+    /// group on this node whose masks overlap it, at least one; zero before
+    /// initialize or where affinity is unknown. Unbound ranks launched on
+    /// one node all see the whole mask and share it; ranks bound to
+    /// disjoint CPUs keep their own.
+    [[nodiscard]] int cpu_share() const noexcept
+    {
+        return cpu_share_;
     }
 
     // Linear-grid descriptor (nprocs x 1 distribution). Used for
@@ -1267,6 +1281,36 @@ public:
 private:
     DistributedState() = default;
 
+    /// cpu_share for the ranks of node, a communicator of this node's ranks
+    /// of the group. Collective over node.
+    static int node_cpu_share(MPI_Comm node)
+    {
+#ifdef __linux__
+        cpu_set_t mine;
+        CPU_ZERO(&mine);
+        const int known = sched_getaffinity(0, sizeof(mine), &mine) == 0;
+        int all_known = known;
+        MPI_Allreduce(MPI_IN_PLACE, &all_known, 1, MPI_INT, MPI_MIN, node);
+        int ranks = 1;
+        MPI_Comm_size(node, &ranks);
+        std::vector<cpu_set_t> masks(static_cast<std::size_t>(ranks));
+        MPI_Allgather(&mine, static_cast<int>(sizeof(mine)), MPI_BYTE,
+                      masks.data(), static_cast<int>(sizeof(mine)), MPI_BYTE,
+                      node);
+        if (!all_known || CPU_COUNT(&mine) <= 0) return 0;
+        int sharers = 0;
+        for (cpu_set_t& other: masks) {
+            cpu_set_t common;
+            CPU_AND(&common, &mine, &other);
+            if (CPU_COUNT(&common) > 0) ++sharers;
+        }
+        return std::max(1, CPU_COUNT(&mine) / std::max(1, sharers));
+#else
+        (void)node;
+        return 0;
+#endif
+    }
+
     /// Process grid of the BLACS context in desc; the primary grid when the
     /// context is not one this process belongs to.
     void descriptor_grid(const int* desc, int& rows, int& cols) const
@@ -1311,6 +1355,7 @@ private:
     int myrow_ = 0, mycol_ = 0;
     int nprocs_ = 1, myrank_ = 0;
     int node_ranks_ = 1;
+    int cpu_share_ = 0;
     int mb_ = 64;
     int configured_block_size_ = 0;
     int configured_nprow_ = 0;

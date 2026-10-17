@@ -271,7 +271,7 @@ inline void cached_trsm_left_lower(
 {
 #ifdef GPR_LINALG_SLATE
     if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+        slate_kernels::configure_nested_blas_threading(st);
         // Substitution follows the fixed tile order of the factorization.
         canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols,
                                          transpose);
@@ -390,7 +390,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
 #ifdef GPR_LINALG_SLATE
         // Reproducible arithmetic uses the same tile order on every grid.
         if (st.reproducible()) {
-            slate_kernels::configure_nested_blas_threading();
+            slate_kernels::configure_nested_blas_threading(st);
             if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
                 return false;
         } else if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
@@ -433,7 +433,7 @@ inline bool cholesky_distributed(
 #ifdef GPR_LINALG_SLATE
         // Reproducible arithmetic uses the same tile order on every grid.
         if (st.reproducible()) {
-            slate_kernels::configure_nested_blas_threading();
+            slate_kernels::configure_nested_blas_threading(st);
             if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
                 return false;
         } else if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n,
@@ -963,7 +963,7 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
 
 #ifdef GPR_LINALG_SLATE
     if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+        slate_kernels::configure_nested_blas_threading(st);
         const EigenMatrix solved =
             st.gather(b_buf.data(), local_desc_b, m, ncols);
         return canonical::gramTiles(solved, local_desc_b[4]);
@@ -1289,7 +1289,7 @@ inline bool factor_inverse_lower(const EigenMatrix& L, int n,
     };
 #ifdef GPR_LINALG_SLATE
     if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+        slate_kernels::configure_nested_blas_threading(st);
         if (!st.has_cached_U())
             st.cache_U(canonical::transposeFactor(st, st.cached_L(), desc, n));
         canonical::choleskyInverseLower(st, st.cached_L(), desc, n, inverse,
@@ -1421,7 +1421,7 @@ inline EigenMatrix cholesky_inverse(
 
 #ifdef GPR_LINALG_SLATE
     if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+        slate_kernels::configure_nested_blas_threading(st);
         std::vector<double> inverse;
         canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
         work = std::move(inverse);
@@ -1482,7 +1482,7 @@ inline void cache_cholesky_inverse(
 
 #ifdef GPR_LINALG_SLATE
     if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+        slate_kernels::configure_nested_blas_threading(st);
         std::vector<double> inverse;
         canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
         work = std::move(inverse);
