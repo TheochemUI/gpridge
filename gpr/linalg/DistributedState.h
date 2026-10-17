@@ -249,15 +249,39 @@ public:
         return nprow;
     }
 
-    void configure(int block_size, int nprow) noexcept
+    /// Fix the grid that initialize builds. A positive block_size or nprow
+    /// overrides what callers request. With computation_tile, a
+    /// non-positive block_size selects the automatic computation tile
+    /// (recommended_block_size) wherever the block also sets the
+    /// arithmetic: in SLATE builds and under the reproducible
+    /// factorization. Block sizes callers pass to initialize then describe
+    /// a data layout, such as an observation stride, and do not choose the
+    /// tile. The choice follows the factorization selected when initialize
+    /// runs.
+    void configure(int block_size, int nprow,
+                   bool computation_tile = false) noexcept
     {
         configured_block_size_ = block_size > 0 ? block_size : 0;
         configured_nprow_ = nprow > 0 ? nprow : 0;
+        computation_tile_ = computation_tile;
     }
 
     [[nodiscard]] int configured_block_size() const noexcept
     {
         return configured_block_size_;
+    }
+
+    /// Block size initialize takes over the caller's request; zero when
+    /// the caller's request stands.
+    [[nodiscard]] int effective_configured_block_size() const noexcept
+    {
+        if (configured_block_size_ > 0) return configured_block_size_;
+        const bool tile_sets_arithmetic =
+            compiled_backend() == DistributedBackendKind::Slate ||
+            reproducible();
+        if (computation_tile_ && tile_sets_arithmetic)
+            return recommended_block_size(0, nprocs_);
+        return 0;
     }
 
     [[nodiscard]] int configured_nprow() const noexcept
@@ -268,8 +292,9 @@ public:
     // Idempotent initialization. Call before any ScaLAPACK operation.
     void initialize(int block_size = 0, int nprow = 0)
     {
+        const int configured_block = effective_configured_block_size();
         const int requested_block_size =
-            configured_block_size_ > 0 ? configured_block_size_ : block_size;
+            configured_block > 0 ? configured_block : block_size;
         const int requested_nprow =
             configured_nprow_ > 0 ? configured_nprow_ : nprow;
         // Hot-path fast exit: when callers pass block_size=0 (the no-override
@@ -1359,6 +1384,7 @@ private:
     int mb_ = 64;
     int configured_block_size_ = 0;
     int configured_nprow_ = 0;
+    bool computation_tile_ = false;
     bool initialized_ = false;
     bool owns_mpi_ = false;
     std::shared_ptr<const MpiCommunicator> communication_;
