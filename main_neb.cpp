@@ -3687,7 +3687,8 @@ static int runGprn(int argc, char** argv)
 #endif
 #ifdef GPRN_HAS_RGPOT_FORTRAN
     potential_available = potential_available || cli.potential == "eam_al" ||
-                          cli.potential == "tersoff";
+                          cli.potential == "tersoff" ||
+                          cli.potential == "tersoff_si";
 #endif
 #ifdef RGPOT_HAS_XTB
     potential_available = potential_available || cli.potential == "xtb" ||
@@ -3857,7 +3858,7 @@ static int runGprn(int argc, char** argv)
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::fortranpots::EAMAlPot>());
         }
-        if (potential_name == "tersoff") {
+        if (potential_name == "tersoff" || potential_name == "tersoff_si") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::fortranpots::TersoffPot>());
         }
