@@ -43,7 +43,9 @@ def _template_atoms():
                 y=2.0,
                 z=0.0,
                 fixed=[False, False, i == 1],
-                atom_id=100 + i,
+                # After the Cu ids 3..218: a frame's ids are unique
+                # (readcon spec CON-id.3).
+                atom_id=N_CU + 3 + i,
                 mass=1.008,
             )
         )
