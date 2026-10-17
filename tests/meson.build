@@ -54,6 +54,57 @@ fortran_posterior_test = executable(
 )
 test('test_fortran_posterior_accessors', fortran_posterior_test, env: test_env)
 
+# The C API from strict C99: the header must compile as C without warnings,
+# and a real search runs through C callbacks.
+add_languages('c', required: true)
+capi_c99_test = executable(
+    'test_capi_c99',
+    files('capi/CapiC99Test.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test('test_capi_c99', capi_c99_test, env: test_env, timeout: 300)
+
+# The examples the binding pages include run as written.
+example_capi_neb = executable(
+    'example_capi_neb_muller_brown',
+    files('../examples/capi_neb_muller_brown.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test(
+    'example_capi_neb_muller_brown',
+    example_capi_neb,
+    env: test_env,
+    timeout: 300,
+)
+# The header, the recorded symbol list and the built library agree.
+test(
+    'test_capi_abi_symbols',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_c_abi.py',
+        meson.project_source_root() / 'gpr' / 'capi' / 'gpr_optim_c.h',
+        meson.project_source_root() / 'abi' / 'gpr_optim_c.symbols',
+        libgpr_optim,
+        find_program('nm').full_path(),
+    ],
+)
+
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
 if gtest.found()
@@ -231,6 +282,7 @@ test_array = [  #
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
+    ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
     [
         'test_cache_free_fit_cost',
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp'),
