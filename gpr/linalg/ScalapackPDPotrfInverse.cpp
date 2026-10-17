@@ -218,7 +218,7 @@ EigenMatrix ScalapackPDPotrfInverse::precision() const
     auto work = L_dist_;
 #ifdef GPR_LINALG_SLATE
     if (state().reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+        slate_kernels::configure_nested_blas_threading(state());
         std::vector<double> inverse_values;
         canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
                                         inverse_values);
@@ -278,7 +278,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 #ifdef GPR_LINALG_SLATE
         // Reproducible arithmetic uses the same tile order on every grid.
         if (st.reproducible()) {
-            slate_kernels::configure_nested_blas_threading();
+            slate_kernels::configure_nested_blas_threading(st);
             if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
                 return false;
         } else if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc,
@@ -326,7 +326,7 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
 #ifdef GPR_LINALG_SLATE
     // The factor and its substitutions use the same arithmetic mode.
     if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+        slate_kernels::configure_nested_blas_threading(st);
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
@@ -372,7 +372,7 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
 #ifdef GPR_LINALG_SLATE
     // The factor and its substitutions use the same arithmetic mode.
     if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+        slate_kernels::configure_nested_blas_threading(st);
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
@@ -442,7 +442,7 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
 #ifdef GPR_LINALG_SLATE
     // The factor and its substitutions use the same arithmetic mode.
     if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading();
+        slate_kernels::configure_nested_blas_threading(st);
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_a, n_,
                                           ncols);

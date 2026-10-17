@@ -17,8 +17,15 @@ namespace slate_kernels {
 
 constexpr int nested_blas_thread_team_size = 1;
 
-void configure_nested_blas_threading();
 const DistributedState& defaultDistributedState();
+/// OpenMP task workers a SLATE kernel on state uses: the configured linear
+/// algebra and kernel-block budget, capped at state's CPU share
+/// (DistributedState::cpu_share) or, before initialize, at the affinity
+/// mask.
+int task_thread_budget(
+    const DistributedState& state = defaultDistributedState());
+void configure_nested_blas_threading(
+    const DistributedState& state = defaultDistributedState());
 bool potrf_lower(double* local_a, const int* desc, int n,
                  const DistributedState& state = defaultDistributedState());
 bool potri_lower(double* local_a, const int* desc, int n,
