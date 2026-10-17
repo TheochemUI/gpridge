@@ -2377,7 +2377,8 @@ TEST_F(ScalapackScalingTest,
     // ScaLAPACK library routines use one observation's energy and
     // Cartesian derivative channels.
     const int expected_block_size =
-        st.backend_kind() == gpr::linalg::DistributedBackendKind::Slate
+        st.backend_kind() == gpr::linalg::DistributedBackendKind::Slate ||
+                st.reproducible()
             ? 64
             : static_cast<int>(x_ind.maxCoeff()) + 1;
     ASSERT_EQ(st.block_size(), expected_block_size);
@@ -2693,64 +2694,99 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
 #elif !defined(GPR_LINALG_SLATE)
     GTEST_SKIP() << "SLATE backend not enabled";
 #else
-    ExposedGaussianProcessRegression gpr_model;
-    auto& st = gpr_model.backend().distributed();
-    ResetScalapackConfig reset_config{st};
-    st.configure(0, 0);
-    st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
         GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
     }
+    struct RestoreFactorization {
+        gpr::linalg::DistributedFactorization mode =
+            gpr::linalg::distributedFactorization();
+        ~RestoreFactorization()
+        {
+            gpr::linalg::configureDistributedFactorization(mode);
+        }
+    } restore_factorization;
 
     buildProblem(6);
 
-    gpr::InputParameters params;
-    params.gp_sigma2.value = 1e-8;
-    params.jitter_sigma2.value = 1e-6;
-    params.sigma2.value = 1e-8;
-    params.magnSigma2.value = 0.0;
-    params.constSigma2.value = 0.0;
-    params.prior_mu.value = 0;
-    params.prior_nu.value = 20;
-    params.prior_s2.value = 1;
-    params.optimization_alg.value = "SCG_opt";
-    params.max_iter.value = 2;
-    params.tolerance_func.value = 1e-4;
-    params.tolerance_sol.value = 1e-4;
-    params.lambda_limit.value = 1e20;
-    params.lambda.value = 10.0;
-    params.check_derivative.value = "false";
-    params.report_level.value = 0;
-    params.es_dist_metric.value = DistanceMetricType::EMD;
-    params.fps_metric.value = DistanceMetricType::EMD;
-    params.fps_history.value = 8;
-    params.scalapack_block_size.value = 4;
-    params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
+    // SLATE's triangular solve serves the library selection. The
+    // reproducible selection routes the same solves to the tile kernels,
+    // whose bits do not depend on the process grid, and reaches the same
+    // solution to roundoff.
+    const auto solve = [&](gpr::linalg::DistributedFactorization mode,
+                           std::size_t& slate_solves) {
+        gpr::linalg::configureDistributedFactorization(mode);
+        ExposedGaussianProcessRegression gpr_model;
+        auto& st = gpr_model.backend().distributed();
+        ResetScalapackConfig reset_config{st};
+        st.configure(0, 0);
+        st.initialize();
 
-    gpr_model.initialize(params, cfg_);
-    st.initialize();
-    gpr_model.setHyperparameters(obs_, cfg_);
+        gpr::InputParameters params;
+        params.gp_sigma2.value = 1e-8;
+        params.jitter_sigma2.value = 1e-6;
+        params.sigma2.value = 1e-8;
+        params.magnSigma2.value = 0.0;
+        params.constSigma2.value = 0.0;
+        params.prior_mu.value = 0;
+        params.prior_nu.value = 20;
+        params.prior_s2.value = 1;
+        params.optimization_alg.value = "SCG_opt";
+        params.max_iter.value = 2;
+        params.tolerance_func.value = 1e-4;
+        params.tolerance_sol.value = 1e-4;
+        params.lambda_limit.value = 1e20;
+        params.lambda.value = 10.0;
+        params.check_derivative.value = "false";
+        params.report_level.value = 0;
+        params.es_dist_metric.value = DistanceMetricType::EMD;
+        params.fps_metric.value = DistanceMetricType::EMD;
+        params.fps_history.value = 8;
+        params.scalapack_block_size.value = 4;
+        params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
 
-    aux::AuxiliaryFunctionality aux;
-    gpr::EigenMatrix x;
-    Eigen::VectorXd x_ind;
-    Eigen::VectorXd y;
-    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
-    aux.assembleVectorFromEnergyAndGradient(obs_, y);
-    ASSERT_NE(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
+        gpr_model.initialize(params, cfg_);
+        st.initialize();
+        gpr_model.setHyperparameters(obs_, cfg_);
 
-    ASSERT_TRUE(gpr_model.decomposeCovarianceMatrix(x, x_ind));
-    gpr::linalg::slate_kernels::resetTriangularSolveCallsForTesting();
-    gpr_model.calculateMeanPrediction(y);
-    gpr_model.calculatePosteriorMeanPrediction();
+        aux::AuxiliaryFunctionality aux;
+        gpr::EigenMatrix x;
+        Eigen::VectorXd x_ind;
+        Eigen::VectorXd y;
+        aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+        aux.assembleVectorFromEnergyAndGradient(obs_, y);
+        EXPECT_NE(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
 
-    EXPECT_GE(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
-              std::size_t{2});
-    EXPECT_TRUE(gpr_model.meanSolveVectorForTesting().allFinite());
-    EXPECT_TRUE(
-        gpr_model.posteriorMeanVectorInFactorLayoutForTesting().allFinite());
+        EXPECT_TRUE(gpr_model.decomposeCovarianceMatrix(x, x_ind));
+        gpr::linalg::slate_kernels::resetTriangularSolveCallsForTesting();
+        gpr_model.calculateMeanPrediction(y);
+        gpr_model.calculatePosteriorMeanPrediction();
+        slate_solves =
+            gpr::linalg::slate_kernels::triangularSolveCallsForTesting();
+
+        EXPECT_TRUE(gpr_model.meanSolveVectorForTesting().allFinite());
+        EXPECT_TRUE(gpr_model.posteriorMeanVectorInFactorLayoutForTesting()
+                        .allFinite());
+        return Eigen::VectorXd(gpr_model.meanSolveVectorForTesting());
+    };
+
+    std::size_t library_solves = 0;
+    const Eigen::VectorXd library = solve(
+        gpr::linalg::DistributedFactorization::Library, library_solves);
+    EXPECT_GE(library_solves, std::size_t{2});
+
+    std::size_t reproducible_solves = 0;
+    const Eigen::VectorXd reproducible =
+        solve(gpr::linalg::DistributedFactorization::Reproducible,
+              reproducible_solves);
+    EXPECT_EQ(reproducible_solves, std::size_t{0});
+
+    ASSERT_EQ(library.size(), reproducible.size());
+    ASSERT_GT(library.size(), 0);
+    EXPECT_LE((library - reproducible).norm(), 1e-8 * library.norm())
+        << "max |library - reproducible| = "
+        << (library - reproducible).cwiseAbs().maxCoeff();
 #endif
 }
 
