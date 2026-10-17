@@ -27,6 +27,12 @@ cmake = import('cmake')
 
 gpr_optim_deps = []
 gpr_optim_args = []
+# gpr_version() reports the project version, so the two cannot drift. A
+# header rather than a compile argument: a version change rebuilds one file.
+configure_file(
+    output: 'gpr_optim_version.h',
+    configuration: {'GPR_OPTIM_VERSION': '"' + meson.project_version() + '"'},
+)
 
 # Set before any target is declared, not beside the schema subdir further
 # down: meson evaluates in order and libgpr_engine is declared in
@@ -1872,4 +1878,18 @@ if get_option('do_install')
         endforeach
         install_headers(_paths, subdir: subdir)
     endforeach
+
+    # C and Fortran consumers: cc app.c $(pkg-config --cflags --libs gpr_optim)
+    # with #include <gpr/capi/gpr_optim_c.h>.
+    import('pkgconfig').generate(
+        name: 'gpr_optim',
+        filebase: 'gpr_optim',
+        description: 'Gaussian process accelerated saddle searches (C API)',
+        version: meson.project_version(),
+        libraries: ['-L${libdir}', '-lgpr_optim'],
+        variables: [
+            'c_abi_major=1',
+            'c_abi_minor=1',
+        ],
+    )
 endif
