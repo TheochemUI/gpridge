@@ -1198,4 +1198,73 @@ TEST(NEBPathTest,
     }
 }
 
+TEST(NEBPathTest, PeriodicChordTakesTheShortImageAndHoldsFixedAtoms)
+{
+    Eigen::VectorXd reactant(6), product(6);
+    reactant << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    product << 4.0, 0.0, 0.0, -1.2, 0.0, 0.0;
+    std::array<double, 9> cell{};
+    cell[0] = 4.0;
+
+    gpr::neb::NEBPath path(reactant, product, 1, 1.0);
+    path.setPeriodicCell(cell);
+    path.setMovingAtoms({0, 1});
+    path.interpolateFromEndpoints();
+
+    EXPECT_NEAR(path.image(1).positions(0), 0.0, 1.0e-12);
+    EXPECT_NEAR(path.image(1).positions(3), 2.0, 1.0e-12);
+    EXPECT_GT(std::abs(0.5 * (reactant(3) + product(3)) - 2.0), 1.0);
+}
+
+TEST(NEBPathTest, PeriodicTangentAndSpringUseTheMinimumImage)
+{
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 3.6, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 0.2, 0.0, 0.0;
+    images.row(2) << 0.0, 0.0, 0.0, 0.8, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    std::array<double, 9> cell{};
+    cell[0] = 4.0;
+    path.setPeriodicCell(cell);
+    path.setMovingAtoms({0, 1});
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(2 - i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).gradient(0) = 5.0;
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+
+    const Eigen::VectorXd tau = path.tangentAt(1);
+    EXPECT_NEAR(tau(3), 1.0, 1.0e-12);
+    EXPECT_NEAR(tau(0), 0.0, 1.0e-12);
+    // Both legs are 0.6 A on the minimum image. The Cartesian leg from 3.6
+    // to 0.2 is 3.4 A, and that spring would exceed 2 eV/A.
+    EXPECT_LT(path.nebForce(1).norm(), 0.5);
+    EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1.0e-12);
+    EXPECT_NEAR(path.image(1).positions(0), 0.0, 1.0e-15);
+}
+
+TEST(NEBPathTest, FreeCrystalTangentDropsANetTranslation)
+{
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    images.row(1) << 0.4, 0.0, 0.0, 1.6, 0.0, 0.0;
+    images.row(2) << 0.8, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    std::array<double, 9> cell{};
+    cell[0] = 6.0;
+    cell[4] = 6.0;
+    cell[8] = 6.0;
+    path.setPeriodicCell(cell);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).evaluated = true;
+    }
+    EXPECT_LT(path.tangentAt(1).norm(), 1.0e-12);
+    path.computeNEBForces();
+    EXPECT_LT(path.nebForce(1).norm(), 1.0e-12);
+}
+
 }  // namespace

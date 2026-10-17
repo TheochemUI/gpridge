@@ -18,8 +18,11 @@
 #define GPR_NEB_NEBPATH_H_
 
 #include <Eigen/Dense>
+#include <array>
 #include <limits>
 #include <vector>
+
+#include "../auxiliary/MinImage.h"
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
@@ -165,6 +168,30 @@ public:
     void setForceVariance(int i, const Eigen::VectorXd& variance);
     void clearForceVariance();
     [[nodiscard]] bool hasForceVariance(int i) const;
+
+    /// ASE row-major cell. A lattice other than the 25 A vacuum box makes
+    /// inter-image chords, tangents, springs and arc-length resampling use
+    /// the minimum image on the periodic axes. A zero cell keeps the
+    /// Cartesian difference.
+    void setPeriodicCell(const std::array<double, 9>& cell);
+
+    /// Rebuild interior images on the chord between the current endpoints.
+    void interpolateFromEndpoints();
+
+    /// Zero entries stay at the reactant coordinate and carry no NEB force.
+    /// Empty means every atom moves.
+    void setMovingAtoms(std::vector<char> moving_atoms);
+
+    /// Copy reactant coordinates onto fixed atoms.
+    void pinFixedAtoms(Eigen::Ref<Eigen::VectorXd> positions) const;
+
+    /// Zero a force on fixed atoms.
+    void maskFixedForce(Eigen::Ref<Eigen::VectorXd> force) const;
+
+    [[nodiscard]] bool usesPeriodicCell() const noexcept
+    {
+        return periodic_;
+    }
 
     /**
      * @brief Get the NEB force for image i.
@@ -420,8 +447,8 @@ public:
      */
     [[nodiscard]] static Eigen::VectorXd inverseDistanceGeodesicStep(
         int n_atoms, const std::vector<char>& moving_atoms,
-        const Eigen::VectorXd& positions,
-        const Eigen::VectorXd& cartesian_step);
+        const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step,
+        const std::array<double, 9>* cell = nullptr);
 
     /**
      * @brief Interpolate between two geometries in inverse-distance space.
@@ -433,8 +460,8 @@ public:
      */
     [[nodiscard]] static Eigen::VectorXd inverseDistanceGeodesicInterpolate(
         int n_atoms, const std::vector<char>& moving_atoms,
-        const Eigen::VectorXd& left, const Eigen::VectorXd& right,
-        double alpha);
+        const Eigen::VectorXd& left, const Eigen::VectorXd& right, double alpha,
+        const std::array<double, 9>* cell = nullptr);
 
     /**
      * @brief Set the signal-scaled posterior-variance confidence threshold.
@@ -468,6 +495,15 @@ private:
     double spring_constant_min_ = -1.0;        // k_min; if < 0, falls back
                                                // to 0.1 * spring_constant_
     bool use_geometric_spring_ = false;
+    std::array<double, 9> cell_{};
+    bool periodic_ = false;
+    gpr::geometry::PairBox periodic_box_{};
+    std::vector<char> moving_atoms_;
+
+    [[nodiscard]] Eigen::VectorXd segmentDisplacement(
+        const Eigen::VectorXd& from, const Eigen::VectorXd& to) const;
+    void removeNetTranslation(Eigen::VectorXd& delta) const;
+    [[nodiscard]] bool allAtomsFree() const;
     double reparametrizeFromCumulativeArc(const std::vector<double>& arc);
     double reparametrizeFromCumulativeArc(const std::vector<double>& arc,
                                           int anchor_index);
