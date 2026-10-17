@@ -419,4 +419,105 @@ TEST(TomlConfigLoader, MalformedBinaryReleasesDescriptorsAndMappings)
 }
 #endif
 
+// [linalg] carries gprn --linalg-mode, --linalg-threads and
+// --training-product-library through the binary message.
+TEST(TomlConfigLoader, LinalgTableReachesTheNebAndDriverConfigs)
+{
+    const auto path = writeTempToml(
+        "[linalg]\nmode = 'library'\nthreads = 4\n"
+        "training_product = 'scheme2:int8:moduli=14'\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    std::remove(path.c_str());
+    const auto words = capnp::messageToFlatArray(message);
+    capnp::FlatArrayMessageReader binary(words.asPtr());
+    const auto reader = binary.getRoot<gpr::schema::InputParameters>();
+    EXPECT_EQ(reader.getSchemaVersion(), gpr::schema::CURRENT_SCHEMA_VERSION);
+    gpr::neb::GPNEBConfig neb;
+    gpr::io::applyNebConfigFromCapnp(reader, neb);
+    EXPECT_EQ(neb.linalg_mode, gpr::linalg::DistributedFactorization::Library);
+    gpr::io::NebDriverConfig driver;
+    gpr::io::applyDriverConfigFromCapnp(reader, driver);
+    EXPECT_EQ(driver.linalg_threads, 4);
+    EXPECT_EQ(driver.training_product_library, "scheme2:int8:moduli=14");
+}
+
+TEST(TomlConfigLoader, OmittedLinalgTableKeepsTheReproducibleDefault)
+{
+    const auto path = writeTempToml("[band]\nnimages = 5\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    std::remove(path.c_str());
+    const auto reader =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    gpr::neb::GPNEBConfig neb;
+    gpr::io::applyNebConfigFromCapnp(reader, neb);
+    EXPECT_EQ(neb.linalg_mode,
+              gpr::linalg::DistributedFactorization::Reproducible);
+    gpr::io::NebDriverConfig driver;
+    gpr::io::applyDriverConfigFromCapnp(reader, driver);
+    EXPECT_EQ(driver.linalg_threads, 0);
+    EXPECT_TRUE(driver.training_product_library.empty());
+}
+
+TEST(TomlConfigLoader, RejectsUnknownLinalgModeAndNonPositiveThreads)
+{
+    for (const char* text:
+         {"[linalg]\nmode = 'fastest'\n", "[linalg]\nthreads = 0\n"}) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                     std::invalid_argument);
+        std::remove(path.c_str());
+    }
+}
+
+// A message written by a newer schema is refused rather than read with
+// its new fields silently dropped.
+TEST(UnifiedConfigMessage, RefusesANewerSchemaVersion)
+{
+    capnp::MallocMessageBuilder message;
+    auto root = message.initRoot<gpr::schema::InputParameters>();
+    root.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION + 1);
+    root.getMethod().initNeb();
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    const auto path = writeTempToml("");
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
+        ASSERT_TRUE(output);
+    }
+    try {
+        gpr::io::UnifiedConfigMessage reader(path);
+        ADD_FAILURE() << "a newer schema version was accepted";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("schema version"),
+                  std::string::npos)
+            << error.what();
+    }
+    std::remove(path.c_str());
+}
+
+// A message from before schemaVersion existed reads as version 1.
+TEST(UnifiedConfigMessage, AcceptsAMessageWithoutASchemaVersion)
+{
+    capnp::MallocMessageBuilder message;
+    message.initRoot<gpr::schema::InputParameters>().getMethod().initNeb();
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    const auto path = writeTempToml("");
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
+        ASSERT_TRUE(output);
+    }
+    gpr::io::UnifiedConfigMessage reader(path);
+    EXPECT_EQ(reader.reader().getSchemaVersion(), 1);
+    std::remove(path.c_str());
+}
+
 }  // namespace
