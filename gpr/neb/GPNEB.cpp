@@ -11017,6 +11017,11 @@ GPNEBResult runGpOieNeb(
         const Eigen::Index outer_start_ntrain = training_obs.R.rows();
         const long outer_start_oracle_calls =
             static_cast<long>(result.oracle_calls);
+        // Set when the oracle refused this outer's acquisition (directly,
+        // or at a geometry it refused before); a contact-floor rejection
+        // is a geometric guard and does not set it.
+        bool outer_oracle_refusal = false;
+        std::string outer_oracle_refusal_text;
         gpr::TrustRadius drift_metric;
         drift_metric.setAtomsConfiguration(atoms_config);
         drift_metric.setDistanceMetric(config.trust_metric);
@@ -13494,6 +13499,11 @@ GPNEBResult runGpOieNeb(
                     acquisition_contact_floor.violated(positions, config.cell);
                 rememberOracleRefusal(positions);
                 acquisition_refused = true;
+                if (!contact_violation) {
+                    outer_oracle_refusal = true;
+                    outer_oracle_refusal_text =
+                        "acquisition at a geometry the oracle refused";
+                }
                 if (log_rank == 0) {
                     neb_log() << (contact_violation ? "[contact-domain]"
                                                     : "[oracle-refused]")
@@ -13760,6 +13770,11 @@ GPNEBResult runGpOieNeb(
                 if (oracle_kept > 0) neb_log() << " kept=" << oracle_kept;
                 neb_log() << " what=" << oracle_refusal << std::endl;
             }
+            if (oracle_refused_count > 0) {
+                outer_oracle_refusal = true;
+                outer_oracle_refusal_text = oracle_refusal;
+            }
+            if (oracle_kept > 0) oracle_failures.measured();
             if (oracle_kept == 0) {
                 oracle_refused = true;
                 acquisition_refused = true;
@@ -16176,6 +16191,15 @@ GPNEBResult runGpOieNeb(
             pending_band_action_acquisition.clear();
             frozen_sweep = false;
         }
+        // An outer whose acquisition the oracle refused is a rejected
+        // trial: the refused geometries stay unavailable and the next outer
+        // chooses another acquisition. It is not a fixed point, since the
+        // admissible set changed; the consecutive-failure bound ends a run
+        // in which the oracle refuses every acquisition.
+        const bool oracle_rejected_trial =
+            acquisition_blocked && outer_oracle_refusal;
+        if (oracle_rejected_trial)
+            oracle_failures.failed("acquisition", outer_oracle_refusal_text);
         // Fixed point of the outer map: no acquisition changed the
         // path or the training set, and every image position matches
         // the outer's start bitwise, so every subsequent outer
@@ -16186,7 +16210,7 @@ GPNEBResult runGpOieNeb(
         // Acquisition and hook bypasses do not evaluate the GP relaxation
         // map. A resolved measured proposal must return to that map before
         // unchanged coordinates can establish another fixed point.
-        if (!result.converged && !frozen_sweep &&
+        if (!result.converged && !frozen_sweep && !oracle_rejected_trial &&
             (acquisition_blocked ||
              (!skip_inner_for_pending_acquisition && !skip_inner_for_handoff &&
               !skip_inner_after_rejected_hook)) &&
