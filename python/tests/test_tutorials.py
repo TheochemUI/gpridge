@@ -16,6 +16,7 @@ DOCS = Path(__file__).resolve().parents[2] / "docs" / "orgmode"
 TUTORIALS = [
     "tutorial_muller_brown.org",
     "tutorials/first_gp_dimer.org",
+    "bindings/python.org",
 ]
 
 

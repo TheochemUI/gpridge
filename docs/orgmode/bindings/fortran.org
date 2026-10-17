@@ -1,0 +1,120 @@
+#+TITLE: Fortran module
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+Fortran module
+==============
+#+end_export
+
+=fortran/gpr_optim.f90= is a Fortran 2018 module over the C API. It wraps
+the handles in derived types with finalizers, mirrors the configuration
+structs as =bind(C)= types with the library defaults as initializers, and
+takes Fortran procedures as oracles.
+
+* Tutorial: a Muller-Brown band in Fortran
+
+The oracle is a =bind(C)= module procedure with the
+=gpr_oracle_interface= interface; =gpr_neb_search= passes it to the C API.
+
+#+INCLUDE: "../../../examples/fortran_neb_muller_brown.f90" src fortran
+
+#+begin_src bash
+gfortran fortran/gpr_optim.f90 examples/fortran_neb_muller_brown.f90 \
+    $(pkg-config --libs gpr_optim) -lstdc++
+./a.out
+#+end_src
+
+#+begin_example
+gpr_optim 0.3.0, linalg reproducible
+image 0  E =  -146.700
+image 1  E =   -96.180
+image 2  E =   -40.665
+...
+image 8  E =  -108.167
+converged T, barrier  106.03
+#+end_example
+
+The band and its barrier match the C program on the [[file:c.org][C API]] page
+image for image.
+
+The suite builds and runs this program as =example_fortran_neb_muller_brown=.
+
+* Reference
+
+** Errors: =stat= and =errmsg=
+
+The search and configuration procedures take =stat= and =errmsg= as the
+=allocate= statement does. With =stat= present it receives the C status
+(=GPR_SUCCESS= or a negative =GPR_ERR_*= code) and =errmsg=, if present,
+the message; nothing stops. Without =stat= a failure ends the program with
+=error stop= and the message. The older GP model procedures keep their
+optional =ierr= and never stop.
+
+#+begin_src fortran
+call gpr_set_linalg_mode('library', stat, message)
+if (stat == GPR_ERR_INVALID_ARG) print *, trim(message)
+#+end_src
+
+=gpr_error_message()= returns the message of the last failing call.
+
+** Oracle failures
+
+An oracle reports a failed evaluation by setting a non-finite energy, for
+example =ieee_value(energy, ieee_quiet_nan)=. The dimer and NEB searches
+reject that trial and continue; more than eight consecutive failures give
+=stat == GPR_ERR_ORACLE=. =gpr_minimize= stops at the first failure.
+
+** Procedures
+
+| Procedure                     | Purpose                                         |
+|-------------------------------+-------------------------------------------------|
+| =gpr_neb_search(oracle, R_initial, R_final, n_images, config, result, stat, errmsg, user_data)= | NEB; =result= is a =NEBResult= |
+| =gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle, E_saddle, report, stat, errmsg, orient_out, user_data)= | Dimer; =report= is a =DimerReport= |
+| =gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final, user_data)= | GP minimizer |
+| =gpr_set_linalg_mode=, =gpr_linalg_mode= | =--linalg-mode=                   |
+| =gpr_set_linalg_threads=      | =--linalg-threads=                              |
+| =gpr_set_training_product=, =gpr_training_product_configured= | =--training-product-library= |
+| =gpr_check_model_package=     | ISA check of an AOTInductor package             |
+| =gpr_check_abi=, =gpr_version_string= | ABI check and version                   |
+| =GPModel=, =AtomsConfig=      | GP model training and prediction ([[file:../tutorial_fortran.org][tutorial]]) |
+
+Arrays are assumed-shape: the procedures take sizes from the arguments and
+refuse mismatched lengths with =GPR_ERR_INVALID_ARG= before calling the
+library. =NEBResult%energies= returns an allocatable array.
+
+** Callback interfaces
+
+#+begin_src fortran
+subroutine gpr_oracle_interface(n_coords, positions, energy, gradient, user_data) bind(C)
+  integer(c_int), value :: n_coords
+  real(c_double), intent(in) :: positions(n_coords)
+  real(c_double), intent(out) :: energy, gradient(n_coords)
+  type(c_ptr), value :: user_data
+
+subroutine gpr_force_interface(n_atoms, positions, atomic_nrs, forces, energy, &
+    variance, box, user_data) bind(C)
+  integer(c_long), value :: n_atoms
+  real(c_double), intent(in) :: positions(3 * n_atoms)
+  integer(c_int), intent(in) :: atomic_nrs(n_atoms)
+  real(c_double), intent(out) :: forces(3 * n_atoms), energy
+  type(c_ptr), value :: variance, box, user_data   ! may be C_NULL_PTR
+#+end_src
+
+The force callback returns forces, not gradients. =user_data= passes any
+=c_loc= target through unchanged.
+
+** Configuration types
+
+=NEBConfig=, =DimerConfig=, =MinimizeConfig= and =ModelConfig= are
+=bind(C)= copies of the C structs in field order; a default-initialized
+variable equals the C =*_config_defaults()=. =gpr_dimer_config_defaults()=
+returns the library's own defaults, and the suite checks that the two
+agree through the last field. =DimerReport= carries the outcome of a dimer
+search; its =max_oracle_calls= is read as a budget.
+
+** Module files
+
+A =.mod= file is specific to the compiler and its version. Compile
+=gpr_optim.f90= with the compiler that builds the program; the library
+itself has no Fortran dependency. The suite builds it with gfortran 15 and 16 and
+=-std=f2018=.
