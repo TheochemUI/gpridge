@@ -3018,8 +3018,7 @@ TEST_F(GaussianProcessRegressionTest,
     const auto& st = this->backend().distributed();
     const int rows = static_cast<int>(this->R_matrix.rows());
     ASSERT_EQ(rows, 70);
-    ASSERT_NE(rows % st.block_size(), 0)
-        << "block_size=" << st.block_size();
+    ASSERT_NE(rows % st.block_size(), 0) << "block_size=" << st.block_size();
     const std::size_t appends = this->distributedFactorAppendsForTesting();
     this->updateModelWithFullData(all);
     ASSERT_TRUE(this->isDecomposedSuccessfully());
@@ -5302,9 +5301,8 @@ TEST_F(GaussianProcessRegressionTest,
     // The training paths request the observation stride (7 here). SLATE
     // and the reproducible tile kernels compute on the 64-row automatic
     // tile instead; the ScaLAPACK library routines keep the stride.
-    constexpr bool slate =
-        gpr::linalg::DistributedState::compiled_backend() ==
-        gpr::linalg::DistributedBackendKind::Slate;
+    constexpr bool slate = gpr::linalg::DistributedState::compiled_backend() ==
+                           gpr::linalg::DistributedBackendKind::Slate;
     struct RestoreFactorization {
         gpr::linalg::DistributedFactorization mode =
             gpr::linalg::distributedFactorization();
@@ -5313,8 +5311,9 @@ TEST_F(GaussianProcessRegressionTest,
             gpr::linalg::configureDistributedFactorization(mode);
         }
     } restore_factorization;
-    for (const auto mode : {gpr::linalg::DistributedFactorization::Library,
-                            gpr::linalg::DistributedFactorization::Reproducible}) {
+    for (const auto mode:
+         {gpr::linalg::DistributedFactorization::Library,
+          gpr::linalg::DistributedFactorization::Reproducible}) {
         SCOPED_TRACE(mode == gpr::linalg::DistributedFactorization::Library
                          ? "library"
                          : "reproducible");
