@@ -54,6 +54,16 @@ fortran_posterior_test = executable(
 )
 test('test_fortran_posterior_accessors', fortran_posterior_test, env: test_env)
 
+fortran_search_test = executable(
+    'test_fortran_search',
+    files('../fortran/gpr_optim.f90', 'fortran/SearchTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_search', fortran_search_test, env: test_env, timeout: 300)
+
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.
 add_languages('c', required: true)
@@ -92,6 +102,20 @@ test(
     env: test_env,
     timeout: 300,
 )
+example_fortran_neb = executable(
+    'example_fortran_neb_muller_brown',
+    files('../fortran/gpr_optim.f90', '../examples/fortran_neb_muller_brown.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'example_fortran_neb_muller_brown',
+    example_fortran_neb,
+    env: test_env,
+    timeout: 300,
+)
+
 # The header, the recorded symbol list and the built library agree.
 test(
     'test_capi_abi_symbols',
