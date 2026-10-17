@@ -423,8 +423,8 @@ TEST(GPNEBTest, GpOieRefusedAcquisitionIsARejectedTrial)
         return {0.5 * std::pow(distance - 2.0, 2), gradient};
     };
     gpr::neb::ActiveLearningSession session;
-    ASSERT_NO_THROW((void)gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg,
-                                          &session));
+    ASSERT_NO_THROW(
+        (void)gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg, &session));
     EXPECT_GT(interior_calls, 1) << "the search acquired after the refusal";
     EXPECT_GT(session.training_obs.R.rows(), 2)
         << "measurements after the refused trial enter the training set";
