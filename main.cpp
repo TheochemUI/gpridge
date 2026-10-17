@@ -524,6 +524,7 @@ struct CliArgs {
     int uma_spin = 1;                // --uma-spin (multiplicity)
     int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
     double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    std::string lammps_params;           // --lammps-params FILE
     int mopac_charge = 0;
     int mopac_spin = 0;
     int mopac_model = 4;
@@ -1013,8 +1014,8 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--potential")
             .argName("NAME")
-            .help("lj|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|"
-                  "omol|mopac")
+            .help("lj|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|"
+                  "cpmd|lammps|uma|omol|mopac")
             .handler([&](std::string_view value) {
                 args.potential = std::string(value);
                 args.potential_set = true;
@@ -1024,7 +1025,8 @@ CliArgs parseCli(int argc, char** argv)
             .argName("PATH")
             .help("engine|direct: reach the potential through its rgpot "
                   "engine plugin or the compiled-in backend (default: the "
-                  "engine for potentials with a generic engine, UMA today)")
+                  "engine for potentials with a generic engine: UMA, CPMD, "
+                  "LAMMPS)")
             .handler([&](std::string_view value) {
                 if (value != "engine" && value != "direct")
                     throw std::invalid_argument(
@@ -1067,6 +1069,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("UMA spin multiplicity (default 1)")
                    .handler([&](std::string_view value) {
                        args.uma_spin = parseCliInt(value);
+                   }));
+    parser.add(Option("--lammps-params")
+                   .argName("FILE")
+                   .help("LAMMPS parameters file for --potential lammps: "
+                         "pair_style, pair_coeff, and type lines")
+                   .handler([&](std::string_view value) {
+                       args.lammps_params = std::string(value);
                    }));
     parser.add(Option("--cpmd-scf-max-iter")
                    .argName("N")
@@ -3020,6 +3029,7 @@ static int runGprd(int argc, char** argv)
             request.engine_dir = cli.engine_dir;
             request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
             request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+            request.lammps_params_path = cli.lammps_params;
             // The reporting rank hashes the model on a worker thread while
             // the engine loads it; the other ranks state no digest.
             const bool reporting = shouldReportProcessStatus();

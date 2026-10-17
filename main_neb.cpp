@@ -414,6 +414,7 @@ struct CliArgs {
     int uma_charge = 0;              // --uma-charge
     int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
     double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    std::string lammps_params;           // --lammps-params FILE
     int uma_spin = 1;                    // --uma-spin (multiplicity)
     int mopac_charge = 0;                // --mopac-charge
     int mopac_spin = 0;                  // --mopac-spin (OpenMOPAC excitations)
@@ -1274,7 +1275,10 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
      "One of lj, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, "
-     "cpmd, skala, uma, mopac, depending on build options. Default lj."},
+     "cpmd, lammps, skala, uma, mopac, depending on build options. Default lj."},
+    {"Oracle / potential", "--lammps-params <file>",
+     "Parameters file for --potential lammps. pair_style, pair_coeff and "
+     "type lines name the LAMMPS interaction. Required for lammps."},
     {"Oracle / potential", "--model <path.pt2>",
      "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 "
      "UmaPot). "
@@ -1286,7 +1290,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--oracle-path engine|direct",
      "Reach the potential through its rgpot engine plugin (engine) or the "
      "backend compiled into this binary (direct). Default: the engine for "
-     "potentials with a generic engine (UMA today), direct for the rest."},
+     "potentials with a generic engine (UMA, CPMD, LAMMPS), direct for the "
+     "rest."},
     {"Oracle / potential", "--potential-library PATH",
      "Engine library to load instead of the potential name's default "
      "(engine path)."},
@@ -2068,6 +2073,7 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--task-name", a.task_name);
     intOpt("--uma-charge", a.uma_charge);
     intOpt("--uma-spin", a.uma_spin);
+    strOpt("--lammps-params", a.lammps_params);
     intOpt("--cpmd-scf-max-iter", a.cpmd_scf_max_iter);
     doubleOpt("--cpmd-scf-convergence", a.cpmd_scf_convergence);
     intOpt("--mopac-charge", a.mopac_charge);
@@ -2306,6 +2312,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("task_name", a.task_name);
     add("uma_charge", std::to_string(a.uma_charge));
     add("uma_spin", std::to_string(a.uma_spin));
+    add("lammps_params", a.lammps_params);
     add("cpmd_scf_max_iter", std::to_string(a.cpmd_scf_max_iter));
     add("cpmd_scf_convergence", std::to_string(a.cpmd_scf_convergence));
     add("metatomic_rotations", std::to_string(a.metatomic_rotations));
@@ -3827,6 +3834,7 @@ static int runGprn(int argc, char** argv)
     engine_request.engine_dir = cli.engine_dir;
     engine_request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
     engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+    engine_request.lammps_params_path = cli.lammps_params;
     // The report prints once per run however many handles the factory opens.
     auto engine_reported = std::make_shared<std::atomic<bool>>(false);
     // Only the reporting rank states the model digest. Its worker thread
