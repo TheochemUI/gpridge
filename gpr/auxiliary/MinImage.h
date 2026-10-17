@@ -8,6 +8,7 @@
 #include <minimage.h>
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -85,12 +86,39 @@ inline bool copyMicLattice(double dest[9], const double src[9]) noexcept
     return micLattice(cell.data());
 }
 
+/// Axes of an ASE row-major cell that are periodic: the rows that are not
+/// zero. A periodic lattice has no zero row, so a zero row marks an open
+/// axis: a slab periodic in x and y carries a zero third row.
+[[nodiscard]] inline std::array<bool, 3> cellPeriodicAxes(
+    const double cell[9]) noexcept
+{
+    std::array<bool, 3> periodic{};
+    for (int row = 0; row < 3; ++row)
+        periodic[row] = cell[3 * row] != 0.0 || cell[3 * row + 1] != 0.0 ||
+                        cell[3 * row + 2] != 0.0;
+    return periodic;
+}
+
+/// Copy of cell with the rows of the open axes of periodic set to zero,
+/// the form every distance consumer reads a periodicity mask from.
+inline void zeroOpenAxes(double cell[9],
+                         const std::array<bool, 3>& periodic) noexcept
+{
+    for (int row = 0; row < 3; ++row)
+        if (!periodic[row])
+            for (int k = 0; k < 3; ++k)
+                cell[3 * row + k] = 0.0;
+}
+
 /// Pair displacement through the LODE minimage mi_* C ABI.
 ///
 /// A zero cell keeps the Cartesian difference q - p and never calls
-/// mi_*. A nonzero 3x3 cell builds one mi_cell (ASE row-major) and
-/// every displacement is the nearest Euclidean lattice image. Distances
-/// and derivatives use that same displacement.
+/// mi_*. A cell with three nonzero rows builds one mi_cell (ASE
+/// row-major) and every displacement is the nearest Euclidean lattice
+/// image. A cell with one or two zero rows is periodic along its nonzero
+/// rows only (a slab or a wire): an mi_pbc_cell takes the nearest image
+/// over the lattice of those rows and none along the open axes.
+/// Distances and derivatives use that same displacement.
 /// The 25 A vacuum box stays off this path at the load and overlay
 /// sites (cellIsMicLattice), not inside PairBox.
 class PairBox {
@@ -107,21 +135,43 @@ public:
         reset(cell.data());
     }
 
-    void reset(const double cell[9])
+    /// Periodic along the axes of periodic only; the rows of the open axes
+    /// are ignored.
+    PairBox(const double cell[9], const std::array<bool, 3>& periodic)
     {
-        periodic_ = !cellIsZero(cell);
-        if (!periodic_) return;
-        if (mi_cell_from_ase(cell, nullptr, &box_) != 0) {
-            const char* msg = mi_last_error();
-            throw std::invalid_argument(
-                msg ? std::string(msg)
-                    : std::string("minimage: cell_from_ase failed"));
-        }
+        double rows[9];
+        std::copy(cell, cell + 9, rows);
+        zeroOpenAxes(rows, periodic);
+        reset(rows);
     }
 
+    void reset(const double cell[9])
+    {
+        axes_ = cellPeriodicAxes(cell);
+        periodic_ = axes_[0] || axes_[1] || axes_[2];
+        partial_ = periodic_ && !(axes_[0] && axes_[1] && axes_[2]);
+        if (!periodic_) return;
+        if (!partial_) {
+            if (mi_cell_from_ase(cell, nullptr, &box_) != 0)
+                throwLastError("minimage: cell_from_ase failed");
+            return;
+        }
+        const int mask[3] = {axes_[0] ? 1 : 0, axes_[1] ? 1 : 0,
+                             axes_[2] ? 1 : 0};
+        if (mi_pbc_cell_from_ase(cell, mask, nullptr, &partial_box_) != 0)
+            throwLastError("minimage: pbc_cell_from_ase failed");
+    }
+
+    /// Some axis is periodic.
     [[nodiscard]] bool periodic() const noexcept
     {
         return periodic_;
+    }
+
+    /// The periodic axes, a, b, c.
+    [[nodiscard]] const std::array<bool, 3>& periodicAxes() const noexcept
+    {
+        return axes_;
     }
 
     /// Displacement from p to q. Cartesian q - p when the cell is zero.
@@ -133,12 +183,13 @@ public:
             dr[2] = q[2] - p[2];
             return;
         }
-        if (mi_displacement_euclidean(&box_, p, q, dr) != 0) {
-            const char* msg = mi_last_error();
-            throw std::invalid_argument(
-                msg ? std::string(msg)
-                    : std::string("minimage: displacement failed"));
+        if (!partial_) {
+            if (mi_displacement_euclidean(&box_, p, q, dr) != 0)
+                throwLastError("minimage: displacement failed");
+            return;
         }
+        if (mi_displacement_euclidean_pbc(&partial_box_, p, q, dr) != 0)
+            throwLastError("minimage: displacement failed");
     }
 
     [[nodiscard]] Eigen::Vector3d displacement(const Eigen::Vector3d& p,
@@ -157,8 +208,18 @@ public:
     }
 
 private:
+    [[noreturn]] static void throwLastError(const char* fallback)
+    {
+        const char* msg = mi_last_error();
+        throw std::invalid_argument(msg ? std::string(msg)
+                                        : std::string(fallback));
+    }
+
     bool periodic_ = false;
+    bool partial_ = false;
+    std::array<bool, 3> axes_{};
     mi_cell box_{};
+    mi_pbc_cell partial_box_{};
 };
 
 }  // namespace geometry
