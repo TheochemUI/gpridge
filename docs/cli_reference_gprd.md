@@ -45,7 +45,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--oracle-stencil-step` | `ANGSTROM` | float | finite positive Cartesian validation displacement |
 | `--weak-mode-continuations` | `COUNT` | int | continuations along the softest weak mode from a midpoint whose weak modes the complete stencil cannot certify positive; default 3; 0 returns it at once |
 | `--model` | `PATH` | path | metatomic .pt or UMA/OMol AOTI .pt2 model path |
-| `--potential` | `NAME` | string | lj\|cuh2\|xtb\|gfn2\|gfnff\|metatomic\|nwchem\|uma\|omol\|mopac |
+| `--potential` | `NAME` | string | lj\|cuh2\|xtb\|gfn2\|gfnff\|metatomic\|nwchem\|cpmd\|lammps\|uma\|omol\|mopac |
 | `--oracle-path` | `PATH` | path | engine\|direct: reach the potential through its rgpot engine plugin or the compiled-in backend (default direct) |
 | `--potential-library` | `PATH` | path | engine library to load instead of the name's default (--oracle-path engine) |
 | `--engine-dir` | `DIR` | path | directory holding the engine libraries (--oracle-path engine; else $RGPOT_ENGINE_PATH) |
@@ -53,6 +53,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--task-name` | `NAME` | string | UMA task head (default omol) |
 | `--uma-charge` | `N` | int | UMA total charge (default 0) |
 | `--uma-spin` | `N` | int | UMA spin multiplicity (default 1) |
+| `--lammps-params` | `FILE` | path | LAMMPS parameters file for --potential lammps: pair_style, pair_coeff, and type lines |
 | `--cpmd-scf-max-iter` | `N` | int | SCF steps one CPMD force call may spend; a call that reaches it fails and the search rejects the geometry (default 400) |
 | `--cpmd-scf-convergence` | `TOL` | double | CPMD CONVERGENCE ORBITALS criterion (default 1e-5) |
 | `--mopac-charge` | `N` | int | OpenMOPAC net charge (default 0) |

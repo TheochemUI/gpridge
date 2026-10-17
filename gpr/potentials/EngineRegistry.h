@@ -30,6 +30,8 @@ struct EngineRequest {
     int cpmd_scf_max_iter = 400;
     /// --cpmd-scf-convergence: CPMD's CONVERGENCE ORBITALS criterion.
     double cpmd_scf_convergence = 1.0e-5;
+    /// --lammps-params: pair style, coefficients and type map for lammps.
+    std::string lammps_params_path;
     /// Directory of the running executable, for the default search; empty
     /// takes it from /proc/self/exe.
     std::string executable_dir;
@@ -53,7 +55,7 @@ struct OraclePathChoice {
 };
 
 /// True when the registry has an engine that loads through the generic
-/// rgpot_engine_* table today (UMA).
+/// rgpot_engine_* table (UMA, CPMD, LAMMPS).
 bool engineIsGeneric(const std::string& potential);
 
 /// Pick the route. @p requested is "engine" or "direct" as given on the
