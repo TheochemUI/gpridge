@@ -2233,7 +2233,17 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         if (!snapshot.valid()) return false;
         if (snapshot.values.empty()) snapshot.values.resize(1, 0.0);
         const int k = n - n_old;
-        const Index_t first_obs = static_cast<Index_t>(n_old) / obs_tile_size;
+#ifdef GPR_LINALG_SLATE
+        const bool canonical_append = st.reproducible();
+#else
+        const bool canonical_append = st.tile_kernels(desc, "pdpotrf");
+#endif
+        // The tile kernels extend a factor from a tile boundary. When the
+        // old order ends inside a computation tile, the rows of that tile
+        // are rebuilt from the covariance and factored with the new rows;
+        // the factor of the leading n_keep rows and columns is kept.
+        const int n_keep = canonical_append ? n_old / desc[4] * desc[4] : n_old;
+        const Index_t first_obs = static_cast<Index_t>(n_keep) / obs_tile_size;
         std::vector<double> factor;
         {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
@@ -2251,7 +2261,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         };
         const bool constant_active = !constant_update.isZero(0.0);
         const double shift = jitter_sigma2 + signature.jitter;
-        for (int i = n_old; i < n; ++i) {
+        for (int i = n_keep; i < n; ++i) {
             for (int j = 0; j <= i; ++j) {
                 if (!st.owns_global_entry(i, j)) continue;
                 double& entry = factor[local_offset(i, j)];
@@ -2269,25 +2279,25 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             // position, so the old factor moves column by column with
             // offsets in std::size_t. Cpdgemr2d forms LP64 offsets and
             // cannot reach past 2^31 - 1 local entries.
-            const int old_rows = st.local_rows(n_old);
-            const int old_cols = st.local_cols(n_old);
+            const int old_rows = st.local_rows(n_keep);
+            const int old_cols = st.local_cols(n_keep);
             for (int column = 0; column < old_cols && old_rows > 0; ++column)
                 std::copy_n(
                     snapshot.values.data() +
                         static_cast<std::size_t>(column) * old_desc[8],
                     old_rows,
                     factor.data() + static_cast<std::size_t>(column) * desc[8]);
-        } else {
+        } else if (n_keep > 0) {
             st.require_lp64(old_desc, "Cpdgemr2d");
             st.require_lp64(desc, "Cpdgemr2d");
-            Cpdgemr2d(n_old, n_old, snapshot.values.data(), 1, 1, old_desc,
+            Cpdgemr2d(n_keep, n_keep, snapshot.values.data(), 1, 1, old_desc,
                       factor.data(), 1, 1, desc, st.context());
         }
 #ifdef GPR_LINALG_SLATE
-        if (st.reproducible()) {
+        if (canonical_append) {
             linalg::slate_kernels::configure_nested_blas_threading(st);
             if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
-                                               n_old)) {
+                                               n_keep)) {
                 signature.valid = false;
                 return false;
             }
@@ -2297,12 +2307,12 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             return false;
         }
 #else
-        if (st.tile_kernels(desc, "pdpotrf")) {
+        if (canonical_append) {
             // Tile-ordered extension: the border tiles receive the same
             // updates in the same order whatever the process grid.
             linalg::ScopedTileKernelThreads tile_threads(st);
             if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
-                                               n_old)) {
+                                               n_keep)) {
                 signature.valid = false;
                 return false;
             }

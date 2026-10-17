@@ -75,14 +75,12 @@ namespace gpr {
 void GaussianProcessRegression::configureDistributedTrainingGrid() noexcept
 {
 #ifdef GPR_LINALG_SCALAPACK
-    int block_size = scalapack_block_size_;
-#ifdef GPR_LINALG_SLATE
-    // Canonical extensions end on observation boundaries. Library task
-    // tiles use the computation block unless the caller chooses an override.
-    if (block_size <= 0 && !backend().distributed().reproducible())
-        block_size = linalg::DistributedState::recommended_block_size(0, 1);
-#endif
-    backend().distributed().configure(block_size, scalapack_nprow_);
+    // The training paths pass the observation stride to initialize; it
+    // describes the derivative layout. SLATE and the reproducible tile
+    // kernels compute on the automatic computation tile unless the caller
+    // chooses a block, and the ScaLAPACK library routines keep the stride.
+    backend().distributed().configure(scalapack_block_size_, scalapack_nprow_,
+                                      /*computation_tile=*/true);
 #endif
 }
 
