@@ -102,6 +102,7 @@ def default_parameters():
             "debug_level": 0,
             "pot_general": "none",
             "cell_dimensions": np.zeros(9),
+            "cell_periodic": np.ones(3, dtype=np.int32),
             "gp_sigma2": 0.0,
             "jitter_sigma2": 0.0,
             "optimization_alg": "SCG_opt",
@@ -304,6 +305,8 @@ def run_dimer(
         - ``method_trans`` -- translation method (``"LBFGS_alg"``)
         - ``param_trans`` -- ``[step_length, max_step_length]``
         - ``cell_dimensions`` -- 3x3 cell as flat 9-element array
+        - ``cell_periodic`` -- periodic axes a, b, c as three ints; the
+          minimum image acts along the periodic ones only
 
     initial_obs : Observation
         Initial observation data.  Set ``R`` to the initial coordinates

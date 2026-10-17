@@ -262,6 +262,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       copy_array_from_py(p.dist_sp.value, val_obj);
     } else if (key == "cell_dimensions") {
       copy_array_from_py(p.cell_dimensions.value, val_obj);
+    } else if (key == "cell_periodic") {
+      copy_array_from_py(p.cell_periodic.value, val_obj);
     }
     // enum fields
     else if (key == "es_dist_metric") {
