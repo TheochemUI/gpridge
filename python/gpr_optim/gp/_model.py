@@ -87,7 +87,10 @@ class GaussianProcess(_CALC_BASE):
         AtomsConfiguration. If omitted, the first call to
         ``add_observation`` / ``predict`` infers it from the supplied
         atoms. Periodic models use its fixed cell; observations and queries
-        must retain its atomic numbers, periodicity, and periodic cell.
+        must retain its atomic numbers, periodicity, and the cell vectors
+        of its periodic axes. A partly periodic template (a slab with
+        ``pbc=(True, True, False)``) takes the minimum image along its
+        periodic axes only.
     gpr_params : dict, optional
         Override for the underlying GPR parameter dict (rare; the
         defaults match the gprd binary).
@@ -246,14 +249,15 @@ class GaussianProcess(_CALC_BASE):
 
     def _validate_geometry(self, atoms) -> None:
         periodic = np.asarray(atoms.pbc, dtype=bool)
-        if periodic.any() and not periodic.all():
-            raise NotImplementedError(
-                "the Cartesian GP requires either three periodic axes or no periodic axes"
-            )
         if periodic.any():
-            cell = np.asarray(atoms.cell, dtype=np.float64)
-            if not np.isfinite(cell).all() or np.linalg.matrix_rank(cell) != 3:
-                raise ValueError("a periodic GP requires a finite, full-rank cell")
+            # The core takes the minimum image over the lattice of the
+            # periodic rows; the rows of open axes are not read.
+            rows = np.asarray(atoms.cell, dtype=np.float64)[periodic]
+            if not np.isfinite(rows).all() or np.linalg.matrix_rank(rows) != len(rows):
+                raise ValueError(
+                    "a periodic GP requires finite, linearly independent "
+                    "cell vectors on its periodic axes"
+                )
         template = self._template_atoms
         if template is None:
             return
@@ -264,7 +268,10 @@ class GaussianProcess(_CALC_BASE):
         if not np.array_equal(periodic, template.pbc):
             raise ValueError("GP geometries must retain the template periodicity")
         if periodic.any() and not np.allclose(
-            atoms.cell, template.cell, rtol=0.0, atol=1e-12
+            np.asarray(atoms.cell)[periodic],
+            np.asarray(template.cell)[periodic],
+            rtol=0.0,
+            atol=1e-12,
         ):
             raise ValueError("the Cartesian GP requires a fixed periodic cell")
 
@@ -336,6 +343,8 @@ class GaussianProcess(_CALC_BASE):
             if np.any(atoms.pbc)
             else np.zeros(9, dtype=np.float64)
         )
+        # The core takes no image along an open axis (a slab's z).
+        parameters["cell_periodic"] = np.asarray(atoms.pbc, dtype=np.int32).copy()
         gp = GaussianProcessRegression()
         gp.initialize(parameters, cfg)
         gp.set_hyperparameters(obs, cfg)
