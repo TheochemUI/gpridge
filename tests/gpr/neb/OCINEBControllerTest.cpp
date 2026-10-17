@@ -352,7 +352,8 @@ TEST(OCINEBControllerTest, MmfHandbackReportsMaximumAtomicForce)
 // A climbing-image dimer whose oracle fails at every trial passes its
 // consecutive-failure bound. The refinement is reported failed and the
 // band keeps its measured climbing image; the NEB run is not ended.
-TEST(OCINEBControllerTest, ClimbingImageDimerPastItsFailureBoundFailsTheRefinement)
+TEST(OCINEBControllerTest,
+     ClimbingImageDimerPastItsFailureBoundFailsTheRefinement)
 {
     const auto atoms = makeTwoAtomGPConfig();
     const Eigen::VectorXd initial = atoms.positions.row(0).transpose();
@@ -376,8 +377,8 @@ TEST(OCINEBControllerTest, ClimbingImageDimerPastItsFailureBoundFailsTheRefineme
     config.force_tolerance = 0.06;
     gpr::neb::OCINEBController controller(config);
     int calls = 0;
-    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd&)
-        -> std::pair<double, Eigen::VectorXd> {
+    gpr::neb::NEBOracle oracle =
+        [&](const Eigen::VectorXd&) -> std::pair<double, Eigen::VectorXd> {
         ++calls;
         throw std::runtime_error(
             "engine evaluation failed at this input (status 2)");
