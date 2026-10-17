@@ -209,6 +209,10 @@ test_array = [  #
     ['test_distance_classes', files('gpr/auxiliary/DistanceClassesTest.cpp')],
     ['test_mlflow_store', files('gpr/auxiliary/MlflowFileStoreTest.cpp')],
     ['test_pair_cutoff', files('gpr/auxiliary/PairCutoffTest.cpp')],
+    [
+        'test_pair_box_periodicity',
+        files('gpr/auxiliary/PairBoxPeriodicityTest.cpp'),
+    ],
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
     ['test_scoped_heap', files('gpr/memory/ScopedHeapTest.cpp')],
     [

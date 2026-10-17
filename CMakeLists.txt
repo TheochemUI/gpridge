@@ -179,7 +179,7 @@ if(NOT minimage_FOUND)
         set(MINIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
         FetchContent_Declare(minimage
             GIT_REPOSITORY https://github.com/lode-org/minimage.git
-            GIT_TAG 7dd4982cd4bb6b8c117f736aabb1e705d8f240fd)
+            GIT_TAG bc7780da85b2cdadb669fd83968ba689e770c358)
         FetchContent_MakeAvailable(minimage)
     endif()
 endif()
