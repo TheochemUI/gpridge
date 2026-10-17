@@ -1129,6 +1129,7 @@ foreach slow_test : [
     ],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
+    ['test_solid_state_search', files('gpr/neb/SolidStateSearchTest.cpp')],
     [
         'test_ci_index_certificate',
         files('gpr/neb/ClimbingImageIndexCertificateTest.cpp'),

@@ -3585,9 +3585,15 @@ static int runGprn(int argc, char** argv)
         // reaction's equivalent atoms in their authoritative input order
         // (the failure mode of a free-rotation RMSD/Hausdorff search, which
         // shuffles them into a lower-score but chemically wrong reordering).
-        const auto assign = aux::alignProductToReactantMinDist(
-            reactant.positions, product.positions, reactant.atomic_numbers,
-            product.atomic_numbers);
+        const auto assign =
+            reactant.has_cell
+                ? aux::alignProductPeriodicMinImage(
+                      reactant.positions, product.positions,
+                      reactant.atomic_numbers, product.atomic_numbers,
+                      reactant.box)
+                : aux::alignProductToReactantMinDist(
+                      reactant.positions, product.positions,
+                      reactant.atomic_numbers, product.atomic_numbers);
         bool perm_identity = assign.applied;
         for (size_t i = 0; perm_identity && i < assign.permutation.size(); ++i)
             if (assign.permutation[i] != static_cast<int>(i))
@@ -3602,24 +3608,42 @@ static int runGprn(int argc, char** argv)
                          "consistently ordered; no-op)\n";
         } else if (reactant.any_fixed || product.any_fixed) {
             // A rigid rotation or re-pairing would move atoms the .con
-            // declared immobile. Keep the endpoints as given.
-            std::cerr << "endpoint-assign: frame has fixed atoms; keeping the "
-                         "endpoints as given to leave them immobile\n";
+            // declared immobile. A periodic cell still unwraps each atom
+            // onto the reactant minimum image, which leaves a fixed atom
+            // that differs by a lattice vector on its site.
+            if (reactant.has_cell) {
+                product.positions = aux::unwrapEndpointsMinimumImage(
+                    reactant.positions, product.positions, reactant.box);
+                std::cout << "Endpoint assignment: periodic cell with fixed "
+                             "atoms; unwrapped onto the minimum image without "
+                             "reordering\n";
+            } else {
+                std::cerr
+                    << "endpoint-assign: frame has fixed atoms; keeping the "
+                       "endpoints as given to leave them immobile\n";
+            }
         } else if (perm_identity) {
             // Identity correspondence with a non-trivial rigid frame: apply
             // the Kabsch rotation + translation; atom identity is preserved.
             product.positions = assign.aligned;
-            std::cout << "Endpoint assignment: product rigidly aligned onto "
-                         "the reactant frame (identity atom correspondence, "
-                         "Hausdorff distance "
-                      << assign.hausdorff << " A";
-            if (assign.bond_graph_kept_identity)
-                std::cout << "; min-distance re-pairing rejected: "
-                          << assign.bond_changes_assigned
-                          << " bond changes against "
-                          << assign.bond_changes_identity
-                          << " for the input ordering";
-            std::cout << ")\n";
+            if (reactant.has_cell) {
+                std::cout << "Endpoint assignment: product unwrapped onto the "
+                             "reactant minimum image (identity atom "
+                             "correspondence, Hausdorff distance "
+                          << assign.hausdorff << " A)\n";
+            } else {
+                std::cout << "Endpoint assignment: product rigidly aligned onto "
+                             "the reactant frame (identity atom correspondence, "
+                             "Hausdorff distance "
+                          << assign.hausdorff << " A";
+                if (assign.bond_graph_kept_identity)
+                    std::cout << "; min-distance re-pairing rejected: "
+                              << assign.bond_changes_assigned
+                              << " bond changes against "
+                              << assign.bond_changes_identity
+                              << " for the input ordering";
+                std::cout << ")\n";
+            }
         } else {
             // Genuine re-pairing: the minimum-total-distance assignment moved
             // atoms onto different partners (a scrambled input ordering).
@@ -4164,6 +4188,12 @@ static int runGprn(int argc, char** argv)
         if (log_rank == 0)
             std::cerr << "midrun-realign: frame has fixed atoms; rigid "
                          "re-alignment would move them, disabled\n";
+        midrun_realign = false;
+    }
+    if (midrun_realign && reactant.has_cell) {
+        if (log_rank == 0)
+            std::cerr << "midrun-realign: periodic cell; rigid re-alignment "
+                         "is not a symmetry, disabled\n";
         midrun_realign = false;
     }
     if (midrun_realign) {

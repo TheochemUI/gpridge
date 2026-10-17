@@ -222,6 +222,27 @@ private:
     mi_pbc_cell partial_box_{};
 };
 
+/// Per-atom displacement of a flat xyzxyz vector. A null box, or a box
+/// that is not periodic, returns `to - from`.
+[[nodiscard]] inline Eigen::VectorXd flatMinimumImageDisplacement(
+    const PairBox* box, const Eigen::VectorXd& from, const Eigen::VectorXd& to)
+{
+    if (from.size() != to.size())
+        throw std::invalid_argument("minimum-image displacement size mismatch");
+    if (box == nullptr || !box->periodic()) return to - from;
+    if (from.size() % 3 != 0)
+        throw std::invalid_argument(
+            "minimum-image displacement needs 3N coordinates");
+    Eigen::VectorXd delta(from.size());
+    const int n_atoms = static_cast<int>(from.size() / 3);
+    for (int atom = 0; atom < n_atoms; ++atom) {
+        const Eigen::Vector3d p = from.segment<3>(3 * atom);
+        const Eigen::Vector3d q = to.segment<3>(3 * atom);
+        delta.segment<3>(3 * atom) = box->displacement(p, q);
+    }
+    return delta;
+}
+
 }  // namespace geometry
 }  // namespace gpr
 
