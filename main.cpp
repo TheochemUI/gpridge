@@ -3058,7 +3058,7 @@ static int runGprd(int argc, char** argv)
             rgpot::fortranpots::EAMAlPot eam;
             auto potential = pot::PotentialWrapper::from_rgpot(eam);
             execute_search(potential);
-        } else if (cli.potential == "tersoff") {
+        } else if (cli.potential == "tersoff" || cli.potential == "tersoff_si") {
             rgpot::fortranpots::TersoffPot tersoff;
             auto potential = pot::PotentialWrapper::from_rgpot(tersoff);
             execute_search(potential);
