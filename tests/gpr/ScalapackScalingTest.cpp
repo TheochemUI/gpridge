@@ -2772,8 +2772,8 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
     };
 
     std::size_t library_solves = 0;
-    const Eigen::VectorXd library = solve(
-        gpr::linalg::DistributedFactorization::Library, library_solves);
+    const Eigen::VectorXd library =
+        solve(gpr::linalg::DistributedFactorization::Library, library_solves);
     EXPECT_GE(library_solves, std::size_t{2});
 
     std::size_t reproducible_solves = 0;

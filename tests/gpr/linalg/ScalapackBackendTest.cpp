@@ -851,9 +851,8 @@ TEST(ScalapackBackendTest, CpuShareDividesAnAffinityMaskAmongItsRanks)
     cpu_set_t mine;
     CPU_ZERO(&mine);
     ASSERT_EQ(sched_getaffinity(0, sizeof(mine), &mine), 0);
-    MPI_Allgather(&mine, static_cast<int>(sizeof(mine)), MPI_BYTE,
-                  masks.data(), static_cast<int>(sizeof(mine)), MPI_BYTE,
-                  node);
+    MPI_Allgather(&mine, static_cast<int>(sizeof(mine)), MPI_BYTE, masks.data(),
+                  static_cast<int>(sizeof(mine)), MPI_BYTE, node);
     MPI_Comm_free(&node);
     int same = 0, disjoint = 0;
     for (cpu_set_t& other: masks) {
@@ -1046,7 +1045,8 @@ TEST(ScalapackBackendTest, SlateInverseRetainsTilesAcrossRepeatedBroadcasts)
     for (int i = 0; i < n; ++i)
         v[i] = std::sin(0.013 * (i + 1)) / std::sqrt(double(n));
     const gpr::EigenMatrix outer = v * v.transpose();
-    const gpr::EigenMatrix covariance = gpr::EigenMatrix::Identity(n, n) + outer;
+    const gpr::EigenMatrix covariance =
+        gpr::EigenMatrix::Identity(n, n) + outer;
     const gpr::EigenMatrix expected =
         gpr::EigenMatrix::Identity(n, n) - outer / (1.0 + v.squaredNorm());
     int descriptor[9];
@@ -1071,11 +1071,11 @@ TEST(ScalapackBackendTest, SlateInverseRetainsTilesAcrossRepeatedBroadcasts)
         SCOPED_TRACE(repeat);
         auto local = original;
         ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(local.data(),
-                                                          descriptor, n));
+                                                            descriptor, n));
         ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(local.data(),
-                                                          descriptor, n));
+                                                            descriptor, n));
         double error = 0.0;
-        for (const auto entry : lower_entries) {
+        for (const auto entry: lower_entries) {
             const double delta = std::abs(local[entry] - reference[entry]);
             error = std::isfinite(delta)
                         ? std::max(error, delta)
