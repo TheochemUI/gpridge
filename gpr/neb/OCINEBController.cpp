@@ -3256,15 +3256,36 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         &session.atoms_config);
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
-    if (lease_session_gp) {
-        runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
-                                       session, initialMode, middle_point,
-                                       dimer, per_image_ready, result,
-                                       staged_dimer_observations);
-    } else {
-        runBurstOnTruePotential(oracle, neb_config, session, trap_detected,
-                                initialMode, middle_point, dimer, pre_neb_force,
-                                has_gp, result, staged_dimer_observations);
+    // A dimer whose oracle failed past its consecutive-failure bound (or at
+    // its start) ends the climbing-image refinement, not the band: the
+    // burst is reported failed, the climbing image keeps its measured
+    // state, and convergence rests on the band's own certificates.
+    try {
+        if (lease_session_gp) {
+            runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
+                                           session, initialMode, middle_point,
+                                           dimer, per_image_ready, result,
+                                           staged_dimer_observations);
+        } else {
+            runBurstOnTruePotential(oracle, neb_config, session, trap_detected,
+                                    initialMode, middle_point, dimer,
+                                    pre_neb_force, has_gp, result,
+                                    staged_dimer_observations);
+        }
+    } catch (const OracleSessionRestartRequested&) {
+        throw;
+    } catch (const std::runtime_error& error) {
+        std::cout << "[ocineb] climbing-image dimer stopped by oracle "
+                     "failures: "
+                  << error.what() << "; refinement failed, band kept"
+                  << std::endl;
+        result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
+        result.status = MMFStatus::Skipped;
+        result.convergedAfterMMF = false;
+        result.refinement_failed = true;
+        path.image(ci_image_idx).positions = savedPositions;
+        path.computeNEBForces();
+        return result;
     }
 
     // ---- Recovery configuration from the dimer trajectory history --
@@ -5363,10 +5384,21 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 cert.mode1.size() == image.positions.size()
                     ? cert.mode1
                     : path.tangentAt(ci);
-            const IndexEscapeResult esc = runIndexEscapeGpDimer(
-                oci_config, neb_config, session, oracle,
-                cert.displaced_positions, e_d, g_d, escape_mode,
-                cert.escapeEnergyCeiling(e_refused));
+            IndexEscapeResult esc;
+            try {
+                esc = runIndexEscapeGpDimer(
+                    oci_config, neb_config, session, oracle,
+                    cert.displaced_positions, e_d, g_d, escape_mode,
+                    cert.escapeEnergyCeiling(e_refused));
+            } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const std::runtime_error& error) {
+                // The escape dimer stopped on oracle failures: the escape
+                // is unconverged and the certificate stays failed.
+                std::cout << "[ocineb] index escape dimer stopped by oracle "
+                             "failures: "
+                          << error.what() << std::endl;
+            }
             certificate_calls += esc.oracle_calls;
             std::cout << "[ocineb] index escape (gprd): converged="
                       << (esc.converged ? 1 : 0) << " force=" << esc.force
