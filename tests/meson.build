@@ -1397,6 +1397,22 @@ if get_option('use_chemfiles')
     )
 endif
 
+if get_option('use_hdf5')
+    test(
+        'test_h5_dump',
+        executable(
+            'test_h5_dump',
+            files('managers/io/H5DumpTest.cpp'),
+            dependencies: test_deps,
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+endif
+
 if get_option('use_capnp')
     test(
         'test_capnp_params',
