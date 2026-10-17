@@ -2285,7 +2285,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         }
 #ifdef GPR_LINALG_SLATE
         if (st.reproducible()) {
-            linalg::slate_kernels::configure_nested_blas_threading();
+            linalg::slate_kernels::configure_nested_blas_threading(st);
             if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
                                                n_old)) {
                 signature.valid = false;

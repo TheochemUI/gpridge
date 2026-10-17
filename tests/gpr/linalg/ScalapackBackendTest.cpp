@@ -835,6 +835,44 @@ TEST(ScalapackBackendTest, DistributedStateReportsCompileBackend)
 #endif
 }
 
+#ifdef __linux__
+TEST(ScalapackBackendTest, CpuShareDividesAnAffinityMaskAmongItsRanks)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int affinity = gpr::linalg::affinityCpuCount();
+    if (affinity <= 0) GTEST_SKIP() << "affinity mask unavailable";
+    MPI_Comm node = MPI_COMM_NULL;
+    MPI_Comm_split_type(state.world_comm(), MPI_COMM_TYPE_SHARED, 0,
+                        MPI_INFO_NULL, &node);
+    int node_ranks = 1;
+    MPI_Comm_size(node, &node_ranks);
+    std::vector<cpu_set_t> masks(static_cast<std::size_t>(node_ranks));
+    cpu_set_t mine;
+    CPU_ZERO(&mine);
+    ASSERT_EQ(sched_getaffinity(0, sizeof(mine), &mine), 0);
+    MPI_Allgather(&mine, static_cast<int>(sizeof(mine)), MPI_BYTE,
+                  masks.data(), static_cast<int>(sizeof(mine)), MPI_BYTE,
+                  node);
+    MPI_Comm_free(&node);
+    int same = 0, disjoint = 0;
+    for (cpu_set_t& other: masks) {
+        cpu_set_t common;
+        CPU_AND(&common, &mine, &other);
+        if (CPU_EQUAL(&mine, &other)) ++same;
+        if (CPU_COUNT(&common) == 0) ++disjoint;
+    }
+    EXPECT_GE(state.cpu_share(), 1);
+    EXPECT_LE(state.cpu_share(), affinity);
+    // Ranks launched unbound share one mask; ranks bound to their own CPUs
+    // keep them.
+    if (same == node_ranks)
+        EXPECT_EQ(state.cpu_share(), std::max(1, affinity / node_ranks));
+    if (same + disjoint == node_ranks)
+        EXPECT_EQ(state.cpu_share(), std::max(1, affinity / same));
+}
+#endif
+
 #ifdef GPR_LINALG_SLATE
 TEST(ScalapackBackendTest, SlateTaskTeamUsesTheConfiguredNumericalBudget)
 {
@@ -848,9 +886,14 @@ TEST(ScalapackBackendTest, SlateTaskTeamUsesTheConfiguredNumericalBudget)
 
     const int original_linalg = gpr::linalg::configuredLinalgThreads();
     const int original_workers = gpr::linalg::LocalExecutor().concurrency();
-    const int affinity = gpr::linalg::affinityCpuCount();
-    const auto expected = [affinity](int requested) {
-        return affinity > 0 ? std::min(requested, affinity) : requested;
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    // The team is capped at the CPUs this rank shares with no other rank of
+    // the node (the whole mask at one rank).
+    const int share = state.cpu_share();
+    const int cpus = share > 0 ? share : gpr::linalg::affinityCpuCount();
+    const auto expected = [cpus](int requested) {
+        return cpus > 0 ? std::min(requested, cpus) : requested;
     };
     const gpr::EigenMatrix covariance = make_spd_3x3();
     gpr::EigenMatrix factor;
