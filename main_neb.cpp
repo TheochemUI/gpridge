@@ -1622,6 +1622,11 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.use_zbl_prior_mean = neb_cfg.use_zbl_prior_mean;
     a.scalapack_block_size = neb_cfg.scalapack_block_size;
     a.scalapack_nprow = neb_cfg.scalapack_nprow;
+    a.linalg_mode = neb_cfg.linalg_mode;
+    if (driver_cfg.linalg_threads > 0)
+        a.linalg_threads = driver_cfg.linalg_threads;
+    if (!driver_cfg.training_product_library.empty())
+        a.training_product_library = driver_cfg.training_product_library;
     a.theta_shift_skip_tol = neb_cfg.theta_shift_skip_tol;
     a.theta_shift_skip_auto = neb_cfg.theta_shift_skip_auto;
     const auto optimizer = params.getOptimizer();

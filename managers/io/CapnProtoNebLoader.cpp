@@ -360,6 +360,10 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     auto linalg = params.getLinearAlgebra();
     config.scalapack_block_size = linalg.getScalapackBlockSize();
     config.scalapack_nprow = linalg.getScalapackNprow();
+    config.linalg_mode =
+        linalg.getMode() == gpr::schema::LinalgMode::LIBRARY
+            ? gpr::linalg::DistributedFactorization::Library
+            : gpr::linalg::DistributedFactorization::Reproducible;
 
     // --- Trace ---------------------------------------------------------
     auto trace = params.getTrace();
@@ -418,6 +422,10 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     driver.trace_band_history = trace.getBandHistory();
     if (trace.getTraceConPath().size() > 0)
         driver.trace_con_output = trace.getTraceConPath().cStr();
+
+    auto linalg = params.getLinearAlgebra();
+    driver.linalg_threads = linalg.getThreads();
+    driver.training_product_library = linalg.getTrainingProductLibrary().cStr();
 }
 
 void loadNebConfigFromCapnp(const std::string& filename,

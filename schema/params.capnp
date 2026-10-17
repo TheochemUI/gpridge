@@ -33,7 +33,21 @@ $Cxx.namespace("gpr::schema");
 #
 # Doc-comments map every field to its old flag or env name so the C++
 # consumer migration (a separate phase) is mechanical.
+#
+# Evolution: a field keeps its ordinal and type for good. A new field
+# takes the next ordinal of its struct and a default that reproduces the
+# behaviour without it, and currentSchemaVersion rises by one. A field
+# is never renumbered, retyped or removed; a field that loses its meaning
+# stays and is documented as ignored. Readers refuse a message whose
+# schemaVersion is newer than currentSchemaVersion.
+# scripts/check_capnp_evolution.py checks every struct and enum against
+# schema/params.capnp.ordinals.
+#
+# Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
+# threads and trainingProductLibrary.
 # =====================================================================
+
+const currentSchemaVersion :UInt16 = 2;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -261,6 +275,16 @@ struct LinearAlgebra {
   scalapackBlockSize @0 :Int32 = 0;     # --scalapack-block-size
   scalapackNprow @1 :Int32 = 0;         # --scalapack-nprow
   cutlassPluginPath @2 :Text = "";      # CUTLASS GEMM plugin .so path
+  # Schema version 2:
+  mode @3 :LinalgMode = reproducible;   # --linalg-mode
+  threads @4 :Int32 = 0;                # --linalg-threads; 0 keeps the default
+  trainingProductLibrary @5 :Text = ""; # --training-product-library
+}
+
+# Distributed factorization (gpr::linalg::DistributedFactorization).
+enum LinalgMode {
+  reproducible @0;  # tile-ordered kernels, the same bits at every rank count
+  library @1;       # ScaLAPACK / SLATE routines with threaded BLAS
 }
 
 # Length-scale prior selection. The GP uses ls-prior if set, else PC if
@@ -605,6 +629,10 @@ struct InputParameters {
   runSelector @19 :RunSelector;
   metatomic @22 :MetatomicConfig;
   gpInitializationFields @23 :List(GpInitializationField);
+
+  # Revision of this schema the writer used; see currentSchemaVersion. A
+  # message from before the field existed reads as 1.
+  schemaVersion @24 :UInt16 = 1;
 
   # --- Method selection: a run is either a dimer search or a NEB. ---
   method :union {
