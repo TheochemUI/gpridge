@@ -433,6 +433,11 @@ target_include_directories(gpr_optim PUBLIC
 )
 
 target_link_libraries(gpr_optim PUBLIC Eigen3::Eigen)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/gpr_optim_version.h.in
+    "#define GPR_OPTIM_VERSION \"@PROJECT_VERSION@\"\n")
+configure_file(${CMAKE_CURRENT_BINARY_DIR}/gpr_optim_version.h.in
+    ${CMAKE_CURRENT_BINARY_DIR}/gpr_optim_version.h @ONLY)
+target_include_directories(gpr_optim PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 if(GPR_OPTIM_USE_CHOLMOD)
     target_link_libraries(gpr_optim PUBLIC SuiteSparse::CHOLMOD)
     target_compile_definitions(gpr_optim PUBLIC GPR_LINALG_CHOLMOD)
