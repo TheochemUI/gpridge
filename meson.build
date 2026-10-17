@@ -864,10 +864,15 @@ if not readcon_db_opt.disabled()
             error('use_readcon_db=enabled requires use_readcon=true')
         endif
     else
+        # auto resolves through the wrap as the option says: a dependency
+        # that is not required does not fall back to a subproject unless
+        # asked to, and a use_readcon build without the archive leaves gprn
+        # refusing its default --gp-observation-archive.
         readcon_db_dep = dependency(
             'readcon-db',
             version: '>=0.1.8',
             required: readcon_db_opt.enabled(),
+            allow_fallback: true,
         )
         if readcon_db_dep.found()
             gpr_optim_args += ['-DUSE_READCON_DB']
