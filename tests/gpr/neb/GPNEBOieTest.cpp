@@ -368,16 +368,66 @@ TEST(GPNEBTest, GpOieOracleRefusalTriesOtherImagesWithoutRepeatingTheRequest)
         return {0.5 * std::pow(distance - 2.0, 2), gradient};
     };
     gpr::neb::ActiveLearningSession session;
-    const auto result =
-        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg, &session);
-
-    EXPECT_FALSE(result.converged);
-    EXPECT_LT(result.outer_iterations, cfg.max_outer_iter);
+    // A refused acquisition is a rejected trial: the search chooses
+    // another acquisition each outer, never repeats a refused geometry
+    // (checked in the oracle), and stops with the consecutive-failure
+    // error once the oracle has refused every acquisition past the bound.
+    try {
+        (void)gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg, &session);
+        FAIL() << "an oracle that refuses every acquisition must stop the "
+                  "search with the consecutive-failure error";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("consecutive"),
+                  std::string::npos)
+            << error.what();
+    }
     EXPECT_GT(refused.size(), 1U);
     EXPECT_EQ(session.training_obs.R.rows(), 2);
-    for (int i = 1; i < result.path->numImages() - 1; ++i) {
-        EXPECT_FALSE(result.path->image(i).evaluated);
-    }
+}
+
+// A refused acquisition does not end the search: the next outer acquires
+// elsewhere and the run goes on measuring.
+TEST(GPNEBTest, GpOieRefusedAcquisitionIsARejectedTrial)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.max_outer_iter = 16;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) = 4.0;
+    int interior_calls = 0;
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        if (!x.isApprox(initial, 1e-12) && !x.isApprox(final_state, 1e-12) &&
+            ++interior_calls == 1)
+            throw std::runtime_error(
+                "engine evaluation failed at this input (status 2)");
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = delta.norm();
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.0) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.0, 2), gradient};
+    };
+    gpr::neb::ActiveLearningSession session;
+    ASSERT_NO_THROW((void)gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg,
+                                          &session));
+    EXPECT_GT(interior_calls, 1) << "the search acquired after the refusal";
+    EXPECT_GT(session.training_obs.R.rows(), 2)
+        << "measurements after the refused trial enter the training set";
 }
 
 TEST(GPNEBTest, OneRefusedGeometryKeepsItsBatchMates)
