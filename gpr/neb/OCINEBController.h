@@ -89,6 +89,10 @@ struct MMFRunResult {
     int oracle_calls = 0;
     /// Final dimer-status for reporting / accounting.
     MMFStatus status = MMFStatus::Skipped;
+    /// The climbing-image dimer stopped on oracle failures (its start, or
+    /// past its consecutive-failure bound); the band kept its measured
+    /// climbing image and the refinement certifies nothing.
+    bool refinement_failed = false;
     /// Alignment of final mode to current path tangent.
     double alignment = 0.0;
     /// Min-mode rotational angle (radians) at the converged saddle, from
