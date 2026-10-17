@@ -181,7 +181,9 @@ endif
 
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
 # bonds wrap through it when the 3x3 cell is nonzero. A zero cell never
-# calls mi_* and stays on the Cartesian difference.
+# calls mi_* and stays on the Cartesian difference; a cell with zero rows
+# is periodic along its other rows only (mi_pbc_cell, minimage main after
+# 0.2.0).
 minimage_dep = dependency(
     'minimage',
     version: '>=0.2.0',

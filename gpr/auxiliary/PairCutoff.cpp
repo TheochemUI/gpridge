@@ -36,8 +36,7 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
     std::array<double, 9> cell{};
     std::copy_n(configuration.cell, 9, cell.begin());
     const geometry::PairBox box(cell);
-    const std::array<bool, 3> periodic{box.periodic(), box.periodic(),
-                                       box.periodic()};
+    const std::array<bool, 3> periodic = box.periodicAxes();
     std::vector<double> points(3 * (moving + frozen));
     std::copy_n(configuration.atoms_froz_active.positions.data(), 3 * frozen,
                 points.data() + 3 * moving);

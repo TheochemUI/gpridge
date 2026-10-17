@@ -344,7 +344,8 @@ typedef struct {
     double prune_threshold; /**< Deprecated: accepted for file compat, ignored.
                                Default: 0.5 */
 
-    /* Cell (3x3 row-major, zeros for non-periodic) */
+    /* Cell (3x3 row-major). All zeros is non-periodic; a zero row is an
+     * open axis, so a slab periodic in x and y passes a zero third row. */
     double cell[9];
 
     /* GP model settings (if 0/default, uses library defaults) */
