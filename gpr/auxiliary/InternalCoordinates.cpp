@@ -57,6 +57,10 @@ bool atomIsMoving(int atom, const std::vector<char>& moving_atoms)
 
 Eigen::Vector3d atomPosition(const Eigen::VectorXd& x, int atom)
 {
+    if (atom < 0 || static_cast<Eigen::Index>(3 * atom + 2) >= x.size()) {
+        throw std::invalid_argument(
+            "internal coordinate atom index is invalid");
+    }
     Eigen::Vector3d out;
     out << x[3 * atom], x[3 * atom + 1], x[3 * atom + 2];
     return out;
@@ -65,6 +69,11 @@ Eigen::Vector3d atomPosition(const Eigen::VectorXd& x, int atom)
 void addAtomGradient(Eigen::VectorXd& gradient, int atom,
                      const Eigen::Vector3d& value)
 {
+    if (atom < 0 ||
+        static_cast<Eigen::Index>(3 * atom + 2) >= gradient.size()) {
+        throw std::invalid_argument(
+            "internal coordinate atom index is invalid");
+    }
     gradient.segment<3>(3 * atom) += value;
 }
 
@@ -1251,9 +1260,10 @@ InternalCoordinateChart::InternalCoordinateChart(
     }
 
     anchor_internal_values_ = internal_coordinates_->values(anchor_positions_);
+    if (!anchor_internal_values_.allFinite()) return;
     const Eigen::MatrixXd B0 =
         internal_coordinates_->jacobian(anchor_positions_);
-    if (B0.rows() == 0 || B0.cols() == 0) return;
+    if (B0.rows() == 0 || B0.cols() == 0 || !B0.allFinite()) return;
 
     Eigen::JacobiSVD<Eigen::MatrixXd> svd(
         B0, Eigen::ComputeThinU | Eigen::ComputeThinV);
