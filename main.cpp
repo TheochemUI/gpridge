@@ -60,6 +60,10 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
 #include "rgpot/LennardJones/LJPot.hpp"
+#if __has_include("rgpot/fortran/FortranPots.hpp")
+#define GPRD_HAS_FORTRAN_POTS 1
+#include "rgpot/fortran/FortranPots.hpp"
+#endif
 #ifdef RGPOT_HAS_XTB
 #include "rgpot/XTBPot/XTBPot.hpp"
 #endif
@@ -1009,7 +1013,8 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--potential")
             .argName("NAME")
-            .help("lj|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|omol|mopac")
+            .help("lj|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|"
+                  "omol|mopac")
             .handler([&](std::string_view value) {
                 args.potential = std::string(value);
                 args.potential_set = true;
@@ -3048,6 +3053,16 @@ static int runGprd(int argc, char** argv)
             rgpot::LJPot lj;
             auto potential = pot::PotentialWrapper::from_rgpot(lj);
             execute_search(potential);
+#ifdef GPRD_HAS_FORTRAN_POTS
+        } else if (cli.potential == "eam_al") {
+            rgpot::fortranpots::EAMAlPot eam;
+            auto potential = pot::PotentialWrapper::from_rgpot(eam);
+            execute_search(potential);
+        } else if (cli.potential == "tersoff") {
+            rgpot::fortranpots::TersoffPot tersoff;
+            auto potential = pot::PotentialWrapper::from_rgpot(tersoff);
+            execute_search(potential);
+#endif
         } else if (cli.potential == "cuh2") {
 #ifdef GPRD_HAS_RGPOT_CUH2
             gprd::detail::CuH2Pot cuh2;
