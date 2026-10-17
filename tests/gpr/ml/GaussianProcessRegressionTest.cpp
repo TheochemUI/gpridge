@@ -2993,6 +2993,69 @@ TEST_F(GaussianProcessRegressionTest, AppendedFactorMatchesRefactorization)
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       AppendedFactorInsideComputationTileMatchesRefactorization)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "the appended factor is the distributed backend's";
+#else
+    // Seven observations of ten rows end inside the second 64-row
+    // computation tile. The append keeps the first tile of the factor,
+    // rebuilds the rest from the covariance, and reaches the refactorized
+    // posterior to roundoff.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 9, 37, 0.4);
+    const gpr::Observation all = makePairPotentialObservation(cfg, set);
+    const Eigen::VectorXd theta = pairLocalTheta();
+    const auto prepare = [&](gpr::GaussianProcessRegression& model) {
+        configurePairLocalModel(model, cfg, theta);
+        model.getLikGaussian().setSigma2(1.0e-4);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(true);
+    };
+    prepare(*this);
+    this->updateModelWithFullData(headObservation(all, 7));
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const auto& st = this->backend().distributed();
+    const int rows = static_cast<int>(this->R_matrix.rows());
+    ASSERT_EQ(rows, 70);
+    ASSERT_NE(rows % st.block_size(), 0)
+        << "block_size=" << st.block_size();
+    const std::size_t appends = this->distributedFactorAppendsForTesting();
+    this->updateModelWithFullData(all);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_EQ(this->distributedFactorAppendsForTesting(), appends + 1);
+
+    gpr::GaussianProcessRegression fresh;
+    prepare(fresh);
+    fresh.updateModelWithFullData(all);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    EXPECT_EQ(fresh.distributedFactorAppendsForTesting(), 0U);
+
+    const PairLocalTrainingSet probes =
+        makePairLocalTrainingSet(cfg, 3, 53, 0.3);
+    for (Eigen::Index i = 0; i < probes.n_conf; ++i) {
+        gpr::Observation query, reference;
+        query.R.resize(1, 9);
+        query.R.row(0) = probes.x.row(i);
+        reference.R = query.R;
+        this->calculatePotential(query);
+        fresh.calculatePotential(reference);
+        ASSERT_EQ(query.E.size(), reference.E.size());
+        EXPECT_NEAR(query.E(0), reference.E(0),
+                    1e-9 * (1.0 + std::abs(reference.E(0))));
+        EXPECT_LE((query.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+        this->calculateVariance(query);
+        fresh.calculateVariance(reference);
+        EXPECT_LE((query.E - reference.E).norm(),
+                  1e-9 * (1.0 + reference.E.norm()));
+        EXPECT_LE((query.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+    }
+#endif
+}
+
+TEST_F(GaussianProcessRegressionTest,
        StreamedBandInfluenceMatchesIndependentObservationRemoval)
 {
     const auto configuration = makePairLocalConfiguration();
@@ -5232,10 +5295,16 @@ TEST_F(GaussianProcessRegressionTest, ScalapackSettersConfigureDistributedState)
 }
 #endif
 
-#ifdef GPR_LINALG_SLATE
+#ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
-       SlateAutomaticTilesRespectExplicitOverrides)
+       DistributedAutomaticTilesRespectExplicitOverrides)
 {
+    // The training paths request the observation stride (7 here). SLATE
+    // and the reproducible tile kernels compute on the 64-row automatic
+    // tile instead; the ScaLAPACK library routines keep the stride.
+    constexpr bool slate =
+        gpr::linalg::DistributedState::compiled_backend() ==
+        gpr::linalg::DistributedBackendKind::Slate;
     struct RestoreFactorization {
         gpr::linalg::DistributedFactorization mode =
             gpr::linalg::distributedFactorization();
@@ -5254,7 +5323,9 @@ TEST_F(GaussianProcessRegressionTest,
         this->initialize(params, conf_info);
         auto& state = this->backend().distributed();
         const int automatic_block_size =
-            mode == gpr::linalg::DistributedFactorization::Library ? 64 : 7;
+            mode == gpr::linalg::DistributedFactorization::Library && !slate
+                ? 7
+                : 64;
         EXPECT_EQ(this->getScalapackBlockSize(), 0);
         state.initialize(7);
         EXPECT_EQ(state.block_size(), automatic_block_size);
@@ -5271,6 +5342,20 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_EQ(state.block_size(), automatic_block_size);
         EXPECT_EQ(this->getScalapackBlockSize(), 0);
     }
+
+    // The tile follows the factorization selected when the grid is built,
+    // not the one selected when the model was configured.
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Library);
+    gpr::InputParameters params;
+    this->initialize(params, conf_info);
+    auto& state = this->backend().distributed();
+    state.initialize(7);
+    EXPECT_EQ(state.block_size(), slate ? 64 : 7);
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Reproducible);
+    state.initialize(7);
+    EXPECT_EQ(state.block_size(), 64);
 }
 #endif
 

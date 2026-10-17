@@ -2372,8 +2372,10 @@ TEST_F(ScalapackScalingTest,
     Eigen::VectorXd x_ind;
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
     gpr_model.prepareTrainingPermutation(x_ind);
-    // The default computation tile is 64 rows for SLATE; ScaLAPACK uses
-    // one observation's energy and Cartesian derivative channels.
+    // The default computation tile is 64 rows for SLATE and for the
+    // reproducible tile kernels, whatever the observation stride; the
+    // ScaLAPACK library routines use one observation's energy and
+    // Cartesian derivative channels.
     const int expected_block_size =
         st.backend_kind() == gpr::linalg::DistributedBackendKind::Slate
             ? 64
