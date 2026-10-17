@@ -6220,6 +6220,8 @@ Eigen::VectorXd NEBBandObjective::force() const
     for (int i = 1; i < path_.numImages() - 1; ++i) {
         f.segment(static_cast<Eigen::Index>(i - 1) * per, per) =
             path_.nebForce(i);
+        path_.maskFixedForce(
+            f.segment(static_cast<Eigen::Index>(i - 1) * per, per));
     }
     for (int i = 1; i < path_.numImages() - 1; ++i) {
         if (!imageIsActive(i)) {
@@ -6248,6 +6250,7 @@ void NEBBandObjective::setPositions(const Eigen::VectorXd& positions)
         if (!imageIsActive(i)) continue;
         path_.image(i).positions = canonical_positions.segment(
             static_cast<Eigen::Index>(i - 1) * per, per);
+        path_.pinFixedAtoms(path_.image(i).positions);
         path_.image(i).evaluated = false;
     }
     clean_ = false;
@@ -6401,6 +6404,7 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                         trial.segment(offset, per) = contact_floor_.limitStep(
                             positions.segment(offset, per),
                             trial.segment(offset, per), geodesic_.cell);
+                    path_.pinFixedAtoms(trial.segment(offset, per));
                     continue;
                 }
                 trial.segment(offset, per) = positions.segment(offset, per);
@@ -6500,9 +6504,14 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                 trial.segment(offset, per) =
                     geodesic_.internal_coordinates->retractLinearized(p, s);
             } else {
+                const std::array<double, 9>* geodesic_cell =
+                    gpr::geometry::cellIsMicLattice(geodesic_.cell.data())
+                        ? &geodesic_.cell
+                        : nullptr;
                 trial.segment(offset, per) =
                     NEBPath::inverseDistanceGeodesicStep(
-                        geodesic_.n_atoms, geodesic_.moving_atoms, p, s);
+                        geodesic_.n_atoms, geodesic_.moving_atoms, p, s,
+                        geodesic_cell);
             }
         }
     } catch (const std::invalid_argument&) {
@@ -16803,6 +16812,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   config.spring_constant_min);
     }
     NEBPath& path = *path_ptr;
+    path.setPeriodicCell(config.cell);
+    if (!config.moving_atoms.empty())
+        path.setMovingAtoms(config.moving_atoms);
+    if (!config.has_initial_path) path.interpolateFromEndpoints();
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
         if (config.use_sidpp) {
             if (config.sidpp_geodesic) {

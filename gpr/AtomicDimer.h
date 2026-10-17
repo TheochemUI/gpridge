@@ -560,6 +560,12 @@ public:
         return latest_mode_curvature_;
     }
 
+    /// Midpoint recorded at the end of execute().
+    const gpr::Observation& finalMidpoint() const noexcept
+    {
+        return middle_point_final;
+    }
+
     /**
      * @brief True iff the converged min-mode is angle-certified: a converged
      * phase recorded a finite rotation omega within the dimer's own true-PES

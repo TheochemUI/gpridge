@@ -24,6 +24,7 @@
 #define GPR_NEB_IDPP_H_
 
 #include <Eigen/Dense>
+#include <array>
 #include <vector>
 
 namespace gpr {
@@ -36,7 +37,8 @@ namespace neb {
  * @param n_atoms Number of atoms
  * @return n_atoms x n_atoms symmetric distance matrix
  */
-Eigen::MatrixXd pairwiseDistances(const Eigen::VectorXd& x, int n_atoms);
+Eigen::MatrixXd pairwiseDistances(const Eigen::VectorXd& x, int n_atoms,
+                                  const std::array<double, 9>* cell = nullptr);
 
 /**
  * @brief IDPP energy for a single image.
@@ -49,7 +51,7 @@ Eigen::MatrixXd pairwiseDistances(const Eigen::VectorXd& x, int n_atoms);
  * @return IDPP energy
  */
 double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
-                  int n_atoms);
+                  int n_atoms, const std::array<double, 9>* cell = nullptr);
 
 /**
  * @brief IDPP gradient (dE/dR) for a single image.
@@ -61,7 +63,8 @@ double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
  */
 Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
                              const Eigen::MatrixXd& d_target, int n_atoms,
-                             bool weighted = true);
+                             bool weighted = true,
+                             const std::array<double, 9>* cell = nullptr);
 
 /**
  * @brief Initialize NEB path via per-image IDPP optimization.
@@ -88,7 +91,8 @@ std::vector<Eigen::VectorXd> idppInterpolation(
 std::vector<Eigen::VectorXd> idppInterpolation(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     int n_images, int n_atoms, const std::vector<char>& moving_atoms,
-    int max_iter = 200, double force_tol = 0.01, double step_size = 0.1);
+    int max_iter = 200, double force_tol = 0.01, double step_size = 0.1,
+    const std::array<double, 9>* cell = nullptr);
 
 /**
  * @brief Initialize NEB path via collective IDPP with spring forces (S-IDPP).
@@ -116,7 +120,7 @@ std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     int n_images, int n_atoms, const std::vector<char>& moving_atoms,
     double spring_constant = 0.1, int max_iter = 500, double force_tol = 0.01,
-    double step_size = 0.05);
+    double step_size = 0.05, const std::array<double, 9>* cell = nullptr);
 
 /**
  * @brief Sequential IDPP (SIDPP): images placed one by one.
@@ -156,7 +160,8 @@ std::vector<Eigen::VectorXd> sidppInterpolation(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     int n_images, int n_atoms, const std::vector<char>& moving_atoms,
     double spring_constant = 0.1, double alpha = 0.33, int relax_steps = 100,
-    int max_iter = 500, double force_tol = 0.01, double step_size = 0.05);
+    int max_iter = 500, double force_tol = 0.01, double step_size = 0.05,
+    const std::array<double, 9>* cell = nullptr);
 
 /**
  * @brief Geodesic-SIDPP variant: interpolate target distances in
@@ -201,7 +206,8 @@ std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     int n_images, int n_atoms, const std::vector<char>& moving_atoms,
     double spring_constant = 0.1, double alpha = 0.33, int relax_steps = 100,
-    int max_iter = 500, double force_tol = 0.01, double step_size = 0.05);
+    int max_iter = 500, double force_tol = 0.01, double step_size = 0.05,
+    const std::array<double, 9>* cell = nullptr);
 
 }  // namespace neb
 }  // namespace gpr
