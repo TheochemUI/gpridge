@@ -1,0 +1,154 @@
+#+TITLE: Python bindings
+#+OPTIONS: toc:nil num:nil
+
+#+begin_export rst
+Python bindings
+===============
+#+end_export
+
+The =gpr_optim= package is a nanobind extension, =gpr_optim._core=, with
+the ASE-facing classes (=GaussianProcess=, =GPNEB=, =GPDimer=) written in
+Python on top of it. This page covers the extension layer; the
+[[file:../tutorial_muller_brown.org][Muller-Brown tutorial]] covers the ASE classes.
+
+* Tutorial: a band, a failing oracle, and the runtime switches
+
+Install the package into the =python= pixi environment
+(=pixi run -e python build=), then run:
+
+#+begin_src python
+import math
+
+import numpy as np
+
+import gpr_optim
+from gpr_optim import _core
+
+A = np.array([-200.0, -100.0, -170.0, 15.0])
+B = np.array([-1.0, -1.0, -6.5, 0.7])
+C = np.array([0.0, 0.0, 11.0, 0.6])
+D = np.array([-10.0, -10.0, -6.5, 0.7])
+X0 = np.array([1.0, 0.0, -0.5, -1.0])
+Y0 = np.array([0.0, 0.5, 1.5, 1.0])
+
+
+def muller_brown(x):
+    dx, dy = x[0] - X0, x[1] - Y0
+    terms = A * np.exp(B * dx**2 + C * dx * dy + D * dy**2)
+    gradient = np.array([np.sum(terms * (2 * B * dx + C * dy)),
+                         np.sum(terms * (C * dx + 2 * D * dy))])
+    return float(np.sum(terms)), gradient
+
+
+config = gpr_optim.GPNEBConfig()
+config.mode = gpr_optim.NEBMode.Standard
+config.verbose = False
+config.max_outer_iter = 400
+config.conv_tol = 0.5
+
+reactant = np.array([-0.558224, 1.441726])
+product = np.array([0.623499, 0.028038])
+result = _core.gp_neb(muller_brown, reactant, product, 7, config)
+print(f"barrier {result.barrier_energy:.2f} after {result.oracle_calls} calls, "
+      f"{result.convergence_status}")
+#+end_src
+
+#+begin_example
+barrier 106.03 after 191 calls, force_tolerance
+#+end_example
+
+An oracle that fails returns NaN or raises. One failure is a rejected
+trial; a run of them ends the search with the oracle's own message:
+
+#+begin_src python
+calls = 0
+
+
+def flaky(x):
+    global calls
+    calls += 1
+    if calls > 4:
+        raise FloatingPointError("surface unavailable")
+    return muller_brown(x)
+
+
+try:
+    _core.gp_neb(flaky, reactant, product, 7, config)
+except RuntimeError as error:
+    print("search stopped:", str(error).splitlines()[-1])
+#+end_src
+
+The =gprn= runtime options are module functions:
+
+#+begin_src python
+gpr_optim.set_linalg_mode("library")
+print(gpr_optim.linalg_mode(), gpr_optim.backend_name())
+gpr_optim.set_linalg_mode("reproducible")
+try:
+    gpr_optim.set_training_product("scheme2:quad")
+except ValueError as error:
+    print("refused:", error)
+print("\n".join(gpr_optim.abi_report()))
+#+end_src
+
+* Reference
+
+** Runtime configuration and introspection
+
+| Function                        | CLI option or purpose                       |
+|---------------------------------+---------------------------------------------|
+| =set_linalg_mode(mode)=, =linalg_mode()= | =--linalg-mode=; =GPNEBConfig.linalg_mode= sets it per NEB |
+| =set_linalg_threads(n)=         | =--linalg-threads=                          |
+| =set_training_product(spec)=, =training_product_configured()= | =--training-product-library= |
+| =check_model_package(path)=     | ISA check of an AOTInductor package         |
+| =backend_name()=                | compiled linear-algebra backend             |
+| =abi_report()=, =check_abi()=   | ABI stamps of the linked native libraries   |
+| =_core.__version__=             | library version                             |
+
+** Errors
+
+C++ exceptions arrive as Python exceptions: =std::invalid_argument= and
+=std::length_error= (an LP64 index limit) as =ValueError=,
+=std::bad_alloc= as =MemoryError=, everything else as =RuntimeError= with
+the library's message. A Python oracle may raise; the search treats it as
+a failed evaluation and re-raises once it stops. No error ends the
+interpreter.
+
+** Dimer outcome and weak modes
+
+=AtomicDimer.get_termination_reason()= names why a search stopped
+(=force_converged=, =oracle_budget=, =invalid_atoms_configuration=, ...).
+=restart_along_weak_mode=, =refine_saddle_from_measured_hessian= and
+=restart_from_higher_order_point= are the steps =gprd= takes from a
+converged midpoint whose complete stencil shows a weak or second negative
+mode; the stencil certificate itself is =gprd='s
+=--weak-mode-continuations= loop.
+
+** Arrays and the GIL
+
+Arguments are NumPy =float64= arrays that nanobind's Eigen casters copy
+into Eigen objects; positions and observations are copied once per call,
+which is small beside a search or a fit. Every search and fit releases the
+GIL and reacquires it for each oracle call, so other Python threads run
+while the C++ code does.
+
+** Typing
+
+=gpr_optim/_core.pyi= types the extension and =py.typed= marks the
+package. The suite fails when =_core= exports a name the stub file lacks,
+or the stub file declares one =_core= does not have.
+
+** Free-threaded Python
+
+The extension does not declare free-threading support
+(=nb::gil_not_used()=). The runtime configuration is process-wide and the
+search objects are not internally synchronized, so a free-threaded
+interpreter enables the GIL when it imports =_core=, and the package runs
+as on a standard build.
+
+** Wheels
+
+=pyproject.toml= builds wheels with meson-python and cibuildwheel
+(manylinux_2_28 and macOS); auditwheel and delocate vendor OpenBLAS and
+libomp into the wheel. The wheels target the single-process Eigen backend;
+MPI builds come from the =scalapack= pixi environment.
