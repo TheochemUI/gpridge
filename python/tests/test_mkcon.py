@@ -66,8 +66,7 @@ def test_apply_positions_replaces_coordinates_not_component_counts(tmp_path):
     out = tmp_path / "out.con"
     readcon.write_con(str(template), [frame])
     positions = [
-        (float(i) + 0.5, float(i) + 0.25, float(i) + 0.125)
-        for i in range(N_CU + N_H)
+        (float(i) + 0.5, float(i) + 0.25, float(i) + 0.125) for i in range(N_CU + N_H)
     ]
 
     module.apply_positions(template, positions, out)
