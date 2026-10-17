@@ -87,6 +87,10 @@
 #define GPRN_HAS_RGPOT_CUH2 1
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #endif
+#if __has_include("rgpot/fortran/FortranPots.hpp")
+#define GPRN_HAS_RGPOT_FORTRAN 1
+#include "rgpot/fortran/FortranPots.hpp"
+#endif
 #include "gpr/AbiReport.h"
 #include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
@@ -1268,8 +1272,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
-     "One of lj, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, cpmd, skala, uma, "
-     "mopac, depending on build options. Default lj."},
+     "One of lj, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, "
+     "cpmd, skala, uma, mopac, depending on build options. Default lj."},
     {"Oracle / potential", "--model <path.pt2>",
      "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 "
      "UmaPot). "
@@ -3681,6 +3685,10 @@ static int runGprn(int argc, char** argv)
 #ifdef GPRN_HAS_RGPOT_CUH2
     potential_available = potential_available || cli.potential == "cuh2";
 #endif
+#ifdef GPRN_HAS_RGPOT_FORTRAN
+    potential_available = potential_available || cli.potential == "eam_al" ||
+                          cli.potential == "tersoff";
+#endif
 #ifdef RGPOT_HAS_XTB
     potential_available = potential_available || cli.potential == "xtb" ||
                           cli.potential == "gfn2" || cli.potential == "gfnff";
@@ -3842,6 +3850,16 @@ static int runGprn(int argc, char** argv)
         if (potential_name == "cuh2") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::CuH2Pot>());
+        }
+#endif
+#ifdef GPRN_HAS_RGPOT_FORTRAN
+        if (potential_name == "eam_al") {
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::fortranpots::EAMAlPot>());
+        }
+        if (potential_name == "tersoff") {
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::fortranpots::TersoffPot>());
         }
 #endif
 #ifdef RGPOT_HAS_XTB
