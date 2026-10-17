@@ -143,6 +143,7 @@ pydseamslib = ">=2.11.1"
 # so both come from PyPI.
 featomic = ">=0.6.7"
 snakemake = ">=8.0"
+readcon = ">=0.17.1, <0.18"
 
 [feature.petmad_assets.dependencies]
 python = ">=3.11,<3.13"
