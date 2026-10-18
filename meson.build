@@ -448,6 +448,7 @@ gpr_optim_sources = files(
     'gpr/quantum/CyclicSoftMode.cpp',
     'gpr/quantum/BoundedStationaryBath.cpp',
     'gpr/quantum/CentralHessianColumns.cpp',
+    'gpr/quantum/FrequencyFittedKinetic.cpp',
     'gpr/quantum/GaussianPolynomial.cpp',
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
@@ -1710,6 +1711,7 @@ if get_option('do_install')
             'SaddleFamilyRate.h',
             'CyclicSoftMode.h',
             'CentralHessianColumns.h',
+            'FrequencyFittedKinetic.h',
             'GaussianPolynomial.h',
         ],
         'backend': [
