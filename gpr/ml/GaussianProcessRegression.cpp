@@ -10,6 +10,8 @@
  *     Company: SURFSara
  */
 
+#include "../numerics/PortableMath.h"
+
 #include "GaussianProcessRegression.h"
 
 #include <cstdio>
@@ -411,7 +413,7 @@ Eigen::VectorXd GaussianProcessRegression::packInlaHyperparameters() const
 
     Eigen::VectorXd packed(theta.size() + 1);
     packed.head(theta.size()) = theta;
-    packed(packed.size() - 1) = std::log(noise);
+    packed(packed.size() - 1) = numerics::log(noise);
     return packed;
 }
 
@@ -933,10 +935,10 @@ void GaussianProcessRegression::applyPopulationPrior(
         // amplitude keeps its own prior.
         mu_log = Eigen::VectorXd::Zero(count);
         const double magn = sexpat_cov_func->getMagnSigma2();
-        mu_log(0) = std::isfinite(magn) && magn > 0.0 ? std::log(magn) : 0.0;
+        mu_log(0) = std::isfinite(magn) && magn > 0.0 ? numerics::log(magn) : 0.0;
         for (Index_t k = 0; k < conf_info.n_pt; ++k) {
             const double lk = k < ls_k.size() ? ls_k(k) : 0.0;
-            mu_log(k + 1) = std::isfinite(lk) && lk > 0.0 ? std::log(lk) : 0.0;
+            mu_log(k + 1) = std::isfinite(lk) && lk > 0.0 ? numerics::log(lk) : 0.0;
         }
     }
     Eigen::VectorXd s2_log_per = Eigen::VectorXd::Constant(count, own_s2_log);
@@ -1184,7 +1186,7 @@ void GaussianProcessRegression::setHyperparameters(
                 for (size_t b = a + 1; b < phi_rows.size(); ++b) {
                     const double d = (phi_rows[a] - phi_rows[b]).norm();
                     if (d > 0.0 && std::isfinite(d)) {
-                        const double ld = std::log(d);
+                        const double ld = numerics::log(d);
                         dlog_sum += ld;
                         dlog_sq += ld * ld;
                         ++npair;
@@ -1303,8 +1305,8 @@ void GaussianProcessRegression::setHyperparameters(
             const double ms2 = sexpat_cov_func->getMagnSigma2();
             mu_log(0) =
                 (std::isfinite(signal_var) && signal_var > 0.0)
-                    ? std::log(signal_var)
-                    : ((std::isfinite(ms2) && ms2 > 0.0) ? std::log(ms2) : 0.0);
+                    ? numerics::log(signal_var)
+                    : ((std::isfinite(ms2) && ms2 > 0.0) ? numerics::log(ms2) : 0.0);
             // Anchor the length-scale prior MEAN to the STABLE per-pairtype
             // descriptor std ls_k(k) (the data's own natural length scale,
             // computed above as the seed), NOT the drifting current length
@@ -1319,7 +1321,7 @@ void GaussianProcessRegression::setHyperparameters(
             for (Index_t k = 0; k < conf_info.n_pt; ++k) {
                 const double lk = ls_k(k);
                 mu_log(k + 1) =
-                    (std::isfinite(lk) && lk > 0.0) ? std::log(lk) : 0.0;
+                    (std::isfinite(lk) && lk > 0.0) ? numerics::log(lk) : 0.0;
             }
             sexpat_cov_func->clearPcLengthScalePrior();
             sexpat_cov_func->setHierarchicalPrior(mu_log, ls_prior_s2_log);
@@ -1572,7 +1574,7 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     lik_gaussian->setParameters(w);
     theta_includes_likelihood_noise_ = hasTrailingLikelihoodNoiseParameter(w);
     if (theta_includes_likelihood_noise_) {
-        const double noise = std::exp(w(w.rows() - 1));
+        const double noise = numerics::exp(w(w.rows() - 1));
         sigma2 = trainingToPhysicalNoiseVariance(noise);
         lik_gaussian->setSigma2(noise);
     }
@@ -1813,7 +1815,7 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
     const double y_dot_alpha = b_local.squaredNorm();
     const double log_det = 2.0 * matrix_llt.diagonal().array().log().sum();
 
-    const double e_data = 0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) +
+    const double e_data = 0.5 * (static_cast<double>(n) * numerics::log(2.0 * M_PI) +
                                  log_det + y_dot_alpha);
     double e_prior = 0.0;
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();

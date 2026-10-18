@@ -436,6 +436,7 @@ if get_option('gp_predict_via_pcg')
 endif
 
 gpr_optim_sources = files(
+    'gpr/numerics/PortableMath.cpp',
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
     'gpr/AtomicDimerInit.cpp',
@@ -1136,12 +1137,15 @@ endif
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
 gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
 
+core_math_project = subproject('core-math')
+
 libgpr_optim = library(
     'gpr_optim',
     gpr_optim_sources,
     dependencies: gpr_optim_deps,
     cpp_args: gpr_optim_args,
     link_with: gpr_optim_link_with,
+    link_whole: core_math_project.get_variable('core_math_lib'),
     link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     build_rpath: env_libdir,

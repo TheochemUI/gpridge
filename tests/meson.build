@@ -1124,6 +1124,7 @@ foreach slow_test : [
         'test_gpr',
         files(
             'gpr/ml/GaussianProcessRegressionTest.cpp',
+            'gpr/numerics/PortableMathTest.cpp',
             'gpr/ml/QuadraticEvidenceTest.cpp',
         ),
     ],
