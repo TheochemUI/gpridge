@@ -603,7 +603,7 @@ struct CliArgs {
     double scalefree_tau = 0.5;             // --scalefree-tau
     bool ls_prior = true;                   // --ls-prior (default on; Karvonen)
     bool lognormal_magn_prior = false;      // --gp-lognormal-magn-prior
-    bool ls_seed_chemical_floor = false;     // --gp-ls-seed-chemical-floor
+    bool ls_seed_chemical_floor = false;    // --gp-ls-seed-chemical-floor
     bool principled_nugget = true;          // --principled-nugget (Marchildon)
     bool subset_failure_escalation = true;  // --gp-subset-failure-escalation
     double gp_initial_log_move = 1.0;       // --gp-initial-log-move
@@ -3635,10 +3635,11 @@ static int runGprn(int argc, char** argv)
                              "correspondence, Hausdorff distance "
                           << assign.hausdorff << " A)\n";
             } else {
-                std::cout << "Endpoint assignment: product rigidly aligned onto "
-                             "the reactant frame (identity atom correspondence, "
-                             "Hausdorff distance "
-                          << assign.hausdorff << " A";
+                std::cout
+                    << "Endpoint assignment: product rigidly aligned onto "
+                       "the reactant frame (identity atom correspondence, "
+                       "Hausdorff distance "
+                    << assign.hausdorff << " A";
                 if (assign.bond_graph_kept_identity)
                     std::cout << "; min-distance re-pairing rejected: "
                               << assign.bond_changes_assigned
@@ -3689,8 +3690,8 @@ static int runGprn(int argc, char** argv)
     moving_file_index.reserve(reactant.moving_atoms.size());
     for (std::size_t i = 0; i < reactant.moving_atoms.size(); ++i) {
         const bool reactant_moves = reactant.moving_atoms[i] != 0;
-        const bool product_moves = i < product.moving_atoms.size() &&
-                                   product.moving_atoms[i] != 0;
+        const bool product_moves =
+            i < product.moving_atoms.size() && product.moving_atoms[i] != 0;
         if (reactant_moves || product_moves)
             moving_file_index.push_back(static_cast<int>(i));
     }
@@ -4155,8 +4156,8 @@ static int runGprn(int argc, char** argv)
     auto oracle = make_oracle();
     if (!moving_file_index.empty()) {
         const auto full_oracle = oracle;
-        oracle = [full_oracle, full_reactant_positions, moving_file_index](
-                     const Eigen::VectorXd& moving)
+        oracle = [full_oracle, full_reactant_positions,
+                  moving_file_index](const Eigen::VectorXd& moving)
             -> std::pair<double, Eigen::VectorXd> {
             Eigen::VectorXd full = full_reactant_positions;
             for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
