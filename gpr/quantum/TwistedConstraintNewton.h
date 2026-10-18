@@ -20,4 +20,13 @@ TwistedConstraintStep solveTwistedConstraints(
     const std::vector<Eigen::VectorXd> &gradient,
     const std::vector<Eigen::MatrixXd> &normals, double coupling,
     const Eigen::MatrixXd &twist, const Eigen::VectorXd &correction);
+
+// Symmetric matrix link coupling: neighbour blocks are -coupling; the closing
+// link is -coupling*twist. Coincident short-ring contributions add explicitly.
+TwistedConstraintStep solveTwistedConstraints(
+    const std::vector<Eigen::MatrixXd> &diagonal,
+    const std::vector<Eigen::VectorXd> &gradient,
+    const std::vector<Eigen::MatrixXd> &normals,
+    const Eigen::MatrixXd &coupling, const Eigen::MatrixXd &twist,
+    const Eigen::VectorXd &correction);
 }
