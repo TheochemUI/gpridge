@@ -2156,14 +2156,14 @@ public:
     {
         return hssvd_objective_trace_basis_.size() > 0;
     }
-    [[nodiscard]] Eigen::Index hssvdObjectivePendingReplicatedEntriesForTesting()
-        const noexcept
+    [[nodiscard]] Eigen::Index
+    hssvdObjectivePendingReplicatedEntriesForTesting() const noexcept
     {
         return hssvd_objective_pending_covariance_.size();
     }
 #ifdef GPR_LINALG_SCALAPACK
-    [[nodiscard]] std::size_t hssvdObjectivePendingDistributedCapacityForTesting()
-        const noexcept
+    [[nodiscard]] std::size_t
+    hssvdObjectivePendingDistributedCapacityForTesting() const noexcept
     {
         return hssvd_objective_pending_owned_.capacity();
     }
@@ -2299,8 +2299,7 @@ public:
     {
         calculateInlaModeLogBounds(theta_seed, min_lengthscale, lower, upper);
     }
-    [[nodiscard]] double inlaMinimumLengthScaleForTesting(
-        double range_x) const
+    [[nodiscard]] double inlaMinimumLengthScaleForTesting(double range_x) const
     {
         return inlaMinimumLengthScale(range_x);
     }
