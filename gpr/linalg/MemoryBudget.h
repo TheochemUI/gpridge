@@ -97,8 +97,8 @@ inline AvailableMemory readAvailableMemory(
 /// unknown; zero means the allocation has exhausted a measured limit.
 inline AvailableMemory availableHostBudget()
 {
-    return memory_budget_detail::readAvailableMemory("/proc/meminfo", "/proc/self/cgroup",
-                                       "/sys/fs/cgroup");
+    return memory_budget_detail::readAvailableMemory(
+        "/proc/meminfo", "/proc/self/cgroup", "/sys/fs/cgroup");
 }
 
 /// Compatibility query: zero represents unknown or exhausted availability.
