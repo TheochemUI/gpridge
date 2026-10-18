@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "HarmonicReference.h"
 #include <Eigen/Eigenvalues>
+#include <Eigen/Cholesky>
+#include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -15,14 +18,47 @@ void symmetric(const Eigen::MatrixXd& matrix, Eigen::Index dimension) {
         throw std::invalid_argument("Finite matching symmetric curvature required");
 }
 }
+Eigen::MatrixXd stationaryBathReference(
+    const Eigen::MatrixXd& hessian, const Eigen::MatrixXd& directions) {
+    const auto d=hessian.rows(), k=directions.cols();
+    if (!d || !k || k>d || directions.rows()!=d || !directions.allFinite())
+        throw std::invalid_argument("Finite nonempty matching reaction directions required");
+    symmetric(hessian,d);
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(directions);
+    if (qr.rank()!=k)
+        throw std::invalid_argument("Independent reaction directions required");
+    const Eigen::MatrixXd q=qr.householderQ()*Eigen::MatrixXd::Identity(d,d);
+    const Eigen::MatrixXd v=q.leftCols(k), w=q.rightCols(d-k);
+    const Eigen::MatrixXd a=v.transpose()*hessian*v;
+    const double tolerance=128*std::numeric_limits<double>::epsilon()*d*hessian.norm();
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> gram(a);
+    if (gram.info()!=Eigen::Success || !gram.eigenvalues().allFinite() ||
+        gram.eigenvalues().maxCoeff()>=-tolerance)
+        throw std::invalid_argument("Reaction restriction must be resolved negative definite");
+    if (k==d) return Eigen::MatrixXd::Zero(d,d);
+    const Eigen::MatrixXd b=v.transpose()*hessian*w;
+    const Eigen::MatrixXd schur=w.transpose()*hessian*w-b.transpose()*a.ldlt().solve(b);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> bath(.5*(schur+schur.transpose()));
+    if (bath.info()!=Eigen::Success || !bath.eigenvalues().allFinite() ||
+        bath.eigenvalues().minCoeff() < -tolerance)
+        throw std::invalid_argument("Reaction span leaves an unstable bath direction");
+    const Eigen::MatrixXd factor=w*bath.eigenvectors()*
+        bath.eigenvalues().cwiseMax(0.).cwiseSqrt().asDiagonal();
+    const Eigen::MatrixXd result=factor*factor.transpose();
+    if (!result.allFinite()) throw std::overflow_error("Nonfinite stationary bath reference");
+    return result;
+}
 HarmonicReference::HarmonicReference(Eigen::MatrixXd curvature, double duration)
     : curvature_(std::move(curvature)) {
     if (!curvature_.rows()) throw std::invalid_argument("Nonempty reference required");
     symmetric(curvature_,curvature_.rows());
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(curvature_);
+    const double tolerance=128*std::numeric_limits<double>::epsilon()*curvature_.rows()*curvature_.norm();
     if (eigen.info()!=Eigen::Success || !eigen.eigenvalues().allFinite() ||
-        eigen.eigenvalues().minCoeff()<0)
+        eigen.eigenvalues().minCoeff() < -tolerance)
         throw std::invalid_argument("Harmonic reference must be positive semidefinite");
+    if (eigen.eigenvalues().minCoeff()<0)
+        curvature_=eigen.eigenvectors()*eigen.eigenvalues().cwiseMax(0.).asDiagonal()*eigen.eigenvectors().transpose();
     kernel_=gaussian::exactSegment(curvature_,duration);
 }
 HarmonicLinkEvaluation HarmonicReference::evaluate(
