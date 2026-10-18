@@ -1547,7 +1547,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
         AlignedBuffer row_store, col_store;
         double* row = nullptr;
         double* col = nullptr;
-        std::vector<int> rows, cols, counts, displacements;
+        std::vector<int> rows, cols;
         std::vector<std::size_t> row_offset, col_slot, chunk_offset;
     };
     const int group = std::max(1, choleskyPanelGroup().load());
@@ -1651,49 +1651,27 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
         }
         p.chunk_offset[static_cast<std::size_t>(g.nprow)] = col_size;
         p.col = p.col_store.reserve(col_size);
-        for (int j = first_col; j < tiles; j += g.npcol) {
-            if (g.ownerRow(j) != g.myrow) continue;
-            // Panel rows of this process row ascend in steps of nprow.
-            const std::size_t q =
-                static_cast<std::size_t>((j - p.rows.front()) / g.nprow);
-            std::copy_n(p.row + p.row_offset[q],
+        for (int r = 0; r < g.nprow; ++r) {
+            const std::size_t begin =
+                p.chunk_offset[static_cast<std::size_t>(r)];
+            const std::size_t chunk =
+                p.chunk_offset[static_cast<std::size_t>(r) + 1] - begin;
+            if (chunk == 0) continue;
+            if (g.myrow == r) {
+                for (int j = first_col; j < tiles; j += g.npcol) {
+                    if (g.ownerRow(j) != r) continue;
+                    // Panel rows of this process row ascend in steps of
+                    // nprow from rows[0].
+                    const std::size_t q = static_cast<std::size_t>(
+                        (j - p.rows.front()) / g.nprow);
+                    std::copy_n(
+                        p.row + p.row_offset[q],
                         static_cast<std::size_t>(g.span(j, n)) * bk,
                         p.col + p.col_slot[static_cast<std::size_t>(j)]);
-        }
-        if (g.nprow == 1 || col_size == 0) return;
-        if (col_size <=
-            static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-            p.counts.resize(static_cast<std::size_t>(g.nprow));
-            p.displacements.resize(static_cast<std::size_t>(g.nprow));
-            for (int r = 0; r < g.nprow; ++r) {
-                const std::size_t begin =
-                    p.chunk_offset[static_cast<std::size_t>(r)];
-                p.displacements[static_cast<std::size_t>(r)] =
-                    static_cast<int>(begin);
-                p.counts[static_cast<std::size_t>(r)] = static_cast<int>(
-                    p.chunk_offset[static_cast<std::size_t>(r) + 1] - begin);
-            }
-            // Every process contributes its own disjoint panel segment.
-            // Gathering moves the stored doubles without changing any
-            // arithmetic or requiring a broadcast from each process row.
-            MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DOUBLE, p.col, p.counts.data(),
-                           p.displacements.data(), MPI_DOUBLE, comms.col);
-        } else {
-            // MPI's integer displacements cannot address this whole panel.
-            // Bounded broadcasts address each segment relative to its start.
-            const std::size_t limit =
-                static_cast<std::size_t>(std::numeric_limits<int>::max());
-            for (int r = 0; r < g.nprow; ++r) {
-                std::size_t begin = p.chunk_offset[static_cast<std::size_t>(r)];
-                const std::size_t end =
-                    p.chunk_offset[static_cast<std::size_t>(r) + 1];
-                while (begin < end) {
-                    const int count =
-                        static_cast<int>(std::min(end - begin, limit));
-                    MPI_Bcast(p.col + begin, count, MPI_DOUBLE, r, comms.col);
-                    begin += static_cast<std::size_t>(count);
                 }
             }
+            MPI_Bcast(p.col + begin, static_cast<int>(chunk), MPI_DOUBLE, r,
+                      comms.col);
         }
     };
 
