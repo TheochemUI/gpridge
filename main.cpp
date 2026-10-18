@@ -2362,8 +2362,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
         // its own phase durations in the detailed metrics below.
         for (int rank = 0; rank < fit_ranks; ++rank)
             reported_fit_seconds = std::max(
-                reported_fit_seconds,
-                all_metrics[rank * local_metrics.size()]);
+                reported_fit_seconds, all_metrics[rank * local_metrics.size()]);
         report << std::setprecision(17);
         const auto number = [&](double value) {
             if (std::isfinite(value))
@@ -3065,7 +3064,8 @@ static int runGprd(int argc, char** argv)
             rgpot::fortranpots::EAMAlPot eam;
             auto potential = pot::PotentialWrapper::from_rgpot(eam);
             execute_search(potential);
-        } else if (cli.potential == "tersoff" || cli.potential == "tersoff_si") {
+        } else if (cli.potential == "tersoff" ||
+                   cli.potential == "tersoff_si") {
             rgpot::fortranpots::TersoffPot tersoff;
             auto potential = pot::PotentialWrapper::from_rgpot(tersoff);
             execute_search(potential);
