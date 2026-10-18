@@ -10384,7 +10384,10 @@ GPNEBResult runGpOieNeb(
             return true;
         };
         auto refreshAllGpPath = [&]() {
-            return refreshGpPath(/*preserve_evaluated=*/false);
+            // Measured geometries keep the oracle gradient. Replacing it
+            // with the surrogate before any step walks the band on a force
+            // the model has not matched.
+            return refreshGpPath(/*preserve_evaluated=*/true);
         };
         // probeChainVariance dispatches per-image vs global GPs by
         // localEligible. The per-image path acquires an image
@@ -11461,12 +11464,37 @@ GPNEBResult runGpOieNeb(
                 kernel_support_break_image > 0 &&
                 (config.kernel_support_freezes_band ||
                  kernel_blocks_everything);
+            double max_atom_from_outer_start = 0.0;
+            int cartesian_cap_image = -1;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                const Eigen::VectorXd& now = path.image(i).positions;
+                const Eigen::VectorXd& start = outer_start_image_positions[i];
+                if (now.size() != start.size() || now.size() < 3 ||
+                    now.size() % 3 != 0) {
+                    continue;
+                }
+                for (Eigen::Index atom = 0; atom < now.size(); atom += 3) {
+                    const double motion =
+                        (now.segment<3>(atom) - start.segment<3>(atom)).norm();
+                    if (motion > max_atom_from_outer_start) {
+                        max_atom_from_outer_start = motion;
+                        cartesian_cap_image = i;
+                    }
+                }
+            }
+            const bool cartesian_cap = detail::unvalidatedSurrogateMotionExceeded(
+                max_atom_from_outer_start, band_max_step,
+                measured_variance_error, config.conv_tol);
             // A support-blocked image owns the boundary acquisition ahead
             // of ordinary geometric drift, so its missing observations
             // cannot be displaced by a supported image's longer motion.
             if (kernel_stops_band) {
                 max_drift_image = kernel_support_break_image;
                 max_cumulative_drift = trust_threshold;
+            } else if (cartesian_cap && cartesian_cap_image > 0) {
+                max_drift_image = cartesian_cap_image;
+                if (!(max_cumulative_drift > 0.0))
+                    max_cumulative_drift = max_atom_from_outer_start;
             }
             // With the anchored budget retired
             // (use_drift_budget=false) the inner loop relaxes to
@@ -11519,7 +11547,7 @@ GPNEBResult runGpOieNeb(
                   max_cumulative_drift > trust_threshold &&
                   max_drift_image > 0) ||
                  (config.use_drift_budget && cumulative_travel_break) ||
-                 kernel_stops_band);
+                 kernel_stops_band || cartesian_cap);
             if (drift_break) {
                 drift_diagnostic_image = max_drift_image;
                 drift_diagnostic_distance = max_cumulative_drift;
