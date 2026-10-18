@@ -34,7 +34,7 @@ TwistedTraceResult traceDeterminant(const std::vector<Segment> &segments,
   if (segments.size() > static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max() / d))
     throw std::overflow_error("Twisted trace dimension exceeds index range");
 
-  const Matrix endpoint = segments.front().A + twist.transpose() * segments.back().A * twist;
+  const Matrix endpoint = segments.front().A + twist.transpose() * segments.back().rightEndpoint() * twist;
   Matrix correction;
   if (segments.size() == 1) {
     correction = segments.front().L * twist + twist.transpose() * segments.front().L.transpose();

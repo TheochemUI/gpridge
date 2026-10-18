@@ -91,16 +91,17 @@ Factorization::Factorization(const std::vector<Segment> &segments) {
   dimension_ = segments.front().A.rows();
   for (const auto &segment : segments) {
     requireSymmetric(segment.A);
+    requireSymmetric(segment.rightEndpoint());
     requireSymmetric(segment.L);
-    if (segment.A.rows() != dimension_ || segment.L.rows() != dimension_ ||
+    if (segment.A.rows() != dimension_ || segment.rightEndpoint().rows() != dimension_ || segment.L.rows() != dimension_ ||
         !std::isfinite(segment.logDetL) || !(segment.duration > 0) || !std::isfinite(segment.duration))
       throw std::invalid_argument("Inconsistent segment dimensions or normalization");
     logDetL_ += segment.logDetL;
     duration_ += segment.duration;
   }
   for (std::size_t i = 0; i + 1 < segments.size(); ++i) {
-    Matrix pivot = segments[i].A + segments[i + 1].A;
-    double arithmeticScale = magnitude(segments[i].A) + magnitude(segments[i + 1].A) +
+    Matrix pivot = segments[i].rightEndpoint() + segments[i + 1].A;
+    double arithmeticScale = magnitude(segments[i].rightEndpoint()) + magnitude(segments[i + 1].A) +
       magnitude(segments[i].L) + magnitude(segments[i + 1].L);
     if (i) {
       const Matrix correction = segments[i].L.transpose() * pivots_.back().solve(segments[i].L);
