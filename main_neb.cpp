@@ -447,6 +447,7 @@ struct CliArgs {
         gpr::neb::GPNEBConfig{}.band_certificate_force_scale;
     bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_nonperiodic = false;
+    double gp_frozen_activation_distance = 0.0;  // --gp-frozen-activation-distance
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
     bool gp_additive_pair_residuals = false;  // --gp-additive-pair-residuals
@@ -1092,6 +1093,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use an isolated molecular GP and band independently of the CON vacuum "
      "box. Exclude molecular rigid rotations in dimer searches. Default "
      "false."},
+    {"GP model", "--gp-frozen-activation-distance <angstrom>",
+     "Radius around the moving atoms within which frozen atoms enter the "
+     "kernel. Zero keeps the loader default of 5 A."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
      "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
      "unbounded inverse distances for a molecule and, in a periodic "
@@ -1956,6 +1960,8 @@ CliArgs parseCli(int argc, char** argv)
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
+    doubleOpt("--gp-frozen-activation-distance",
+              a.gp_frozen_activation_distance);
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
     boolOpt("--gp-additive-pair-residuals", a.gp_additive_pair_residuals);
@@ -2228,6 +2234,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("gp_environment_types", cstr(a.gp_environment_types));
     add("gp_population_prior", cstr(a.gp_population_prior));
     add("gp_nonperiodic", bstr(a.gp_nonperiodic));
+    add("gp_frozen_activation_distance", dstr(a.gp_frozen_activation_distance));
     add("gp_manifold_chart", bstr(a.gp_manifold_chart));
     add("reactant_file", cstr(a.reactant_file));
     add("product_file", cstr(a.product_file));
@@ -2705,13 +2712,15 @@ makeGpSetup(
     bool profile_gradient_split, double gp_opt_tol = 1e-3,
     int gp_report_level = 0, const char* product_path = nullptr,
     bool reactive_types = false, bool gp_nonperiodic = false,
-    std::function<void(gpr::InputParameters&)> configure_parameters = {})
+    std::function<void(gpr::InputParameters&)> configure_parameters = {},
+    double frozen_activation_distance = 0.0)
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
             profile_energy_split, profile_gradient_split, gp_opt_tol,
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
-            configure_parameters = std::move(configure_parameters)](
+            configure_parameters = std::move(configure_parameters),
+            frozen_activation_distance](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
@@ -2742,6 +2751,9 @@ makeGpSetup(
         gpr::Coord R_init;
         std::vector<int> reactive_atoms;
         params.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
+        // The loader activates the frozen atoms, so the radius is set first.
+        if (frozen_activation_distance > 0.0)
+            params.actdist_fro.value = frozen_activation_distance;
         gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params,
                                                  product_cf, &reactive_atoms);
         if (product_cf) {
@@ -4299,7 +4311,7 @@ static int runGprn(int argc, char** argv)
             cli.profile_predict_mean, cli.profile_energy_split,
             cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
             cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic,
-            std::move(configure_parameters));
+            std::move(configure_parameters), cli.gp_frozen_activation_distance);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every
