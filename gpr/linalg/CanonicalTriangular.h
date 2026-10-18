@@ -1661,8 +1661,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                         p.col + p.col_slot[static_cast<std::size_t>(j)]);
         }
         if (g.nprow == 1 || col_size == 0) return;
-        if (col_size <= static_cast<std::size_t>(
-                            std::numeric_limits<int>::max())) {
+        if (col_size <=
+            static_cast<std::size_t>(std::numeric_limits<int>::max())) {
             p.counts.resize(static_cast<std::size_t>(g.nprow));
             p.displacements.resize(static_cast<std::size_t>(g.nprow));
             for (int r = 0; r < g.nprow; ++r) {
@@ -1676,9 +1676,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             // Every process contributes its own disjoint panel segment.
             // Gathering moves the stored doubles without changing any
             // arithmetic or requiring a broadcast from each process row.
-            MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DOUBLE, p.col,
-                           p.counts.data(), p.displacements.data(), MPI_DOUBLE,
-                           comms.col);
+            MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DOUBLE, p.col, p.counts.data(),
+                           p.displacements.data(), MPI_DOUBLE, comms.col);
         } else {
             // MPI's integer displacements cannot address this whole panel.
             // Bounded broadcasts address each segment relative to its start.
