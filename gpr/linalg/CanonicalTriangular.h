@@ -44,6 +44,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -858,11 +859,13 @@ inline void solveLowerFactor(DistributedState& st, const double* L,
  * diagonal (tiles above the diagonal hold zero), in the layout of desc.
  * L is the lower Cholesky factor in the same layout; upper, when given, is
  * its transpose from transposeFactor, which is otherwise built and dropped.
+ * Cache presence is independent of the local pointer: a rank with no matrix
+ * columns has an empty cached transpose and can pass an engaged null pointer.
  */
 inline void choleskyInverseLower(DistributedState& st, const double* L,
                                  const int* desc, int n,
                                  std::vector<double>& inverse,
-                                 const double* upper = nullptr)
+                                 std::optional<const double*> upper = std::nullopt)
 {
     const TileGeometry g = geometryOf(st, desc);
     const std::size_t local_size =
@@ -883,8 +886,8 @@ inline void choleskyInverseLower(DistributedState& st, const double* L,
     }
     // X = L^{-1} (lower triangular), then Y = L^{-T} X.
     trsm(st, Triangle::Lower, L, desc, inverse.data(), desc, n, n, true);
-    if (upper != nullptr) {
-        trsm(st, Triangle::Upper, upper, desc, inverse.data(), desc, n, n,
+    if (upper.has_value()) {
+        trsm(st, Triangle::Upper, *upper, desc, inverse.data(), desc, n, n,
              true);
         return;
     }
