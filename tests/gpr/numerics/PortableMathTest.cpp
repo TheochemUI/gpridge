@@ -8,8 +8,8 @@
 #include <cstdint>
 #include <limits>
 
-#include "../../../gpr/numerics/PortableMath.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
+#include "../../../gpr/numerics/PortableMath.h"
 
 namespace {
 // Reference values are rounded from evaluations at 200 decimal digits.
@@ -75,21 +75,21 @@ TEST(PortableMathTest, OperatorPredictionAndTrainingUseRoundedExponentials)
     // The references round that binary64 exponent at 180 decimal digits,
     // then evaluate the analytic energy-only quadratic and its derivative.
     const double cases[][4] = {
-        {0x1.0bac710cb295fp-2, 0x1.a62485b9ace87p-6,
-         0x1.06989216e6b3ap+1, 0x1.82200a58c5f83p-2},
-        {0x1.4ca57a786c226p-2, 0x1.7f42ca2527ed7p-4,
-         0x1.17f42ca2527edp+1, 0x1.c5fb6e8a1da25p-1},
-        {0x1.8f4f0d844d014p-2, 0x1.8ba79d1d9c528p-3,
-         0x1.3174f3a3b38a5p+1, 0x1.453e51b22e56cp+0},
-        {0x1.a88ce703afb7ep-2, 0x1.de4b758b14ad2p-3,
-         0x1.3bc96eb16295ap+1, 0x1.5bd0617100578p+0},
+        {0x1.0bac710cb295fp-2, 0x1.a62485b9ace87p-6, 0x1.06989216e6b3ap+1,
+         0x1.82200a58c5f83p-2},
+        {0x1.4ca57a786c226p-2, 0x1.7f42ca2527ed7p-4, 0x1.17f42ca2527edp+1,
+         0x1.c5fb6e8a1da25p-1},
+        {0x1.8f4f0d844d014p-2, 0x1.8ba79d1d9c528p-3, 0x1.3174f3a3b38a5p+1,
+         0x1.453e51b22e56cp+0},
+        {0x1.a88ce703afb7ep-2, 0x1.de4b758b14ad2p-3, 0x1.3bc96eb16295ap+1,
+         0x1.5bd0617100578p+0},
     };
-    for (const auto& values : cases) {
+    for (const auto& values: cases) {
         SCOPED_TRACE(values[0]);
         covariance.setLengthScale(values[0]);
         Eigen::VectorXd quadratic = Eigen::VectorXd::Zero(2);
         covariance.trainingGradientAlphaK(positions, weights.head(2), weights,
-                                         quadratic);
+                                          quadratic);
         EXPECT_EQ(quadratic(0), values[2]);
         EXPECT_EQ(quadratic(1), values[3]);
 
@@ -99,12 +99,12 @@ TEST(PortableMathTest, OperatorPredictionAndTrainingUseRoundedExponentials)
         alpha(0) = 1.0;
         Eigen::VectorXd energy = Eigen::VectorXd::Zero(1);
         gpr::Coord gradient = gpr::Coord::Zero(1, 6);
-        covariance.predictMeanAlphaK(train, query, alpha.head(1), alpha,
-                                    energy, gradient);
+        covariance.predictMeanAlphaK(train, query, alpha.head(1), alpha, energy,
+                                     gradient);
         EXPECT_EQ(energy(0), values[1]);
         gpr::SexpatCF::PreparedAlphaK prepared;
-        ASSERT_TRUE(covariance.prepareAlphaK(train, alpha.head(1), alpha,
-                                           prepared));
+        ASSERT_TRUE(
+            covariance.prepareAlphaK(train, alpha.head(1), alpha, prepared));
         energy.setZero();
         gradient.setZero();
         covariance.predictMeanAlphaKPrepared(prepared, query, energy, gradient);
