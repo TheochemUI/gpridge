@@ -7752,7 +7752,8 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_DOUBLE_EQ(subset.E(0, 1), anchors.E(0, 3));
 }
 
-TEST_F(GaussianProcessRegressionTest, PairLocalCovarianceLeavesFallbackFactorsEmpty)
+TEST_F(GaussianProcessRegressionTest,
+       PairLocalCovarianceLeavesFallbackFactorsEmpty)
 {
     configureTrainingGeometryModel(*this, conf_info);
     setPairLocalTiles(true);
@@ -7777,12 +7778,14 @@ TEST_F(GaussianProcessRegressionTest, PairLocalCovarianceLeavesFallbackFactorsEm
     ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
         eager, x1, x1_ind, expected, true, true));
     EXPECT_EQ((actual - expected).norm(), 0.0);
-    std::weak_ptr<LazyFactoredTrainingGeometry> lifetime = geometry.lazy_factors;
+    std::weak_ptr<LazyFactoredTrainingGeometry> lifetime =
+        geometry.lazy_factors;
     geometry.clear();
     EXPECT_TRUE(lifetime.expired());
 }
 
-TEST_F(GaussianProcessRegressionTest, LazyFallbackKeepsGeometryAndSupportsConcurrentReaders)
+TEST_F(GaussianProcessRegressionTest,
+       LazyFallbackKeepsGeometryAndSupportsConcurrentReaders)
 {
     configureTrainingGeometryModel(*this, conf_info);
     setPairLocalTiles(true);
@@ -7792,11 +7795,12 @@ TEST_F(GaussianProcessRegressionTest, LazyFallbackKeepsGeometryAndSupportsConcur
     const auto* block = geometry.find(1, 1);
     ASSERT_NE(block, nullptr);
     FactoredTrainingGeometry eager;
-    ASSERT_TRUE(buildFactoredTrainingGeometry(
-        conf_info, geometry.x_loc_by_dim[0], eager));
+    ASSERT_TRUE(buildFactoredTrainingGeometry(conf_info,
+                                              geometry.x_loc_by_dim[0], eager));
     SexpatCF::CrossBlockGeometry expected;
     ASSERT_TRUE(buildCrossBlockDerivativesFactored(
-        eager, block->block_n, block->block_m, block->derivative_options, expected));
+        eager, block->block_n, block->block_m, block->derivative_options,
+        expected));
     auto changed = conf_info;
     changed.pair_cutoff = 0.01;
     changed.pair_cutoff_width = 0.002;
@@ -7806,7 +7810,8 @@ TEST_F(GaussianProcessRegressionTest, LazyFallbackKeepsGeometryAndSupportsConcur
         readers.push_back(std::async(std::launch::async, [&] {
             SexpatCF::CrossBlockGeometry scratch;
             if (resolveTrainingBlockGeometry(getSexpAtCovarianceFunction(),
-                                             geometry, *block, scratch) == nullptr)
+                                             geometry, *block,
+                                             scratch) == nullptr)
                 return SexpatCF::CrossBlockGeometry{};
             return scratch;
         }));
@@ -7819,14 +7824,16 @@ TEST_F(GaussianProcessRegressionTest, LazyFallbackKeepsGeometryAndSupportsConcur
                            &SexpatCF::CrossBlockGeometry::d12}) {
             ASSERT_EQ((actual.*member).size(), (expected.*member).size());
             for (std::size_t i = 0; i < (expected.*member).size(); ++i)
-                EXPECT_EQ(((actual.*member)[i] - (expected.*member)[i]).norm(), 0.0);
+                EXPECT_EQ(((actual.*member)[i] - (expected.*member)[i]).norm(),
+                          0.0);
         }
     }
     EXPECT_TRUE(geometry.lazy_factors->factors.valid);
     EXPECT_EQ((geometry.lazy_factors->factors.Q - eager.Q).norm(), 0.0);
 }
 
-TEST_F(GaussianProcessRegressionTest, LazyFallbackPreservesObjectiveAndGradientExactly)
+TEST_F(GaussianProcessRegressionTest,
+       LazyFallbackPreservesObjectiveAndGradientExactly)
 {
     const auto inputs = configureTrainingGeometryModel(*this, conf_info);
     setPairLocalTiles(true);
@@ -7840,8 +7847,10 @@ TEST_F(GaussianProcessRegressionTest, LazyFallbackPreservesObjectiveAndGradientE
     Eigen::VectorXd expected_gradient, actual_gradient;
     EnergyAndGradient expected(expected_energy, expected_gradient);
     EnergyAndGradient actual(actual_energy, actual_gradient);
-    evaluateEnergyAndGradientFromGeometry(inputs.w, eager, x1, x1_ind, inputs.y, expected);
-    evaluateEnergyAndGradientFromGeometry(inputs.w, geometry, x1, x1_ind, inputs.y, actual);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, eager, x1, x1_ind, inputs.y,
+                                          expected);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, geometry, x1, x1_ind,
+                                          inputs.y, actual);
     EXPECT_EQ(expected_energy, actual_energy);
     ASSERT_EQ(expected_gradient.size(), actual_gradient.size());
     EXPECT_EQ((expected_gradient - actual_gradient).norm(), 0.0);
