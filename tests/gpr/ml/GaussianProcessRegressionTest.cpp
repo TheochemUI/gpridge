@@ -6203,33 +6203,35 @@ TEST_F(GaussianProcessRegressionTest,
 
     this->setPairLocalTiles(false);
     gpr::TrainingKernelGeometry dense_geometry;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x1, x1_ind, dense_geometry));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(x1, x1_ind, dense_geometry));
     double dense_energy = 0.0;
     Eigen::VectorXd dense_gradient;
     gpr::EnergyAndGradient reference(dense_energy, dense_gradient);
-    this->evaluateEnergyAndGradientFromGeometry(
-        inputs.w, dense_geometry, x1, x1_ind, inputs.y, reference);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, dense_geometry, x1,
+                                                x1_ind, inputs.y, reference);
     ASSERT_TRUE(std::isfinite(dense_energy));
     ASSERT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(),
               inputs.y.size() * inputs.y.size());
 
     this->setPairLocalTiles(true);
     gpr::TrainingKernelGeometry distributed_geometry;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(
-        x1, x1_ind, distributed_geometry));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(x1, x1_ind, distributed_geometry));
     this->resetDistributedTrainingCovarianceAssemblyCallsForTesting();
     double distributed_energy = 0.0;
     Eigen::VectorXd distributed_gradient;
     gpr::EnergyAndGradient result(distributed_energy, distributed_gradient);
-    this->evaluateEnergyAndGradientFromGeometry(
-        inputs.w, distributed_geometry, x1, x1_ind, inputs.y, result);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, distributed_geometry,
+                                                x1, x1_ind, inputs.y, result);
     ASSERT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(), 1u);
     EXPECT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(), 0);
     int descriptor[9];
     state.make_desc(static_cast<int>(inputs.y.size()),
                     static_cast<int>(inputs.y.size()), descriptor);
-    const auto owned_entries = static_cast<std::size_t>(descriptor[8]) *
-                               state.local_cols(static_cast<int>(inputs.y.size()));
+    const auto owned_entries =
+        static_cast<std::size_t>(descriptor[8]) *
+        state.local_cols(static_cast<int>(inputs.y.size()));
     EXPECT_EQ(this->hssvdObjectivePendingDistributedCapacityForTesting(),
               owned_entries);
     EXPECT_FALSE(this->hssvdObjectiveTraceBasisMaterializedForTesting());
