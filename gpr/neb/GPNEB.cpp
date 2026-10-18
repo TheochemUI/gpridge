@@ -6174,7 +6174,8 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
       fixed_image_index_(fixed_image_index),
       active_images_(std::move(active_images))
 {
-    if (geodesic_.n_atoms > 1 && geodesic_.min_distance_ratio_limit > 0.0 &&
+    if ((geodesic_.n_atoms > 1 || hasFrozenContacts()) &&
+        geodesic_.min_distance_ratio_limit > 0.0 &&
         geodesic_.min_distance_ratio_limit < 1.0) {
         const double endpoint_floor =
             geodesic_.min_distance_ratio_limit *
@@ -6183,12 +6184,31 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
                      geometry::minimumPairDistance(
                          path_.image(path_.numImages() - 1).positions,
                          geodesic_.cell));
-        contact_floor_ = geometry::ElementPairContactFloor(
-            endpoint_floor, static_cast<int>(geodesic_.atomic_numbers.size()) ==
-                                    geodesic_.n_atoms
-                                ? geodesic_.atomic_numbers
-                                : std::vector<int>{});
+        std::vector<int> floor_numbers;
+        if (static_cast<int>(geodesic_.atomic_numbers.size()) ==
+            geodesic_.n_atoms) {
+            floor_numbers = geodesic_.atomic_numbers;
+            // The fixed atoms follow the moving ones, so the floor's
+            // moving_count marks the boundary and frozen-frozen pairs stay
+            // out of it.
+            if (hasFrozenContacts())
+                floor_numbers.insert(floor_numbers.end(),
+                                     geodesic_.frozen_atomic_numbers.begin(),
+                                     geodesic_.frozen_atomic_numbers.end());
+        }
+        contact_floor_ =
+            geometry::ElementPairContactFloor(endpoint_floor, floor_numbers);
     }
+}
+
+bool NEBBandObjective::hasFrozenContacts() const noexcept
+{
+    return !geodesic_.frozen_atomic_numbers.empty() &&
+           geodesic_.frozen_positions.size() ==
+               3 * static_cast<Eigen::Index>(
+                       geodesic_.frozen_atomic_numbers.size()) &&
+           static_cast<int>(geodesic_.atomic_numbers.size()) ==
+               geodesic_.n_atoms;
 }
 
 void NEBBandObjective::setActiveImages(std::vector<char> active_images)
@@ -6444,10 +6464,27 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                 const Eigen::Index offset =
                     static_cast<Eigen::Index>(i - 1) * per;
                 if (imageIsActive(i)) {
-                    if (contact_floor_.active())
+                    if (contact_floor_.active() && hasFrozenContacts()) {
+                        // The fixed atoms ride along unchanged in both
+                        // geometries, so they bound the moving ones and
+                        // never move themselves.
+                        const Eigen::Index n_frozen =
+                            geodesic_.frozen_positions.size();
+                        Eigen::VectorXd from(per + n_frozen);
+                        Eigen::VectorXd to(per + n_frozen);
+                        from << positions.segment(offset, per),
+                            geodesic_.frozen_positions;
+                        to << trial.segment(offset, per),
+                            geodesic_.frozen_positions;
+                        trial.segment(offset, per) =
+                            contact_floor_
+                                .limitStep(from, to, geodesic_.cell, per / 3)
+                                .head(per);
+                    } else if (contact_floor_.active()) {
                         trial.segment(offset, per) = contact_floor_.limitStep(
                             positions.segment(offset, per),
                             trial.segment(offset, per), geodesic_.cell);
+                    }
                     path_.pinFixedAtoms(trial.segment(offset, per));
                     continue;
                 }
@@ -7269,6 +7306,8 @@ std::vector<Eigen::VectorXd> proposeMeasuredNebStep(
     }
     geodesic.min_distance_ratio_limit = config.trust_ratio_at_limit;
     geodesic.atomic_numbers = config.atomic_numbers;
+    geodesic.frozen_positions = config.frozen_positions;
+    geodesic.frozen_atomic_numbers = config.frozen_atomic_numbers;
     geodesic.cell = config.cell;
 
     std::vector<char> active_images;
@@ -10661,6 +10700,8 @@ GPNEBResult runGpOieNeb(
         }
         geodesic_options.min_distance_ratio_limit = config.trust_ratio_at_limit;
         geodesic_options.atomic_numbers = domain_atomic_numbers;
+        geodesic_options.frozen_positions = config.frozen_positions;
+        geodesic_options.frozen_atomic_numbers = config.frozen_atomic_numbers;
         geodesic_options.cell = config.cell;
         const int adjacent_mep_live_ci_idx =
             detail::selectOieClimbingImageIndex(ci_active, path);

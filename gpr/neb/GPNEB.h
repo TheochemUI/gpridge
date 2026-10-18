@@ -361,6 +361,11 @@ struct GPNEBConfig {
     // per-element-pair contact floor of the band domain (the ZBL prior's
     // repulsion onset); empty falls back to the endpoint scalar bound.
     std::vector<int> atomic_numbers;
+    // Atoms of the frame the band does not move (fixed in the .con), as flat
+    // positions and atomic numbers. The contact floor holds the moving atoms
+    // off them as well as off each other; empty for a band of every atom.
+    Eigen::VectorXd frozen_positions;
+    std::vector<int> frozen_atomic_numbers;
     bool use_idpp = true;
     bool use_sidpp = false;  // sequential IDPP for initial path
     double sidpp_alpha = 0.33;
@@ -2784,6 +2789,9 @@ struct NEBBandObjectiveGeodesicOptions {
     // Atomic numbers (frame order) for the per-element-pair contact floor;
     // empty keeps the scalar endpoint bound alone.
     std::vector<int> atomic_numbers;
+    // Fixed atoms the moving atoms must also stay off (GPNEBConfig).
+    Eigen::VectorXd frozen_positions;
+    std::vector<int> frozen_atomic_numbers;
     std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
         internal_coordinates;
     // Minimum-interatomic-distance step limit (Goswami 2026 Eq. 5.3, r_limit
@@ -2893,6 +2901,7 @@ private:
     bool clean_ = false;
 
     [[nodiscard]] bool imageIsActive(int image_idx) const;
+    [[nodiscard]] bool hasFrozenContacts() const noexcept;
 };
 
 ProposalAcquisitionTarget holdOieUnsupportedImages(
