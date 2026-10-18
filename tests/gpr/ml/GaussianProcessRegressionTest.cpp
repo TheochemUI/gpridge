@@ -7920,6 +7920,52 @@ TEST_F(GaussianProcessRegressionTest,
               1e-8 * (1.0 + stored_theta.norm()));
 }
 
+TEST_F(GaussianProcessRegressionTest, GeometryCacheSpillPreservesEveryBit)
+{
+    struct RestoreEnvironment {
+        bool present = std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
+        std::string value = present ? std::getenv("GPR_GEOM_FORCE_STREAM") : "";
+        ~RestoreEnvironment()
+        {
+            if (present)
+                setenv("GPR_GEOM_FORCE_STREAM", value.c_str(), 1);
+            else
+                unsetenv("GPR_GEOM_FORCE_STREAM");
+        }
+    } restore_environment;
+    unsetenv("GPR_GEOM_FORCE_STREAM");
+    const auto inputs = configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(false);
+    TrainingKernelGeometry stored, spilled;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, stored, true));
+    ASSERT_FALSE(stored.streamed);
+    setenv("GPR_GEOM_FORCE_STREAM", "1", 1);
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, spilled, true));
+    ASSERT_TRUE(spilled.streamed);
+    EigenMatrix stored_covariance, spilled_covariance;
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        stored, x1, x1_ind, stored_covariance, true, true));
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        spilled, x1, x1_ind, spilled_covariance, true, true));
+    ASSERT_EQ(stored_covariance.rows(), spilled_covariance.rows());
+    ASSERT_EQ(stored_covariance.cols(), spilled_covariance.cols());
+    EXPECT_EQ(std::memcmp(stored_covariance.data(), spilled_covariance.data(),
+                          stored_covariance.size() * sizeof(double)), 0);
+
+    double stored_energy = 0.0, spilled_energy = 0.0;
+    Eigen::VectorXd stored_gradient, spilled_gradient;
+    EnergyAndGradient stored_result(stored_energy, stored_gradient);
+    EnergyAndGradient spilled_result(spilled_energy, spilled_gradient);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, stored, x1, x1_ind,
+                                          inputs.y, stored_result);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, spilled, x1, x1_ind,
+                                          inputs.y, spilled_result);
+    EXPECT_EQ(std::memcmp(&stored_energy, &spilled_energy, sizeof(double)), 0);
+    ASSERT_EQ(stored_gradient.size(), spilled_gradient.size());
+    EXPECT_EQ(std::memcmp(stored_gradient.data(), spilled_gradient.data(),
+                          stored_gradient.size() * sizeof(double)), 0);
+}
+
 TEST_F(GaussianProcessRegressionTest,
        StreamedGeometryUsesTheCovarianceConfiguration)
 {
