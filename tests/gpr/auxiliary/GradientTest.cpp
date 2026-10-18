@@ -328,5 +328,24 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
     }
 }
 
+TEST_F(GradientTest, MovingAtomGradientRejectsAnIndexPastTheMovingSet)
+{
+    aux::Gradient gradient;
+    gpr::Coord x(1, 6);
+    x.setZero();
+    gpr::FieldMatrixd length_scale(1, 1);
+    length_scale.setOnes();
+    gpr::FieldMatrixd field(1, 1);
+    gpr::Derivatives<gpr::FieldMatrixd*> derivatives{&field, nullptr, nullptr};
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> pairtype_derivatives;
+    std::vector<double> invr2;
+    std::vector<double> deriv2;
+    EXPECT_THROW(gradient.calculateGradientBetweenMovingAtoms(
+                     x, x, conf_info, length_scale, 0, 0, {5, 0},
+                     OptionsForGradCalculation::D1, derivatives,
+                     pairtype_derivatives, invr2, deriv2),
+                 std::invalid_argument);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
