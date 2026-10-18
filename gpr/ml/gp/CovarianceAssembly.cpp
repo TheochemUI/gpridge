@@ -1197,8 +1197,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                                     FieldMatrixd());
             out.x_loc_by_dim[0] = x_loc_0;
             if (pairLocalCoversGeometry(out)) {
-                out.lazy_factors = std::make_shared<LazyFactoredTrainingGeometry>(
-                    sexpat_cov_func->getConfInfo(), x_loc_0);
+                out.lazy_factors =
+                    std::make_shared<LazyFactoredTrainingGeometry>(
+                        sexpat_cov_func->getConfInfo(), x_loc_0);
             } else {
                 (void)buildFactoredTrainingGeometry(
                     sexpat_cov_func->getConfInfo(), x_loc_0, out.factors);
