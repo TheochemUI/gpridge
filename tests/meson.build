@@ -182,6 +182,7 @@ foreach quantum_case : [
     ['amplitude_continuation', 'AmplitudeContinuationTest.cpp'],
     ['saddle_family_rate', 'SaddleFamilyRateTest.cpp'],
     ['phase_plane_amplitude', 'PhasePlaneAmplitudeTest.cpp'],
+    ['cyclic_soft_mode', 'CyclicSoftModeTest.cpp'],
 ]
     quantum_executable = executable(
         'test_quantum_' + quantum_case[0],
