@@ -11305,7 +11305,7 @@ GPNEBResult runGpOieNeb(
             }
             if (measured_interior == interior_count &&
                 measured_band_force > config.conv_tol) {
-                const Eigen::VectorXd true_step = limitBandMotion(
+                const Eigen::VectorXd true_step = detail::limitBandMotion(
                     band_objective.force(), band_objective.imageDof(),
                     band_max_step);
                 if (true_step.size() == band_objective.positions().size() &&
