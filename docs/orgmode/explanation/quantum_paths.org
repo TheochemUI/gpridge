@@ -1,0 +1,152 @@
+#+TITLE: Potential-independent quantum paths and Gaussian fluctuations
+#+OPTIONS: toc:nil num:nil
+
+The C++ namespace =gpr::quantum= separates a potential from the imaginary-time
+path calculation. A potential supplies Cartesian energy and gradient callbacks
+and, optionally, a Cartesian Hessian. The same path and Gaussian fluctuation
+code accepts molecular, periodic, analytic and electronic-structure potentials.
+A model-specific example establishes behavior for that model; it does not define
+the mathematical interface.
+
+* Coordinates, units and boundary conditions
+
+=QuantumPotentialPath.h= exposes =PathPotential=, =MassMetric=,
+=AffinePathBoundary= and =optimizePotentialPath=. Gradients are derivatives of
+energy, not forces. =MassMetric= takes one positive mass per moving coordinate
+and a Cartesian origin, with
+
+\[
+ q=M^{1/2}(x-x_{\mathrm{origin}}),\qquad
+ g_q=M^{-1/2}g_x,\qquad H_q=M^{-1/2}H_xM^{-1/2}.
+\]
+
+The caller supplies consistent energy, length, mass, imaginary-time and
+\(\hbar\) units. The library does not silently convert an external potential's
+units. An omitted Hessian uses central differences of gradients in mass
+coordinates. Callback counts include these evaluations.
+
+An orthogonal matrix \(P\) and vector \(b\) impose
+\(q_N=Pq_0+b\). They represent a closed ring, a permutation or a winding
+boundary without prescribing an atom count or a material.
+=physicalPathBoundary= transforms a physical affine map into mass coordinates
+and checks orthogonality there. A permutation exchanging unequal masses is not
+an orthogonal symmetry of the kinetic metric.
+
+The optimizer uses the uniform primitive action with \(h=\tau/N\):
+
+\[
+ S=\sum_{j=0}^{N-1}\frac{\|q_{j+1}-q_j\|^2}{2h}
+  +h\left[\frac{V(q_0)}2+\sum_{j=1}^{N-1}V(q_j)
+                       +\frac{V(q_N)}2\right].
+\]
+
+Here \(V(q)\) means the Cartesian callback composed with the mass transform.
+The endpoint is evaluated explicitly. The interface does not assume
+\(V(Pq+b)=V(q)\); its endpoint derivative includes \(P^Tg(q_N)\), and its
+endpoint Hessian includes \(P^TH(q_N)P\).
+
+Cell and minimum-image semantics belong to the supplied potential. A periodic
+adapter must use its native geometry library and cell convention. The path
+solver neither wraps coordinates by fractional rounding nor invents a cell.
+
+* Constraints and force acceptance
+
+=PathConstraints= supplies nodal blocks \(C_j\) of jointly orthonormal linear
+constraint normals, with \(\sum_j C_j^Tq_j=a\). Empty constraints are supported.
+The Newton step solves the block cyclic bordered system
+
+\[
+ \begin{bmatrix}K&C\\C^T&0\end{bmatrix}
+ \begin{bmatrix}\delta q\\\lambda\end{bmatrix}
+ =\begin{bmatrix}-\nabla S\\a-C^Tq\end{bmatrix}.
+\]
+
+Open interior elimination retains the endpoint and constraint border. It avoids
+a dense matrix in the complete nodal dimension, with interior cost
+\(O(Nd^3)\) for coordinate dimension \(d\). An unresolved interior pivot is a
+reported factorization failure; it does not authorize regularization or removal
+of a physical mode.
+
+The result distinguishes the full action gradient from its constrained
+projection. Residuals divide that gradient by \(h\). Full stationarity is the
+default acceptance condition. A conditional solution requires an explicit
+=requireFullStationarity=false= and reports its normal force. Convergence under
+a surrogate callback establishes stationarity of that surrogate; native force
+qualification remains necessary for a native physical result.
+
+* Gaussian propagation and bath elimination
+
+=QuantumGaussianSegments.h= propagates an entire constant-Hessian Dirichlet
+bridge, rather than a nodal approximation to its Gaussian determinant. For
+\(W^2=H_q\), its endpoint blocks are
+
+\[
+ A=W\coth(hW),\qquad L=W\operatorname{csch}(hW).
+\]
+
+The code evaluates the zero-curvature limit and negative-curvature analytic
+continuation and rejects a segment caustic. Adjacent Hessians need not commute.
+=QuantumGaussianTwistedTrace.h= closes the Gaussian endpoints with \(P\).
+=QuantumGaussianTwistedRestriction.h= computes determinants and covariance
+projections on a specified affine slice, retaining signed inertia. It supports
+multiple constraint normals and a singular full-ring phase direction without
+inverting the full cyclic matrix.
+
+Gaussian bath elimination is the Schur complement
+
+\[
+ K_{\mathrm{eff}}=K_{aa}-K_{ab}K_{bb}^{-1}K_{ba},\qquad
+ \det K=\det K_{bb}\det K_{\mathrm{eff}}.
+\]
+
+The determinant factor and induced covariance are part of that elimination.
+A thermostat matrix used to accelerate equilibrium sampling is not, by that
+fact, a physical dissipative bath. A physical reduced GLE additionally needs
+the specified coupling, bath spectrum and boundary conditions. This module
+makes no automatic identification between the two.
+
+=QuantumGaussianPolynomial.h= computes sparse polynomial moments for a general
+noncentral Gaussian, including correlated and deterministic directions. It can
+evaluate polynomial measure factors. A curved collective-coordinate chart
+still needs its own domain, multiplicity and tail control.
+
+A Gaussian density or an optimized action alone is not a rate or a splitting.
+The caller must supply the relevant reference partition function, collective
+measure and physical normalization. Soft modes are not removed on the basis of
+a molecule-specific label or a numerical cutoff.
+
+* C++ measurements
+
+The standalone Meson project in =bench/quantum= builds the production
+=gpr/quantum= sources directly, together with their eight test executables and
+=bench_quantum_paths=. It requires Eigen, GoogleTest, MPI and threads from the
+chosen environment. On a build host:
+
+#+begin_src sh
+meson setup build-quantum bench/quantum
+meson compile -C build-quantum -j 1
+meson test -C build-quantum --no-rebuild --print-errorlogs
+mpirun -np 2 build-quantum/bench_quantum_paths --threads 2
+#+end_src
+
+The benchmark combines a nonlinear quartic potential with a coupled harmonic
+bath and a periodic cosine winding potential with a nonlinear coupled bath.
+Each family uses coordinate dimensions 1, 2, 8 and 32, with 24 and 48 nodes.
+The largest case therefore has 1536 nodal coordinates. Positive nonunit masses
+exercise the kinetic metric. These are numerical verification potentials, not
+material rate predictions.
+
+The frozen production source at =839a46ffc5b64e00691c4e746e540fa2c65462e5=
+passed all eight quantum executables. Its 16 benchmark cases agree across six
+layouts: MPI ranks 1, 2 and 4, each with 1 or 2 actual C++ worker threads.
+Floating-point values agree to a scaled tolerance of \(10^{-12}\); callback
+counts and restricted inertia agree exactly. Every path meets the configured
+full residual tolerance \(10^{-8}\). Raw CSVs, compiler information, source
+hashes and test output are in =bench/quantum/evidence/839a46ffc=.
+
+=measure.sbatch= runs this sweep from a frozen source stage and an existing
+Pixi environment prefix. It reserves four MPI tasks with two CPUs each and
+limits nested BLAS/OpenMP threading to one. MPI calls remain on the main thread.
+The measured case times are per-case elapsed times, not strong-scaling claims:
+each MPI rank repeats the full case set to check invariance. The standalone
+measurement does not establish the status of the complete GP regression suite.
