@@ -413,8 +413,9 @@ int main(int argc, char** argv)
             if (!ok)
                 throw std::runtime_error("Cholesky failed in " + mode_name);
             bool finite_factor = false;
-            const std::uint64_t hash_l = entryHash(
-                st, st.cached_L(), st.cached_L_desc()[8], o.n, o.n, true, finite_factor);
+            const std::uint64_t hash_l =
+                entryHash(st, st.cached_L(), st.cached_L_desc()[8], o.n, o.n,
+                          true, finite_factor);
 
             double logdet = 0.0;
             const double t_logdet = timed(comm, [&] {
@@ -456,9 +457,9 @@ int main(int argc, char** argv)
                     : t_solve_first;
             bool finite_solution = true;
             const std::uint64_t hash_x =
-                o.rhs > 0
-                    ? entryHash(st, work.data(), desc_b[8], o.n, o.rhs, false, finite_solution)
-                    : 0;
+                o.rhs > 0 ? entryHash(st, work.data(), desc_b[8], o.n, o.rhs,
+                                      false, finite_solution)
+                          : 0;
 
             double trace = std::numeric_limits<double>::quiet_NaN();
             double t_trace = 0.0;
@@ -505,38 +506,42 @@ int main(int argc, char** argv)
                     local_max = std::max(local_max, std::abs(ref.solution[q]));
                 }
                 if (o.rhs > 0)
-                    diff_solution =
-                        maxOver(local_diff, comm) / std::max(1.0, maxOver(local_max, comm));
-                diff_logdet =
-                    std::abs(logdet - ref.logdet) / std::max(1.0, std::abs(ref.logdet));
+                    diff_solution = maxOver(local_diff, comm) /
+                                    std::max(1.0, maxOver(local_max, comm));
+                diff_logdet = std::abs(logdet - ref.logdet) /
+                              std::max(1.0, std::abs(ref.logdet));
                 if (o.trace_cols > 0) {
                     diff_trace = std::abs(trace - ref.trace) /
                                  std::max(1.0, std::abs(ref.trace));
-                    diff_trace_inverse = std::abs(trace_inverse - ref.trace_inverse) /
-                                         std::max(1.0, std::abs(ref.trace_inverse));
+                    diff_trace_inverse =
+                        std::abs(trace_inverse - ref.trace_inverse) /
+                        std::max(1.0, std::abs(ref.trace_inverse));
                 }
             }
 
             const double trace_identity_difference =
-                o.trace_cols == o.n
-                    ? std::abs(trace - trace_inverse) /
-                          std::max(1.0, std::abs(trace_inverse))
-                    : std::numeric_limits<double>::quiet_NaN();
-            const bool finite_results = finite_factor && finite_solution &&
-                std::isfinite(logdet) &&
+                o.trace_cols == o.n ? std::abs(trace - trace_inverse) /
+                                          std::max(1.0, std::abs(trace_inverse))
+                                    : std::numeric_limits<double>::quiet_NaN();
+            const bool finite_results =
+                finite_factor && finite_solution && std::isfinite(logdet) &&
                 (o.trace_cols == 0 ||
                  (std::isfinite(trace) && std::isfinite(trace_inverse)));
-            const bool trace_identity_ok = o.trace_cols != o.n ||
+            const bool trace_identity_ok =
+                o.trace_cols != o.n ||
                 (std::isfinite(trace_identity_difference) &&
                  trace_identity_difference <= tolerance);
-            const bool comparison_ok = reference_mode ||
+            const bool comparison_ok =
+                reference_mode ||
                 (std::isfinite(diff_logdet) && diff_logdet <= tolerance &&
-                 (o.rhs == 0 ||
-                  (std::isfinite(diff_solution) && diff_solution <= tolerance)) &&
+                 (o.rhs == 0 || (std::isfinite(diff_solution) &&
+                                 diff_solution <= tolerance)) &&
                  (o.trace_cols == 0 ||
                   (std::isfinite(diff_trace) && diff_trace <= tolerance &&
-                   std::isfinite(diff_trace_inverse) && diff_trace_inverse <= tolerance)));
-            const bool numerical_ok = finite_results && trace_identity_ok && comparison_ok;
+                   std::isfinite(diff_trace_inverse) &&
+                   diff_trace_inverse <= tolerance)));
+            const bool numerical_ok =
+                finite_results && trace_identity_ok && comparison_ok;
             if (!numerical_ok) status = 2;
 
             // Peak resident memory over ranks, in units of this rank's
@@ -589,11 +594,15 @@ int main(int argc, char** argv)
                      << ",\"rel_diff_logdet\":" << number(diff_logdet)
                      << ",\"rel_diff_trace\":" << number(diff_trace)
                      << ",\"tolerance\":" << number(tolerance)
-                     << ",\"finite_results\":" << (finite_results ? "true" : "false")
-                     << ",\"rel_diff_trace_inverse\":" << number(diff_trace_inverse)
-                     << ",\"trace_identity_relative_difference\":" << number(trace_identity_difference)
+                     << ",\"finite_results\":"
+                     << (finite_results ? "true" : "false")
+                     << ",\"rel_diff_trace_inverse\":"
+                     << number(diff_trace_inverse)
+                     << ",\"trace_identity_relative_difference\":"
+                     << number(trace_identity_difference)
                      << ",\"within_tolerance\":"
-                     << (!numerical_ok ? "false" : (reference_mode ? "null" : "true"))
+                     << (!numerical_ok ? "false"
+                                       : (reference_mode ? "null" : "true"))
                      << "}";
                 std::cout << line.str() << std::endl;
                 if (!o.json.empty()) {
