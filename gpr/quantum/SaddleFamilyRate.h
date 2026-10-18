@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "GaussianTwistedRestriction.h"++#include "GaussianTwistedTrace.h"
+#include "GaussianTwistedRestriction.h"
+#include "GaussianTwistedTrace.h"
 
 namespace gpr::quantum {
 struct SaddleFamilyPoint {
