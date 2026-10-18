@@ -1675,12 +1675,10 @@ TEST(ScalapackBackendTest, SingleColumnGatherPreservesEveryRepresentation)
 {
     constexpr int rows = 19, columns = 13;
     const std::uint64_t patterns[] = {
-        0x0000000000000000ULL, 0x8000000000000000ULL,
-        0x0000000000000001ULL, 0x8000000000000001ULL,
-        0x7fefffffffffffffULL, 0xffefffffffffffffULL,
-        0x7ff0000000000000ULL, 0xfff0000000000000ULL,
-        0x7ff8000000001234ULL, 0xfff8000000005678ULL,
-        0x3ff0000000000001ULL};
+        0x0000000000000000ULL, 0x8000000000000000ULL, 0x0000000000000001ULL,
+        0x8000000000000001ULL, 0x7fefffffffffffffULL, 0xffefffffffffffffULL,
+        0x7ff0000000000000ULL, 0xfff0000000000000ULL, 0x7ff8000000001234ULL,
+        0xfff8000000005678ULL, 0x3ff0000000000001ULL};
     gpr::linalg::BackendContext workspace;
     auto& state = workspace.distributed();
     state.configure(4, 0);
@@ -1694,51 +1692,58 @@ TEST(ScalapackBackendTest, SingleColumnGatherPreservesEveryRepresentation)
         else
             state.make_col_desc(rows, columns, descriptor);
         int grid_rows, grid_columns, row, column;
-        Cblacs_gridinfo(descriptor[1], &grid_rows, &grid_columns, &row, &column);
+        Cblacs_gridinfo(descriptor[1], &grid_rows, &grid_columns, &row,
+                        &column);
         const int row_origin = grid_rows - 1, column_origin = grid_columns - 1;
         const int row_block = 3, column_block = 5;
-        const int local_rows = numroc_(&rows, &row_block, &row, &row_origin,
-                                       &grid_rows);
+        const int local_rows =
+            numroc_(&rows, &row_block, &row, &row_origin, &grid_rows);
         const int local_columns = numroc_(&columns, &column_block, &column,
                                           &column_origin, &grid_columns);
         const int leading_dimension = local_rows + 7;
         const int context = descriptor[1];
         int info = 0;
         descinit_(descriptor, &rows, &columns, &row_block, &column_block,
-                  &row_origin, &column_origin, &context, &leading_dimension, &info);
+                  &row_origin, &column_origin, &context, &leading_dimension,
+                  &info);
         ASSERT_EQ(info, 0);
-        std::vector<double> local(leading_dimension * std::max(1, local_columns));
+        std::vector<double> local(leading_dimension *
+                                  std::max(1, local_columns));
         gpr::EigenMatrix expected(rows, columns);
         for (int j = 0; j < columns; ++j) {
             for (int i = 0; i < rows; ++i) {
-                const auto pattern = patterns[(i + 3 * j) % std::size(patterns)];
+                const auto pattern =
+                    patterns[(i + 3 * j) % std::size(patterns)];
                 expected(i, j) = std::bit_cast<double>(pattern);
                 if ((i / row_block + row_origin) % grid_rows != row ||
                     (j / column_block + column_origin) % grid_columns != column)
                     continue;
-                const int local_i = (i / row_block / grid_rows) * row_block +
-                                    i % row_block;
-                const int local_j = (j / column_block / grid_columns) * column_block +
-                                    j % column_block;
+                const int local_i =
+                    (i / row_block / grid_rows) * row_block + i % row_block;
+                const int local_j =
+                    (j / column_block / grid_columns) * column_block +
+                    j % column_block;
                 local[local_i + local_j * leading_dimension] = expected(i, j);
             }
         }
         for (const int first_row: {0, 4}) {
             for (const int first_column: {0, 6, 12}) {
                 for (const bool replicate: {false, true}) {
-                    SCOPED_TRACE(::testing::Message() << layout << " " << first_row
-                                 << " " << first_column << " " << replicate);
+                    SCOPED_TRACE(::testing::Message()
+                                 << layout << " " << first_row << " "
+                                 << first_column << " " << replicate);
                     const int count = rows - first_row;
-                    const auto actual = state.gather_block(local.data(), descriptor,
-                                                           first_row, first_column,
-                                                           count, 1, replicate);
+                    const auto actual =
+                        state.gather_block(local.data(), descriptor, first_row,
+                                           first_column, count, 1, replicate);
                     if (replicate || state.is_root()) {
                         const gpr::EigenMatrix reference =
                             expected.block(first_row, first_column, count, 1);
                         ASSERT_EQ(actual.rows(), count);
                         ASSERT_EQ(actual.cols(), 1);
                         EXPECT_EQ(std::memcmp(actual.data(), reference.data(),
-                                              count * sizeof(double)), 0);
+                                              count * sizeof(double)),
+                                  0);
                     } else {
                         EXPECT_EQ(actual.size(), 0);
                     }
