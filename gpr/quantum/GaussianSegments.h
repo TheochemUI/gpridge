@@ -11,13 +11,17 @@ using Matrix = Eigen::MatrixXd;
 using Vector = Eigen::VectorXd;
 
 // Physical mass-weighted Hessians have units of inverse imaginary time squared.
-// Each segment represents its complete Dirichlet bridge, not a nodal quadrature.
+// exactSegment represents its complete Dirichlet bridge. Explicit endpoint
+// blocks also describe a normalized link quadratic with supplied logDetL.
 struct Segment {
   Matrix A;
   Matrix L;
   double logDetL{};
   double duration{};
   double minimumCausticDistance{};
+  // An empty right block denotes the same endpoint curvature as A.
+  Matrix rightA;
+  const Matrix &rightEndpoint() const { return rightA.size() ? rightA : A; }
 };
 
 Segment exactSegment(const Matrix &hessian, double duration);

@@ -50,7 +50,7 @@ TwistedRestrictedResult restrictedTraceDeterminant(
       64 * eps * d * std::max(1.0,magnitude(gram)))
     throw std::invalid_argument("Twist must be mass-metric orthogonal");
   Matrix endpoint = Matrix::Zero(d+k,d+k);
-  endpoint.topLeftCorner(d,d) = segments.front().A + twist.transpose()*segments.back().A*twist;
+  endpoint.topLeftCorner(d,d) = segments.front().A + twist.transpose()*segments.back().rightEndpoint()*twist;
   endpoint.topRightCorner(d,k) = orthonormalNormals.topRows(d);
   endpoint.bottomLeftCorner(k,d) = orthonormalNormals.topRows(d).transpose();
   Matrix correction = Matrix::Zero(d+k,d+k);
@@ -116,7 +116,7 @@ RestrictedCovarianceProjection restrictedTraceCovarianceProjection(
   if (features.rows()!=total || !features.cols() || !features.allFinite())
     throw std::invalid_argument("Invalid linear observables for the restricted Gaussian");
   Matrix endpoint=Matrix::Zero(d+k,d+k);
-  endpoint.topLeftCorner(d,d)=segments.front().A+twist.transpose()*segments.back().A*twist;
+  endpoint.topLeftCorner(d,d)=segments.front().A+twist.transpose()*segments.back().rightEndpoint()*twist;
   endpoint.topRightCorner(d,k)=orthonormalNormals.topRows(d);
   endpoint.bottomLeftCorner(k,d)=orthonormalNormals.topRows(d).transpose();
   Matrix coupling=Matrix::Zero(open.interiorDimension(),d+k);
@@ -152,7 +152,7 @@ RestrictedCovarianceProjection restrictedTraceCovarianceProjection(
     const Matrix rightNode=j+1<segments.size()?Matrix(physical.middleRows((j+1)*d,d)):
       Matrix(twist*physical.topRows(d));
     equation.middleRows(j*d,d)+=segments[j].A*left-segments[j].L*rightNode;
-    const Matrix endContribution=segments[j].A*rightNode-segments[j].L.transpose()*left;
+    const Matrix endContribution=segments[j].rightEndpoint()*rightNode-segments[j].L.transpose()*left;
     if (j+1<segments.size()) equation.middleRows((j+1)*d,d)+=endContribution;
     else equation.topRows(d)+=twist.transpose()*endContribution;
   }
