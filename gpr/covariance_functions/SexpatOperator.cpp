@@ -9,6 +9,7 @@
 
 #include "../auxiliary/MinImage.h"
 #include "../linalg/CompensatedSum.h"
+#include "../numerics/PortableMath.h"
 #include "KernelOperator.h"
 #include "SexpatCF.h"
 #include "gpr/linalg/MpiCollectives.h"
@@ -291,7 +292,7 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
                     }
                 });
             const long double kernel =
-                primitive->magnSigma2 * std::exp(-distance);
+                primitive->magnSigma2 * numerics::exp(-distance);
             hessian->kernel(i) = kernel;
             hessian->weighted_scalar(i) = kernel * scalar;
             scalar_sum += kernel * scalar;
@@ -698,7 +699,7 @@ void Sexpat::predictMeanAlphaKPrepared(
                         distance.addProduct(inverse * delta, delta);
                         linear.addProduct(2.0 * inverse * delta, weight);
                     });
-                const double kernel = magnSigma2 * std::exp(-distance.value());
+                const double kernel = magnSigma2 * numerics::exp(-distance.value());
                 const double coefficient = prepared.alpha_E[i] - linear.value();
                 kernel_terms.push_back(kernel);
                 coefficient_terms.push_back(coefficient);
@@ -842,7 +843,7 @@ void Sexpat::predictMeanAlphaKPrepared(
                                  cp_row[static_cast<size_t>(p)]));
             }
             const double scalar_i = scalar_acc.value();
-            const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
+            const double k_i_m = magnSigma2 * numerics::exp(-0.5 * dist_sq);
             mu_E_acc.addProduct(k_i_m, scalar_i);
 
             // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[i][p]]
@@ -1020,7 +1021,7 @@ void Sexpat::trainingGradientAlphaK(
             // The two symmetric blocks share one contraction. The diagonal
             // contributes once and an off-diagonal block contributes twice.
             const double kernel = (i == j ? 1.0 : 2.0) * magnSigma2 *
-                                  std::exp(-0.5 * exponent.value());
+                                  numerics::exp(-0.5 * exponent.value());
             quadratic[0].addProduct(kernel, block.sum);
             quadratic[0].addProduct(kernel, block.corr);
             for (Eigen::Index h = 0; h < n_hp - 1; ++h) {
