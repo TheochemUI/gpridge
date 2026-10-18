@@ -405,7 +405,7 @@ void setUpProblemFromCon(
         const int n_moving = static_cast<int>(packed.cols() / 3);
         int moving = 0;
         for (int i = 0; i < n_atoms && moving < n_moving; ++i) {
-            if (atoms_config.is_frozen(0, i) != gpr::MOVING_ATOM) continue;
+            if (atoms_config.is_frozen(0, i) != MOVING_ATOM) continue;
             packed(0, 3 * moving + 0) = orient(0, 3 * i + 0);
             packed(0, 3 * moving + 1) = orient(0, 3 * i + 1);
             packed(0, 3 * moving + 2) = orient(0, 3 * i + 2);
