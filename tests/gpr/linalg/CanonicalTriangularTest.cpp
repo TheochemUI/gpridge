@@ -295,9 +295,9 @@ void exerciseSubstitutionGroups(DistributedState& st, int nb)
     const Mat lower = st.gather(factor.data(), desc, n, n);
     const int ncols = 2 * nb + 3;
     const Mat rhs = makeSpd(n, 73).leftCols(ncols);
-    const Mat expected = refTrsm(tileUpper(lower, nb),
-                                 refTrsm(lower, rhs, nb, true, false), nb,
-                                 false, false);
+    const Mat expected =
+        refTrsm(tileUpper(lower, nb), refTrsm(lower, rhs, nb, true, false), nb,
+                false, false);
     const Mat inverse = refTrsm(
         tileUpper(lower, nb),
         refTrsm(lower, Mat::Identity(n, n), nb, true, true), nb, false, true);
@@ -307,8 +307,8 @@ void exerciseSubstitutionGroups(DistributedState& st, int nb)
         std::vector<double> work = st.scatter(rhs, n, ncols, rhs_desc);
         canonical::solveLowerFactor(st, factor.data(), desc, work.data(),
                                     rhs_desc, n, ncols);
-        check(sameBits(st.gather(work.data(), rhs_desc, n, ncols), expected,
-                       nb, false),
+        check(sameBits(st.gather(work.data(), rhs_desc, n, ncols), expected, nb,
+                       false),
               "grouped substitution preserves every result bit, group=" +
                   std::to_string(group));
         canonical::choleskyInverseLower(st, factor.data(), desc, n, work);
