@@ -12706,9 +12706,22 @@ GPNEBResult runGpOieNeb(
             detail::shouldSampleCurrentChainForCiActivation(
                 config, ci_active, outer, current_true_activation_force,
                 f0_baseline);
-        const int ci_activation_priority_idx = ci_activation_triplet_idx > 0
-                                                   ? ci_activation_triplet_idx
-                                                   : ci_candidate_idx;
+        const int ci_activation_priority_idx = [&]() {
+            if (ci_activation_triplet_idx > 0)
+                return ci_activation_triplet_idx;
+            // Without a predicted barrier, the energy maximum can be an
+            // arbitrary image on a flat prior. Acquire information about
+            // the path before giving that image the climbing priority.
+            if (!ci_active && ci_candidate_idx > 0 &&
+                ci_candidate_idx < path.numImages() - 1 &&
+                max_var_idx > 0 && max_var_idx < path.numImages() - 1 &&
+                path.image(ci_candidate_idx).energy <=
+                    std::max(path.image(0).energy,
+                             path.image(path.numImages() - 1).energy)) {
+                return max_var_idx;
+            }
+            return ci_candidate_idx;
+        }();
         const bool valid_current_ci =
             ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1;
         const double current_ci_gp_force =
