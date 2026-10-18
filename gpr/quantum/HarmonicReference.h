@@ -34,6 +34,7 @@ struct HarmonicLinkEvaluation {
 class HarmonicReference {
 public:
     HarmonicReference(Eigen::MatrixXd curvature, double duration);
+    HarmonicReference(Eigen::MatrixXd curvature, double duration,ReferenceDiscretization discretization);
     HarmonicLinkEvaluation evaluate(
         const Eigen::VectorXd& left, const Eigen::VectorXd& right,
         const PotentialEvaluation& leftPotential,
@@ -44,5 +45,6 @@ public:
 private:
     Eigen::MatrixXd curvature_;
     gaussian::Segment kernel_;
+    bool fitted_{};
 };
 }
