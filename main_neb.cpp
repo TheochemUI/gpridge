@@ -4275,6 +4275,25 @@ static int runGprn(int argc, char** argv)
         };
     }
     applyCliToNebConfig(cli, reactant, product, config);
+    // The band carries the moving atoms only; the fixed ones it left behind
+    // still bound how close a moving atom may come.
+    if (moving_file_index.size() < full_atomic_numbers.size()) {
+        std::vector<char> moves(full_atomic_numbers.size(), 0);
+        for (int index: moving_file_index)
+            moves[static_cast<std::size_t>(index)] = 1;
+        const std::size_t n_frozen =
+            full_atomic_numbers.size() - moving_file_index.size();
+        config.frozen_positions.resize(3 * static_cast<Eigen::Index>(n_frozen));
+        config.frozen_atomic_numbers.clear();
+        Eigen::Index k = 0;
+        for (std::size_t i = 0; i < full_atomic_numbers.size(); ++i) {
+            if (moves[i]) continue;
+            config.frozen_positions.segment<3>(k) =
+                full_reactant_positions.segment<3>(3 * static_cast<Eigen::Index>(i));
+            config.frozen_atomic_numbers.push_back(full_atomic_numbers[i]);
+            k += 3;
+        }
+    }
 
     // Binary config override: the NebParams
     // block (driver knobs, L-BFGS, trust, reparam), the GP-conditioning

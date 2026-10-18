@@ -696,6 +696,51 @@ TEST(GPNEBTest, ContactFloorIsPerElementPair)
     }
 }
 
+// A band of the moving atoms of a frame with fixed atoms. Moving Si atom 0
+// is driven at a fixed Si atom 3 A away. With the fixed atoms given, the
+// floor holds the pair at the ZBL onset of Si-Si; without them the moving
+// atom closes the contact unchecked, as it did through a frozen Si lattice.
+TEST(GPNEBTest, ContactFloorHoldsMovingAtomsOffFixedAtoms)
+{
+    // The second moving atom sits 2.4 A from the first, so the endpoint
+    // scalar bound (0.4 of the shortest endpoint pair) stays below the
+    // Si-Si onset and the element floor is the one that binds.
+    Eigen::VectorXd seed(6), step(6);
+    seed << 0, 0, 0, 0, 2.4, 0;
+    step << 0.2, 0, 0, 0, 0, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    Eigen::VectorXd fixed(3);
+    fixed << 3.0, 0, 0;
+    const auto gap = [&](const Eigen::VectorXd& p) {
+        return (p.segment<3>(0) - fixed).norm();
+    };
+    const double onset =
+        gpr::priors::ZBLPriorMean::repulsionOnsetRadius(14, 14);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.4;
+    options.atomic_numbers = {14, 14};
+    {
+        auto with_fixed = options;
+        with_fixed.frozen_positions = fixed;
+        with_fixed.frozen_atomic_numbers = {14};
+        gpr::neb::detail::NEBBandObjective objective(path, {}, with_fixed);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i) {
+            positions = objective.stepPositions(positions, step);
+            EXPECT_GE(gap(positions), onset - 1e-12);
+        }
+        EXPECT_NEAR(gap(positions), onset, 1e-12);
+    }
+    {
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i)
+            positions = objective.stepPositions(positions, step);
+        EXPECT_LT(gap(positions), onset);
+    }
+}
+
 TEST(GPNEBTest, ElementPairContactFloorRatioAndCutoff)
 {
     const gpr::geometry::ElementPairContactFloor floor(0.3, {1, 1, 6, 8});
