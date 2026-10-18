@@ -9,6 +9,8 @@
 #ifndef GPR_LINALG_SCALAPACKBACKEND_H_
 #define GPR_LINALG_SCALAPACKBACKEND_H_
 
+#include "../numerics/PortableMath.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1742,7 +1744,7 @@ inline double log_det_cholesky(
         const int n = static_cast<int>(L.rows());
         ExactSum sum;
         for (int i = 0; i < n; ++i)
-            sum.add(std::log(L(i, i)));
+            sum.add(numerics::log(L(i, i)));
         return sum.value();
     }
     if (!st.has_cached_L()) return 0.0;
@@ -1762,7 +1764,7 @@ inline double log_det_cholesky(
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
         local_sum.add(
-            std::log(st.cached_L()[static_cast<size_t>(local_i) +
+            numerics::log(st.cached_L()[static_cast<size_t>(local_i) +
                                    static_cast<size_t>(local_j) * local_rows]));
     }
 

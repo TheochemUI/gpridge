@@ -10,6 +10,8 @@
  *     Company: SURFSara
  */
 
+#include "../numerics/PortableMath.h"
+
 #include "PriorLogUnif.h"
 
 #include <cmath>
@@ -21,7 +23,7 @@ double PriorLogUnif::calculateLogPrior(const FieldMatrixd& x)
     double res = 0.;
 
     for (Eigen::Index n = 0; n < x.size(); ++n) {
-        res -= log(*(x.data() + n));
+        res -= numerics::log(*(x.data() + n));
     }
 
     return res;

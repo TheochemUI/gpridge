@@ -8,6 +8,8 @@
 // MPI/ScaLAPACK collectives so per-rank theta_k chains in SVGD can use
 // them without deadlocking the global Cholesky.
 
+#include "../../numerics/PortableMath.h"
+
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/Distance.h"
 #include "../../linalg/ExactSum.h"
@@ -104,7 +106,7 @@ void traceFitKernelArguments(const pairlocal::Geometry& geometry,
             std::fprintf(stderr,
                          "[map-kernel] i=%lld j=%lld exponent=%a value=%a\n",
                          static_cast<long long>(i), static_cast<long long>(j),
-                         exponent, weights.magnitude * std::exp(exponent));
+                         exponent, weights.magnitude * numerics::exp(exponent));
         }
 }
 }  // namespace
@@ -269,7 +271,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
 
     // log marginal likelihood: 0.5 n log(2 pi) + sum(log diag(L))
     //                          + 0.5 ||L^{-1} y||^2 - log p(theta).
-    const double e_data = 0.5 * static_cast<double>(n) * std::log(2.0 * M_PI) +
+    const double e_data = 0.5 * static_cast<double>(n) * numerics::log(2.0 * M_PI) +
                           log_det + 0.5 * b_local.squaredNorm();
     double e_prior = 0.0;
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
@@ -412,7 +414,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         calculateMeanPrediction(y);
 
         zc = backend().log_det_cholesky(L);
-        edata = 0.5 * n * log(2 * M_PI) + zc +
+        edata = 0.5 * n * numerics::log(2 * M_PI) + zc +
                 0.5 * b.dot(b);  // Line 7, zc should be negative
 
         // Evaluate the prior contribution to the error from covariance
@@ -788,7 +790,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         }
                     }
                     const double edata =
-                        0.5 * static_cast<double>(n) * std::log(2.0 * M_PI) +
+                        0.5 * static_cast<double>(n) * numerics::log(2.0 * M_PI) +
                         0.5 * logdet + 0.5 * quad;
                     double eprior = 0.0;
                     if (const_cov_fun) {
@@ -863,7 +865,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
     const Index_t n = static_cast<Index_t>(x.rows());
     const double zc = backend().log_det_cholesky(L);
-    double edata = 0.5 * n * std::log(2.0 * M_PI) + zc + 0.5 * b.dot(b);
+    double edata = 0.5 * n * numerics::log(2.0 * M_PI) + zc + 0.5 * b.dot(b);
     double eprior = 0.0;
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
@@ -1429,14 +1431,14 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     Sigma_i.diagonal().array() += total_sigma2;
 
     double nlp = 0.0;
-    const double log_two_pi = std::log(2.0 * std::acos(-1.0));
+    const double log_two_pi = numerics::log(2.0 * std::acos(-1.0));
     for (Eigen::Index r = 0; r < y_i.size(); ++r) {
         const double v = Sigma_i(r, r);
         if (!(v > 0.0) || !std::isfinite(v)) {
             return std::numeric_limits<double>::quiet_NaN();
         }
         const double resid = y_i(r) - mu_i(r);
-        nlp += 0.5 * (log_two_pi + std::log(v) + resid * resid / v);
+        nlp += 0.5 * (log_two_pi + numerics::log(v) + resid * resid / v);
     }
     return nlp;
 }
