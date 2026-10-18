@@ -302,3 +302,61 @@ A supercritical branch has B>0 and a^2=-A/(2B)>0. The C++ function
 constructs its nodal coordinates. Native energies and forces must qualify the
 resulting orbit. At least five nodes avoid quartic aliasing; the expansion
 requires an isolated fundamental soft mode and a positive second harmonic.
+
+* Stationary-well frequency fitting
+
+=ReferenceDiscretization::FrequencyFittedKinetic= selects a fixed kinetic
+coupling fitted to a supplied physical curvature K. In its eigenbasis, a mode
+with curvature lambda has
+
+\[
+L_h(\lambda)=\begin{cases}
+ h\lambda/[4\sinh^2(h\sqrt\lambda/2)] & \lambda>0,\\
+ 1/h & \lambda=0,\\
+ h|\lambda|/[4\sin^2(h\sqrt{|\lambda|}/2)] & \lambda<0.
+\end{cases}
+\]
+
+An unstable fitting direction requires h sqrt(|lambda|) < pi. Each link is
+
+\[
+S_h(q,r)=\tfrac12(r-q)^TL_h(K)(r-q)+\tfrac h2[V(q)+V(r)],
+\]
+
+with normalization det(L_h)^(1/2)/(2 pi hbar)^(d/2). Its two joined endpoint
+gradients at a constant path give h grad(V). Consequently every constant
+physical stationary point remains stationary, including wells outside any
+prescribed reaction span. Physical fluctuation blocks use
+A=L_h+h H_left/2, rightA=L_h+h H_right/2 and the same L_h and normalization.
+
+For a harmonic physical potential with Hessian K, each mode's fitted link is
+c times its exact harmonic endpoint quadratic: c=x coth(x) for a stable mode
+and c=x cot(x) for an unstable mode, where x=h sqrt(|lambda|)/2. In an
+untwisted cyclic trace the c^(N/2) normalization cancels the c^(-N/2) change
+of nodal integration variables. The harmonic trace is therefore exact. This
+identity does not establish an exact position covariance or a general
+noncommuting twisted trace.
+
+The unstable first Fourier curvature is
+
+\[
+4L_h(-\omega^2)\sin^2(\pi/N)/h-\omega^2.
+\]
+
+It vanishes at duration=2 pi/omega for every N. The primitive grid shift in
+this harmonic crossover is absent. The free limit is
+L_h(K)=I/h-h K/12+O(h^3). Anharmonic paths, their fluctuation spectra and ratios
+to a differently curved reactant still require numerical mesh comparisons.
+Exact harmonic traces do not establish an anharmonic physical rate.
+
+#+begin_src cpp
+PotentialPathOptions options;
+options.harmonicReferenceHessian = physicalSaddleHessian;
+options.referenceDiscretization = ReferenceDiscretization::FrequencyFittedKinetic;
+options.retainQuadratic = true;
+#+end_src
+
+=FrequencyFittedKineticTest= compares stable and unstable harmonic determinants
+and inertia at 5, 8, 16 and 32 nodes, tests constant wells and the crossover,
+and verifies that the optimizer retains fluctuations of its own mean action.
+The default =SymmetricResidual= action retains its PSD-reference contract.
