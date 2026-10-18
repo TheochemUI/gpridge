@@ -626,10 +626,10 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::FieldMatrixd& lengthscale,
                        gpr::FieldMatrixd& dist, bool take_sqrt)
 {
-    if (conf_info.pair_cutoff > 0.0) {
+    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
         dist = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
         for (const auto& part:
-             gpr::cutoffPairSquaredDistances(x1, x2, conf_info, lengthscale))
+             gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale, far_field_radius_))
             dist += part;
         if (take_sqrt) dist = dist.array().sqrt().matrix();
         return;
@@ -796,8 +796,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::FieldMatrixd& lengthscale,
                            std::vector<gpr::FieldMatrixd>& dist)
 {
-    if (conf_info.pair_cutoff > 0.0) {
-        dist = gpr::cutoffPairSquaredDistances(x1, x2, conf_info, lengthscale);
+    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
+        dist = gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale, far_field_radius_);
         for (auto& part: dist)
             part = -part;
         return;
