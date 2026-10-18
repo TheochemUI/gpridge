@@ -39,7 +39,7 @@ namespace detail {
 // The most restrictive known limit controls allocation. A measured zero is
 // exhausted memory; only a missing value means that no limit was readable.
 inline void restrictAvailableMemory(AvailableMemory& available,
-                                     std::int64_t bytes)
+                                    std::int64_t bytes)
 {
     bytes = std::max<std::int64_t>(0, bytes);
     available = available ? std::min(*available, bytes) : bytes;
@@ -68,7 +68,8 @@ inline AvailableMemory readAvailableMemory(
     while (std::getline(membership, line)) {
         if (line.rfind("0::/", 0) != 0) continue;
         const auto relative = std::filesystem::path(line.substr(3))
-                                  .lexically_normal().relative_path();
+                                  .lexically_normal()
+                                  .relative_path();
         const auto root = cgroup_root.lexically_normal();
         auto group = root / relative;
         // Each ancestor can set an allocation limit even when the task's
@@ -78,7 +79,8 @@ inline AvailableMemory readAvailableMemory(
             std::ifstream current(group / "memory.current");
             std::int64_t limit = 0, used = 0;
             if (maximum >> limit && current >> used && limit >= 0 && used >= 0)
-                restrictAvailableMemory(available, used >= limit ? 0 : limit - used);
+                restrictAvailableMemory(available,
+                                        used >= limit ? 0 : limit - used);
             if (group == root) break;
             const auto parent = group.parent_path();
             if (parent == group) break;
