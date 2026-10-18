@@ -414,6 +414,7 @@ struct CliArgs {
     int uma_charge = 0;              // --uma-charge
     int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
     double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    std::string lammps_params;           // --lammps-params FILE
     int uma_spin = 1;                    // --uma-spin (multiplicity)
     int mopac_charge = 0;                // --mopac-charge
     int mopac_spin = 0;                  // --mopac-spin (OpenMOPAC excitations)
@@ -1093,7 +1094,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "false."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
      "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
-     "unbounded inverse distances. Default 0."},
+     "unbounded inverse distances for a molecule and, in a periodic "
+     "cell, cuts at half the shortest lattice-row spacing, past which "
+     "the minimum image changes. Default 0."},
     {"GP model", "--gp-pair-cutoff-width <angstrom>",
      "C2 switching-shell width. Zero selects min(1 A, cutoff / 5). "
      "Default 0."},
@@ -1272,7 +1275,10 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
      "One of lj, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, "
-     "cpmd, skala, uma, mopac, depending on build options. Default lj."},
+     "cpmd, lammps, skala, uma, mopac, depending on build options. Default lj."},
+    {"Oracle / potential", "--lammps-params <file>",
+     "Parameters file for --potential lammps. pair_style, pair_coeff and "
+     "type lines name the LAMMPS interaction. Required for lammps."},
     {"Oracle / potential", "--model <path.pt2>",
      "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 "
      "UmaPot). "
@@ -1284,7 +1290,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--oracle-path engine|direct",
      "Reach the potential through its rgpot engine plugin (engine) or the "
      "backend compiled into this binary (direct). Default: the engine for "
-     "potentials with a generic engine (UMA today), direct for the rest."},
+     "potentials with a generic engine (UMA, CPMD, LAMMPS), direct for the "
+     "rest."},
     {"Oracle / potential", "--potential-library PATH",
      "Engine library to load instead of the potential name's default "
      "(engine path)."},
@@ -1401,6 +1408,8 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Output / report --------------------------------------------
     {"Output / report", "--output <path.h5>",
      "HDF5 output path. Default gpr_neb_out.h5."},
+    {"Output / report", "--con-output <neb.con>",
+     "Same file as --write-con."},
     {"Output / report", "--write-con <neb.con>",
      "Write a multi-frame readcon spec-v2 file with per-image energy "
      "and neb_band/neb_bead metadata."},
@@ -2066,6 +2075,7 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--task-name", a.task_name);
     intOpt("--uma-charge", a.uma_charge);
     intOpt("--uma-spin", a.uma_spin);
+    strOpt("--lammps-params", a.lammps_params);
     intOpt("--cpmd-scf-max-iter", a.cpmd_scf_max_iter);
     doubleOpt("--cpmd-scf-convergence", a.cpmd_scf_convergence);
     intOpt("--mopac-charge", a.mopac_charge);
@@ -2136,6 +2146,7 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     doubleOpt("--mlflow-timeout-seconds", a.mlflow_timeout_seconds);
     cstrOpt("--write-con", a.con_output);
+    cstrOpt("--con-output", a.con_output);
     cstrOpt("--oracle-stencil", a.oracle_stencil_output);
     doubleOpt("--oracle-stencil-step", a.oracle_stencil_step);
     boolOpt("--trace-band-history", a.trace_band_history);
@@ -2304,6 +2315,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("task_name", a.task_name);
     add("uma_charge", std::to_string(a.uma_charge));
     add("uma_spin", std::to_string(a.uma_spin));
+    add("lammps_params", a.lammps_params);
     add("cpmd_scf_max_iter", std::to_string(a.cpmd_scf_max_iter));
     add("cpmd_scf_convergence", std::to_string(a.cpmd_scf_convergence));
     add("metatomic_rotations", std::to_string(a.metatomic_rotations));
@@ -3007,11 +3019,34 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
                               tmpl->angles[2]};
     const int n_images = result.path->numImages();
     const auto n_atoms = tmpl->num_atoms;
+    int n_moving = 0;
+    for (std::size_t a = 0; a < n_atoms; ++a)
+        if (!tmpl->atoms[a].is_fixed) ++n_moving;
 
     bool ok = true;
     for (int i = 0; i < n_images && ok; ++i) {
         const auto& im = result.path->image(i);
-        if (im.positions.size() != static_cast<Eigen::Index>(3 * n_atoms)) {
+        std::vector<double> expanded;
+        const double* placed = im.positions.data();
+        if (im.positions.size() == static_cast<Eigen::Index>(3 * n_moving) &&
+            n_moving > 0 && n_moving != static_cast<int>(n_atoms)) {
+            expanded.assign(3 * n_atoms, 0.0);
+            int moving = 0;
+            for (std::size_t a = 0; a < n_atoms; ++a) {
+                if (tmpl->atoms[a].is_fixed) {
+                    expanded[3 * a + 0] = tmpl->atoms[a].x;
+                    expanded[3 * a + 1] = tmpl->atoms[a].y;
+                    expanded[3 * a + 2] = tmpl->atoms[a].z;
+                } else {
+                    expanded[3 * a + 0] = im.positions[3 * moving + 0];
+                    expanded[3 * a + 1] = im.positions[3 * moving + 1];
+                    expanded[3 * a + 2] = im.positions[3 * moving + 2];
+                    ++moving;
+                }
+            }
+            placed = expanded.data();
+        } else if (im.positions.size() !=
+                   static_cast<Eigen::Index>(3 * n_atoms)) {
             std::cerr << "write-con: image " << i << " has "
                       << im.positions.size() / 3 << " atoms, template has "
                       << n_atoms << "\n";
@@ -3050,9 +3085,9 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
                 (z >= 1 && z <= 103) ? kElementSymbols[z] : "X";
             const uint64_t atom_id = ids_row ? (*ids_row)[a] : atom.atom_id;
             if (readcon::rkr_frame_add_atom(
-                    builder, symbol, im.positions[3 * a],
-                    im.positions[3 * a + 1], im.positions[3 * a + 2],
-                    atom.is_fixed, atom_id, atom.mass) != 0) {
+                    builder, symbol, placed[3 * a], placed[3 * a + 1],
+                    placed[3 * a + 2], atom.is_fixed, atom_id,
+                    atom.mass) != 0) {
                 ok = false;
             }
         }
@@ -3825,6 +3860,7 @@ static int runGprn(int argc, char** argv)
     engine_request.engine_dir = cli.engine_dir;
     engine_request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
     engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+    engine_request.lammps_params_path = cli.lammps_params;
     // The report prints once per run however many handles the factory opens.
     auto engine_reported = std::make_shared<std::atomic<bool>>(false);
     // Only the reporting rank states the model digest. Its worker thread

@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -169,6 +170,66 @@ TEST(EngineRegistry, CpmdUsesTheStrasbourgDeck)
     EXPECT_EQ(std::string(params.getEnginePath().cStr()), "libcpmdc.so");
     EXPECT_EQ(pp[1].getLmax(), 1);
     EXPECT_EQ(pp[1].getLoc(), 1);
+}
+
+TEST(EngineRegistry, LammpsReadsTheParametersFile)
+{
+    const auto path =
+        std::filesystem::temp_directory_path() / "gpr-lammps-params.txt";
+    {
+        std::ofstream out(path);
+        ASSERT_TRUE(out.good());
+        out << "# lj dimer\n"
+            << "units metal\n"
+            << "pair_style lj/cut 10.0\n"
+            << "pair_coeff 1 1 0.2 2.5\n"
+            << "type 10\n"
+            << "mass 20.180\n"
+            << "boundary f f f\n"
+            << "newton_pair on\n";
+    }
+    pot::EngineRequest request;
+    request.potential = "lammps";
+    pot::EngineBinding binding;
+    std::string err;
+    EXPECT_FALSE(pot::resolveEngine(request, binding, err));
+    EXPECT_NE(err.find("--lammps-params"), std::string::npos) << err;
+    request.lammps_params_path = path.string();
+    ASSERT_TRUE(pot::resolveEngine(request, binding, err)) << err;
+    EXPECT_EQ(binding.library, "liblammps_engine.so");
+    EXPECT_EQ(binding.params_arm, "LammpsParams");
+    EXPECT_TRUE(pot::engineIsGeneric("lammps"));
+    std::vector<capnp::word> storage;
+    auto params = read<::LammpsParams>(binding.config, storage);
+    EXPECT_EQ(std::string(params.getUnitsStyle().cStr()), "metal");
+    EXPECT_EQ(std::string(params.getPairStyle().cStr()), "lj/cut 10.0");
+    ASSERT_EQ(params.getPairCoeffs().size(), 1u);
+    EXPECT_EQ(std::string(params.getPairCoeffs()[0].cStr()), "1 1 0.2 2.5");
+    ASSERT_EQ(params.getTypeToAtomicNumber().size(), 1u);
+    EXPECT_EQ(params.getTypeToAtomicNumber()[0], 10);
+    ASSERT_EQ(params.getMasses().size(), 1u);
+    EXPECT_DOUBLE_EQ(params.getMasses()[0], 20.180);
+    EXPECT_EQ(std::string(params.getBoundary().cStr()), "f f f");
+    EXPECT_TRUE(params.getNewtonPair());
+    std::filesystem::remove(path);
+}
+
+TEST(EngineRegistry, LammpsRejectsAnUnknownKey)
+{
+    const auto path =
+        std::filesystem::temp_directory_path() / "gpr-lammps-bad.txt";
+    {
+        std::ofstream out(path);
+        out << "pair_style lj/cut 10.0\nextra pair_modify mix geometric\n";
+    }
+    pot::EngineRequest request;
+    request.potential = "lammps";
+    request.lammps_params_path = path.string();
+    pot::EngineBinding binding;
+    std::string err;
+    EXPECT_FALSE(pot::resolveEngine(request, binding, err));
+    EXPECT_NE(err.find("extra"), std::string::npos) << err;
+    std::filesystem::remove(path);
 }
 
 TEST(EngineRegistry, CpmdTakesTheScfCapAndCriterionFromTheRequest)
