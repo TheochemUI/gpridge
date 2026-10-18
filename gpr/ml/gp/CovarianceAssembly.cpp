@@ -1171,8 +1171,6 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // The derivative cache competes with dense fit workspaces. Large
         // workloads use factored derivatives; smaller caches may spill as
         // allocation headroom decreases.
-        const auto budget =
-            geometryCacheBudgetBytes(backend().memorySharingRanks());
         const double n_joint = static_cast<double>(x.rows());
         const double working_set = 4.0 * n_joint * n_joint * sizeof(double);
         // With the pair-local tiles no consumer reads the cached block
@@ -1182,6 +1180,10 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // derivatives, so ranks with different headroom produce the same bits.
         const bool factored_derivatives =
             out.pair_local.valid || (!reused && bytes > working_set);
+        const auto budget =
+            factored_derivatives
+                ? linalg::AvailableMemory{}
+                : geometryCacheBudgetBytes(backend().memorySharingRanks());
         out.streamed = factored_derivatives ||
                        (budget && bytes > static_cast<double>(*budget)) ||
                        std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
