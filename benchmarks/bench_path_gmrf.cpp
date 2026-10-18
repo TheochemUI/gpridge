@@ -58,7 +58,8 @@ double logdet_spd(const Eigen::MatrixXd& a)
 {
     Eigen::LLT<Eigen::MatrixXd> llt(a);
     if (llt.info() != Eigen::Success) return std::numeric_limits<double>::infinity();
-    return 2.0 * llt.matrixL().diagonal().array().log().sum();
+    const Eigen::MatrixXd factor = llt.matrixL();
+    return 2.0 * factor.diagonal().array().log().sum();
 }
 
 struct Gmrf {
