@@ -412,6 +412,19 @@ TEST(GPNEBTest, OffBandGuardYieldsAfterOneUnmeasuredProposal)
         guard, true, true, false, false, second, 12.0, 0.05));
 }
 
+TEST(GPNEBTest, UnvalidatedSurrogateStopsAfterOneBandStep)
+{
+    using gpr::neb::detail::unvalidatedSurrogateMotionExceeded;
+    EXPECT_FALSE(unvalidatedSurrogateMotionExceeded(0.05, 0.1, 2.0, 0.05));
+    EXPECT_TRUE(unvalidatedSurrogateMotionExceeded(0.1, 0.1, 2.0, 0.05));
+    EXPECT_TRUE(
+        unvalidatedSurrogateMotionExceeded(0.4, 0.1,
+                                           std::numeric_limits<double>::quiet_NaN(),
+                                           0.05));
+    EXPECT_FALSE(unvalidatedSurrogateMotionExceeded(0.4, 0.1, 0.04, 0.05));
+    EXPECT_FALSE(unvalidatedSurrogateMotionExceeded(0.4, 0.0, 2.0, 0.05));
+}
+
 TEST(GPNEBTest, TrainedPendingAcquisitionReleasesWhileForceIsOpen)
 {
     using gpr::neb::detail::ProposalAcquisitionTarget;
