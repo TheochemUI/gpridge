@@ -184,6 +184,7 @@ foreach quantum_case : [
     ['phase_plane_amplitude', 'PhasePlaneAmplitudeTest.cpp'],
     ['cyclic_soft_mode', 'CyclicSoftModeTest.cpp'],
     ['bounded_stationary_bath', 'BoundedStationaryBathTest.cpp'],
+    ['central_hessian_columns', 'CentralHessianColumnsTest.cpp'],
 ]
     quantum_executable = executable(
         'test_quantum_' + quantum_case[0],
