@@ -6,10 +6,12 @@
 #include <utility>
 
 namespace gpr::quantum {
-AmplitudeContinuationResult continuePotentialPathAmplitude(
+namespace {
+AmplitudeContinuationResult continueAmplitude(
     const std::vector<Eigen::VectorXd>& initial, const MassMetric& metric,
     const PathPotential& potential, const AffinePathBoundary& boundary,
-    const PathConstraints& constraints, const AmplitudeContinuationOptions& options)
+    const PathConstraints& constraints, const AmplitudeContinuationOptions& options,
+    std::optional<Eigen::Index> phaseColumn)
 {
     const Eigen::Index column=options.amplitudeColumn==-1
         ?constraints.target.size()-1:options.amplitudeColumn;
@@ -18,6 +20,8 @@ AmplitudeContinuationResult continuePotentialPathAmplitude(
        !std::isfinite(options.lowerFactor)||!std::isfinite(options.upperFactor)||
        !(constraints.target[column]>0)||!std::isfinite(constraints.target[column]))
         throw std::invalid_argument("Positive amplitude scale, ordered factors and at least two samples required");
+    if(phaseColumn&&(*phaseColumn<0||*phaseColumn>=constraints.target.size()||*phaseColumn==column))
+        throw std::invalid_argument("A distinct retained phase column is required");
     AmplitudeContinuationResult result;
     result.samples.reserve(options.maximumSamples);
     auto current=constraints;
@@ -34,12 +38,24 @@ AmplitudeContinuationResult continuePotentialPathAmplitude(
         value.coordinate=coordinate;
         if(path.conditionalStationarityQualified&&path.normalForces.size()>column)
             value.forceOverCoordinate=path.normalForces[column]/coordinate;
+        if(phaseColumn&&path.conditionalStationarityQualified&&path.fullGradient.size()==initial.size()) {
+            double coefficient=0;
+            for(std::size_t j=0;j<initial.size();++j)
+                coefficient+=current.normals[j].col(*phaseColumn).dot(path.fullGradient[j]);
+            double maximum=0;
+            for(std::size_t j=0;j<initial.size();++j)
+                maximum=std::max(maximum,(path.fullGradient[j]-coefficient*current.normals[j].col(*phaseColumn)).norm());
+            value.phasePlaneForce=maximum;
+        }
         value.path=std::move(path);
         result.samples.push_back(std::move(value));
         const auto index=result.samples.size()-1;
+        auto merit=[&](std::size_t i) {return phaseColumn
+            ?result.samples[i].phasePlaneForce.value_or(std::numeric_limits<double>::infinity())
+            :result.samples[i].path.fullForce;};
         if(result.samples[index].path.fullGradient.size()==initial.size()&&
            (result.samples[result.selected].path.fullGradient.size()!=initial.size()||
-            result.samples[index].path.fullForce<result.samples[result.selected].path.fullForce))
+            merit(index)<merit(result.selected)))
             result.selected=index;
         if(!result.samples[index].forceOverCoordinate||
            !std::isfinite(*result.samples[index].forceOverCoordinate))
@@ -53,8 +69,16 @@ AmplitudeContinuationResult continuePotentialPathAmplitude(
     if(!result.failure.empty())return result;
     auto force=[&](std::size_t index) {return *result.samples[index].forceOverCoordinate;};
     auto qualified=[&](std::size_t index) {
-        return result.samples[index].path.fullStationarityQualified&&
-               result.samples[index].path.conditionalStationarityQualified;
+        const auto& value=result.samples[index];
+        return value.path.conditionalStationarityQualified&&(phaseColumn
+            ?value.phasePlaneForce&&*value.phasePlaneForce<=options.path.forceTolerance
+            :value.path.fullStationarityQualified);
+    };
+    auto accept=[&](std::size_t index) {
+        result.selected=index;
+        result.converged=result.samples[index].path.fullStationarityQualified&&
+            result.samples[index].path.conditionalStationarityQualified;
+        result.phasePlaneStationarityQualified=phaseColumn.has_value();
     };
     while(!(force(lower)<=0&&force(upper)>=0)&&result.samples.size()<options.maximumSamples) {
         if(force(upper)<0||(force(upper)==0&&force(lower)>0)) {
@@ -72,7 +96,7 @@ AmplitudeContinuationResult continuePotentialPathAmplitude(
         return result;
     }
     for(auto index:{lower,upper})if(qualified(index)) {
-        result.selected=index;result.converged=true;return result;
+        accept(index);return result;
     }
     double leftWeight=1,rightWeight=1;
     int retainedSide=0;
@@ -91,7 +115,7 @@ AmplitudeContinuationResult continuePotentialPathAmplitude(
         const auto index=sample(coordinate);
         if(!result.failure.empty())return result;
         if(qualified(index)) {
-            result.selected=index;result.converged=true;return result;
+            accept(index);return result;
         }
         if(force(index)<0) {
             lower=index;leftWeight=1;
@@ -103,7 +127,22 @@ AmplitudeContinuationResult continuePotentialPathAmplitude(
             retainedSide=1;
         }
     }
-    result.failure="Amplitude continuation does not meet full stationarity within its sample count";
+    result.failure=phaseColumn?"Amplitude continuation does not meet phase-plane stationarity within its sample count"
+        :"Amplitude continuation does not meet full stationarity within its sample count";
     return result;
+}
+}
+AmplitudeContinuationResult continuePotentialPathAmplitude(
+    const std::vector<Eigen::VectorXd>& initial, const MassMetric& metric,
+    const PathPotential& potential, const AffinePathBoundary& boundary,
+    const PathConstraints& constraints, const AmplitudeContinuationOptions& options) {
+    return continueAmplitude(initial,metric,potential,boundary,constraints,options,std::nullopt);
+}
+AmplitudeContinuationResult continuePotentialPathAmplitudeInPhasePlane(
+    const std::vector<Eigen::VectorXd>& initial, const MassMetric& metric,
+    const PathPotential& potential, const AffinePathBoundary& boundary,
+    const PathConstraints& constraints, Eigen::Index phaseColumn,
+    const AmplitudeContinuationOptions& options) {
+    return continueAmplitude(initial,metric,potential,boundary,constraints,options,phaseColumn);
 }
 } // namespace gpr::quantum
