@@ -10342,11 +10342,11 @@ GPNEBResult runGpOieNeb(
                     [&](Image& image) {
                         if (local_required[i]) {
                             gpr::Observation local_potential = makeProbe(i);
-                            {
-                                auto model = session->acquireImageModel(i);
-                                model.gp().calculatePotentialDispatched(
-                                    local_potential);
-                            }
+                            session->withImageModel(
+                                i, [&](gpr::GaussianProcessRegression& local) {
+                                    local.calculatePotentialDispatched(
+                                        local_potential);
+                                });
                             image.energy = observationEnergy(local_potential);
                             image.gradient =
                                 observationGradient(local_potential);
@@ -10537,17 +10537,17 @@ GPNEBResult runGpOieNeb(
                                                          path.image(i)) >= 0;
                 if (local_required[i]) {
                     gpr::Observation local_variance = makeProbe(i);
-                    {
-                        auto model = session->acquireImageModel(i);
-                        model.gp().calculateVarianceDispatched(local_variance);
-                        variance_calibration =
-                            model.gp().reportedVarianceCalibrationFactor();
-                        // Force cert stays on the global GP when that GP
-                        // owns the geometry. Local variance is retained
-                        // for acquisition/energy reporting only.
-                        if (!global_owns_geometry) {
-                            force_cert_calibration = variance_calibration;
-                        }
+                    session->withImageModel(
+                        i, [&](gpr::GaussianProcessRegression& local) {
+                            local.calculateVarianceDispatched(local_variance);
+                            variance_calibration =
+                                local.reportedVarianceCalibrationFactor();
+                        });
+                    // Force cert stays on the global GP when that GP owns
+                    // the geometry. Local variance is retained for
+                    // acquisition/energy reporting only.
+                    if (!global_owns_geometry) {
+                        force_cert_calibration = variance_calibration;
                     }
                     variance = detail::jointObservationVariance(local_variance);
                     if (!global_owns_geometry) {
