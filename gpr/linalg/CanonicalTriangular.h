@@ -862,10 +862,10 @@ inline void solveLowerFactor(DistributedState& st, const double* L,
  * Cache presence is independent of the local pointer: a rank with no matrix
  * columns has an empty cached transpose and can pass an engaged null pointer.
  */
-inline void choleskyInverseLower(DistributedState& st, const double* L,
-                                 const int* desc, int n,
-                                 std::vector<double>& inverse,
-                                 std::optional<const double*> upper = std::nullopt)
+inline void choleskyInverseLower(
+    DistributedState& st, const double* L, const int* desc, int n,
+    std::vector<double>& inverse,
+    std::optional<const double*> upper = std::nullopt)
 {
     const TileGeometry g = geometryOf(st, desc);
     const std::size_t local_size =
