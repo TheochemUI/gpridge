@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "TwistedConstraintNewton.h"
+#include "HarmonicReference.h"
 
 namespace gpr::quantum {
 namespace {
@@ -124,6 +125,11 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
     const double h = options.duration / n;
     if (!(h > 0) || !std::isfinite(h))
         throw std::invalid_argument("Finite positive time step required");
+    const bool split = options.harmonicReferenceHessian.size() != 0;
+    const Matrix referenceHessian = split ? options.harmonicReferenceHessian : Matrix::Zero(d,d);
+    if (referenceHessian.rows()!=d || referenceHessian.cols()!=d)
+        throw std::invalid_argument("Harmonic reference must match the mass dimension");
+    const HarmonicReference reference(referenceHessian,h);
     PotentialPathResult result;
     result.path = initial;
     auto coordinate = [&](const Nodes& p) {
@@ -165,6 +171,26 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
             point(boundary.twist * p.front() + boundary.offset);
         state.endpointEnergy = endpoint.energy;
         state.endpointGradient = endpoint.gradient;
+        if (split) {
+            const Nodes gradients=state.full;
+            state.full.assign(n,Vector::Zero(d));
+            for (std::size_t j=0;j<n;++j) {
+                const bool closing=j+1==n;
+                const Vector next=closing ? Vector(boundary.twist*p.front()+boundary.offset) : p[j+1];
+                const PotentialEvaluation left{state.energies[j],gradients[j]};
+                const PotentialEvaluation right=closing ? endpoint : PotentialEvaluation{state.energies[j+1],gradients[j+1]};
+                const auto link=reference.evaluate(p[j],next,left,right,options.energyShift);
+                state.action+=link.action;
+                state.full[j]+=link.leftGradient/h;
+                if (closing) state.full[0]+=boundary.twist.transpose()*link.rightGradient/h;
+                else state.full[j+1]+=link.rightGradient/h;
+            }
+            for (std::size_t j=0;j<n;++j) {
+                state.gradient.push_back(h*state.full[j]);
+                state.normal+=normals[j].transpose()*state.full[j];
+                state.fullForce=std::max(state.fullForce,state.full[j].norm());
+            }
+        } else {
         state.full[0] = .5 * (state.full[0] +
                               boundary.twist.transpose() * endpoint.gradient);
         for (std::size_t j = 0; j < n; ++j) {
@@ -183,6 +209,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
                             (next - p[j]).squaredNorm() / (2 * h);
         }
         state.action += .5 * h * (endpoint.energy - state.energies[0]);
+        }
         for (std::size_t j = 0; j < n; ++j) {
             state.conditional.push_back(state.full[j] -
                                         normals[j] * state.normal);
@@ -218,7 +245,24 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
                      (physical - physical.transpose()).norm());
         return Matrix(.5 * (physical + physical.transpose()));
     };
+    auto segments = [&](const Nodes& p) {
+        std::vector<Matrix> hessians;
+        for (const auto& q:p) hessians.push_back(pointHessian(q));
+        hessians.push_back(pointHessian(boundary.twist*p.front()+boundary.offset));
+        std::vector<gaussian::Segment> out;
+        for (std::size_t j=0;j<n;++j)
+            out.push_back(reference.quadratic(hessians[j],hessians[j+1]));
+        return out;
+    };
     auto blocks = [&](const Nodes& p) {
+        if (split) {
+            const auto links=segments(p);
+            std::vector<Matrix> out;
+            out.push_back(links.front().A+boundary.twist.transpose()*links.back().rightEndpoint()*boundary.twist);
+            for (std::size_t j=1;j<n;++j)
+                out.push_back(links[j-1].rightEndpoint()+links[j].A);
+            return out;
+        }
         std::vector<Matrix> out;
         for (const auto& q: p)
             out.push_back(pointHessian(q));
@@ -261,7 +305,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
                result.iterations < options.maximumIterations) {
             ++result.iterations;
             const auto solved = solveTwistedConstraints(
-                blocks(result.path), state.gradient, normals, 1 / h,
+                blocks(result.path), state.gradient, normals, reference.kernel().L,
                 boundary.twist, -coordinate(result.path));
             if (!solved.invertible ||
                 solved.relativeResidual > options.linearTolerance ||
@@ -331,6 +375,13 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
                                : result.conditionalStationarityQualified;
         if (!result.converged && result.failure.empty())
             result.failure = "Maximum path iterations reached";
+        if (options.retainQuadratic) {
+            try { result.fluctuationSegments=segments(result.path); }
+            catch (const std::exception& error) {
+                result.failure=error.what();
+                result.converged=false;
+            }
+        }
     }
     return result;
 }
