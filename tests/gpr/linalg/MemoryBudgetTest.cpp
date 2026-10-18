@@ -120,6 +120,40 @@ TEST_F(MemoryBudgetFiles, RestrictsMemoryAtEveryVisibleAncestor)
     EXPECT_EQ(read(), gpr::linalg::AvailableMemory{96});
 }
 
+TEST_F(MemoryBudgetFiles, LegacyMemoryControllerHonorsItsAncestorLimit)
+{
+    write("membership", "8:cpu,cpuacct:/job/task\n12:memory:/job/task\n");
+    write("cgroups/memory/job/task/memory.limit_in_bytes", "9223372036854771712\n");
+    write("cgroups/memory/job/task/memory.usage_in_bytes", "64\n");
+    write("cgroups/memory/job/memory.limit_in_bytes", "8192\n");
+    write("cgroups/memory/job/memory.usage_in_bytes", "4096\n");
+    EXPECT_EQ(read(), gpr::linalg::AvailableMemory{4096});
+    write("cgroups/memory/job/task/memory.limit_in_bytes", "512\n");
+    EXPECT_EQ(read(), gpr::linalg::AvailableMemory{448});
+    write("cgroups/memory/job/task/memory.usage_in_bytes", "1024\n");
+    EXPECT_EQ(read(), gpr::linalg::AvailableMemory{0});
+    EXPECT_FALSE(fitsRankShare(1, read(), 4));
+}
+
+TEST_F(MemoryBudgetFiles, CombinedLegacyControllersKeepTheMemoryLimit)
+{
+    write("membership", "6:cpu,memory:/job/task\n0::/job/task\n");
+    write("cgroups/cpu,memory/job/memory.limit_in_bytes", "2048\n");
+    write("cgroups/cpu,memory/job/memory.usage_in_bytes", "512\n");
+    EXPECT_EQ(read(), gpr::linalg::AvailableMemory{1536});
+    write("cgroups/job/memory.max", "1024\n");
+    write("cgroups/job/memory.current", "768\n");
+    EXPECT_EQ(read(), gpr::linalg::AvailableMemory{256});
+}
+
+TEST_F(MemoryBudgetFiles, OtherLegacyControllersDoNotSupplyMemoryLimits)
+{
+    write("membership", "8:cpu,cpuacct:/job/task\n2:name=memory:/job/task\n");
+    write("cgroups/memory/job/memory.limit_in_bytes", "64\n");
+    write("cgroups/memory/job/memory.usage_in_bytes", "64\n");
+    EXPECT_EQ(read(), gpr::linalg::AvailableMemory{16384 * 1024});
+}
+
 TEST_F(MemoryBudgetFiles, ExhaustedLimitRefusesPositiveAllocations)
 {
     write("cgroups/job/memory.max", "4096\n");
