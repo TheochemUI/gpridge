@@ -8,8 +8,8 @@
 
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/Gradient.h"
-#include "gpr/covariance_functions/SexpatCF.h"
 #include "gpr/covariance_functions/KernelOperator.h"
+#include "gpr/covariance_functions/SexpatCF.h"
 
 namespace {
 
@@ -18,10 +18,10 @@ constexpr double kLattice = 5.431;
 void silicon(int cells, gpr::AtomsConfiguration& conf, gpr::Coord& reactant,
              gpr::Coord& shifted)
 {
-    const double basis[8][3] = {
-        {0, 0, 0},         {0, 0.5, 0.5},     {0.5, 0, 0.5},
-        {0.5, 0.5, 0},     {0.25, 0.25, 0.25},{0.25, 0.75, 0.75},
-        {0.75, 0.25, 0.75},{0.75, 0.75, 0.25}};
+    const double basis[8][3] = {{0, 0, 0},          {0, 0.5, 0.5},
+                                {0.5, 0, 0.5},      {0.5, 0.5, 0},
+                                {0.25, 0.25, 0.25}, {0.25, 0.75, 0.75},
+                                {0.75, 0.25, 0.75}, {0.75, 0.75, 0.25}};
     std::vector<std::array<double, 3>> sites;
     for (int i = 0; i < cells; ++i) {
         for (int j = 0; j < cells; ++j) {
@@ -65,13 +65,15 @@ void silicon(int cells, gpr::AtomsConfiguration& conf, gpr::Coord& reactant,
         1, static_cast<Eigen::Index>(3 * frozen.size()));
     for (Eigen::Index i = 0; i < static_cast<Eigen::Index>(frozen.size());
          ++i) {
-        conf.atoms_froz_active.positions(0, 3 * i) = frozen[static_cast<std::size_t>(i)][0];
+        conf.atoms_froz_active.positions(0, 3 * i) =
+            frozen[static_cast<std::size_t>(i)][0];
         conf.atoms_froz_active.positions(0, 3 * i + 1) =
             frozen[static_cast<std::size_t>(i)][1];
         conf.atoms_froz_active.positions(0, 3 * i + 2) =
             frozen[static_cast<std::size_t>(i)][2];
     }
-    for (double& entry: conf.cell) entry = 0.0;
+    for (double& entry: conf.cell)
+        entry = 0.0;
     conf.cell[0] = conf.cell[4] = conf.cell[8] = box;
     reactant.resize(1, 3);
     shifted.resize(1, 3);
@@ -122,8 +124,9 @@ TEST(FarFieldKernel, CovarianceIsIndependentOfBatchOrderAndPartition)
     right = queries;
     gpr::FieldMatrixd permuted;
     kernel.calculateCovarianceMatrix(reversed, right, permuted);
-    EXPECT_LT((permuted.colwise().reverse().eval() - full).cwiseAbs().maxCoeff(),
-              1e-14);
+    EXPECT_LT(
+        (permuted.colwise().reverse().eval() - full).cwiseAbs().maxCoeff(),
+        1e-14);
 }
 
 TEST(FarFieldKernel, FixedReferenceDerivativesMatchTheDistance)
@@ -150,8 +153,8 @@ TEST(FarFieldKernel, FixedReferenceDerivativesMatchTheDistance)
         return out(0, 0);
     };
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>> fields, per_type;
-    gradient.calculateDerivativesSameDim(
-        x, y, conf, lengths, dims, D1 | D2 | D12, fields, per_type);
+    gradient.calculateDerivativesSameDim(x, y, conf, lengths, dims,
+                                         D1 | D2 | D12, fields, per_type);
     const double h = 1e-4;
     gpr::Coord xp = x, xm = x, yp = y, ym = y;
     xp(0, 0) += h;
@@ -162,10 +165,11 @@ TEST(FarFieldKernel, FixedReferenceDerivativesMatchTheDistance)
                 1e-12);
     EXPECT_NEAR(fields.D2.at(0)(0, 0), (value(x, yp) - value(x, ym)) / (2 * h),
                 1e-12);
-    EXPECT_NEAR(fields.D12.at(0)(0, 0),
-                (value(xp, yp) - value(xp, ym) - value(xm, yp) + value(xm, ym)) /
-                    (4 * h * h),
-                1e-10);
+    EXPECT_NEAR(
+        fields.D12.at(0)(0, 0),
+        (value(xp, yp) - value(xp, ym) - value(xm, yp) + value(xm, ym)) /
+            (4 * h * h),
+        1e-10);
 }
 
 TEST(FarFieldKernel, ZeroRadiusMatchesTheExactKernel)
@@ -216,7 +220,8 @@ TEST(FarFieldKernel, DipoleMatchesTheExactDistanceAndGradient)
     exact.dist_at(reactant, shifted, conf, length, exact_sq, false);
     far.dist_at(reactant, shifted, conf, length, far_sq, false);
     const double distance_error = relative(far_sq(0, 0), exact_sq(0, 0));
-    std::cout << "farfield_distance atoms=" << conf.atoms_froz_active.type.size()
+    std::cout << "farfield_distance atoms="
+              << conf.atoms_froz_active.type.size()
               << " exact=" << exact_sq(0, 0) << " far=" << far_sq(0, 0)
               << " rel=" << distance_error << std::endl;
     EXPECT_LT(distance_error, 1.0e-3);
@@ -280,8 +285,8 @@ TEST(FarFieldKernel, SupercellCost)
             const double scale = 0.05 * static_cast<double>(row);
             for (int a = 0; a < 3; ++a) {
                 left(row, a) = reactant(0, a);
-                right(row, a) = reactant(0, a) +
-                                scale * (shifted(0, a) - reactant(0, a));
+                right(row, a) =
+                    reactant(0, a) + scale * (shifted(0, a) - reactant(0, a));
             }
         }
         aux::Distance exact, far;
@@ -290,10 +295,9 @@ TEST(FarFieldKernel, SupercellCost)
         const auto start_exact = std::chrono::steady_clock::now();
         for (int repeat = 0; repeat < 5; ++repeat)
             exact.dist_at(left, right, conf, length, exact_sq, false);
-        const auto exact_s =
-            std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                          start_exact)
-                .count();
+        const auto exact_s = std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() - start_exact)
+                                 .count();
         const auto start_far = std::chrono::steady_clock::now();
         for (int repeat = 0; repeat < 5; ++repeat)
             far.dist_at(left, right, conf, length, far_sq, false);
@@ -342,14 +346,18 @@ TEST(FarFieldKernel, AllObservationOperatorsUseTheSameFeatureMap)
     for (Eigen::Index i = 0; i < query.rows(); ++i)
         for (Eigen::Index d = 0; d < query.cols(); ++d)
             query(i, d) = conf.atoms_mov.positions(0, d) +
-                         0.04 * std::cos(double(2 * i + d));
+                          0.04 * std::cos(double(2 * i + d));
     const gpr::Sexpat kernel(primitive);
-    const auto cross = kernel.jointEnergyGradientCrossCovariance(query, training);
+    const auto cross =
+        kernel.jointEnergyGradientCrossCovariance(query, training);
     for (Eigen::Index a = -1; a < 6; ++a)
         for (Eigen::Index b = -1; b < 6; ++b) {
             const auto block = kernel.covarianceBlock(query, training, a, b);
             EXPECT_LT((block - cross.block((a + 1) * 2, (b + 1) * 3, 2, 3))
-                          .cwiseAbs().maxCoeff(), 2e-13) << a << ',' << b;
+                          .cwiseAbs()
+                          .maxCoeff(),
+                      2e-13)
+                << a << ',' << b;
         }
     const auto full = kernel.jointEnergyGradientCovariance(training);
     EXPECT_LT((full - full.transpose()).norm(), 1e-13);
@@ -366,8 +374,10 @@ TEST(FarFieldKernel, AllObservationOperatorsUseTheSameFeatureMap)
         }
     const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(21, -0.7, 0.9);
     const Eigen::VectorXd expected = cross * weights;
-    EXPECT_LT((kernel.applyJointCrossCovariance(query, training, weights) - expected)
-                  .norm(), 2e-13);
+    EXPECT_LT(
+        (kernel.applyJointCrossCovariance(query, training, weights) - expected)
+            .norm(),
+        2e-13);
     const auto fitted = kernel.prepareMean(training, weights);
     ASSERT_TRUE(fitted);
     EXPECT_LT((fitted(query) - expected).norm(), 2e-13);
@@ -375,24 +385,30 @@ TEST(FarFieldKernel, AllObservationOperatorsUseTheSameFeatureMap)
     const Eigen::VectorXd point = query.row(0).transpose();
     const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(6, -0.4, 0.6);
     Eigen::VectorXd action;
-    ASSERT_TRUE(kernel.meanHessianVector(training, weights, point, direction, action));
+    ASSERT_TRUE(
+        kernel.meanHessianVector(training, weights, point, direction, action));
     const double step = 1e-5;
     gpr::Coord plus(1, 6), minus(1, 6);
     plus.row(0) = (point + step * direction).transpose();
     minus.row(0) = (point - step * direction).transpose();
-    const Eigen::VectorXd fd = (fitted(plus).tail(6) - fitted(minus).tail(6)) / (2 * step);
+    const Eigen::VectorXd fd =
+        (fitted(plus).tail(6) - fitted(minus).tail(6)) / (2 * step);
     EXPECT_LT((action - fd).norm(), 2e-8);
 
     Eigen::VectorXd quadratic = Eigen::VectorXd::Zero(4);
-    kernel.trainingGradientAlphaK(training, weights.head(3), weights, quadratic);
+    kernel.trainingGradientAlphaK(training, weights.head(3), weights,
+                                  quadratic);
     EXPECT_NEAR(quadratic(0), weights.dot(full * weights), 2e-12);
     for (Eigen::Index type = 0; type < 3; ++type) {
         auto upper = primitive, lower = primitive;
         upper.getLengthScaleRef()(0, type) *= std::exp(step);
         lower.getLengthScaleRef()(0, type) *= std::exp(-step);
-        const auto upper_matrix = gpr::Sexpat(upper).jointEnergyGradientCovariance(training);
-        const auto lower_matrix = gpr::Sexpat(lower).jointEnergyGradientCovariance(training);
-        const double derivative = weights.dot((upper_matrix - lower_matrix) * weights) / (2 * step);
+        const auto upper_matrix =
+            gpr::Sexpat(upper).jointEnergyGradientCovariance(training);
+        const auto lower_matrix =
+            gpr::Sexpat(lower).jointEnergyGradientCovariance(training);
+        const double derivative =
+            weights.dot((upper_matrix - lower_matrix) * weights) / (2 * step);
         EXPECT_NEAR(quadratic(type + 1), derivative, 2e-8);
     }
 }
@@ -411,11 +427,13 @@ TEST(FarFieldKernel, FixedChartIsInvariantToIndependentLatticeTranslations)
     queries.row(0) = reference;
     queries.row(1) = shifted;
     queries.row(2) = reference + 0.4 * (shifted - reference);
-    const auto covariance = gpr::Sexpat(primitive).jointEnergyGradientCovariance(queries);
+    const auto covariance =
+        gpr::Sexpat(primitive).jointEnergyGradientCovariance(queries);
     queries(0, 0) += conf.cell[0];
     queries(1, 1) -= 2 * conf.cell[4];
     queries(2, 2) += conf.cell[8];
-    const auto translated = gpr::Sexpat(primitive).jointEnergyGradientCovariance(queries);
+    const auto translated =
+        gpr::Sexpat(primitive).jointEnergyGradientCovariance(queries);
     EXPECT_LT((translated - covariance).norm(), 2e-12);
 }
 
@@ -425,8 +443,10 @@ TEST(FarFieldKernel, FixedReferenceAndExclusiveCutoffAreRequired)
     gpr::Coord reference, shifted;
     silicon(2, conf, reference, shifted);
     conf.atoms_mov.positions.resize(0, 0);
-    EXPECT_THROW(gpr::radialPairFeatures(reference, conf, 6.0), std::invalid_argument);
+    EXPECT_THROW(gpr::radialPairFeatures(reference, conf, 6.0),
+                 std::invalid_argument);
     conf.atoms_mov.positions = reference;
     conf.pair_cutoff = 6.0;
-    EXPECT_THROW(gpr::radialPairFeatures(reference, conf, 6.0), std::invalid_argument);
+    EXPECT_THROW(gpr::radialPairFeatures(reference, conf, 6.0),
+                 std::invalid_argument);
 }
