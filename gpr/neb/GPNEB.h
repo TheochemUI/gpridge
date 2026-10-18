@@ -2578,6 +2578,22 @@ private:
     const OieOracleTargetDecision& decision, double max_band_force,
     double force_tolerance) noexcept;
 
+/// One unmeasured off-band rejected proposal is kept so that trial is
+/// oracled. The guard remembers it. A different unmeasured proposal does
+/// not keep the same protection while the band force is still above the
+/// tolerance: that stream adds a covariance row every outer and leaves
+/// the force where it was.
+struct OffBandResidualGuard {
+    bool armed = false;
+    Eigen::VectorXd positions;
+};
+
+[[nodiscard]] bool protectUnmeasuredOffBandProposal(
+    OffBandResidualGuard& guard, bool selected_by_rejected,
+    bool proposal_has_positions, bool coincides_with_band,
+    bool proposal_in_training, const Eigen::VectorXd& proposal,
+    double residual_force, double force_tolerance);
+
 [[nodiscard]] int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,

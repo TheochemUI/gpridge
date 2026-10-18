@@ -6008,6 +6008,29 @@ OieOracleTargetPlanner::selectForceResidualRemeasureTarget(
                                                        max_force_image);
 }
 
+bool protectUnmeasuredOffBandProposal(
+    OffBandResidualGuard& guard, bool selected_by_rejected,
+    bool proposal_has_positions, bool coincides_with_band,
+    bool proposal_in_training, const Eigen::VectorXd& proposal,
+    double residual_force, double force_tolerance)
+{
+    if (!(std::isfinite(residual_force) && std::isfinite(force_tolerance) &&
+          residual_force > force_tolerance)) {
+        guard.armed = false;
+        return false;
+    }
+    if (!selected_by_rejected || !proposal_has_positions ||
+        coincides_with_band || proposal_in_training) {
+        return false;
+    }
+    if (!guard.armed) {
+        guard.armed = true;
+        guard.positions = proposal;
+        return true;
+    }
+    return positionsCoincide(guard.positions, proposal);
+}
+
 bool shouldPreferForceResidualRemeasure(const OieOracleTargetDecision& decision,
                                         double max_band_force,
                                         double force_tolerance) noexcept
@@ -9751,6 +9774,7 @@ GPNEBResult runGpOieNeb(
                   static_cast<long>(config.max_outer_iter) * path.numImages(),
                   std::numeric_limits<int>::max()))
             : config.max_outer_iter;
+    detail::OffBandResidualGuard off_band_residual_guard;
     for (int outer = 0; outer < outer_budget; ++outer) {
         // Soft geodesic heat prior: hand the session the live band
         // as the reference path; the next cadence refit
@@ -13057,18 +13081,29 @@ GPNEBResult runGpOieNeb(
         // A proposal the ledger lacks is a new measurement, whether or
         // not it coincides with the band image, and is never dropped.
         const int rejected_decision_idx = local_oracle_decision.image_index;
-        const bool rejected_targets_off_band_position =
+        const bool rejected_has_positions =
             local_oracle_decision.selectedByRejectedProposal() &&
             rejected_proposal_acquisition.positions.size() > 0 &&
             rejected_decision_idx > 0 &&
-            rejected_decision_idx < path.numImages() - 1 &&
-            (!detail::positionsCoincide(
-                 rejected_proposal_acquisition.positions,
-                 path.image(rejected_decision_idx).positions) ||
-             !detail::hasPosition(training_obs,
-                                  rejected_proposal_acquisition.positions));
+            rejected_decision_idx < path.numImages() - 1;
+        const bool rejected_coincides =
+            rejected_has_positions &&
+            detail::positionsCoincide(
+                rejected_proposal_acquisition.positions,
+                path.image(rejected_decision_idx).positions);
+        const bool rejected_in_training =
+            rejected_has_positions &&
+            detail::hasPosition(training_obs,
+                                rejected_proposal_acquisition.positions);
+        const bool protect_off_band =
+            detail::protectUnmeasuredOffBandProposal(
+                off_band_residual_guard,
+                local_oracle_decision.selectedByRejectedProposal(),
+                rejected_has_positions, rejected_coincides,
+                rejected_in_training, rejected_proposal_acquisition.positions,
+                residual_max_band_force, force_residual_tol);
         const auto priority_decision_for_log = local_oracle_decision;
-        if (!rejected_targets_off_band_position) {
+        if (!protect_off_band) {
             local_oracle_decision =
                 oracle_target_planner.selectForceResidualRemeasureTarget(
                     local_oracle_decision, residual_max_force_image,
@@ -13113,7 +13148,7 @@ GPNEBResult runGpOieNeb(
                 << " surrogate_repair=" << surrogate_repair_image
                 << " rejected_target="
                 << rejected_proposal_acquisition.image_index
-                << " off_band=" << rejected_targets_off_band_position
+                << " off_band=" << protect_off_band
                 << " residual_image=" << residual_max_force_image
                 << " residual_force=" << residual_max_band_force
                 << " mep_pending=" << adjacent_mep_trial_pending
