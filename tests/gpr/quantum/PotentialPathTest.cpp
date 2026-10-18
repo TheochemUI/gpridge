@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+#include "gpr/quantum/PotentialPath.h"
+#include <gtest/gtest.h>
+#include <cmath>
+#include <stdexcept>
+
+namespace gpr::quantum {
+namespace {
+using V=Eigen::VectorXd;
+using M=Eigen::MatrixXd;
+
+PathPotential quartic(bool coupled,bool analytic) {
+    PathPotential p;
+    p.evaluate=[coupled](const V& x){
+        PotentialEvaluation out;out.gradient=V::Zero(x.size());
+        const double a=x[0]*x[0]-1.;out.energy=a*a;out.gradient[0]=4*x[0]*a;
+        if(coupled){const double b=x[1]-.25*x[0];out.energy+=2*b*b;
+            out.gradient[0]-=b;out.gradient[1]=4*b;}
+        return out;
+    };
+    if(analytic)p.hessian=[coupled](const V& x){M h=M::Zero(x.size(),x.size());h(0,0)=12*x[0]*x[0]-4;
+        if(coupled){h(0,0)+=.25;h(0,1)=h(1,0)=-1;h(1,1)=4;}return h;};
+    return p;
+}
+
+struct KinkProblem {
+    MassMetric metric;
+    std::vector<V> initial;
+    PathConstraints constraints;
+    AffinePathBoundary boundary;
+    PotentialPathOptions options;
+    KinkProblem(int d):metric(V::Constant(d,1.),V::Zero(d)) {
+        const int n=24;options.duration=8;options.hbar=.8;options.forceTolerance=1e-8;
+        options.maximumStep=.3;options.maximumIterations=64;
+        boundary.twist=-M::Identity(d,d);boundary.offset=V::Zero(d);
+        double norm=0;
+        for(int j=0;j<n;++j){const double t=(j-.5*(n-1))*options.duration/n;
+            const double x=std::tanh(std::sqrt(2.)*t),v=1-x*x;
+            V point=V::Constant(d,x),direction=V::Constant(d,v);
+            if(d==2){point[1]*=.25;direction[1]*=.25;}
+            initial.push_back(point);constraints.normals.push_back(direction);
+            norm+=direction.squaredNorm();}
+        constraints.target=V::Zero(1);
+        for(std::size_t j=0;j<initial.size();++j){constraints.normals[j]/=std::sqrt(norm);
+            constraints.target+=constraints.normals[j].transpose()*initial[j];}
+    }
+};
+}
+
+TEST(PotentialPath, QuarticTwistedOrbitMeetsFullAndConstraintCriteria) {
+    KinkProblem problem(1);
+    const auto out=optimizePotentialPath(problem.initial,problem.metric,quartic(false,true),problem.boundary,problem.constraints,problem.options);
+    ASSERT_TRUE(out.converged)<<out.failure;
+    EXPECT_TRUE(out.fullStationarityQualified);EXPECT_TRUE(out.conditionalStationarityQualified);
+    EXPECT_LE(out.fullForce,problem.options.forceTolerance);
+    EXPECT_LE(out.constraintResidual,problem.options.constraintTolerance);
+    ASSERT_EQ(out.path.size(),problem.initial.size());
+    EXPECT_GT(std::abs(out.path.front()[0]),.8);EXPECT_GT(out.action,0);
+    EXPECT_NEAR(out.actionOverHbar,out.action/problem.options.hbar,1e-13);
+    EXPECT_GT(out.acceptedSteps,0u);EXPECT_GT(out.hessianEvaluations,0u);
+    EXPECT_EQ(out.energies.size(),out.path.size());
+}
+
+TEST(PotentialPath, CoupledQuarticBathAndForceDifferenceHessiansAgree) {
+    KinkProblem problem(2);
+    const auto exact=optimizePotentialPath(problem.initial,problem.metric,quartic(true,true),problem.boundary,problem.constraints,problem.options);
+    const auto fd=optimizePotentialPath(problem.initial,problem.metric,quartic(true,false),problem.boundary,problem.constraints,problem.options);
+    ASSERT_TRUE(exact.converged)<<exact.failure;ASSERT_TRUE(fd.converged)<<fd.failure;
+    EXPECT_LE(exact.fullForce,1e-8);EXPECT_LE(fd.fullForce,1e-8);
+    EXPECT_LE(exact.constraintResidual,1e-10);EXPECT_LE(fd.constraintResidual,1e-10);
+    EXPECT_NEAR(exact.action,fd.action,1e-10);
+    for(std::size_t j=0;j<exact.path.size();++j)EXPECT_LT((exact.path[j]-fd.path[j]).norm(),1e-7);
+    EXPECT_GT(fd.evaluations,exact.evaluations);
+    EXPECT_GT(std::abs(exact.path.front()[0]),.8);
+}
+
+TEST(PotentialPath, MassMetricMapsPhysicalGradientHessianAndAffineBoundary) {
+    V mass(2),origin(2),x(2),g(2),translation(2);mass<<4,1;origin<<.7,-.4;x<<1.1,.3;g<<6,-2;translation<<.2,-.1;
+    MassMetric metric(mass,origin);const V q=metric.weighted(x);
+    EXPECT_LT((metric.physical(q)-x).norm(),1e-14);
+    V expected(2);expected<<3,-2;EXPECT_LT((metric.gradient(g)-expected).norm(),1e-14);
+    M physical(2,2),h(2,2);physical<<8,2,2,5;h<<2,1,1,5;
+    EXPECT_LT((metric.hessian(physical)-h).norm(),1e-14);
+    M linear(2,2);linear<<0,-.5,2,0;
+    const auto boundary=physicalPathBoundary(metric,linear,translation);
+    EXPECT_LT((metric.physical(boundary.twist*q+boundary.offset)-(linear*x+translation)).norm(),1e-14);
+    EXPECT_LT((boundary.twist.transpose()*boundary.twist-M::Identity(2,2)).norm(),1e-14);
+    EXPECT_THROW(physicalPathBoundary(metric,2*M::Identity(2,2),translation),std::invalid_argument);
+    EXPECT_THROW(MassMetric(V::Zero(2),origin),std::invalid_argument);
+}
+
+TEST(PotentialPath, NonunitMassSingleNodeUsesPhysicalCallbacksWithoutConstraints) {
+    MassMetric metric(V::Constant(1,4),V::Constant(1,.7));
+    AffinePathBoundary boundary{M::Identity(1,1),V::Zero(1)};
+    PotentialPathOptions options;options.duration=3;options.forceTolerance=1e-10;options.maximumStep=.5;
+    const auto out=optimizePotentialPath({metric.weighted(V::Constant(1,1.3))},metric,quartic(false,true),boundary,{},options);
+    ASSERT_TRUE(out.converged)<<out.failure;EXPECT_LE(out.fullForce,1e-10);
+    EXPECT_NEAR(out.physicalPath[0][0],1.,1e-10);EXPECT_LT(out.energies[0],1e-18);
+}
+
+TEST(PotentialPath, ConditionalStationarityDoesNotClaimFullStationarity) {
+    MassMetric metric(V::Ones(2),V::Zero(2));
+    PathPotential potential;
+    potential.evaluate=[](const V& x){return PotentialEvaluation{.5*x.squaredNorm(),V(x)};};
+    potential.hessian=[](const V&){return M(M::Identity(2,2));};
+    PathConstraints constraints;constraints.normals={M::Zero(2,1)};constraints.normals[0](0,0)=1;constraints.target=V::Ones(1);
+    AffinePathBoundary boundary{M::Identity(2,2),V::Zero(2)};
+    PotentialPathOptions options;options.requireFullStationarity=false;options.maximumStep=1;
+    V initial(2);initial<<1,2;
+    const auto out=optimizePotentialPath({initial},metric,potential,boundary,constraints,options);
+    ASSERT_TRUE(out.converged)<<out.failure;EXPECT_TRUE(out.conditionalStationarityQualified);
+    EXPECT_FALSE(out.fullStationarityQualified);EXPECT_NEAR(out.fullForce,1,1e-12);
+    EXPECT_LE(out.conditionalForce,options.forceTolerance);EXPECT_NEAR(out.normalForces[0],1,1e-12);
+    options.requireFullStationarity=true;options.maximumIterations=2;
+    const auto full=optimizePotentialPath(out.path,metric,potential,boundary,constraints,options);
+    EXPECT_FALSE(full.converged);EXPECT_FALSE(full.fullStationarityQualified);EXPECT_FALSE(full.failure.empty());
+    EXPECT_EQ(full.path.size(),1u);EXPECT_TRUE(full.path[0].allFinite());
+}
+
+TEST(PotentialPath, BoundedFailureRetainsPathAndMeasuredState) {
+    KinkProblem problem(1);problem.options.maximumIterations=0;
+    const auto out=optimizePotentialPath(problem.initial,problem.metric,quartic(false,true),problem.boundary,problem.constraints,problem.options);
+    EXPECT_FALSE(out.converged);EXPECT_FALSE(out.failure.empty());EXPECT_EQ(out.iterations,0u);
+    EXPECT_EQ(out.path.size(),problem.initial.size());EXPECT_EQ(out.energies.size(),out.path.size());
+    EXPECT_EQ(out.evaluations,out.path.size());ASSERT_EQ(out.history.size(),1u);
+    EXPECT_GT(out.fullForce,problem.options.forceTolerance);
+    for(const auto& q:out.path)EXPECT_TRUE(q.allFinite());
+}
+}
