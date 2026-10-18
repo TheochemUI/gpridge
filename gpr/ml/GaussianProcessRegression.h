@@ -116,7 +116,9 @@ struct FactoredTrainingGeometry {
 struct LazyFactoredTrainingGeometry {
     LazyFactoredTrainingGeometry(const AtomsConfiguration& conf,
                                  const FieldMatrixd& rows)
-        : configuration(conf), coordinates(rows) {}
+        : configuration(conf), coordinates(rows)
+    {
+    }
     AtomsConfiguration configuration;
     FieldMatrixd coordinates;
     std::once_flag initialize;
