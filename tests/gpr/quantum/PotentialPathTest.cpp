@@ -393,4 +393,70 @@ TEST(PotentialPath, SearchCurvatureCannotReplacePhysicalFluctuations)
         EXPECT_EQ(retained.fluctuationSegments[0].logDetL, checked.fluctuationSegments[0].logDetL);
     }
 }
+TEST(PotentialPath, BatchCallbacksPreserveActualAffineEndpointAndNumerics)
+{
+    const MassMetric metric(V::Constant(1, 4), V::Constant(1, .7));
+    const AffinePathBoundary boundary{-M::Identity(1, 1), V::Constant(1, .3)};
+    const std::vector<V> initial{V::Constant(1, .2),V::Constant(1, .5),V::Constant(1, .8)};
+    PathPotential scalar;
+    scalar.evaluate=[](const V& x) {
+        return PotentialEvaluation{1.5*x.squaredNorm(),V(3*x)};
+    };
+    scalar.hessian=[](const V&) { return M(M::Constant(1,1,3)); };
+    for (bool split:{false,true}) {
+        PotentialPathOptions options;
+        options.duration=2;
+        options.maximumStep=5;
+        options.forceTolerance=1e-11;
+        options.retainQuadratic=true;
+        if(split)options.harmonicReferenceHessian=M::Constant(1,1,.2);
+        const auto serial=optimizePotentialPath(initial,metric,scalar,boundary,{},options);
+        ASSERT_TRUE(serial.converged)<<serial.failure;
+        auto batch=scalar;
+        batch.evaluate={};
+        std::size_t batches=0,requested=0;
+        batch.evaluateBatch=[&](const std::vector<V>& points) {
+            ++batches;requested+=points.size();
+            if(points.size()==initial.size()+1) {
+                const V start=metric.weighted(points.front());
+                EXPECT_LT((points.back()-metric.physical(boundary.twist*start+boundary.offset)).norm(),1e-14);
+            }
+            std::vector<PotentialEvaluation> values;
+            for(const auto& point:points)values.push_back(scalar.evaluate(point));
+            return values;
+        };
+        const auto parallel=optimizePotentialPath(initial,metric,batch,boundary,{},options);
+        ASSERT_TRUE(parallel.converged)<<parallel.failure;
+        EXPECT_EQ(parallel.batchEvaluations,batches);
+        EXPECT_EQ(parallel.evaluations,requested);
+        EXPECT_EQ(parallel.evaluations,serial.evaluations);
+        EXPECT_EQ(parallel.hessianEvaluations,serial.hessianEvaluations);
+        EXPECT_EQ(parallel.acceptedSteps,serial.acceptedSteps);
+        EXPECT_EQ(parallel.fullForce,serial.fullForce);
+        EXPECT_EQ(parallel.action,serial.action);
+        EXPECT_EQ(parallel.endpointEnergy,serial.endpointEnergy);
+        for(std::size_t j=0;j<initial.size();++j)
+            EXPECT_EQ(parallel.path[j][0],serial.path[j][0]);
+        batch.hessian={};
+        const auto differences=optimizePotentialPath(initial,metric,batch,boundary,{},options);
+        ASSERT_TRUE(differences.converged)<<differences.failure;
+        EXPECT_NEAR(differences.action,serial.action,1e-12);
+        EXPECT_GT(differences.evaluations,parallel.evaluations);
+    }
+}
+
+TEST(PotentialPath, InvalidBatchRetainsFailureWithoutQualifyingAPath)
+{
+    PathPotential potential;
+    potential.evaluateBatch=[](const std::vector<V>&) {
+        return std::vector<PotentialEvaluation>{};
+    };
+    const auto result=optimizePotentialPath({V::Zero(1)},MassMetric(V::Ones(1),V::Zero(1)),
+        potential,{M::Identity(1,1),V::Zero(1)},{},{});
+    EXPECT_FALSE(result.converged);
+    EXPECT_FALSE(result.fullStationarityQualified);
+    EXPECT_FALSE(result.conditionalStationarityQualified);
+    EXPECT_EQ(result.batchEvaluations,1u);
+    EXPECT_NE(result.failure.find("wrong number"),std::string::npos);
+}
 }  // namespace gpr::quantum
