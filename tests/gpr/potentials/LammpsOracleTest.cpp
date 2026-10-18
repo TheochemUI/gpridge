@@ -11,6 +11,7 @@
 #include <sys/wait.h>
 
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -20,6 +21,7 @@
 
 #include "gpr/potentials/EnginePotential.h"
 #include "gpr/potentials/EngineRegistry.h"
+#include "readcon-core.h"
 
 namespace {
 
@@ -300,17 +302,24 @@ TEST(LammpsOracle, NebConvergesOnTheKnownBarrier)
     std::vector<double> free_x;
     std::string line;
     std::vector<double> xs;
+    std::vector<int> flags;
     while (std::getline(con, line)) {
         std::istringstream row(line);
         double x = 0, y = 0, z = 0;
         int fixed = -1;
         int id = -1;
         if (!(row >> x >> y >> z >> fixed >> id)) continue;
-        if (fixed != 0 && fixed != 1) continue;
+        // 0 is moving. Any other value is frozen: legacy 1, or the spec
+        // axis mask (7 when every axis is frozen).
         xs.push_back(x);
+        flags.push_back(fixed);
         if (xs.size() == 3) {
+            EXPECT_NE(flags[0], 0);
+            EXPECT_EQ(flags[1], 0);
+            EXPECT_NE(flags[2], 0);
             free_x.push_back(xs[1]);
             xs.clear();
+            flags.clear();
         }
     }
     ASSERT_GE(free_x.size(), 3u) << proc.out;
@@ -318,5 +327,108 @@ TEST(LammpsOracle, NebConvergesOnTheKnownBarrier)
     for (double x: free_x)
         if (std::abs(x - 8.0) < 0.05) at_barrier = true;
     EXPECT_TRUE(at_barrier) << proc.out;
+    std::filesystem::remove_all(dir);
+}
+
+// One element, two frozen atoms. The path file is spec-v3: a frozen atom
+// is the axis mask, and each image carries energy / neb_band / neb_bead.
+TEST(LammpsOracle, SingleComponentPathKeepsFrozenAtomsAndEnergy)
+{
+    const std::string gprn = requireEnv("GPRN_BIN");
+    if (gprn.empty()) return;
+    const auto dir =
+        std::filesystem::temp_directory_path() / "gpr-path-frozen";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const auto frame = [](double free_x) {
+        std::ostringstream text;
+        text << "single component Ne, two frozen neighbours\n"
+             << "lj path\n"
+             << "20.0 20.0 20.0\n"
+             << "90.0 90.0 90.0\n"
+             << "header3\n"
+             << "header4\n"
+             << "1\n"
+             << "3\n"
+             << "20.180\n"
+             << "Ne\n"
+             << "Coordinates of Component 1\n"
+             << "4.0 10.0 10.0 1 0\n"
+             << free_x << " 10.0 10.0 0 1\n"
+             << "12.0 10.0 10.0 1 2\n";
+        return text.str();
+    };
+    {
+        std::ofstream reactant(dir / "reactant.con");
+        reactant << frame(6.0);
+        std::ofstream product(dir / "product.con");
+        product << frame(9.0);
+    }
+    const Proc proc =
+        run(dir, {gprn,
+                  "--reactant",
+                  (dir / "reactant.con").string(),
+                  "--product",
+                  (dir / "product.con").string(),
+                  "--potential",
+                  "lj",
+                  "--nebmode",
+                  "standard",
+                  "--nimages",
+                  "3",
+                  "--max-iterations",
+                  "1",
+                  "--converged-force",
+                  "1",
+                  "--idpp",
+                  "false",
+                  "--climbing-image",
+                  "false",
+                  "--gp-observation-archive",
+                  "off",
+                  "--output",
+                  (dir / "path.h5").string(),
+                  "--con-output",
+                  (dir / "path.con").string()});
+    ASSERT_TRUE(proc.code == 0 || proc.code == 2) << proc.out << proc.err;
+
+    uintptr_t n_frames = 0;
+    readcon::RKRConFrame** frames = readcon::rkr_read_all_frames(
+        (dir / "path.con").string().c_str(), &n_frames);
+    ASSERT_NE(frames, nullptr) << proc.out;
+    ASSERT_GE(n_frames, 3u) << proc.out;
+    for (uintptr_t i = 0; i < n_frames; ++i) {
+        EXPECT_TRUE(std::isfinite(readcon::rkr_frame_energy(frames[i])))
+            << proc.out;
+        EXPECT_NE(readcon::rkr_frame_neb_bead(frames[i]),
+                  static_cast<uint64_t>(-1));
+        EXPECT_EQ(readcon::rkr_frame_neb_band(frames[i]), 0u);
+        char* meta = readcon::rkr_frame_metadata_json(frames[i]);
+        ASSERT_NE(meta, nullptr);
+        const std::string json(meta);
+        readcon::rkr_free_string(meta);
+        EXPECT_NE(json.find("\"energy\""), std::string::npos) << json;
+        EXPECT_NE(json.find("\"neb_bead\""), std::string::npos) << json;
+
+        readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frames[i]);
+        ASSERT_NE(cf, nullptr);
+        ASSERT_EQ(cf->num_atoms, 3u);
+        int frozen = 0;
+        int moving = 0;
+        for (uintptr_t a = 0; a < cf->num_atoms; ++a) {
+            const auto& atom = cf->atoms[a];
+            if (atom.is_fixed) {
+                ++frozen;
+                EXPECT_TRUE(atom.fixed_x && atom.fixed_y && atom.fixed_z);
+            } else {
+                ++moving;
+                EXPECT_FALSE(atom.fixed_x || atom.fixed_y || atom.fixed_z);
+            }
+        }
+        EXPECT_EQ(frozen, 2);
+        EXPECT_EQ(moving, 1);
+        readcon::free_c_frame(cf);
+    }
+    readcon::free_rkr_frame_array(frames, n_frames);
     std::filesystem::remove_all(dir);
 }
