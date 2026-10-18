@@ -412,6 +412,18 @@ TEST(GPNEBTest, OffBandGuardYieldsAfterOneUnmeasuredProposal)
         guard, true, true, false, false, second, 12.0, 0.05));
 }
 
+TEST(GPNEBTest, UnmeasuredProposalKeepsItsMeasurementWithoutARemeasure)
+{
+    using gpr::neb::detail::keepProposalWithoutRemeasure;
+    // No image to remeasure: the unmeasured proposal is the measurement.
+    EXPECT_TRUE(keepProposalWithoutRemeasure(true, false, -1));
+    // A remeasure target exists: the guard's trade stands.
+    EXPECT_FALSE(keepProposalWithoutRemeasure(true, false, 4));
+    // Already in the training set, or no proposal geometry: nothing to keep.
+    EXPECT_FALSE(keepProposalWithoutRemeasure(true, true, -1));
+    EXPECT_FALSE(keepProposalWithoutRemeasure(false, false, -1));
+}
+
 TEST(GPNEBTest, SurrogateOuterStepStaysInsideOneBandStep)
 {
     using gpr::neb::detail::surrogateOuterStepExceeded;
