@@ -10,12 +10,11 @@
  *     Company: SURFSara
  */
 
-#include "../numerics/PortableMath.h"
-
 #include "GaussianProcessRegression.h"
 
 #include <cstdio>
 
+#include "../numerics/PortableMath.h"
 #include "HyperparameterDomain.h"
 #include "PhaseTimers.h"
 
@@ -935,10 +934,12 @@ void GaussianProcessRegression::applyPopulationPrior(
         // amplitude keeps its own prior.
         mu_log = Eigen::VectorXd::Zero(count);
         const double magn = sexpat_cov_func->getMagnSigma2();
-        mu_log(0) = std::isfinite(magn) && magn > 0.0 ? numerics::log(magn) : 0.0;
+        mu_log(0) =
+            std::isfinite(magn) && magn > 0.0 ? numerics::log(magn) : 0.0;
         for (Index_t k = 0; k < conf_info.n_pt; ++k) {
             const double lk = k < ls_k.size() ? ls_k(k) : 0.0;
-            mu_log(k + 1) = std::isfinite(lk) && lk > 0.0 ? numerics::log(lk) : 0.0;
+            mu_log(k + 1) =
+                std::isfinite(lk) && lk > 0.0 ? numerics::log(lk) : 0.0;
         }
     }
     Eigen::VectorXd s2_log_per = Eigen::VectorXd::Constant(count, own_s2_log);
@@ -1306,7 +1307,8 @@ void GaussianProcessRegression::setHyperparameters(
             mu_log(0) =
                 (std::isfinite(signal_var) && signal_var > 0.0)
                     ? numerics::log(signal_var)
-                    : ((std::isfinite(ms2) && ms2 > 0.0) ? numerics::log(ms2) : 0.0);
+                    : ((std::isfinite(ms2) && ms2 > 0.0) ? numerics::log(ms2)
+                                                         : 0.0);
             // Anchor the length-scale prior MEAN to the STABLE per-pairtype
             // descriptor std ls_k(k) (the data's own natural length scale,
             // computed above as the seed), NOT the drifting current length
@@ -1815,8 +1817,9 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
     const double y_dot_alpha = b_local.squaredNorm();
     const double log_det = 2.0 * matrix_llt.diagonal().array().log().sum();
 
-    const double e_data = 0.5 * (static_cast<double>(n) * numerics::log(2.0 * M_PI) +
-                                 log_det + y_dot_alpha);
+    const double e_data =
+        0.5 * (static_cast<double>(n) * numerics::log(2.0 * M_PI) + log_det +
+               y_dot_alpha);
     double e_prior = 0.0;
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();

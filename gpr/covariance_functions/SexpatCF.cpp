@@ -10,12 +10,11 @@
  *     Company: SURFSara
  */
 
-#include "../numerics/PortableMath.h"
-
 #include "SexpatCF.h"
 
 #include "../auxiliary/MinImage.h"
 #include "../linalg/TileParallel.h"
+#include "../numerics/PortableMath.h"
 #include "KernelOperator.h"
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
@@ -289,14 +288,17 @@ double SexpatCF::calculateLogPrior()
             const double s2 = hierarchicalPriorVariance(n + 1);
             if (anchors_ready && hierarchicalAnchored(n) && s2 > 0.0) {
                 // The population's log-Gaussian on this pair type.
-                const double d = numerics::log(length) - hierarchical_mu_log_(n + 1);
+                const double d =
+                    numerics::log(length) - hierarchical_mu_log_(n + 1);
                 lp -= lengthPriorWeight(n) * 0.5 *
-                      (numerics::log(2.0 * M_PI) + numerics::log(s2) + d * d / s2);
+                      (numerics::log(2.0 * M_PI) + numerics::log(s2) +
+                       d * d / s2);
                 continue;
             }
             one(0, 0) = length;
-            lp += lengthPriorWeight(n) *
-                  (prior_gaussian.calculateLogPrior(one) + numerics::log(length));
+            lp +=
+                lengthPriorWeight(n) *
+                (prior_gaussian.calculateLogPrior(one) + numerics::log(length));
         }
         return lp;
     }
@@ -324,7 +326,8 @@ double SexpatCF::calculateLogPrior()
         double lp = 0.0;
         const double s2_m = hierarchicalPriorVariance(0);
         if (s2_m > 0.0) {
-            const double dm = numerics::log(magnSigma2) - hierarchical_mu_log_(0);
+            const double dm =
+                numerics::log(magnSigma2) - hierarchical_mu_log_(0);
             lp -= 0.5 * (log_2_pi + numerics::log(s2_m)) + 0.5 * dm * dm / s2_m;
         }
         for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
@@ -1016,8 +1019,9 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
         const auto& q = geometry.distance[0];
         if (q.rows() != rows || q.cols() != cols) return false;
         const double inv_length_sq = numerics::exp(-2.0 * theta(1));
-        out = (numerics::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
-                  .matrix();
+        out =
+            (numerics::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
+                .matrix();
         switch (geometry.derivative_options) {
             case 0:
                 return true;
@@ -1143,8 +1147,9 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
         const auto& q = shared_distance_neg_per_pt[0];
         if (q.rows() != rows || q.cols() != cols) return false;
         const double inv_length_sq = numerics::exp(-2.0 * theta(1));
-        out = (numerics::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
-                  .matrix();
+        out =
+            (numerics::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
+                .matrix();
         switch (geometry.derivative_options) {
             case 0:
                 return true;
@@ -2524,7 +2529,8 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
 
         Dual2 centered = sqrt_sigma - constant_dual(mu);
         Dual2 log_prior =
-            constant_dual(numerics::lgamma(0.5 * (nu + 1)) - numerics::lgamma(0.5 * nu) -
+            constant_dual(numerics::lgamma(0.5 * (nu + 1)) -
+                          numerics::lgamma(0.5 * nu) -
                           0.5 * numerics::log(nu * M_PI * s2)) -
             0.5 * (nu + 1) *
                 log_dual(constant_dual(1.0) +
@@ -2553,8 +2559,8 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             Dual2 ell = direction_dual(value, dir);
             Dual2 centered = ell - constant_dual(gauss_mu);
             Dual2 log_prior =
-                constant_dual(-0.5 *
-                              (numerics::log(2.0 * M_PI) + numerics::log(gauss_s2))) -
+                constant_dual(-0.5 * (numerics::log(2.0 * M_PI) +
+                                      numerics::log(gauss_s2))) -
                 0.5 * centered * centered / constant_dual(gauss_s2) +
                 log_dual(ell);
             curvature += lengthPriorWeight(i) * log_prior.second;

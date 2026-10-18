@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
-#include "../../numerics/PortableMath.h"
-
 #include "PairLocalKernel.h"
 
 #include <algorithm>
@@ -12,6 +10,7 @@
 
 #include "../../../backend/Macros.h"
 #include "../../auxiliary/MinImage.h"
+#include "../../numerics/PortableMath.h"
 
 namespace gpr {
 namespace pairlocal {

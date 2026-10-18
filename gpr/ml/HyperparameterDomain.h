@@ -3,13 +3,12 @@
 // See LICENSE for details.
 #pragma once
 
-#include "../numerics/PortableMath.h"
-
 #include <Eigen/Core>
 #include <cmath>
 #include <limits>
 
 #include "../../structures/Structures.h"
+#include "../numerics/PortableMath.h"
 
 namespace gpr::detail {
 

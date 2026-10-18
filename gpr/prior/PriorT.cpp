@@ -10,11 +10,11 @@
  *     Company: SURFSara
  */
 
-#include "../numerics/PortableMath.h"
-
 #include "PriorT.h"
 
 #include <cmath>
+
+#include "../numerics/PortableMath.h"
 
 namespace gpr {
 
@@ -31,7 +31,8 @@ double PriorT::calculateLogPrior(const FieldMatrixd& x)
     for (Eigen::Index n = 0; n < x.size(); ++n) {
         double xn = *(x.data() + n);
         lp += lg_half_nu_p1 - lg_half_nu - log_nu_pi_s2 -
-              half_nu_p1 * numerics::log(1. + (xn - mu) * (xn - mu) * nu_rec * s2_rec);
+              half_nu_p1 *
+                  numerics::log(1. + (xn - mu) * (xn - mu) * nu_rec * s2_rec);
     }
 
     return lp;

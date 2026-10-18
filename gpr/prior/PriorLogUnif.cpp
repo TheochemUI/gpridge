@@ -10,11 +10,11 @@
  *     Company: SURFSara
  */
 
-#include "../numerics/PortableMath.h"
-
 #include "PriorLogUnif.h"
 
 #include <cmath>
+
+#include "../numerics/PortableMath.h"
 
 namespace gpr {
 

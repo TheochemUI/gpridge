@@ -8,13 +8,12 @@
 // MPI/ScaLAPACK collectives so per-rank theta_k chains in SVGD can use
 // them without deadlocking the global Cholesky.
 
-#include "../../numerics/PortableMath.h"
-
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/Distance.h"
 #include "../../linalg/ExactSum.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
+#include "../../numerics/PortableMath.h"
 #include "../GaussianProcessRegression.h"
 #include "../HyperparameterDomain.h"
 #include "Helpers.h"
@@ -271,8 +270,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
 
     // log marginal likelihood: 0.5 n log(2 pi) + sum(log diag(L))
     //                          + 0.5 ||L^{-1} y||^2 - log p(theta).
-    const double e_data = 0.5 * static_cast<double>(n) * numerics::log(2.0 * M_PI) +
-                          log_det + 0.5 * b_local.squaredNorm();
+    const double e_data =
+        0.5 * static_cast<double>(n) * numerics::log(2.0 * M_PI) + log_det +
+        0.5 * b_local.squaredNorm();
     double e_prior = 0.0;
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
@@ -789,9 +789,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                                     logdet, quad);
                         }
                     }
-                    const double edata =
-                        0.5 * static_cast<double>(n) * numerics::log(2.0 * M_PI) +
-                        0.5 * logdet + 0.5 * quad;
+                    const double edata = 0.5 * static_cast<double>(n) *
+                                             numerics::log(2.0 * M_PI) +
+                                         0.5 * logdet + 0.5 * quad;
                     double eprior = 0.0;
                     if (const_cov_fun) {
                         eprior -= const_cov_fun->calculateLogPrior();
