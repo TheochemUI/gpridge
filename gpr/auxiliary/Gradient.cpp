@@ -12,6 +12,8 @@
 
 #include "Gradient.h"
 
+#include <stdexcept>
+
 #include "../../backend/Macros.h"
 #include "MinImage.h"
 #include "PairCutoff.h"
@@ -153,8 +155,29 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
 
-    gpr::Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
-                                         conf_info.atoms_mov.type(0, ind.j));
+    const Eigen::Index n_mov = conf_info.atoms_mov.type.cols();
+    if (static_cast<Eigen::Index>(ind.i) >= n_mov ||
+        static_cast<Eigen::Index>(ind.j) >= n_mov || direction_x1 > 2 ||
+        direction_x2 > 2) {
+        throw std::invalid_argument(
+            "moving-atom gradient index is outside the moving-atom geometry");
+    }
+    const Eigen::Index off_i = 3 * static_cast<Eigen::Index>(ind.i);
+    const Eigen::Index off_j = 3 * static_cast<Eigen::Index>(ind.j);
+    if (off_i + 2 >= x1.cols() || off_j + 2 >= x1.cols() ||
+        off_i + 2 >= x2.cols() || off_j + 2 >= x2.cols()) {
+        throw std::invalid_argument(
+            "moving-atom gradient coordinate is outside the geometry row");
+    }
+
+    const gpr::Index_t type_i = conf_info.atoms_mov.type(0, ind.i);
+    const gpr::Index_t type_j = conf_info.atoms_mov.type(0, ind.j);
+    if (static_cast<Eigen::Index>(type_i) >= conf_info.pairtype.rows() ||
+        static_cast<Eigen::Index>(type_j) >= conf_info.pairtype.cols()) {
+        throw std::invalid_argument(
+            "moving-atom gradient pair type is outside the pair-type table");
+    }
+    gpr::Index_t pt = conf_info.pairtype(type_i, type_j);
     // Index_t is unsigned, so a `pt < 0` test here is dead: EMPTY (-1)
     // arrives as UINT32_MAX and the equality catches it. The bound on the
     // next line is what keeps the lengthScale index in range.
