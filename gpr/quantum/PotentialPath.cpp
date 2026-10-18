@@ -88,11 +88,15 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,const MassMetric&
         if(!std::isfinite(value.energy))throw std::runtime_error("Potential energy is not finite");
         value.gradient=metric.gradient(value.gradient);return value;
     };
-    struct State{Nodes gradient,full,conditional;std::vector<double> energies;Vector normal;
+    struct State{Nodes gradient,full,conditional;std::vector<double> energies;Vector normal,endpointGradient;
+        double endpointEnergy=0;
         double action=0,fullForce=0,conditionalForce=0,constraint=0;};
     auto evaluate=[&](const Nodes& p){
         State state;state.normal=Vector::Zero(k);
         for(const auto& q:p){const auto value=point(q);state.energies.push_back(value.energy);state.full.push_back(value.gradient);}
+        const auto endpoint=point(boundary.twist*p.front()+boundary.offset);
+        state.endpointEnergy=endpoint.energy;state.endpointGradient=endpoint.gradient;
+        state.full[0]=.5*(state.full[0]+boundary.twist.transpose()*endpoint.gradient);
         for(std::size_t j=0;j<n;++j){
             const Vector previous=j?p[j-1]:Vector(boundary.twist.transpose()*(p.back()-boundary.offset));
             const Vector next=j+1<n?p[j+1]:Vector(boundary.twist*p.front()+boundary.offset);
@@ -101,6 +105,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,const MassMetric&
             state.fullForce=std::max(state.fullForce,state.full[j].norm());
             state.action+=h*(state.energies[j]-options.energyShift)+(next-p[j]).squaredNorm()/(2*h);
         }
+        state.action+=.5*h*(endpoint.energy-state.energies[0]);
         for(std::size_t j=0;j<n;++j){state.conditional.push_back(state.full[j]-normals[j]*state.normal);
             state.conditionalForce=std::max(state.conditionalForce,state.conditional.back().norm());}
         state.constraint=coordinate(p).norm();
@@ -108,17 +113,22 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,const MassMetric&
             throw std::runtime_error("Path action or residual is not finite");
         return state;
     };
-    auto blocks=[&](const Nodes& p){
-        std::vector<Matrix> out;
-        for(const auto& q:p){Matrix physical(d,d);++result.hessianEvaluations;
+    auto pointHessian=[&](const Vector& q){Matrix physical(d,d);++result.hessianEvaluations;
             if(potential.hessian){physical=metric.hessian(potential.hessian(metric.physical(q)));
                 const double defect=(physical-physical.transpose()).norm();
                 if(defect>1e-10*std::max(1.,physical.norm()))throw std::runtime_error("Analytic potential Hessian is not symmetric");
             }else for(Eigen::Index axis=0;axis<d;++axis){Vector plus=q,minus=q;plus[axis]+=options.hessianStep;minus[axis]-=options.hessianStep;
                 const Vector gp=point(plus).gradient,gm=point(minus).gradient;physical.col(axis)=(gp-gm)/(2*options.hessianStep);}
             result.maximumHessianAsymmetry=std::max(result.maximumHessianAsymmetry,(physical-physical.transpose()).norm());
-            out.push_back(.5*h*(physical+physical.transpose())+(2/h)*Matrix::Identity(d,d));
-        }return out;
+            return Matrix(.5*(physical+physical.transpose()));
+    };
+    auto blocks=[&](const Nodes& p){
+        std::vector<Matrix> out;
+        for(const auto& q:p)out.push_back(pointHessian(q));
+        const Matrix endpoint=pointHessian(boundary.twist*p.front()+boundary.offset);
+        out[0]=.5*(out[0]+boundary.twist.transpose()*endpoint*boundary.twist);
+        for(auto& block:out)block=h*block+(2/h)*Matrix::Identity(d,d);
+        return out;
     };
     State state;bool hasState=false;
     auto metricResidual=[&](const State& s){return options.requireFullStationarity?s.fullForce:s.conditionalForce;};
@@ -148,6 +158,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,const MassMetric&
     }catch(const std::exception& error){result.failure=error.what();}
     for(const auto& q:result.path)result.physicalPath.push_back(metric.physical(q));
     if(hasState){result.action=state.action;result.actionOverHbar=state.action/options.hbar;result.energies=state.energies;
+        result.endpointEnergy=state.endpointEnergy;result.endpointGradient=state.endpointGradient;
         result.fullGradient=state.full;result.conditionalGradient=state.conditional;result.normalForces=state.normal;
         result.fullForce=state.fullForce;result.conditionalForce=state.conditionalForce;result.constraintResidual=state.constraint;
         result.fullStationarityQualified=state.fullForce<=options.forceTolerance && state.constraint<=options.constraintTolerance;
