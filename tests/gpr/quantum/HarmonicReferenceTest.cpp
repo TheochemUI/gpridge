@@ -45,6 +45,28 @@ M dense(const std::vector<gaussian::Segment>& links,const M& twist) {
 }
 }
 
+TEST(HarmonicReference, ExactReactantTracePreservesStiffModesWithADifferentBarrierReference) {
+    M hs(2,2);hs<<-1,.3,.3,2;
+    const M r=rotation(.41);
+    const M hr=r*(V(2)<<3,16).finished().asDiagonal()*r.transpose();
+    constexpr double duration=2.3;
+    const double expected=-std::log(2*std::sinh(duration*std::sqrt(3.)/2))
+        -std::log(2*std::sinh(duration*4/2));
+    for(int n:{1,2,8,32}) {
+        const double h=duration/n;
+        const auto exact=gaussian::traceDeterminant(
+            std::vector<gaussian::Segment>(n,gaussian::exactSegment(hr,h)),M::Identity(2,2));
+        EXPECT_EQ(exact.dimension,2*n);
+        EXPECT_NEAR(exact.logPositiveTrace(),expected,2e-11);
+        if(n==8) {
+            const HarmonicReference barrier(hs,h,ReferenceDiscretization::FrequencyFittedKinetic);
+            const auto mesh=gaussian::traceDeterminant(
+                std::vector<gaussian::Segment>(n,barrier.quadratic(hr,hr)),M::Identity(2,2));
+            EXPECT_GT(std::abs(mesh.logPositiveTrace()-expected),.01);
+        }
+    }
+}
+
 TEST(HarmonicReference, StationaryBathMatchesCoupledQuarticAndPreservesBothWells) {
     M hs(2,2);hs<<0,-8,-8,16;
     M direction(2,1);direction<<1,.5;
