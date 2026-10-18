@@ -81,6 +81,7 @@
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #endif
+#include "gpr/auxiliary/ProblemSetUp.h"
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
 #include "managers/io/SeedKernel.h"
 #if __has_include("rgpot/CuH2/CuH2Pot.hpp")
@@ -2683,6 +2684,42 @@ gpr::GPModelProfile parseModelProfile(const std::string& s)
 // Build the gp_setup callback that GPNEB will invoke once on entry to
 // the GP-OIE branch. Reloads the reactant .con frame to populate
 // (parameters, atoms_config) -- the same pair gprd builds via
+// The band stores every atom in file order. The kernel reads that row as
+// atoms_mov, so a fixed atom has to stay in that list. A second copy in
+// the frozen lists would index past atoms_mov when a derivative channel
+// belongs to the fixed atom.
+void keepFixedAtomsInKernelGeometry(gpr::AtomsConfiguration& atoms)
+{
+    const Eigen::Index n = atoms.is_frozen.cols();
+    if (n <= 0) return;
+    bool any_frozen = false;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        if (atoms.is_frozen(0, i) != MOVING_ATOM) {
+            any_frozen = true;
+            break;
+        }
+    }
+    if (!any_frozen) return;
+
+    atoms.atoms_mov.resize(static_cast<gpr::Index_t>(n));
+    atoms.atoms_mov.type.resize(1, n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        gpr::coord::set(atoms.atoms_mov.positions, 0,
+                        static_cast<gpr::Index_t>(i),
+                        gpr::coord::at(atoms.positions,
+                                       static_cast<gpr::Index_t>(i)));
+        atoms.atoms_mov.type(0, i) = atoms.type(0, i);
+    }
+    atoms.atoms_froz_active.resize(0);
+    atoms.atoms_froz_inactive.resize(0);
+    atoms.atoms_froz_active.type.resize(1, 0);
+    atoms.atoms_froz_inactive.type.resize(1, 0);
+    atoms.pairtype.setConstant(EMPTY);
+    atoms.n_pt = 0;
+    aux::ProblemSetUp().setPairtypeForMovingAtoms(atoms.atoms_mov.type,
+                                                  atoms.n_pt, atoms.pairtype);
+}
+
 // loadAtomsConfigurationFromFrame + the canonical GP-default block.
 // Defaults mirror main.cpp lines 487-549.
 #ifdef USE_READCON
@@ -2751,6 +2788,7 @@ makeGpSetup(
             std::cout << "GP environment pair types: " << atoms.n_pt
                       << " tied to " << atoms.n_base_pt << " base pair types\n";
         }
+        keepFixedAtomsInKernelGeometry(atoms);
 
         gpr::CanonicalDimerDefaultOptions dimer_defaults;
         dimer_defaults.report_level = gp_report_level;
