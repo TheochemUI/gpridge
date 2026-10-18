@@ -67,6 +67,8 @@ struct PathConstraints {
     Eigen::VectorXd target;
 };
 
+enum class ReferenceDiscretization { SymmetricResidual, FrequencyFittedKinetic };
+
 struct PotentialPathOptions {
     double duration{1};
     double hbar{1};
@@ -79,9 +81,10 @@ struct PotentialPathOptions {
     std::size_t maximumIterations{64};
     std::size_t maximumBacktracks{24};
     bool requireFullStationarity{true};
-    // Empty selects the primitive action. Otherwise this is one fixed PSD
-    // reference Hessian in mass coordinates, with exact reference kernels.
+    // Empty selects the primitive action. SymmetricResidual uses a PSD bath;
+    // FrequencyFittedKinetic accepts resolved negative reference directions.
     Eigen::MatrixXd harmonicReferenceHessian;
+    ReferenceDiscretization referenceDiscretization{ReferenceDiscretization::SymmetricResidual};
     bool retainQuadratic{false};
 };
 
