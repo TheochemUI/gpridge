@@ -33,7 +33,7 @@ struct AmplitudeContinuationResult {
  *
  * The outer root uses lambda(a)/a versus a^2. For a quartic reduced action
  * this relation is linear. Safeguarded secants retain an ascending sign
- * bracket away from zero; full native callback gradients determine success.
+ * bracket away from zero; full potential callback gradients determine success.
  * Conditional stationarity alone cannot qualify the returned solution.
  * Neither fluctuation inertia nor a physical rate is inferred here.
  */
