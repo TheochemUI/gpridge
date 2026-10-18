@@ -94,6 +94,12 @@ using CutoffPairFeatures = std::vector<CutoffPairFeature>;
 [[nodiscard]] std::vector<CutoffPairFeatures> radialPairFeatures(
     const Coord& positions, const AtomsConfiguration& configuration);
 
+/// A positive far radius compresses distant frozen atoms into linear
+/// features in the fixed reference chart. It cannot be combined with a cutoff.
+[[nodiscard]] std::vector<CutoffPairFeatures> radialPairFeatures(
+    const Coord& positions, const AtomsConfiguration& configuration,
+    double far_radius);
+
 /// Visit the union of two sparse feature rows in their common pair vocabulary.
 template <typename Function>
 void forEachCutoffPair(const CutoffPairFeatures& left,
@@ -124,6 +130,11 @@ std::vector<CutoffPairFeatures> cutoffPairFeatures(
 std::vector<FieldMatrixd> cutoffPairSquaredDistances(
     const Coord& left, const Coord& right,
     const AtomsConfiguration& configuration, const FieldMatrixd& lengths);
+
+std::vector<FieldMatrixd> radialPairSquaredDistances(
+    const Coord& left, const Coord& right,
+    const AtomsConfiguration& configuration, const FieldMatrixd& lengths,
+    double far_radius);
 
 }  // namespace gpr
 

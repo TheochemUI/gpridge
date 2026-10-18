@@ -31,7 +31,7 @@ namespace {
 void calculateCutoffDerivativeFields(
     const gpr::Coord& x1, const gpr::Coord& x2,
     const gpr::AtomsConfiguration& configuration,
-    const gpr::FieldMatrixd& lengths,
+    const gpr::FieldMatrixd& lengths, double far_radius,
     const std::vector<std::pair<Eigen::Index, Eigen::Index>>& dimensions,
     uint8_t options,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
@@ -43,9 +43,9 @@ void calculateCutoffDerivativeFields(
             "pair derivative rows do not contain every moving coordinate");
     // Observation/channel indices follow the Cartesian coordinate prefix.
     const auto left =
-        gpr::cutoffPairFeatures(x1.leftCols(coordinates), configuration);
+        gpr::radialPairFeatures(x1.leftCols(coordinates), configuration, far_radius);
     const auto right =
-        gpr::cutoffPairFeatures(x2.leftCols(coordinates), configuration);
+        gpr::radialPairFeatures(x2.leftCols(coordinates), configuration, far_radius);
     const std::array<uint8_t, 3> flags{OptionsForGradCalculation::D1,
                                        OptionsForGradCalculation::D2,
                                        OptionsForGradCalculation::D12};
@@ -557,11 +557,11 @@ void Gradient::calculateDerivativesSameDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt)
 {
-    if (conf_info.pair_cutoff > 0.0) {
+    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
         std::vector<std::pair<Eigen::Index, Eigen::Index>> dimensions;
         for (Eigen::Index i = 0; i < dims.size(); ++i)
             dimensions.emplace_back(dims.data()[i] - 1, dims.data()[i] - 1);
-        calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale,
+        calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale, far_field_radius_,
                                         dimensions, calc_options, derivatives,
                                         derivatives_pt);
         return;
@@ -654,13 +654,13 @@ void Gradient::calculateDerivativesDiffDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt)
 {
-    if (conf_info.pair_cutoff > 0.0) {
+    if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
         std::vector<std::pair<Eigen::Index, Eigen::Index>> dimensions;
         for (Eigen::Index i = 0; i < dims1.size(); ++i)
             for (Eigen::Index j = 0; j < dims2.size(); ++j)
                 dimensions.emplace_back(dims1.data()[i] - 1,
                                         dims2.data()[j] - 1);
-        calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale,
+        calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale, far_field_radius_,
                                         dimensions, calc_options, derivatives,
                                         derivatives_pt);
         return;
