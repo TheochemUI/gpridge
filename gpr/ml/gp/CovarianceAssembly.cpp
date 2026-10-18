@@ -1178,15 +1178,20 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // Workload size chooses the derivative arithmetic. Memory pressure
         // changes only storage: a cache that spills uses the same walked
         // derivatives, so ranks with different headroom produce the same bits.
+        const bool force_streamed =
+            std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
+        // Explicit streaming of one-use geometry requests the factored
+        // builder. A reusable cache keeps its arithmetic when it spills.
         const bool factored_derivatives =
-            out.pair_local.valid || (!reused && bytes > working_set);
+            out.pair_local.valid ||
+            (!reused && (bytes > working_set || force_streamed));
         const auto budget =
             factored_derivatives
                 ? linalg::AvailableMemory{}
                 : geometryCacheBudgetBytes(backend().memorySharingRanks());
         out.streamed = factored_derivatives ||
                        (budget && bytes > static_cast<double>(*budget)) ||
-                       std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
+                       force_streamed;
         if (out.streamed) {
             const Index_t max_dim =
                 out.uDdim.size() > 0
