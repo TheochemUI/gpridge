@@ -2178,21 +2178,15 @@ struct OieRelaxableForceMeasure {
     const gpr::Observation& trust_observations, const gpr::TrustRadius& trust,
     std::optional<double> measured_radius);
 
-// A surrogate that has not yet predicted a new force within tolerance may
-// move each atom by at most one configured band step before it is measured
-// again. A prediction already inside the tolerance keeps the geometric
-// trust radius. An unknown error (non-finite) is not a pass.
-[[nodiscard]] inline bool unvalidatedSurrogateMotionExceeded(
-    double max_atom_motion, double max_step, double measured_force_error,
-    double force_tolerance)
+// Each outer may move an atom by at most one configured band step. One
+// probe inside the force tolerance does not open the geometric trust
+// radius: that single pass is what let a later outer take a full
+// trust-radius walk.
+[[nodiscard]] inline bool surrogateOuterStepExceeded(double max_atom_motion,
+                                                     double max_step)
 {
     if (!(max_step > 0.0) || !std::isfinite(max_step) ||
         !std::isfinite(max_atom_motion)) {
-        return false;
-    }
-    if (std::isfinite(measured_force_error) &&
-        std::isfinite(force_tolerance) && force_tolerance >= 0.0 &&
-        measured_force_error <= force_tolerance) {
         return false;
     }
     return max_atom_motion >= max_step;
