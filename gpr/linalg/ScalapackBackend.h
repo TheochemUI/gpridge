@@ -1427,7 +1427,8 @@ inline void cache_cholesky_inverse(
 {
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
     if (L.size() == 0 && st.has_cached_L() && st.cached_n() == n &&
-        st.has_cached_inv() && st.cached_inv_n() == n) return;
+        st.has_cached_inv() && st.cached_inv_n() == n)
+        return;
 
     // The factor inverse shares the transpose used by the posterior solve.
     // Its reproducible path reads the factor without copying the full matrix.
