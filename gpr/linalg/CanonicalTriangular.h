@@ -536,6 +536,24 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     }
 }
 
+/// All ranks refuse a workspace when any rank lacks its local share. No
+/// peer can enter the following data exchange after another rank throws.
+inline void requireWorkspaceBudget(DistributedState& st, const char* what,
+                                    std::int64_t needed,
+                                    AvailableMemory available)
+{
+    const int local_shortfall = !fitsRankShare(needed, available, st.node_ranks());
+    int any_shortfall = local_shortfall;
+    if (st.nprocs() > 1 &&
+        MPI_Allreduce(&local_shortfall, &any_shortfall, 1, MPI_INT, MPI_MAX,
+                      st.world_comm()) != MPI_SUCCESS)
+        throw std::runtime_error("cannot collect workspace memory limits");
+    if (!any_shortfall) return;
+    requireRankShare(what, needed, available, st.node_ranks());
+    throw std::runtime_error(std::string(what) +
+                             " exceeds another rank's memory share");
+}
+
 /// Entries of one message batch of the factor transpose: 2^24 doubles
 /// (128 MiB), at least one tile.
 inline constexpr std::int64_t kTransposeBatchEntries = std::int64_t{1} << 24;
@@ -576,10 +594,10 @@ inline std::vector<double> transposeFactor(DistributedState& st,
     if (batch_entries <= 0) batch_entries = kTransposeBatchEntries;
     batch_entries = std::max<std::int64_t>(
         batch_entries, static_cast<std::int64_t>(g.nb) * g.nb);
-    requireRankShare(
-        "the transposed Cholesky factor",
+    requireWorkspaceBudget(
+        st, "the transposed Cholesky factor",
         transposeWorkspaceBytes(desc, local_cols, np > 1 ? batch_entries : 0),
-        availableHostBytes(), st.node_ranks());
+        availableHostBudget());
     std::vector<double> U(local_size, 0.0);
     // Tile (k, i) of L, i <= k, transposed into tile (i, k) of U; only the
     // lower triangle of a diagonal tile is read.
@@ -850,10 +868,10 @@ inline void choleskyInverseLower(DistributedState& st, const double* L,
         static_cast<std::size_t>(desc[8]) * g.localColumns(n);
     // The inverse takes a local array; without a cached transpose it is
     // followed by transposeFactor's, which that call checks itself.
-    requireRankShare("the Cholesky inverse",
+    requireWorkspaceBudget(st, "the Cholesky inverse",
                      static_cast<std::int64_t>(local_size) *
                          static_cast<std::int64_t>(sizeof(double)),
-                     availableHostBytes(), st.node_ranks());
+                     availableHostBudget());
     inverse.assign(local_size, 0.0);
     // Identity right-hand side, tile by tile on the diagonal.
     for (int k = 0; k < g.tiles(n); ++k) {
