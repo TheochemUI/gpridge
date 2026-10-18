@@ -9,6 +9,7 @@
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/Gradient.h"
 #include "gpr/covariance_functions/SexpatCF.h"
+#include "gpr/covariance_functions/KernelOperator.h"
 
 namespace {
 
@@ -310,4 +311,122 @@ TEST(FarFieldKernel, SupercellCost)
         EXPECT_LT(worst, 1.0e-2);
         EXPECT_LT(far_s, exact_s);
     }
+}
+
+TEST(FarFieldKernel, AllObservationOperatorsUseTheSameFeatureMap)
+{
+    gpr::AtomsConfiguration conf{};
+    conf.n_pt = 3;
+    conf.pairtype.resize(2, 2);
+    conf.pairtype << 0, 1, 1, 2;
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type << 0, 1;
+    conf.atoms_mov.positions.resize(1, 6);
+    conf.atoms_mov.positions << 0.3, -0.2, 0.1, 1.1, 0.9, 0.4;
+    conf.atoms_froz_active.type.resize(1, 3);
+    conf.atoms_froz_active.type << 0, 1, 1;
+    conf.atoms_froz_active.positions.resize(1, 9);
+    conf.atoms_froz_active.positions << 2., 3., 1., 9., 2., -3., 6., 11., 4.;
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(conf);
+    primitive.setMagnSigma2(1.3);
+    auto& lengths = primitive.getLengthScaleRef();
+    lengths.resize(1, 3);
+    lengths << 0.6, 0.8, 1.2;
+    primitive.setFarFieldRadius(5.0);
+    gpr::Coord training(3, 6), query(2, 6);
+    for (Eigen::Index i = 0; i < training.rows(); ++i)
+        for (Eigen::Index d = 0; d < training.cols(); ++d)
+            training(i, d) = conf.atoms_mov.positions(0, d) +
+                             0.03 * std::sin(double(3 * i + d));
+    for (Eigen::Index i = 0; i < query.rows(); ++i)
+        for (Eigen::Index d = 0; d < query.cols(); ++d)
+            query(i, d) = conf.atoms_mov.positions(0, d) +
+                         0.04 * std::cos(double(2 * i + d));
+    const gpr::Sexpat kernel(primitive);
+    const auto cross = kernel.jointEnergyGradientCrossCovariance(query, training);
+    for (Eigen::Index a = -1; a < 6; ++a)
+        for (Eigen::Index b = -1; b < 6; ++b) {
+            const auto block = kernel.covarianceBlock(query, training, a, b);
+            EXPECT_LT((block - cross.block((a + 1) * 2, (b + 1) * 3, 2, 3))
+                          .cwiseAbs().maxCoeff(), 2e-13) << a << ',' << b;
+        }
+    const auto full = kernel.jointEnergyGradientCovariance(training);
+    EXPECT_LT((full - full.transpose()).norm(), 1e-13);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(full);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    EXPECT_GE(spectrum.eigenvalues().minCoeff(), -1e-13 * full.norm());
+    const auto tiles = kernel.prepareJointCovarianceTiles(training);
+    for (Eigen::Index i = 0; i < 3; ++i)
+        for (Eigen::Index j = 0; j < 3; ++j) {
+            const auto tile = tiles(i, j);
+            for (Eigen::Index a = 0; a < 7; ++a)
+                for (Eigen::Index b = 0; b < 7; ++b)
+                    EXPECT_EQ(tile(a, b), full(a * 3 + i, b * 3 + j));
+        }
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(21, -0.7, 0.9);
+    const Eigen::VectorXd expected = cross * weights;
+    EXPECT_LT((kernel.applyJointCrossCovariance(query, training, weights) - expected)
+                  .norm(), 2e-13);
+    const auto fitted = kernel.prepareMean(training, weights);
+    ASSERT_TRUE(fitted);
+    EXPECT_LT((fitted(query) - expected).norm(), 2e-13);
+
+    const Eigen::VectorXd point = query.row(0).transpose();
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(6, -0.4, 0.6);
+    Eigen::VectorXd action;
+    ASSERT_TRUE(kernel.meanHessianVector(training, weights, point, direction, action));
+    const double step = 1e-5;
+    gpr::Coord plus(1, 6), minus(1, 6);
+    plus.row(0) = (point + step * direction).transpose();
+    minus.row(0) = (point - step * direction).transpose();
+    const Eigen::VectorXd fd = (fitted(plus).tail(6) - fitted(minus).tail(6)) / (2 * step);
+    EXPECT_LT((action - fd).norm(), 2e-8);
+
+    Eigen::VectorXd quadratic = Eigen::VectorXd::Zero(4);
+    kernel.trainingGradientAlphaK(training, weights.head(3), weights, quadratic);
+    EXPECT_NEAR(quadratic(0), weights.dot(full * weights), 2e-12);
+    for (Eigen::Index type = 0; type < 3; ++type) {
+        auto upper = primitive, lower = primitive;
+        upper.getLengthScaleRef()(0, type) *= std::exp(step);
+        lower.getLengthScaleRef()(0, type) *= std::exp(-step);
+        const auto upper_matrix = gpr::Sexpat(upper).jointEnergyGradientCovariance(training);
+        const auto lower_matrix = gpr::Sexpat(lower).jointEnergyGradientCovariance(training);
+        const double derivative = weights.dot((upper_matrix - lower_matrix) * weights) / (2 * step);
+        EXPECT_NEAR(quadratic(type + 1), derivative, 2e-8);
+    }
+}
+
+TEST(FarFieldKernel, FixedChartIsInvariantToIndependentLatticeTranslations)
+{
+    gpr::AtomsConfiguration conf;
+    gpr::Coord reference, shifted;
+    silicon(3, conf, reference, shifted);
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(conf);
+    primitive.setLengthScale(0.3);
+    primitive.setMagnSigma2(1.0);
+    primitive.setFarFieldRadius(6.0);
+    gpr::Coord queries(3, 3);
+    queries.row(0) = reference;
+    queries.row(1) = shifted;
+    queries.row(2) = reference + 0.4 * (shifted - reference);
+    const auto covariance = gpr::Sexpat(primitive).jointEnergyGradientCovariance(queries);
+    queries(0, 0) += conf.cell[0];
+    queries(1, 1) -= 2 * conf.cell[4];
+    queries(2, 2) += conf.cell[8];
+    const auto translated = gpr::Sexpat(primitive).jointEnergyGradientCovariance(queries);
+    EXPECT_LT((translated - covariance).norm(), 2e-12);
+}
+
+TEST(FarFieldKernel, FixedReferenceAndExclusiveCutoffAreRequired)
+{
+    gpr::AtomsConfiguration conf;
+    gpr::Coord reference, shifted;
+    silicon(2, conf, reference, shifted);
+    conf.atoms_mov.positions.resize(0, 0);
+    EXPECT_THROW(gpr::radialPairFeatures(reference, conf, 6.0), std::invalid_argument);
+    conf.atoms_mov.positions = reference;
+    conf.pair_cutoff = 6.0;
+    EXPECT_THROW(gpr::radialPairFeatures(reference, conf, 6.0), std::invalid_argument);
 }
