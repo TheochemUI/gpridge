@@ -43,6 +43,16 @@ M dense(const std::vector<gaussian::Segment>& links,const M& twist) {
 }
 }
 
+TEST(HarmonicReference, FreeLinkPreservesSmallDisplacementAtLargeOrigin) {
+    const HarmonicReference reference(M(M::Zero(1,1)),.5);
+    const V left=V::Constant(1,1e8),right=V::Constant(1,1e8+.125);
+    const PotentialEvaluation zero{0,V::Zero(1)};
+    const auto link=reference.evaluate(left,right,zero,zero);
+    EXPECT_DOUBLE_EQ(link.action,.015625);
+    EXPECT_DOUBLE_EQ(link.leftGradient[0],-.25);
+    EXPECT_DOUBLE_EQ(link.rightGradient[0],.25);
+}
+
 TEST(HarmonicReference, MatrixCouplingsMatchDenseKktWithNoncommutingTwist) {
     M coupling(2,2);coupling<<.8,.2,.2,1.1;
     const M twist=rotation(.53);
