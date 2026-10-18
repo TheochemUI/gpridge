@@ -66,17 +66,30 @@ inline AvailableMemory readAvailableMemory(
     }
     std::ifstream membership(membership_path);
     while (std::getline(membership, line)) {
-        if (line.rfind("0::/", 0) != 0) continue;
-        const auto relative = std::filesystem::path(line.substr(3))
+        const auto first = line.find(':');
+        const auto second = line.find(':', first == std::string::npos ? 0 : first + 1);
+        if (first == std::string::npos || second == std::string::npos) continue;
+        const std::string controllers = line.substr(first + 1, second - first - 1);
+        const bool unified = line.substr(0, first) == "0" && controllers.empty();
+        if (!unified && ("," + controllers + ",").find(",memory,") == std::string::npos)
+            continue;
+        const auto relative = std::filesystem::path(line.substr(second + 1))
                                   .lexically_normal()
                                   .relative_path();
-        const auto root = cgroup_root.lexically_normal();
+        auto root = cgroup_root.lexically_normal();
+        if (!unified) {
+            std::error_code error;
+            const auto memory = root / "memory";
+            root /= std::filesystem::is_directory(memory, error) ? "memory" : controllers;
+        }
+        const char* limit_name = unified ? "memory.max" : "memory.limit_in_bytes";
+        const char* usage_name = unified ? "memory.current" : "memory.usage_in_bytes";
         auto group = root / relative;
         // Each ancestor can set an allocation limit even when the task's
         // own cgroup reports "max".
         for (;;) {
-            std::ifstream maximum(group / "memory.max");
-            std::ifstream current(group / "memory.current");
+            std::ifstream maximum(group / limit_name);
+            std::ifstream current(group / usage_name);
             std::int64_t limit = 0, used = 0;
             if (maximum >> limit && current >> used && limit >= 0 && used >= 0)
                 restrictAvailableMemory(available,
@@ -86,14 +99,13 @@ inline AvailableMemory readAvailableMemory(
             if (parent == group) break;
             group = parent;
         }
-        break;
     }
     return available;
 }
 
 }  // namespace memory_budget_detail
 
-/// Node headroom restricted by every visible cgroup v2 ancestor. Null means
+/// Node headroom restricted by visible cgroup v1 and v2 ancestors. Null means
 /// unknown; zero means the allocation has exhausted a measured limit.
 inline AvailableMemory availableHostBudget()
 {
