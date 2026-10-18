@@ -283,6 +283,42 @@ Mat tileUpper(const Mat& l, int nb)
     return u;
 }
 
+void exerciseSubstitutionGroups(DistributedState& st, int nb)
+{
+    const int n = 17 * nb + 1;
+    const Mat a = makeSpd(n, 29);
+    int desc[9];
+    std::vector<double> factor = st.scatter(a, n, n, desc);
+    const int original = canonical::choleskyPanelGroup().load();
+    check(canonical::potrfLower(st, factor.data(), desc, n),
+          "factor for grouped substitution succeeds");
+    const Mat lower = st.gather(factor.data(), desc, n, n);
+    const int ncols = 2 * nb + 3;
+    const Mat rhs = makeSpd(n, 73).leftCols(ncols);
+    const Mat expected = refTrsm(tileUpper(lower, nb),
+                                 refTrsm(lower, rhs, nb, true, false), nb,
+                                 false, false);
+    const Mat inverse = refTrsm(
+        tileUpper(lower, nb),
+        refTrsm(lower, Mat::Identity(n, n), nb, true, true), nb, false, true);
+    for (int group: {1, 3, 8, 16}) {
+        canonical::choleskyPanelGroup().store(group);
+        int rhs_desc[9];
+        std::vector<double> work = st.scatter(rhs, n, ncols, rhs_desc);
+        canonical::solveLowerFactor(st, factor.data(), desc, work.data(),
+                                    rhs_desc, n, ncols);
+        check(sameBits(st.gather(work.data(), rhs_desc, n, ncols), expected,
+                       nb, false),
+              "grouped substitution preserves every result bit, group=" +
+                  std::to_string(group));
+        canonical::choleskyInverseLower(st, factor.data(), desc, n, work);
+        check(sameBits(st.gather(work.data(), desc, n, n), inverse, nb, true),
+              "grouped inverse preserves every result bit, group=" +
+                  std::to_string(group));
+    }
+    canonical::choleskyPanelGroup().store(original);
+}
+
 void exerciseGrid(DistributedState& st, int n, int nb)
 {
     const Mat a = makeSpd(n, static_cast<std::uint64_t>(n) * 31 + nb);
@@ -629,6 +665,7 @@ int main(int argc, char** argv)
             if (np % nprow != 0) continue;
             st.configure(nb, nprow);
             st.initialize();
+            exerciseSubstitutionGroups(st, nb);
             for (int n: {1, 7, 13, 26, 40, 61, 100, 133}) {
                 exerciseGrid(st, n, nb);
                 exerciseReductions(st, n, nb);
