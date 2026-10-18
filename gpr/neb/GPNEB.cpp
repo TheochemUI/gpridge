@@ -9795,7 +9795,6 @@ GPNEBResult runGpOieNeb(
                   std::numeric_limits<int>::max()))
             : config.max_outer_iter;
     detail::OffBandResidualGuard off_band_residual_guard;
-    double oracle_step_length = config.lbfgs_max_move;
     for (int outer = 0; outer < outer_budget; ++outer) {
         // Soft geodesic heat prior: hand the session the live band
         // as the reference path; the next cadence refit
@@ -10392,10 +10391,11 @@ GPNEBResult runGpOieNeb(
             return true;
         };
         auto refreshAllGpPath = [&]() {
-            // Measured geometries keep the oracle gradient. Replacing it
-            // with the surrogate before any step walks the band on a force
-            // the model has not matched.
-            return refreshGpPath(/*preserve_evaluated=*/true);
+            // The inner line search uses one differentiable GP surface.
+            // Oracle observations constrain that surface and certify the
+            // outer acquisition; mixing their forces into it changes the
+            // objective whenever an image leaves a measured position.
+            return refreshGpPath(/*preserve_evaluated=*/false);
         };
         // probeChainVariance dispatches per-image vs global GPs by
         // localEligible. The per-image path acquires an image
@@ -11288,121 +11288,6 @@ GPNEBResult runGpOieNeb(
                 cycle_anchor_step = inner;
                 cycle_power *= 2;
             }
-            bool interior_missing = false;
-            double measured_band_force = 0.0;
-            int measured_interior = 0;
-            const int interior_count = path.numImages() - 2;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
-                if (detail::findRestorableObservationRow(
-                        training_obs, path.image(i)) < 0) {
-                    interior_missing = true;
-                    continue;
-                }
-                ++measured_interior;
-                const double f = path.nebForce(i).lpNorm<Eigen::Infinity>();
-                if (std::isfinite(f))
-                    measured_band_force = std::max(measured_band_force, f);
-            }
-            // Unmeasured images are acquired before any surrogate step.
-            // A fully measured band above tolerance takes one step along
-            // its oracle NEB force. The GP line search is not a descent
-            // direction while its training-row force error is still eV.
-            if (interior_missing) {
-                inner_exit = "unmeasured";
-                break;
-            }
-            if (measured_interior == interior_count &&
-                measured_band_force > config.conv_tol) {
-                const auto force_merit = [&]() {
-                    double sum = 0.0;
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        sum += path.nebForce(i).squaredNorm();
-                    }
-                    return sum;
-                };
-                const double merit0 = force_merit();
-                const std::vector<Eigen::VectorXd> step_origin =
-                    snapshotPathPositions();
-                const double length_cap =
-                    band_max_step > 0.0 ? band_max_step : 0.1;
-                if (!(oracle_step_length > 0.0) ||
-                    oracle_step_length > length_cap) {
-                    oracle_step_length = length_cap;
-                }
-                bool accepted = false;
-                for (int attempt = 0; attempt < 6; ++attempt) {
-                    const Eigen::VectorXd true_step = detail::limitBandMotion(
-                        band_objective.force(), band_objective.imageDof(),
-                        oracle_step_length);
-                    if (true_step.size() !=
-                            band_objective.positions().size() ||
-                        !(true_step.squaredNorm() > 0.0)) {
-                        break;
-                    }
-                    band_objective.setPositions(band_objective.positions() +
-                                                true_step);
-                    std::vector<Eigen::VectorXd> trial_points;
-                    trial_points.reserve(
-                        static_cast<std::size_t>(interior_count));
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        trial_points.push_back(path.image(i).positions);
-                    }
-                    std::vector<char> trial_measured;
-                    std::string trial_failure;
-                    const auto trial = evaluateTrialPoints(
-                        trial_points, oracle, nullptr, {},
-                        config.oracle_session_restart_requested,
-                        &config.batch_oracle, config.oracle_batch_chunk,
-                        trial_measured, trial_failure);
-                    result.oracle_calls +=
-                        static_cast<int>(trial_points.size());
-                    result.oracle_calls_outer +=
-                        static_cast<int>(trial_points.size());
-                    const bool all_measured =
-                        std::find(trial_measured.begin(), trial_measured.end(),
-                                  0) == trial_measured.end();
-                    if (all_measured) {
-                        for (int i = 0; i < static_cast<int>(trial_points.size());
-                             ++i) {
-                            path.image(i + 1).energy = trial[i].energy;
-                            path.image(i + 1).gradient = trial[i].gradient;
-                            path.image(i + 1).evaluated = true;
-                        }
-                        path.computeNEBForces();
-                        if (force_merit() < merit0) {
-                            for (int i = 0;
-                                 i < static_cast<int>(trial_points.size());
-                                 ++i) {
-                                appendObservation(
-                                    training_obs,
-                                    trial_points[static_cast<std::size_t>(i)],
-                                    trial[i].energy, trial[i].gradient);
-                            }
-                            accepted = true;
-                            oracle_step_length = std::min(
-                                length_cap, oracle_step_length * 1.2);
-                            break;
-                        }
-                    }
-                    (void)detail::restoreOiePathPositions(
-                        path, step_origin,
-                        /*preserve_climbing_marker=*/ci_active);
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        (void)detail::restoreObservedImageIfPresent(
-                            training_obs, path.image(i));
-                    }
-                    path.computeNEBForces();
-                    oracle_step_length =
-                        std::max(1.0e-4, oracle_step_length * 0.5);
-                }
-                if (accepted) {
-                    recordLatestClimbRestartSnapshot(
-                        detail::selectOieClimbingImageIndex(ci_active, path),
-                        /*from_drift=*/true);
-                }
-                inner_exit = accepted ? "true_step" : "true_step_reject";
-                break;
-            }
             auto measured_inverse_curvature =
                 adjacent_mep_recovery.takeMeasuredInverseCurvature();
             if (!band_stepper.step(band_objective, band_max_step,
@@ -11587,36 +11472,12 @@ GPNEBResult runGpOieNeb(
                 kernel_support_break_image > 0 &&
                 (config.kernel_support_freezes_band ||
                  kernel_blocks_everything);
-            double max_atom_from_outer_start = 0.0;
-            int cartesian_cap_image = -1;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
-                const Eigen::VectorXd& now = path.image(i).positions;
-                const Eigen::VectorXd& start = outer_start_image_positions[i];
-                if (now.size() != start.size() || now.size() < 3 ||
-                    now.size() % 3 != 0) {
-                    continue;
-                }
-                for (Eigen::Index atom = 0; atom < now.size(); atom += 3) {
-                    const double motion =
-                        (now.segment<3>(atom) - start.segment<3>(atom)).norm();
-                    if (motion > max_atom_from_outer_start) {
-                        max_atom_from_outer_start = motion;
-                        cartesian_cap_image = i;
-                    }
-                }
-            }
-            const bool cartesian_cap = detail::surrogateOuterStepExceeded(
-                max_atom_from_outer_start, band_max_step);
             // A support-blocked image owns the boundary acquisition ahead
             // of ordinary geometric drift, so its missing observations
             // cannot be displaced by a supported image's longer motion.
             if (kernel_stops_band) {
                 max_drift_image = kernel_support_break_image;
                 max_cumulative_drift = trust_threshold;
-            } else if (cartesian_cap && cartesian_cap_image > 0) {
-                max_drift_image = cartesian_cap_image;
-                if (!(max_cumulative_drift > 0.0))
-                    max_cumulative_drift = max_atom_from_outer_start;
             }
             // With the anchored budget retired
             // (use_drift_budget=false) the inner loop relaxes to
@@ -11669,7 +11530,7 @@ GPNEBResult runGpOieNeb(
                   max_cumulative_drift > trust_threshold &&
                   max_drift_image > 0) ||
                  (config.use_drift_budget && cumulative_travel_break) ||
-                 kernel_stops_band || cartesian_cap);
+                 kernel_stops_band);
             if (drift_break) {
                 drift_diagnostic_image = max_drift_image;
                 drift_diagnostic_distance = max_cumulative_drift;
@@ -13483,30 +13344,6 @@ GPNEBResult runGpOieNeb(
                           << detail::oieOracleSelectionArmName(
                                  local_oracle_decision.arm)
                           << std::endl;
-            }
-        }
-        // A moved image with no training row blocks the oracle step, and a
-        // quiet variance leaves the selector at none. Buy that row.
-        if (local_oracle_decision.image_index < 0) {
-            int missing_image = -1;
-            double missing_force = -1.0;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
-                if (detail::findRestorableObservationRow(
-                        training_obs, path.image(i)) >= 0) {
-                    continue;
-                }
-                const double force =
-                    path.nebForce(i).lpNorm<Eigen::Infinity>();
-                if (missing_image < 0 ||
-                    (std::isfinite(force) && force > missing_force)) {
-                    missing_image = i;
-                    missing_force = std::isfinite(force) ? force : 0.0;
-                }
-            }
-            if (missing_image > 0) {
-                local_oracle_decision.image_index = missing_image;
-                local_oracle_decision.arm =
-                    detail::OieOracleSelectionArm::CurrentChainPriority;
             }
         }
         const int local_worst_idx = local_oracle_decision.image_index;
