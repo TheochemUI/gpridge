@@ -6192,6 +6192,66 @@ TEST_F(GaussianProcessRegressionTest,
 
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
+       HssvdObjectiveStoresOnlyOwnedCovarianceUntilDiagnostics)
+{
+    auto& state = this->backend().distributed();
+    state.configure(3, 0);
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+
+    this->setPairLocalTiles(false);
+    gpr::TrainingKernelGeometry dense_geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x1, x1_ind, dense_geometry));
+    double dense_energy = 0.0;
+    Eigen::VectorXd dense_gradient;
+    gpr::EnergyAndGradient reference(dense_energy, dense_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, dense_geometry, x1, x1_ind, inputs.y, reference);
+    ASSERT_TRUE(std::isfinite(dense_energy));
+    ASSERT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(),
+              inputs.y.size() * inputs.y.size());
+
+    this->setPairLocalTiles(true);
+    gpr::TrainingKernelGeometry distributed_geometry;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(
+        x1, x1_ind, distributed_geometry));
+    this->resetDistributedTrainingCovarianceAssemblyCallsForTesting();
+    double distributed_energy = 0.0;
+    Eigen::VectorXd distributed_gradient;
+    gpr::EnergyAndGradient result(distributed_energy, distributed_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, distributed_geometry, x1, x1_ind, inputs.y, result);
+    ASSERT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(), 1u);
+    EXPECT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(), 0);
+    int descriptor[9];
+    state.make_desc(static_cast<int>(inputs.y.size()),
+                    static_cast<int>(inputs.y.size()), descriptor);
+    const auto owned_entries = static_cast<std::size_t>(descriptor[8]) *
+                               state.local_cols(static_cast<int>(inputs.y.size()));
+    EXPECT_EQ(this->hssvdObjectivePendingDistributedCapacityForTesting(),
+              owned_entries);
+    EXPECT_FALSE(this->hssvdObjectiveTraceBasisMaterializedForTesting());
+    EXPECT_NEAR(distributed_energy, dense_energy,
+                1.0e-6 * std::max(1.0, std::abs(dense_energy)));
+    ASSERT_EQ(distributed_gradient.size(), dense_gradient.size());
+    EXPECT_LE((distributed_gradient - dense_gradient).cwiseAbs().maxCoeff(),
+              1.0e-6 * std::max(1.0, dense_gradient.cwiseAbs().maxCoeff()));
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_EQ(this->hssvdObjectiveRankForTesting(), inputs.y.size());
+    EXPECT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(), 0);
+    EXPECT_EQ(this->hssvdObjectivePendingDistributedCapacityForTesting(), 0u);
+    Eigen::VectorXd gradient_after;
+    ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
+        inputs.w, distributed_geometry, x1, x1_ind, inputs.y, gradient_after));
+    EXPECT_EQ((gradient_after - distributed_gradient).norm(), 0.0);
+}
+#endif
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
        HssvdObjectiveContractionsKeepReplicatedDenseCholesky)
 {
     auto& st = this->backend().distributed();

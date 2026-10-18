@@ -402,7 +402,7 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
             hssvd_objective_pending_descriptor_.data(),
             static_cast<int>(n_obs), static_cast<int>(n_obs));
         hssvd_objective_pending_covariance_ = lower.selfadjointView<Eigen::Lower>();
-        hssvd_objective_pending_owned_.clear();
+        std::vector<double>().swap(hssvd_objective_pending_owned_);
         hssvd_objective_pending_descriptor_.fill(0);
     }
 #endif
