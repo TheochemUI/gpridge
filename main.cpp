@@ -2316,6 +2316,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
     const Eigen::VectorXd initial_parameters =
         gp->getSexpAtCovarianceFunction().combineParameters();
     gpr::PhaseTimers::reset();
+    gp->resetProfileSplitTotals();
     const auto start = std::chrono::steady_clock::now();
     gp->optimize(observations);
     const double fit_seconds =
@@ -2326,6 +2327,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
     // Scopes overlap: objective includes assembly and gradient, and condition
     // includes the full-data factorization. Their durations are not additive.
     using Timers = gpr::PhaseTimers;
+    const auto& split = gp->profileSplitTotals();
     const std::vector<std::pair<const char*, double>> local_metrics{
         {"fit_seconds", fit_seconds},
         {"assembly_seconds", Timers::assembly_seconds},
@@ -2354,6 +2356,15 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
          static_cast<double>(
              Timers::pair_contraction_tiles.load(std::memory_order_relaxed))},
         {"rss_peak_mb", Timers::rss_peak_mb},
+        {"energy_covariance_seconds", split.energy_covariance_seconds},
+        {"energy_factor_seconds", split.energy_factor_seconds},
+        {"energy_posterior_seconds", split.energy_posterior_seconds},
+        {"gradient_alpha_seconds", split.gradient_alpha_seconds},
+        {"gradient_inverse_split_seconds", split.gradient_inverse_seconds},
+        {"gradient_const_seconds", split.gradient_const_seconds},
+        {"gradient_sexpat_seconds", split.gradient_sexpat_seconds},
+        {"energy_split_calls", static_cast<double>(split.energy_calls)},
+        {"gradient_split_calls", static_cast<double>(split.gradient_calls)},
     };
     std::vector<double> rank_metrics;
     rank_metrics.reserve(local_metrics.size());
