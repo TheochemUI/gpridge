@@ -24,6 +24,41 @@ if conda_prefix != ''
     test_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
 
+quantum_standalone = [
+    ['segments', 'GaussianSegmentsTest.cpp'],
+    ['twisted_trace', 'GaussianTwistedTraceTest.cpp'],
+    ['twisted_restriction', 'GaussianTwistedRestrictionTest.cpp'],
+    ['twisted_covariance', 'GaussianTwistedMultiTest.cpp'],
+    ['twisted_constraints', 'TwistedConstraintNewtonTest.cpp'],
+    ['midpoint_action', 'MidpointTaylorActionTest.cpp'],
+]
+foreach quantum_case : quantum_standalone
+    quantum_executable = executable(
+        'test_quantum_' + quantum_case[0],
+        'gpr/quantum/' + quantum_case[1],
+        dependencies: gpr_optim_dep,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+    )
+    test('test_quantum_' + quantum_case[0], quantum_executable,
+        suite: 'quantum', env: test_env, timeout: 120)
+endforeach
+foreach quantum_case : [
+    ['potential_path', 'PotentialPathTest.cpp'],
+    ['polynomial', 'GaussianPolynomialTest.cpp'],
+]
+    quantum_executable = executable(
+        'test_quantum_' + quantum_case[0],
+        'gpr/quantum/' + quantum_case[1],
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_quantum_' + quantum_case[0], quantum_executable,
+        suite: 'quantum', env: test_env, timeout: 120)
+endforeach
+
 public_dependency_consumer = executable(
     'test_public_dependency_consumer',
     'gpr/linalg/PublicDependencyConsumer.cpp',
