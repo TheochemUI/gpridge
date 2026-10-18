@@ -7950,7 +7950,8 @@ TEST_F(GaussianProcessRegressionTest, GeometryCacheSpillPreservesEveryBit)
     ASSERT_EQ(stored_covariance.rows(), spilled_covariance.rows());
     ASSERT_EQ(stored_covariance.cols(), spilled_covariance.cols());
     EXPECT_EQ(std::memcmp(stored_covariance.data(), spilled_covariance.data(),
-                          stored_covariance.size() * sizeof(double)), 0);
+                          stored_covariance.size() * sizeof(double)),
+              0);
 
     double stored_energy = 0.0, spilled_energy = 0.0;
     Eigen::VectorXd stored_gradient, spilled_gradient;
@@ -7963,7 +7964,8 @@ TEST_F(GaussianProcessRegressionTest, GeometryCacheSpillPreservesEveryBit)
     EXPECT_EQ(std::memcmp(&stored_energy, &spilled_energy, sizeof(double)), 0);
     ASSERT_EQ(stored_gradient.size(), spilled_gradient.size());
     EXPECT_EQ(std::memcmp(stored_gradient.data(), spilled_gradient.data(),
-                          stored_gradient.size() * sizeof(double)), 0);
+                          stored_gradient.size() * sizeof(double)),
+              0);
 }
 
 TEST_F(GaussianProcessRegressionTest,
