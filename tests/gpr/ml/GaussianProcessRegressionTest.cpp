@@ -7899,6 +7899,131 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryIsBuiltOnceAndStoredForReuse)
     model.releaseFitGeometry();
 }
 
+TEST_F(GaussianProcessRegressionTest, FitGeometryTracksObservationChannels)
+{
+    GaussianProcessRegression model;
+    gpr::InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    (void)configureTrainingGeometryModel(model, conf_info);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model.getSexpAtCovarianceFunction().setLengthScale(1.0);
+    model.setPairLocalTiles(true);
+    EigenMatrix packed(4, x1.cols());
+    packed.topRows(2) = x1.topRows(2);
+    packed.bottomRows(2) = x1.topRows(2);
+    Eigen::VectorXd indices(4);
+    indices << 0, 0, 1, 1;
+    const auto* geometry = model.fitGeometryFor(packed, indices);
+    ASSERT_NE(geometry, nullptr);
+    ASSERT_TRUE(geometry->streamed);
+    EigenMatrix first;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        *geometry, packed, indices, first, true, true));
+    const auto builds = model.fitGeometryBuildsForTesting();
+
+    indices << 0, 0, 2, 2;
+    geometry = model.fitGeometryFor(packed, indices);
+    ASSERT_NE(geometry, nullptr);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    EigenMatrix reused, direct;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        *geometry, packed, indices, reused, true, true));
+    model.evaluateTrainingCovarianceMatrix(packed, indices, direct, true);
+    EXPECT_LT((reused - direct).norm(), 1e-11 * (1.0 + direct.norm()));
+    EXPECT_GT((first - direct).norm(), 1e-8);
+}
+
+TEST_F(GaussianProcessRegressionTest, FitGeometryTracksKernelConfiguration)
+{
+    for (int change = 0; change < 5; ++change) {
+        SCOPED_TRACE(change);
+        GaussianProcessRegression model;
+        gpr::InputParameters parameters;
+        model.initialize(parameters, conf_info);
+        (void)configureTrainingGeometryModel(model, conf_info);
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        kernel.setMagnSigma2(1.0);
+        kernel.getLengthScaleRef() << 1.0, 2.0;
+        EigenMatrix packed;
+        Eigen::VectorXd indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            x1.topRows(2), packed, indices);
+        ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
+        const auto builds = model.fitGeometryBuildsForTesting();
+        AtomsConfiguration changed = conf_info;
+        switch (change) {
+            case 0:
+                changed.pair_cutoff = 2.5;
+                changed.pair_cutoff_width = 0.2;
+                break;
+            case 1:
+                ASSERT_GT(changed.atoms_froz_active.positions.size(), 0);
+                changed.atoms_froz_active.positions(0) += 0.3;
+                break;
+            case 2:
+                changed.cell[0] = changed.cell[4] = changed.cell[8] = 4.0;
+                break;
+            case 3:
+                for (Eigen::Index i = 0; i < changed.pairtype.size(); ++i) {
+                    if (changed.pairtype(i) == 0)
+                        changed.pairtype(i) = 1;
+                    else if (changed.pairtype(i) == 1)
+                        changed.pairtype(i) = 0;
+                }
+                break;
+            case 4:
+                model.setPairLocalTiles(!model.pairLocalTilesEnabled());
+                break;
+        }
+        kernel.setConfInfo(changed);
+        const auto* geometry = model.fitGeometryFor(packed, indices);
+        ASSERT_NE(geometry, nullptr);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+        EigenMatrix reused, direct;
+        ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+            *geometry, packed, indices, reused, true, true));
+        model.evaluateTrainingCovarianceMatrix(packed, indices, direct, true);
+        EXPECT_LT((reused - direct).norm(), 1e-11 * (1.0 + direct.norm()));
+        EXPECT_EQ(model.fitGeometryFor(packed, indices), geometry);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest, FitGeometryRejectsChangedKernelOperator)
+{
+    GaussianProcessRegression model;
+    gpr::InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    (void)configureTrainingGeometryModel(model, conf_info);
+    EigenMatrix packed;
+    Eigen::VectorXd indices;
+    const Coord positions = x1.topRows(2);
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, packed, indices);
+    ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    kernel.setGeodesicHeatReferencePath(positions, 0.3);
+    ASSERT_TRUE(kernel.usesGeodesicHeatKernel());
+    EXPECT_EQ(model.fitGeometryFor(packed, indices), nullptr);
+    TrainingKernelGeometry geometry;
+    EXPECT_FALSE(model.prepareTrainingKernelGeometry(packed, indices, geometry));
+    kernel.clearGeodesicHeatKernel();
+    ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
+
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, positions.row(0).transpose());
+    ASSERT_TRUE(chart->valid());
+    kernel.setManifoldChart(chart, 0.7);
+    EXPECT_EQ(model.fitGeometryFor(packed, indices), nullptr);
+    EXPECT_FALSE(model.prepareTrainingKernelGeometry(packed, indices, geometry));
+    kernel.clearManifoldChart();
+    EXPECT_NE(model.fitGeometryFor(packed, indices), nullptr);
+}
+
 // Robust rows: a configuration whose targets the rest of the data cannot
 // explain gets the extra noise its leave-one-geometry-out misfit
 // prescribes; the well-explained rows keep the Gaussian noise. Under the
