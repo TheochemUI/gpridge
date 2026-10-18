@@ -24,6 +24,8 @@
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <cfloat>
 #include <chrono>
 #include <cmath>
@@ -50,6 +52,19 @@ using detail::reduce_laplace_factor_vectors_in_grid_order;
 // terms) from descriptor cancellation as the source of FP hypersensitivity.
 double g_max_cond_k = 0.0;
 double g_max_abs_alpha = 0.0;
+
+namespace {
+// Component fingerprints locate a rounding difference in a detailed fit log.
+std::uint64_t fitComponentFingerprint(const double* values, std::size_t count)
+{
+    std::uint64_t value = 14695981039346656037ULL;
+    for (std::size_t index = 0; index < count; ++index) {
+        value ^= std::bit_cast<std::uint64_t>(values[index]);
+        value *= 1099511628211ULL;
+    }
+    return value;
+}
+}  // namespace
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& w, const EigenMatrix& x,
@@ -553,6 +568,18 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             ? reduce_max_seconds(elapsed_seconds(covariance_start))
             : 0.0;
 
+    const bool trace_dense_fit = report_level >= 3 && mpiContext().nprocs == 1;
+    std::uint64_t covariance_fingerprint = 0;
+    if (trace_dense_fit) {
+#ifdef GPR_LINALG_SCALAPACK
+        if (distributed_covariance)
+            covariance_fingerprint = fitComponentFingerprint(
+                covariance_owned.data(), covariance_owned.size());
+        else
+#endif
+            covariance_fingerprint = fitComponentFingerprint(C.data(), C.size());
+    }
+
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         !use_correction_ &&
         (distributed_covariance ||
@@ -795,6 +822,29 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+    if (trace_dense_fit) {
+        std::uint64_t factor_fingerprint = 0;
+#ifdef GPR_LINALG_SCALAPACK
+        if (training_cholesky_is_distributed_ && st.has_cached_L())
+            factor_fingerprint = fitComponentFingerprint(
+                st.cached_L(), static_cast<std::size_t>(st.cached_L_desc()[8]) *
+                                   st.local_cols(st.cached_n()));
+        else
+#endif
+            factor_fingerprint = fitComponentFingerprint(L.data(), L.size());
+        std::fprintf(stderr,
+                     "[map-objective] n=%lld covariance=%016llx constant=%016llx "
+                     "factor=%016llx data=%016llx solution=%016llx "
+                     "logdet_half=%.17g quadratic=%.17g prior=%.17g\n",
+                     static_cast<long long>(n),
+                     static_cast<unsigned long long>(covariance_fingerprint),
+                     static_cast<unsigned long long>(fitComponentFingerprint(
+                         constant_update.data(), constant_update.size())),
+                     static_cast<unsigned long long>(factor_fingerprint),
+                     static_cast<unsigned long long>(fitComponentFingerprint(y.data(), y.size())),
+                     static_cast<unsigned long long>(fitComponentFingerprint(b.data(), b.size())),
+                     zc, b.dot(b), eprior);
+    }
     is_training_cov_matrix_evaluated = true;
     if (profile_energy_split) {
         const double posterior_seconds =
