@@ -4,6 +4,15 @@
 #include "PotentialPath.h"
 
 namespace gpr::quantum {
+/** Complete a saddle curvature into a stable bath that annihilates reactionDirections.
+ * Columns use mass coordinates and must span a negative-definite restriction.
+ * The complementary Schur curvature must be positive semidefinite. Neither a
+ * fitted physical bath nor a stationary-point index is inferred from this reference.
+ */
+Eigen::MatrixXd stationaryBathReference(
+    const Eigen::MatrixXd& saddleCurvature,
+    const Eigen::MatrixXd& reactionDirections);
+
 struct HarmonicLinkEvaluation {
     double action{};
     Eigen::VectorXd leftGradient, rightGradient;
