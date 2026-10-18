@@ -67,11 +67,15 @@ inline AvailableMemory readAvailableMemory(
     std::ifstream membership(membership_path);
     while (std::getline(membership, line)) {
         const auto first = line.find(':');
-        const auto second = line.find(':', first == std::string::npos ? 0 : first + 1);
+        const auto second =
+            line.find(':', first == std::string::npos ? 0 : first + 1);
         if (first == std::string::npos || second == std::string::npos) continue;
-        const std::string controllers = line.substr(first + 1, second - first - 1);
-        const bool unified = line.substr(0, first) == "0" && controllers.empty();
-        if (!unified && ("," + controllers + ",").find(",memory,") == std::string::npos)
+        const std::string controllers =
+            line.substr(first + 1, second - first - 1);
+        const bool unified =
+            line.substr(0, first) == "0" && controllers.empty();
+        if (!unified &&
+            ("," + controllers + ",").find(",memory,") == std::string::npos)
             continue;
         const auto relative = std::filesystem::path(line.substr(second + 1))
                                   .lexically_normal()
@@ -80,10 +84,13 @@ inline AvailableMemory readAvailableMemory(
         if (!unified) {
             std::error_code error;
             const auto memory = root / "memory";
-            root /= std::filesystem::is_directory(memory, error) ? "memory" : controllers;
+            root /= std::filesystem::is_directory(memory, error) ? "memory"
+                                                                 : controllers;
         }
-        const char* limit_name = unified ? "memory.max" : "memory.limit_in_bytes";
-        const char* usage_name = unified ? "memory.current" : "memory.usage_in_bytes";
+        const char* limit_name =
+            unified ? "memory.max" : "memory.limit_in_bytes";
+        const char* usage_name =
+            unified ? "memory.current" : "memory.usage_in_bytes";
         auto group = root / relative;
         // Each ancestor can set an allocation limit even when the task's
         // own cgroup reports "max".

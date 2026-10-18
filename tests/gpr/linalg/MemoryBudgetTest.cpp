@@ -123,7 +123,8 @@ TEST_F(MemoryBudgetFiles, RestrictsMemoryAtEveryVisibleAncestor)
 TEST_F(MemoryBudgetFiles, LegacyMemoryControllerHonorsItsAncestorLimit)
 {
     write("membership", "8:cpu,cpuacct:/job/task\n12:memory:/job/task\n");
-    write("cgroups/memory/job/task/memory.limit_in_bytes", "9223372036854771712\n");
+    write("cgroups/memory/job/task/memory.limit_in_bytes",
+          "9223372036854771712\n");
     write("cgroups/memory/job/task/memory.usage_in_bytes", "64\n");
     write("cgroups/memory/job/memory.limit_in_bytes", "8192\n");
     write("cgroups/memory/job/memory.usage_in_bytes", "4096\n");
