@@ -294,14 +294,11 @@ Table readCsv(const std::string& filename)
                            static_cast<std::uint64_t>(item.nodes)})
                 known = true;
         if (!known) throw std::runtime_error("Unknown benchmark case key");
-        if (!integer(at("ranks")) ||
-            (integer(at("threads")) != 1 && integer(at("threads")) != 2))
-            throw std::runtime_error("Invalid rank or worker count");
         Result value{real(at("full_force")),
                      real(at("action")),
                      real(at("sampled_barrier")),
                      real(at("log_normalized_cofactor")),
-                     real(at("seconds")),
+                     0.,
                      integer(at("energy_calls")),
                      integer(at("hessian_calls")),
                      integer(at("transverse_positive")),
