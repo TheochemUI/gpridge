@@ -1935,16 +1935,26 @@ GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
         permuteTrainingVector(lik_gaussian->evaluateTrainingVariance(x));
     std::vector<std::pair<Eigen::Index, Eigen::Index>> owned;
     const bool aligned = state.block_size() == tile;
+    // A rectangle intersects this rank when both of its index intervals
+    // contain a block owned by the corresponding process coordinate.
+    const auto intersects = [&](Eigen::Index configuration, int coordinate,
+                                int processes) {
+        const Eigen::Index first = configuration * tile / state.block_size();
+        const Eigen::Index last =
+            ((configuration + 1) * tile - 1) / state.block_size();
+        const Eigen::Index next =
+            first + (coordinate - first % processes + processes) % processes;
+        return next <= last;
+    };
+    std::vector<bool> owned_rows(configurations), owned_columns(configurations);
     for (Eigen::Index i = 0; i < configurations; ++i) {
-        for (Eigen::Index j = 0; j <= i; ++j) {
-            bool owns = state.owns_global_entry(i * tile, j * tile);
-            if (!aligned)
-                for (Eigen::Index c = 0; c < tile && !owns; ++c)
-                    for (Eigen::Index r = 0; r < tile && !owns; ++r)
-                        owns =
-                            state.owns_global_entry(i * tile + r, j * tile + c);
-            if (owns) owned.emplace_back(i, j);
-        }
+        owned_rows[i] = intersects(i, state.myrow(), state.nprow());
+        owned_columns[i] = intersects(i, state.mycol(), state.npcol());
+    }
+    for (Eigen::Index i = 0; i < configurations; ++i) {
+        if (!owned_rows[i]) continue;
+        for (Eigen::Index j = 0; j <= i; ++j)
+            if (owned_columns[j]) owned.emplace_back(i, j);
     }
     const Eigen::VectorXd channels =
         Eigen::VectorXd::LinSpaced(tile, 0.0, static_cast<double>(tile - 1));
