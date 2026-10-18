@@ -11312,6 +11312,11 @@ GPNEBResult runGpOieNeb(
                     true_step.squaredNorm() > 0.0) {
                     band_objective.setPositions(band_objective.positions() +
                                                 true_step);
+                    // The next outer otherwise reloads the climb snapshot
+                    // taken before this step and the oracle step is undone.
+                    recordLatestClimbRestartSnapshot(
+                        detail::selectOieClimbingImageIndex(ci_active, path),
+                        /*from_drift=*/false);
                 }
                 inner_exit = "true_step";
                 break;
