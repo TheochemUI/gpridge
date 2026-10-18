@@ -100,7 +100,7 @@ protected:
 
     gpr::linalg::AvailableMemory read() const
     {
-        return gpr::linalg::detail::readAvailableMemory(
+        return gpr::linalg::memory_budget_detail::readAvailableMemory(
             root / "meminfo", root / "membership", root / "cgroups");
     }
 };
