@@ -404,6 +404,13 @@ int main(int argc, char** argv)
                     ? o.threads
                     : 1);
 
+            bool finite_covariance = false;
+            const std::uint64_t hash_covariance =
+                entryHash(st, covariance.data(), desc[8], o.n, o.n, true,
+                          finite_covariance);
+            if (!finite_covariance)
+                throw std::runtime_error("covariance contains nonfinite entries");
+
             bool ok = true;
             gpr::EigenMatrix L;
             const double t_cholesky = timed(comm, [&] {
@@ -434,6 +441,13 @@ int main(int argc, char** argv)
             int desc_b[9];
             const std::vector<double> rhs =
                 rightHandSides(st, o.n, o.rhs, o.seed + 17, false, desc_b);
+            bool finite_rhs = true;
+            const std::uint64_t hash_rhs =
+                o.rhs > 0 ? entryHash(st, rhs.data(), desc_b[8], o.n, o.rhs,
+                                      false, finite_rhs)
+                          : 0;
+            if (!finite_rhs)
+                throw std::runtime_error("right-hand side contains nonfinite entries");
             std::vector<double> work;
             std::vector<double> solve_times;
             // --rhs 0 skips the solves: the back substitution keeps a
@@ -589,6 +603,8 @@ int main(int argc, char** argv)
                      << "\",\"trace\":" << number(trace) << ",\"trace_bits\":\""
                      << hex(bitsOf(trace)) << "\",\"hash_L\":\"" << hex(hash_l)
                      << "\",\"hash_X\":\"" << hex(hash_x)
+                     << "\",\"hash_covariance\":\"" << hex(hash_covariance)
+                     << "\",\"hash_rhs\":\"" << hex(hash_rhs)
                      << "\",\"reference_mode\":\"" << ref.mode
                      << "\",\"rel_diff_solution\":" << number(diff_solution)
                      << ",\"rel_diff_logdet\":" << number(diff_logdet)
