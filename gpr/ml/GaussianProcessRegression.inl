@@ -1506,8 +1506,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     grad_geom_active && grad_geom_handle->has_per_rank_subset &&
                     grad_geom_handle->cols_rows.valid;
                 const bool use_streamed_subset =
-                    grad_geom_active && grad_geom_handle->streamed &&
-                    grad_geom_handle->factors.valid;
+                    grad_geom_active && grad_geom_handle->streamed;
                 FieldMatrixd shared_kernel_rc_storage;
                 FieldMatrixd shared_kernel_cr_storage;
                 std::vector<FieldMatrixd> shared_distances_rc_storage;
@@ -1615,14 +1614,38 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                          : OptionsForGradCalculation::D1 |
                                                OptionsForGradCalculation::D2 |
                                                OptionsForGradCalculation::D12;
-                        if (!buildCrossBlockDerivativesFactored(
-                                grad_geom_handle->factors, block_n, block_m,
-                                options, scratch))
-                            return nullptr;
                         const auto& rows =
                             transpose ? owned_obs_cols : owned_obs_rows;
                         const auto& cols =
                             transpose ? owned_obs_rows : owned_obs_cols;
+                        if (!grad_geom_handle->factors.valid) {
+                            // A spilled walked cache rebuilds the same owned
+                            // geometry and uses the shared-kernel derivative
+                            // formula, preserving the cached contraction bits.
+                            if constexpr (std::is_same_v<
+                                              std::decay_t<CovFunc>, SexpatCF>) {
+                                FieldMatrixd row_coordinates, col_coordinates;
+                                build_observation_subset(block_n, rows,
+                                                         row_coordinates);
+                                build_observation_subset(block_m, cols,
+                                                         col_coordinates);
+                                FieldMatrixIdx row_dimension(1, 1),
+                                    col_dimension(1, 1);
+                                row_dimension(0, 0) = block_n;
+                                col_dimension(0, 0) = block_m;
+                                return cov_func.buildCrossBlockDerivativesOnly(
+                                           row_coordinates, col_coordinates,
+                                           options, row_dimension,
+                                           col_dimension, scratch)
+                                           ? &scratch
+                                           : nullptr;
+                            }
+                            return nullptr;
+                        }
+                        if (!buildCrossBlockDerivativesFactored(
+                                grad_geom_handle->factors, block_n, block_m,
+                                options, scratch))
+                            return nullptr;
                         if (rows.size() != static_cast<std::size_t>(num_rep) ||
                             cols.size() != static_cast<std::size_t>(num_rep)) {
                             for (auto* fields:
