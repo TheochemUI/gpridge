@@ -81,7 +81,6 @@
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #endif
-#include "gpr/auxiliary/ProblemSetUp.h"
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
 #include "managers/io/SeedKernel.h"
 #if __has_include("rgpot/CuH2/CuH2Pot.hpp")
@@ -2684,42 +2683,6 @@ gpr::GPModelProfile parseModelProfile(const std::string& s)
 // Build the gp_setup callback that GPNEB will invoke once on entry to
 // the GP-OIE branch. Reloads the reactant .con frame to populate
 // (parameters, atoms_config) -- the same pair gprd builds via
-// The band stores every atom in file order. The kernel reads that row as
-// atoms_mov, so a fixed atom has to stay in that list. A second copy in
-// the frozen lists would index past atoms_mov when a derivative channel
-// belongs to the fixed atom.
-void keepFixedAtomsInKernelGeometry(gpr::AtomsConfiguration& atoms)
-{
-    const Eigen::Index n = atoms.is_frozen.cols();
-    if (n <= 0) return;
-    bool any_frozen = false;
-    for (Eigen::Index i = 0; i < n; ++i) {
-        if (atoms.is_frozen(0, i) != MOVING_ATOM) {
-            any_frozen = true;
-            break;
-        }
-    }
-    if (!any_frozen) return;
-
-    atoms.atoms_mov.resize(static_cast<gpr::Index_t>(n));
-    atoms.atoms_mov.type.resize(1, n);
-    for (Eigen::Index i = 0; i < n; ++i) {
-        gpr::coord::set(atoms.atoms_mov.positions, 0,
-                        static_cast<gpr::Index_t>(i),
-                        gpr::coord::at(atoms.positions,
-                                       static_cast<gpr::Index_t>(i)));
-        atoms.atoms_mov.type(0, i) = atoms.type(0, i);
-    }
-    atoms.atoms_froz_active.resize(0);
-    atoms.atoms_froz_inactive.resize(0);
-    atoms.atoms_froz_active.type.resize(1, 0);
-    atoms.atoms_froz_inactive.type.resize(1, 0);
-    atoms.pairtype.setConstant(EMPTY);
-    atoms.n_pt = 0;
-    aux::ProblemSetUp().setPairtypeForMovingAtoms(atoms.atoms_mov.type,
-                                                  atoms.n_pt, atoms.pairtype);
-}
-
 // loadAtomsConfigurationFromFrame + the canonical GP-default block.
 // Defaults mirror main.cpp lines 487-549.
 #ifdef USE_READCON
@@ -2788,7 +2751,6 @@ makeGpSetup(
             std::cout << "GP environment pair types: " << atoms.n_pt
                       << " tied to " << atoms.n_base_pt << " base pair types\n";
         }
-        keepFixedAtomsInKernelGeometry(atoms);
 
         gpr::CanonicalDimerDefaultOptions dimer_defaults;
         dimer_defaults.report_level = gp_report_level;
@@ -3719,6 +3681,59 @@ static int runGprn(int argc, char** argv)
         product.positions, product.atomic_numbers, product.atom_ids,
         product.moving_atoms);
 
+    // The kernel's row is the moving atoms only. Atoms the .con marks
+    // fixed stay in the frozen lists (and the oracle still evaluates
+    // them); they are not coordinates of the band.
+    const Eigen::VectorXd full_reactant_positions = reactant.positions;
+    const std::vector<int> full_atomic_numbers = reactant.atomic_numbers;
+    std::vector<int> moving_file_index;
+    moving_file_index.reserve(reactant.moving_atoms.size());
+    for (std::size_t i = 0; i < reactant.moving_atoms.size(); ++i) {
+        const bool reactant_moves = reactant.moving_atoms[i] != 0;
+        const bool product_moves = i < product.moving_atoms.size() &&
+                                   product.moving_atoms[i] != 0;
+        if (reactant_moves || product_moves)
+            moving_file_index.push_back(static_cast<int>(i));
+    }
+    if (!moving_file_index.empty() &&
+        moving_file_index.size() < reactant.moving_atoms.size()) {
+        auto pack_positions = [&](const Eigen::VectorXd& full) {
+            Eigen::VectorXd packed(
+                static_cast<Eigen::Index>(3 * moving_file_index.size()));
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                packed.segment<3>(3 * static_cast<Eigen::Index>(k)) =
+                    full.segment<3>(3 * moving_file_index[k]);
+            }
+            return packed;
+        };
+        auto pack_frame = [&](LoadedFrame& frame) {
+            std::vector<int> numbers;
+            std::vector<uint64_t> ids;
+            numbers.reserve(moving_file_index.size());
+            ids.reserve(moving_file_index.size());
+            for (int index: moving_file_index) {
+                numbers.push_back(
+                    frame.atomic_numbers[static_cast<std::size_t>(index)]);
+                ids.push_back(frame.atom_ids[static_cast<std::size_t>(index)]);
+            }
+            frame.positions = pack_positions(frame.positions);
+            frame.atomic_numbers = std::move(numbers);
+            frame.atom_ids = std::move(ids);
+            frame.moving_atoms.assign(moving_file_index.size(), 1);
+            frame.any_fixed = false;
+        };
+        pack_frame(reactant);
+        pack_frame(product);
+        if (log_rank == 0) {
+            std::cout << "Band coordinates: " << moving_file_index.size()
+                      << " moving atoms, "
+                      << full_atomic_numbers.size() - moving_file_index.size()
+                      << " listed as frozen\n";
+        }
+    } else {
+        moving_file_index.clear();
+    }
+
     bool potential_available = cli.potential == "lj";
 #ifdef GPRN_HAS_RGPOT_CUH2
     potential_available = potential_available || cli.potential == "cuh2";
@@ -4133,18 +4148,48 @@ static int runGprn(int argc, char** argv)
     std::shared_ptr<gpr::neb::detail::LazyPotentialOracleState> oracle_state;
     auto make_oracle = [&] {
         return gpr::neb::makeLazyPotentialOracle(
-            potential_factory, reactant.atomic_numbers, reactant.box,
-            oracle_calls, &g_oracle_seconds, &oracle_energy_noise_rms,
+            potential_factory, full_atomic_numbers, reactant.box, oracle_calls,
+            &g_oracle_seconds, &oracle_energy_noise_rms,
             &oracle_noise_updates_enabled, &oracle_force_noise_rms,
             &oracle_state);
     };
     auto oracle = make_oracle();
+    if (!moving_file_index.empty()) {
+        const auto full_oracle = oracle;
+        oracle = [full_oracle, full_reactant_positions, moving_file_index](
+                     const Eigen::VectorXd& moving)
+            -> std::pair<double, Eigen::VectorXd> {
+            Eigen::VectorXd full = full_reactant_positions;
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                full.segment<3>(3 * moving_file_index[k]) =
+                    moving.segment<3>(3 * static_cast<Eigen::Index>(k));
+            }
+            const auto evaluated = full_oracle(full);
+            Eigen::VectorXd gradient(moving.size());
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                gradient.segment<3>(3 * static_cast<Eigen::Index>(k)) =
+                    evaluated.second.segment<3>(3 * moving_file_index[k]);
+            }
+            return {evaluated.first, gradient};
+        };
+    }
+    const bool band_is_packed = !moving_file_index.empty();
 
     gpr::neb::GPNEBConfig config;
     // Whole-band evaluations batch through the shared potential when
     // it has a batch surface (a UMA band package runs one graph call
     // per chunk); otherwise the batch oracle loops internally.
     config.batch_oracle = gpr::neb::makeLazyPotentialBatchOracle(oracle_state);
+    if (band_is_packed) {
+        config.batch_oracle =
+            [oracle](const std::vector<Eigen::VectorXd>& positions) {
+                std::vector<std::pair<double, Eigen::VectorXd>> out;
+                out.reserve(positions.size());
+                for (const Eigen::VectorXd& row: positions)
+                    out.push_back(oracle(row));
+                return out;
+            };
+    }
     config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;
     config.conv_tol = cli.converged_force;
