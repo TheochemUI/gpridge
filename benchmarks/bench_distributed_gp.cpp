@@ -138,7 +138,8 @@ Options parse(int argc, char** argv)
     }
     if (o.n < 1 || o.dim < 1 || o.nb < 1 || o.threads < 1 || o.rhs < 0 ||
         o.reps < 1 || o.modes.empty() || !(o.noise > 0.0) ||
-        !(o.lengthscale > 0.0))
+        !(o.lengthscale > 0.0) || !std::isfinite(o.lengthscale) ||
+        !std::isfinite(o.noise) || !std::isfinite(o.signal) || o.signal < 0.0)
         usage("invalid option value");
     if (o.trace_cols < 0) o.trace_cols = o.n;
     o.trace_cols = std::min<long>(o.trace_cols, o.n);
@@ -180,11 +181,12 @@ int globalIndex(int local, int nb, int coord, int nprocs_dim) noexcept
 /// the global position and the bits. XOR is associative and commutative, so
 /// the reduced value depends on the matrix entries and not on the grid.
 std::uint64_t entryHash(const DistributedState& st, const double* data, int lld,
-                        int rows, int cols, bool lower)
+                        int rows, int cols, bool lower, bool& finite)
 {
     const int lr = st.local_rows(rows), lc = st.local_cols(cols);
     const int nb = st.block_size();
     std::uint64_t h = 0;
+    int local_finite = 1;
     for (int jl = 0; jl < lc; ++jl) {
         const int j = globalIndex(jl, nb, st.mycol(), st.npcol());
         for (int il = 0; il < lr; ++il) {
@@ -194,13 +196,18 @@ std::uint64_t entryHash(const DistributedState& st, const double* data, int lld,
                 static_cast<std::uint64_t>(i) *
                     static_cast<std::uint64_t>(cols) +
                 static_cast<std::uint64_t>(j);
-            h ^= mix(position * 0x100000001b3ULL ^
-                     bitsOf(data[static_cast<std::size_t>(il) +
-                                 static_cast<std::size_t>(jl) * lld]));
+            const double value = data[static_cast<std::size_t>(il) +
+                                      static_cast<std::size_t>(jl) * lld];
+            local_finite = local_finite && std::isfinite(value);
+            h ^= mix(position * 0x100000001b3ULL ^ bitsOf(value));
         }
     }
     std::uint64_t total = 0;
     MPI_Allreduce(&h, &total, 1, MPI_UINT64_T, MPI_BXOR, st.world_comm());
+    int all_finite = 0;
+    MPI_Allreduce(&local_finite, &all_finite, 1, MPI_INT, MPI_MIN,
+                  st.world_comm());
+    finite = all_finite != 0;
     return total;
 }
 
@@ -326,6 +333,7 @@ struct Reference {
     std::vector<double> solution;
     double logdet = 0.0;
     double trace = 0.0;
+    double trace_inverse = 0.0;
 };
 
 }  // namespace
@@ -404,8 +412,9 @@ int main(int argc, char** argv)
             });
             if (!ok)
                 throw std::runtime_error("Cholesky failed in " + mode_name);
+            bool finite_factor = false;
             const std::uint64_t hash_l = entryHash(
-                st, st.cached_L(), st.cached_L_desc()[8], o.n, o.n, true);
+                st, st.cached_L(), st.cached_L_desc()[8], o.n, o.n, true, finite_factor);
 
             double logdet = 0.0;
             const double t_logdet = timed(comm, [&] {
@@ -445,9 +454,10 @@ int main(int argc, char** argv)
                     ? *std::min_element(solve_times.begin() + 1,
                                         solve_times.end())
                     : t_solve_first;
+            bool finite_solution = true;
             const std::uint64_t hash_x =
                 o.rhs > 0
-                    ? entryHash(st, work.data(), desc_b[8], o.n, o.rhs, false)
+                    ? entryHash(st, work.data(), desc_b[8], o.n, o.rhs, false, finite_solution)
                     : 0;
 
             double trace = std::numeric_limits<double>::quiet_NaN();
@@ -478,12 +488,15 @@ int main(int argc, char** argv)
             // Relative difference from the reference mode on the same grid.
             double diff_solution = std::numeric_limits<double>::quiet_NaN();
             double diff_logdet = diff_solution, diff_trace = diff_solution;
-            if (!ref.set) {
+            double diff_trace_inverse = diff_solution;
+            const bool reference_mode = !ref.set;
+            if (reference_mode) {
                 ref.set = true;
                 ref.mode = mode_name;
                 ref.solution = work;
                 ref.logdet = logdet;
                 ref.trace = trace;
+                ref.trace_inverse = trace_inverse;
             } else {
                 double local_diff = 0.0, local_max = 0.0;
                 for (std::size_t q = 0; q < work.size(); ++q) {
@@ -493,11 +506,38 @@ int main(int argc, char** argv)
                 }
                 if (o.rhs > 0)
                     diff_solution =
-                        maxOver(local_diff, comm) / maxOver(local_max, comm);
+                        maxOver(local_diff, comm) / std::max(1.0, maxOver(local_max, comm));
                 diff_logdet =
-                    std::abs(logdet - ref.logdet) / std::abs(ref.logdet);
-                diff_trace = std::abs(trace - ref.trace) / std::abs(ref.trace);
+                    std::abs(logdet - ref.logdet) / std::max(1.0, std::abs(ref.logdet));
+                if (o.trace_cols > 0) {
+                    diff_trace = std::abs(trace - ref.trace) /
+                                 std::max(1.0, std::abs(ref.trace));
+                    diff_trace_inverse = std::abs(trace_inverse - ref.trace_inverse) /
+                                         std::max(1.0, std::abs(ref.trace_inverse));
+                }
             }
+
+            const double trace_identity_difference =
+                o.trace_cols == o.n
+                    ? std::abs(trace - trace_inverse) /
+                          std::max(1.0, std::abs(trace_inverse))
+                    : std::numeric_limits<double>::quiet_NaN();
+            const bool finite_results = finite_factor && finite_solution &&
+                std::isfinite(logdet) &&
+                (o.trace_cols == 0 ||
+                 (std::isfinite(trace) && std::isfinite(trace_inverse)));
+            const bool trace_identity_ok = o.trace_cols != o.n ||
+                (std::isfinite(trace_identity_difference) &&
+                 trace_identity_difference <= tolerance);
+            const bool comparison_ok = reference_mode ||
+                (std::isfinite(diff_logdet) && diff_logdet <= tolerance &&
+                 (o.rhs == 0 ||
+                  (std::isfinite(diff_solution) && diff_solution <= tolerance)) &&
+                 (o.trace_cols == 0 ||
+                  (std::isfinite(diff_trace) && diff_trace <= tolerance &&
+                   std::isfinite(diff_trace_inverse) && diff_trace_inverse <= tolerance)));
+            const bool numerical_ok = finite_results && trace_identity_ok && comparison_ok;
+            if (!numerical_ok) status = 2;
 
             // Peak resident memory over ranks, in units of this rank's
             // share of the n x n matrix: a value that grows with the rank
@@ -549,13 +589,11 @@ int main(int argc, char** argv)
                      << ",\"rel_diff_logdet\":" << number(diff_logdet)
                      << ",\"rel_diff_trace\":" << number(diff_trace)
                      << ",\"tolerance\":" << number(tolerance)
+                     << ",\"finite_results\":" << (finite_results ? "true" : "false")
+                     << ",\"rel_diff_trace_inverse\":" << number(diff_trace_inverse)
+                     << ",\"trace_identity_relative_difference\":" << number(trace_identity_difference)
                      << ",\"within_tolerance\":"
-                     << (std::isnan(diff_logdet)
-                             ? "null"
-                             : (diff_logdet <= tolerance &&
-                                        !(diff_solution > tolerance)
-                                    ? "true"
-                                    : "false"))
+                     << (!numerical_ok ? "false" : (reference_mode ? "null" : "true"))
                      << "}";
                 std::cout << line.str() << std::endl;
                 if (!o.json.empty()) {
