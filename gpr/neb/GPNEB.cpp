@@ -6035,7 +6035,8 @@ bool keepProposalWithoutRemeasure(bool proposal_has_positions,
                                   bool proposal_in_training,
                                   int remeasure_image) noexcept
 {
-    return proposal_has_positions && !proposal_in_training && remeasure_image < 0;
+    return proposal_has_positions && !proposal_in_training &&
+           remeasure_image < 0;
 }
 
 bool releaseTrainedPendingAcquisition(ProposalAcquisitionTarget& acquisition,
@@ -6552,9 +6553,9 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                         ? &geodesic_.cell
                         : nullptr;
                 trial.segment(offset, per) =
-                    NEBPath::inverseDistanceGeodesicStep(
-                        geodesic_.n_atoms, geodesic_.moving_atoms, p, s,
-                        geodesic_cell);
+                    NEBPath::inverseDistanceGeodesicStep(geodesic_.n_atoms,
+                                                         geodesic_.moving_atoms,
+                                                         p, s, geodesic_cell);
             }
         }
     } catch (const std::invalid_argument&) {
@@ -12707,14 +12708,13 @@ GPNEBResult runGpOieNeb(
                 config, ci_active, outer, current_true_activation_force,
                 f0_baseline);
         const int ci_activation_priority_idx = [&]() {
-            if (ci_activation_triplet_idx > 0)
-                return ci_activation_triplet_idx;
+            if (ci_activation_triplet_idx > 0) return ci_activation_triplet_idx;
             // Without a predicted barrier, the energy maximum can be an
             // arbitrary image on a flat prior. Acquire information about
             // the path before giving that image the climbing priority.
             if (!ci_active && ci_candidate_idx > 0 &&
-                ci_candidate_idx < path.numImages() - 1 &&
-                max_var_idx > 0 && max_var_idx < path.numImages() - 1 &&
+                ci_candidate_idx < path.numImages() - 1 && max_var_idx > 0 &&
+                max_var_idx < path.numImages() - 1 &&
                 path.image(ci_candidate_idx).energy <=
                     std::max(path.image(0).energy,
                              path.image(path.numImages() - 1).energy)) {
@@ -13154,13 +13154,12 @@ GPNEBResult runGpOieNeb(
             rejected_has_positions &&
             detail::hasPosition(training_obs,
                                 rejected_proposal_acquisition.positions);
-        const bool protect_off_band =
-            detail::protectUnmeasuredOffBandProposal(
-                off_band_residual_guard,
-                local_oracle_decision.selectedByRejectedProposal(),
-                rejected_has_positions, rejected_coincides,
-                rejected_in_training, rejected_proposal_acquisition.positions,
-                residual_max_band_force, force_residual_tol);
+        const bool protect_off_band = detail::protectUnmeasuredOffBandProposal(
+            off_band_residual_guard,
+            local_oracle_decision.selectedByRejectedProposal(),
+            rejected_has_positions, rejected_coincides, rejected_in_training,
+            rejected_proposal_acquisition.positions, residual_max_band_force,
+            force_residual_tol);
         const auto priority_decision_for_log = local_oracle_decision;
         if (!protect_off_band) {
             const auto remeasure =
@@ -16911,8 +16910,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     }
     NEBPath& path = *path_ptr;
     path.setPeriodicCell(config.cell);
-    if (!config.moving_atoms.empty())
-        path.setMovingAtoms(config.moving_atoms);
+    if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
     if (!config.has_initial_path) path.interpolateFromEndpoints();
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
         if (config.use_sidpp) {
