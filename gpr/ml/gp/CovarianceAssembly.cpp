@@ -11,6 +11,7 @@
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../../linalg/CompensatedSum.h"
+#include "../../linalg/MemoryBudget.h"
 #include "../../linalg/MpiCollectives.h"
 #include "../BlockOwnership.h"
 #include "../GaussianProcessRegression.h"
@@ -23,8 +24,6 @@
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
 #endif
-
-#include <unistd.h>
 
 #include <Eigen/Core>
 #include <algorithm>
@@ -60,17 +59,12 @@ namespace {
 // Function. The serial_per_rank flag is passed through and ownsBlock
 // (gpr/ml/BlockOwnership.h) is used so that np > 1 stays bit-equivalent.
 namespace {
-/// Half of the physical memory available when first asked: the geometry
-/// cache shares the machine with the O(n^2) working set of the fit.
-std::size_t geometryCacheBudgetBytes()
+/// Half of this rank's allocation headroom leaves room for fit workspaces.
+/// An exhausted measured limit differs from an unavailable measurement.
+linalg::AvailableMemory geometryCacheBudgetBytes(int sharing_ranks)
 {
-    static const std::size_t budget = [] {
-        const long pages = sysconf(_SC_AVPHYS_PAGES);
-        const long page = sysconf(_SC_PAGESIZE);
-        if (pages <= 0 || page <= 0) return static_cast<std::size_t>(0);
-        return static_cast<std::size_t>(pages) *
-               static_cast<std::size_t>(page) / 2;
-    }();
+    auto budget = linalg::availableHostBudget();
+    if (budget) *budget = *budget / 2 / std::max(1, sharing_ranks);
     return budget;
 }
 }  // namespace
@@ -1179,14 +1173,18 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // available memory: a streamed block is three small matrix
         // products from the factors, cheaper than the walked build that
         // filled the cache in the first place.
-        const std::size_t budget = geometryCacheBudgetBytes();
+        const auto budget = geometryCacheBudgetBytes(backend().memorySharingRanks());
         const double n_joint = static_cast<double>(x.rows());
         const double working_set = 4.0 * n_joint * n_joint * sizeof(double);
         // With the pair-local tiles no consumer reads the cached block
         // tensors on the fit path; the streamed factors serve the rest.
-        out.streamed = out.pair_local.valid ||
-                       (!reused && bytes > working_set) ||
-                       (budget > 0 && bytes > static_cast<double>(budget)) ||
+        // Workload size chooses the derivative arithmetic. Memory pressure
+        // changes only storage: a cache that spills uses the same walked
+        // derivatives, so ranks with different headroom produce the same bits.
+        const bool factored_derivatives =
+            out.pair_local.valid || (!reused && bytes > working_set);
+        out.streamed = factored_derivatives ||
+                       (budget && bytes > static_cast<double>(*budget)) ||
                        std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
         if (out.streamed) {
             const Index_t max_dim =
@@ -1200,7 +1198,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                 out.lazy_factors =
                     std::make_shared<LazyFactoredTrainingGeometry>(
                         sexpat_cov_func->getConfInfo(), x_loc_0);
-            } else {
+            } else if (factored_derivatives) {
                 (void)buildFactoredTrainingGeometry(
                     sexpat_cov_func->getConfInfo(), x_loc_0, out.factors);
             }
@@ -1208,7 +1206,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                 std::fprintf(stderr,
                              "[geom] streamed geometry: cache would be %.2f GB "
                              "against a %.2f GB budget\n",
-                             bytes / 1e9, static_cast<double>(budget) / 1e9);
+                             bytes / 1e9, budget ? static_cast<double>(*budget) / 1e9 : -1.0);
         }
     }
     auto build_derivative_geometry =
