@@ -1168,11 +1168,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                 bytes = per_full_block * D * (D + 1.0) / 2.0 + per_d1_block * D;
             }
         }
-        // Stream when the cache would exceed the fit's own dense working
-        // set (a few n x n matrices, n the joint row count) or half of the
-        // available memory: a streamed block is three small matrix
-        // products from the factors, cheaper than the walked build that
-        // filled the cache in the first place.
+        // The derivative cache competes with dense fit workspaces. Large
+        // workloads use factored derivatives; smaller caches may spill as
+        // allocation headroom decreases.
         const auto budget =
             geometryCacheBudgetBytes(backend().memorySharingRanks());
         const double n_joint = static_cast<double>(x.rows());
