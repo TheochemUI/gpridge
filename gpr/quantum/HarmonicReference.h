@@ -13,6 +13,14 @@ Eigen::MatrixXd stationaryBathReference(
     const Eigen::MatrixXd& saddleCurvature,
     const Eigen::MatrixXd& reactionDirections);
 
+/** Largest PSD bath bounded by the positive saddle curvature and annihilating
+ * reactionDirections. The negative saddle eigenspace stays outside the bath.
+ * Columns must be independent; a reaction span may contain positive directions.
+ */
+Eigen::MatrixXd boundedStationaryBathReference(
+    const Eigen::MatrixXd& saddleCurvature,
+    const Eigen::MatrixXd& reactionDirections);
+
 struct HarmonicLinkEvaluation {
     double action{};
     Eigen::VectorXd leftGradient, rightGradient;
