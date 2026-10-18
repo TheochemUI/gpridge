@@ -23,6 +23,22 @@ TEST(GprnCliTest, DefaultDoesNotPruneObservations)
     EXPECT_FALSE(cli.use_prune);
 }
 
+TEST(GprnCliTest, CovalentLengthScaleFloorRequiresExplicitSelection)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-ls-seed-chemical-floor"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_FALSE(parseCli(5, argv.data()).ls_seed_chemical_floor);
+    EXPECT_FALSE(gpr::neb::GPNEBConfig{}.ls_seed_chemical_floor);
+    EXPECT_TRUE(parseCli(argv.size(), argv.data()).ls_seed_chemical_floor);
+}
+
 TEST(GprnCliTest, CiConvergenceRequiresExplicitPathForceCertificate)
 {
     std::array<char*, 7> argv = {
