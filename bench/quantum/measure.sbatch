@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #SBATCH --partition=cpu
 #SBATCH --job-name=gpridge-quantum
-#SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
+#SBATCH --ntasks=4
+#SBATCH --cpus-per-task=2
 #SBATCH --mem=2G
 #SBATCH --time=00:15:00
 set -euo pipefail
