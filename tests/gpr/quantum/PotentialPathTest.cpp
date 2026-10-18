@@ -341,4 +341,56 @@ TEST(PotentialPath,
     EXPECT_LE(optimized.fullForce, 1e-10);
     EXPECT_EQ(optimized.hessianEvaluations, static_cast<std::size_t>(n + 1));
 }
+TEST(PotentialPath, SearchCurvatureCannotReplacePhysicalFluctuations)
+{
+    const MassMetric metric(V::Constant(1, 4), V::Constant(1, .7));
+    const AffinePathBoundary boundary{M::Identity(1, 1), V::Zero(1)};
+    for (bool split : {false, true}) {
+        auto potential = quartic(false, true);
+        std::size_t searches = 0, physicalHessians = 0;
+        potential.searchHessian = [&](const V&) {
+            ++searches;
+            return M(M::Constant(1, 1, 7.5));
+        };
+        potential.hessian = [&](const V& x) {
+            ++physicalHessians;
+            return M(M::Constant(1, 1, 12*x[0]*x[0]-4));
+        };
+        PotentialPathOptions options;
+        options.duration = .8;
+        options.forceTolerance = 1e-10;
+        options.maximumIterations = 80;
+        if (split) options.harmonicReferenceHessian = M::Constant(1, 1, .1);
+        const std::vector<V> initial{metric.weighted(V::Constant(1, 1.08))};
+        const auto search = optimizePotentialPath(initial, metric, potential,
+                                                  boundary, {}, options);
+        ASSERT_TRUE(search.converged) << search.failure;
+        EXPECT_LE(search.fullForce, options.forceTolerance);
+        EXPECT_EQ(physicalHessians, 0u);
+        EXPECT_EQ(search.hessianEvaluations, 0u);
+        EXPECT_EQ(search.searchHessianEvaluations, searches);
+        EXPECT_GT(searches, 0u);
+        EXPECT_TRUE(search.fluctuationSegments.empty());
+        options.retainQuadratic = true;
+        searches = physicalHessians = 0;
+        const auto retained = optimizePotentialPath(initial, metric, potential,
+                                                    boundary, {}, options);
+        ASSERT_TRUE(retained.converged) << retained.failure;
+        EXPECT_EQ(physicalHessians, 2u);
+        EXPECT_EQ(retained.hessianEvaluations, physicalHessians);
+        EXPECT_EQ(retained.searchHessianEvaluations, searches);
+        ASSERT_EQ(retained.fluctuationSegments.size(), 1u);
+        auto exact = quartic(false, true);
+        options.maximumIterations = 0;
+        const auto checked = optimizePotentialPath(retained.path, metric, exact,
+                                                   boundary, {}, options);
+        ASSERT_TRUE(checked.converged) << checked.failure;
+        ASSERT_EQ(checked.fluctuationSegments.size(), 1u);
+        EXPECT_NEAR(retained.action, checked.action, 1e-14);
+        EXPECT_LT((retained.fluctuationSegments[0].A - checked.fluctuationSegments[0].A).norm(), 1e-14);
+        EXPECT_LT((retained.fluctuationSegments[0].rightEndpoint() - checked.fluctuationSegments[0].rightEndpoint()).norm(), 1e-14);
+        EXPECT_LT((retained.fluctuationSegments[0].L - checked.fluctuationSegments[0].L).norm(), 1e-14);
+        EXPECT_EQ(retained.fluctuationSegments[0].logDetL, checked.fluctuationSegments[0].logDetL);
+    }
+}
 }  // namespace gpr::quantum
