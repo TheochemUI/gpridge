@@ -15,9 +15,8 @@
 #include <array>
 #include <stdexcept>
 
-#include "FarField.h"
-
 #include "../../backend/Macros.h"
+#include "FarField.h"
 #include "MinImage.h"
 #include "PairCutoff.h"
 
@@ -42,10 +41,10 @@ void calculateCutoffDerivativeFields(
         throw std::invalid_argument(
             "pair derivative rows do not contain every moving coordinate");
     // Observation/channel indices follow the Cartesian coordinate prefix.
-    const auto left =
-        gpr::radialPairFeatures(x1.leftCols(coordinates), configuration, far_radius);
-    const auto right =
-        gpr::radialPairFeatures(x2.leftCols(coordinates), configuration, far_radius);
+    const auto left = gpr::radialPairFeatures(x1.leftCols(coordinates),
+                                              configuration, far_radius);
+    const auto right = gpr::radialPairFeatures(x2.leftCols(coordinates),
+                                               configuration, far_radius);
     const std::array<uint8_t, 3> flags{OptionsForGradCalculation::D1,
                                        OptionsForGradCalculation::D2,
                                        OptionsForGradCalculation::D12};
@@ -561,9 +560,9 @@ void Gradient::calculateDerivativesSameDim(
         std::vector<std::pair<Eigen::Index, Eigen::Index>> dimensions;
         for (Eigen::Index i = 0; i < dims.size(); ++i)
             dimensions.emplace_back(dims.data()[i] - 1, dims.data()[i] - 1);
-        calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale, far_field_radius_,
-                                        dimensions, calc_options, derivatives,
-                                        derivatives_pt);
+        calculateCutoffDerivativeFields(
+            x1, x2, conf_info, lengthScale, far_field_radius_, dimensions,
+            calc_options, derivatives, derivatives_pt);
         return;
     }
 
@@ -630,8 +629,8 @@ void Gradient::calculateDerivativesSameDim(
                     invr2_scratch, deriv2_scratch);
             }
             accumulateFarFieldDerivatives(x1, x2, conf_info, lengthScale, i,
-                                         xyz, xyz, calc_options, D1, D2, D12,
-                                         derivatives_pt);
+                                          xyz, xyz, calc_options, D1, D2, D12,
+                                          derivatives_pt);
         }
 
         pushBackDerivativeField(calc_options, OptionsForGradCalculation::D1, D1,
@@ -660,9 +659,9 @@ void Gradient::calculateDerivativesDiffDim(
             for (Eigen::Index j = 0; j < dims2.size(); ++j)
                 dimensions.emplace_back(dims1.data()[i] - 1,
                                         dims2.data()[j] - 1);
-        calculateCutoffDerivativeFields(x1, x2, conf_info, lengthScale, far_field_radius_,
-                                        dimensions, calc_options, derivatives,
-                                        derivatives_pt);
+        calculateCutoffDerivativeFields(
+            x1, x2, conf_info, lengthScale, far_field_radius_, dimensions,
+            calc_options, derivatives, derivatives_pt);
         return;
     }
 
@@ -877,9 +876,8 @@ void Gradient::accumulateFarFieldDerivatives(
     if (!(far_field_radius_ > 0.0) || x1.rows() == 0 || x2.rows() == 0) return;
     const Eigen::Index n_frozen = conf_info.atoms_froz_active.type.size();
     if (n_frozen == 0) return;
-    const Eigen::Index n_pt = lengthScale.size() == 1
-                                  ? conf_info.n_pt
-                                  : lengthScale.size();
+    const Eigen::Index n_pt =
+        lengthScale.size() == 1 ? conf_info.n_pt : lengthScale.size();
     if (n_pt <= 0) return;
     const gpr::geometry::PairBox box(conf_info.cell);
     const double* frozen = conf_info.atoms_froz_active.positions.data();
@@ -889,9 +887,9 @@ void Gradient::accumulateFarFieldDerivatives(
     for (Eigen::Index i = 0; i < n_frozen; ++i) {
         const double* source = frozen + 3 * i;
         if (!farFromCentre(box, centre, source, far_field_radius_)) continue;
-        const gpr::Index_t pt = conf_info.pairtype(
-            conf_info.atoms_mov.type(0, moving),
-            conf_info.atoms_froz_active.type(0, i));
+        const gpr::Index_t pt =
+            conf_info.pairtype(conf_info.atoms_mov.type(0, moving),
+                               conf_info.atoms_froz_active.type(0, i));
         if (pt == static_cast<gpr::Index_t>(EMPTY) ||
             static_cast<Eigen::Index>(pt) >= n_pt)
             continue;
@@ -926,7 +924,8 @@ void Gradient::accumulateFarFieldDerivatives(
             for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
                 double block[3][3];
                 const auto& stored = tensor[static_cast<std::size_t>(pt)];
-                for (int a = 0; a < 9; ++a) block[a / 3][a % 3] = stored[a];
+                for (int a = 0; a < 9; ++a)
+                    block[a / 3][a % 3] = stored[a];
                 double contracted[3];
                 farContract(block, delta, contracted);
                 if (calc_options & OptionsForGradCalculation::D1) {
@@ -947,9 +946,8 @@ void Gradient::accumulateFarFieldDerivatives(
                     const double d12 = -2.0 * block[dx1][dx2];
                     D12(n, m) += d12;
                     if (calc_options & OptionsForGradCalculation::D12_pt)
-                        derivatives_pt.D12[static_cast<std::size_t>(pt)](n,
-                                                                        m) -=
-                            d12;
+                        derivatives_pt.D12[static_cast<std::size_t>(pt)](
+                            n, m) -= d12;
                 }
             }
         }

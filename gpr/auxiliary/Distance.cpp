@@ -13,7 +13,6 @@
 #include "Distance.h"
 
 #include "FarField.h"
-
 #include "MinImage.h"
 #include "PairCutoff.h"
 #ifdef USE_HIGHWAY
@@ -24,9 +23,9 @@
 #include <array>
 #include <cfloat>
 #include <cmath>
-#include <stdexcept>
 #include <limits>
 #include <map>
+#include <stdexcept>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -570,8 +569,9 @@ void addFarDipole(const double* x1, Eigen::Index x1_cols, Eigen::Index n1,
                   const double* x2, Eigen::Index x2_cols, Eigen::Index n2,
                   Eigen::Index atom, const double* frozen,
                   Eigen::Index n_frozen, const gpr::AtomsConfiguration& conf,
-                  const gpr::FieldMatrixd& s2, const gpr::geometry::PairBox& box,
-                  double radius, double sign, gpr::FieldMatrixd* total,
+                  const gpr::FieldMatrixd& s2,
+                  const gpr::geometry::PairBox& box, double radius, double sign,
+                  gpr::FieldMatrixd* total,
                   std::vector<gpr::FieldMatrixd>* per_type)
 {
     if (!(radius > 0.0) || n1 == 0 || n_frozen == 0) return;
@@ -582,8 +582,8 @@ void addFarDipole(const double* x1, Eigen::Index x1_cols, Eigen::Index n1,
     for (Eigen::Index i = 0; i < n_frozen; ++i) {
         const double* source = frozen + 3 * i;
         if (!farFromCentre(box, centre, source, radius)) continue;
-        const gpr::Index_t pt = conf.pairtype(
-            conf.atoms_froz_active.type(0, i), conf.atoms_mov.type(0, atom));
+        const gpr::Index_t pt = conf.pairtype(conf.atoms_froz_active.type(0, i),
+                                              conf.atoms_mov.type(0, atom));
         if (pt == static_cast<gpr::Index_t>(EMPTY) ||
             static_cast<Eigen::Index>(pt) >= n_pt)
             continue;
@@ -608,7 +608,8 @@ void addFarDipole(const double* x1, Eigen::Index x1_cols, Eigen::Index n1,
             for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
                 const auto& stored = tensor[static_cast<std::size_t>(pt)];
                 double block[3][3];
-                for (int a = 0; a < 9; ++a) block[a / 3][a % 3] = stored[a];
+                for (int a = 0; a < 9; ++a)
+                    block[a / 3][a % 3] = stored[a];
                 const double quad = sign * farQuadratic(block, delta);
                 if (quad == 0.0) continue;
                 if (total != nullptr) (*total)(n, m) += quad;
@@ -628,8 +629,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
 {
     if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
         dist = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
-        for (const auto& part:
-             gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale, far_field_radius_))
+        for (const auto& part: gpr::radialPairSquaredDistances(
+                 x1, x2, conf_info, lengthscale, far_field_radius_))
             dist += part;
         if (take_sqrt) dist = dist.array().sqrt().matrix();
         return;
@@ -797,7 +798,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            std::vector<gpr::FieldMatrixd>& dist)
 {
     if (conf_info.pair_cutoff > 0.0 || far_field_radius_ > 0.0) {
-        dist = gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale, far_field_radius_);
+        dist = gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale,
+                                               far_field_radius_);
         for (auto& part: dist)
             part = -part;
         return;

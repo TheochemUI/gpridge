@@ -5,8 +5,8 @@
 #ifndef GPR_AUXILIARY_FARFIELD_H_
 #define GPR_AUXILIARY_FARFIELD_H_
 
-#include "MinImage.h"
 #include "../../structures/Structures.h"
+#include "MinImage.h"
 
 namespace aux {
 
@@ -20,7 +20,8 @@ inline const double* farFieldCentre(const gpr::AtomsConfiguration& conf,
         reference.cols() != 3 * conf.atoms_mov.type.size() || atom < 0 ||
         atom >= conf.atoms_mov.type.size())
         throw std::invalid_argument(
-            "far-field kernel requires fixed reference positions for every moving atom");
+            "far-field kernel requires fixed reference positions for every "
+            "moving atom");
     const double* centre = reference.data() + 3 * atom;
     for (int d = 0; d < 3; ++d)
         if (!std::isfinite(centre[d]))
@@ -33,13 +34,14 @@ inline const double* farFieldCentre(const gpr::AtomsConfiguration& conf,
 // queries occupy different periodic images. Pairwise wrapping of left-right
 // instead would not in general give a squared Euclidean feature distance.
 inline void farFieldDifference(const gpr::geometry::PairBox& box,
-                                const double centre[3], const double left[3],
-                                const double right[3], double delta[3])
+                               const double centre[3], const double left[3],
+                               const double right[3], double delta[3])
 {
     double a[3], b[3];
     box.displacement(centre, left, a);
     box.displacement(centre, right, b);
-    for (int d = 0; d < 3; ++d) delta[d] = a[d] - b[d];
+    for (int d = 0; d < 3; ++d)
+        delta[d] = a[d] - b[d];
 }
 
 // Dipole tensor of one frozen source. r is the minimum-image vector from the
@@ -50,7 +52,8 @@ inline void addFarSource(double tensor[3][3], const double r[3], double weight)
     if (!(r2 > 0.0)) return;
     const double scale = weight / (r2 * r2 * r2);
     for (int a = 0; a < 3; ++a) {
-        for (int b = 0; b < 3; ++b) tensor[a][b] += scale * r[a] * r[b];
+        for (int b = 0; b < 3; ++b)
+            tensor[a][b] += scale * r[a] * r[b];
     }
 }
 
@@ -76,8 +79,8 @@ inline void farContract(const double tensor[3][3], const double delta[3],
 
 // True when the frozen atom lies at or beyond radius from centre.
 inline bool farFromCentre(const gpr::geometry::PairBox& box,
-                          const double centre[3],
-                          const double frozen[3], double radius)
+                          const double centre[3], const double frozen[3],
+                          double radius)
 {
     double r[3];
     box.displacement(frozen, centre, r);
