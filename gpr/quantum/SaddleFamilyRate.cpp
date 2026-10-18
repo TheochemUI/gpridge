@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-#include "SaddleFamilyRate.h"++#include <algorithm>
+#include "SaddleFamilyRate.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
