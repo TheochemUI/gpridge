@@ -215,6 +215,16 @@ DFT open-shell runs need `--nwchem-multiplicity` (not `scf-type uhf`); dual-RRR
 is disabled automatically for this potential. See `docs/cli_reference.md` and
 `bench/elja/examples/hermes_nwchem/`.
 
+Optional LAMMPS oracle (liblammpc via `liblammps_engine.so`), shared by
+`gprd` and `gprn`. The plugin is built with `-Duse_capnp=true`. It does not
+link LAMMPS; point `LAMMPC_LIBRARY` at an embed build of lammpc:
+
+    export LAMMPC_LIBRARY=/path/to/liblammpc.so
+    ./builddir/gprd --pos examples/lammps/saddle.con \
+      --orient examples/lammps/orient.dat \
+      --potential lammps --lammps-params examples/lammps/lj-cut.params \
+      --gp-nonperiodic true
+
 
 <a id="sec:standalone-gp"></a>
 

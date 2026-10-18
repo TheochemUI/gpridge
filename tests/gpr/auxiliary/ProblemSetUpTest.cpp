@@ -67,6 +67,56 @@ TEST_F(ProblemSetUpTest, ActivationWithEveryFrozenAtomAlreadyActive)
     EXPECT_EQ(atoms_conf.atoms_froz_active.positions(0, 0), 3.0);
 }
 
+// One moving atom at x = 1 and two frozen atoms at x = 0 and x = 10, with an
+// activation radius of 3. Only the frozen atom at x = 0 is near a moving
+// atom. A row of the full frame also lists both frozen atoms; they must not
+// count as moving, so it activates the same single atom as the moving row.
+TEST_F(ProblemSetUpTest, ActivationFromFullFrameCountsOnlyMovingAtoms)
+{
+    auto make_config = [] {
+        gpr::AtomsConfiguration atoms_conf;
+        atoms_conf.positions.resize(1, 3 * 3);
+        gpr::coord::set(atoms_conf.positions, 0, 0, {0.0, 0.0, 0.0});
+        gpr::coord::set(atoms_conf.positions, 0, 1, {1.0, 0.0, 0.0});
+        gpr::coord::set(atoms_conf.positions, 0, 2, {10.0, 0.0, 0.0});
+        atoms_conf.is_frozen.resize(1, 3);
+        atoms_conf.is_frozen(0, 0) = FROZEN_ATOM;
+        atoms_conf.is_frozen(0, 1) = MOVING_ATOM;
+        atoms_conf.is_frozen(0, 2) = FROZEN_ATOM;
+        atoms_conf.atoms_mov.resize(1);
+        gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 0, {1.0, 0.0, 0.0});
+        atoms_conf.atoms_mov.type.setConstant(0);
+        atoms_conf.atoms_froz_active.resize(0);
+        atoms_conf.atoms_froz_inactive.resize(2);
+        gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 0,
+                        {0.0, 0.0, 0.0});
+        gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 1,
+                        {10.0, 0.0, 0.0});
+        atoms_conf.atoms_froz_inactive.type.setConstant(1);
+        atoms_conf.pairtype.resize(2, 2);
+        atoms_conf.pairtype.setConstant(EMPTY);
+        atoms_conf.pairtype(0, 0) = 0;
+        atoms_conf.n_pt = 1;
+        return atoms_conf;
+    };
+
+    gpr::AtomsConfiguration from_full = make_config();
+    const gpr::Coord full_row = from_full.positions;
+    EXPECT_TRUE(setup.activateFrozenAtoms(full_row, 3.0, from_full));
+    ASSERT_EQ(from_full.atoms_froz_active.type.size(), 1);
+    EXPECT_EQ(from_full.atoms_froz_active.positions(0, 0), 0.0);
+    ASSERT_EQ(from_full.atoms_froz_inactive.type.size(), 1);
+    EXPECT_EQ(from_full.atoms_froz_inactive.positions(0, 0), 10.0);
+
+    gpr::AtomsConfiguration from_moving = make_config();
+    const gpr::Coord moving_row = from_moving.atoms_mov.positions;
+    EXPECT_TRUE(setup.activateFrozenAtoms(moving_row, 3.0, from_moving));
+    EXPECT_EQ(from_moving.atoms_froz_active.positions,
+              from_full.atoms_froz_active.positions);
+    EXPECT_EQ(from_moving.atoms_froz_inactive.positions,
+              from_full.atoms_froz_inactive.positions);
+}
+
 TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 {
     gpr::Coord R_new;
