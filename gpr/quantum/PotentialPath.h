@@ -5,6 +5,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "GaussianSegments.h"
 
 namespace gpr::quantum {
 struct PotentialEvaluation {
@@ -70,6 +71,10 @@ struct PotentialPathOptions {
     std::size_t maximumIterations{64};
     std::size_t maximumBacktracks{24};
     bool requireFullStationarity{true};
+    // Empty selects the primitive action. Otherwise this is one fixed PSD
+    // reference Hessian in mass coordinates, with exact reference kernels.
+    Eigen::MatrixXd harmonicReferenceHessian;
+    bool retainQuadratic{false};
 };
 
 struct PathIteration {
@@ -94,9 +99,13 @@ struct PotentialPathResult {
     bool converged{}, fullStationarityQualified{},
         conditionalStationarityQualified{};
     std::string failure;
+    // If requested, these are Hessian links of this result's own mean action,
+    // including its original per-link measure. Their evaluation is counted.
+    std::vector<gaussian::Segment> fluctuationSegments;
 };
 
-/** Uniform cyclic primitive action with trapezoidal physical endpoint values.
+/** Uniform cyclic action with trapezoidal physical residual endpoint values.
+ * A supplied harmonic reference integrates its own quadratic kernel exactly.
  * Cell and periodic-image semantics belong entirely to the potential callback.
  * Constraint columns are jointly orthonormal over all nodes; empty means none.
  * Returned force residuals are mass-coordinate action gradients divided by dt.
