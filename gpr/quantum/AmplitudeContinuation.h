@@ -15,6 +15,7 @@ struct AmplitudeContinuationOptions {
 struct AmplitudeSample {
     double coordinate{};
     std::optional<double> forceOverCoordinate;
+    std::optional<double> phasePlaneForce;
     PotentialPathResult path;
 };
 
@@ -22,6 +23,7 @@ struct AmplitudeContinuationResult {
     std::vector<AmplitudeSample> samples;
     std::size_t selected{};
     bool bracketed{}, converged{};
+    bool phasePlaneStationarityQualified{};
     std::string failure;
     const PotentialPathResult& solution() const { return samples.at(selected).path; }
 };
@@ -41,5 +43,18 @@ AmplitudeContinuationResult continuePotentialPathAmplitude(
     const std::vector<Eigen::VectorXd>& initial, const MassMetric& metric,
     const PathPotential& potential, const AffinePathBoundary& boundary,
     const PathConstraints& constraints,
+    const AmplitudeContinuationOptions& options = {});
+
+/** Find an amplitude-stationary member of a specified conditional phase family.
+ * Only the supplied phase normal may retain a force coefficient. All remaining
+ * mass-coordinate forces must meet path.forceTolerance. The returned converged
+ * flag still means full stationarity; phasePlaneStationarityQualified records
+ * the separate family condition. The caller supplies phase coverage and its
+ * coarea Jacobian when integrating this family into a rate.
+ */
+AmplitudeContinuationResult continuePotentialPathAmplitudeInPhasePlane(
+    const std::vector<Eigen::VectorXd>& initial, const MassMetric& metric,
+    const PathPotential& potential, const AffinePathBoundary& boundary,
+    const PathConstraints& constraints, Eigen::Index phaseColumn,
     const AmplitudeContinuationOptions& options = {});
 } // namespace gpr::quantum
