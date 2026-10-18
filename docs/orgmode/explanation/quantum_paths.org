@@ -242,3 +242,63 @@ directions; it does not establish that a local quadratic bath represents
 a nonlinear environment. Native path forces, physical fluctuations and
 mesh convergence still determine the observable.
 
+
+* A bounded stationary bath
+
+For a saddle Hessian H in mass coordinates, let H_+ be its positive spectral
+part. A reaction span W identifies physical stationary displacements from
+the reference origin. The bath reference K satisfies
+
+\[
+0\preceq K\preceq H_+,\qquad KW=0.
+\]
+
+Write H_+=CC^T and let Q contain an orthonormal basis for range(C^TW).
+The largest bath in this order is the shorted operator
+
+\[
+K=C(I-QQ^T)C^T.
+\]
+
+The two positive factors establish both inequalities. The projector removes
+C^TW, establishing KW=0. Every negative saddle eigenvector v satisfies
+C^Tv=0, hence Kv=0. The C++ function =boundedStationaryBathReference=
+constructs this matrix by eigendecomposition and a singular-value decomposition.
+Multiple independent reaction directions share the same construction.
+
+For a uniform mesh with N nodes and link duration h, the unstable fundamental
+Fourier curvature is therefore
+
+\[
+\lambda_-+\frac{4}{h^2}\sin^2(\pi/N).
+\]
+
+The harmonic reference cannot soften this kinetic term. The stable subspace
+remains positive because its physical curvature minus K is positive
+semidefinite. Constant paths in W have no reference-induced force, preserving
+the corresponding physical stationary wells. The reference controls neither
+nonlinear mesh error nor physical rate accuracy; both require measurements.
+
+* Coupled soft-mode initialization
+
+For a uniform link, =cyclicSoftMode= forms the centroid, fundamental and second
+harmonic action curvatures D_0, D_1 and D_2, divided by h. Let v be the lowest
+unit eigenvector of D_1 and c=D^3V[.,v,v], d=D^4V[v,v,v,v]. Eliminating the
+centroid and second harmonic through quartic order gives
+
+\[
+q_j=a v\cos\theta_j-\frac{a^2}{4}
+ [D_0^{-1}c+D_2^{-1}c\cos(2\theta_j)],
+\]
+
+\[
+S(a)-S(0)=\tau(Aa^2+Ba^4)+O(a^5),\quad
+A=\frac{\lambda_1}{4},\quad
+B=\frac d{64}-\frac{c^TD_0^{-1}c}{32}-\frac{c^TD_2^{-1}c}{64}.
+\]
+
+A supercritical branch has B>0 and a^2=-A/(2B)>0. The C++ function
+=cyclicQuarticReduction= returns this prediction and =cyclicQuarticSeed=
+constructs its nodal coordinates. Native energies and forces must qualify the
+resulting orbit. At least five nodes avoid quartic aliasing; the expansion
+requires an isolated fundamental soft mode and a positive second harmonic.
