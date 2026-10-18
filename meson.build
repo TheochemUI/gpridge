@@ -444,6 +444,7 @@ gpr_optim_sources = files(
     'gpr/quantum/PotentialPath.cpp',
     'gpr/quantum/HarmonicReference.cpp',
     'gpr/quantum/AmplitudeContinuation.cpp',
+    'gpr/quantum/SaddleFamilyRate.cpp',
     'gpr/quantum/GaussianPolynomial.cpp',
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
@@ -1703,6 +1704,7 @@ if get_option('do_install')
             'PotentialPath.h',
             'HarmonicReference.h',
             'AmplitudeContinuation.h',
+            'SaddleFamilyRate.h',
             'GaussianPolynomial.h',
         ],
         'backend': [

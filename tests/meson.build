@@ -180,6 +180,7 @@ foreach quantum_case : [
     ['polynomial', 'GaussianPolynomialTest.cpp'],
     ['harmonic_reference', 'HarmonicReferenceTest.cpp'],
     ['amplitude_continuation', 'AmplitudeContinuationTest.cpp'],
+    ['saddle_family_rate', 'SaddleFamilyRateTest.cpp'],
 ]
     quantum_executable = executable(
         'test_quantum_' + quantum_case[0],
