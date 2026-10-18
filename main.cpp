@@ -396,6 +396,25 @@ void setUpProblemFromCon(
     }
     double onorm = orient.norm();
     if (onorm > 1e-15) orient /= onorm;
+    // The initial row is the moving atoms. A full-atom orientation file
+    // still has one line per atom; keep the moving lines.
+    if (atoms_config.atoms_mov.positions.cols() > 0 &&
+        atoms_config.atoms_mov.positions.cols() != orient.cols()) {
+        gpr::Coord packed(1, atoms_config.atoms_mov.positions.cols());
+        packed.setZero();
+        const int n_moving = static_cast<int>(packed.cols() / 3);
+        int moving = 0;
+        for (int i = 0; i < n_atoms && moving < n_moving; ++i) {
+            if (atoms_config.is_frozen(0, i) != gpr::MOVING_ATOM) continue;
+            packed(0, 3 * moving + 0) = orient(0, 3 * i + 0);
+            packed(0, 3 * moving + 1) = orient(0, 3 * i + 1);
+            packed(0, 3 * moving + 2) = orient(0, 3 * i + 2);
+            ++moving;
+        }
+        orient = packed;
+        const double packed_norm = orient.norm();
+        if (packed_norm > 1e-15) orient /= packed_norm;
+    }
 
     gpr::Observation init_observations;
     gpr::Observation init_middle_point;

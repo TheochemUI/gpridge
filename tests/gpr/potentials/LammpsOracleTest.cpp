@@ -87,7 +87,9 @@ double ljEnergy(double r, double eps, double sigma)
 double ljForce(double r, double eps, double sigma)
 {
     const double sr6 = std::pow(sigma / r, 6.0);
-    return 24.0 * eps * (2.0 * sr6 * sr6 - sr6) / r;
+    // Magnitude. The right-hand atom's force is the negation: attraction
+    // pulls it toward the left atom.
+    return std::fabs(24.0 * eps * (2.0 * sr6 * sr6 - sr6) / r);
 }
 
 }  // namespace
