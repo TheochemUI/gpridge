@@ -7990,15 +7990,29 @@ std::pair<double, Eigen::VectorXd> detail::evaluateOieOraclePosition(
 // GaussianProcessRegression: hyperparameter mode/objective, uncertainty
 // mode, HS-SVD, ZBL/nugget/kappa, ScaLAPACK, theta-shift skip, PSIS /
 // INLA-Delta, and RFF. gprn uses the same GP layering as gprd.
+// The kernel's pair cutoff. A requested cutoff is kept. Without one, a
+// periodic band cuts at the radius inside which each pair has a single
+// nearest image: past it the minimum-image displacement turns
+// discontinuously, and so do the inverse-distance features and every force
+// the gradient-enhanced GP predicts from them. Molecules keep unbounded
+// features.
+static double bandPairCutoff(const GPNEBConfig& config)
+{
+    return config.pair_cutoff > 0.0
+               ? config.pair_cutoff
+               : gpr::geometry::uniqueImageRadius(config.cell);
+}
+
 void applyConfigToGP(const GPNEBConfig& config,
                      gpr::GaussianProcessRegression& gp)
 {
-    const gpr::PairCutoff validate_cutoff(config.pair_cutoff,
+    const double pair_cutoff = bandPairCutoff(config);
+    const gpr::PairCutoff validate_cutoff(pair_cutoff,
                                           config.pair_cutoff_width);
-    if (gp.getAtomsConfig().pair_cutoff != config.pair_cutoff ||
+    if (gp.getAtomsConfig().pair_cutoff != pair_cutoff ||
         gp.getAtomsConfig().pair_cutoff_width != config.pair_cutoff_width) {
         auto atoms = gp.getAtomsConfig();
-        atoms.pair_cutoff = config.pair_cutoff;
+        atoms.pair_cutoff = pair_cutoff;
         atoms.pair_cutoff_width = config.pair_cutoff_width;
         gp.updateConfiguration(atoms);
     }
@@ -8813,7 +8827,7 @@ GPNEBResult runGpOieNeb(
                 static_cast<std::uint64_t>(config.refit_training_revisions));
         }
         session->initialise();
-        atoms_config.pair_cutoff = config.pair_cutoff;
+        atoms_config.pair_cutoff = bandPairCutoff(config);
         atoms_config.pair_cutoff_width = config.pair_cutoff_width;
         session->refreshLikelihoodNoiseFloor();
         applyConfigToGP(config, gp);
@@ -8839,7 +8853,7 @@ GPNEBResult runGpOieNeb(
         }
     } else {
         config.gp_setup(parameters, local_atoms_config);
-        atoms_config.pair_cutoff = config.pair_cutoff;
+        atoms_config.pair_cutoff = bandPairCutoff(config);
         atoms_config.pair_cutoff_width = config.pair_cutoff_width;
         gpr::geometry::copyMicLattice(atoms_config.cell, config.cell.data());
         gp.initialize(parameters, atoms_config);

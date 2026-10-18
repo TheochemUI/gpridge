@@ -1093,7 +1093,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "false."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
      "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
-     "unbounded inverse distances. Default 0."},
+     "unbounded inverse distances for a molecule and, in a periodic "
+     "cell, cuts at half the shortest lattice-row spacing, past which "
+     "the minimum image changes. Default 0."},
     {"GP model", "--gp-pair-cutoff-width <angstrom>",
      "C2 switching-shell width. Zero selects min(1 A, cutoff / 5). "
      "Default 0."},
