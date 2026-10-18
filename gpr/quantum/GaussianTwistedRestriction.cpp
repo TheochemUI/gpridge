@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+#include "GaussianTwistedRestriction.h"
+#include <Eigen/Eigenvalues>
+#include <Eigen/LU>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numbers>
+
+namespace gpr::quantum::gaussian {
+namespace {
+double magnitude(const Matrix &matrix) {
+  return matrix.size() ? matrix.cwiseAbs().maxCoeff() : 0;
+}
+} // namespace
+
+double TwistedRestrictedResult::logPositiveDensity(double hbar) const {
+  if (!(hbar > 0) || !std::isfinite(hbar))
+    throw std::invalid_argument("Expected finite positive hbar");
+  if (!logAbsNormalizedDet || !std::isfinite(*logAbsNormalizedDet) ||
+      inertia.negative || inertia.zero || unresolvedBorderEigenvalues ||
+      inertia.positive != static_cast<std::size_t>(dimension))
+    throw std::domain_error("Restricted twisted Gaussian is not resolved and positive");
+  return -.5 * *logAbsNormalizedDet - .5 * codimension * std::log(2 * std::numbers::pi * hbar);
+}
+
+TwistedRestrictedResult restrictedTraceDeterminant(
+    const std::vector<Segment> &segments, const Matrix &twist,
+    const Vector &unitNormal) {
+  return restrictedTraceDeterminant(segments,twist,Matrix(unitNormal));
+}
+
+TwistedRestrictedResult restrictedTraceDeterminant(
+    const std::vector<Segment> &segments, const Matrix &twist,
+    const Matrix &orthonormalNormals) {
+  const Factorization open(segments);
+  const Eigen::Index d = open.blockDimension();
+  constexpr double eps = std::numeric_limits<double>::epsilon();
+  if (segments.size() > static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max() / d))
+    throw std::overflow_error("Twisted restriction dimension exceeds index range");
+  const Eigen::Index total = static_cast<Eigen::Index>(segments.size()) * d;
+  const Eigen::Index k=orthonormalNormals.cols();
+  if (orthonormalNormals.rows() != total || k<1 || k>total || !orthonormalNormals.allFinite() ||
+      (orthonormalNormals.transpose()*orthonormalNormals-Matrix::Identity(k,k)).norm()>1e-10)
+    throw std::invalid_argument("Expected orthonormal constraints in the full cyclic nodal measure");
+  if (twist.rows() != d || twist.cols() != d || !twist.allFinite())
+    throw std::invalid_argument("Twist must match the physical block dimension");
+  const Matrix gram = twist.transpose() * twist;
+  if (!gram.allFinite() || magnitude(gram-Matrix::Identity(d,d)) >
+      64 * eps * d * std::max(1.0,magnitude(gram)))
+    throw std::invalid_argument("Twist must be mass-metric orthogonal");
+  Matrix endpoint = Matrix::Zero(d+k,d+k);
+  endpoint.topLeftCorner(d,d) = segments.front().A + twist.transpose()*segments.back().A*twist;
+  endpoint.topRightCorner(d,k) = orthonormalNormals.topRows(d);
+  endpoint.bottomLeftCorner(k,d) = orthonormalNormals.topRows(d).transpose();
+  Matrix correction = Matrix::Zero(d+k,d+k);
+  if (segments.size() == 1) {
+    correction.topLeftCorner(d,d) = segments.front().L*twist +
+      twist.transpose()*segments.front().L.transpose();
+  } else {
+    Matrix coupling = Matrix::Zero(open.interiorDimension(),d+k);
+    coupling.topLeftCorner(d,d) -= segments.front().L.transpose();
+    coupling.bottomLeftCorner(d,d) -= segments.back().L*twist;
+    coupling.rightCols(k) = orthonormalNormals.bottomRows(open.interiorDimension());
+    Matrix response(coupling.rows(),d+k);
+    for (Eigen::Index col=0;col<d+k;++col)
+      response.col(col) = open.solve(Vector(coupling.col(col)));
+    correction = coupling.transpose()*response;
+  }
+  Matrix schur = endpoint-correction;
+  const double tolerance = 64 * eps * (d+k) * (magnitude(endpoint)+magnitude(correction));
+  if (!schur.allFinite() || !std::isfinite(tolerance) ||
+      magnitude(schur-schur.transpose()) > tolerance)
+    throw std::runtime_error("Restricted twisted border exceeds arithmetic roundoff");
+  schur = (.5*schur+.5*schur.transpose()).eval();
+  Eigen::SelfAdjointEigenSolver<Matrix> eig(schur);
+  if (eig.info() != Eigen::Success || !eig.eigenvalues().allFinite())
+    throw std::runtime_error("Restricted twisted border eigendecomposition failed");
+  TwistedRestrictedResult result;
+  result.duration = open.duration();
+  result.dimension = total-k;
+  result.codimension = k;
+  result.inertia = open.inertia();
+  double logDet = open.logAbsD();
+  for (double value:eig.eigenvalues()) {
+    if (std::abs(value) <= tolerance) {
+      ++result.inertia.zero;
+      ++result.unresolvedBorderEigenvalues;
+    } else {
+      if (value > 0) ++result.inertia.positive;
+      else ++result.inertia.negative;
+      logDet += std::log(std::abs(value));
+    }
+  }
+  // Each orthonormal constraint contributes one positive and one negative
+  // direction to the border, independently of the restricted signed inertia.
+  if (result.inertia.positive<static_cast<std::size_t>(k) || result.inertia.negative<static_cast<std::size_t>(k))
+    throw std::runtime_error("Border inertia cannot resolve its constraint pair");
+  result.inertia.positive-=k;
+  result.inertia.negative-=k;
+  if (!result.unresolvedBorderEigenvalues) {
+    if (!std::isfinite(logDet)) throw std::overflow_error("Nonfinite restricted twisted determinant");
+    result.logAbsNormalizedDet = logDet;
+  }
+  return result;
+}
+
+RestrictedCovarianceProjection restrictedTraceCovarianceProjection(
+    const std::vector<Segment> &segments, const Matrix &twist,
+    const Matrix &orthonormalNormals, const Matrix &features, double hbar) {
+  const auto qualification=restrictedTraceDeterminant(segments,twist,orthonormalNormals);
+  qualification.logPositiveDensity(hbar);
+  const Factorization open(segments);
+  const Eigen::Index d=open.blockDimension(),k=orthonormalNormals.cols();
+  const Eigen::Index total=qualification.dimension+k;
+  if (features.rows()!=total || !features.cols() || !features.allFinite())
+    throw std::invalid_argument("Invalid linear observables for the restricted Gaussian");
+  Matrix endpoint=Matrix::Zero(d+k,d+k);
+  endpoint.topLeftCorner(d,d)=segments.front().A+twist.transpose()*segments.back().A*twist;
+  endpoint.topRightCorner(d,k)=orthonormalNormals.topRows(d);
+  endpoint.bottomLeftCorner(k,d)=orthonormalNormals.topRows(d).transpose();
+  Matrix coupling=Matrix::Zero(open.interiorDimension(),d+k);
+  Matrix response=Matrix::Zero(open.interiorDimension(),d+k);
+  Matrix interiorFeatures=Matrix::Zero(open.interiorDimension(),features.cols());
+  if (segments.size()==1) {
+    endpoint.topLeftCorner(d,d)-=segments.front().L*twist+
+      twist.transpose()*segments.front().L.transpose();
+  } else {
+    coupling.topLeftCorner(d,d)-=segments.front().L.transpose();
+    coupling.bottomLeftCorner(d,d)-=segments.back().L*twist;
+    coupling.rightCols(k)=orthonormalNormals.bottomRows(open.interiorDimension());
+    for (Eigen::Index col=0;col<d+k;++col)
+      response.col(col)=open.solve(Vector(coupling.col(col)));
+    for (Eigen::Index col=0;col<features.cols();++col)
+      interiorFeatures.col(col)=open.solve(Vector(features.col(col).tail(open.interiorDimension())));
+    endpoint-=coupling.transpose()*response;
+  }
+  Matrix right=Matrix::Zero(d+k,features.cols());
+  right.topRows(d)=features.topRows(d);
+  right-=coupling.transpose()*interiorFeatures;
+  Eigen::FullPivLU<Matrix> border(endpoint);
+  if (!border.isInvertible()) throw std::runtime_error("Restricted covariance border is unresolved");
+  const Matrix solved=border.solve(right);
+  Matrix physical(total,features.cols());
+  physical.topRows(d)=solved.topRows(d);
+  if (open.interiorDimension())
+    physical.bottomRows(open.interiorDimension())=interiorFeatures-response*solved;
+  if (!physical.allFinite()) throw std::runtime_error("Nonfinite restricted covariance response");
+  Matrix equation=orthonormalNormals*solved.bottomRows(k)-features;
+  for (std::size_t j=0;j<segments.size();++j) {
+    const Matrix left=physical.middleRows(j*d,d);
+    const Matrix rightNode=j+1<segments.size()?Matrix(physical.middleRows((j+1)*d,d)):
+      Matrix(twist*physical.topRows(d));
+    equation.middleRows(j*d,d)+=segments[j].A*left-segments[j].L*rightNode;
+    const Matrix endContribution=segments[j].A*rightNode-segments[j].L.transpose()*left;
+    if (j+1<segments.size()) equation.middleRows((j+1)*d,d)+=endContribution;
+    else equation.topRows(d)+=twist.transpose()*endContribution;
+  }
+  RestrictedCovarianceProjection result;
+  result.relativeEquationResidual=equation.norm()/std::max(1.0,features.norm());
+  result.relativeConstraintResidual=(orthonormalNormals.transpose()*physical).norm()/std::max(1.0,physical.norm());
+  if (!std::isfinite(result.relativeEquationResidual) || !std::isfinite(result.relativeConstraintResidual) ||
+      result.relativeEquationResidual>1e-8 || result.relativeConstraintResidual>1e-10)
+    throw std::runtime_error("Restricted covariance fails its original equation residual checks");
+  const Matrix raw=hbar*features.transpose()*physical;
+  result.symmetryRoundoffTolerance=64*std::numeric_limits<double>::epsilon()*total*
+    hbar*features.norm()*(physical.norm()+solved.norm()+interiorFeatures.norm()+response.norm()*solved.norm());
+  if (!raw.allFinite() || !std::isfinite(result.symmetryRoundoffTolerance) ||
+      (raw-raw.transpose()).norm()>result.symmetryRoundoffTolerance)
+    throw std::runtime_error("Restricted covariance symmetry exceeds arithmetic roundoff");
+  result.covariance=(.5*raw+.5*raw.transpose()).eval();
+  return result;
+}
+} // namespace gpr::quantum::gaussian
