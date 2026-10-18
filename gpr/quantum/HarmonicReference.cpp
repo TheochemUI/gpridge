@@ -37,13 +37,15 @@ HarmonicLinkEvaluation HarmonicReference::evaluate(
         !std::isfinite(energyShift))
         throw std::invalid_argument("Finite mass-coordinate link values required");
     const double h=kernel_.duration;
+    const Eigen::VectorXd sum=left+right, difference=left-right;
+    const Eigen::MatrixXd slow=kernel_.A-kernel_.L, fast=kernel_.A+kernel_.L;
     HarmonicLinkEvaluation result;
-    result.action=.5*left.dot(kernel_.A*left)+.5*right.dot(kernel_.A*right)
-        -left.dot(kernel_.L*right)+.5*h*(leftPotential.energy+rightPotential.energy
-          -.5*left.dot(curvature_*left)-.5*right.dot(curvature_*right)-2*energyShift);
-    result.leftGradient=kernel_.A*left-kernel_.L*right
+    result.action=.25*sum.dot(slow*sum)+.25*difference.dot(fast*difference)
+        +.5*h*((leftPotential.energy-energyShift)-.5*left.dot(curvature_*left)
+          +(rightPotential.energy-energyShift)-.5*right.dot(curvature_*right));
+    result.leftGradient=.5*(slow*sum+fast*difference)
         +.5*h*(leftPotential.gradient-curvature_*left);
-    result.rightGradient=kernel_.A*right-kernel_.L*left
+    result.rightGradient=.5*(slow*sum-fast*difference)
         +.5*h*(rightPotential.gradient-curvature_*right);
     if (!std::isfinite(result.action) || !result.leftGradient.allFinite() ||
         !result.rightGradient.allFinite())
