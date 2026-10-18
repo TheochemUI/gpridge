@@ -1408,6 +1408,8 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Output / report --------------------------------------------
     {"Output / report", "--output <path.h5>",
      "HDF5 output path. Default gpr_neb_out.h5."},
+    {"Output / report", "--con-output <neb.con>",
+     "Same file as --write-con."},
     {"Output / report", "--write-con <neb.con>",
      "Write a multi-frame readcon spec-v2 file with per-image energy "
      "and neb_band/neb_bead metadata."},
@@ -2144,6 +2146,7 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     doubleOpt("--mlflow-timeout-seconds", a.mlflow_timeout_seconds);
     cstrOpt("--write-con", a.con_output);
+    cstrOpt("--con-output", a.con_output);
     cstrOpt("--oracle-stencil", a.oracle_stencil_output);
     doubleOpt("--oracle-stencil-step", a.oracle_stencil_step);
     boolOpt("--trace-band-history", a.trace_band_history);
