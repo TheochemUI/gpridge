@@ -73,6 +73,13 @@ rule. A pure harmonic reference has an exact Gaussian integral at every mesh;
 a nonlinear residual still requires mesh convergence. This reference is a
 numerical splitting choice, not an inferred physical bath.
 
+A positive reference alone does not guarantee a positive coarse-grid trace.
+For scalar reference curvature \(w^2\) and positive physical curvature \(v\),
+the lowest periodic precision eigenvalue is
+\(2w\tanh(hw/2)+h(v-w^2)\). A stiffer reference can leave a negative residual
+that makes this expression negative at a coarse mesh. The signed Gaussian
+qualification retains that instability; it does not floor the mode.
+
 With =retainQuadratic=true=, =fluctuationSegments= holds the optimized action's
 own Hessian links and original \(\log\det L_0\) measure, including for the
 primitive zero-reference case. The extra endpoint Hessian evaluations are
@@ -194,3 +201,14 @@ limits nested BLAS/OpenMP threading to one. MPI calls remain on the main thread.
 The measured case times are per-case elapsed times, not strong-scaling claims:
 each MPI rank repeats the full case set to check invariance. The standalone
 measurement does not establish the status of the complete GP regression suite.
+
+The consistent-action source =70b8381ec6a54245760083aa00e1d04b3af76c3a=
+passes all nine quantum executables and all 16 nonlinear cases across the same
+six MPI/thread layouts. The comparison retains scaled \(10^{-12}\) numerical
+agreement and exact count/inertia agreement. Every full residual is below
+\(10^{-8}\), and every restricted quadratic is positive. The new four-case
+reference suite independently checks dense KKT solves with noncommuting
+matrix couplings, affine/mass-coordinate derivatives and Hessians, constrained
+covariance, exact stiff harmonic traces across meshes and large-origin free
+links. Receipts are in =bench/quantum/evidence/70b8381ec=. These are numerical
+method checks, not a native material-rate measurement.
