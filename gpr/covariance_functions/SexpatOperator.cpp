@@ -699,7 +699,8 @@ void Sexpat::predictMeanAlphaKPrepared(
                         distance.addProduct(inverse * delta, delta);
                         linear.addProduct(2.0 * inverse * delta, weight);
                     });
-                const double kernel = magnSigma2 * numerics::exp(-distance.value());
+                const double kernel =
+                    magnSigma2 * numerics::exp(-distance.value());
                 const double coefficient = prepared.alpha_E[i] - linear.value();
                 kernel_terms.push_back(kernel);
                 coefficient_terms.push_back(coefficient);
