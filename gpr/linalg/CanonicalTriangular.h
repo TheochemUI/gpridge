@@ -64,7 +64,8 @@ namespace canonical {
 /// the trailing tiles. Every tile still receives the updates of the panels
 /// one at a time in ascending order, so the factor does not depend on this
 /// count; a trailing tile is loaded and stored once per group instead of
-/// once per panel.
+/// once per panel. Substitution uses the same group count to amortize its
+/// tile copies while preserving the order of every update.
 inline std::atomic<int>& choleskyPanelGroup() noexcept
 {
     static std::atomic<int> group{4};
@@ -333,13 +334,15 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     // Rows inside a group receive each preceding panel before their solve.
     // Rows outside it receive the same updates on one aligned tile copy.
     const auto local_rows = (row_tiles + g.nprow - 1LL) / g.nprow;
+    const int requested_group =
+        std::clamp(choleskyPanelGroup().load(), 1, row_tiles);
     const long double max_prefetch =
-        4.0L * (local_rows + 1) *
+        static_cast<long double>(requested_group) * (local_rows + 1) *
         ((static_cast<std::int64_t>(g.nb) * g.nb + 7) / 8 * 8);
     const int group =
         exact || single || max_prefetch > std::numeric_limits<int>::max()
             ? 1
-            : std::min(4, row_tiles);
+            : requested_group;
     struct Panel {
         AlignedBuffer solved_store, panel_store;
         double* panel = nullptr;
