@@ -10,6 +10,7 @@
 #include "gpr/auxiliary/Gradient.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
+#include "gpr/ml/gp/PairLocalKernel.h"
 
 namespace {
 
@@ -364,10 +365,20 @@ TEST(FarFieldKernel, AllObservationOperatorsUseTheSameFeatureMap)
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(full);
     ASSERT_EQ(spectrum.info(), Eigen::Success);
     EXPECT_GE(spectrum.eigenvalues().minCoeff(), -1e-13 * full.norm());
+    gpr::pairlocal::Geometry geometry;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, training, geometry, 5.0));
+    const auto parameters = gpr::pairlocal::weightsFromLogParameters(
+        primitive.combineParameters(), conf.n_pt);
+    ASSERT_TRUE(parameters.valid);
+    gpr::pairlocal::TileEvaluator local(geometry, parameters);
     const auto tiles = kernel.prepareJointCovarianceTiles(training);
     for (Eigen::Index i = 0; i < 3; ++i)
         for (Eigen::Index j = 0; j < 3; ++j) {
             const auto tile = tiles(i, j);
+            local.prepare(i, j);
+            Eigen::MatrixXd local_tile;
+            local.tile(0, local_tile);
+            EXPECT_LT((local_tile - tile).norm(), 2e-13);
             for (Eigen::Index a = 0; a < 7; ++a)
                 for (Eigen::Index b = 0; b < 7; ++b)
                     EXPECT_EQ(tile(a, b), full(a * 3 + i, b * 3 + j));
