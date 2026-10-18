@@ -1102,8 +1102,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     // them; the block geometry below remains for the others.
     if (use_pair_local_tiles_)
         (void)pairlocal::buildGeometry(sexpat_cov_func->getConfInfo(),
-                                       Eigen::MatrixXd(x_loc_0),
-                                       out.pair_local, sexpat_cov_func->farFieldRadius());
+                                       Eigen::MatrixXd(x_loc_0), out.pair_local,
+                                       sexpat_cov_func->farFieldRadius());
 
     // Kff: (0, 0), derivative_options = 0. Distance field left empty;
     // shared tensor populated above.
