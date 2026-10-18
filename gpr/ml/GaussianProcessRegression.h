@@ -3671,6 +3671,18 @@ private:
     // The Cholesky objective needs no eigenbasis. Its covariance and row
     // layout are retained so diagnostics can materialize the same basis.
     mutable EigenMatrix hssvd_objective_pending_covariance_;
+#ifdef GPR_LINALG_SCALAPACK
+    mutable std::vector<double> hssvd_objective_pending_owned_;
+    mutable std::array<int, 9> hssvd_objective_pending_descriptor_{};
+#endif
+    void clearHssvdPendingCovariance() const
+    {
+        hssvd_objective_pending_covariance_.resize(0, 0);
+#ifdef GPR_LINALG_SCALAPACK
+        hssvd_objective_pending_owned_.clear();
+        hssvd_objective_pending_descriptor_.fill(0);
+#endif
+    }
     StructuredPermutation hssvd_objective_pending_permutation_;
     double hssvd_objective_pending_noise_ = 0.0;
     bool hssvd_objective_pending_lapack_rrr_ = false;
