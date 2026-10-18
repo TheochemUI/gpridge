@@ -1,0 +1,24 @@
+project('gpridge-quantum-measurements', 'cpp', default_options: ['cpp_std=c++20', 'buildtype=release', 'b_ndebug=if-release'])
+eigen = dependency('eigen3')
+gtest = dependency('gtest_main')
+mpi = dependency('mpi', language: 'cpp')
+root = include_directories('../..', '../../include')
+quantum = static_library('gpridge_quantum',
+    '../../gpr/quantum/GaussianSegments.cpp',
+    '../../gpr/quantum/GaussianTwistedTrace.cpp',
+    '../../gpr/quantum/GaussianTwistedRestriction.cpp',
+    '../../gpr/quantum/TwistedConstraintNewton.cpp',
+    '../../gpr/quantum/MidpointTaylorAction.cpp',
+    '../../gpr/quantum/PotentialPath.cpp',
+    '../../gpr/quantum/GaussianPolynomial.cpp',
+    dependencies: eigen, include_directories: root)
+quantum_dep = declare_dependency(link_with: quantum, dependencies: eigen, include_directories: root)
+foreach name : ['GaussianSegments', 'GaussianTwistedTrace', 'GaussianTwistedRestriction', 'GaussianTwistedMulti', 'TwistedConstraintNewton', 'MidpointTaylorAction']
+    program = executable('test_' + name, '../../tests/gpr/quantum/' + name + 'Test.cpp', dependencies: quantum_dep)
+    test(name, program, timeout: 120)
+endforeach
+foreach name : ['PotentialPath', 'GaussianPolynomial']
+    program = executable('test_' + name, '../../tests/gpr/quantum/' + name + 'Test.cpp', dependencies: [quantum_dep, gtest])
+    test(name, program, timeout: 120)
+endforeach
+executable('bench_quantum_paths', 'bench_quantum_paths.cpp', dependencies: [quantum_dep, mpi])
