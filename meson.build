@@ -436,6 +436,13 @@ if get_option('gp_predict_via_pcg')
 endif
 
 gpr_optim_sources = files(
+    'gpr/quantum/GaussianSegments.cpp',
+    'gpr/quantum/GaussianTwistedTrace.cpp',
+    'gpr/quantum/GaussianTwistedRestriction.cpp',
+    'gpr/quantum/TwistedConstraintNewton.cpp',
+    'gpr/quantum/MidpointTaylorAction.cpp',
+    'gpr/quantum/PotentialPath.cpp',
+    'gpr/quantum/GaussianPolynomial.cpp',
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
     'gpr/AtomicDimerInit.cpp',
@@ -1685,6 +1692,15 @@ if get_option('do_install')
     # scripts/check_install_closure.py, which the test suite also runs as a
     # gate -- the previous hand-maintained list was missing twenty headers.
     _impl_headers = {
+        'gpr/quantum': [
+            'GaussianSegments.h',
+            'GaussianTwistedTrace.h',
+            'GaussianTwistedRestriction.h',
+            'TwistedConstraintNewton.h',
+            'MidpointTaylorAction.h',
+            'PotentialPath.h',
+            'GaussianPolynomial.h',
+        ],
         'backend': [
             'DistributionFunctions.h',
             'Macros.h',
