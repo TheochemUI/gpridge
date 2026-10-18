@@ -336,10 +336,10 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     const long double max_prefetch =
         4.0L * (local_rows + 1) *
         ((static_cast<std::int64_t>(g.nb) * g.nb + 7) / 8 * 8);
-    const int group = exact || single ||
-                              max_prefetch > std::numeric_limits<int>::max()
-                          ? 1
-                          : std::min(4, row_tiles);
+    const int group =
+        exact || single || max_prefetch > std::numeric_limits<int>::max()
+            ? 1
+            : std::min(4, row_tiles);
     struct Panel {
         AlignedBuffer solved_store, panel_store;
         double* panel = nullptr;
@@ -394,13 +394,14 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     const int first = forward ? k + 1 : 0;
                     const int last = forward ? row_tiles : k;
                     const int start =
-                        first + ((g.myrow - first % g.nprow) + g.nprow) %
-                                    g.nprow;
+                        first +
+                        ((g.myrow - first % g.nprow) + g.nprow) % g.nprow;
                     const int bk = g.span(k, n);
                     for (int i = start; i < last; i += g.nprow) {
                         p.active_rows.push_back(i);
                         p.row_offset.push_back(size);
-                        size += pad(static_cast<std::size_t>(g.span(i, n)) * bk);
+                        size +=
+                            pad(static_cast<std::size_t>(g.span(i, n)) * bk);
                     }
                     p.diagonal_offset = size;
                     if (g.myrow == g.ownerRow(k))
@@ -421,7 +422,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     const int bi = g.span(i, n);
                     Eigen::Map<Eigen::MatrixXd>(p.panel + p.row_offset[q], bi,
                                                 bk) =
-                        tileAt(const_cast<double*>(T), lld_t, g, i, p.k, bi, bk);
+                        tileAt(const_cast<double*>(T), lld_t, g, i, p.k, bi,
+                               bk);
                 }
                 if (g.myrow == g.ownerRow(p.k))
                     Eigen::Map<Eigen::MatrixXd>(p.panel + p.diagonal_offset, bk,
@@ -524,7 +526,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             std::size_t panel_size = 0;
             const int first = forward ? k + 1 : 0;
             const int last = forward ? row_tiles : k;
-            int start = first + ((g.myrow - first % g.nprow) + g.nprow) % g.nprow;
+            int start =
+                first + ((g.myrow - first % g.nprow) + g.nprow) % g.nprow;
             for (int i = start; i < last; i += g.nprow) {
                 active_rows.push_back(i);
                 row_offset.push_back(panel_size);
@@ -537,22 +540,23 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     for (std::size_t q = 0; q < active_rows.size(); ++q) {
                         const int i = active_rows[q];
                         const int bi = g.span(i, n);
-                        TileMap source =
-                            tileAt(const_cast<double*>(T), lld_t, g, i, k, bi, bk);
-                        Eigen::Map<Eigen::MatrixXd>(panel + row_offset[q], bi, bk) =
-                            source;
+                        TileMap source = tileAt(const_cast<double*>(T), lld_t,
+                                                g, i, k, bi, bk);
+                        Eigen::Map<Eigen::MatrixXd>(panel + row_offset[q], bi,
+                                                    bk) = source;
                     }
                 }
                 if (panel_size > 0) {
                     if (!single)
-                        MPI_Bcast(panel, static_cast<int>(panel_size), MPI_DOUBLE,
-                                  kc, comms.row);
+                        MPI_Bcast(panel, static_cast<int>(panel_size),
+                                  MPI_DOUBLE, kc, comms.row);
                     else if (kc != 0 && g.mycol == kc)
-                        MPI_Send(panel, static_cast<int>(panel_size), MPI_DOUBLE, 0,
-                                 1, comms.row);
+                        MPI_Send(panel, static_cast<int>(panel_size),
+                                 MPI_DOUBLE, 0, 1, comms.row);
                     else if (kc != 0 && g.mycol == 0)
-                        MPI_Recv(panel, static_cast<int>(panel_size), MPI_DOUBLE,
-                                 kc, 1, comms.row, MPI_STATUS_IGNORE);
+                        MPI_Recv(panel, static_cast<int>(panel_size),
+                                 MPI_DOUBLE, kc, 1, comms.row,
+                                 MPI_STATUS_IGNORE);
                 }
             }
         }
