@@ -137,6 +137,7 @@ TEST(GprParamsOracle, MapsArmsToPlugins)
     EXPECT_EQ(pot::engineLibraryForSpecArm("uma"), "libuma_engine.so");
     EXPECT_EQ(pot::engineLibraryForSpecArm("metatomic"),
               "libmetatomic_engine.so");
+    EXPECT_EQ(pot::engineLibraryForSpecArm("lammps"), "liblammps_engine.so");
     // An arm with no plugin returns empty rather than a guessed name.
     EXPECT_TRUE(pot::engineLibraryForSpecArm("lj").empty());
 }

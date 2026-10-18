@@ -396,6 +396,30 @@ void setUpProblemFromCon(
     }
     double onorm = orient.norm();
     if (onorm > 1e-15) orient /= onorm;
+    // The initial row is the moving atoms. A full-atom orientation file
+    // still has one line per atom; keep the moving lines.
+    if (atoms_config.atoms_mov.positions.cols() > 0 &&
+        atoms_config.atoms_mov.positions.cols() != orient.cols()) {
+        gpr::Coord packed(1, atoms_config.atoms_mov.positions.cols());
+        packed.setZero();
+        const int n_moving = static_cast<int>(packed.cols() / 3);
+        int moving = 0;
+        for (int i = 0; i < n_atoms && moving < n_moving; ++i) {
+            if (atoms_config.is_frozen(0, i) != MOVING_ATOM) continue;
+            packed(0, 3 * moving + 0) = orient(0, 3 * i + 0);
+            packed(0, 3 * moving + 1) = orient(0, 3 * i + 1);
+            packed(0, 3 * moving + 2) = orient(0, 3 * i + 2);
+            ++moving;
+        }
+        orient = packed;
+        const double packed_norm = orient.norm();
+        if (packed_norm > 1e-15) orient /= packed_norm;
+    }
+    // updateConf reads this row as packed moving coordinates. The loader
+    // keeps every atom so a band can pair the frame.
+    if (atoms_config.atoms_mov.positions.size() > 0 &&
+        R_init.cols() != atoms_config.atoms_mov.positions.cols())
+        R_init = atoms_config.atoms_mov.positions;
 
     gpr::Observation init_observations;
     gpr::Observation init_middle_point;
@@ -524,6 +548,7 @@ struct CliArgs {
     int uma_spin = 1;                // --uma-spin (multiplicity)
     int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
     double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    std::string lammps_params;           // --lammps-params FILE
     int mopac_charge = 0;
     int mopac_spin = 0;
     int mopac_model = 4;
@@ -1013,8 +1038,8 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--potential")
             .argName("NAME")
-            .help("lj|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|"
-                  "omol|mopac")
+            .help("lj|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|"
+                  "cpmd|lammps|uma|omol|mopac")
             .handler([&](std::string_view value) {
                 args.potential = std::string(value);
                 args.potential_set = true;
@@ -1024,7 +1049,8 @@ CliArgs parseCli(int argc, char** argv)
             .argName("PATH")
             .help("engine|direct: reach the potential through its rgpot "
                   "engine plugin or the compiled-in backend (default: the "
-                  "engine for potentials with a generic engine, UMA today)")
+                  "engine for potentials with a generic engine: UMA, CPMD, "
+                  "LAMMPS)")
             .handler([&](std::string_view value) {
                 if (value != "engine" && value != "direct")
                     throw std::invalid_argument(
@@ -1067,6 +1093,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("UMA spin multiplicity (default 1)")
                    .handler([&](std::string_view value) {
                        args.uma_spin = parseCliInt(value);
+                   }));
+    parser.add(Option("--lammps-params")
+                   .argName("FILE")
+                   .help("LAMMPS parameters file for --potential lammps: "
+                         "pair_style, pair_coeff, and type lines")
+                   .handler([&](std::string_view value) {
+                       args.lammps_params = std::string(value);
                    }));
     parser.add(Option("--cpmd-scf-max-iter")
                    .argName("N")
@@ -3026,6 +3059,7 @@ static int runGprd(int argc, char** argv)
             request.engine_dir = cli.engine_dir;
             request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
             request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+            request.lammps_params_path = cli.lammps_params;
             // The reporting rank hashes the model on a worker thread while
             // the engine loads it; the other ranks state no digest.
             const bool reporting = shouldReportProcessStatus();

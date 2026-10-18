@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 
 #include "AotiPackageIsa.h"
@@ -28,7 +30,7 @@ namespace pot {
 
 namespace {
 
-enum class Arm { Uma, Metatomic, Cpmd, Builtin, None };
+enum class Arm { Uma, Metatomic, Cpmd, Lammps, Builtin, None };
 
 struct Entry {
     const char* name;
@@ -48,6 +50,9 @@ constexpr Entry kTable[] = {
     // The deck is BLYP at 70 Ry. Silicon's channel is LMAX=D and LOC=D,
     // nitrogen's is LMAX=P and LOC=P, both Kleinman-Bylander.
     {"cpmd", Arm::Cpmd, "libcpmd_engine.so", "", true, "CPMDPot"},
+    // Pair style, coefficients and the type map come from --lammps-params.
+    // liblammps_engine.so dlopens liblammpc.so; it does not link LAMMPS.
+    {"lammps", Arm::Lammps, "liblammps_engine.so", "", true, ""},
     {"metatomic", Arm::Metatomic, "libmetatomic_engine.so", "", false,
      "MetatomicPot"},
     {"xtb", Arm::Builtin, "libxtb_engine.so", "xtb", false, "XTBPot"},
@@ -85,6 +90,140 @@ std::vector<unsigned char> serialize(capnp::MessageBuilder& message)
     const kj::Array<capnp::word> words = capnp::messageToFlatArray(message);
     const kj::ArrayPtr<const kj::byte> bytes = words.asBytes();
     return std::vector<unsigned char>(bytes.begin(), bytes.end());
+}
+
+std::string trim(const std::string& text)
+{
+    const auto first = text.find_first_not_of(" \t\r");
+    if (first == std::string::npos) return {};
+    const auto last = text.find_last_not_of(" \t\r");
+    return text.substr(first, last - first + 1);
+}
+
+bool parseBool(const std::string& text, bool& out)
+{
+    if (text == "on" || text == "true" || text == "yes" || text == "1") {
+        out = true;
+        return true;
+    }
+    if (text == "off" || text == "false" || text == "no" || text == "0") {
+        out = false;
+        return true;
+    }
+    return false;
+}
+
+/// One directive per line. pair_coeff, type and mass may repeat. The value
+/// is the rest of the line, which is what LAMMPS member functions receive
+/// (pair_coeff without the command word).
+bool readLammpsParamsFile(::LammpsParams::Builder params,
+                          const std::string& path, std::string& err)
+{
+    std::ifstream in(path);
+    if (!in) {
+        err = "cannot read --lammps-params " + path;
+        return false;
+    }
+    std::string units = "metal";
+    std::string atom_style = "atomic";
+    std::string pair_style;
+    std::string boundary = "f f f";
+    bool newton = true;
+    std::vector<std::string> coeffs;
+    std::vector<int> types;
+    std::vector<double> masses;
+    std::string line;
+    int lineno = 0;
+    while (std::getline(in, line)) {
+        ++lineno;
+        const std::string text = trim(line);
+        if (text.empty() || text[0] == '#') continue;
+        const auto gap = text.find_first_of(" \t");
+        const std::string key =
+            gap == std::string::npos ? text : text.substr(0, gap);
+        const std::string value =
+            gap == std::string::npos ? std::string() : trim(text.substr(gap));
+        auto fail = [&](const std::string& why) {
+            err = path + ":" + std::to_string(lineno) + ": " + why;
+            return false;
+        };
+        if (key == "units") {
+            if (value.empty()) return fail("units needs a style");
+            units = value;
+        } else if (key == "atom_style") {
+            if (value.empty()) return fail("atom_style needs a style");
+            atom_style = value;
+        } else if (key == "pair_style") {
+            if (value.empty()) return fail("pair_style needs arguments");
+            pair_style = value;
+        } else if (key == "pair_coeff") {
+            if (value.empty()) return fail("pair_coeff needs arguments");
+            coeffs.push_back(value);
+        } else if (key == "type") {
+            try {
+                std::size_t used = 0;
+                const int z = std::stoi(value, &used);
+                if (used != value.size() || z <= 0)
+                    return fail("type takes one positive atomic number");
+                types.push_back(z);
+            } catch (const std::exception&) {
+                return fail("type takes one positive atomic number");
+            }
+        } else if (key == "mass") {
+            try {
+                std::size_t used = 0;
+                const double mass = std::stod(value, &used);
+                if (used != value.size() || !(mass > 0.0))
+                    return fail("mass takes one positive mass in amu");
+                masses.push_back(mass);
+            } catch (const std::exception&) {
+                return fail("mass takes one positive mass in amu");
+            }
+        } else if (key == "boundary") {
+            if (value.empty()) return fail("boundary needs three tokens");
+            boundary = value;
+        } else if (key == "newton_pair") {
+            if (!parseBool(value, newton))
+                return fail("newton_pair takes on or off");
+        } else if (key == "extra" || key == "suffix") {
+            return fail(key + " is not applied by lammpc");
+        } else {
+            return fail("unknown key '" + key + "'");
+        }
+    }
+    if (pair_style.empty()) {
+        err = path + ": pair_style is required";
+        return false;
+    }
+    if (types.empty()) {
+        err = path + ": at least one type line is required";
+        return false;
+    }
+    if (coeffs.empty()) {
+        err = path + ": at least one pair_coeff line is required";
+        return false;
+    }
+    if (!masses.empty() && masses.size() != types.size()) {
+        err = path + ": mass lines must match type lines, or be omitted";
+        return false;
+    }
+    params.setUnitsStyle(units);
+    params.setAtomStyle(atom_style);
+    params.setPairStyle(pair_style);
+    auto coeff_list = params.initPairCoeffs(coeffs.size());
+    for (std::size_t i = 0; i < coeffs.size(); ++i)
+        coeff_list.set(i, coeffs[i]);
+    auto type_list = params.initTypeToAtomicNumber(types.size());
+    for (std::size_t i = 0; i < types.size(); ++i)
+        type_list.set(i, types[i]);
+    if (!masses.empty()) {
+        auto mass_list = params.initMasses(masses.size());
+        for (std::size_t i = 0; i < masses.size(); ++i)
+            mass_list.set(i, masses[i]);
+    }
+    params.setNewtonPair(newton);
+    params.setBoundary(boundary);
+    return true;
 }
 #endif
 
@@ -291,6 +430,18 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
             // plugin; libcpmdc.so is the plane-wave engine.
             params.setEnginePath("libcpmdc.so");
             binding.params_arm = "CPMDParams";
+            break;
+        }
+        case Arm::Lammps: {
+            if (request.lammps_params_path.empty()) {
+                err = "--lammps-params is required for '" + request.potential +
+                      "'";
+                return false;
+            }
+            auto params = message.initRoot<::LammpsParams>();
+            if (!readLammpsParamsFile(params, request.lammps_params_path, err))
+                return false;
+            binding.params_arm = "LammpsParams";
             break;
         }
         case Arm::Builtin: {
