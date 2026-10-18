@@ -6177,13 +6177,20 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
     if ((geodesic_.n_atoms > 1 || hasFrozenContacts()) &&
         geodesic_.min_distance_ratio_limit > 0.0 &&
         geodesic_.min_distance_ratio_limit < 1.0) {
+        const auto endpoint_distance = [&](const Eigen::VectorXd& moving) {
+            if (!hasFrozenContacts())
+                return geometry::minimumPairDistance(moving, geodesic_.cell);
+            Eigen::VectorXd positions(moving.size() +
+                                      geodesic_.frozen_positions.size());
+            positions << moving, geodesic_.frozen_positions;
+            return geometry::minimumPairDistance(positions, geodesic_.cell,
+                                                  geodesic_.n_atoms);
+        };
         const double endpoint_floor =
             geodesic_.min_distance_ratio_limit *
-            std::min(geometry::minimumPairDistance(path_.image(0).positions,
-                                                   geodesic_.cell),
-                     geometry::minimumPairDistance(
-                         path_.image(path_.numImages() - 1).positions,
-                         geodesic_.cell));
+            std::min(endpoint_distance(path_.image(0).positions),
+                     endpoint_distance(
+                         path_.image(path_.numImages() - 1).positions));
         std::vector<int> floor_numbers;
         if (static_cast<int>(geodesic_.atomic_numbers.size()) ==
             geodesic_.n_atoms) {
