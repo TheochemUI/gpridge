@@ -1897,6 +1897,9 @@ if get_option('do_install')
             'ObservationArchive.h',
             'rgsaddle_c_abi.h',
         ],
+        'gpr/numerics': [
+            'PortableMath.h',
+        ],
         'gpr/observation_models': [
             'LikGaussian.h',
             'LikGaussian.inl',
