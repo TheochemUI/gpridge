@@ -18,7 +18,8 @@ struct PathPotential {
     std::function<Eigen::MatrixXd(const Eigen::VectorXd&)> hessian;
 };
 
-/** q = sqrt(mass) * (x-origin), with one positive mass per degree of freedom. */
+/** q = sqrt(mass) * (x-origin), with one positive mass per degree of freedom.
+ */
 class MassMetric {
 public:
     MassMetric(Eigen::VectorXd masses, Eigen::VectorXd origin);
@@ -26,9 +27,19 @@ public:
     Eigen::VectorXd weighted(const Eigen::VectorXd& x) const;
     Eigen::VectorXd gradient(const Eigen::VectorXd& physicalGradient) const;
     Eigen::MatrixXd hessian(const Eigen::MatrixXd& physicalHessian) const;
-    Eigen::Index dimension() const noexcept { return roots_.size(); }
-    const Eigen::VectorXd& origin() const noexcept { return origin_; }
-    const Eigen::VectorXd& roots() const noexcept { return roots_; }
+    Eigen::Index dimension() const noexcept
+    {
+        return roots_.size();
+    }
+    const Eigen::VectorXd& origin() const noexcept
+    {
+        return origin_;
+    }
+    const Eigen::VectorXd& roots() const noexcept
+    {
+        return roots_;
+    }
+
 private:
     Eigen::VectorXd roots_, origin_;
 };
@@ -39,7 +50,8 @@ struct AffinePathBoundary {
     Eigen::VectorXd offset;
 };
 AffinePathBoundary physicalPathBoundary(const MassMetric& metric,
-    const Eigen::MatrixXd& physicalLinear, const Eigen::VectorXd& translation);
+                                        const Eigen::MatrixXd& physicalLinear,
+                                        const Eigen::VectorXd& translation);
 
 struct PathConstraints {
     std::vector<Eigen::MatrixXd> normals;
@@ -73,11 +85,14 @@ struct PotentialPathResult {
     std::vector<double> energies;
     std::vector<PathIteration> history;
     Eigen::VectorXd normalForces;
-    double action{}, actionOverHbar{}, fullForce{}, conditionalForce{}, endpointEnergy{};
+    double action{}, actionOverHbar{}, fullForce{}, conditionalForce{},
+        endpointEnergy{};
     Eigen::VectorXd endpointGradient;
     double constraintResidual{}, maximumHessianAsymmetry{};
-    std::size_t evaluations{}, hessianEvaluations{}, iterations{}, acceptedSteps{};
-    bool converged{}, fullStationarityQualified{}, conditionalStationarityQualified{};
+    std::size_t evaluations{}, hessianEvaluations{}, iterations{},
+        acceptedSteps{};
+    bool converged{}, fullStationarityQualified{},
+        conditionalStationarityQualified{};
     std::string failure;
 };
 
@@ -88,8 +103,8 @@ struct PotentialPathResult {
  * No phase volume, determinant or physical rate is inferred from convergence.
  */
 PotentialPathResult optimizePotentialPath(
-    const std::vector<Eigen::VectorXd>& initial,
-    const MassMetric& metric, const PathPotential& potential,
-    const AffinePathBoundary& boundary, const PathConstraints& constraints,
+    const std::vector<Eigen::VectorXd>& initial, const MassMetric& metric,
+    const PathPotential& potential, const AffinePathBoundary& boundary,
+    const PathConstraints& constraints,
     const PotentialPathOptions& options = {});
-}
+}  // namespace gpr::quantum
