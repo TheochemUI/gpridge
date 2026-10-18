@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "AmplitudeContinuation.h"
+#include <algorithm>
+#include <limits>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
