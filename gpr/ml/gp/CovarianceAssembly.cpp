@@ -219,9 +219,18 @@ const SexpatCF::CrossBlockGeometry* resolveTrainingBlockGeometry(
         }
         return &geom.x_loc_by_dim[static_cast<std::size_t>(dim)];
     };
-    if (geom.factors.valid) {
+    const FactoredTrainingGeometry* factors = &geom.factors;
+    if (!factors->valid && geom.lazy_factors) {
+        auto& cached = *geom.lazy_factors;
+        std::call_once(cached.initialize, [&] {
+            (void)buildFactoredTrainingGeometry(
+                cached.configuration, cached.coordinates, cached.factors);
+        });
+        factors = &cached.factors;
+    }
+    if (factors->valid) {
         return buildCrossBlockDerivativesFactored(
-                   geom.factors, block.block_n, block.block_m,
+                   *factors, block.block_n, block.block_m,
                    block.derivative_options, scratch)
                    ? &scratch
                    : nullptr;
@@ -1187,8 +1196,13 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             out.x_loc_by_dim.assign(static_cast<std::size_t>(max_dim) + 1,
                                     FieldMatrixd());
             out.x_loc_by_dim[0] = x_loc_0;
-            (void)buildFactoredTrainingGeometry(sexpat_cov_func->getConfInfo(),
-                                                x_loc_0, out.factors);
+            if (pairLocalCoversGeometry(out)) {
+                out.lazy_factors = std::make_shared<LazyFactoredTrainingGeometry>(
+                    sexpat_cov_func->getConfInfo(), x_loc_0);
+            } else {
+                (void)buildFactoredTrainingGeometry(
+                    sexpat_cov_func->getConfInfo(), x_loc_0, out.factors);
+            }
             if (std::getenv("GPR_GEOM_DEBUG"))
                 std::fprintf(stderr,
                              "[geom] streamed geometry: cache would be %.2f GB "

@@ -26,6 +26,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -108,6 +109,18 @@ struct FactoredTrainingGeometry {
     std::vector<std::vector<Index_t>> features_by_pt;
     Index_t n_pt = 0;
     bool valid = false;
+};
+
+/// A fallback block consumer initializes the dense Jacobians once. Pair-local
+/// assembly uses its compact geometry without allocating these factors.
+struct LazyFactoredTrainingGeometry {
+    LazyFactoredTrainingGeometry(const AtomsConfiguration& conf,
+                                 const FieldMatrixd& rows)
+        : configuration(conf), coordinates(rows) {}
+    AtomsConfiguration configuration;
+    FieldMatrixd coordinates;
+    std::once_flag initialize;
+    FactoredTrainingGeometry factors;
 };
 
 [[nodiscard]] bool buildFactoredTrainingGeometry(
@@ -210,6 +223,7 @@ struct TrainingKernelGeometry {
     bool streamed = false;
     std::vector<FieldMatrixd> x_loc_by_dim;  ///< indexed by dimension value
     FactoredTrainingGeometry factors;        ///< streamed blocks come from here
+    std::shared_ptr<LazyFactoredTrainingGeometry> lazy_factors;
     /// Pair-local tiles: the joint covariance and its hyperparameter
     /// contractions per configuration pair, the assembly and gradient of
     /// choice whenever it is valid.
@@ -219,6 +233,7 @@ struct TrainingKernelGeometry {
         streamed = false;
         x_loc_by_dim.clear();
         factors = FactoredTrainingGeometry{};
+        lazy_factors.reset();
         pair_local = pairlocal::Geometry{};
         blocks.clear();
         shared_distance_neg_per_pt.clear();
