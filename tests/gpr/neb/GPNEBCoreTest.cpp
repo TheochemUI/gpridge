@@ -412,6 +412,31 @@ TEST(GPNEBTest, OffBandGuardYieldsAfterOneUnmeasuredProposal)
         guard, true, true, false, false, second, 12.0, 0.05));
 }
 
+TEST(GPNEBTest, TrainedPendingAcquisitionReleasesWhileForceIsOpen)
+{
+    using gpr::neb::detail::ProposalAcquisitionTarget;
+    using gpr::neb::detail::releaseTrainedPendingAcquisition;
+    gpr::Observation training;
+    training.R.resize(1, 3);
+    training.E.resize(1, 1);
+    training.G.resize(1, 3);
+    training.R.row(0) << 1.0, 0.0, 0.0;
+    ProposalAcquisitionTarget trained;
+    trained.image_index = 2;
+    trained.positions = Eigen::VectorXd(3);
+    trained.positions << 1.0, 0.0, 0.0;
+    EXPECT_TRUE(
+        releaseTrainedPendingAcquisition(trained, training, true));
+    EXPECT_FALSE(static_cast<bool>(trained));
+    ProposalAcquisitionTarget fresh;
+    fresh.image_index = 2;
+    fresh.positions = Eigen::VectorXd::Constant(3, 4.0);
+    EXPECT_FALSE(releaseTrainedPendingAcquisition(fresh, training, true));
+    EXPECT_TRUE(static_cast<bool>(fresh));
+    EXPECT_FALSE(
+        releaseTrainedPendingAcquisition(fresh, training, false));
+}
+
 TEST(GPNEBTest, JointForceReadinessResolvesWhenLatentForceAtNoiseFloor)
 {
     // After undoing LOO calibration, observed-row latent force covariance

@@ -2594,6 +2594,13 @@ struct OffBandResidualGuard {
     bool proposal_in_training, const Eigen::VectorXd& proposal,
     double residual_force, double force_tolerance);
 
+/// A pending acquisition whose geometry is already in the training set
+/// must not keep the inner relaxation skipped while the band force is
+/// still above the tolerance. Releasing it lets the band move.
+[[nodiscard]] bool releaseTrainedPendingAcquisition(
+    ProposalAcquisitionTarget& acquisition, const gpr::Observation& training,
+    bool residual_force_open);
+
 [[nodiscard]] int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,
