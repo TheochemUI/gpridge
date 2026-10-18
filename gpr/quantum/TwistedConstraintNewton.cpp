@@ -12,14 +12,30 @@ TwistedConstraintStep solveTwistedConstraints(
     const std::vector<Eigen::VectorXd> &gradient,
     const std::vector<Eigen::MatrixXd> &normals, double coupling,
     const Eigen::MatrixXd &twist, const Eigen::VectorXd &correction) {
+  if (!(coupling > 0) || !std::isfinite(coupling) || diagonal.empty())
+    throw std::invalid_argument("Finite positive scalar coupling required");
+  const Eigen::MatrixXd matrix = coupling *
+      Eigen::MatrixXd::Identity(diagonal.front().rows(), diagonal.front().rows());
+  return solveTwistedConstraints(diagonal, gradient, normals, matrix, twist, correction);
+}
+
+TwistedConstraintStep solveTwistedConstraints(
+    const std::vector<Eigen::MatrixXd> &diagonal,
+    const std::vector<Eigen::VectorXd> &gradient,
+    const std::vector<Eigen::MatrixXd> &normals, const Eigen::MatrixXd &coupling,
+    const Eigen::MatrixXd &twist, const Eigen::VectorXd &correction) {
   using Matrix=Eigen::MatrixXd;
   using Vector=Eigen::VectorXd;
   if (diagonal.empty() || gradient.size()!=diagonal.size() ||
-      normals.size()!=diagonal.size() || !(coupling>0) || !std::isfinite(coupling) ||
+      normals.size()!=diagonal.size() || !coupling.allFinite() ||
       !correction.allFinite())
     throw std::invalid_argument("Invalid twisted constrained chain");
   const std::size_t n=diagonal.size();
   const Eigen::Index d=gradient.front().size(),k=correction.size();
+  if (coupling.rows()!=d || coupling.cols()!=d ||
+      (coupling-coupling.transpose()).norm()>
+        64*std::numeric_limits<double>::epsilon()*d*std::max(1.,coupling.norm()))
+    throw std::invalid_argument("Finite symmetric matrix coupling required");
   if (!d || twist.rows()!=d || twist.cols()!=d || !twist.allFinite() ||
       (twist.transpose()*twist-Matrix::Identity(d,d)).norm()>1e-12*d)
     throw std::invalid_argument("Expected orthogonal twist");
@@ -40,7 +56,7 @@ TwistedConstraintStep solveTwistedConstraints(
   Vector right(d+k);
   std::vector<Matrix> solved,inverse;
   if (n==1) {
-    reduced.topLeftCorner(d,d)=diagonal[0]-coupling*(twist+twist.transpose());
+    reduced.topLeftCorner(d,d)=diagonal[0]-coupling*twist-twist.transpose()*coupling;
     reduced.topRightCorner(d,k)=normals[0];
     reduced.bottomLeftCorner(k,d)=normals[0].transpose();
     right.head(d)=-gradient[0]; right.tail(k)=correction;
@@ -48,10 +64,10 @@ TwistedConstraintStep solveTwistedConstraints(
     std::vector<Matrix> forward;
     for (std::size_t j=1;j<n;++j) {
       Matrix pivot=diagonal[j],rhs=Matrix::Zero(d,d+1+k);
-      if (j==1) rhs.leftCols(d)-=coupling*Matrix::Identity(d,d);
+      if (j==1) rhs.leftCols(d)-=coupling;
       if (j+1==n) rhs.leftCols(d)-=coupling*twist;
       rhs.col(d)=gradient[j]; rhs.rightCols(k)=normals[j];
-      if (j>1) {pivot-=coupling*coupling*inverse.back();rhs+=coupling*forward.back();}
+      if (j>1) {pivot-=coupling*inverse.back()*coupling;rhs+=coupling*forward.back();}
       Eigen::FullPivLU<Matrix> factor(pivot);
       if (!factor.isInvertible()) return result;
       inverse.push_back(factor.solve(Matrix::Identity(d,d)));
@@ -59,8 +75,8 @@ TwistedConstraintStep solveTwistedConstraints(
       if (!inverse.back().allFinite() || !forward.back().allFinite()) return result;
     }
     solved=forward;
-    for (std::size_t j=n-2;j>0;--j) solved[j-1]+=coupling*inverse[j-1]*solved[j];
-    const Matrix btSolve=-coupling*solved.front()-coupling*twist.transpose()*solved.back();
+    for (std::size_t j=n-2;j>0;--j) solved[j-1]+=inverse[j-1]*coupling*solved[j];
+    const Matrix btSolve=-coupling*solved.front()-twist.transpose()*coupling*solved.back();
     reduced.topLeftCorner(d,d)=diagonal[0]-btSolve.leftCols(d);
     reduced.topRightCorner(d,k)=normals[0]-btSolve.rightCols(k);
     reduced.bottomLeftCorner(k,d)=reduced.topRightCorner(d,k).transpose();
@@ -86,7 +102,7 @@ TwistedConstraintStep solveTwistedConstraints(
     Vector residual=diagonal[j]*result.displacement[j]+normals[j]*result.multipliers+gradient[j];
     if (j) residual-=coupling*result.displacement[j-1];
     if (j+1<n) residual-=coupling*result.displacement[j+1];
-    if (!j) residual-=coupling*twist.transpose()*result.displacement.back();
+    if (!j) residual-=twist.transpose()*coupling*result.displacement.back();
     if (j+1==n) residual-=coupling*twist*result.displacement.front();
     error=std::max(error,residual.norm());scale=std::max(scale,gradient[j].norm());
     projected+=normals[j].transpose()*result.displacement[j];
