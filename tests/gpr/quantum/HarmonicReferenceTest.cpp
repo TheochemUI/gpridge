@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include <gtest/gtest.h>
 #include <Eigen/Eigenvalues>
+#include <Eigen/Cholesky>
+#include <Eigen/Geometry>
 #include <Eigen/LU>
 #include <Eigen/QR>
 #include <cmath>
@@ -41,6 +43,56 @@ M dense(const std::vector<gaussian::Segment>& links,const M& twist) {
     }
     return k;
 }
+}
+
+TEST(HarmonicReference, StationaryBathMatchesCoupledQuarticAndPreservesBothWells) {
+    M hs(2,2);hs<<0,-8,-8,16;
+    M direction(2,1);direction<<1,.5;
+    M expected(2,2);expected<<4,-8,-8,16;
+    const M bath=stationaryBathReference(hs,direction);
+    EXPECT_LT((bath-expected).norm(),2e-13);
+    EXPECT_LT((bath*direction).norm(),2e-13);
+    PathPotential p;
+    p.evaluate=[](const V& q) {
+        const double x=q[0], z=q[1]-.5*x;
+        V g(2);g<<4*x*(x*x-1)-8*z,16*z;
+        return PotentialEvaluation{(x*x-1)*(x*x-1)+8*z*z,g};
+    };
+    const MassMetric metric(V::Ones(2),V::Zero(2));
+    PotentialPathOptions options;options.duration=2.7;options.maximumIterations=0;
+    options.harmonicReferenceHessian=bath;
+    Eigen::SelfAdjointEigenSolver<M> eigen(hs);
+    const M positive=eigen.eigenvectors()*eigen.eigenvalues().cwiseMax(0.).asDiagonal()*eigen.eigenvectors().transpose();
+    for (int n:{1,2,8,24}) for (double sign:{-1.,1.}) {
+        const std::vector<V> path(n,V(sign*direction.col(0)));
+        const AffinePathBoundary boundary{M::Identity(2,2),V::Zero(2)};
+        const auto result=optimizePotentialPath(path,metric,p,boundary,{},options);
+        EXPECT_LT(result.fullForce,2e-12)<<result.failure;
+        EXPECT_NEAR(result.action,0,2e-13);
+        auto positiveOptions=options;positiveOptions.harmonicReferenceHessian=positive;
+        const auto shifted=optimizePotentialPath(path,metric,p,boundary,{},positiveOptions);
+        EXPECT_GT(shifted.fullForce,1e-5);
+    }
+}
+
+TEST(HarmonicReference, StationaryBathIsCovariantForSeveralReactionDirections) {
+    M a(2,2);a<<-2,.25,.25,-3;
+    V b(2);b<<.3,-.4;
+    M h(3,3);h.topLeftCorner(2,2)=a;h.topRightCorner(2,1)=b;
+    h.bottomLeftCorner(1,2)=b.transpose();h(2,2)=5;
+    M directions=M::Identity(3,2);
+    const M expected=(M(3,3)<<0,0,0,0,0,0,0,0,5-b.dot(a.ldlt().solve(b))).finished();
+    const M r=Eigen::AngleAxisd(.37,V( (V(3)<<1,2,3).finished().normalized() )).toRotationMatrix();
+    M mixing(2,2);mixing<<2,.4,-.3,1;
+    const M actual=stationaryBathReference(M(r*h*r.transpose()),M(r*directions*mixing));
+    EXPECT_LT((actual-r*expected*r.transpose()).norm(),1e-12);
+    EXPECT_LT((actual*r*directions).norm(),1e-12);
+    EXPECT_NO_THROW(HarmonicReference(actual,.3));
+    M bad=M::Identity(3,1);
+    EXPECT_THROW(stationaryBathReference(h,bad),std::invalid_argument);
+    M dependent(3,2);dependent.col(0)=directions.col(0);dependent.col(1)=dependent.col(0);
+    EXPECT_THROW(stationaryBathReference(h,dependent),std::invalid_argument);
+    EXPECT_THROW(stationaryBathReference(M(M::Identity(3,3)),directions),std::invalid_argument);
 }
 
 TEST(HarmonicReference, FreeLinkPreservesSmallDisplacementAtLargeOrigin) {
