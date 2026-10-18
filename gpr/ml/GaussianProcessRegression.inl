@@ -1622,8 +1622,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             // A spilled walked cache rebuilds the same owned
                             // geometry and uses the shared-kernel derivative
                             // formula, preserving the cached contraction bits.
-                            if constexpr (std::is_same_v<
-                                              std::decay_t<CovFunc>, SexpatCF>) {
+                            if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                         SexpatCF>) {
                                 FieldMatrixd row_coordinates, col_coordinates;
                                 build_observation_subset(block_n, rows,
                                                          row_coordinates);
