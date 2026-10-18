@@ -11314,9 +11314,11 @@ GPNEBResult runGpOieNeb(
                                                 true_step);
                     // The next outer otherwise reloads the climb snapshot
                     // taken before this step and the oracle step is undone.
+                    // from_drift keeps this path: a certified best-climb
+                    // snapshot would otherwise replace it on the next outer.
                     recordLatestClimbRestartSnapshot(
                         detail::selectOieClimbingImageIndex(ci_active, path),
-                        /*from_drift=*/false);
+                        /*from_drift=*/true);
                 }
                 inner_exit = "true_step";
                 break;
