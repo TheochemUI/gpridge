@@ -218,7 +218,13 @@ if get_option('use_openblas')
     # leaves DT_NEEDED libopenblas.so.0 and still interposes. UMA
     # builds therefore static-include the archive by path and hide
     # cblas_* from .dynsym so libtorch_cpu keeps its own batch GEMM.
-    gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
+    # Distributed backends call BLAS directly for library-mode operations.
+    # Their canonical tiles use the kernels compiled into Eigen: replacing
+    # those kernels with host-dispatched BLAS changes their reduction order
+    # between CPU families even with identical operands and tile dimensions.
+    if get_option('linalg_backend') not in ['scalapack', 'slate']
+        gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
+    endif
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         _ob_search_dirs = []
         if env_libdir != ''
