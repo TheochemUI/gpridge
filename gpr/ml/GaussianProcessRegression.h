@@ -15,6 +15,7 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Dense>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -2155,6 +2156,18 @@ public:
     {
         return hssvd_objective_trace_basis_.size() > 0;
     }
+    [[nodiscard]] Eigen::Index hssvdObjectivePendingReplicatedEntriesForTesting()
+        const noexcept
+    {
+        return hssvd_objective_pending_covariance_.size();
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    [[nodiscard]] std::size_t hssvdObjectivePendingDistributedCapacityForTesting()
+        const noexcept
+    {
+        return hssvd_objective_pending_owned_.capacity();
+    }
+#endif
     [[nodiscard]] double hssvdObjectiveConditionNumberForTesting() const
     {
         return ensureHssvdObjectiveTraceBasis() ? 1.0 : 0.0;
@@ -3679,7 +3692,7 @@ private:
     {
         hssvd_objective_pending_covariance_.resize(0, 0);
 #ifdef GPR_LINALG_SCALAPACK
-        hssvd_objective_pending_owned_.clear();
+        std::vector<double>().swap(hssvd_objective_pending_owned_);
         hssvd_objective_pending_descriptor_.fill(0);
 #endif
     }
