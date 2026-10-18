@@ -8,7 +8,7 @@ project(
 # Explicit FMA calls belong to the evaluation's error bounds; implicit
 # contraction and reassociation must not change those operations.
 core_math_args = [
-    '-ffp-contract=off', '-fno-fast-math', '-fno-math-errno',
+    '-ffp-contract=off', '-fno-fast-math', '-frounding-math', '-fno-math-errno',
     '-Dcr_exp=gpr_core_exp', '-Dcr_log=gpr_core_log',
     '-Dcr_lgamma=gpr_core_lgamma',
 ]
