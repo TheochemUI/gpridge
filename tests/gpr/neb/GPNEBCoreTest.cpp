@@ -390,6 +390,28 @@ TEST(GPNEBTest, ForceResidualRemeasureOverridesIdleAndRejectedThrash)
     }
 }
 
+TEST(GPNEBTest, OffBandGuardYieldsAfterOneUnmeasuredProposal)
+{
+    using gpr::neb::detail::OffBandResidualGuard;
+    using gpr::neb::detail::protectUnmeasuredOffBandProposal;
+    OffBandResidualGuard guard;
+    const Eigen::VectorXd first = Eigen::VectorXd::Constant(3, 1.0);
+    const Eigen::VectorXd second = Eigen::VectorXd::Constant(3, 2.0);
+    EXPECT_TRUE(protectUnmeasuredOffBandProposal(
+        guard, true, true, false, false, first, 17.0, 0.05));
+    EXPECT_TRUE(protectUnmeasuredOffBandProposal(
+        guard, true, true, false, false, first, 17.0, 0.05));
+    EXPECT_FALSE(protectUnmeasuredOffBandProposal(
+        guard, true, true, false, false, second, 17.0, 0.05));
+    EXPECT_FALSE(protectUnmeasuredOffBandProposal(
+        guard, true, true, false, true, second, 17.0, 0.05));
+    EXPECT_FALSE(protectUnmeasuredOffBandProposal(
+        guard, true, true, false, false, second, 0.01, 0.05));
+    EXPECT_FALSE(guard.armed);
+    EXPECT_TRUE(protectUnmeasuredOffBandProposal(
+        guard, true, true, false, false, second, 12.0, 0.05));
+}
+
 TEST(GPNEBTest, JointForceReadinessResolvesWhenLatentForceAtNoiseFloor)
 {
     // After undoing LOO calibration, observed-row latent force covariance
