@@ -1813,6 +1813,33 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
     }
 
+    if (report_level >= 3 && mpiContext().nprocs == 1) {
+        const double* inverse_data = invC.data();
+        std::size_t inverse_size = static_cast<std::size_t>(invC.size());
+#ifdef GPR_LINALG_SCALAPACK
+        if (st.has_cached_inv()) {
+            inverse_data = st.cached_inv();
+            inverse_size =
+                static_cast<std::size_t>(st.cached_inv_desc()[8]) *
+                st.local_cols(st.cached_inv_n());
+        }
+#endif
+        std::fprintf(
+            stderr,
+            "[map-gradient] alpha=%016llx inverse=%016llx data=%016llx "
+            "prior=%016llx result=%016llx\n",
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(alpha.data(), alpha.size())),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(inverse_data, inverse_size)),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(gdata.data(), gdata.size())),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(gprior.data(), gprior.size())),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(gradient.data(), gradient.size())));
+    }
+
     if (profile_gradient_split) {
         inverse_seconds +=
             reduce_max_seconds(const_inverse_seconds + sexpat_inverse_seconds);
