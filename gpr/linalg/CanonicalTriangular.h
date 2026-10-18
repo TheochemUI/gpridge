@@ -539,10 +539,11 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
 /// All ranks refuse a workspace when any rank lacks its local share. No
 /// peer can enter the following data exchange after another rank throws.
 inline void requireWorkspaceBudget(DistributedState& st, const char* what,
-                                    std::int64_t needed,
-                                    AvailableMemory available)
+                                   std::int64_t needed,
+                                   AvailableMemory available)
 {
-    const int local_shortfall = !fitsRankShare(needed, available, st.node_ranks());
+    const int local_shortfall =
+        !fitsRankShare(needed, available, st.node_ranks());
     int any_shortfall = local_shortfall;
     if (st.nprocs() > 1 &&
         MPI_Allreduce(&local_shortfall, &any_shortfall, 1, MPI_INT, MPI_MAX,
@@ -869,9 +870,9 @@ inline void choleskyInverseLower(DistributedState& st, const double* L,
     // The inverse takes a local array; without a cached transpose it is
     // followed by transposeFactor's, which that call checks itself.
     requireWorkspaceBudget(st, "the Cholesky inverse",
-                     static_cast<std::int64_t>(local_size) *
-                         static_cast<std::int64_t>(sizeof(double)),
-                     availableHostBudget());
+                           static_cast<std::int64_t>(local_size) *
+                               static_cast<std::int64_t>(sizeof(double)),
+                           availableHostBudget());
     inverse.assign(local_size, 0.0);
     // Identity right-hand side, tile by tile on the diagonal.
     for (int k = 0; k < g.tiles(n); ++k) {

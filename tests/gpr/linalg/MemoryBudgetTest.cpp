@@ -127,7 +127,8 @@ TEST_F(MemoryBudgetFiles, ExhaustedLimitRefusesPositiveAllocations)
     ASSERT_EQ(read(), gpr::linalg::AvailableMemory{0});
     EXPECT_FALSE(fitsRankShare(1, read(), 4));
     EXPECT_TRUE(fitsRankShare(0, read(), 4));
-    EXPECT_THROW(requireRankShare("workspace", 1, read(), 4), std::runtime_error);
+    EXPECT_THROW(requireRankShare("workspace", 1, read(), 4),
+                 std::runtime_error);
 }
 
 TEST_F(MemoryBudgetFiles, MissingLimitsRemainUnknown)
