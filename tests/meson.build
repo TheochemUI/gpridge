@@ -43,21 +43,6 @@ foreach quantum_case : quantum_standalone
     test('test_quantum_' + quantum_case[0], quantum_executable,
         suite: 'quantum', env: test_env, timeout: 120)
 endforeach
-foreach quantum_case : [
-    ['potential_path', 'PotentialPathTest.cpp'],
-    ['polynomial', 'GaussianPolynomialTest.cpp'],
-]
-    quantum_executable = executable(
-        'test_quantum_' + quantum_case[0],
-        'gpr/quantum/' + quantum_case[1],
-        dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
-        cpp_args: test_args,
-    )
-    test('test_quantum_' + quantum_case[0], quantum_executable,
-        suite: 'quantum', env: test_env, timeout: 120)
-endforeach
 
 public_dependency_consumer = executable(
     'test_public_dependency_consumer',
@@ -189,6 +174,22 @@ else
     test_deps += gtest_proj.get_variable('gmock_dep')
     test_deps += gtest_proj.get_variable('gtest_main')
 endif
+
+foreach quantum_case : [
+    ['potential_path', 'PotentialPathTest.cpp'],
+    ['polynomial', 'GaussianPolynomialTest.cpp'],
+]
+    quantum_executable = executable(
+        'test_quantum_' + quantum_case[0],
+        'gpr/quantum/' + quantum_case[1],
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_quantum_' + quantum_case[0], quantum_executable,
+        suite: 'quantum', env: test_env, timeout: 120)
+endforeach
 
 if host_machine.system() == 'linux'
     likelihood_storage_test = executable(
