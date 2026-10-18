@@ -343,9 +343,9 @@ public:
         cache_.clear();
     }
 
-    /// Moving-frozen pairs at or beyond radius use the dipole tensor about
-    /// the moving atom in the first row of x1. A non-positive radius keeps
-    /// every pair exact.
+    /// Moving-frozen pairs at or beyond radius from atoms_mov.positions use
+    /// the dipole tensor about that fixed model reference. Query coordinates
+    /// use its local minimum-image chart. Zero keeps every pair exact.
     void setFarFieldRadius(double radius);
     [[nodiscard]] double farFieldRadius() const
     {

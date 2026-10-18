@@ -6,8 +6,41 @@
 #define GPR_AUXILIARY_FARFIELD_H_
 
 #include "MinImage.h"
+#include "../../structures/Structures.h"
 
 namespace aux {
+
+// The expansion is part of the model, shared by every covariance block.
+// Query rows must never select the centre or the near/far partition.
+inline const double* farFieldCentre(const gpr::AtomsConfiguration& conf,
+                                    Eigen::Index atom)
+{
+    const auto& reference = conf.atoms_mov.positions;
+    if (reference.rows() != 1 ||
+        reference.cols() != 3 * conf.atoms_mov.type.size() || atom < 0 ||
+        atom >= conf.atoms_mov.type.size())
+        throw std::invalid_argument(
+            "far-field kernel requires fixed reference positions for every moving atom");
+    const double* centre = reference.data() + 3 * atom;
+    for (int d = 0; d < 3; ++d)
+        if (!std::isfinite(centre[d]))
+            throw std::invalid_argument("far-field reference must be finite");
+    return centre;
+}
+
+// Each query has one feature coordinate in the reference atom's MIC chart.
+// Subtracting those coordinates defines a common feature map, including when
+// queries occupy different periodic images. Pairwise wrapping of left-right
+// instead would not in general give a squared Euclidean feature distance.
+inline void farFieldDifference(const gpr::geometry::PairBox& box,
+                                const double centre[3], const double left[3],
+                                const double right[3], double delta[3])
+{
+    double a[3], b[3];
+    box.displacement(centre, left, a);
+    box.displacement(centre, right, b);
+    for (int d = 0; d < 3; ++d) delta[d] = a[d] - b[d];
+}
 
 // Dipole tensor of one frozen source. r is the minimum-image vector from the
 // frozen atom to the expansion centre. weight is 2/l^2 for that pair type.

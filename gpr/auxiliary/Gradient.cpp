@@ -404,7 +404,8 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     const Eigen::Index x2_off_i = 3 * static_cast<Eigen::Index>(ind.i);
     const Eigen::Index x1_off_i = 3 * static_cast<Eigen::Index>(ind.i);
     if (far_field_radius_ > 0.0 && n1 > 0 &&
-        farFromCentre(box, x1_data + x1_off_i, froz_pos, far_field_radius_))
+        farFromCentre(box, farFieldCentre(conf_info, ind.i), froz_pos,
+                      far_field_radius_))
         return;
 
     // Pre-compute x2-dependent quantities outside the n-loop
@@ -882,7 +883,7 @@ void Gradient::accumulateFarFieldDerivatives(
     if (n_pt <= 0) return;
     const gpr::geometry::PairBox box(conf_info.cell);
     const double* frozen = conf_info.atoms_froz_active.positions.data();
-    const double* centre = x1.data() + 3 * static_cast<Eigen::Index>(moving);
+    const double* centre = farFieldCentre(conf_info, moving);
     std::vector<std::array<double, 9>> tensor(static_cast<std::size_t>(n_pt));
     bool any = false;
     for (Eigen::Index i = 0; i < n_frozen; ++i) {
@@ -921,7 +922,7 @@ void Gradient::accumulateFarFieldDerivatives(
         for (Eigen::Index m = 0; m < x2.rows(); ++m) {
             const double* right = x2_data + m * x2_cols + off;
             double delta[3];
-            box.displacement(right, left, delta);
+            farFieldDifference(box, centre, left, right, delta);
             for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
                 double block[3][3];
                 const auto& stored = tensor[static_cast<std::size_t>(pt)];
