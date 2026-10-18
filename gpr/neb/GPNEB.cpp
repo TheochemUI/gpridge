@@ -11280,6 +11280,42 @@ GPNEBResult runGpOieNeb(
                 cycle_anchor_step = inner;
                 cycle_power *= 2;
             }
+            bool interior_missing = false;
+            double measured_band_force = 0.0;
+            int measured_interior = 0;
+            const int interior_count = path.numImages() - 2;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (detail::findRestorableObservationRow(
+                        training_obs, path.image(i)) < 0) {
+                    interior_missing = true;
+                    continue;
+                }
+                ++measured_interior;
+                const double f = path.nebForce(i).lpNorm<Eigen::Infinity>();
+                if (std::isfinite(f))
+                    measured_band_force = std::max(measured_band_force, f);
+            }
+            // Unmeasured images are acquired before any surrogate step.
+            // A fully measured band above tolerance takes one step along
+            // its oracle NEB force. The GP line search is not a descent
+            // direction while its training-row force error is still eV.
+            if (interior_missing) {
+                inner_exit = "unmeasured";
+                break;
+            }
+            if (measured_interior == interior_count &&
+                measured_band_force > config.conv_tol) {
+                const Eigen::VectorXd true_step = limitBandMotion(
+                    band_objective.force(), band_objective.imageDof(),
+                    band_max_step);
+                if (true_step.size() == band_objective.positions().size() &&
+                    true_step.squaredNorm() > 0.0) {
+                    band_objective.setPositions(band_objective.positions() +
+                                                true_step);
+                }
+                inner_exit = "true_step";
+                break;
+            }
             auto measured_inverse_curvature =
                 adjacent_mep_recovery.takeMeasuredInverseCurvature();
             if (!band_stepper.step(band_objective, band_max_step,
@@ -11482,9 +11518,8 @@ GPNEBResult runGpOieNeb(
                     }
                 }
             }
-            const bool cartesian_cap = detail::unvalidatedSurrogateMotionExceeded(
-                max_atom_from_outer_start, band_max_step,
-                measured_variance_error, config.conv_tol);
+            const bool cartesian_cap = detail::surrogateOuterStepExceeded(
+                max_atom_from_outer_start, band_max_step);
             // A support-blocked image owns the boundary acquisition ahead
             // of ordinary geometric drift, so its missing observations
             // cannot be displaced by a supported image's longer motion.
