@@ -415,6 +415,11 @@ void setUpProblemFromCon(
         const double packed_norm = orient.norm();
         if (packed_norm > 1e-15) orient /= packed_norm;
     }
+    // updateConf reads this row as packed moving coordinates. The loader
+    // keeps every atom so a band can pair the frame.
+    if (atoms_config.atoms_mov.positions.size() > 0 &&
+        R_init.cols() != atoms_config.atoms_mov.positions.cols())
+        R_init = atoms_config.atoms_mov.positions;
 
     gpr::Observation init_observations;
     gpr::Observation init_middle_point;
