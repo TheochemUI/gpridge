@@ -212,3 +212,33 @@ matrix couplings, affine/mass-coordinate derivatives and Hessians, constrained
 covariance, exact stiff harmonic traces across meshes and large-origin free
 links. Receipts are in =bench/quantum/evidence/70b8381ec=. These are numerical
 method checks, not a native material-rate measurement.
+* Stationary reaction directions in a harmonic bath reference
+
+Let H be a symmetric saddle curvature in mass coordinates and let the
+columns of V span reaction displacements. If A = V^T H V is negative
+definite, the stationary bath completion is
+
+\[
+K_0=H-HV(V^T H V)^{-1}V^T H.
+\]
+
+It satisfies K_0 V = 0. In an orthonormal basis [V,W], the blocks of H
+are [A,B;B^T,C] and the blocks of K_0 are [0,0;0,C-B^T A^{-1}B].
+Congruence preserves inertia, so K_0 is positive semidefinite precisely
+when the reaction span carries all resolved negative curvature. The
+~stationaryBathReference~ function checks this condition and computes the
+Schur complement with a factorization rather than an explicit inverse.
+Dependent directions, unresolved negative restrictions and an unstable
+complement are rejected. Roundoff within a dimension-scaled machine
+precision bound is removed from the semidefinite bath spectrum.
+
+For V(x,y)=(x^2-1)^2+omega^2(y-c x)^2/2, the stationary displacement
+v=(1,c) gives K_0=omega^2[c^2,-c;-c,1]. The residual potential is
+exactly (x^2-1)^2. Both physical wells lie in the nullspace of K_0:
+constant paths at those wells retain zero gradient at every bead count.
+Taking the positive spectral part of the saddle alone need not preserve
+that property. This construction preserves stationarity along the supplied
+directions; it does not establish that a local quadratic bath represents
+a nonlinear environment. Native path forces, physical fluctuations and
+mesh convergence still determine the observable.
+
