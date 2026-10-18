@@ -321,6 +321,7 @@ trust metric, and training-chain seeding.
 | --- | --- | --- | --- |
 | `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. |
 | `--write-con <neb.con>` | path | none | Write a multi-frame readcon spec-v2 file with per-image energy and `neb_band`/`neb_bead` metadata. |
+| `--con-output <neb.con>` | path | none | Same file as `--write-con`. |
 | `--oracle-stencil <path>` | path | none | After convergence, measure the saddle and every positive and negative Cartesian displacement once across MPI ranks. Write measured energies, gradients, species, cell, physical call count, and measurement wall time to JSON. An incomplete stencil or failed write returns a nonzero exit status. |
 | `--oracle-stencil-step <Angstrom>` | float | 0.01 | Finite positive displacement for the independent Cartesian validation stencil. |
 | `--trace-band-history <bool>` / `--no-trace-band-history` | bool | false | Record a per-outer-iteration band trace (energies, per-image posterior variance, hyperparameters) into the HDF5 `/trace` group and, when `--write-con` is also given, into the con-v2 trace file. |
