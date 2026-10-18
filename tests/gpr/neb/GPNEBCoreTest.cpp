@@ -397,19 +397,19 @@ TEST(GPNEBTest, OffBandGuardYieldsAfterOneUnmeasuredProposal)
     OffBandResidualGuard guard;
     const Eigen::VectorXd first = Eigen::VectorXd::Constant(3, 1.0);
     const Eigen::VectorXd second = Eigen::VectorXd::Constant(3, 2.0);
-    EXPECT_TRUE(protectUnmeasuredOffBandProposal(
-        guard, true, true, false, false, first, 17.0, 0.05));
-    EXPECT_TRUE(protectUnmeasuredOffBandProposal(
-        guard, true, true, false, false, first, 17.0, 0.05));
-    EXPECT_FALSE(protectUnmeasuredOffBandProposal(
-        guard, true, true, false, false, second, 17.0, 0.05));
-    EXPECT_FALSE(protectUnmeasuredOffBandProposal(
-        guard, true, true, false, true, second, 17.0, 0.05));
-    EXPECT_FALSE(protectUnmeasuredOffBandProposal(
-        guard, true, true, false, false, second, 0.01, 0.05));
+    EXPECT_TRUE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                 false, first, 17.0, 0.05));
+    EXPECT_TRUE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                 false, first, 17.0, 0.05));
+    EXPECT_FALSE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                  false, second, 17.0, 0.05));
+    EXPECT_FALSE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                  true, second, 17.0, 0.05));
+    EXPECT_FALSE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                  false, second, 0.01, 0.05));
     EXPECT_FALSE(guard.armed);
-    EXPECT_TRUE(protectUnmeasuredOffBandProposal(
-        guard, true, true, false, false, second, 12.0, 0.05));
+    EXPECT_TRUE(protectUnmeasuredOffBandProposal(guard, true, true, false,
+                                                 false, second, 12.0, 0.05));
 }
 
 TEST(GPNEBTest, UnmeasuredProposalKeepsItsMeasurementWithoutARemeasure)
@@ -448,16 +448,14 @@ TEST(GPNEBTest, TrainedPendingAcquisitionReleasesWhileForceIsOpen)
     trained.image_index = 2;
     trained.positions = Eigen::VectorXd(3);
     trained.positions << 1.0, 0.0, 0.0;
-    EXPECT_TRUE(
-        releaseTrainedPendingAcquisition(trained, training, true));
+    EXPECT_TRUE(releaseTrainedPendingAcquisition(trained, training, true));
     EXPECT_FALSE(static_cast<bool>(trained));
     ProposalAcquisitionTarget fresh;
     fresh.image_index = 2;
     fresh.positions = Eigen::VectorXd::Constant(3, 4.0);
     EXPECT_FALSE(releaseTrainedPendingAcquisition(fresh, training, true));
     EXPECT_TRUE(static_cast<bool>(fresh));
-    EXPECT_FALSE(
-        releaseTrainedPendingAcquisition(fresh, training, false));
+    EXPECT_FALSE(releaseTrainedPendingAcquisition(fresh, training, false));
 }
 
 TEST(GPNEBTest, JointForceReadinessResolvesWhenLatentForceAtNoiseFloor)
@@ -768,7 +766,8 @@ TEST(GPNEBTest, SingleMovingAtomContactFloorUsesFixedNeighbors)
             EXPECT_GE(3.0 - positions(0), onset - 1e-12);
         }
         EXPECT_NEAR(3.0 - positions(0), onset, 1e-12);
-        const Eigen::VectorXd opened = objective.stepPositions(positions, -step);
+        const Eigen::VectorXd opened =
+            objective.stepPositions(positions, -step);
         EXPECT_NEAR(opened(0), positions(0) - 0.2, 1e-12);
     }
 }
