@@ -1819,9 +1819,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 #ifdef GPR_LINALG_SCALAPACK
         if (st.has_cached_inv()) {
             inverse_data = st.cached_inv();
-            inverse_size =
-                static_cast<std::size_t>(st.cached_inv_desc()[8]) *
-                st.local_cols(st.cached_inv_n());
+            inverse_size = static_cast<std::size_t>(st.cached_inv_desc()[8]) *
+                           st.local_cols(st.cached_inv_n());
         }
 #endif
         std::fprintf(
