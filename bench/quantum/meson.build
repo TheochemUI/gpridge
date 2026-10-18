@@ -16,6 +16,7 @@ quantum = static_library('gpridge_quantum',
     '../../gpr/quantum/AmplitudeContinuation.cpp',
     '../../gpr/quantum/SaddleFamilyRate.cpp',
     '../../gpr/quantum/CyclicSoftMode.cpp',
+    '../../gpr/quantum/BoundedStationaryBath.cpp',
     '../../gpr/quantum/GaussianPolynomial.cpp',
     dependencies: eigen, include_directories: root)
 quantum_dep = declare_dependency(link_with: quantum, dependencies: eigen, include_directories: root)
@@ -23,7 +24,7 @@ foreach name : ['GaussianSegments', 'GaussianTwistedTrace', 'GaussianTwistedRest
     program = executable('test_' + name, '../../tests/gpr/quantum/' + name + 'Test.cpp', dependencies: quantum_dep)
     test(name, program, timeout: 120)
 endforeach
-foreach name : ['PotentialPath', 'GaussianPolynomial', 'HarmonicReference', 'AmplitudeContinuation', 'SaddleFamilyRate', 'PhasePlaneAmplitude', 'CyclicSoftMode']
+foreach name : ['PotentialPath', 'GaussianPolynomial', 'HarmonicReference', 'AmplitudeContinuation', 'SaddleFamilyRate', 'PhasePlaneAmplitude', 'CyclicSoftMode', 'BoundedStationaryBath']
     program = executable('test_' + name, '../../tests/gpr/quantum/' + name + 'Test.cpp', dependencies: [quantum_dep, gtest])
     test(name, program, timeout: 120)
 endforeach

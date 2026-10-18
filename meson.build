@@ -446,6 +446,7 @@ gpr_optim_sources = files(
     'gpr/quantum/AmplitudeContinuation.cpp',
     'gpr/quantum/SaddleFamilyRate.cpp',
     'gpr/quantum/CyclicSoftMode.cpp',
+    'gpr/quantum/BoundedStationaryBath.cpp',
     'gpr/quantum/GaussianPolynomial.cpp',
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
