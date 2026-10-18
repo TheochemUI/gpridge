@@ -73,14 +73,15 @@ struct PotentialPathResult {
     std::vector<double> energies;
     std::vector<PathIteration> history;
     Eigen::VectorXd normalForces;
-    double action{}, actionOverHbar{}, fullForce{}, conditionalForce{};
+    double action{}, actionOverHbar{}, fullForce{}, conditionalForce{}, endpointEnergy{};
+    Eigen::VectorXd endpointGradient;
     double constraintResidual{}, maximumHessianAsymmetry{};
     std::size_t evaluations{}, hessianEvaluations{}, iterations{}, acceptedSteps{};
     bool converged{}, fullStationarityQualified{}, conditionalStationarityQualified{};
     std::string failure;
 };
 
-/** Uniform cyclic primitive action with explicit affine boundary and slices.
+/** Uniform cyclic primitive action with trapezoidal physical endpoint values.
  * Cell and periodic-image semantics belong entirely to the potential callback.
  * Constraint columns are jointly orthonormal over all nodes; empty means none.
  * Returned force residuals are mass-coordinate action gradients divided by dt.
