@@ -17,6 +17,10 @@ struct PotentialEvaluation {
 struct PathPotential {
     std::function<PotentialEvaluation(const Eigen::VectorXd&)> evaluate;
     std::function<Eigen::MatrixXd(const Eigen::VectorXd&)> hessian;
+    // Optional physical-coordinate curvature for search steps only. Native
+    // energy/gradient residuals determine acceptance and convergence. Retained
+    // fluctuation links always use hessian or force differences instead.
+    std::function<Eigen::MatrixXd(const Eigen::VectorXd&)> searchHessian;
 };
 
 /** q = sqrt(mass) * (x-origin), with one positive mass per degree of freedom.
@@ -79,6 +83,7 @@ struct PotentialPathOptions {
 
 struct PathIteration {
     std::size_t iteration{}, evaluations{}, hessianEvaluations{};
+    std::size_t searchHessianEvaluations{};
     double action{}, fullForce{}, conditionalForce{}, constraintResidual{};
     double linearResidual{}, linearConstraintResidual{};
     Eigen::VectorXd normalForces, multipliers;
@@ -96,6 +101,7 @@ struct PotentialPathResult {
     double constraintResidual{}, maximumHessianAsymmetry{};
     std::size_t evaluations{}, hessianEvaluations{}, iterations{},
         acceptedSteps{};
+    std::size_t searchHessianEvaluations{};
     bool converged{}, fullStationarityQualified{},
         conditionalStationarityQualified{};
     std::string failure;

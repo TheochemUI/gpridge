@@ -222,15 +222,18 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
             throw std::runtime_error("Path action or residual is not finite");
         return state;
     };
-    auto pointHessian = [&](const Vector& q) {
+    auto pointHessian = [&](const Vector& q, bool search) {
         Matrix physical(d, d);
-        ++result.hessianEvaluations;
-        if (potential.hessian) {
-            physical = metric.hessian(potential.hessian(metric.physical(q)));
+        const bool approximate = search && bool(potential.searchHessian);
+        if (approximate) ++result.searchHessianEvaluations;
+        else ++result.hessianEvaluations;
+        const auto& callback = approximate ? potential.searchHessian : potential.hessian;
+        if (callback) {
+            physical = metric.hessian(callback(metric.physical(q)));
             const double defect = (physical - physical.transpose()).norm();
             if (defect > 1e-10 * std::max(1., physical.norm()))
                 throw std::runtime_error(
-                    "Analytic potential Hessian is not symmetric");
+                    "Potential curvature callback is not symmetric");
         } else
             for (Eigen::Index axis = 0; axis < d; ++axis) {
                 Vector plus = q, minus = q;
@@ -245,10 +248,10 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
                      (physical - physical.transpose()).norm());
         return Matrix(.5 * (physical + physical.transpose()));
     };
-    auto segments = [&](const Nodes& p) {
+    auto segments = [&](const Nodes& p, bool search) {
         std::vector<Matrix> hessians;
-        for (const auto& q:p) hessians.push_back(pointHessian(q));
-        hessians.push_back(pointHessian(boundary.twist*p.front()+boundary.offset));
+        for (const auto& q:p) hessians.push_back(pointHessian(q,search));
+        hessians.push_back(pointHessian(boundary.twist*p.front()+boundary.offset,search));
         std::vector<gaussian::Segment> out;
         for (std::size_t j=0;j<n;++j)
             out.push_back(reference.quadratic(hessians[j],hessians[j+1]));
@@ -256,7 +259,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
     };
     auto blocks = [&](const Nodes& p) {
         if (split) {
-            const auto links=segments(p);
+            const auto links=segments(p,true);
             std::vector<Matrix> out;
             out.push_back(links.front().A+boundary.twist.transpose()*links.back().rightEndpoint()*boundary.twist);
             for (std::size_t j=1;j<n;++j)
@@ -265,9 +268,9 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         }
         std::vector<Matrix> out;
         for (const auto& q: p)
-            out.push_back(pointHessian(q));
+            out.push_back(pointHessian(q,true));
         const Matrix endpoint =
-            pointHessian(boundary.twist * p.front() + boundary.offset);
+            pointHessian(boundary.twist * p.front() + boundary.offset,true);
         out[0] = .5 * (out[0] +
                        boundary.twist.transpose() * endpoint * boundary.twist);
         for (auto& block: out)
@@ -285,6 +288,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         item.iteration = result.iterations;
         item.evaluations = result.evaluations;
         item.hessianEvaluations = result.hessianEvaluations;
+        item.searchHessianEvaluations = result.searchHessianEvaluations;
         item.action = state.action;
         item.fullForce = state.fullForce;
         item.conditionalForce = state.conditionalForce;
@@ -376,7 +380,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         if (!result.converged && result.failure.empty())
             result.failure = "Maximum path iterations reached";
         if (options.retainQuadratic) {
-            try { result.fluctuationSegments=segments(result.path); }
+            try { result.fluctuationSegments=segments(result.path,false); }
             catch (const std::exception& error) {
                 result.failure=error.what();
                 result.converged=false;
