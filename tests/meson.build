@@ -178,6 +178,7 @@ endif
 foreach quantum_case : [
     ['potential_path', 'PotentialPathTest.cpp'],
     ['polynomial', 'GaussianPolynomialTest.cpp'],
+    ['harmonic_reference', 'HarmonicReferenceTest.cpp'],
 ]
     quantum_executable = executable(
         'test_quantum_' + quantum_case[0],

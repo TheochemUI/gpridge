@@ -442,6 +442,7 @@ gpr_optim_sources = files(
     'gpr/quantum/TwistedConstraintNewton.cpp',
     'gpr/quantum/MidpointTaylorAction.cpp',
     'gpr/quantum/PotentialPath.cpp',
+    'gpr/quantum/HarmonicReference.cpp',
     'gpr/quantum/GaussianPolynomial.cpp',
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
@@ -1699,6 +1700,7 @@ if get_option('do_install')
             'TwistedConstraintNewton.h',
             'MidpointTaylorAction.h',
             'PotentialPath.h',
+            'HarmonicReference.h',
             'GaussianPolynomial.h',
         ],
         'backend': [
