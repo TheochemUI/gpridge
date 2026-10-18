@@ -2608,6 +2608,15 @@ struct OffBandResidualGuard {
     bool proposal_in_training, const Eigen::VectorXd& proposal,
     double residual_force, double force_tolerance);
 
+/// The guard trades an unprotected proposal for a remeasure of the image
+/// that still carries the band force. When the remeasure has no image, a
+/// proposal the ledger lacks is the only measurement on offer and keeps it:
+/// dropping it leaves the outer with nothing to measure, and the next outer
+/// repeats the same state.
+[[nodiscard]] bool keepProposalWithoutRemeasure(bool proposal_has_positions,
+                                                bool proposal_in_training,
+                                                int remeasure_image) noexcept;
+
 /// A pending acquisition whose geometry is already in the training set
 /// must not keep the inner relaxation skipped while the band force is
 /// still above the tolerance. Releasing it lets the band move.

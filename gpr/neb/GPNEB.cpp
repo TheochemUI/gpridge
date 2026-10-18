@@ -6031,6 +6031,13 @@ bool protectUnmeasuredOffBandProposal(
     return positionsCoincide(guard.positions, proposal);
 }
 
+bool keepProposalWithoutRemeasure(bool proposal_has_positions,
+                                  bool proposal_in_training,
+                                  int remeasure_image) noexcept
+{
+    return proposal_has_positions && !proposal_in_training && remeasure_image < 0;
+}
+
 bool releaseTrainedPendingAcquisition(ProposalAcquisitionTarget& acquisition,
                                       const gpr::Observation& training,
                                       bool residual_force_open)
@@ -13268,10 +13275,14 @@ GPNEBResult runGpOieNeb(
                 residual_max_band_force, force_residual_tol);
         const auto priority_decision_for_log = local_oracle_decision;
         if (!protect_off_band) {
-            local_oracle_decision =
+            const auto remeasure =
                 oracle_target_planner.selectForceResidualRemeasureTarget(
                     local_oracle_decision, residual_max_force_image,
                     residual_max_band_force, force_residual_tol);
+            if (!detail::keepProposalWithoutRemeasure(rejected_has_positions,
+                                                      rejected_in_training,
+                                                      remeasure.image_index))
+                local_oracle_decision = remeasure;
         }
         // An idle exploration picker can still owe true-force confirmation
         // of a confident band. Enter the terminal sweep before spending an
