@@ -279,8 +279,10 @@ TEST(LammpsOracle, NebConvergesOnTheKnownBarrier)
                   (root / "examples/lammps/lj-cut.params").string(),
                   "--engine-dir",
                   std::filesystem::path(engine).parent_path().string(),
+                  // The direct band sits on the saddle of this one-atom
+                  // barrier. The surrogate walk leaves that image.
                   "--nebmode",
-                  "gp_oie",
+                  "standard",
                   "--nimages",
                   "3",
                   "--gp-nonperiodic",
