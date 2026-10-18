@@ -16,6 +16,7 @@
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
+#include "KernelGeometryIdentity.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -1050,7 +1051,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     if (sexpat_cov_func == nullptr) return false;
     // The pair-distance geometry evaluates the ambient Sexpat operator; a
     // charted composite is not a function of pair distances.
-    if (sexpat_cov_func->usesManifoldChart()) return false;
+    if (sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel())
+        return false;
     if (x.cols() < 2) {
         // The 1D path in applyCovarianceFunction takes a different code path
         // (blocked [Kff Kdf; Kdf D] layout). Skip the geometry cache there;
@@ -1592,13 +1595,32 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind) const
 {
-    if (fit_geometry_cache_.valid &&
+    if (sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel()) {
+        releaseFitGeometry();
+        return nullptr;
+    }
+    bool same_layout = true;
+#ifdef GPR_LINALG_SCALAPACK
+    if (fit_geometry_cache_.valid && fit_geometry_cache_.has_per_rank_subset) {
+        auto& distributed = backend().distributed();
+        distributed.initialize();
+        same_layout = fit_geometry_cache_grid_ == std::array<int, 4>{
+            distributed.nprow(), distributed.npcol(),
+            distributed.myrow(), distributed.mycol()};
+    }
+#endif
+    if (fit_geometry_cache_.valid && same_layout &&
+        fit_geometry_cache_pair_local_ == use_pair_local_tiles_ &&
         fit_geometry_cache_rows_.rows() == x.rows() &&
         fit_geometry_cache_rows_.cols() == x.cols() &&
-        fit_geometry_cache_rows_ == x)
+        fit_geometry_cache_rows_ == x &&
+        fit_geometry_cache_indices_.size() == x_ind.size() &&
+        fit_geometry_cache_indices_ == x_ind &&
+        detail::sameSexpatGeometry(fit_geometry_cache_conf_,
+                                  sexpat_cov_func->getConfInfo()))
         return &fit_geometry_cache_;
-    fit_geometry_cache_.clear();
-    fit_geometry_cache_rows_.resize(0, 0);
+    releaseFitGeometry();
     if (!prepareTrainingKernelGeometry(x, x_ind, fit_geometry_cache_,
                                        /*reused=*/true)) {
         fit_geometry_cache_.clear();
@@ -1606,6 +1628,16 @@ const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
     }
     ++fit_geometry_builds_for_testing_;
     fit_geometry_cache_rows_ = x;
+    fit_geometry_cache_indices_ = x_ind;
+    fit_geometry_cache_conf_ = sexpat_cov_func->getConfInfo();
+    fit_geometry_cache_pair_local_ = use_pair_local_tiles_;
+#ifdef GPR_LINALG_SCALAPACK
+    if (fit_geometry_cache_.has_per_rank_subset) {
+        const auto& distributed = backend().distributed();
+        fit_geometry_cache_grid_ = {distributed.nprow(), distributed.npcol(),
+                                   distributed.myrow(), distributed.mycol()};
+    }
+#endif
     return &fit_geometry_cache_;
 }
 
@@ -1613,6 +1645,10 @@ void GaussianProcessRegression::releaseFitGeometry() const noexcept
 {
     fit_geometry_cache_.clear();
     fit_geometry_cache_rows_.resize(0, 0);
+    fit_geometry_cache_indices_.resize(0);
+    fit_geometry_cache_conf_ = AtomsConfiguration{};
+    fit_geometry_cache_pair_local_ = false;
+    fit_geometry_cache_grid_ = {};
 }
 
 double GaussianProcessRegression::kernelNuggetCoefficient(
