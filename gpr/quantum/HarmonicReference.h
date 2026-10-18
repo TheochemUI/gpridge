@@ -26,10 +26,11 @@ struct HarmonicLinkEvaluation {
     Eigen::VectorXd leftGradient, rightGradient;
 };
 
-/** One fixed positive-semidefinite reference in mass coordinates.
- * The same symmetric split defines the mean action, endpoint derivatives,
- * fluctuation blocks and link normalization. Residual potentials still need
- * mesh convergence; the reference does not imply a physical bath or rate.
+/** One fixed normalized link construction in mass coordinates.
+ * SymmetricResidual uses a PSD reference kernel and physical residuals.
+ * FrequencyFittedKinetic fits a stable or unstable physical curvature.
+ * The mean action and fluctuations share the same normalization. Anharmonic
+ * paths need mesh comparisons; a reference does not establish a physical rate.
  */
 class HarmonicReference {
 public:

@@ -14,7 +14,7 @@ gaussian::Segment frequencyFittedKinetic(const Eigen::MatrixXd& curvature,double
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(.5*(curvature+curvature.transpose()));
     if(eigen.info()!=Eigen::Success||!eigen.eigenvalues().allFinite())
         throw std::runtime_error("Frequency-fitted curvature eigensolve failed");
-    Eigen::VectorXd coupling(d);double logarithm=0,caustic=1;
+    Eigen::VectorXd coupling(d);double logarithm=0,caustic=std::numeric_limits<double>::infinity();
     for(Eigen::Index i=0;i<d;++i) {
         const double lambda=eigen.eigenvalues()[i],x=.5*h*std::sqrt(std::abs(lambda));
         if(!std::isfinite(x))throw std::overflow_error("Unrepresentable fitted phase");
@@ -22,7 +22,7 @@ gaussian::Segment frequencyFittedKinetic(const Eigen::MatrixXd& curvature,double
         if(lambda<0) {
             if(!(x<std::numbers::pi/2))throw std::domain_error("Fitted unstable link reaches its reference caustic");
             if(x>0)ratio=x/std::sin(x);
-            caustic=std::min(caustic,1-2*x/std::numbers::pi);
+            caustic=std::min(caustic,std::numbers::pi-2*x);
         } else if(x>0) {
             ratio=x<20?x/std::sinh(x):2*x*std::exp(-x)/(-std::expm1(-2*x));
         }

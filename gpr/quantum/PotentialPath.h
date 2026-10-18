@@ -120,7 +120,8 @@ struct PotentialPathResult {
 };
 
 /** Uniform cyclic action with trapezoidal physical residual endpoint values.
- * A supplied harmonic reference integrates its own quadratic kernel exactly.
+ * SymmetricResidual integrates a PSD reference kernel; FrequencyFittedKinetic
+ * fits the untwisted harmonic trace while preserving stationary wells.
  * Cell and periodic-image semantics belong entirely to the potential callback.
  * Constraint columns are jointly orthonormal over all nodes; empty means none.
  * Returned force residuals are mass-coordinate action gradients divided by dt.
