@@ -301,7 +301,8 @@ void setUpProblemFromCon(
     std::vector<int>* z_out = nullptr, std::array<double, 9>* box_out = nullptr,
     const char* seed_archive_dir = nullptr,
     const char* environment_types_path = nullptr, bool check_gradient = false,
-    bool gp_nonperiodic = false, const char* curvature_mode = nullptr)
+    bool gp_nonperiodic = false, const char* curvature_mode = nullptr,
+    int report_level_override = -1)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -315,6 +316,8 @@ void setUpProblemFromCon(
     }
     (void)config_file;
 #endif
+    if (report_level_override >= 0)
+        parameters.report_level.value = report_level_override;
     if (curvature_mode && *curvature_mode) {
         parameters.curvature_mode.value = curvature_mode;
     }
@@ -642,6 +645,7 @@ struct CliArgs {
     int gp_anneal_every = 0;             // --gp-anneal-every (0 = on evidence)
     int gp_variance_subset = 0;  // --gp-variance-subset (-1 = footprint)
     int report_level = 2;        // --report-level <N>
+    bool report_level_provided = false;
     double dimer_imspe_soft_threshold = 0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
@@ -1395,6 +1399,7 @@ CliArgs parseCli(int argc, char** argv)
                    .help("report-level")
                    .handler([&](std::string_view value) {
                        args.report_level = std::max(0, parseCliInt(value));
+                       args.report_level_provided = true;
                    }));
 
     parser.add(Option("--dimer-imspe-soft-threshold")
@@ -2982,7 +2987,8 @@ static int runGprd(int argc, char** argv)
             nullableCStr(cli.orient_file), atomic_dimer, parameters, &archive_z,
             &archive_box, nullableCStr(cli.gp_seed_archive),
             nullableCStr(cli.gp_environment_types), cli.gp_fit_check_gradient,
-            cli.gp_nonperiodic, nullableCStr(cli.curvature_mode));
+            cli.gp_nonperiodic, nullableCStr(cli.curvature_mode),
+            cli.report_level_provided ? cli.report_level : -1);
         std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
                     validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);
