@@ -129,7 +129,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
     const Matrix referenceHessian = split ? options.harmonicReferenceHessian : Matrix::Zero(d,d);
     if (referenceHessian.rows()!=d || referenceHessian.cols()!=d)
         throw std::invalid_argument("Harmonic reference must match the mass dimension");
-    const HarmonicReference reference(referenceHessian,h);
+    const HarmonicReference reference(referenceHessian,h,options.referenceDiscretization);
     PotentialPathResult result;
     result.path = initial;
     auto coordinate = [&](const Nodes& p) {

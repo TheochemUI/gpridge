@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "HarmonicReference.h"
+#include "FrequencyFittedKinetic.h"
 #include <Eigen/Eigenvalues>
 #include <Eigen/Cholesky>
 #include <Eigen/QR>
@@ -49,9 +50,17 @@ Eigen::MatrixXd stationaryBathReference(
     return result;
 }
 HarmonicReference::HarmonicReference(Eigen::MatrixXd curvature, double duration)
+    : HarmonicReference(std::move(curvature),duration,ReferenceDiscretization::SymmetricResidual) {}
+HarmonicReference::HarmonicReference(Eigen::MatrixXd curvature, double duration,
+    ReferenceDiscretization discretization)
     : curvature_(std::move(curvature)) {
     if (!curvature_.rows()) throw std::invalid_argument("Nonempty reference required");
     symmetric(curvature_,curvature_.rows());
+    if(discretization==ReferenceDiscretization::FrequencyFittedKinetic) {
+        fitted_=true;kernel_=frequencyFittedKinetic(curvature_,duration);return;
+    }
+    if(discretization!=ReferenceDiscretization::SymmetricResidual)
+        throw std::invalid_argument("Unknown reference discretization");
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(curvature_);
     const double tolerance=128*std::numeric_limits<double>::epsilon()*curvature_.rows()*curvature_.norm();
     if (eigen.info()!=Eigen::Success || !eigen.eigenvalues().allFinite() ||
@@ -73,6 +82,17 @@ HarmonicLinkEvaluation HarmonicReference::evaluate(
         !std::isfinite(energyShift))
         throw std::invalid_argument("Finite mass-coordinate link values required");
     const double h=kernel_.duration;
+    if(fitted_) {
+        const Eigen::VectorXd difference=left-right;
+        HarmonicLinkEvaluation result;
+        result.action=.5*difference.dot(kernel_.L*difference)+
+            .5*h*((leftPotential.energy-energyShift)+(rightPotential.energy-energyShift));
+        result.leftGradient=kernel_.L*difference+.5*h*leftPotential.gradient;
+        result.rightGradient=-kernel_.L*difference+.5*h*rightPotential.gradient;
+        if(!std::isfinite(result.action)||!result.leftGradient.allFinite()||!result.rightGradient.allFinite())
+            throw std::overflow_error("Nonfinite frequency-fitted link action");
+        return result;
+    }
     const Eigen::VectorXd sum=left+right, difference=left-right;
     const Eigen::MatrixXd slow=kernel_.A-kernel_.L, fast=kernel_.A+kernel_.L;
     HarmonicLinkEvaluation result;
@@ -93,6 +113,13 @@ gaussian::Segment HarmonicReference::quadratic(
     symmetric(leftHessian,curvature_.rows());
     symmetric(rightHessian,curvature_.rows());
     auto result=kernel_;
+    if(fitted_) {
+        result.A+=.5*kernel_.duration*leftHessian;
+        result.rightA=kernel_.A+.5*kernel_.duration*rightHessian;
+        if(!result.A.allFinite()||!result.rightA.allFinite())
+            throw std::overflow_error("Nonfinite frequency-fitted link Hessian");
+        return result;
+    }
     result.A+=.5*kernel_.duration*(leftHessian-curvature_);
     result.rightA=kernel_.A+.5*kernel_.duration*(rightHessian-curvature_);
     if (!result.A.allFinite() || !result.rightA.allFinite())
