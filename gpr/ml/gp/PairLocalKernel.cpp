@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
+#include "../../numerics/PortableMath.h"
+
 #include "PairLocalKernel.h"
 
 #include <algorithm>
@@ -103,13 +105,13 @@ Weights weightsFromLogParameters(const Eigen::VectorXd& theta,
     if (!std::isfinite(theta(0))) return weights;
     weights.scalar_length = theta.size() == 2 && n_pt > 1;
     if (!weights.scalar_length && theta.size() != 1 + n_pt) return weights;
-    weights.magnitude = std::exp(theta(0));
+    weights.magnitude = numerics::exp(theta(0));
     weights.inverse_square.resize(n_pt);
     for (Eigen::Index t = 0; t < n_pt; ++t) {
         const double log_length =
             weights.scalar_length ? theta(1) : theta(1 + t);
         if (std::isnan(log_length)) return weights;
-        const double w = std::exp(-2.0 * log_length);
+        const double w = numerics::exp(-2.0 * log_length);
         if (!std::isfinite(w)) return weights;
         weights.inverse_square(t) = w;
     }
@@ -200,7 +202,7 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
     }
     g_ = gt_.colwise().sum().transpose();
     h_ = ht_.colwise().sum().transpose();
-    kernel_ = weights_.magnitude * std::exp(-s_t_.sum());
+    kernel_ = weights_.magnitude * numerics::exp(-s_t_.sum());
 }
 
 void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const

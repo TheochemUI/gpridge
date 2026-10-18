@@ -3,6 +3,8 @@
 // See LICENSE for details.
 #pragma once
 
+#include "../numerics/PortableMath.h"
+
 #include <Eigen/Core>
 #include <cmath>
 #include <limits>
@@ -17,7 +19,7 @@ namespace gpr::detail {
 inline bool logParametersAreRepresentable(const Eigen::VectorXd& theta)
 {
     for (Eigen::Index j = 0; j < theta.size(); ++j) {
-        const double value = std::exp(theta(j));
+        const double value = numerics::exp(theta(j));
         if (!(value > 0.0) || !std::isfinite(value)) return false;
     }
     return true;

@@ -12,6 +12,8 @@
 #ifndef SexpatCF_inl
 #define SexpatCF_inl
 
+#include "../numerics/PortableMath.h"
+
 namespace gpr {
 
 inline void SexpatCF::setMagnSigma2(double value)
@@ -36,9 +38,9 @@ inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
 inline void SexpatCF::setParameters(const Eigen::VectorXd& w)
 {
     auto& lengths = getLengthScaleRef();
-    magnSigma2 = std::exp(w(0));
+    magnSigma2 = numerics::exp(w(0));
     for (Eigen::Index n = 0; n < lengths.size(); ++n)
-        *(lengths.data() + n) = std::exp(w(n + 1));
+        *(lengths.data() + n) = numerics::exp(w(n + 1));
     clearDistanceCache();
 }
 
@@ -167,10 +169,10 @@ inline Eigen::VectorXd SexpatCF::combineParameters()
     const auto& lengths = getLengthScaleRef();
     Eigen::VectorXd res(1 + lengths.size());
 
-    res(0) = log(magnSigma2);
+    res(0) = numerics::log(magnSigma2);
 
     for (Eigen::Index n = 0; n < lengths.size(); ++n)
-        res(n + 1) = log(*(lengths.data() + n));
+        res(n + 1) = numerics::log(*(lengths.data() + n));
 
     // NOTE: Only magnSigma2 and lengths are packed, matching MATLAB
     // gpcf_sexpat_pak. Prior parameters are not part of the optimization

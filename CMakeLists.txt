@@ -5,7 +5,7 @@ if(TARGET gpr_optim)
     return()
 endif()
 
-project(gpr_optim VERSION 0.3.0 LANGUAGES CXX Fortran)
+project(gpr_optim VERSION 0.3.0 LANGUAGES C CXX Fortran)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -303,9 +303,42 @@ if(NOT _gpr_single_tree EQUAL 0)
     message(FATAL_ERROR "${_gpr_single_tree_err}")
 endif()
 
+# Private elementary functions for GP calculations. The object files are
+# embedded in both static and shared builds, with no libm symbol interposition.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/core-math/src/binary64/exp/exp.c")
+    set(_gpr_core_math_source "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/core-math")
+else()
+    include(FetchContent)
+    FetchContent_Declare(gpr_core_math_source
+        GIT_REPOSITORY https://gitlab.inria.fr/core-math/core-math.git
+        GIT_TAG dae5dd8c0d5bd2691b45de28c9edbe12f067c3d3
+        GIT_SUBMODULES "")
+    FetchContent_MakeAvailable(gpr_core_math_source)
+    set(_gpr_core_math_source "${gpr_core_math_source_SOURCE_DIR}")
+endif()
+add_library(gpr_core_math OBJECT
+    "${_gpr_core_math_source}/src/binary64/exp/exp.c"
+    "${_gpr_core_math_source}/src/binary64/log/log.c"
+    subprojects/packagefiles/core-math/PrivateLgamma.c)
+set_target_properties(gpr_core_math PROPERTIES
+    C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON
+    C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
+target_include_directories(gpr_core_math PRIVATE "${_gpr_core_math_source}")
+target_compile_definitions(gpr_core_math PRIVATE
+    cr_exp=gpr_core_exp cr_log=gpr_core_log cr_lgamma=gpr_core_lgamma)
+target_compile_options(gpr_core_math PRIVATE
+    -ffp-contract=off -fno-fast-math -fno-math-errno)
+include(CheckCCompilerFlag)
+check_c_compiler_flag(-mfma GPR_CORE_MATH_HAS_FMA)
+if(GPR_CORE_MATH_HAS_FMA)
+    target_compile_options(gpr_core_math PRIVATE -mfma)
+endif()
+
 # --- Library ---
 # Keep this list aligned with meson.build gpr_optim_sources (unconditional TUs).
 add_library(gpr_optim
+    $<TARGET_OBJECTS:gpr_core_math>
+    gpr/numerics/PortableMath.cpp
     backend/DistributionFunctions.cpp
     gpr/AtomicDimer.cpp
     gpr/AtomicDimerInit.cpp
@@ -554,7 +587,8 @@ if(GPR_OPTIM_BUILD_TESTS)
     endif()
     gpr_add_test(test_dimer tests/gpr/dimer/DimerTest.cpp)
     gpr_add_test(test_dimerrotrem tests/gpr/dimer/DimerRotRemTest.cpp)
-    gpr_add_test(test_gpr tests/gpr/ml/GaussianProcessRegressionTest.cpp)
+    gpr_add_test(test_gpr tests/gpr/ml/GaussianProcessRegressionTest.cpp
+        tests/gpr/numerics/PortableMathTest.cpp)
     gpr_add_test(test_precision_matrix tests/gpr/ml/PrecisionMatrixTest.cpp)
     gpr_add_test(test_scg tests/gpr/ml/SCGTest.cpp)
     gpr_add_test(test_rgmin_objective tests/gpr/ml/RgminObjectiveTest.cpp)
