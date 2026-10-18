@@ -333,17 +333,16 @@ TEST_F(GradientTest, MovingAtomGradientRejectsAnIndexPastTheMovingSet)
     aux::Gradient gradient;
     gpr::Coord x(1, 6);
     x.setZero();
+    gpr::FieldMatrixIdx dims(1, 1);
+    dims(0, 0) = 16;
     gpr::FieldMatrixd length_scale(1, 1);
     length_scale.setOnes();
-    gpr::FieldMatrixd field(1, 1);
-    gpr::Derivatives<gpr::FieldMatrixd*> derivatives{&field, nullptr, nullptr};
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> pairtype_derivatives;
-    std::vector<double> invr2;
-    std::vector<double> deriv2;
-    EXPECT_THROW(gradient.calculateGradientBetweenMovingAtoms(
-                     x, x, conf_info, length_scale, 0, 0, {5, 0},
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives_pt;
+    EXPECT_THROW(gradient.calculateDerivativesSameDim(
+                     x, x, conf_info, length_scale, dims,
                      OptionsForGradCalculation::D1, derivatives,
-                     pairtype_derivatives, invr2, deriv2),
+                     derivatives_pt),
                  std::invalid_argument);
 }
 
