@@ -1740,6 +1740,82 @@ TEST(GPNEBTest, AttachImageManifoldChartReusesMatchingAnchor)
     EXPECT_EQ(session.image_models[1].internalCoordinateChart(), nullptr);
 }
 
+// Four moving atoms with a dihedral 0-1-2-3, trained around a geometry where
+// it is defined. A probe that puts atoms 0, 1 and 2 on a line leaves the
+// dihedral undefined: the image drops its chart and predicts on the
+// Cartesian pair kernel instead of aborting the search.
+TEST(GPNEBTest, SessionImageDropsAChartUndefinedAtTheProbe)
+{
+    auto four_atoms = [] {
+        gpr::AtomsConfiguration cfg;
+        const gpr::Index_t n_atoms = 4;
+        cfg.positions.resize(1, 3 * n_atoms);
+        cfg.positions << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 1.5, 1.5, 0.0, 1.5,
+            1.5, 1.5;
+        cfg.is_frozen.resize(1, n_atoms);
+        cfg.is_frozen.setConstant(MOVING_ATOM);
+        cfg.id.resize(1, n_atoms);
+        cfg.id << 0, 1, 2, 3;
+        cfg.atomicNrs.resize(1, n_atoms);
+        cfg.atomicNrs.setConstant(1);
+        cfg.type.resize(1, n_atoms);
+        cfg.type.setZero();
+        cfg.atoms_mov.resize(n_atoms);
+        cfg.atoms_mov.type.resize(1, n_atoms);
+        cfg.atoms_mov.type.setZero();
+        for (gpr::Index_t i = 0; i < n_atoms; ++i)
+            gpr::coord::set(cfg.atoms_mov.positions, 0, i,
+                            gpr::coord::at(cfg.positions, i));
+        cfg.pairtype.resize(1, 1);
+        cfg.pairtype(0, 0) = 0;
+        cfg.n_pt = 1;
+        return cfg;
+    };
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [&](gpr::InputParameters& params,
+                           gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = four_atoms();
+    };
+    session.initializePerImage(3);
+
+    const Eigen::VectorXd base = four_atoms().positions.row(0);
+    for (int row = 0; row < 3; ++row) {
+        Eigen::VectorXd positions = base;
+        positions(11) += 0.05 * static_cast<double>(row + 1);
+        session.appendObservation(1, positions, 0.5 * positions.squaredNorm(),
+                                  0.1 * positions);
+    }
+    session.refitGP(true);
+
+    using gpr::geometry::PrimitiveInternal;
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, std::vector<char>{},
+        std::vector<PrimitiveInternal>{
+            PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(1, 2),
+            PrimitiveInternal::bond(2, 3), PrimitiveInternal::angle(0, 1, 2),
+            PrimitiveInternal::angle(1, 2, 3),
+            PrimitiveInternal::dihedral(0, 1, 2, 3)});
+    const auto chart =
+        std::make_shared<gpr::geometry::InternalCoordinateChart>(internals,
+                                                                 base);
+    ASSERT_TRUE(chart->valid());
+    ASSERT_TRUE(session.setImageInternalCoordinateChart(1, chart));
+    ASSERT_TRUE(session.imageModelEligibleForPrediction(1));
+
+    Eigen::VectorXd collinear = base;
+    collinear(0) = 1.5;
+    collinear(1) = -1.5;
+    gpr::Observation probe;
+    probe.R = collinear.transpose();
+    EXPECT_THROW((void)internals->values(collinear), std::invalid_argument);
+    ASSERT_NO_THROW(session.predictAtImage(1, probe));
+    EXPECT_EQ(session.image_models[1].internalCoordinateChart(), nullptr);
+    ASSERT_EQ(probe.E.size(), 1);
+    EXPECT_TRUE(probe.E.allFinite());
+    EXPECT_TRUE(probe.G.allFinite());
+}
+
 TEST(GPNEBTest, SessionImageRefitConditionsJointRowsOnTangentChart)
 {
     gpr::neb::ActiveLearningSession session;

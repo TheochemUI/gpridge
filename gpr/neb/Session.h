@@ -2176,26 +2176,54 @@ struct ActiveLearningSession {
     /// ~gp~.
     void predictAtImage(int i, gpr::Observation& probe)
     {
-        if (imageModelEligibleForPrediction(i)) {
-            auto model = acquireImageModel(i);
-            model.gp().calculatePotentialDispatched(probe);
-        } else {
-            auto model = acquireGlobalModel();
-            model.gp().calculatePotentialDispatched(probe);
-        }
+        withImageChartFallback(i, [&](gpr::GaussianProcessRegression& gp) {
+            gp.calculatePotentialDispatched(probe);
+        });
     }
 
     /// Per-image joint energy-and-gradient variance with global fallback.
     /// The returned Observation carries every channel used by acquisition.
     void observationVarianceAtImage(int i, gpr::Observation& probe)
     {
+        withImageChartFallback(i, [&](gpr::GaussianProcessRegression& gp) {
+            gp.calculateVarianceDispatched(probe);
+        });
+    }
+
+    /// Run ~use~ on image ~i~'s model, or on the global model when the image
+    /// has too few rows of its own. A chart is built from the primitives that
+    /// are defined along the path when it is attached; a training row or a
+    /// probe that puts three atoms of a dihedral on a line leaves that
+    /// primitive undefined, and the chart no longer describes the region the
+    /// model covers. The image then drops its chart and the call runs again on
+    /// the Cartesian pair kernel. An image without a chart passes the error
+    /// on unchanged.
+    template <typename Use>
+    void withImageChartFallback(int i, Use&& use)
+    {
         if (imageModelEligibleForPrediction(i)) {
-            auto model = acquireImageModel(i);
-            model.gp().calculateVarianceDispatched(probe);
-        } else {
-            auto model = acquireGlobalModel();
-            model.gp().calculateVarianceDispatched(probe);
+            withImageModel(i, std::forward<Use>(use));
+            return;
         }
+        auto model = acquireGlobalModel();
+        use(model.gp());
+    }
+
+    /// Run ~use~ on image ~i~'s model, dropping a chart that is undefined at
+    /// a row or probe and running again on the Cartesian pair kernel.
+    template <typename Use>
+    void withImageModel(int i, Use&& use)
+    {
+        try {
+            auto model = acquireImageModel(i);
+            use(model.gp());
+            return;
+        } catch (const std::invalid_argument&) {
+            if (!image_models[i].internalCoordinateChart()) throw;
+            image_models[i].clearInternalCoordinateChart();
+        }
+        auto model = acquireImageModel(i);
+        use(model.gp());
     }
 
     /// A row was removed from ~training_obs~ (rollback of speculative
