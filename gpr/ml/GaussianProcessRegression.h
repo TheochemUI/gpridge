@@ -2295,10 +2295,14 @@ public:
     }
     void calculateInlaModeLogBoundsForTesting(const Eigen::VectorXd& theta_seed,
                                               double min_lengthscale,
+                                              const EigenMatrix& x,
+                                              const Eigen::VectorXd& y,
                                               Eigen::VectorXd& lower,
                                               Eigen::VectorXd& upper) const
     {
-        calculateInlaModeLogBounds(theta_seed, min_lengthscale, lower, upper);
+        calculateInlaModeLogBounds(theta_seed, min_lengthscale,
+                                   inlaMaxLogMagnSigma2(x, y, theta_seed),
+                                   lower, upper);
     }
     [[nodiscard]] double inlaMinimumLengthScaleForTesting(double range_x) const
     {
@@ -4318,8 +4322,12 @@ protected:
         Eigen::VectorXd& ls_k);
     [[nodiscard]] bool canUseTrainingGeometryObjective() const noexcept;
     void optimizeLaplaceINLA(const Observation& observation);
+    [[nodiscard]] double inlaMaxLogMagnSigma2(
+        const EigenMatrix& x, const Eigen::VectorXd& y,
+        const Eigen::VectorXd& theta_seed) const;
     void calculateInlaModeLogBounds(const Eigen::VectorXd& theta_seed,
                                     double min_lengthscale,
+                                    double max_log_magn_sigma2,
                                     Eigen::VectorXd& lower,
                                     Eigen::VectorXd& upper) const;
     // Lower edge of the INLA length-scale box. Without the covalent floor
