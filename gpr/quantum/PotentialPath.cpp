@@ -86,7 +86,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
 {
     const auto n = initial.size();
     const Eigen::Index d = metric.dimension(), k = constraints.target.size();
-    if (!n || !potential.evaluate || !(options.duration > 0) ||
+    if (!n || (!potential.evaluate && !potential.evaluateBatch) || !(options.duration > 0) ||
         !std::isfinite(options.duration) || !(options.hbar > 0) ||
         !std::isfinite(options.hbar) || !(options.forceTolerance > 0) ||
         !std::isfinite(options.forceTolerance) ||
@@ -144,13 +144,21 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
             p[j] -= normals[j] * error;
     };
     enforce(result.path);
-    auto point = [&](const Vector& q) {
-        ++result.evaluations;
-        PotentialEvaluation value = potential.evaluate(metric.physical(q));
+    auto checkedPoint = [&](PotentialEvaluation value) {
         if (!std::isfinite(value.energy))
             throw std::runtime_error("Potential energy is not finite");
         value.gradient = metric.gradient(value.gradient);
         return value;
+    };
+    auto point = [&](const Vector& q) {
+        ++result.evaluations;
+        if (potential.evaluate)
+            return checkedPoint(potential.evaluate(metric.physical(q)));
+        ++result.batchEvaluations;
+        const auto values = potential.evaluateBatch({metric.physical(q)});
+        if (values.size()!=1)
+            throw std::runtime_error("Potential batch returned the wrong number of points");
+        return checkedPoint(values.front());
     };
     struct State {
         Nodes gradient, full, conditional;
@@ -162,13 +170,28 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
     auto evaluate = [&](const Nodes& p) {
         State state;
         state.normal = Vector::Zero(k);
-        for (const auto& q: p) {
-            const auto value = point(q);
+        std::vector<PotentialEvaluation> values;
+        const Vector endpointCoordinate = boundary.twist * p.front() + boundary.offset;
+        if (potential.evaluateBatch) {
+            Nodes physical;
+            for (const auto& q:p) physical.push_back(metric.physical(q));
+            physical.push_back(metric.physical(endpointCoordinate));
+            result.evaluations+=physical.size();
+            ++result.batchEvaluations;
+            values=potential.evaluateBatch(physical);
+            if (values.size()!=physical.size())
+                throw std::runtime_error("Potential batch returned the wrong number of points");
+            for (auto& value:values) value=checkedPoint(std::move(value));
+        } else {
+            for (const auto& q:p) values.push_back(point(q));
+            values.push_back(point(endpointCoordinate));
+        }
+        for (std::size_t j=0;j<n;++j) {
+            const auto& value = values[j];
             state.energies.push_back(value.energy);
             state.full.push_back(value.gradient);
         }
-        const auto endpoint =
-            point(boundary.twist * p.front() + boundary.offset);
+        const auto& endpoint = values.back();
         state.endpointEnergy = endpoint.energy;
         state.endpointGradient = endpoint.gradient;
         if (split) {
@@ -289,6 +312,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         item.evaluations = result.evaluations;
         item.hessianEvaluations = result.hessianEvaluations;
         item.searchHessianEvaluations = result.searchHessianEvaluations;
+        item.batchEvaluations = result.batchEvaluations;
         item.action = state.action;
         item.fullForce = state.fullForce;
         item.conditionalForce = state.conditionalForce;
