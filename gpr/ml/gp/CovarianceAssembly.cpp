@@ -1605,9 +1605,10 @@ const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
     if (fit_geometry_cache_.valid && fit_geometry_cache_.has_per_rank_subset) {
         auto& distributed = backend().distributed();
         distributed.initialize();
-        same_layout = fit_geometry_cache_grid_ == std::array<int, 4>{
-            distributed.nprow(), distributed.npcol(),
-            distributed.myrow(), distributed.mycol()};
+        same_layout =
+            fit_geometry_cache_grid_ ==
+            std::array<int, 4>{distributed.nprow(), distributed.npcol(),
+                               distributed.myrow(), distributed.mycol()};
     }
 #endif
     if (fit_geometry_cache_.valid && same_layout &&
@@ -1618,7 +1619,7 @@ const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
         fit_geometry_cache_indices_.size() == x_ind.size() &&
         fit_geometry_cache_indices_ == x_ind &&
         detail::sameSexpatGeometry(fit_geometry_cache_conf_,
-                                  sexpat_cov_func->getConfInfo()))
+                                   sexpat_cov_func->getConfInfo()))
         return &fit_geometry_cache_;
     releaseFitGeometry();
     if (!prepareTrainingKernelGeometry(x, x_ind, fit_geometry_cache_,
@@ -1635,7 +1636,7 @@ const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
     if (fit_geometry_cache_.has_per_rank_subset) {
         const auto& distributed = backend().distributed();
         fit_geometry_cache_grid_ = {distributed.nprow(), distributed.npcol(),
-                                   distributed.myrow(), distributed.mycol()};
+                                    distributed.myrow(), distributed.mycol()};
     }
 #endif
     return &fit_geometry_cache_;
