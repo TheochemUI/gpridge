@@ -25,10 +25,10 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <bit>
-#include <cstdint>
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <memory>
@@ -577,7 +577,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 covariance_owned.data(), covariance_owned.size());
         else
 #endif
-            covariance_fingerprint = fitComponentFingerprint(C.data(), C.size());
+            covariance_fingerprint =
+                fitComponentFingerprint(C.data(), C.size());
     }
 
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
@@ -832,18 +833,21 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         else
 #endif
             factor_fingerprint = fitComponentFingerprint(L.data(), L.size());
-        std::fprintf(stderr,
-                     "[map-objective] n=%lld covariance=%016llx constant=%016llx "
-                     "factor=%016llx data=%016llx solution=%016llx "
-                     "logdet_half=%.17g quadratic=%.17g prior=%.17g\n",
-                     static_cast<long long>(n),
-                     static_cast<unsigned long long>(covariance_fingerprint),
-                     static_cast<unsigned long long>(fitComponentFingerprint(
-                         constant_update.data(), constant_update.size())),
-                     static_cast<unsigned long long>(factor_fingerprint),
-                     static_cast<unsigned long long>(fitComponentFingerprint(y.data(), y.size())),
-                     static_cast<unsigned long long>(fitComponentFingerprint(b.data(), b.size())),
-                     zc, b.dot(b), eprior);
+        std::fprintf(
+            stderr,
+            "[map-objective] n=%lld covariance=%016llx constant=%016llx "
+            "factor=%016llx data=%016llx solution=%016llx "
+            "logdet_half=%.17g quadratic=%.17g prior=%.17g\n",
+            static_cast<long long>(n),
+            static_cast<unsigned long long>(covariance_fingerprint),
+            static_cast<unsigned long long>(fitComponentFingerprint(
+                constant_update.data(), constant_update.size())),
+            static_cast<unsigned long long>(factor_fingerprint),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(y.data(), y.size())),
+            static_cast<unsigned long long>(
+                fitComponentFingerprint(b.data(), b.size())),
+            zc, b.dot(b), eprior);
     }
     is_training_cov_matrix_evaluated = true;
     if (profile_energy_split) {
