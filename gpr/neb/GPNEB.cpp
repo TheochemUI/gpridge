@@ -9788,6 +9788,7 @@ GPNEBResult runGpOieNeb(
                   std::numeric_limits<int>::max()))
             : config.max_outer_iter;
     detail::OffBandResidualGuard off_band_residual_guard;
+    double oracle_step_length = config.lbfgs_max_move;
     for (int outer = 0; outer < outer_budget; ++outer) {
         // Soft geodesic heat prior: hand the session the live band
         // as the reference path; the next cadence refit
@@ -11305,22 +11306,94 @@ GPNEBResult runGpOieNeb(
             }
             if (measured_interior == interior_count &&
                 measured_band_force > config.conv_tol) {
-                const Eigen::VectorXd true_step = detail::limitBandMotion(
-                    band_objective.force(), band_objective.imageDof(),
-                    band_max_step);
-                if (true_step.size() == band_objective.positions().size() &&
-                    true_step.squaredNorm() > 0.0) {
+                const auto force_merit = [&]() {
+                    double sum = 0.0;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        sum += path.nebForce(i).squaredNorm();
+                    }
+                    return sum;
+                };
+                const double merit0 = force_merit();
+                const std::vector<Eigen::VectorXd> step_origin =
+                    snapshotPathPositions();
+                const double length_cap =
+                    band_max_step > 0.0 ? band_max_step : 0.1;
+                if (!(oracle_step_length > 0.0) ||
+                    oracle_step_length > length_cap) {
+                    oracle_step_length = length_cap;
+                }
+                bool accepted = false;
+                for (int attempt = 0; attempt < 6; ++attempt) {
+                    const Eigen::VectorXd true_step = detail::limitBandMotion(
+                        band_objective.force(), band_objective.imageDof(),
+                        oracle_step_length);
+                    if (true_step.size() !=
+                            band_objective.positions().size() ||
+                        !(true_step.squaredNorm() > 0.0)) {
+                        break;
+                    }
                     band_objective.setPositions(band_objective.positions() +
                                                 true_step);
-                    // The next outer otherwise reloads the climb snapshot
-                    // taken before this step and the oracle step is undone.
-                    // from_drift keeps this path: a certified best-climb
-                    // snapshot would otherwise replace it on the next outer.
+                    std::vector<Eigen::VectorXd> trial_points;
+                    trial_points.reserve(
+                        static_cast<std::size_t>(interior_count));
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        trial_points.push_back(path.image(i).positions);
+                    }
+                    std::vector<char> trial_measured;
+                    std::string trial_failure;
+                    const auto trial = evaluateTrialPoints(
+                        trial_points, oracle, nullptr, {},
+                        config.oracle_session_restart_requested,
+                        &config.batch_oracle, config.oracle_batch_chunk,
+                        trial_measured, trial_failure);
+                    result.oracle_calls +=
+                        static_cast<int>(trial_points.size());
+                    result.oracle_calls_outer +=
+                        static_cast<int>(trial_points.size());
+                    const bool all_measured =
+                        std::find(trial_measured.begin(), trial_measured.end(),
+                                  0) == trial_measured.end();
+                    if (all_measured) {
+                        for (int i = 0; i < static_cast<int>(trial_points.size());
+                             ++i) {
+                            path.image(i + 1).energy = trial[i].energy;
+                            path.image(i + 1).gradient = trial[i].gradient;
+                            path.image(i + 1).evaluated = true;
+                        }
+                        path.computeNEBForces();
+                        if (force_merit() < merit0) {
+                            for (int i = 0;
+                                 i < static_cast<int>(trial_points.size());
+                                 ++i) {
+                                appendObservation(
+                                    training_obs,
+                                    trial_points[static_cast<std::size_t>(i)],
+                                    trial[i].energy, trial[i].gradient);
+                            }
+                            accepted = true;
+                            oracle_step_length = std::min(
+                                length_cap, oracle_step_length * 1.2);
+                            break;
+                        }
+                    }
+                    (void)detail::restoreOiePathPositions(
+                        path, step_origin,
+                        /*preserve_climbing_marker=*/ci_active);
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        (void)detail::restoreObservedImageIfPresent(
+                            training_obs, path.image(i));
+                    }
+                    path.computeNEBForces();
+                    oracle_step_length =
+                        std::max(1.0e-4, oracle_step_length * 0.5);
+                }
+                if (accepted) {
                     recordLatestClimbRestartSnapshot(
                         detail::selectOieClimbingImageIndex(ci_active, path),
                         /*from_drift=*/true);
                 }
-                inner_exit = "true_step";
+                inner_exit = accepted ? "true_step" : "true_step_reject";
                 break;
             }
             auto measured_inverse_curvature =
