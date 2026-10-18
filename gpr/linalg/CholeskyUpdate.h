@@ -84,8 +84,8 @@ inline bool cholesky_rank_update(
         const int end = first + width;
         const int owner_row = (first / block) % grid_rows;
         const int owner_col = (first / block) % grid_cols;
-        const int local_first_col = state.local_index_for_global(
-            first, block, owner_col, grid_cols);
+        const int local_first_col =
+            state.local_index_for_global(first, block, owner_col, grid_cols);
         rotations[0] = 1.0;
         // Every pivot in this block depends only on its lower triangle and
         // the update entries in these rows. One owner forms the rotations;
@@ -118,10 +118,11 @@ inline bool cholesky_rank_update(
                 }
             }
         }
-        MPI_Bcast(rotations.data(), 1 + 2 * width, MPI_DOUBLE,
-                  comms.rank_of[static_cast<std::size_t>(owner_row) *
-                                    grid_cols + owner_col],
-                  state.world_comm());
+        MPI_Bcast(
+            rotations.data(), 1 + 2 * width, MPI_DOUBLE,
+            comms.rank_of[static_cast<std::size_t>(owner_row) * grid_cols +
+                          owner_col],
+            state.world_comm());
         if (rotations[0] == 0.0) {
             valid = false;
             break;
