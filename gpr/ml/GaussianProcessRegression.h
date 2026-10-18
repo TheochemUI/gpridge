@@ -2286,6 +2286,11 @@ public:
     {
         calculateInlaModeLogBounds(theta_seed, min_lengthscale, lower, upper);
     }
+    [[nodiscard]] double inlaMinimumLengthScaleForTesting(
+        double range_x) const
+    {
+        return inlaMinimumLengthScale(range_x);
+    }
     [[nodiscard]] bool computeInlaPosteriorModeForTesting(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, Eigen::VectorXd& theta_mode,
@@ -4288,6 +4293,11 @@ protected:
                                     double min_lengthscale,
                                     Eigen::VectorXd& lower,
                                     Eigen::VectorXd& upper) const;
+    // Lower edge of the INLA length-scale box. Without the covalent floor
+    // this is a thousandth of the descriptor diameter, which is shorter
+    // than one band step and the mode sits on it. With the floor it is at
+    // least the smallest 1/r_bond of the active pair types.
+    [[nodiscard]] double inlaMinimumLengthScale(double range_x) const;
     bool computeInlaPosteriorMode(const EigenMatrix& x,
                                   const Eigen::VectorXd& x_ind,
                                   const Eigen::VectorXd& y,
