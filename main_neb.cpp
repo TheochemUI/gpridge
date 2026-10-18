@@ -3019,11 +3019,34 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
                               tmpl->angles[2]};
     const int n_images = result.path->numImages();
     const auto n_atoms = tmpl->num_atoms;
+    int n_moving = 0;
+    for (std::size_t a = 0; a < n_atoms; ++a)
+        if (!tmpl->atoms[a].is_fixed) ++n_moving;
 
     bool ok = true;
     for (int i = 0; i < n_images && ok; ++i) {
         const auto& im = result.path->image(i);
-        if (im.positions.size() != static_cast<Eigen::Index>(3 * n_atoms)) {
+        std::vector<double> expanded;
+        const double* placed = im.positions.data();
+        if (im.positions.size() == static_cast<Eigen::Index>(3 * n_moving) &&
+            n_moving > 0 && n_moving != static_cast<int>(n_atoms)) {
+            expanded.assign(3 * n_atoms, 0.0);
+            int moving = 0;
+            for (std::size_t a = 0; a < n_atoms; ++a) {
+                if (tmpl->atoms[a].is_fixed) {
+                    expanded[3 * a + 0] = tmpl->atoms[a].x;
+                    expanded[3 * a + 1] = tmpl->atoms[a].y;
+                    expanded[3 * a + 2] = tmpl->atoms[a].z;
+                } else {
+                    expanded[3 * a + 0] = im.positions[3 * moving + 0];
+                    expanded[3 * a + 1] = im.positions[3 * moving + 1];
+                    expanded[3 * a + 2] = im.positions[3 * moving + 2];
+                    ++moving;
+                }
+            }
+            placed = expanded.data();
+        } else if (im.positions.size() !=
+                   static_cast<Eigen::Index>(3 * n_atoms)) {
             std::cerr << "write-con: image " << i << " has "
                       << im.positions.size() / 3 << " atoms, template has "
                       << n_atoms << "\n";
@@ -3062,9 +3085,9 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
                 (z >= 1 && z <= 103) ? kElementSymbols[z] : "X";
             const uint64_t atom_id = ids_row ? (*ids_row)[a] : atom.atom_id;
             if (readcon::rkr_frame_add_atom(
-                    builder, symbol, im.positions[3 * a],
-                    im.positions[3 * a + 1], im.positions[3 * a + 2],
-                    atom.is_fixed, atom_id, atom.mass) != 0) {
+                    builder, symbol, placed[3 * a], placed[3 * a + 1],
+                    placed[3 * a + 2], atom.is_fixed, atom_id,
+                    atom.mass) != 0) {
                 ok = false;
             }
         }
