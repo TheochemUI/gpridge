@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "gpr/quantum/PotentialPath.h"
 #include <gtest/gtest.h>
+#include <Eigen/LU>
 #include <cmath>
 #include <stdexcept>
 
@@ -122,8 +123,51 @@ TEST(PotentialPath, BoundedFailureRetainsPathAndMeasuredState) {
     const auto out=optimizePotentialPath(problem.initial,problem.metric,quartic(false,true),problem.boundary,problem.constraints,problem.options);
     EXPECT_FALSE(out.converged);EXPECT_FALSE(out.failure.empty());EXPECT_EQ(out.iterations,0u);
     EXPECT_EQ(out.path.size(),problem.initial.size());EXPECT_EQ(out.energies.size(),out.path.size());
-    EXPECT_EQ(out.evaluations,out.path.size());ASSERT_EQ(out.history.size(),1u);
+    EXPECT_EQ(out.evaluations,out.path.size()+1);ASSERT_EQ(out.history.size(),1u);
     EXPECT_GT(out.fullForce,problem.options.forceTolerance);
     for(const auto& q:out.path)EXPECT_TRUE(q.allFinite());
+}
+
+TEST(PotentialPath, AffineBoundaryActionGradientAndNewtonMatchIndependentQuadratic) {
+    const int d=2,n=3,total=d*n;const double duration=1.7,h=duration/n;
+    V masses(d),origin(d),translation(d),linear(d);masses<<2,5;origin<<.4,-.7;translation<<.1,-.2;linear<<-.3,.2;
+    const V roots=masses.array().sqrt().matrix();MassMetric metric(masses,origin);
+    M rotation(d,d);rotation<<std::cos(.6),-std::sin(.6),std::sin(.6),std::cos(.6);
+    const M physicalLinear=roots.cwiseInverse().asDiagonal()*rotation*roots.asDiagonal();
+    const auto boundary=physicalPathBoundary(metric,physicalLinear,translation);
+    M curvature(d,d);curvature<<3,.7,.7,1.5;
+    PathPotential p;p.evaluate=[&](const V& x){return PotentialEvaluation{.5*x.dot(curvature*x)+linear.dot(x),V(curvature*x+linear)};};
+    p.hessian=[&](const V&){return M(curvature);};
+    V flat(total);flat<<.3,-.2,.5,.1,-.4,.6;
+    std::vector<V> initial;for(int j=0;j<n;++j)initial.push_back(flat.segment(j*d,d));
+    auto action=[&](const V& q){double sum=0;std::vector<V> physical;
+        for(int j=0;j<n;++j)physical.push_back(origin+q.segment(j*d,d).cwiseQuotient(roots));
+        physical.push_back(physicalLinear*physical.front()+translation);
+        for(int j=0;j<=n;++j){const double weight=(j==0||j==n)?.5:1.;
+            sum+=h*weight*(.5*physical[j].dot(curvature*physical[j])+linear.dot(physical[j]));}
+        for(int j=0;j<n;++j){const V left=q.segment(j*d,d);
+            const V right=j+1<n?V(q.segment((j+1)*d,d)):V((physical.back()-origin).cwiseProduct(roots));
+            sum+=(right-left).squaredNorm()/(2*h);}return sum;};
+    PotentialPathOptions options;options.duration=duration;options.maximumIterations=0;
+    const auto measured=optimizePotentialPath(initial,metric,p,boundary,{},options);
+    EXPECT_NEAR(measured.action,action(flat),1e-13);
+    for(int axis=0;axis<total;++axis){V plus=flat,minus=flat;plus[axis]+=1e-5;minus[axis]-=1e-5;
+        EXPECT_NEAR(h*measured.fullGradient[axis/d][axis%d],(action(plus)-action(minus))/(2e-5),2e-9);}
+    M dense=M::Zero(total,total);V affine=V::Zero(total);
+    for(int j=0;j<=n;++j){M map=M::Zero(d,total);V base=origin;
+        if(j<n)map.block(0,j*d,d,d)=roots.cwiseInverse().asDiagonal();
+        else{map.leftCols(d)=physicalLinear*roots.cwiseInverse().asDiagonal();base=physicalLinear*origin+translation;}
+        const double weight=(j==0||j==n)?.5:1.;dense+=h*weight*map.transpose()*curvature*map;
+        affine+=h*weight*map.transpose()*(curvature*base+linear);}
+    for(int j=0;j<n;++j){M link=M::Zero(d,total);link.block(0,j*d,d,d)-=M::Identity(d,d);V offset=V::Zero(d);
+        if(j+1<n)link.block(0,(j+1)*d,d,d)+=M::Identity(d,d);
+        else{link.leftCols(d)+=rotation;offset=roots.cwiseProduct(physicalLinear*origin+translation-origin);}
+        dense+=link.transpose()*link/h;affine+=link.transpose()*offset/h;}
+    const V oracle=dense.fullPivLu().solve(-affine);
+    options.maximumIterations=1;options.maximumStep=100;options.forceTolerance=1e-10;
+    const auto optimized=optimizePotentialPath(initial,metric,p,boundary,{},options);
+    ASSERT_TRUE(optimized.converged)<<optimized.failure;EXPECT_EQ(optimized.acceptedSteps,1u);
+    for(int j=0;j<n;++j)EXPECT_LT((optimized.path[j]-oracle.segment(j*d,d)).norm(),1e-11);
+    EXPECT_LE(optimized.fullForce,1e-10);EXPECT_EQ(optimized.hessianEvaluations,static_cast<std::size_t>(n+1));
 }
 }
