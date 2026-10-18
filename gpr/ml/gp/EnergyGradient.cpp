@@ -399,9 +399,10 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
     if (n_obs > 0 && hssvd_objective_pending_descriptor_[2] == n_obs) {
         EigenMatrix lower = backend().distributed().gather(
             hssvd_objective_pending_owned_.data(),
-            hssvd_objective_pending_descriptor_.data(),
-            static_cast<int>(n_obs), static_cast<int>(n_obs));
-        hssvd_objective_pending_covariance_ = lower.selfadjointView<Eigen::Lower>();
+            hssvd_objective_pending_descriptor_.data(), static_cast<int>(n_obs),
+            static_cast<int>(n_obs));
+        hssvd_objective_pending_covariance_ =
+            lower.selfadjointView<Eigen::Lower>();
         std::vector<double>().swap(hssvd_objective_pending_owned_);
         hssvd_objective_pending_descriptor_.fill(0);
     }
@@ -553,8 +554,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             : 0.0;
 
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        !use_correction_ && (distributed_covariance ||
-                            (C.rows() == C.cols() && C.rows() == y.size()))) {
+        !use_correction_ &&
+        (distributed_covariance ||
+         (C.rows() == C.cols() && C.rows() == y.size()))) {
         const double total_sigma2 =
             (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
         if (total_sigma2 > 0.0) {
@@ -577,9 +579,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             const bool chol_ok =
 #ifdef GPR_LINALG_SCALAPACK
                 (distributed_covariance
-                     ? backend().cholesky_distributed(std::move(covariance_owned),
-                                                      covariance_descriptor,
-                                                      static_cast<int>(x.rows()), L)
+                     ? backend().cholesky_distributed(
+                           std::move(covariance_owned), covariance_descriptor,
+                           static_cast<int>(x.rows()), L)
                      : backend().cholesky(C, L)) &&
 #else
                 backend().cholesky(C, L) &&
@@ -591,14 +593,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 double norm_squared = 0.0;
                 const int order = static_cast<int>(x.rows());
                 for (int col = 0; col < st_obj.local_cols(order); ++col) {
-                    const int j = st_obj.global_index_for_local(col, st_obj.block_size(),
-                                                               st_obj.mycol(), st_obj.npcol());
+                    const int j = st_obj.global_index_for_local(
+                        col, st_obj.block_size(), st_obj.mycol(),
+                        st_obj.npcol());
                     for (int row = 0; row < st_obj.local_rows(order); ++row) {
-                        const int i = st_obj.global_index_for_local(row, st_obj.block_size(),
-                                                                   st_obj.myrow(), st_obj.nprow());
+                        const int i = st_obj.global_index_for_local(
+                            row, st_obj.block_size(), st_obj.myrow(),
+                            st_obj.nprow());
                         if (i < j) continue;
-                        const double value = pending_owned[row + static_cast<std::size_t>(col) *
-                                                                 covariance_descriptor[8]];
+                        const double value =
+                            pending_owned[row + static_cast<std::size_t>(col) *
+                                                    covariance_descriptor[8]];
                         norm_squared += (i == j ? 1.0 : 2.0) * value * value;
                     }
                 }
@@ -631,24 +636,33 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
                     if (distributed_covariance) {
                         const int order = static_cast<int>(x.rows());
-                        for (int col = 0; col < st_obj.local_cols(order); ++col) {
-                            const int j = st_obj.global_index_for_local(col, st_obj.block_size(),
-                                                                       st_obj.mycol(), st_obj.npcol());
-                            for (int row = 0; row < st_obj.local_rows(order); ++row) {
-                                const int i = st_obj.global_index_for_local(row, st_obj.block_size(),
-                                                                           st_obj.myrow(), st_obj.nprow());
+                        for (int col = 0; col < st_obj.local_cols(order);
+                             ++col) {
+                            const int j = st_obj.global_index_for_local(
+                                col, st_obj.block_size(), st_obj.mycol(),
+                                st_obj.npcol());
+                            for (int row = 0; row < st_obj.local_rows(order);
+                                 ++row) {
+                                const int i = st_obj.global_index_for_local(
+                                    row, st_obj.block_size(), st_obj.myrow(),
+                                    st_obj.nprow());
                                 if (i >= j)
-                                    pending_owned[row + static_cast<std::size_t>(col) * covariance_descriptor[8]] +=
+                                    pending_owned
+                                        [row + static_cast<std::size_t>(col) *
+                                                   covariance_descriptor[8]] +=
                                         constant_update(i) * constant_update(j);
                             }
                         }
-                        hssvd_objective_pending_owned_ = std::move(pending_owned);
-                        std::copy_n(covariance_descriptor, 9,
-                                    hssvd_objective_pending_descriptor_.begin());
+                        hssvd_objective_pending_owned_ =
+                            std::move(pending_owned);
+                        std::copy_n(
+                            covariance_descriptor, 9,
+                            hssvd_objective_pending_descriptor_.begin());
                     } else
 #endif
                     {
-                        C.noalias() += constant_update * constant_update.transpose();
+                        C.noalias() +=
+                            constant_update * constant_update.transpose();
                         hssvd_objective_pending_covariance_ = std::move(C);
                     }
                     hssvd_objective_pending_permutation_ =
@@ -722,7 +736,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 }
             }
 #ifdef GPR_LINALG_SCALAPACK
-            if (distributed_covariance) covariance_owned = std::move(pending_owned);
+            if (distributed_covariance)
+                covariance_owned = std::move(pending_owned);
 #endif
         }
     }
