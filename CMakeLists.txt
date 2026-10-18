@@ -347,6 +347,8 @@ add_library(gpr_optim
     gpr/potentials/ActiveGP.cpp
     gpr/potentials/ActiveGPPotential.cpp
     gpr/potentials/EnginePotential.cpp
+    gpr/potentials/OracleBatch.cpp
+    gpr/potentials/AotiPackageIsa.cpp
     gpr/potentials/EngineRegistry.cpp
     gpr/potentials/NestedEngineOracle.cpp
     gpr/potentials/GprMeanPotential.cpp
@@ -375,12 +377,15 @@ add_library(gpr_optim
     gpr/dimer/Dimer.cpp
     gpr/irc/IRCDriver.cpp
     gpr/linalg/DenseLLTInverse.cpp
+    gpr/linalg/OzakiScheme.cpp
+    gpr/linalg/PredictProduct.cpp
     gpr/linalg/TwoStageEigen.cpp
     gpr/linalg/ArrowheadEigen.cpp
     gpr/linalg/CusolverInverse.cpp
     gpr/linalg/CusolverEigh.cpp
     gpr/linalg/TrainingProduct.cpp
     gpr/linalg/TrainingCholesky.cpp
+    gpr/linalg/schemeii/SchemeII.cpp
     gpr/linalg/ProbeExecutor.cpp
     gpr/linalg/MpiCommunicator.cpp
     gpr/linalg/BackendContext.cpp
@@ -485,7 +490,10 @@ if(GPR_OPTIM_ALLOCATOR STREQUAL "mimalloc")
 endif()
 target_link_libraries(gpr_optim PRIVATE ${CMAKE_DL_LIBS})
 # Periodic cutoff lists use linkcell; open axes use the potential's Vesin ABI.
-target_link_libraries(gpr_optim PRIVATE linkcell::cpp)
+# Name the compiled target so consumer link steps can locate its shared
+# library even when gpr_optim is shared and the dependency is private.
+target_link_libraries(gpr_optim PRIVATE linkcell::cpp linkcell::linkcell)
+target_link_options(gpr_optim PRIVATE "$<$<PLATFORM_ID:Linux>:LINKER:-z,defs>")
 if(TARGET rgpot::vesin)
     target_link_libraries(gpr_optim PRIVATE rgpot::vesin)
 else()
