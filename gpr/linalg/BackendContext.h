@@ -30,6 +30,9 @@ public:
     BackendContext& operator=(const BackendContext&) = delete;
 
     [[nodiscard]] MpiContext mpi() const;
+    /// Node rank count when known; the whole group gives a conservative
+    /// memory share without initializing a collective backend.
+    [[nodiscard]] int memorySharingRanks() const;
     [[nodiscard]] const LocalExecutor& local() const noexcept
     {
         return local_;
