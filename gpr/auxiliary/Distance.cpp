@@ -575,7 +575,7 @@ void addFarDipole(const double* x1, Eigen::Index x1_cols, Eigen::Index n1,
                   std::vector<gpr::FieldMatrixd>* per_type)
 {
     if (!(radius > 0.0) || n1 == 0 || n_frozen == 0) return;
-    const double* centre = x1 + 3 * atom;
+    const double* centre = farFieldCentre(conf, atom);
     const Eigen::Index n_pt = s2.cols();
     std::vector<std::array<double, 9>> tensor(static_cast<std::size_t>(n_pt));
     bool any = false;
@@ -604,7 +604,7 @@ void addFarDipole(const double* x1, Eigen::Index x1_cols, Eigen::Index n1,
         for (Eigen::Index m = 0; m < n2; ++m) {
             const double* right = x2 + m * x2_cols + 3 * atom;
             double delta[3];
-            box.displacement(right, left, delta);
+            farFieldDifference(box, centre, left, right, delta);
             for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
                 const auto& stored = tensor[static_cast<std::size_t>(pt)];
                 double block[3][3];
@@ -740,7 +740,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                                        conf_info.atoms_mov.type(0, j));
                 if (!isActivePairtype(pt, s2.cols())) continue;
                 if (far_field_radius_ > 0.0 && n1 > 0 &&
-                    farFromCentre(box, x1_data + 3 * j, froz_pos,
+                    farFromCentre(box, farFieldCentre(conf_info, j), froz_pos,
                                   far_field_radius_))
                     continue;
                 double s2_val = s2(0, pt);
@@ -897,7 +897,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                        conf_info.atoms_mov.type(0, j));
                 if (!isActivePairtype(pt, s2.cols())) continue;
                 if (far_field_radius_ > 0.0 && n1 > 0 &&
-                    farFromCentre(box, x1_data + 3 * j, froz_pos,
+                    farFromCentre(box, farFieldCentre(conf_info, j), froz_pos,
                                   far_field_radius_))
                     continue;
                 double s2_val = s2(0, pt);

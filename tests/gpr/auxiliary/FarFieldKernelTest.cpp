@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "gpr/auxiliary/Distance.h"
+#include "gpr/auxiliary/Gradient.h"
 #include "gpr/covariance_functions/SexpatCF.h"
 
 namespace {
@@ -77,6 +78,7 @@ void silicon(int cells, gpr::AtomsConfiguration& conf, gpr::Coord& reactant,
         reactant(0, a) = hopper[a];
         shifted(0, a) = hopper[a] + hop[a] / 6.0;
     }
+    conf.atoms_mov.positions = reactant;
 }
 
 double relative(double left, double right)
@@ -85,6 +87,85 @@ double relative(double left, double right)
 }
 
 }  // namespace
+
+TEST(FarFieldKernel, CovarianceIsIndependentOfBatchOrderAndPartition)
+{
+    gpr::AtomsConfiguration conf;
+    gpr::Coord reference, shifted;
+    silicon(3, conf, reference, shifted);
+    gpr::Coord queries(4, 3);
+    for (Eigen::Index i = 0; i < queries.rows(); ++i)
+        queries.row(i) = reference.row(0) +
+                         static_cast<double>(i) * (shifted - reference).row(0);
+    gpr::SexpatCF kernel;
+    kernel.setConfInfo(conf);
+    kernel.setLengthScale(0.3);
+    kernel.setMagnSigma2(1.0);
+    kernel.setFarFieldRadius(6.0);
+    gpr::FieldMatrixd full;
+    gpr::Coord right = queries;
+    kernel.calculateCovarianceMatrix(queries, right, full);
+    EXPECT_LT((full - full.transpose()).cwiseAbs().maxCoeff(), 1e-14);
+    for (Eigen::Index i = 0; i < queries.rows(); ++i) {
+        gpr::Coord one = queries.row(i);
+        right = queries;
+        gpr::FieldMatrixd block;
+        kernel.calculateCovarianceMatrix(one, right, block);
+        EXPECT_LT((block.row(0) - full.row(i)).cwiseAbs().maxCoeff(), 1e-14);
+    }
+    const Eigen::MatrixXd dense = full;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(dense);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    EXPECT_GE(spectrum.eigenvalues().minCoeff(), -1e-13);
+    gpr::Coord reversed = queries.colwise().reverse().eval();
+    right = queries;
+    gpr::FieldMatrixd permuted;
+    kernel.calculateCovarianceMatrix(reversed, right, permuted);
+    EXPECT_LT((permuted.colwise().reverse().eval() - full).cwiseAbs().maxCoeff(),
+              1e-14);
+}
+
+TEST(FarFieldKernel, FixedReferenceDerivativesMatchTheDistance)
+{
+    gpr::AtomsConfiguration conf{};
+    conf.n_pt = 1;
+    conf.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    conf.atoms_mov.positions = gpr::Coord::Zero(1, 3);
+    conf.atoms_froz_active.type = gpr::FieldMatrixIdx::Zero(1, 1);
+    conf.atoms_froz_active.positions = gpr::Coord::Zero(1, 3);
+    conf.atoms_froz_active.positions(0, 0) = 10.0;
+    gpr::Coord x = conf.atoms_mov.positions, y = x;
+    y(0, 0) = 1.0;
+    const gpr::FieldMatrixd lengths = gpr::FieldMatrixd::Ones(1, 1);
+    const gpr::FieldMatrixIdx dims = gpr::FieldMatrixIdx::Ones(1, 1);
+    aux::Distance distance;
+    aux::Gradient gradient;
+    distance.setFarFieldRadius(5.0);
+    gradient.setFarFieldRadius(5.0);
+    const auto value = [&](const gpr::Coord& a, const gpr::Coord& b) {
+        gpr::FieldMatrixd out;
+        distance.dist_at(a, b, conf, lengths, out, false);
+        return out(0, 0);
+    };
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> fields, per_type;
+    gradient.calculateDerivativesSameDim(
+        x, y, conf, lengths, dims, D1 | D2 | D12, fields, per_type);
+    const double h = 1e-4;
+    gpr::Coord xp = x, xm = x, yp = y, ym = y;
+    xp(0, 0) += h;
+    xm(0, 0) -= h;
+    yp(0, 0) += h;
+    ym(0, 0) -= h;
+    EXPECT_NEAR(fields.D1.at(0)(0, 0), (value(xp, y) - value(xm, y)) / (2 * h),
+                1e-12);
+    EXPECT_NEAR(fields.D2.at(0)(0, 0), (value(x, yp) - value(x, ym)) / (2 * h),
+                1e-12);
+    EXPECT_NEAR(fields.D12.at(0)(0, 0),
+                (value(xp, yp) - value(xp, ym) - value(xm, yp) + value(xm, ym)) /
+                    (4 * h * h),
+                1e-10);
+}
 
 TEST(FarFieldKernel, ZeroRadiusMatchesTheExactKernel)
 {
