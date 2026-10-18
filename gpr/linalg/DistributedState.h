@@ -16,6 +16,7 @@
 #include <array>
 #include <atomic>
 #include <cassert>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -853,6 +854,42 @@ public:
         // requested panel contains only a few columns of that block.
         int grid_rows = 0, grid_columns = 0, row = 0, column = 0;
         Cblacs_gridinfo(desc[1], &grid_rows, &grid_columns, &row, &column);
+        if (n == 1) {
+            // A vector has one owner for each bit pattern. Integer OR moves
+            // those patterns in one collective, preserving signed zeros and
+            // non-finite payloads without floating-point arithmetic.
+            std::vector<std::uint64_t> bits(static_cast<std::size_t>(m), 0);
+            if ((col0 / desc[5] + desc[7]) % grid_columns == column) {
+                const std::size_t local_column =
+                    (col0 / desc[5] / grid_columns) * desc[5] + col0 % desc[5];
+                for (int i = 0; i < m; ++i) {
+                    const int global_row = row0 + i;
+                    if ((global_row / desc[4] + desc[6]) % grid_rows != row)
+                        continue;
+                    const std::size_t local_row =
+                        (global_row / desc[4] / grid_rows) * desc[4] +
+                        global_row % desc[4];
+                    bits[static_cast<std::size_t>(i)] =
+                        std::bit_cast<std::uint64_t>(
+                            local[local_column * desc[8] + local_row]);
+                }
+            }
+            if (broadcast_result) {
+                MPI_Allreduce(MPI_IN_PLACE, bits.data(), m, MPI_UINT64_T,
+                              MPI_BOR, gpr_comm_);
+            } else if (is_root()) {
+                MPI_Reduce(MPI_IN_PLACE, bits.data(), m, MPI_UINT64_T, MPI_BOR,
+                           0, gpr_comm_);
+            } else {
+                MPI_Reduce(bits.data(), nullptr, m, MPI_UINT64_T, MPI_BOR, 0,
+                           gpr_comm_);
+                return EigenMatrix();
+            }
+            for (int i = 0; i < m; ++i)
+                global(i, 0) =
+                    std::bit_cast<double>(bits[static_cast<std::size_t>(i)]);
+            return global;
+        }
         const int coordinates[2] = {row, column};
         std::vector<int> owners(2 * nprocs_);
         MPI_Gather(coordinates, 2, MPI_INT, owners.data(), 2, MPI_INT, 0,
