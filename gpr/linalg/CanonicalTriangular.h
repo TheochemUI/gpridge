@@ -348,7 +348,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             ((static_cast<std::int64_t>(g.nb) * g.nb + 7) / 8 * 8) *
             sizeof(double);
         if (bytes > std::numeric_limits<std::int64_t>::max())
-            throw std::length_error("canonical substitution panels exceed addressable storage");
+            throw std::length_error(
+                "canonical substitution panels exceed addressable storage");
         requireWorkspaceBudget(st, "canonical substitution panels",
                                static_cast<std::int64_t>(bytes),
                                availableHostBudget());
@@ -575,7 +576,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             AlignedTile result(target);
             const int begin = group_complete ? group_first : step;
             for (int update_step = begin; update_step <= step; ++update_step) {
-                const Panel& p = panels[static_cast<std::size_t>(update_step % group)];
+                const Panel& p =
+                    panels[static_cast<std::size_t>(update_step % group)];
                 if (lower_rhs && j > p.k) continue;
                 const int width = g.span(p.k, n);
                 const auto row_slot = static_cast<std::size_t>(
