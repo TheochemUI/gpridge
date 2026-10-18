@@ -34,7 +34,7 @@ namespace linalg {
 
 using AvailableMemory = std::optional<std::int64_t>;
 
-namespace detail {
+namespace memory_budget_detail {
 
 // The most restrictive known limit controls allocation. A measured zero is
 // exhausted memory; only a missing value means that no limit was readable.
@@ -91,13 +91,13 @@ inline AvailableMemory readAvailableMemory(
     return available;
 }
 
-}  // namespace detail
+}  // namespace memory_budget_detail
 
 /// Node headroom restricted by every visible cgroup v2 ancestor. Null means
 /// unknown; zero means the allocation has exhausted a measured limit.
 inline AvailableMemory availableHostBudget()
 {
-    return detail::readAvailableMemory("/proc/meminfo", "/proc/self/cgroup",
+    return memory_budget_detail::readAvailableMemory("/proc/meminfo", "/proc/self/cgroup",
                                        "/sys/fs/cgroup");
 }
 
