@@ -10,7 +10,7 @@
 #include <sched.h>
 #endif
 
-#ifdef EIGEN_USE_BLAS
+#ifdef GPR_HAVE_OPENBLAS
 extern "C" int openblas_get_num_threads();
 extern "C" void openblas_set_num_threads(int);
 #endif
@@ -75,7 +75,7 @@ void configureLinalgThreads(int threads)
             ? 1
             : threads;
     Eigen::setNbThreads(product_threads);
-#ifdef EIGEN_USE_BLAS
+#ifdef GPR_HAVE_OPENBLAS
     openblas_set_num_threads(product_threads);
 #endif
     configured_threads.store(threads, std::memory_order_relaxed);
@@ -85,7 +85,7 @@ void configureProductThreads(int threads)
 {
     if (threads < 1) threads = 1;
     Eigen::setNbThreads(threads);
-#ifdef EIGEN_USE_BLAS
+#ifdef GPR_HAVE_OPENBLAS
     openblas_set_num_threads(threads);
 #endif
 }
@@ -115,7 +115,7 @@ int affinityCpuCount() noexcept
 
 int blasThreadCount() noexcept
 {
-#ifdef EIGEN_USE_BLAS
+#ifdef GPR_HAVE_OPENBLAS
     return openblas_get_num_threads();
 #else
     return 0;

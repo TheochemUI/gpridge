@@ -207,6 +207,7 @@ gpr_optim_deps += linkcell_dep
 openblas_uma_link_depends = []
 
 if get_option('use_openblas')
+    gpr_optim_args += ['-DGPR_HAVE_OPENBLAS']
     # Shared libopenblas exports cblas_sgemm_batch. Torch AOTI
     # aoti_torch_cpu_bmm_out -> mkl_gemm_batched binds that symbol
     # and OpenBLAS inner_small_matrix_thread SIGSEGVs at 0x160 on the
