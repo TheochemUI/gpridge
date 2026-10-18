@@ -559,7 +559,8 @@ TEST(GprdCliTest, ExplicitReportingLevelOverridesConfiguration)
     const auto bytes = serialized.asBytes();
     {
         std::ofstream output(config, std::ios::binary);
-        output.write(reinterpret_cast<const char*>(bytes.begin()), bytes.size());
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
         ASSERT_TRUE(output);
     }
 #else
@@ -569,9 +570,13 @@ TEST(GprdCliTest, ExplicitReportingLevelOverridesConfiguration)
         SCOPED_TRACE(requested);
         std::string level = std::to_string(requested);
         std::array<char*, 7> argv = {
-            const_cast<char*>("gprd"), const_cast<char*>("--pos"),
-            geometry.data(), const_cast<char*>("--config"), config.data(),
-            const_cast<char*>("--report-level"), level.data(),
+            const_cast<char*>("gprd"),
+            const_cast<char*>("--pos"),
+            geometry.data(),
+            const_cast<char*>("--config"),
+            config.data(),
+            const_cast<char*>("--report-level"),
+            level.data(),
         };
         const auto cli = parseCli(requested < 0 ? 5 : argv.size(), argv.data());
         ASSERT_EQ(cli.report_level_provided, requested >= 0);
