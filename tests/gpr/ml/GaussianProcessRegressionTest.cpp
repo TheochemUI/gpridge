@@ -8006,7 +8006,8 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryRejectsChangedKernelOperator)
     ASSERT_TRUE(kernel.usesGeodesicHeatKernel());
     EXPECT_EQ(model.fitGeometryFor(packed, indices), nullptr);
     TrainingKernelGeometry geometry;
-    EXPECT_FALSE(model.prepareTrainingKernelGeometry(packed, indices, geometry));
+    EXPECT_FALSE(
+        model.prepareTrainingKernelGeometry(packed, indices, geometry));
     kernel.clearGeodesicHeatKernel();
     ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
 
@@ -8019,7 +8020,8 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryRejectsChangedKernelOperator)
     ASSERT_TRUE(chart->valid());
     kernel.setManifoldChart(chart, 0.7);
     EXPECT_EQ(model.fitGeometryFor(packed, indices), nullptr);
-    EXPECT_FALSE(model.prepareTrainingKernelGeometry(packed, indices, geometry));
+    EXPECT_FALSE(
+        model.prepareTrainingKernelGeometry(packed, indices, geometry));
     kernel.clearManifoldChart();
     EXPECT_NE(model.fitGeometryFor(packed, indices), nullptr);
 }
