@@ -15,6 +15,7 @@ quantum = static_library('gpridge_quantum',
     '../../gpr/quantum/HarmonicReference.cpp',
     '../../gpr/quantum/AmplitudeContinuation.cpp',
     '../../gpr/quantum/SaddleFamilyRate.cpp',
+    '../../gpr/quantum/ConstrainedFamilyRate.cpp',
     '../../gpr/quantum/CyclicSoftMode.cpp',
     '../../gpr/quantum/BoundedStationaryBath.cpp',
     '../../gpr/quantum/CentralHessianColumns.cpp',
@@ -26,7 +27,7 @@ foreach name : ['GaussianSegments', 'GaussianTwistedTrace', 'GaussianTwistedRest
     program = executable('test_' + name, '../../tests/gpr/quantum/' + name + 'Test.cpp', dependencies: quantum_dep)
     test(name, program, timeout: 120)
 endforeach
-foreach name : ['PotentialPath', 'GaussianPolynomial', 'HarmonicReference', 'AmplitudeContinuation', 'SaddleFamilyRate', 'PhasePlaneAmplitude', 'CyclicSoftMode', 'BoundedStationaryBath', 'CentralHessianColumns', 'FrequencyFittedKinetic']
+foreach name : ['PotentialPath', 'GaussianPolynomial', 'HarmonicReference', 'AmplitudeContinuation', 'SaddleFamilyRate', 'ConstrainedFamilyRate', 'PhasePlaneAmplitude', 'CyclicSoftMode', 'BoundedStationaryBath', 'CentralHessianColumns', 'FrequencyFittedKinetic']
     program = executable('test_' + name, '../../tests/gpr/quantum/' + name + 'Test.cpp', dependencies: [quantum_dep, gtest])
     test(name, program, timeout: 120)
 endforeach
