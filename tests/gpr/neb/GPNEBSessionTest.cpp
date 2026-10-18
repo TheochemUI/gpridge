@@ -1803,12 +1803,22 @@ TEST(GPNEBTest, SessionImageDropsAChartUndefinedAtTheProbe)
     ASSERT_TRUE(session.setImageInternalCoordinateChart(1, chart));
     ASSERT_TRUE(session.imageModelEligibleForPrediction(1));
 
+    // Any other error is the caller's and leaves the chart in place.
+    EXPECT_THROW(session.withImageModel(
+                     1,
+                     [](gpr::GaussianProcessRegression&) {
+                         throw std::invalid_argument("not a chart domain error");
+                     }),
+                 std::invalid_argument);
+    EXPECT_EQ(session.image_models[1].internalCoordinateChart(), chart);
+
     Eigen::VectorXd collinear = base;
     collinear(0) = 1.5;
     collinear(1) = -1.5;
     gpr::Observation probe;
     probe.R = collinear.transpose();
-    EXPECT_THROW((void)internals->values(collinear), std::invalid_argument);
+    EXPECT_THROW((void)internals->values(collinear),
+                 gpr::geometry::UndefinedInternalCoordinate);
     ASSERT_NO_THROW(session.predictAtImage(1, probe));
     EXPECT_EQ(session.image_models[1].internalCoordinateChart(), nullptr);
     ASSERT_EQ(probe.E.size(), 1);

@@ -45,6 +45,7 @@
 #include "ObservationArchive.h"
 #include "OieOracleConsensus.h"
 #include "gpr/auxiliary/Distance.h"
+#include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
 
@@ -2196,8 +2197,9 @@ struct ActiveLearningSession {
     /// probe that puts three atoms of a dihedral on a line leaves that
     /// primitive undefined, and the chart no longer describes the region the
     /// model covers. The image then drops its chart and the call runs again on
-    /// the Cartesian pair kernel. An image without a chart passes the error
-    /// on unchanged.
+    /// the Cartesian pair kernel. Only an undefined primitive is recovered;
+    /// any other error, and any error on an image without a chart, passes on
+    /// unchanged.
     template <typename Use>
     void withImageChartFallback(int i, Use&& use)
     {
@@ -2218,7 +2220,7 @@ struct ActiveLearningSession {
             auto model = acquireImageModel(i);
             use(model.gp());
             return;
-        } catch (const std::invalid_argument&) {
+        } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
             if (!image_models[i].internalCoordinateChart()) throw;
             image_models[i].clearInternalCoordinateChart();
         }
