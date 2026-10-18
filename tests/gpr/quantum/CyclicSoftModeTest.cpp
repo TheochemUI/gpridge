@@ -28,7 +28,7 @@ TEST(CyclicSoftMode, CoupledQuarticEliminatesBothBathHarmonics) {
     EXPECT_NEAR(result.quarticCoefficient,b,2e-14);
     ASSERT_TRUE(result.positiveAmplitude.has_value());
     EXPECT_NEAR(*result.positiveAmplitude,std::sqrt(-a/(2*b)),2e-13);
-    EXPECT_NEAR(*result.actionChange,-n*h*a*a/(4*b),2e-14);
+    EXPECT_NEAR(*result.actionChange,-double(n)*h*a*a/(4*b),2e-14);
     EXPECT_NEAR(result.centroidResponse[1],-1./36,2e-14);
     EXPECT_NEAR(result.secondHarmonicResponse[1],-1./(4*(9+omega2)),2e-14);
     for(double phase:{0.,.17,.77}) {
