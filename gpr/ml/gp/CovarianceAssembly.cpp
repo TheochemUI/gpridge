@@ -1173,7 +1173,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         // available memory: a streamed block is three small matrix
         // products from the factors, cheaper than the walked build that
         // filled the cache in the first place.
-        const auto budget = geometryCacheBudgetBytes(backend().memorySharingRanks());
+        const auto budget =
+            geometryCacheBudgetBytes(backend().memorySharingRanks());
         const double n_joint = static_cast<double>(x.rows());
         const double working_set = 4.0 * n_joint * n_joint * sizeof(double);
         // With the pair-local tiles no consumer reads the cached block
@@ -1203,10 +1204,12 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     sexpat_cov_func->getConfInfo(), x_loc_0, out.factors);
             }
             if (std::getenv("GPR_GEOM_DEBUG"))
-                std::fprintf(stderr,
-                             "[geom] streamed geometry: cache would be %.2f GB "
-                             "against a %.2f GB budget\n",
-                             bytes / 1e9, budget ? static_cast<double>(*budget) / 1e9 : -1.0);
+                std::fprintf(
+                    stderr,
+                    "[geom] streamed geometry: cache would be %.2f GB "
+                    "against a %.2f GB budget\n",
+                    bytes / 1e9,
+                    budget ? static_cast<double>(*budget) / 1e9 : -1.0);
         }
     }
     auto build_derivative_geometry =
