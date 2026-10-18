@@ -76,30 +76,33 @@ void traceFitKernelArguments(const pairlocal::Geometry& geometry,
         pairlocal::weightsFromLogParameters(theta, geometry.n_pt);
     if (!weights.valid) return;
     recorded = true;
-    std::fprintf(stderr,
-                 "[map-kernel-input] geometry=%016llx gradient=%016llx "
-                 "theta=%016llx weights=%016llx magnitude=%a\n",
-                 static_cast<unsigned long long>(fitComponentFingerprint(
-                     geometry.q.data(), geometry.q.size())),
-                 static_cast<unsigned long long>(fitComponentFingerprint(
-                     geometry.grad.data(), geometry.grad.size())),
-                 static_cast<unsigned long long>(
-                     fitComponentFingerprint(theta.data(), theta.size())),
-                 static_cast<unsigned long long>(fitComponentFingerprint(
-                     weights.inverse_square.data(), weights.inverse_square.size())),
-                 weights.magnitude);
+    std::fprintf(
+        stderr,
+        "[map-kernel-input] geometry=%016llx gradient=%016llx "
+        "theta=%016llx weights=%016llx magnitude=%a\n",
+        static_cast<unsigned long long>(
+            fitComponentFingerprint(geometry.q.data(), geometry.q.size())),
+        static_cast<unsigned long long>(fitComponentFingerprint(
+            geometry.grad.data(), geometry.grad.size())),
+        static_cast<unsigned long long>(
+            fitComponentFingerprint(theta.data(), theta.size())),
+        static_cast<unsigned long long>(fitComponentFingerprint(
+            weights.inverse_square.data(), weights.inverse_square.size())),
+        weights.magnitude);
     Eigen::VectorXd distances = Eigen::VectorXd::Zero(geometry.n_pt);
     for (Eigen::Index i = 0; i < geometry.n_conf; ++i)
         for (Eigen::Index j = 0; j <= i; ++j) {
             distances.setZero();
             for (Eigen::Index f = 0;
                  f < static_cast<Eigen::Index>(geometry.pairs.size()); ++f) {
-                const auto type = geometry.pairs[static_cast<std::size_t>(f)].type;
+                const auto type =
+                    geometry.pairs[static_cast<std::size_t>(f)].type;
                 const double delta = geometry.q(i, f) - geometry.q(j, f);
                 distances(type) += weights.inverse_square(type) * delta * delta;
             }
             const double exponent = -distances.sum();
-            std::fprintf(stderr, "[map-kernel] i=%lld j=%lld exponent=%a value=%a\n",
+            std::fprintf(stderr,
+                         "[map-kernel] i=%lld j=%lld exponent=%a value=%a\n",
                          static_cast<long long>(i), static_cast<long long>(j),
                          exponent, weights.magnitude * std::exp(exponent));
         }
@@ -611,7 +614,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const bool trace_dense_fit = report_level >= 3 && mpiContext().nprocs == 1;
     std::uint64_t covariance_fingerprint = 0;
     if (trace_dense_fit) {
-        traceFitKernelArguments(geom.pair_local, sexpat_cov_func->combineParameters());
+        traceFitKernelArguments(geom.pair_local,
+                                sexpat_cov_func->combineParameters());
 #ifdef GPR_LINALG_SCALAPACK
         if (distributed_covariance)
             covariance_fingerprint = fitComponentFingerprint(
