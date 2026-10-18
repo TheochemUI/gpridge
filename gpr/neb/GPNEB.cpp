@@ -6031,6 +6031,19 @@ bool protectUnmeasuredOffBandProposal(
     return positionsCoincide(guard.positions, proposal);
 }
 
+bool releaseTrainedPendingAcquisition(ProposalAcquisitionTarget& acquisition,
+                                      const gpr::Observation& training,
+                                      bool residual_force_open)
+{
+    if (!residual_force_open || !acquisition ||
+        acquisition.positions.size() == 0 ||
+        !hasPosition(training, acquisition.positions)) {
+        return false;
+    }
+    acquisition.clear();
+    return true;
+}
+
 bool shouldPreferForceResidualRemeasure(const OieOracleTargetDecision& decision,
                                         double max_band_force,
                                         double force_tolerance) noexcept
@@ -10936,6 +10949,14 @@ GPNEBResult runGpOieNeb(
             !residual_force_open_pre_inner &&
             detail::shouldSkipOieInnerForUnresolvedForcePosterior(
                 force_posterior_resolved, current_band_acquisition_image);
+        if (detail::releaseTrainedPendingAcquisition(
+                pending_fixed_point.acquisition, training_obs,
+                residual_force_open_pre_inner) &&
+            config.verbose && log_rank == 0) {
+            neb_log() << "[gp_oie] outer=" << outer
+                      << " fixed-point: trained acquisition released while "
+                         "the band force is open\n";
+        }
         const bool skip_inner_for_pending_acquisition =
             detail::shouldSkipOieInnerForPendingAcquisition(
                 pending_fixed_point.acquisition,
