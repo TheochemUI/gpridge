@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <limits>
 #include <random>
 #include <sstream>
@@ -7749,6 +7750,101 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(subset.E.cols(), 2);
     EXPECT_DOUBLE_EQ(subset.E(0, 0), anchors.E(0, 0));
     EXPECT_DOUBLE_EQ(subset.E(0, 1), anchors.E(0, 3));
+}
+
+TEST_F(GaussianProcessRegressionTest, PairLocalCovarianceLeavesFallbackFactorsEmpty)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(true);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    ASSERT_TRUE(geometry.pair_local.valid);
+    ASSERT_NE(geometry.lazy_factors, nullptr);
+    EXPECT_EQ(geometry.factors.Q.size(), 0);
+    EXPECT_TRUE(geometry.factors.J.empty());
+    EXPECT_EQ(geometry.lazy_factors->factors.Q.size(), 0);
+    EXPECT_TRUE(geometry.lazy_factors->factors.J.empty());
+    EigenMatrix actual;
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        geometry, x1, x1_ind, actual, true, true));
+    EXPECT_EQ(geometry.lazy_factors->factors.Q.size(), 0);
+    EXPECT_TRUE(geometry.lazy_factors->factors.J.empty());
+    TrainingKernelGeometry eager = geometry;
+    eager.lazy_factors.reset();
+    ASSERT_TRUE(buildFactoredTrainingGeometry(
+        conf_info, geometry.x_loc_by_dim[0], eager.factors));
+    EigenMatrix expected;
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        eager, x1, x1_ind, expected, true, true));
+    EXPECT_EQ((actual - expected).norm(), 0.0);
+    std::weak_ptr<LazyFactoredTrainingGeometry> lifetime = geometry.lazy_factors;
+    geometry.clear();
+    EXPECT_TRUE(lifetime.expired());
+}
+
+TEST_F(GaussianProcessRegressionTest, LazyFallbackKeepsGeometryAndSupportsConcurrentReaders)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(true);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    ASSERT_NE(geometry.lazy_factors, nullptr);
+    const auto* block = geometry.find(1, 1);
+    ASSERT_NE(block, nullptr);
+    FactoredTrainingGeometry eager;
+    ASSERT_TRUE(buildFactoredTrainingGeometry(
+        conf_info, geometry.x_loc_by_dim[0], eager));
+    SexpatCF::CrossBlockGeometry expected;
+    ASSERT_TRUE(buildCrossBlockDerivativesFactored(
+        eager, block->block_n, block->block_m, block->derivative_options, expected));
+    auto changed = conf_info;
+    changed.pair_cutoff = 0.01;
+    changed.pair_cutoff_width = 0.002;
+    getSexpAtCovarianceFunction().setConfInfo(changed);
+    std::vector<std::future<SexpatCF::CrossBlockGeometry>> readers;
+    for (int reader = 0; reader < 4; ++reader) {
+        readers.push_back(std::async(std::launch::async, [&] {
+            SexpatCF::CrossBlockGeometry scratch;
+            if (resolveTrainingBlockGeometry(getSexpAtCovarianceFunction(),
+                                             geometry, *block, scratch) == nullptr)
+                return SexpatCF::CrossBlockGeometry{};
+            return scratch;
+        }));
+    }
+    for (auto& reader: readers) {
+        const auto actual = reader.get();
+        ASSERT_TRUE(actual.valid);
+        for (auto member: {&SexpatCF::CrossBlockGeometry::d1,
+                           &SexpatCF::CrossBlockGeometry::d2,
+                           &SexpatCF::CrossBlockGeometry::d12}) {
+            ASSERT_EQ((actual.*member).size(), (expected.*member).size());
+            for (std::size_t i = 0; i < (expected.*member).size(); ++i)
+                EXPECT_EQ(((actual.*member)[i] - (expected.*member)[i]).norm(), 0.0);
+        }
+    }
+    EXPECT_TRUE(geometry.lazy_factors->factors.valid);
+    EXPECT_EQ((geometry.lazy_factors->factors.Q - eager.Q).norm(), 0.0);
+}
+
+TEST_F(GaussianProcessRegressionTest, LazyFallbackPreservesObjectiveAndGradientExactly)
+{
+    const auto inputs = configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(true);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    TrainingKernelGeometry eager = geometry;
+    eager.lazy_factors.reset();
+    ASSERT_TRUE(buildFactoredTrainingGeometry(
+        conf_info, geometry.x_loc_by_dim[0], eager.factors));
+    double expected_energy = 0.0, actual_energy = 0.0;
+    Eigen::VectorXd expected_gradient, actual_gradient;
+    EnergyAndGradient expected(expected_energy, expected_gradient);
+    EnergyAndGradient actual(actual_energy, actual_gradient);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, eager, x1, x1_ind, inputs.y, expected);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, geometry, x1, x1_ind, inputs.y, actual);
+    EXPECT_EQ(expected_energy, actual_energy);
+    ASSERT_EQ(expected_gradient.size(), actual_gradient.size());
+    EXPECT_EQ((expected_gradient - actual_gradient).norm(), 0.0);
 }
 
 TEST_F(GaussianProcessRegressionTest,
