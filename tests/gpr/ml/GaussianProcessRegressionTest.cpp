@@ -15042,6 +15042,26 @@ TEST_F(PairMotionScaleTest, BarelyMovingPairSeedsAtTheChemicalScaleWhenFloored)
                 chemical, 1e-12);
 }
 
+TEST_F(PairMotionScaleTest, InlaLengthScaleFloorUsesTheCovalentScale)
+{
+    gpr::AtomsConfiguration conf = threeHydrogens();
+    conf.atomicNrs.resize(1, 3);
+    conf.atomicNrs.setConstant(1);
+    conf.type = conf.atoms_mov.type;
+    gpr::InputParameters params;
+    this->initialize(params, conf);
+    const double diameter = 10.0;
+    this->setLengthScaleSeedChemicalFloor(false);
+    EXPECT_NEAR(this->inlaMinimumLengthScaleForTesting(diameter),
+                diameter * 1.0e-3, 1.0e-15);
+    this->setLengthScaleSeedChemicalFloor(true);
+    const priors::CovalentBondPrior bond_prior(conf);
+    const double chemical = 1.0 / bond_prior.lengthScalePerPairtype()(0);
+    ASSERT_GT(chemical, diameter * 1.0e-3);
+    EXPECT_NEAR(this->inlaMinimumLengthScaleForTesting(diameter), chemical,
+                1.0e-12);
+}
+
 TEST_F(PairMotionScaleTest, ScaleMeasuresChangesOfEachPair)
 {
     gpr::Coord positions(2, 9);
