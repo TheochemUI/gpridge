@@ -6184,7 +6184,7 @@ NEBBandObjective::NEBBandObjective(NEBPath& path, std::function<bool()> refresh,
                                       geodesic_.frozen_positions.size());
             positions << moving, geodesic_.frozen_positions;
             return geometry::minimumPairDistance(positions, geodesic_.cell,
-                                                  geodesic_.n_atoms);
+                                                 geodesic_.n_atoms);
         };
         const double endpoint_floor =
             geodesic_.min_distance_ratio_limit *
