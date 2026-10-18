@@ -584,9 +584,9 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     (i - p.active_rows.front()) / g.nprow);
                 // Active columns are a prefix of this process column's tiles.
                 const auto col_slot = static_cast<std::size_t>(j / g.npcol);
-                const AlignedMap left(
+                const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> left(
                     p.panel_store.data() + p.row_offset[row_slot], bi, width);
-                const AlignedMap right(
+                const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> right(
                     p.solved_store.data() + p.col_offset[col_slot], width, bj);
                 result.map().noalias() -= left * right;
             }
