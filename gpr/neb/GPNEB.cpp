@@ -13401,6 +13401,30 @@ GPNEBResult runGpOieNeb(
                           << std::endl;
             }
         }
+        // A moved image with no training row blocks the oracle step, and a
+        // quiet variance leaves the selector at none. Buy that row.
+        if (local_oracle_decision.image_index < 0) {
+            int missing_image = -1;
+            double missing_force = -1.0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (detail::findRestorableObservationRow(
+                        training_obs, path.image(i)) >= 0) {
+                    continue;
+                }
+                const double force =
+                    path.nebForce(i).lpNorm<Eigen::Infinity>();
+                if (missing_image < 0 ||
+                    (std::isfinite(force) && force > missing_force)) {
+                    missing_image = i;
+                    missing_force = std::isfinite(force) ? force : 0.0;
+                }
+            }
+            if (missing_image > 0) {
+                local_oracle_decision.image_index = missing_image;
+                local_oracle_decision.arm =
+                    detail::OieOracleSelectionArm::CurrentChainPriority;
+            }
+        }
         const int local_worst_idx = local_oracle_decision.image_index;
         const bool local_oracle_target_from_rejected_arm =
             local_oracle_decision.selectedByRejectedProposal();
