@@ -1010,12 +1010,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     std::vector<double> observation_inverse;
                     if (_mpi_st.nprocs() > 1) {
                         const int zero = 0;
-                        const int local_rows = numroc_(
-                            &dk_n, &observation_block, &process_row, &zero,
-                            &process_rows);
-                        const int local_cols = numroc_(
-                            &dk_n, &observation_block, &process_col, &zero,
-                            &process_cols);
+                        const int local_rows =
+                            numroc_(&dk_n, &observation_block, &process_row,
+                                    &zero, &process_rows);
+                        const int local_cols =
+                            numroc_(&dk_n, &observation_block, &process_col,
+                                    &zero, &process_cols);
                         inverse_ld = std::max(1, local_rows);
                         const int context = _mpi_st.context();
                         int descriptor[9], info = 0;
@@ -1025,18 +1025,19 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         if (info != 0)
                             throw std::runtime_error(
                                 "cannot describe observation inverse blocks");
-                        _mpi_st.require_lp64(_mpi_st.cached_inv_desc(),
-                                             "observation inverse redistribution");
-                        _mpi_st.require_lp64(descriptor,
-                                             "observation inverse redistribution");
+                        _mpi_st.require_lp64(
+                            _mpi_st.cached_inv_desc(),
+                            "observation inverse redistribution");
+                        _mpi_st.require_lp64(
+                            descriptor, "observation inverse redistribution");
                         const std::int64_t entries =
                             static_cast<std::int64_t>(inverse_ld) * local_cols;
                         linalg::canonical::requireWorkspaceBudget(
                             _mpi_st, "observation inverse blocks",
                             entries * sizeof(double),
                             linalg::availableHostBudget());
-                        observation_inverse.resize(
-                            static_cast<std::size_t>(std::max<std::int64_t>(1, entries)));
+                        observation_inverse.resize(static_cast<std::size_t>(
+                            std::max<std::int64_t>(1, entries)));
                         Cpdgemr2d(dk_n, dk_n, inverse, 1, 1,
                                   _mpi_st.cached_inv_desc(),
                                   observation_inverse.data(), 1, 1, descriptor,
@@ -1079,7 +1080,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     const double shift =
                                         diagonal_nugget * diag(p, channel);
                                     cached_inverse_trace[elt].addProduct(
-                                        block[channel + channel * inverse_ld], shift);
+                                        block[channel + channel * inverse_ld],
+                                        shift);
                                     Bex[elt].addTripleProduct(alpha, shift,
                                                               alpha);
                                 }
