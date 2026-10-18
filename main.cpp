@@ -2357,6 +2357,13 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
         if (!report)
             throw std::runtime_error("cannot open GP fit report: " +
                                      report_path);
+        double reported_fit_seconds = fit_seconds;
+        // The fit completes when its slowest rank finishes. Each rank keeps
+        // its own phase durations in the detailed metrics below.
+        for (int rank = 0; rank < fit_ranks; ++rank)
+            reported_fit_seconds = std::max(
+                reported_fit_seconds,
+                all_metrics[rank * local_metrics.size()]);
         report << std::setprecision(17);
         const auto number = [&](double value) {
             if (std::isfinite(value))
@@ -2381,7 +2388,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
                << ",\n  \"observations\": " << observations.R.rows()
                << ",\n  \"optimizer_failed\": "
                << (gp->failedOptim() ? "true" : "false")
-               << ",\n  \"fit_seconds\": " << fit_seconds
+               << ",\n  \"fit_seconds\": " << reported_fit_seconds
                << ",\n  \"training_energy_rmse\": ";
         number(energy_rmse);
         report << ",\n  \"training_force_component_rmse\": ";
