@@ -16,7 +16,7 @@ TwistedConstraintStep solveTwistedConstraints(
   using Vector=Eigen::VectorXd;
   if (diagonal.empty() || gradient.size()!=diagonal.size() ||
       normals.size()!=diagonal.size() || !(coupling>0) || !std::isfinite(coupling) ||
-      !correction.size() || !correction.allFinite())
+      !correction.allFinite())
     throw std::invalid_argument("Invalid twisted constrained chain");
   const std::size_t n=diagonal.size();
   const Eigen::Index d=gradient.front().size(),k=correction.size();
