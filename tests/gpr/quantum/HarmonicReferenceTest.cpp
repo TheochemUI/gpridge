@@ -95,7 +95,7 @@ TEST(HarmonicReference, OwnActionHessianAndMeasureMatchAffineMassCoordinateOracl
     PotentialPathOptions options;options.duration=1.7;options.hbar=.8;
     options.maximumIterations=0;options.retainQuadratic=true;
     options.harmonicReferenceHessian=M(2,2);
-    options.harmonicReferenceHessian<<4,.6,.6,9;
+    options.harmonicReferenceHessian<<.4,.06,.06,.9;
     for(int n:{1,2,5}) {
         std::vector<V> path;
         for(int j=0;j<n;++j){V q(2);q<<.2+.03*j,-.1+.02*j;path.push_back(q);}
