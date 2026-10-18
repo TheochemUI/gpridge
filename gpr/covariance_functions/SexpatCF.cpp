@@ -804,6 +804,7 @@ bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
     unit_length_scale.setOnes();
 
     aux::Distance distance;
+    distance.setFarFieldRadius(far_field_radius_);
     std::vector<FieldMatrixd> distance_pt;
     distance.dist_at_vec(x1, x2, conf_info, unit_length_scale, distance_pt);
     if (distance_pt.size() != static_cast<std::size_t>(conf_info.n_pt)) {
@@ -833,6 +834,7 @@ bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
     }
 
     aux::Gradient grad_calculator;
+    grad_calculator.setFarFieldRadius(far_field_radius_);
     Derivatives<std::vector<FieldMatrixd>> derivatives;
     Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
 
@@ -886,6 +888,7 @@ bool SexpatCF::buildSharedDistanceForTrainingGeometry(
     FieldMatrixd unit_length_scale(1, conf_info.n_pt);
     unit_length_scale.setOnes();
     aux::Distance distance;
+    distance.setFarFieldRadius(far_field_radius_);
     std::vector<FieldMatrixd> distance_pt;
     distance.dist_at_vec(x_loc, x_loc, conf_info, unit_length_scale,
                          distance_pt);
@@ -944,6 +947,7 @@ bool SexpatCF::buildCrossBlockDerivativesOnly(
     };
 
     aux::Gradient grad_calculator;
+    grad_calculator.setFarFieldRadius(far_field_radius_);
     Derivatives<std::vector<FieldMatrixd>> derivatives;
     Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
 
@@ -2141,6 +2145,7 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     // thread_local scratch, as in the two-dimension sibling above.
     thread_local std::vector<FieldMatrixd> Cdm;
     thread_local aux::Gradient grad_calculator;
+    grad_calculator.setFarFieldRadius(far_field_radius_);
     thread_local std::vector<FieldMatrixd> dist_pt;
     thread_local std::vector<FieldMatrixd> DK_pt;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
@@ -2234,6 +2239,7 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     // cleared or fully overwritten below, so reuse is value-identical.
     thread_local std::vector<FieldMatrixd> Cdm;
     thread_local aux::Gradient grad_calculator;
+    grad_calculator.setFarFieldRadius(far_field_radius_);
     thread_local std::vector<FieldMatrixd> dist_pt;
     thread_local std::vector<FieldMatrixd> DK_pt;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
@@ -2352,6 +2358,7 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
     if (x2.size() == 0) x2 = x1;
 
     aux::Gradient grad_calculator;
+    grad_calculator.setFarFieldRadius(far_field_radius_);
     Derivatives<std::vector<FieldMatrixd>> derivatives;
     Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
     const uint8_t calc_options =
@@ -2402,6 +2409,7 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2(
     if (x2.size() == 0) x2 = x1;
 
     aux::Gradient grad_calculator;
+    grad_calculator.setFarFieldRadius(far_field_radius_);
     Derivatives<std::vector<FieldMatrixd>> derivatives;
     Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
     const uint8_t calc_options =
@@ -2586,6 +2594,7 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     // identical (pure allocation reuse). thread_local keeps scratch private
     // per thread under the OpenMP serial-oracle region.
     thread_local aux::Gradient grad_calculator;
+    grad_calculator.setFarFieldRadius(far_field_radius_);
     thread_local FieldMatrixd dist;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
@@ -2655,6 +2664,7 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
     // thread_local assembly scratch: see ginput2 above for the value-
     // identity argument. Cleared at entry so vector capacity is reused.
     thread_local aux::Gradient grad_calculator;
+    grad_calculator.setFarFieldRadius(far_field_radius_);
     thread_local FieldMatrixd dist;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
@@ -2732,6 +2742,7 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     // thread_local assembly scratch: see ginput2 above for the value-
     // identity argument. Cleared at entry so vector capacity is reused.
     thread_local aux::Gradient grad_calculator;
+    grad_calculator.setFarFieldRadius(far_field_radius_);
     thread_local FieldMatrixd dist;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
     thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
@@ -2841,6 +2852,7 @@ void SexpatCF::correlationDistances(const Coord& left, const Coord& right,
     }
     if (!usesManifoldChart()) {
         aux::Distance metric;
+        metric.setFarFieldRadius(far_field_radius_);
         metric.dist_at(left, right, configuration, lengthScale, distances);
         return;
     }
