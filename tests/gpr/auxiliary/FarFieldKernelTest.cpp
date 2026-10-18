@@ -187,7 +187,7 @@ TEST(FarFieldKernel, SupercellCost)
                                 scale * (shifted(0, a) - reactant(0, a));
             }
         }
-        gpr::aux::Distance exact, far;
+        aux::Distance exact, far;
         far.setFarFieldRadius(6.0);
         gpr::FieldMatrixd exact_sq, far_sq;
         const auto start_exact = std::chrono::steady_clock::now();
