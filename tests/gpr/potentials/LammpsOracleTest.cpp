@@ -131,7 +131,17 @@ TEST(LammpsOracle, EngineAgreesWithADirectLammpsRun)
         std::string line;
         std::string last;
         while (std::getline(log, line)) {
-            if (!line.empty() && line[0] >= '0' && line[0] <= '9') last = line;
+            const auto first = line.find_first_not_of(" \t");
+            if (first == std::string::npos) continue;
+            const std::string text = line.substr(first);
+            if (text.empty() || text[0] < '0' || text[0] > '9') continue;
+            std::istringstream probe(text);
+            double step = 0.0;
+            double energy = 0.0;
+            // The run footer starts with a percentage. The thermo row is
+            // step and potential energy, indented.
+            if (!(probe >> step >> energy)) continue;
+            last = text;
         }
         std::istringstream row(last);
         double step = 0.0;
