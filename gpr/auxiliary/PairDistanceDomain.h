@@ -18,15 +18,19 @@ namespace gpr::geometry {
 /// Shortest pair distance under the minimum image, the metric every contact
 /// floor, step cap and limiter in the band shares. One routine keeps a floor
 /// set from the endpoints and a floor enforced on a step in the same rounding.
+/// At least one atom of each pair lies before moving_count, when specified.
 inline double minimumPairDistance(const Eigen::VectorXd& positions,
-                                  const std::array<double, 9>& cell)
+                                  const std::array<double, 9>& cell,
+                                  Eigen::Index moving_count = -1)
 {
     if (positions.size() % 3 != 0 || !positions.allFinite()) return 0.0;
     const Eigen::Index count = positions.size() / 3;
     if (count < 2) return std::numeric_limits<double>::infinity();
+    if (moving_count < 0) moving_count = count;
+    moving_count = std::min(moving_count, count);
     const PairBox box(cell);
     double minimum = std::numeric_limits<double>::infinity();
-    for (Eigen::Index left = 0; left < count; ++left)
+    for (Eigen::Index left = 0; left < moving_count; ++left)
         for (Eigen::Index right = left + 1; right < count; ++right)
             minimum = std::min(
                 minimum, std::sqrt(box.dist2(positions.segment<3>(3 * left),
