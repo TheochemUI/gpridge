@@ -22,7 +22,7 @@ foreach name : ['GaussianSegments', 'GaussianTwistedTrace', 'GaussianTwistedRest
     program = executable('test_' + name, '../../tests/gpr/quantum/' + name + 'Test.cpp', dependencies: quantum_dep)
     test(name, program, timeout: 120)
 endforeach
-foreach name : ['PotentialPath', 'GaussianPolynomial', 'HarmonicReference', 'AmplitudeContinuation', 'SaddleFamilyRate']
+foreach name : ['PotentialPath', 'GaussianPolynomial', 'HarmonicReference', 'AmplitudeContinuation', 'SaddleFamilyRate', 'PhasePlaneAmplitude']
     program = executable('test_' + name, '../../tests/gpr/quantum/' + name + 'Test.cpp', dependencies: [quantum_dep, gtest])
     test(name, program, timeout: 120)
 endforeach
