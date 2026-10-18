@@ -409,7 +409,8 @@ int main(int argc, char** argv)
                 entryHash(st, covariance.data(), desc[8], o.n, o.n, true,
                           finite_covariance);
             if (!finite_covariance)
-                throw std::runtime_error("covariance contains nonfinite entries");
+                throw std::runtime_error(
+                    "covariance contains nonfinite entries");
 
             bool ok = true;
             gpr::EigenMatrix L;
@@ -447,7 +448,8 @@ int main(int argc, char** argv)
                                       false, finite_rhs)
                           : 0;
             if (!finite_rhs)
-                throw std::runtime_error("right-hand side contains nonfinite entries");
+                throw std::runtime_error(
+                    "right-hand side contains nonfinite entries");
             std::vector<double> work;
             std::vector<double> solve_times;
             // --rhs 0 skips the solves: the back substitution keeps a
