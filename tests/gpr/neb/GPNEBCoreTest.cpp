@@ -741,6 +741,38 @@ TEST(GPNEBTest, ContactFloorHoldsMovingAtomsOffFixedAtoms)
     }
 }
 
+TEST(GPNEBTest, SingleMovingAtomContactFloorUsesFixedNeighbors)
+{
+    const Eigen::Vector3d seed = Eigen::Vector3d::Zero();
+    const Eigen::Vector3d step(0.2, 0.0, 0.0);
+    const double onset =
+        gpr::priors::ZBLPriorMean::repulsionOnsetRadius(14, 14);
+    for (const double side: {0.0, 8.0}) {
+        gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+        options.n_atoms = 1;
+        options.min_distance_ratio_limit = 0.4;
+        options.atomic_numbers = {14};
+        options.cell = {side, 0, 0, 0, side, 0, 0, 0, side};
+        options.frozen_positions.resize(6);
+        options.frozen_positions << 3.0, 0, 0, 3.01, 0, 0;
+        options.frozen_atomic_numbers = {14, 14};
+        Eigen::VectorXd frame(9);
+        frame << seed, options.frozen_positions;
+        EXPECT_DOUBLE_EQ(
+            gpr::geometry::minimumPairDistance(frame, options.cell, 1), 3.0);
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        Eigen::VectorXd positions = seed;
+        for (int i = 0; i < 20; ++i) {
+            positions = objective.stepPositions(positions, step);
+            EXPECT_GE(3.0 - positions(0), onset - 1e-12);
+        }
+        EXPECT_NEAR(3.0 - positions(0), onset, 1e-12);
+        const Eigen::VectorXd opened = objective.stepPositions(positions, -step);
+        EXPECT_NEAR(opened(0), positions(0) - 0.2, 1e-12);
+    }
+}
+
 TEST(GPNEBTest, ElementPairContactFloorRatioAndCutoff)
 {
     const gpr::geometry::ElementPairContactFloor floor(0.3, {1, 1, 6, 8});
