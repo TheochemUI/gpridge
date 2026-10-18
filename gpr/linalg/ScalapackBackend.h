@@ -9,8 +9,6 @@
 #ifndef GPR_LINALG_SCALAPACKBACKEND_H_
 #define GPR_LINALG_SCALAPACKBACKEND_H_
 
-#include "../numerics/PortableMath.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "../numerics/PortableMath.h"
 #include "CanonicalTriangular.h"
 #include "CompensatedSum.h"
 #include "CovarianceEquilibration.h"
@@ -1763,9 +1762,9 @@ inline double log_det_cholesky(
                                                       st.myrow(), st.nprow());
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
-        local_sum.add(
-            numerics::log(st.cached_L()[static_cast<size_t>(local_i) +
-                                   static_cast<size_t>(local_j) * local_rows]));
+        local_sum.add(numerics::log(
+            st.cached_L()[static_cast<size_t>(local_i) +
+                          static_cast<size_t>(local_j) * local_rows]));
     }
 
     exact_sum_bcast(&local_sum, 1, st);
