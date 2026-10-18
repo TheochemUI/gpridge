@@ -2,6 +2,8 @@ project('gpridge-quantum-measurements', 'cpp', default_options: ['cpp_std=c++20'
 eigen = dependency('eigen3')
 gtest = dependency('gtest_main')
 mpi = dependency('mpi', language: 'cpp')
+threads = dependency('threads')
+add_project_arguments('-ffp-contract=off', language: 'cpp')
 root = include_directories('../..', '../../include')
 quantum = static_library('gpridge_quantum',
     '../../gpr/quantum/GaussianSegments.cpp',
@@ -21,4 +23,4 @@ foreach name : ['PotentialPath', 'GaussianPolynomial']
     program = executable('test_' + name, '../../tests/gpr/quantum/' + name + 'Test.cpp', dependencies: [quantum_dep, gtest])
     test(name, program, timeout: 120)
 endforeach
-executable('bench_quantum_paths', 'bench_quantum_paths.cpp', dependencies: [quantum_dep, mpi])
+executable('bench_quantum_paths', 'bench_quantum_paths.cpp', dependencies: [quantum_dep, mpi, threads])
