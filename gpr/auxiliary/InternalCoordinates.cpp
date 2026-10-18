@@ -85,7 +85,7 @@ double primitiveValue(const PrimitiveInternal& primitive,
         const auto b = atomPosition(x, primitive.atoms[1]);
         const double r = box.displacement(a, b).norm();
         if (r <= std::numeric_limits<double>::min()) {
-            throw std::invalid_argument(
+            throw UndefinedInternalCoordinate(
                 "internal coordinate bond has zero length");
         }
         return r;
@@ -98,7 +98,7 @@ double primitiveValue(const PrimitiveInternal& primitive,
         const auto v = box.displacement(b, c);
         const double denom = u.norm() * v.norm();
         if (denom <= std::numeric_limits<double>::min()) {
-            throw std::invalid_argument(
+            throw UndefinedInternalCoordinate(
                 "internal coordinate angle has zero-length leg");
         }
         return std::atan2(u.cross(v).norm(), u.dot(v));
@@ -113,7 +113,7 @@ double primitiveValue(const PrimitiveInternal& primitive,
         const double rv = v.norm();
         if (ru <= std::numeric_limits<double>::min() ||
             rv <= std::numeric_limits<double>::min()) {
-            throw std::invalid_argument(
+            throw UndefinedInternalCoordinate(
                 "internal coordinate linear bend has zero-length leg");
         }
         return primitive.reference.dot(u / ru + v / rv);
@@ -132,7 +132,7 @@ double primitiveValue(const PrimitiveInternal& primitive,
     const double denom = dx2.norm() * n1.dot(n2);
     const double norm2 = numer * numer + denom * denom;
     if (norm2 <= std::numeric_limits<double>::min()) {
-        throw std::invalid_argument(
+        throw UndefinedInternalCoordinate(
             "internal coordinate dihedral has degenerate plane");
     }
     return std::atan2(numer, denom);
@@ -154,7 +154,7 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const Eigen::Vector3d d = box.displacement(a, b);
         const double r = d.norm();
         if (r <= std::numeric_limits<double>::min()) {
-            throw std::invalid_argument(
+            throw UndefinedInternalCoordinate(
                 "internal coordinate bond has zero length");
         }
         addAtomGradient(gradient, ia, -d / r);
@@ -175,7 +175,7 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const double rv = v.norm();
         const double denom = ru * rv;
         if (denom <= std::numeric_limits<double>::min()) {
-            throw std::invalid_argument(
+            throw UndefinedInternalCoordinate(
                 "internal coordinate angle has zero-length leg");
         }
         const Eigen::Vector3d cross = u.cross(v);
@@ -204,7 +204,7 @@ void primitiveGradient(const PrimitiveInternal& primitive,
                     return;
                 }
             }
-            throw std::invalid_argument(
+            throw UndefinedInternalCoordinate(
                 "internal coordinate angle is collinear");
         }
         // Each end-atom derivative is perpendicular to its bond and
@@ -233,7 +233,7 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const double rv = v.norm();
         if (ru <= std::numeric_limits<double>::min() ||
             rv <= std::numeric_limits<double>::min()) {
-            throw std::invalid_argument(
+            throw UndefinedInternalCoordinate(
                 "internal coordinate linear bend has zero-length leg");
         }
         const Eigen::Vector3d uh = u / ru;
@@ -260,7 +260,7 @@ void primitiveGradient(const PrimitiveInternal& primitive,
     const Eigen::Vector3d dx3 = box.displacement(c, d);
     const double dx2_norm = dx2.norm();
     if (dx2_norm <= std::numeric_limits<double>::min()) {
-        throw std::invalid_argument(
+        throw UndefinedInternalCoordinate(
             "internal coordinate dihedral has zero central bond");
     }
     const Eigen::Vector3d n1 = dx1.cross(dx2);
@@ -269,7 +269,7 @@ void primitiveGradient(const PrimitiveInternal& primitive,
     const double denom_dihedral = dx2_norm * n1.dot(n2);
     const double atan_norm2 = numer * numer + denom_dihedral * denom_dihedral;
     if (atan_norm2 <= std::numeric_limits<double>::min()) {
-        throw std::invalid_argument(
+        throw UndefinedInternalCoordinate(
             "internal coordinate dihedral has degenerate plane");
     }
 
