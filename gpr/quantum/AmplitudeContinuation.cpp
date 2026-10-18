@@ -68,7 +68,7 @@ AmplitudeContinuationResult continuePotentialPathAmplitude(
     }
     result.bracketed=force(lower)<=0&&force(upper)>=0;
     if(!result.bracketed) {
-        result.failure="Native amplitude forces do not bracket an ascending positive root";
+        result.failure="Potential amplitude forces do not bracket an ascending positive root";
         return result;
     }
     for(auto index:{lower,upper})if(qualified(index)) {

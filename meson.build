@@ -443,6 +443,7 @@ gpr_optim_sources = files(
     'gpr/quantum/MidpointTaylorAction.cpp',
     'gpr/quantum/PotentialPath.cpp',
     'gpr/quantum/HarmonicReference.cpp',
+    'gpr/quantum/AmplitudeContinuation.cpp',
     'gpr/quantum/GaussianPolynomial.cpp',
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
@@ -1701,6 +1702,7 @@ if get_option('do_install')
             'MidpointTaylorAction.h',
             'PotentialPath.h',
             'HarmonicReference.h',
+            'AmplitudeContinuation.h',
             'GaussianPolynomial.h',
         ],
         'backend': [
