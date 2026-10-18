@@ -667,10 +667,10 @@ struct GPNEBConfig {
     bool use_lognormal_magn_prior = false;
     /// Population prior table (gpr/prior/PopulationPrior.h); empty is none.
     std::string gp_population_prior;
-    // Floor the per-pair length-scale seed and MAP anchor at the covalent
-    // descriptor scale (see
+    // Floor the per-pair length-scale seed, MAP anchor, and INLA box at
+    // the covalent descriptor scale (see
     // GaussianProcessRegression::setLengthScaleSeedChemicalFloor).
-    bool ls_seed_chemical_floor = false;
+    bool ls_seed_chemical_floor = true;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
     // Refit on every retained row after a failed subset fit; false keeps the

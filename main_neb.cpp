@@ -603,7 +603,7 @@ struct CliArgs {
     double scalefree_tau = 0.5;             // --scalefree-tau
     bool ls_prior = true;                   // --ls-prior (default on; Karvonen)
     bool lognormal_magn_prior = false;      // --gp-lognormal-magn-prior
-    bool ls_seed_chemical_floor = false;    // --gp-ls-seed-chemical-floor
+    bool ls_seed_chemical_floor = true;     // --gp-ls-seed-chemical-floor
     bool principled_nugget = true;          // --principled-nugget (Marchildon)
     bool subset_failure_escalation = true;  // --gp-subset-failure-escalation
     double gp_initial_log_move = 1.0;       // --gp-initial-log-move
@@ -1163,9 +1163,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "(PriorLogNormal) instead of the half-Student-t or half-Cauchy "
      "magnitude prior. Default false."},
     {"GP model", "--gp-ls-seed-chemical-floor <bool>",
-     "Floor each pair type's length-scale seed and MAP anchor at the "
-     "covalent descriptor scale 1/r_bond; the measured spread of a barely "
-     "moving pair otherwise seeds at ~0.003 A^-1. Default false."},
+     "Floor each pair type's length-scale seed, MAP anchor, and INLA "
+     "box at the covalent descriptor scale 1/r_bond. Without the floor "
+     "the INLA lower edge is a thousandth of the descriptor diameter and "
+     "the shortest length scale sits there, inside one band step. Default "
+     "true."},
     {"GP model", "--principled-nugget <bool>",
      "Marchildon-Zingg diagonal nugget. Default true."},
     {"GP model", "--gp-subset-failure-escalation <bool>",

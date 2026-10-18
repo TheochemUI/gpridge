@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../prior/CovalentBondPrior.h"
 #include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
 #include "../MapObjective.h"
@@ -141,6 +142,24 @@ rgmin_status_t inlaHess(void* user, const DLManagedTensorVersioned* x,
 }  // namespace
 #endif
 
+double GaussianProcessRegression::inlaMinimumLengthScale(
+    double range_x) const
+{
+    double floor = std::max(1.0e-6, range_x * 1.0e-3);
+    if (!ls_seed_chemical_floor_ || !std::isfinite(floor)) return floor;
+    const priors::CovalentBondPrior bond_prior(atoms_config);
+    const Eigen::VectorXd chemical =
+        bond_prior.lengthScalePerPairtype().cwiseInverse();
+    double covalent = 0.0;
+    for (Eigen::Index k = 0; k < chemical.size(); ++k) {
+        if (!std::isfinite(chemical(k)) || !(chemical(k) > 0.0)) continue;
+        covalent = covalent == 0.0 ? chemical(k)
+                                   : std::min(covalent, chemical(k));
+    }
+    if (covalent > 0.0) floor = std::max(floor, covalent);
+    return floor;
+}
+
 void GaussianProcessRegression::calculateInlaModeLogBounds(
     const Eigen::VectorXd& theta_seed, const double min_lengthscale,
     Eigen::VectorXd& lower, Eigen::VectorXd& upper) const
@@ -213,7 +232,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     unit_lengthscale.setConstant(1.0);
     distance.dist_at(x, x, atoms_config, unit_lengthscale, dist);
     const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
-    const double min_lengthscale = std::max(1.0e-6, range_x * 1.0e-3);
+    const double min_lengthscale = inlaMinimumLengthScale(range_x);
     Eigen::VectorXd lower;
     Eigen::VectorXd upper;
     calculateInlaModeLogBounds(theta_seed, min_lengthscale * 1.05, lower,
