@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
-#include "../../../gpr/numerics/PortableMath.h"
-
 #include <gtest/gtest.h>
+
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+
+#include "../../../gpr/numerics/PortableMath.h"
 
 namespace {
 // Reference values are rounded from evaluations at 200 decimal digits.
 // Hexadecimal arguments preserve the exact binary64 inputs.
 TEST(PortableMathTest, CovarianceExponentialsRoundExactly)
 {
-    EXPECT_EQ(std::bit_cast<std::uint64_t>(gpr::numerics::exp(-0x1.d3dfb7fa9ed1fp-1)),
-              std::bit_cast<std::uint64_t>(0x1.9a9d64b69e1dep-2));
-    EXPECT_EQ(std::bit_cast<std::uint64_t>(gpr::numerics::exp(-0x1.a7890bfd34465p-1)),
-              std::bit_cast<std::uint64_t>(0x1.bfc2367ed3251p-2));
+    EXPECT_EQ(
+        std::bit_cast<std::uint64_t>(gpr::numerics::exp(-0x1.d3dfb7fa9ed1fp-1)),
+        std::bit_cast<std::uint64_t>(0x1.9a9d64b69e1dep-2));
+    EXPECT_EQ(
+        std::bit_cast<std::uint64_t>(gpr::numerics::exp(-0x1.a7890bfd34465p-1)),
+        std::bit_cast<std::uint64_t>(0x1.bfc2367ed3251p-2));
     EXPECT_EQ(gpr::numerics::exp(0.0), 1.0);
     EXPECT_EQ(gpr::numerics::exp(1.0), 0x1.5bf0a8b145769p+1);
     EXPECT_EQ(gpr::numerics::exp(-1.0), 0x1.78b56362cef38p-2);

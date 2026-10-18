@@ -2,12 +2,12 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
-#include "../numerics/PortableMath.h"
-
 #include "PriorLogNormal.h"
 
 #include <cmath>
 #include <limits>
+
+#include "../numerics/PortableMath.h"
 
 namespace gpr {
 

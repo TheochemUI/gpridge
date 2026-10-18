@@ -10,11 +10,11 @@
  *     Company: SURFSara
  */
 
-#include "../numerics/PortableMath.h"
-
 #include "PriorSqrtt.h"
 
 #include <cmath>
+
+#include "../numerics/PortableMath.h"
 
 namespace gpr {
 
@@ -31,8 +31,8 @@ double PriorSqrtt::calculateLogPrior(const FieldMatrixd& x)
     for (Eigen::Index n = 0; n < x.size(); ++n) {
         double sqrt_x = sqrt(*(x.data() + n));
         lp += lg_half_nu_p1 - lg_half_nu - log_nu_pi_s2 -
-              half_nu_p1 *
-                  numerics::log(1. + (sqrt_x - mu) * (sqrt_x - mu) * nu_rec * s2_rec) -
+              half_nu_p1 * numerics::log(1. + (sqrt_x - mu) * (sqrt_x - mu) *
+                                                  nu_rec * s2_rec) -
               numerics::log(2. * sqrt_x);
     }
 

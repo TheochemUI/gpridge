@@ -1622,11 +1622,13 @@ if get_option('with_tests')
             ),
             timeout: 900,
             workdir: meson.project_source_root(),
-            env: environment({
-                'GPR_LAMMPS_ENGINE': lammps_engine_lib.full_path(),
-                'GPRD_BIN': gprd.full_path(),
-                'GPRN_BIN': gprn.full_path(),
-            }),
+            env: environment(
+                {
+                    'GPR_LAMMPS_ENGINE': lammps_engine_lib.full_path(),
+                    'GPRD_BIN': gprd.full_path(),
+                    'GPRN_BIN': gprn.full_path(),
+                },
+            ),
             depends: [lammps_engine_lib, gprd, gprn],
         )
     endif
