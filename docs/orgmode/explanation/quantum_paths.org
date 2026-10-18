@@ -32,7 +32,8 @@ boundary without prescribing an atom count or a material.
 and checks orthogonality there. A permutation exchanging unequal masses is not
 an orthogonal symmetry of the kinetic metric.
 
-The optimizer uses the uniform primitive action with \(h=\tau/N\):
+With an empty =harmonicReferenceHessian=, the optimizer uses the uniform
+primitive action with \(h=\tau/N\):
 
 \[
  S=\sum_{j=0}^{N-1}\frac{\|q_{j+1}-q_j\|^2}{2h}
@@ -48,6 +49,42 @@ endpoint Hessian includes \(P^TH(q_N)P\).
 Cell and minimum-image semantics belong to the supplied potential. A periodic
 adapter must use its native geometry library and cell convention. The path
 solver neither wraps coordinates by fractional rounding nor invents a cell.
+
+* One action, Hessian and link measure
+
+A primitive optimized action combined with an exact-segment fluctuation
+determinant is a hybrid diagnostic. Its two quadratic forms are different;
+separate Gaussian and optimizer tests do not certify that product as a rate.
+
+=QuantumHarmonicReference.h= defines a symmetric split using one fixed
+positive-semidefinite mass-weighted curvature \(H_0\). Write
+\(U(q)=V(q)-q^TH_0q/2\). The reference kernel supplies
+\(A_0=W_0\coth(hW_0)\), \(L_0=W_0\operatorname{csch}(hW_0)\) and the link action
+
+\[
+ s_h(q,z)=\tfrac12q^TA_0q+\tfrac12z^TA_0z-q^TL_0z
+                         +\tfrac h2[U(q)+U(z)].
+\]
+
+Set =harmonicReferenceHessian= to use that same action in the optimizer.
+Its derivatives retain matrix-valued neighbour couplings \(-L_0\), distinct
+left and right endpoint Hessians, the actual affine endpoint and its chain
+rule. A pure harmonic reference has an exact Gaussian integral at every mesh;
+a nonlinear residual still requires mesh convergence. This reference is a
+numerical splitting choice, not an inferred physical bath.
+
+With =retainQuadratic=true=, =fluctuationSegments= holds the optimized action's
+own Hessian links and original \(\log\det L_0\) measure, including for the
+primitive zero-reference case. The extra endpoint Hessian evaluations are
+included in the result's callback counts. Pass these links to the Gaussian
+trace or restricted-trace routines. An explicit =rightA= block is the right
+endpoint curvature; an empty block uses =A= at both ends. This describes a
+normalized link quadratic and does not assert that a nonlinear physical
+potential is harmonic along the link.
+
+Stationarity, slice measure, signed inertia and observable normalization still
+need separate qualification. No physical rate follows merely from selecting
+the coherent splitting.
 
 * Constraints and force acceptance
 
@@ -118,7 +155,7 @@ a molecule-specific label or a numerical cutoff.
 * C++ measurements
 
 The standalone Meson project in =bench/quantum= builds the production
-=gpr/quantum= sources directly, together with their eight test executables and
+=gpr/quantum= sources directly, together with their nine test executables and
 =bench_quantum_paths=. It requires Eigen, GoogleTest, MPI and threads from the
 chosen environment. On a build host:
 
@@ -143,6 +180,13 @@ Floating-point values agree to a scaled tolerance of \(10^{-12}\); callback
 counts and restricted inertia agree exactly. Every path meets the configured
 full residual tolerance \(10^{-8}\). Raw CSVs, compiler information, source
 hashes and test output are in =bench/quantum/evidence/839a46ffc=.
+
+That frozen benchmark used a primitive mean action and a midpoint exact-segment
+cofactor. Its measurements verify those components, not a common finite-grid
+Laplace integral. The benchmark source selects a fixed harmonic bath reference
+and consumes the returned action Hessian links; its cofactor callback counts
+include the retained-quadratic evaluations. Its measurements must be identified
+by their own source hashes and must not be substituted into the frozen CSVs.
 
 =measure.sbatch= runs this sweep from a frozen source stage and an existing
 Pixi environment prefix. It reserves four MPI tasks with two CPUs each and
