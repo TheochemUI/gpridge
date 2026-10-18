@@ -21,6 +21,10 @@ struct PathPotential {
     // energy/gradient residuals determine acceptance and convergence. Retained
     // fluctuation links always use hessian or force differences instead.
     std::function<Eigen::MatrixXd(const Eigen::VectorXd&)> searchHessian;
+    // Ordered physical-coordinate points, including the actual affine
+    // endpoint. A calculator may distribute this batch across MPI groups.
+    std::function<std::vector<PotentialEvaluation>(
+        const std::vector<Eigen::VectorXd>&)> evaluateBatch;
 };
 
 /** q = sqrt(mass) * (x-origin), with one positive mass per degree of freedom.
@@ -84,6 +88,7 @@ struct PotentialPathOptions {
 struct PathIteration {
     std::size_t iteration{}, evaluations{}, hessianEvaluations{};
     std::size_t searchHessianEvaluations{};
+    std::size_t batchEvaluations{};
     double action{}, fullForce{}, conditionalForce{}, constraintResidual{};
     double linearResidual{}, linearConstraintResidual{};
     Eigen::VectorXd normalForces, multipliers;
@@ -102,6 +107,7 @@ struct PotentialPathResult {
     std::size_t evaluations{}, hessianEvaluations{}, iterations{},
         acceptedSteps{};
     std::size_t searchHessianEvaluations{};
+    std::size_t batchEvaluations{};
     bool converged{}, fullStationarityQualified{},
         conditionalStationarityQualified{};
     std::string failure;
