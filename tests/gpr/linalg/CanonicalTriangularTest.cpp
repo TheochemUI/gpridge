@@ -543,6 +543,27 @@ void exerciseReductions(DistributedState& st, int n, int nb)
     st.invalidate_L();
 }
 
+void collectiveMemoryRefusal(DistributedState& st)
+{
+    canonical::requireWorkspaceBudget(st, "unknown workspace", 1024,
+                                       std::nullopt);
+    canonical::requireWorkspaceBudget(
+        st, "small workspace", 1024,
+        gpr::linalg::AvailableMemory{2048LL * st.node_ranks()});
+    for (int exhausted_rank = 0; exhausted_rank < st.nprocs(); ++exhausted_rank) {
+        const gpr::linalg::AvailableMemory available =
+            st.myrank() == exhausted_rank ? 0 : 2048LL * st.node_ranks();
+        bool refused = false;
+        try {
+            canonical::requireWorkspaceBudget(st, "limited workspace", 1024,
+                                               available);
+        } catch (const std::runtime_error&) {
+            refused = true;
+        }
+        check(refused, "every rank refuses a workspace when one rank has no memory");
+    }
+}
+
 void exactSumProperties()
 {
     using gpr::linalg::ExactSum;
@@ -599,6 +620,7 @@ int main(int argc, char** argv)
     st.initialize();
     g_rank = st.myrank();
     const int np = st.nprocs();
+    collectiveMemoryRefusal(st);
     exactSumProperties();
     for (int nb: {13, 16}) {
         for (int nprow = 1; nprow <= np; ++nprow) {
