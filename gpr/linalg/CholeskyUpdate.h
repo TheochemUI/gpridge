@@ -74,8 +74,9 @@ inline bool cholesky_rank_update(
     std::vector<double> row_update(static_cast<std::size_t>(rows));
     std::vector<double> rotations(
         1 + 2 * static_cast<std::size_t>(std::min(block, n)));
-    MPI_Comm row_comm = MPI_COMM_NULL;
-    MPI_Comm_split(state.world_comm(), proc_row, proc_col, &row_comm);
+    // Rotations reuse the grid's communication contexts across fits; a
+    // rank update changes the factor values and leaves its layout intact.
+    const auto comms = state.tile_communicators(state.cached_L_desc()[1]);
     double* factor = state.cached_L_mut();
     bool valid = true;
     for (int first = 0; first < n;) {
@@ -118,7 +119,9 @@ inline bool cholesky_rank_update(
             }
         }
         MPI_Bcast(rotations.data(), 1 + 2 * width, MPI_DOUBLE,
-                  owner_row * grid_cols + owner_col, state.world_comm());
+                  comms.rank_of[static_cast<std::size_t>(owner_row) *
+                                    grid_cols + owner_col],
+                  state.world_comm());
         if (rotations[0] == 0.0) {
             valid = false;
             break;
@@ -144,12 +147,11 @@ inline bool cholesky_rank_update(
         }
         // Replicate the completed row updates across process columns before
         // the next diagonal block selects its owner.
-        MPI_Bcast(row_update.data(), rows, MPI_DOUBLE, owner_col, row_comm);
+        MPI_Bcast(row_update.data(), rows, MPI_DOUBLE, owner_col, comms.row);
         for (int local_row = 0; local_row < rows; ++local_row)
             update(global_rows[local_row]) = row_update[local_row];
         first = end;
     }
-    MPI_Comm_free(&row_comm);
     if (!valid) state.invalidate_L();
     return valid;
 #else
