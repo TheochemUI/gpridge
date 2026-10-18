@@ -395,6 +395,17 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
     if (!hssvdObjectiveStampMatches()) return false;
     if (hssvd_objective_trace_basis_.size() > 0) return true;
     const Eigen::Index n_obs = hssvd_objective_alpha_.size();
+#ifdef GPR_LINALG_SCALAPACK
+    if (n_obs > 0 && hssvd_objective_pending_descriptor_[2] == n_obs) {
+        EigenMatrix lower = backend().distributed().gather(
+            hssvd_objective_pending_owned_.data(),
+            hssvd_objective_pending_descriptor_.data(),
+            static_cast<int>(n_obs), static_cast<int>(n_obs));
+        hssvd_objective_pending_covariance_ = lower.selfadjointView<Eigen::Lower>();
+        hssvd_objective_pending_owned_.clear();
+        hssvd_objective_pending_descriptor_.fill(0);
+    }
+#endif
     if (n_obs == 0 || hssvd_objective_pending_covariance_.rows() != n_obs ||
         hssvd_objective_pending_covariance_.cols() != n_obs ||
         !(hssvd_objective_pending_noise_ > 0.0)) {
@@ -428,7 +439,7 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
         permuted ? gpr::unpermuteMatrixRows(
                        weighted, hssvd_objective_pending_permutation_)
                  : weighted;
-    hssvd_objective_pending_covariance_.resize(0, 0);
+    clearHssvdPendingCovariance();
     return true;
 }
 
@@ -448,7 +459,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     serial_factor_signature_.valid = false;
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
-    hssvd_objective_pending_covariance_.resize(0, 0);
+    clearHssvdPendingCovariance();
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
@@ -499,7 +510,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
     std::vector<double> covariance_owned;
     int covariance_descriptor[9];
-    if (!use_hssvd_backend_ && !use_correction_) {
+    if ((!use_hssvd_backend_ || use_hssvd_objective_contractions_) &&
+        !use_correction_) {
         const auto status = assembleTrainingCovarianceDistributedFromGeometry(
             geom, x, x_ind, covariance_owned, covariance_descriptor);
         covariance_valid = status != DistributedCovarianceStatus::Invalid;
@@ -541,7 +553,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             : 0.0;
 
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        !use_correction_ && C.rows() == C.cols() && C.rows() == y.size()) {
+        !use_correction_ && (distributed_covariance ||
+                            (C.rows() == C.cols() && C.rows() == y.size()))) {
         const double total_sigma2 =
             (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
         if (total_sigma2 > 0.0) {
@@ -555,10 +568,44 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             st_obj.invalidate_inv();
             training_cholesky_is_distributed_ = false;
 #endif
+            // Retain diagnostic input in the same distributed layout as
+            // the factor. Normal objective and gradient calls need no gather.
+#ifdef GPR_LINALG_SCALAPACK
+            std::vector<double> pending_owned;
+            if (distributed_covariance) pending_owned = covariance_owned;
+#endif
             const bool chol_ok =
+#ifdef GPR_LINALG_SCALAPACK
+                (distributed_covariance
+                     ? backend().cholesky_distributed(std::move(covariance_owned),
+                                                      covariance_descriptor,
+                                                      static_cast<int>(x.rows()), L)
+                     : backend().cholesky(C, L)) &&
+#else
                 backend().cholesky(C, L) &&
+#endif
                 backend().cholesky_rank_update(L, constant_update);
-            const double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
+            double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
+#ifdef GPR_LINALG_SCALAPACK
+            if (distributed_covariance && report_level >= 3) {
+                double norm_squared = 0.0;
+                const int order = static_cast<int>(x.rows());
+                for (int col = 0; col < st_obj.local_cols(order); ++col) {
+                    const int j = st_obj.global_index_for_local(col, st_obj.block_size(),
+                                                               st_obj.mycol(), st_obj.npcol());
+                    for (int row = 0; row < st_obj.local_rows(order); ++row) {
+                        const int i = st_obj.global_index_for_local(row, st_obj.block_size(),
+                                                                   st_obj.myrow(), st_obj.nprow());
+                        if (i < j) continue;
+                        const double value = pending_owned[row + static_cast<std::size_t>(col) *
+                                                                 covariance_descriptor[8]];
+                        norm_squared += (i == j ? 1.0 : 2.0) * value * value;
+                    }
+                }
+                backend().ordered_sum_bcast(&norm_squared, 1);
+                obj_cnorm = std::sqrt(norm_squared);
+            }
+#endif
             if (chol_ok) {
                 const bool permuted_factor_layout =
                     hasTrainingPermutation() &&
@@ -581,9 +628,29 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 const double logdet = 2.0 * backend().log_det_cholesky(L);
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
-                    C.noalias() +=
-                        constant_update * constant_update.transpose();
-                    hssvd_objective_pending_covariance_ = std::move(C);
+#ifdef GPR_LINALG_SCALAPACK
+                    if (distributed_covariance) {
+                        const int order = static_cast<int>(x.rows());
+                        for (int col = 0; col < st_obj.local_cols(order); ++col) {
+                            const int j = st_obj.global_index_for_local(col, st_obj.block_size(),
+                                                                       st_obj.mycol(), st_obj.npcol());
+                            for (int row = 0; row < st_obj.local_rows(order); ++row) {
+                                const int i = st_obj.global_index_for_local(row, st_obj.block_size(),
+                                                                           st_obj.myrow(), st_obj.nprow());
+                                if (i >= j)
+                                    pending_owned[row + static_cast<std::size_t>(col) * covariance_descriptor[8]] +=
+                                        constant_update(i) * constant_update(j);
+                            }
+                        }
+                        hssvd_objective_pending_owned_ = std::move(pending_owned);
+                        std::copy_n(covariance_descriptor, 9,
+                                    hssvd_objective_pending_descriptor_.begin());
+                    } else
+#endif
+                    {
+                        C.noalias() += constant_update * constant_update.transpose();
+                        hssvd_objective_pending_covariance_ = std::move(C);
+                    }
                     hssvd_objective_pending_permutation_ =
                         permuted_factor_layout ? training_permutation_
                                                : StructuredPermutation{};
@@ -654,6 +721,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     return edata + eprior;
                 }
             }
+#ifdef GPR_LINALG_SCALAPACK
+            if (distributed_covariance) covariance_owned = std::move(pending_owned);
+#endif
         }
     }
 
@@ -798,7 +868,7 @@ void GaussianProcessRegression::
 
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
-    hssvd_objective_pending_covariance_.resize(0, 0);
+    clearHssvdPendingCovariance();
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
