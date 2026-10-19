@@ -1955,6 +1955,7 @@ if get_option('do_install')
             'PriorLogNormal.h',
             'PriorLogUnif.h',
             'PriorMeanHessian.h',
+            'PriorPairFrame.h',
             'PriorSqrtt.h',
             'PriorT.h',
             'PriorUnif.h',
