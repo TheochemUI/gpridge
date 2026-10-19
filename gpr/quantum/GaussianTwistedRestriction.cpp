@@ -107,7 +107,7 @@ TwistedRestrictedResult restrictedTraceDeterminant(
 
 static RestrictedCovarianceProjection restrictedProjection(
     const std::vector<Segment> &segments, const Matrix &twist,
-    const Matrix &orthonormalNormals, const Matrix &features, double hbar, bool positive) {
+    const Matrix &orthonormalNormals, const Matrix &features, double hbar, bool positive, RestrictedKernelSolution* retained=nullptr) {
   const auto qualification=restrictedTraceDeterminant(segments,twist,orthonormalNormals);
   if (positive) qualification.logPositiveDensity(hbar);
   else if (!qualification.logAbsNormalizedDet || qualification.inertia.zero ||
@@ -165,6 +165,12 @@ static RestrictedCovarianceProjection restrictedProjection(
   if (!std::isfinite(result.relativeEquationResidual) || !std::isfinite(result.relativeConstraintResidual) ||
       result.relativeEquationResidual>1e-8 || result.relativeConstraintResidual>1e-10)
     throw std::runtime_error("Restricted covariance fails its original equation residual checks");
+  if (retained) {
+    retained->values=physical;
+    retained->multipliers=solved.bottomRows(k);
+    retained->relativeEquationResidual=result.relativeEquationResidual;
+    retained->relativeConstraintResidual=result.relativeConstraintResidual;
+  }
   const Matrix raw=hbar*features.transpose()*physical;
   result.symmetryRoundoffTolerance=64*std::numeric_limits<double>::epsilon()*total*
     hbar*features.norm()*(physical.norm()+solved.norm()+interiorFeatures.norm()+response.norm()*solved.norm());
@@ -174,6 +180,15 @@ static RestrictedCovarianceProjection restrictedProjection(
   result.covariance=(.5*raw+.5*raw.transpose()).eval();
   return result;
 }
+RestrictedKernelSolution solveRestrictedTraceKernel(
+    const std::vector<Segment> &segments, const Matrix &twist,
+    const Matrix &orthonormalNormals, const Matrix &sources) {
+  RestrictedKernelSolution result;
+  restrictedProjection(segments,twist,orthonormalNormals,sources,1.,false,&result);
+  return result;
+}
+
+
 RestrictedInverseProjection restrictedTraceInverseProjection(
     const std::vector<Segment> &segments, const Matrix &twist,
     const Matrix &orthonormalNormals, const Matrix &features) {
