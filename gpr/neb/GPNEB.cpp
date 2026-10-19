@@ -4019,6 +4019,24 @@ double oieGpForceErrorTolerance(const GPNEBConfig& config,
                                               config.conv_tol - force_error));
 }
 
+void OieMeasuredForceMargin::observe(int image_index, double oracle_force,
+                                      double force_error)
+{
+    image_index_ = image_index;
+    oracle_force_ = oracle_force;
+    force_error_ = force_error;
+}
+
+double OieMeasuredForceMargin::tolerance(const GPNEBConfig& config,
+                                         int image_index,
+                                         double inner_tolerance,
+                                         double predicted_force) const
+{
+    if (image_index != image_index_) return inner_tolerance;
+    return oieGpForceErrorTolerance(config, inner_tolerance, oracle_force_,
+                                    predicted_force, force_error_);
+}
+
 double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
                             double chain_force, double ci_force,
                             bool ci_saddle_energy_certified)
@@ -10364,6 +10382,7 @@ GPNEBResult runGpOieNeb(
             std::numeric_limits<double>::infinity();
         double effective_inner_conv_tol = detail::oieGpInnerTolerance(
             config, smallest_oracle_force, ci_active);
+        detail::OieMeasuredForceMargin measured_force_margin;
         // Whole-band relaxation uses the adaptive non-CI tolerance. A
         // CI-only phase retains neighbours for its tangent without imposing
         // their force tolerance on the climbing image's stopping decision.
@@ -10510,12 +10529,13 @@ GPNEBResult runGpOieNeb(
                     const Eigen::VectorXd measured =
                         training_obs.G.row(row).transpose();
                     const Eigen::VectorXd error = measured - image.gradient;
-                    effective_inner_conv_tol = detail::oieGpForceErrorTolerance(
-                        config, effective_inner_conv_tol,
-                        saddleForceMagnitude(measured),
-                        saddleForceMagnitude(image.gradient),
+                    measured_force_margin.observe(
+                        ci_inner_idx, saddleForceMagnitude(measured),
                         saddleForceMagnitude(error));
                 }
+                effective_inner_conv_tol = measured_force_margin.tolerance(
+                    config, ci_inner_idx, effective_inner_conv_tol,
+                    saddleForceMagnitude(image.gradient));
             }
             if (std::isfinite(relaxation_inner))
                 window_best_force =
