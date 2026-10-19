@@ -2130,25 +2130,26 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                               double predicted_force,
                                               double force_error);
 
-[[nodiscard]] // A measured force discrepancy sets a local stopping margin throughout
-// one surrogate relaxation, including trial geometries without oracle rows.
-// A different climbing image cannot inherit another image's discrepancy.
-class OieMeasuredForceMargin {
-  public:
+[[nodiscard]]  // A measured force discrepancy sets a local stopping margin
+               // throughout
+               // one surrogate relaxation, including trial geometries without
+               // oracle rows. A different climbing image cannot inherit another
+               // image's discrepancy.
+               class OieMeasuredForceMargin {
+public:
     void observe(int image_index, double oracle_force, double force_error);
     double tolerance(const GPNEBConfig& config, int image_index,
                      double inner_tolerance, double predicted_force) const;
 
-  private:
+private:
     int image_index_ = -1;
     double oracle_force_ = 0.0;
     double force_error_ = 0.0;
 };
 
-double oieGpRelaxationForce(const GPNEBConfig& config,
-                                          bool ci_active, double chain_force,
-                                          double ci_force,
-                                          bool ci_saddle_energy_certified);
+double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
+                            double chain_force, double ci_force,
+                            bool ci_saddle_energy_certified);
 
 [[nodiscard]] bool oieGpInnerForceConverged(bool climbing_only_phase,
                                             double relaxation_force,
