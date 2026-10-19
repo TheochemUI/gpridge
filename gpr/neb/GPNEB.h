@@ -2827,6 +2827,14 @@ public:
     [[nodiscard]] virtual Eigen::VectorXd positions() const = 0;
     [[nodiscard]] virtual Eigen::VectorXd force() const = 0;
     virtual void setPositions(const Eigen::VectorXd& positions) = 0;
+    /// Whether a geometry satisfies the objective's physical domain.
+    /// Trust interpolation and projection must check the resulting point:
+    /// a minimum pair distance does not define a convex set.
+    [[nodiscard]] virtual bool positionsAdmissible(
+        const Eigen::VectorXd& positions) const
+    {
+        return positions.allFinite();
+    }
     virtual bool refresh(bool finite_difference_step) = 0;
     [[nodiscard]] virtual Eigen::Index imageDof() const = 0;
     [[nodiscard]] virtual Eigen::VectorXd difference(
@@ -2870,6 +2878,8 @@ public:
     [[nodiscard]] Eigen::VectorXd positions() const override;
     [[nodiscard]] Eigen::VectorXd force() const override;
     void setPositions(const Eigen::VectorXd& positions) override;
+    [[nodiscard]] bool positionsAdmissible(
+        const Eigen::VectorXd& positions) const override;
     bool refresh(bool finite_difference_step) override;
     [[nodiscard]] Eigen::Index imageDof() const override;
     [[nodiscard]] Eigen::VectorXd stepPositions(

@@ -4318,7 +4318,8 @@ bool acceptTrustCertifiedProposal(
         // Inner-loop certification guards against extrapolation by
         // checking that every chain image is inside the per-image GP
         // training envelope.
-        return !trust_at_current || trust_at_current();
+        return objective.positionsAdmissible(objective.positions()) &&
+               (!trust_at_current || trust_at_current());
     };
     if (certified()) {
         if (shouldStopOieInnerAtCoordinateResolution(accepted_positions,
@@ -6325,6 +6326,29 @@ void NEBBandObjective::setPositions(const Eigen::VectorXd& positions)
         path_.image(i).evaluated = false;
     }
     clean_ = false;
+}
+
+bool NEBBandObjective::positionsAdmissible(
+    const Eigen::VectorXd& positions) const
+{
+    const Eigen::Index per = imageDof();
+    if (!positions.allFinite() || per <= 0 ||
+        positions.size() != (path_.numImages() - 2) * per)
+        return false;
+    if (!contact_floor_.active()) return true;
+    for (int i = 1; i < path_.numImages() - 1; ++i) {
+        const Eigen::Index offset = static_cast<Eigen::Index>(i - 1) * per;
+        if (hasFrozenContacts()) {
+            Eigen::VectorXd frame(per + geodesic_.frozen_positions.size());
+            frame << positions.segment(offset, per), geodesic_.frozen_positions;
+            if (contact_floor_.violated(frame, geodesic_.cell, per / 3))
+                return false;
+        } else if (contact_floor_.violated(positions.segment(offset, per),
+                                           geodesic_.cell)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 double NEBBandObjective::merit() const
@@ -10885,7 +10909,8 @@ GPNEBResult runGpOieNeb(
                 const Eigen::Index image_dof = band_objective.imageDof();
                 const Eigen::Index expected_size =
                     static_cast<Eigen::Index>(path.numImages() - 2) * image_dof;
-                if (image_dof <= 0 || positions.size() != expected_size) {
+                if (image_dof <= 0 || positions.size() != expected_size ||
+                    !band_objective.positionsAdmissible(positions)) {
                     return false;
                 }
                 // Surrogate motion requires normalized energy covariance

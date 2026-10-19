@@ -1361,6 +1361,59 @@ TEST(GPNEBTest, TrustRejectedProposalAcceptsProjectedStep)
     EXPECT_TRUE(objective.positions().isApprox(projected, 1e-12));
 }
 
+TEST(GPNEBTest, TrustBisectionPreservesTheContactDomain)
+{
+    Eigen::VectorXd accepted(6), proposed(6);
+    accepted << 0, 0, 0, 1, 0, 0;
+    proposed << 0, 0, 0, -1, 0, 0;
+    gpr::neb::NEBPath path(accepted, accepted, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.4;
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+    objective.setPositions(proposed);
+    auto trusted = [&]() { return objective.positions()(3) >= 0.0; };
+
+    ASSERT_TRUE(gpr::neb::detail::acceptTrustCertifiedProposal(
+        objective, accepted, trusted, /*max_bisections=*/20));
+    const Eigen::VectorXd result = objective.positions();
+    EXPECT_GE((result.head<3>() - result.tail<3>()).norm(), 0.4);
+    EXPECT_LT((result - accepted).norm(), 1.0);
+    EXPECT_GT((result - accepted).norm(), 0.0);
+}
+
+TEST(GPNEBTest, TrustProjectionAndClosedStepRejectInvalidContacts)
+{
+    Eigen::VectorXd accepted(6), proposed(6);
+    accepted << 0, 0, 0, 1, 0, 0;
+    proposed << 0, 0, 0, -1, 0, 0;
+    for (const bool closed_step: {false, true}) {
+        gpr::neb::NEBPath path(accepted, accepted, 1, 0.0);
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+        options.n_atoms = 2;
+        options.min_distance_ratio_limit = 0.4;
+        gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+        objective.setPositions(proposed);
+        auto trusted = [&]() { return objective.positions()(3) >= 0.0; };
+        const std::function<bool(Eigen::VectorXd&)> projection =
+            closed_step ? std::function<bool(Eigen::VectorXd&)>{}
+                        : [](Eigen::VectorXd& point) {
+                              point.setZero();
+                              return true;
+                          };
+        const std::function<double()> step =
+            closed_step ? std::function<double()>{[]() { return 0.5; }}
+                        : std::function<double()>{};
+        Eigen::VectorXd rejected;
+        EXPECT_FALSE(gpr::neb::detail::acceptTrustCertifiedProposal(
+            objective, accepted, trusted, /*max_bisections=*/0, &rejected,
+            projection, step));
+        EXPECT_TRUE((objective.positions().array() == accepted.array()).all());
+        ASSERT_EQ(rejected.size(), accepted.size());
+        EXPECT_LT((rejected.head<3>() - rejected.tail<3>()).norm(), 0.4);
+    }
+}
+
 TEST(GPNEBTest, CumulativeTrustTravelDetectsClosedCycle)
 {
     const std::vector<double> accumulated{0.0, 0.6, 0.0};
