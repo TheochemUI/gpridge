@@ -1379,7 +1379,11 @@ TEST(GPNEBTest, TrustCertificationAllowsCompressedSeedsToSeparate)
             gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
             options.n_atoms = frozen ? 1 : 2;
             options.min_distance_ratio_limit = 0.4;
-            if (frozen) options.frozen_positions = Eigen::Vector3d::Zero();
+            if (frozen) {
+                options.atomic_numbers = {1};
+                options.frozen_atomic_numbers = {1};
+                options.frozen_positions = Eigen::Vector3d::Zero();
+            }
             gpr::neb::detail::NEBBandObjective objective(path, {}, options);
             Eigen::VectorXd proposed = accepted;
             proposed(frozen ? 0 : 3) = distance;
