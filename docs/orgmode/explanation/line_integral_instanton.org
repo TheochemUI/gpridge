@@ -1,0 +1,123 @@
+#+TITLE: GP-assisted fixed-energy tunneling paths
+#+OPTIONS: toc:nil num:nil
+
+The fixed-energy formulation follows Ásgeirsson, Arnaldsson and Jónsson,
+[[https://doi.org/10.1063/1.5007180][J. Chem. Phys. 148, 102334 (2018)]]. A small spatial band resolves the
+barrier crossing. Its imaginary-time parametrization supplies an instanton
+seed at the temperature determined by its period. SIDPP initializes the
+molecular geometry, and a joint energy/gradient GP reduces native calls.
+The scalar objective is the abbreviated action, rather than the potential
+energy objective of a minimum-energy path.
+
+* Action and endpoint conditions
+
+In mass coordinates \(q=M^{1/2}(x-x_0)\), define
+
+\[
+ W(E)=\int_{q_a}^{q_b}\sqrt{2[V(q)-E]}\,ds,
+ \qquad V(q_a)=V(q_b)=E.
+\]
+
+The closed orbit has abbreviated action \(2W\), period
+\(\tau=-2\partial_EW\), Euclidean action \(S=2W+E\tau\), and
+temperature \(T=\hbar/(k_B\tau)\). Energies share one explicitly chosen
+origin. A constant shift changes \(S\) and the reactant action equally;
+it must not be applied to only one side of a rate ratio.
+
+For \(l_j=|q_j-q_{j-1}|\) and
+\(\xi_j=\sqrt{2(V_j-E)}/\hbar\), the trapezoidal discretization is
+\(W/\hbar=\frac12\sum_j(\xi_{j-1}+\xi_j)l_j\). Its interior descent
+direction is
+
+\[
+ g_j=-\frac{l_j+l_{j+1}}{2\hbar^2\xi_j}\nabla V_j
+     -\frac{\xi_{j-1}+\xi_j}{2}\hat d_j
+     +\frac{\xi_j+\xi_{j+1}}{2}\hat d_{j+1}.
+\]
+
+Only its component perpendicular to the band changes the shape. A tangential
+spring \(k(l_{j+1}-l_j)t_j\) controls spacing. The tangent points towards
+the higher-energy neighbouring image. At an equal-energy maximum the
+normalized sum of the adjacent unit chords supplies the symmetric tangent.
+
+The endpoints move along their energy contours. With
+\(n=\nabla V/|\nabla V|\) and inward spring pull \(p\), their search
+force is \(p-(p\cdot n)n-\kappa(V-E)n\). The sign agrees with Knarr's
+contour-endpoint implementation when its normalized force is written as
+\(-n\). Native corrections
+\(\delta q=-(V-E)\nabla V/|\nabla V|^2\) close the energy contours without
+requiring the GP interpolation error to vanish.
+
+* SIDPP and the GP outer loop
+
+=LineIntegralNEB.h= provides the fixed-energy force, a FIRE search, and
+imaginary-time reconstruction. =GPLineIntegralNEB.h= supplies an AIE outer
+loop and an adapter to =GaussianProcessRegression=, the molecular model
+used by GPNEB. The GP fits native energies and Cartesian gradients. Prediction
+uses =calculatePotentialDispatched=, which returns physical output units;
+the internal normalized predictor does not satisfy this adapter's contract.
+
+=lineIntegralSIDPPSeed= uses =NEBPath::initializeSIDPP= on physical Cartesian
+positions, including its moving-atom mask and periodic geometry. The caller
+sets the band cell through =setPeriodicCell= before generating the seed.
+=MassMetric= converts the resulting geometry into the kinetic metric.
+A molecular band or SIDPP seed must be trimmed to a segment whose interior
+lies above the selected energy before fixed-energy optimization.
+
+The GP relaxes all images, including the contour endpoints. A bounded
+proposal is checked by a fresh native band. Native residuals determine
+acceptance and convergence. Failed surrogate proposals use a native search
+step. The result retains native energy/gradient values, counts native calls
+separately from GP predictions, and refuses orbit reconstruction for a
+nonconverged band.
+
+* Imaginary-time reconstruction and rates
+
+On a link of length \(l\), let \(a=\sqrt{V_L-E}\) and
+\(b=\sqrt{V_R-E}\). Linear interpolation of the potential gives exact link
+integrals
+
+\[
+ W_{\rm link}=\frac{2\sqrt2\,l}{3}\frac{a^2+ab+b^2}{a+b},
+ \qquad t_{\rm link}=\frac{\sqrt2\,l}{a+b}.
+\]
+
+These expressions remain finite at a simple turning point. If \(u\) is
+the elapsed fraction of the link traversal time, its spatial fraction is
+\(s=u[2a+(b-a)u]/(a+b)\). =lineIntegralOrbit= samples equal imaginary-time
+intervals using this map and folds the outgoing path into a closed ring.
+The action uses the same linear-potential link model as the period. The
+trapezoidal search objective and the reconstructed action have separate mesh
+errors; increasing the spatial image count checks both.
+
+This reconstruction supplies a path and exponent. The rate also requires
+physical fluctuation curvatures, the matched reactant normalization, the
+negative mode, and removal/integration of the orbit phase. The Gaussian
+link and saddle-family interfaces in [[file:quantum_paths.org][quantum_paths.org]] supply those factors.
+GP search curvatures alone do not establish a physical fluctuation determinant.
+Native stationarity and mesh convergence of the reconstructed ring require
+checking when that ring is used for a rate.
+
+At a double turning point the traversal time diverges. An energy at a
+reactant minimum requires a matched harmonic tail, as in the zero-energy
+geodesic interface; rounding that energy above the minimum changes the
+physical problem. Spatial optimization avoids native calls for dense
+imaginary-time dwell beads, but does not remove this limiting analysis.
+
+* Measured C++ checks
+
+Terra Slurm measurements are frozen in =bench/quantum/evidence/line-integral/=.
+The molecular-GP comparison uses a three-coordinate barrier with two fixed
+neighbouring atoms and coordinate masses of 2. Both searches require native
+force below \(10^{-5}\) and endpoint energy error below \(10^{-7}\).
+Direct LI-NEB takes 1287 native evaluations; the GP-assisted search takes 37
+and two GP fits. This is a 34.8-fold reduction in native calls. Wall times
+are 0.000278 s and 0.065805 s on the cheap analytic potential: the GP overhead
+is visible, and this measurement does not establish a CPMD wall-time speedup.
+
+The independent two-dimensional checks cover rotation, action and period
+against a parabolic barrier, and convergence with 9, 17 and 33 spatial images.
+A curved-barrier check finds a midpoint displacement 0.150189 where the
+potential valley lies at 0.2, demonstrating corner cutting. SIDPP checks
+preserve the fixed atoms, and a nonstationary native path refuses orbit
+certification.
