@@ -23,6 +23,36 @@ TwistedRestrictedResult restrictedTraceDeterminant(
     const std::vector<Segment> &segments, const Matrix &twist,
     const Matrix &orthonormalNormals);
 
+struct RestrictedInverseProjection {
+  Matrix inverse;
+  double relativeEquationResidual{};
+  double relativeConstraintResidual{};
+  double symmetryRoundoffTolerance{};
+};
+
+// Project the inverse of a resolved restricted kernel, retaining its sign.
+// An indefinite inverse is a determinant response, not a probability covariance.
+RestrictedInverseProjection restrictedTraceInverseProjection(
+    const std::vector<Segment> &segments, const Matrix &twist,
+    const Matrix &orthonormalNormals, const Matrix &features);
+
+struct CurvatureRateInfluence {
+  Matrix logGaussianRateGradient;
+  Matrix unmeasuredGradient;
+  Vector unmeasuredDirection;
+  double largestAbsoluteInfluence{};
+  double frobeniusInfluence{};
+  Eigen::Index unmeasuredDimension{};
+};
+
+// For a nodal perturbation delta K=h delta H, d log k_G=-tr(G h delta H)/2.
+// The leading unmeasured eigenvector maximizes sensitivity to a unit rank-one
+// curvature perturbation. It supplies no bound on the unknown native curvature.
+CurvatureRateInfluence nodalCurvatureRateInfluence(
+    const Matrix &nodalKernelInverse, double duration,
+    const Matrix &measuredOrthonormalBasis);
+
+
 struct RestrictedCovarianceProjection {
   Matrix covariance;
   double relativeEquationResidual{};
