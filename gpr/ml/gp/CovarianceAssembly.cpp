@@ -887,7 +887,10 @@ std::optional<bool> GaussianProcessRegression::tryPairLocalDirectionalCovariance
     const Eigen::VectorXd& direction, EigenMatrix& first,
     EigenMatrix& second) const
 {
-    if (!use_pair_local_directional_tiles_ || !pairLocalCoversGeometry(geom) ||
+    if (!use_pair_local_directional_tiles_ || !use_pair_local_tiles_)
+        return std::nullopt;
+    if (!geom.valid) return false;
+    if (!pairLocalCoversGeometry(geom) ||
         sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel())
         return std::nullopt;
