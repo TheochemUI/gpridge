@@ -39,7 +39,6 @@
 namespace gpr {
 
 using detail::inlaClipToLogBox;
-using detail::kInlaMaxLogMagnSigma2;
 
 #ifdef USE_RGMIN
 namespace {
@@ -160,9 +159,30 @@ double GaussianProcessRegression::inlaMinimumLengthScale(
     return floor;
 }
 
+// The ceiling on log(magnSigma2) the MAP objective places over the same
+// targets: log(100 v), v the larger of the robust energy variance and the
+// force-implied variance (MapObjective.h). A fixed ceiling holds the fitted
+// amplitude below what the targets need wherever they span more than it
+// allows, and the fit then shortens every length scale to reach the forces.
+double GaussianProcessRegression::inlaMaxLogMagnSigma2(
+    const EigenMatrix& x, const Eigen::VectorXd& y,
+    const Eigen::VectorXd& theta_seed) const
+{
+    const Eigen::Index columns = x.cols();
+    Eigen::Index energies = columns > 0 ? y.size() / columns : 0;
+    if (!(energies > 0 && energies < y.size() && energies * columns == y.size()))
+        energies = y.size();
+    const Eigen::Index covariance_parameters =
+        hasTrailingLikelihoodNoiseParameter(theta_seed) ? theta_seed.size() - 1
+                                                        : theta_seed.size();
+    return funcmin::mapMaxLogMagnSigma2(funcmin::mapRobustSignalVarianceAnchor(
+        x, energies, y, theta_seed.head(covariance_parameters)));
+}
+
 void GaussianProcessRegression::calculateInlaModeLogBounds(
     const Eigen::VectorXd& theta_seed, const double min_lengthscale,
-    Eigen::VectorXd& lower, Eigen::VectorXd& upper) const
+    const double max_log_magn_sigma2, Eigen::VectorXd& lower,
+    Eigen::VectorXd& upper) const
 {
     lower.resize(0);
     upper.resize(0);
@@ -176,7 +196,7 @@ void GaussianProcessRegression::calculateInlaModeLogBounds(
     const double amplitude_scale2 =
         (amplitude_prior.getS2() > 0.0) ? amplitude_prior.getS2() : 1.0;
     lower(0) = std::log(std::max(1.0e-12, 1.0e-6 * amplitude_scale2));
-    upper(0) = kInlaMaxLogMagnSigma2;
+    upper(0) = max_log_magn_sigma2;
     if (lower(0) >= upper(0)) lower(0) = upper(0) - std::log(1.0e6);
 
     const PriorBase length_prior =
@@ -235,7 +255,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     const double min_lengthscale = inlaMinimumLengthScale(range_x);
     Eigen::VectorXd lower;
     Eigen::VectorXd upper;
-    calculateInlaModeLogBounds(theta_seed, min_lengthscale * 1.05, lower,
+    calculateInlaModeLogBounds(theta_seed, min_lengthscale * 1.05,
+                               inlaMaxLogMagnSigma2(x, y, theta_seed), lower,
                                upper);
     const int p = static_cast<int>(theta_seed.size());
     if (lower.size() != p || upper.size() != p) return false;

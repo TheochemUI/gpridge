@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "../numerics/PortableMath.h"
 #include "CanonicalTriangular.h"
 #include "CompensatedSum.h"
 #include "CovarianceEquilibration.h"
@@ -1408,43 +1409,7 @@ inline EigenMatrix cholesky_inverse(
 
     std::vector<double> work;
     int desc[9];
-    if (L.size() == 0 && st.has_cached_L() && st.cached_n() == n) {
-        int lr = st.local_rows(n), lc = st.local_cols(n);
-        work.assign(st.cached_L(),
-                    st.cached_L() + static_cast<size_t>(lr) * lc);
-        std::copy_n(st.cached_L_desc(), 9, desc);
-    } else {
-        requireRebuildableDenseL(L, n, "cholesky_inverse", st);
-        work = st.scatter(L, n, n, desc);
-        st.cache_L(work, desc, n);
-    }
-
-#ifdef GPR_LINALG_SLATE
-    if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading(st);
-        std::vector<double> inverse;
-        canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
-        work = std::move(inverse);
-    } else if (!slate_kernels::potri_lower(work.data(), desc, n, st)) {
-        return EigenMatrix{};
-    }
-#else
-    if (st.tile_kernels(desc, "pdpotri")) {
-        ScopedTileKernelThreads tile_threads(st);
-        std::vector<double> inverse;
-        canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
-        work = std::move(inverse);
-    } else {
-        int info = 0, one = 1;
-        pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
-        if (info != 0) {
-            // pdpotri failed (info < 0: bad arg, info > 0: zero pivot). Do
-            // NOT cache an invalid inverse; return empty so callers see the
-            // same shape as a non-PD Cholesky failure upstream.
-            return EigenMatrix{};
-        }
-    }
-#endif
+    if (!factor_inverse_lower(L, n, work, desc, st)) return EigenMatrix{};
     st.cache_inv(std::move(work), desc, n);
 
     EigenMatrix invC =
@@ -1461,52 +1426,15 @@ inline void cache_cholesky_inverse(
     const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {
     const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
-    if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != n) {
-        requireRebuildableDenseL(L, n, "cache_cholesky_inverse", st);
-        int desc[9];
-        std::vector<double> factor = st.scatter(L, n, n, desc);
-        st.cache_L(std::move(factor), desc, n);
-    }
-    if (st.has_cached_inv() && st.cached_inv_n() == n) return;
+    if (L.size() == 0 && st.has_cached_L() && st.cached_n() == n &&
+        st.has_cached_inv() && st.cached_inv_n() == n)
+        return;
 
+    // The factor inverse shares the transpose used by the posterior solve.
+    // Its reproducible path reads the factor without copying the full matrix.
     std::vector<double> work;
     int desc[9];
-    if (st.has_cached_L() && st.cached_n() == n) {
-        int lr = st.local_rows(n), lc = st.local_cols(n);
-        work.assign(st.cached_L(),
-                    st.cached_L() + static_cast<size_t>(lr) * lc);
-        std::copy_n(st.cached_L_desc(), 9, desc);
-    } else {
-        work = st.scatter(L, n, n, desc);
-    }
-
-#ifdef GPR_LINALG_SLATE
-    if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading(st);
-        std::vector<double> inverse;
-        canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
-        work = std::move(inverse);
-    } else if (!slate_kernels::potri_lower(work.data(), desc, n, st)) {
-        return;
-    }
-#else
-    if (st.tile_kernels(desc, "pdpotri")) {
-        ScopedTileKernelThreads tile_threads(st);
-        std::vector<double> inverse;
-        canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
-        work = std::move(inverse);
-    } else {
-        ScopedSolveThreads solve_threads;
-        int info = 0, one = 1;
-        pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
-        if (info != 0) {
-            // pdpotri failed; do not cache a bogus inverse. The callers
-            // (laplace + variance paths) inspect has_cached_inv() before
-            // reading, so leaving the cache empty fails closed.
-            return;
-        }
-    }
-#endif
+    if (!factor_inverse_lower(L, n, work, desc, st)) return;
     st.cache_inv(std::move(work), desc, n);
 }
 
@@ -1742,7 +1670,7 @@ inline double log_det_cholesky(
         const int n = static_cast<int>(L.rows());
         ExactSum sum;
         for (int i = 0; i < n; ++i)
-            sum.add(std::log(L(i, i)));
+            sum.add(numerics::log(L(i, i)));
         return sum.value();
     }
     if (!st.has_cached_L()) return 0.0;
@@ -1761,9 +1689,9 @@ inline double log_det_cholesky(
                                                       st.myrow(), st.nprow());
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
-        local_sum.add(
-            std::log(st.cached_L()[static_cast<size_t>(local_i) +
-                                   static_cast<size_t>(local_j) * local_rows]));
+        local_sum.add(numerics::log(
+            st.cached_L()[static_cast<size_t>(local_i) +
+                          static_cast<size_t>(local_j) * local_rows]));
     }
 
     exact_sum_bcast(&local_sum, 1, st);

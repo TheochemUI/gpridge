@@ -301,7 +301,8 @@ void setUpProblemFromCon(
     std::vector<int>* z_out = nullptr, std::array<double, 9>* box_out = nullptr,
     const char* seed_archive_dir = nullptr,
     const char* environment_types_path = nullptr, bool check_gradient = false,
-    bool gp_nonperiodic = false, const char* curvature_mode = nullptr)
+    bool gp_nonperiodic = false, const char* curvature_mode = nullptr,
+    int report_level_override = -1)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -315,6 +316,8 @@ void setUpProblemFromCon(
     }
     (void)config_file;
 #endif
+    if (report_level_override >= 0)
+        parameters.report_level.value = report_level_override;
     if (curvature_mode && *curvature_mode) {
         parameters.curvature_mode.value = curvature_mode;
     }
@@ -396,6 +399,30 @@ void setUpProblemFromCon(
     }
     double onorm = orient.norm();
     if (onorm > 1e-15) orient /= onorm;
+    // The initial row is the moving atoms. A full-atom orientation file
+    // still has one line per atom; keep the moving lines.
+    if (atoms_config.atoms_mov.positions.cols() > 0 &&
+        atoms_config.atoms_mov.positions.cols() != orient.cols()) {
+        gpr::Coord packed(1, atoms_config.atoms_mov.positions.cols());
+        packed.setZero();
+        const int n_moving = static_cast<int>(packed.cols() / 3);
+        int moving = 0;
+        for (int i = 0; i < n_atoms && moving < n_moving; ++i) {
+            if (atoms_config.is_frozen(0, i) != MOVING_ATOM) continue;
+            packed(0, 3 * moving + 0) = orient(0, 3 * i + 0);
+            packed(0, 3 * moving + 1) = orient(0, 3 * i + 1);
+            packed(0, 3 * moving + 2) = orient(0, 3 * i + 2);
+            ++moving;
+        }
+        orient = packed;
+        const double packed_norm = orient.norm();
+        if (packed_norm > 1e-15) orient /= packed_norm;
+    }
+    // updateConf reads this row as packed moving coordinates. The loader
+    // keeps every atom so a band can pair the frame.
+    if (atoms_config.atoms_mov.positions.size() > 0 &&
+        R_init.cols() != atoms_config.atoms_mov.positions.cols())
+        R_init = atoms_config.atoms_mov.positions;
 
     gpr::Observation init_observations;
     gpr::Observation init_middle_point;
@@ -524,6 +551,7 @@ struct CliArgs {
     int uma_spin = 1;                // --uma-spin (multiplicity)
     int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
     double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    std::string lammps_params;           // --lammps-params FILE
     int mopac_charge = 0;
     int mopac_spin = 0;
     int mopac_model = 4;
@@ -617,6 +645,7 @@ struct CliArgs {
     int gp_anneal_every = 0;             // --gp-anneal-every (0 = on evidence)
     int gp_variance_subset = 0;  // --gp-variance-subset (-1 = footprint)
     int report_level = 2;        // --report-level <N>
+    bool report_level_provided = false;
     double dimer_imspe_soft_threshold = 0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
@@ -1013,8 +1042,8 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--potential")
             .argName("NAME")
-            .help("lj|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|uma|"
-                  "omol|mopac")
+            .help("lj|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|"
+                  "cpmd|lammps|uma|omol|mopac")
             .handler([&](std::string_view value) {
                 args.potential = std::string(value);
                 args.potential_set = true;
@@ -1024,7 +1053,8 @@ CliArgs parseCli(int argc, char** argv)
             .argName("PATH")
             .help("engine|direct: reach the potential through its rgpot "
                   "engine plugin or the compiled-in backend (default: the "
-                  "engine for potentials with a generic engine, UMA today)")
+                  "engine for potentials with a generic engine: UMA, CPMD, "
+                  "LAMMPS)")
             .handler([&](std::string_view value) {
                 if (value != "engine" && value != "direct")
                     throw std::invalid_argument(
@@ -1067,6 +1097,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("UMA spin multiplicity (default 1)")
                    .handler([&](std::string_view value) {
                        args.uma_spin = parseCliInt(value);
+                   }));
+    parser.add(Option("--lammps-params")
+                   .argName("FILE")
+                   .help("LAMMPS parameters file for --potential lammps: "
+                         "pair_style, pair_coeff, and type lines")
+                   .handler([&](std::string_view value) {
+                       args.lammps_params = std::string(value);
                    }));
     parser.add(Option("--cpmd-scf-max-iter")
                    .argName("N")
@@ -1362,6 +1399,7 @@ CliArgs parseCli(int argc, char** argv)
                    .help("report-level")
                    .handler([&](std::string_view value) {
                        args.report_level = std::max(0, parseCliInt(value));
+                       args.report_level_provided = true;
                    }));
 
     parser.add(Option("--dimer-imspe-soft-threshold")
@@ -2278,6 +2316,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
     const Eigen::VectorXd initial_parameters =
         gp->getSexpAtCovarianceFunction().combineParameters();
     gpr::PhaseTimers::reset();
+    gp->resetProfileSplitTotals();
     const auto start = std::chrono::steady_clock::now();
     gp->optimize(observations);
     const double fit_seconds =
@@ -2288,6 +2327,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
     // Scopes overlap: objective includes assembly and gradient, and condition
     // includes the full-data factorization. Their durations are not additive.
     using Timers = gpr::PhaseTimers;
+    const auto& split = gp->profileSplitTotals();
     const std::vector<std::pair<const char*, double>> local_metrics{
         {"fit_seconds", fit_seconds},
         {"assembly_seconds", Timers::assembly_seconds},
@@ -2316,6 +2356,15 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
          static_cast<double>(
              Timers::pair_contraction_tiles.load(std::memory_order_relaxed))},
         {"rss_peak_mb", Timers::rss_peak_mb},
+        {"energy_covariance_seconds", split.energy_covariance_seconds},
+        {"energy_factor_seconds", split.energy_factor_seconds},
+        {"energy_posterior_seconds", split.energy_posterior_seconds},
+        {"gradient_alpha_seconds", split.gradient_alpha_seconds},
+        {"gradient_inverse_split_seconds", split.gradient_inverse_seconds},
+        {"gradient_const_seconds", split.gradient_const_seconds},
+        {"gradient_sexpat_seconds", split.gradient_sexpat_seconds},
+        {"energy_split_calls", static_cast<double>(split.energy_calls)},
+        {"gradient_split_calls", static_cast<double>(split.gradient_calls)},
     };
     std::vector<double> rank_metrics;
     rank_metrics.reserve(local_metrics.size());
@@ -2357,6 +2406,12 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
         if (!report)
             throw std::runtime_error("cannot open GP fit report: " +
                                      report_path);
+        double reported_fit_seconds = fit_seconds;
+        // The fit completes when its slowest rank finishes. Each rank keeps
+        // its own phase durations in the detailed metrics below.
+        for (int rank = 0; rank < fit_ranks; ++rank)
+            reported_fit_seconds = std::max(
+                reported_fit_seconds, all_metrics[rank * local_metrics.size()]);
         report << std::setprecision(17);
         const auto number = [&](double value) {
             if (std::isfinite(value))
@@ -2381,7 +2436,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
                << ",\n  \"observations\": " << observations.R.rows()
                << ",\n  \"optimizer_failed\": "
                << (gp->failedOptim() ? "true" : "false")
-               << ",\n  \"fit_seconds\": " << fit_seconds
+               << ",\n  \"fit_seconds\": " << reported_fit_seconds
                << ",\n  \"training_energy_rmse\": ";
         number(energy_rmse);
         report << ",\n  \"training_force_component_rmse\": ";
@@ -2943,7 +2998,8 @@ static int runGprd(int argc, char** argv)
             nullableCStr(cli.orient_file), atomic_dimer, parameters, &archive_z,
             &archive_box, nullableCStr(cli.gp_seed_archive),
             nullableCStr(cli.gp_environment_types), cli.gp_fit_check_gradient,
-            cli.gp_nonperiodic, nullableCStr(cli.curvature_mode));
+            cli.gp_nonperiodic, nullableCStr(cli.curvature_mode),
+            cli.report_level_provided ? cli.report_level : -1);
         std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
                     validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);
@@ -3020,6 +3076,7 @@ static int runGprd(int argc, char** argv)
             request.engine_dir = cli.engine_dir;
             request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
             request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+            request.lammps_params_path = cli.lammps_params;
             // The reporting rank hashes the model on a worker thread while
             // the engine loads it; the other ranks state no digest.
             const bool reporting = shouldReportProcessStatus();
@@ -3058,7 +3115,8 @@ static int runGprd(int argc, char** argv)
             rgpot::fortranpots::EAMAlPot eam;
             auto potential = pot::PotentialWrapper::from_rgpot(eam);
             execute_search(potential);
-        } else if (cli.potential == "tersoff" || cli.potential == "tersoff_si") {
+        } else if (cli.potential == "tersoff" ||
+                   cli.potential == "tersoff_si") {
             rgpot::fortranpots::TersoffPot tersoff;
             auto potential = pot::PotentialWrapper::from_rgpot(tersoff);
             execute_search(potential);

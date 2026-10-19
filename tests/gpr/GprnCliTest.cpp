@@ -10,6 +10,32 @@
 #include <capnp/serialize.h>
 #endif
 
+TEST(GprnCliTest, AllMovingBandHasNoFrozenContacts)
+{
+    Eigen::VectorXd positions(6);
+    positions << 0, 0, 0, 1, 0, 0;
+    for (const std::vector<int> moving: {std::vector<int>{}, {0, 1}}) {
+        gpr::neb::GPNEBConfig config;
+        config.frozen_positions = positions;
+        config.frozen_atomic_numbers = {1, 1};
+        configureFrozenBandContacts(config, positions, {1, 1}, moving);
+        EXPECT_EQ(config.frozen_positions.size(), 0);
+        EXPECT_TRUE(config.frozen_atomic_numbers.empty());
+    }
+}
+
+TEST(GprnCliTest, PackedBandContactsContainOnlyTheFixedAtoms)
+{
+    Eigen::VectorXd positions(12), expected(6);
+    positions << 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11;
+    expected << 3, 4, 5, 9, 10, 11;
+    gpr::neb::GPNEBConfig config;
+    configureFrozenBandContacts(config, positions, {1, 8, 6, 14}, {0, 2});
+    EXPECT_EQ(config.frozen_atomic_numbers, (std::vector<int>{8, 14}));
+    ASSERT_EQ(config.frozen_positions.size(), expected.size());
+    EXPECT_TRUE((config.frozen_positions.array() == expected.array()).all());
+}
+
 TEST(GprnCliTest, DefaultDoesNotPruneObservations)
 {
     std::array<char*, 5> argv = {
@@ -21,6 +47,22 @@ TEST(GprnCliTest, DefaultDoesNotPruneObservations)
     const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
 
     EXPECT_FALSE(cli.use_prune);
+}
+
+TEST(GprnCliTest, CovalentLengthScaleFloorRequiresExplicitSelection)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-ls-seed-chemical-floor"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_FALSE(parseCli(5, argv.data()).ls_seed_chemical_floor);
+    EXPECT_FALSE(gpr::neb::GPNEBConfig{}.ls_seed_chemical_floor);
+    EXPECT_TRUE(parseCli(argv.size(), argv.data()).ls_seed_chemical_floor);
 }
 
 TEST(GprnCliTest, CiConvergenceRequiresExplicitPathForceCertificate)

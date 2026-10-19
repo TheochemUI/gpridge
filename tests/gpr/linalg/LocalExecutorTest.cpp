@@ -71,7 +71,7 @@ TEST(LocalExecutorTest, ReproducibleModeLeavesTheLibraryBlasSingleThreaded)
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
-#ifdef EIGEN_USE_BLAS
+#ifdef GPR_HAVE_OPENBLAS
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #else
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
@@ -92,7 +92,7 @@ TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
-#ifdef EIGEN_USE_BLAS
+#ifdef GPR_HAVE_OPENBLAS
         EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
 #else
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
@@ -104,7 +104,7 @@ TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
     gpr::linalg::configureDistributedFactorization(
         DistributedFactorization::Reproducible);
     EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 3);
-#ifdef EIGEN_USE_BLAS
+#ifdef GPR_HAVE_OPENBLAS
     EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #endif
     gpr::linalg::configureLinalgThreads(original);

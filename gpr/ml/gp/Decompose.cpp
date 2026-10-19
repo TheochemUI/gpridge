@@ -278,7 +278,7 @@ void GaussianProcessRegression::clearHssvdBasisState()
     hssvd_dual_alpha_k_prepared_ = SexpatCF::PreparedAlphaK{};
     hssvd_p_.resize(0);
     hssvd_objective_basis_valid_ = false;
-    hssvd_objective_pending_covariance_.resize(0, 0);
+    clearHssvdPendingCovariance();
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
