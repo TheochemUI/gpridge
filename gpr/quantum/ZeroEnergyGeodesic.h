@@ -39,7 +39,7 @@ struct ZeroEnergyGeodesicPotential {
   // A surrogate supplies a target path from this owned native state. Empty
   // requests the native Newton step. Every nonempty proposal passes the same
   // native residual and turning-orientation checks as that Newton step.
-  std::function<std::vector<Eigen::VectorXd>(const ZeroEnergyGeodesicResult&)> propose;
+  std::function<std::vector<Eigen::VectorXd>(const ZeroEnergyGeodesicResult&)> propose{};
 };
 ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
     const Eigen::MatrixXd& positiveWellRoot,double radius,
