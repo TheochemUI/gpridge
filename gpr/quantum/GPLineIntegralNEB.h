@@ -50,6 +50,9 @@ public:
     return values;
   }
   Eigen::Index observations() const {return observations_.R.rows();}
+  std::size_t directionalPairTiles() const {
+    return gp_.pair_local_directional_tiles_for_testing_;
+  }
   // Validation points must be absent under the same periodic geometry rule
   // that selects the model's native observations.
   bool hasObservation(const Eigen::VectorXd& q) const {
