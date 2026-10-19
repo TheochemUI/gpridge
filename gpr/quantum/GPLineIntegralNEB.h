@@ -101,7 +101,7 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     current.converged=current.state.maximumForce<options.path.forceTolerance &&
         current.state.endpointEnergyError<options.path.energyTolerance;
     if(retain) retain(result);
-    if(current.converged) return result;
+    if(current.converged) {current.failure.clear();return result;}
     if(outer==options.maximumOuterIterations) break;
     model.refit(current.path,current.native);++result.refits;
     auto inner=options.path;inner.maximumIterations=options.innerIterations;

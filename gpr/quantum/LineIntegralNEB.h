@@ -95,7 +95,8 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
   if(!potential || initial.size()<3 || !(options.timeStep>0) ||
      !(options.maximumTimeStep>=options.timeStep) || !(options.maximumStep>0) ||
      !(options.forceTolerance>0) || !(options.energyTolerance>0) ||
-     !std::isfinite(options.maximumTimeStep) || !std::isfinite(options.maximumStep))
+     !std::isfinite(options.maximumTimeStep) || !std::isfinite(options.maximumStep) ||
+     !std::isfinite(options.forceTolerance) || !std::isfinite(options.energyTolerance))
     throw std::invalid_argument("Finite positive LI-NEB search controls required");
   LineIntegralNEBResult result; result.path=initial;
   auto evaluate=[&](const auto& p) {
@@ -168,6 +169,7 @@ inline LineIntegralOrbit lineIntegralOrbit(const LineIntegralNEBResult& result,
     double energy, std::size_t beads, double hbar=1., double boltzmann=1., double tolerance=1e-8) {
   if(!result.converged || beads<4 || beads%2 || !(hbar>0) || !(boltzmann>0) ||
      !std::isfinite(hbar) || !std::isfinite(boltzmann) || !(tolerance>0) ||
+     !std::isfinite(tolerance) || !std::isfinite(energy) ||
      result.path.size()<3 || result.native.size()!=result.path.size())
     throw std::invalid_argument("Qualified LI-NEB path, positive constants and even bead count required");
   auto values=result.native;
