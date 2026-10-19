@@ -1633,6 +1633,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
         // their shares directly into the aligned column panel.
         p.cols.clear();
         std::size_t col_size = 0;
+        int contributors = 0, sole_owner = 0;
         p.chunk_offset.assign(static_cast<std::size_t>(g.nprow) + 1, 0);
         const int first_col =
             k + 1 + ((g.mycol - (k + 1) % g.npcol) + g.npcol) % g.npcol;
@@ -1644,6 +1645,10 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 col_size += AlignedBuffer::padded(
                     static_cast<std::size_t>(g.span(j, n)) * bk);
                 p.cols.push_back(j);
+            }
+            if (col_size > p.chunk_offset[static_cast<std::size_t>(r)]) {
+                ++contributors;
+                sole_owner = r;
             }
         }
         p.chunk_offset[static_cast<std::size_t>(g.nprow)] = col_size;
@@ -1666,6 +1671,14 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 begin + std::min(col_size - begin,
                                  static_cast<std::size_t>(
                                      std::numeric_limits<int>::max()));
+            // Square grids, and column counts divisible by the row count,
+            // give each column panel one owner throughout factorization.
+            if (contributors == 1) {
+                MPI_Bcast(p.col + begin, static_cast<int>(end - begin),
+                          MPI_DOUBLE, sole_owner, comms.col);
+                begin = end;
+                continue;
+            }
             for (int r = 0; r < g.nprow; ++r) {
                 const std::size_t first = std::max(
                     begin, p.chunk_offset[static_cast<std::size_t>(r)]);
