@@ -22,14 +22,17 @@ void fill(Eigen::MatrixXd& values, std::uint64_t& state, int exponent_range)
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
-        const double fraction = static_cast<double>(state >> 11) * 0x1p-53 - 0.5;
-        const int exponent = static_cast<int>(state % (2 * exponent_range + 1)) - exponent_range;
+        const double fraction =
+            static_cast<double>(state >> 11) * 0x1p-53 - 0.5;
+        const int exponent =
+            static_cast<int>(state % (2 * exponent_range + 1)) - exponent_range;
         values.data()[i] = std::ldexp(fraction, exponent);
     }
 }
 
 template <bool TransposeRight, class Target, class Left, class Right>
-void compare(Target&& actual, const Left& left, const Right& right, int updates = 1)
+void compare(Target&& actual, const Left& left, const Right& right,
+             int updates = 1)
 {
     Eigen::MatrixXd expected = actual;
     for (int iteration = 0; iteration < updates; ++iteration) {
@@ -37,11 +40,13 @@ void compare(Target&& actual, const Left& left, const Right& right, int updates 
             expected.noalias() -= left * right.transpose();
         else
             expected.noalias() -= left * right;
-        gpr::linalg::canonical::subtractTileProduct<TransposeRight>(actual, left, right);
+        gpr::linalg::canonical::subtractTileProduct<TransposeRight>(
+            actual, left, right);
         for (Eigen::Index j = 0; j < actual.cols(); ++j)
             for (Eigen::Index i = 0; i < actual.rows(); ++i)
                 ASSERT_EQ(bits(actual(i, j)), bits(expected(i, j)))
-                    << "iteration=" << iteration << " row=" << i << " column=" << j;
+                    << "iteration=" << iteration << " row=" << i
+                    << " column=" << j;
     }
 }
 }  // namespace
@@ -86,7 +91,8 @@ TEST(TileProduct, PartialTilesMatchEveryEigenBit)
     for (const int rows: {1, 7, 31, 63, 64, 65})
         for (const int cols: {1, 5, 64})
             for (const int depth: {1, 7, 64}) {
-                Eigen::MatrixXd left(rows, depth), right(depth, cols), actual(rows, cols);
+                Eigen::MatrixXd left(rows, depth), right(depth, cols),
+                    actual(rows, cols);
                 fill(left, state, 8);
                 fill(right, state, 8);
                 fill(actual, state, 8);
