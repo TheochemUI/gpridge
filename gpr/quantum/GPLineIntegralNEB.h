@@ -98,6 +98,32 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
   for(std::size_t outer=0;outer<=options.maximumOuterIterations;++outer) {
     result.outerIterations=outer;
     auto& current=result.native;
+    // Native Newton corrections close the contour independently of the GP
+    // interpolation error. Only the two changed endpoints require new forces.
+    for(int correction=0;correction<12;++correction) {
+      std::vector<Eigen::VectorXd> endpoints;
+      std::vector<std::size_t> indices;
+      for(auto j:{std::size_t(0),current.path.size()-1}) {
+        const auto& value=current.native[j];
+        const double residual=value.energy-options.path.energy;
+        if(std::abs(residual)<.2*options.path.energyTolerance) continue;
+        const double norm2=value.gradient.squaredNorm();
+        if(!(norm2>0) || !std::isfinite(norm2))
+          throw std::domain_error("Native turning contour has no finite normal");
+        Eigen::VectorXd step=-residual/norm2*value.gradient;
+        if(step.norm()>options.maximumProposalDisplacement)
+          step*=options.maximumProposalDisplacement/step.norm();
+        endpoints.push_back(current.path[j]+step);indices.push_back(j);
+      }
+      if(indices.empty()) break;
+      const auto values=native(endpoints);
+      if(values.size()!=indices.size())
+        throw std::runtime_error("Native contour batch shape mismatch");
+      for(std::size_t k=0;k<indices.size();++k) {
+        current.path[indices[k]]=endpoints[k];current.native[indices[k]]=values[k];
+      }
+    }
+    current.state=measured(current.path,current.native);
     current.converged=current.state.maximumForce<options.path.forceTolerance &&
         current.state.endpointEnergyError<options.path.energyTolerance;
     if(retain) retain(result);
