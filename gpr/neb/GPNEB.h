@@ -2145,9 +2145,10 @@ private:
     double force_error_ = 0.0;
 };
 
-[[nodiscard]] double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
-                            double chain_force, double ci_force,
-                            bool ci_saddle_energy_certified);
+[[nodiscard]] double oieGpRelaxationForce(const GPNEBConfig& config,
+                                          bool ci_active, double chain_force,
+                                          double ci_force,
+                                          bool ci_saddle_energy_certified);
 
 [[nodiscard]] bool oieGpInnerForceConverged(bool climbing_only_phase,
                                             double relaxation_force,
