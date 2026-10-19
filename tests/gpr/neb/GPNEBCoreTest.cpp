@@ -1929,3 +1929,24 @@ TEST(GPNEBTest, MeasuredForceMarginOnlyTightensFalseSurrogateConvergence)
     EXPECT_DOUBLE_EQ(tolerance(1.0, 0.0, 1.0),
                      config.conv_tol / config.gp_tol_divisor);
 }
+
+TEST(GPNEBTest, MeasuredForceMarginSurvivesUnmeasuredSurrogateSteps)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.0514221;
+    config.gp_tol_divisor = 10.0;
+    gpr::neb::detail::OieMeasuredForceMargin margin;
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.049),
+                     config.conv_tol);
+    margin.observe(9, 0.055, 0.006);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.052),
+                     config.conv_tol);
+    const double target = margin.tolerance(config, 9, config.conv_tol, 0.049);
+    EXPECT_LT(target, 0.049);
+    EXPECT_LE(target + 0.006, config.conv_tol);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 11, config.conv_tol, 0.049),
+                     config.conv_tol);
+    margin.observe(9, 0.04, 0.002);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.039),
+                     config.conv_tol);
+}
