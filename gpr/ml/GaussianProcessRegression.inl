@@ -2583,6 +2583,12 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
             }
         }
 
+        if (serial_per_rank || mpi_np == 1) {
+            const auto local = tryPairLocalDirectionalCovariance(
+                geom, ind_Ddim, direction, first, second);
+            if (local.has_value()) return *local;
+        }
+
         const Eigen::VectorXd theta = sexpat_cov_func->combineParameters();
         FieldMatrixd shared_kernel;
         if (!sexpat_cov_func->buildSharedKernel(geom.shared_distance_neg_per_pt,
