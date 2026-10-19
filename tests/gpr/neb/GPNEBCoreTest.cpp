@@ -1361,6 +1361,41 @@ TEST(GPNEBTest, TrustRejectedProposalAcceptsProjectedStep)
     EXPECT_TRUE(objective.positions().isApprox(projected, 1e-12));
 }
 
+TEST(GPNEBTest, TrustCertificationAllowsCompressedSeedsToSeparate)
+{
+    for (const bool frozen: {false, true}) {
+        const Eigen::Index dof = frozen ? 3 : 6;
+        Eigen::VectorXd endpoint = Eigen::VectorXd::Zero(dof);
+        Eigen::VectorXd accepted = endpoint;
+        if (frozen) {
+            endpoint(0) = 1.0;
+            accepted(0) = 0.2;
+        } else {
+            endpoint(3) = 1.0;
+            accepted(3) = 0.2;
+        }
+        for (const double distance: {0.1, 0.3}) {
+            gpr::neb::NEBPath path(endpoint, endpoint, 1, 0.0);
+            gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+            options.n_atoms = frozen ? 1 : 2;
+            options.min_distance_ratio_limit = 0.4;
+            if (frozen) options.frozen_positions = Eigen::Vector3d::Zero();
+            gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+            Eigen::VectorXd proposed = accepted;
+            proposed(frozen ? 0 : 3) = distance;
+            objective.setPositions(proposed);
+
+            const bool result = gpr::neb::detail::acceptTrustCertifiedProposal(
+                objective, accepted, []() { return true; },
+                /*max_bisections=*/20);
+
+            EXPECT_EQ(result, distance > 0.2);
+            const Eigen::VectorXd expected = result ? proposed : accepted;
+            EXPECT_TRUE((objective.positions().array() == expected.array()).all());
+        }
+    }
+}
+
 TEST(GPNEBTest, TrustBisectionPreservesTheContactDomain)
 {
     Eigen::VectorXd accepted(6), proposed(6);
