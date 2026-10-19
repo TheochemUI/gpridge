@@ -44,8 +44,8 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
     result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;
     return result;
   };
-  auto merit=[&](const ArcTailSearchResult& result){const double force=options.requireFullStationarity?result.fullForce:result.conditionalForce;
-    return std::hypot(std::hypot(force/options.forceTolerance,result.energyResidual/options.energyTolerance),result.constraintResidual/options.constraintTolerance);};
+  auto merit=[&](const ArcTailSearchResult& result,double referenceDuration){const double force=options.requireFullStationarity?result.fullForce:result.conditionalForce;
+    return std::hypot(std::hypot(force*result.arcDuration/(referenceDuration*options.forceTolerance),result.energyResidual/options.energyTolerance),result.constraintResidual/options.constraintTolerance);};
   auto points=initial;enforce(points);auto state=measure(points,duration);if(retain)retain(state);
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
     const auto curvature=potential.searchHessians(state.path);hessians+=state.path.size();
@@ -61,7 +61,7 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
     for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){
       auto candidate=state.path;for(std::size_t j=0;j<n;++j)candidate[j]+=scale*step.displacement[j];enforce(candidate);
       auto next=measure(candidate,state.arcDuration+scale*step.durationDisplacement);
-      if(merit(next)<merit(state)){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);accepted=true;if(retain)retain(state);break;}
+      if(merit(next,state.arcDuration)<merit(state,state.arcDuration)){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);accepted=true;if(retain)retain(state);break;}
     }
     if(!accepted){state.failure="Arc-tail native residual does not decrease along the joint step";break;}
   }
