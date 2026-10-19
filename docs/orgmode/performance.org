@@ -354,25 +354,24 @@ Partial tiles and unsupported processors use compiled Eigen.
 The arithmetic tests compare every result bit for products, factors and
 solves, including partial tiles and repeated updates.
 
-The =--linalg-mode library= selection delegates distributed operations to
-the selected backend. Its rounding can depend on the process grid and the
+The product and solve routines call the selected backend under
+=--linalg-mode library=. Their rounding can depend on the process grid and the
 BLAS implementation.
 
 The =deterministic_reductions= build option controls the separate
 =ordered_sum_bcast= helper. Its default gathers rounded partial sums,
 accumulates them in rank order using =long double=, and broadcasts the result.
-Changing the rank count can change those partial sums, so this ordering
-alone does not provide reproducibility across partitions.
+Changing the rank count can change those partial sums and the rounded result.
 Setting the option to =false= uses =MPI_Allreduce= for this helper.
 Exact reductions retain integer accumulator digits until the final rounding.
 
 Measure strong scaling with identical inputs, optimizer work and stopping
-rules. Fewer iterations caused by rounding differences change the workload
-and do not establish parallel efficiency.
+rules. Rounding differences can alter the iteration count and the total workload.
+Report those changes separately from parallel efficiency.
 Compare complete fits and searches, record their evaluation counts, and
 report repeated wall measurements with their spread.
-CPU portability also requires comparison across processor families with
-identical inputs; agreement across ranks on one processor is insufficient.
+Compare CPU families using identical inputs to test portability.
+Agreement across ranks on one CPU tests the partition dependence.
 
 * Guidelines for Performance PRs
 1. Always run ~pixi run -e python bench~ before and after changes
