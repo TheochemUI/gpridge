@@ -34,6 +34,8 @@ public:
     Eigen::SelfAdjointEigenSolver<M> eig(well_);
     require(eig.info()==Eigen::Success&&(eig.eigenvalues().array()>0).all(),"Positive well curvature required");
   }
+  double period() const { return period_; }
+  const std::vector<double>& arcWeights() const { return weights_; }
   // Coordinates are relative to the quadratic well centre. Potential values
   // and gradients use that mass metric and the same relative energy origin.
   // Native Hessians are optional; supplied Hessians define these links' own
