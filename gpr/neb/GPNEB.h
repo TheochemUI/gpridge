@@ -2831,8 +2831,8 @@ public:
     /// Trust interpolation and projection must check the resulting point:
     /// a minimum pair distance does not define a convex set. An infeasible
     /// seed may recover without increasing its domain violation.
-    [[nodiscard]] virtual bool stepAdmissible(
-        const Eigen::VectorXd& from, const Eigen::VectorXd& to) const
+    [[nodiscard]] virtual bool stepAdmissible(const Eigen::VectorXd& from,
+                                              const Eigen::VectorXd& to) const
     {
         return from.size() == to.size() && from.allFinite() && to.allFinite();
     }
@@ -2879,8 +2879,8 @@ public:
     [[nodiscard]] Eigen::VectorXd positions() const override;
     [[nodiscard]] Eigen::VectorXd force() const override;
     void setPositions(const Eigen::VectorXd& positions) override;
-    [[nodiscard]] bool stepAdmissible(
-        const Eigen::VectorXd& from, const Eigen::VectorXd& to) const override;
+    [[nodiscard]] bool stepAdmissible(const Eigen::VectorXd& from,
+                                      const Eigen::VectorXd& to) const override;
     bool refresh(bool finite_difference_step) override;
     [[nodiscard]] Eigen::Index imageDof() const override;
     [[nodiscard]] Eigen::VectorXd stepPositions(
