@@ -32,7 +32,7 @@ int main(){try{
     ZeroEnergyGeodesicOptions options;options.forceTolerance=1e-8;options.momentumTolerance=1e-10;options.radiusTolerance=1e-11;options.meshTolerance=1e-11;options.energyTolerance=1e-11;
     const auto result=optimizeZeroEnergyGeodesic(omega,.01,seed,potential,options,[&](const auto&){++retained;});
     std::cout<<"nodes="<<n<<" converged="<<result.converged<<" force="<<result.evaluation.forceResidual<<" momentum="<<result.evaluation.momentumResidual<<" energy="<<result.evaluation.turningEnergyResidual<<" evaluations="<<result.evaluations<<" failure="<<result.failure<<'\n';
-    check(result.converged);check(result.evaluations==calls);check(retained==result.acceptedSteps+1);
+    check(result.converged);check(result.evaluation.tailPointsOutward&&result.evaluation.turningPointsInward);check(result.evaluations==calls);check(retained==result.acceptedSteps+1);
     for(const auto& p:result.path)check(std::abs((rotation.transpose()*p)[1])<1e-8);
     check(std::abs(result.path.front().norm()-.01)<options.radiusTolerance);
     check(std::abs((rotation.transpose()*result.path.back())[0]-1)<1e-9);
@@ -45,6 +45,11 @@ int main(){try{
     check(std::abs(action-8./15)<.002);
     std::cout<<"bounce_action="<<action<<" exact_action="<<8./15<<" error="<<std::abs(action-8./15)<<'\n';
   }
+  std::vector<V> collapsed;for(int j=0;j<9;++j){V x=V::Zero(2);x[0]=.01*(1-double(j)/8);collapsed.push_back(rotation*x);}
+  const auto invalid=evaluateZeroEnergyGeodesic(omega,.01,collapsed,values(collapsed));
+  check(!invalid.tailPointsOutward);check(!invalid.turningPointsInward);
+  ZeroEnergyGeodesicPotential collapsedPotential{values,hessians};
+  const auto refused=optimizeZeroEnergyGeodesic(omega,.01,collapsed,collapsedPotential);check(!refused.converged);
   std::cout<<checks<<" full block Jacobian, independent Newton equations, rotated geodesic and owned callback checks pass\n";
   return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}
