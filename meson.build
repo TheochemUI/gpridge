@@ -1836,6 +1836,7 @@ if get_option('do_install')
             'EnvironmentGpuExecutor.h',
             'ExactSum.h',
             'FixedOrderKernels.h',
+            'TileProduct.h',
             'KernelInverse.h',
             'KokkosBackend.h',
             'LinalgThreads.h',
