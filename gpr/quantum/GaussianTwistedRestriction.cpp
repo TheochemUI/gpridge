@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "GaussianTwistedRestriction.h"
-#include <Eigen/Eigenvalues>
 #include <Eigen/LU>
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -105,11 +105,14 @@ TwistedRestrictedResult restrictedTraceDeterminant(
   return result;
 }
 
-RestrictedCovarianceProjection restrictedTraceCovarianceProjection(
+static RestrictedCovarianceProjection restrictedProjection(
     const std::vector<Segment> &segments, const Matrix &twist,
-    const Matrix &orthonormalNormals, const Matrix &features, double hbar) {
+    const Matrix &orthonormalNormals, const Matrix &features, double hbar, bool positive) {
   const auto qualification=restrictedTraceDeterminant(segments,twist,orthonormalNormals);
-  qualification.logPositiveDensity(hbar);
+  if (positive) qualification.logPositiveDensity(hbar);
+  else if (!qualification.logAbsNormalizedDet || qualification.inertia.zero ||
+      qualification.unresolvedBorderEigenvalues || !std::isfinite(*qualification.logAbsNormalizedDet))
+    throw std::domain_error("Restricted inverse requires a resolved nonsingular kernel");
   const Factorization open(segments);
   const Eigen::Index d=open.blockDimension(),k=orthonormalNormals.cols();
   const Eigen::Index total=qualification.dimension+k;
@@ -171,4 +174,50 @@ RestrictedCovarianceProjection restrictedTraceCovarianceProjection(
   result.covariance=(.5*raw+.5*raw.transpose()).eval();
   return result;
 }
+RestrictedInverseProjection restrictedTraceInverseProjection(
+    const std::vector<Segment> &segments, const Matrix &twist,
+    const Matrix &orthonormalNormals, const Matrix &features) {
+  const auto value=restrictedProjection(segments,twist,orthonormalNormals,features,1.,false);
+  return {value.covariance,value.relativeEquationResidual,value.relativeConstraintResidual,
+    value.symmetryRoundoffTolerance};
+}
+
+RestrictedCovarianceProjection restrictedTraceCovarianceProjection(
+    const std::vector<Segment> &segments, const Matrix &twist,
+    const Matrix &orthonormalNormals, const Matrix &features, double hbar) {
+  return restrictedProjection(segments,twist,orthonormalNormals,features,hbar,true);
+}
+
+CurvatureRateInfluence nodalCurvatureRateInfluence(
+    const Matrix &green, double duration, const Matrix &measured) {
+  const auto d=green.rows(),r=measured.cols();
+  if (d<1 || green.cols()!=d || measured.rows()!=d || r>d ||
+      !green.allFinite() || !measured.allFinite() || !(duration>0) || !std::isfinite(duration) ||
+      (green-green.transpose()).norm()>1e-10*std::max(1.,green.norm()) ||
+      (measured.transpose()*measured-Matrix::Identity(r,r)).norm()>1e-10)
+    throw std::invalid_argument("Symmetric finite inverse and orthonormal measured basis required");
+  CurvatureRateInfluence result;
+  result.logGaussianRateGradient=-duration*(green+green.transpose())/4;
+  result.unmeasuredDimension=d-r;
+  result.unmeasuredDirection=Vector::Zero(d);
+  result.unmeasuredGradient=Matrix::Zero(d,d);
+  if (r==d) return result;
+  const Matrix p=Matrix::Identity(d,d)-measured*measured.transpose();
+  result.unmeasuredGradient=p*result.logGaussianRateGradient*p;
+  result.unmeasuredGradient=(.5*result.unmeasuredGradient+.5*result.unmeasuredGradient.transpose()).eval();
+  const Eigen::SelfAdjointEigenSolver<Matrix> spectrum(result.unmeasuredGradient);
+  if (spectrum.info()!=Eigen::Success)
+    throw std::runtime_error("Unmeasured determinant response eigensystem failed");
+  Eigen::Index selected;
+  result.largestAbsoluteInfluence=spectrum.eigenvalues().cwiseAbs().maxCoeff(&selected);
+  result.frobeniusInfluence=result.unmeasuredGradient.norm();
+  if (result.largestAbsoluteInfluence>0) {
+    Vector direction=p*spectrum.eigenvectors().col(selected);
+    if (!(direction.norm()>0)) throw std::runtime_error("Unmeasured influence direction is unresolved");
+    result.unmeasuredDirection=direction.normalized();
+  }
+  return result;
+}
+
+
 } // namespace gpr::quantum::gaussian
