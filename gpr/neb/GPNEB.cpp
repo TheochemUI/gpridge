@@ -10384,8 +10384,9 @@ GPNEBResult runGpOieNeb(
         double window_best_force = std::numeric_limits<double>::infinity();
         double window_best_force_before =
             std::numeric_limits<double>::infinity();
-        double effective_inner_conv_tol = detail::oieGpInnerTolerance(
+        const double base_inner_conv_tol = detail::oieGpInnerTolerance(
             config, smallest_oracle_force, ci_active);
+        double effective_inner_conv_tol = base_inner_conv_tol;
         detail::OieMeasuredForceMargin measured_force_margin;
         // Whole-band relaxation uses the adaptive non-CI tolerance. A
         // CI-only phase retains neighbours for its tangent without imposing
@@ -10523,6 +10524,9 @@ GPNEBResult runGpOieNeb(
             relaxation_inner = detail::oieGpRelaxationForce(
                 config, ci_active, max_inner, force_measure.climbing_force,
                 ci_saddle_energy_certified);
+            // The current climbing image supplies its own stopping margin.
+            // A marker change or a smaller measured error releases that margin.
+            effective_inner_conv_tol = base_inner_conv_tol;
             if (!preserve_evaluated && ci_active &&
                 config.climbing_image_converged_only && ci_inner_idx > 0 &&
                 ci_inner_idx < path.numImages() - 1) {
