@@ -219,13 +219,7 @@ if get_option('use_openblas')
     # leaves DT_NEEDED libopenblas.so.0 and still interposes. UMA
     # builds therefore static-include the archive by path and hide
     # cblas_* from .dynsym so libtorch_cpu keeps its own batch GEMM.
-    # Distributed backends call BLAS directly for library-mode operations.
-    # Their canonical tiles use the kernels compiled into Eigen: replacing
-    # those kernels with host-dispatched BLAS changes their reduction order
-    # between CPU families even with identical operands and tile dimensions.
-    if get_option('linalg_backend') not in ['scalapack', 'slate']
-        gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
-    endif
+    gpr_optim_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         _ob_search_dirs = []
         if env_libdir != ''
@@ -1146,6 +1140,24 @@ gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
 
 core_math_project = subproject('core-math')
 
+# Private Eigen instantiations keep canonical arithmetic independent of
+# BLAS dispatch without changing the application's other decompositions.
+canonical_tile_args = []
+foreach arg : gpr_optim_args
+    if arg not in ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE', '-DEIGEN_USE_MKL_ALL']
+        canonical_tile_args += arg
+    endif
+endforeach
+libgpr_canonical_tiles = shared_library(
+    'gpr_canonical_tiles',
+    'gpr/linalg/CanonicalTileKernels.cpp',
+    dependencies: eigen_dep,
+    cpp_args: canonical_tile_args + ['-DGPR_CANONICAL_TILES_BUILD', '-fvisibility-inlines-hidden'],
+    gnu_symbol_visibility: 'hidden',
+    install: get_option('do_install'),
+)
+gpr_optim_link_with += libgpr_canonical_tiles
+
 libgpr_optim = library(
     'gpr_optim',
     gpr_optim_sources,
@@ -1820,6 +1832,7 @@ if get_option('do_install')
             'Backend.h',
             'BackendContext.h',
             'CanonicalTriangular.h',
+            'CanonicalTileKernels.h',
             'CholeskyPanels.h',
             'CholeskyUpdate.h',
             'CholmodBackend.h',

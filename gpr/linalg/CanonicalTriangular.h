@@ -53,7 +53,7 @@
 #include "FixedOrderKernels.h"
 #include "MemoryBudget.h"
 #include "TileParallel.h"
-#include "TileProduct.h"
+#include "CanonicalTileKernels.h"
 #include "TrainingProduct.h"
 #include "schemeii/SchemeII.h"
 
@@ -509,12 +509,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                 }
                 AlignedMap rhs(solved + col_offset[q], bk, bj);
                 rhs = target;
-                if (forward)
-                    factor.map().triangularView<Eigen::Lower>().solveInPlace(
-                        rhs);
-                else
-                    factor.map().triangularView<Eigen::Upper>().solveInPlace(
-                        rhs);
+                portable_tiles::solveLeft(factor.map().data(), rhs.data(),
+                                            bk, bj, forward);
                 target = rhs;
             });
         }
@@ -676,7 +672,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     p.panel + p.row_offset[row_slot], bi, width);
                 const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> right(
                     p.solved_store.data() + p.col_offset[col_slot], width, bj);
-                subtractTileProduct(result.map(), left, right);
+                portable_tiles::subtractProduct(result.map(), left, right);
             }
             target = result.map();
         });
@@ -1147,13 +1143,12 @@ inline void extendBorder(DistributedState& st,
                         xrow[static_cast<std::size_t>(q)].middleCols(
                             static_cast<Eigen::Index>(k) * nb, nb)),
                         right(factor_tile(k));
-                    subtractTileProduct<true>(pending.map(), left.map(),
+                    portable_tiles::subtractProduct<true>(pending.map(), left.map(),
                                               right.map());
                 }
                 AlignedTile factor(upper);
-                factor.map()
-                    .triangularView<Eigen::Upper>()
-                    .solveInPlace<Eigen::OnTheRight>(pending.map());
+                portable_tiles::solveRightUpper(
+                    factor.map().data(), pending.map().data(), bi, nb);
                 const Eigen::MatrixXd solved = pending.map();
                 tile = solved;
                 xrow[static_cast<std::size_t>(q)].middleCols(
@@ -1227,7 +1222,7 @@ inline void extendBorder(DistributedState& st,
             AlignedTile left(
                 xrow[q].middleCols(static_cast<Eigen::Index>(j) * nb, nb)),
                 right(other.middleCols(static_cast<Eigen::Index>(j) * nb, nb));
-            subtractTileProduct<true>(sum.map(), left.map(), right.map());
+            portable_tiles::subtractProduct<true>(sum.map(), left.map(), right.map());
         }
         target = sum.map();
     });
@@ -1580,9 +1575,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 TileMap tile = tileAt(A, lld, g, k, k, bk, bk);
                 scratch = tile;
                 AlignedTile block(scratch);
-                auto factor = block.map();
-                Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> llt(factor);
-                if (llt.info() == Eigen::Success) {
+                if (portable_tiles::factorLower(block.map().data(), bk)) {
                     scratch = block.map().triangularView<Eigen::Lower>();
                 } else {
                     healthy = 0;
@@ -1621,9 +1614,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 AlignedMap rhs(
                     p.row + p.row_offset[static_cast<std::size_t>(q)], bi, bk);
                 rhs = tile;
-                factor.map()
-                    .triangularView<Eigen::Upper>()
-                    .solveInPlace<Eigen::OnTheRight>(rhs);
+                portable_tiles::solveRightUpper(factor.map().data(),
+                                                  rhs.data(), bi, bk);
                 tile = rhs;
             });
         }
@@ -1707,7 +1699,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             const AlignedMap left(p.row + p.row_offset[q], bi, bk);
             const AlignedMap right(
                 p.col + p.col_slot[static_cast<std::size_t>(j)], bj, bk);
-            subtractTileProduct<true>(sum.map(), left, right);
+            portable_tiles::subtractProduct<true>(sum.map(), left, right);
         }
         target = sum.map();
     };

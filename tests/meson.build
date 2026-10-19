@@ -164,7 +164,8 @@ tile_product_test = executable(
     'gpr/linalg/TileProductTest.cpp',
     dependencies: [eigen_dep, tile_gtest],
     include_directories: gpr_optim_incdirs,
-    cpp_args: test_args,
+    cpp_args: canonical_tile_args + ['-UNDEBUG'],
+    link_with: libgpr_canonical_tiles,
 )
 test('test_tile_product', tile_product_test, env: test_env)
 
