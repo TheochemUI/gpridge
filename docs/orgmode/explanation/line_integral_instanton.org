@@ -71,6 +71,43 @@ step. The result retains native energy/gradient values, counts native calls
 separately from GP predictions, and refuses orbit reconstruction for a
 nonconverged band.
 
+* Pair-local GP curvature
+
+The molecular path adapter enables
+=GaussianProcessRegression::setPairLocalDirectionalTiles(true)= for local
+complete energy/gradient layouts. This computes exact covariance
+hyperparameter derivatives from sparse pair contributions. Distributed
+layouts use the channel-block assembly. Passing =false= as the optional
+fourth =LineIntegralGPModel= constructor argument selects that assembly for
+a local fit comparison.
+
+For inverse-distance descriptor differences delta_f and weights
+w_f=exp(-2 theta_p(f)), write k=m exp(-sum_f w_f delta_f^2). Let
+U=2 sum_f w_f delta_f J_if, V=2 sum_f w_f delta_f J_jf and
+C=2 sum_f w_f J_if J_jf^T. The force-covariance block is kG with G=C-UV^T.
+For one direction in the packed log parameters, define a=(log k)' and
+b=(log k)''. Then
+
+\[
+ (kG)'=k(aG+G'),\qquad
+ (kG)''=k[(a^2+b)G+2aG'+G''],
+\]
+\[
+ G'=C'-U'V^T-UV'^T,\qquad
+ G''=C''-U''V^T-2U'V'^T-UV''^T.
+\]
+
+Each pair Jacobian touches at most six coordinates, so its mixed product
+updates at most four 3-by-3 blocks. With D moving coordinates and F pair
+features, one configuration-pair tile takes O(D^2+36F) work. The common
+assembly applies the kernel nugget and likelihood-noise derivatives.
+=PairLocalDirectionalTest= compares both derivative orders against
+independent existing derivatives and centered differences, including tied
+and shared lengths, zero weights and periodic cells.
+
+These are hyperparameter derivatives for fitting. Physical nuclear
+curvatures and native residuals determine instanton stationarity and rates.
+
 * Imaginary-time reconstruction and rates
 
 On a link of length \(l\), let \(a=\sqrt{V_L-E}\) and
