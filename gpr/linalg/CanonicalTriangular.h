@@ -44,10 +44,12 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "CanonicalTileKernels.h"
 #include "DistributedState.h"
 #include "FixedOrderKernels.h"
 #include "MemoryBudget.h"
@@ -63,7 +65,8 @@ namespace canonical {
 /// the trailing tiles. Every tile still receives the updates of the panels
 /// one at a time in ascending order, so the factor does not depend on this
 /// count; a trailing tile is loaded and stored once per group instead of
-/// once per panel.
+/// once per panel. Substitution uses the same group count to amortize its
+/// tile copies while preserving the order of every update.
 inline std::atomic<int>& choleskyPanelGroup() noexcept
 {
     static std::atomic<int> group{4};
@@ -234,6 +237,11 @@ public:
     {
         return (count + 7) / 8 * 8;
     }
+    [[nodiscard]] const double* data() const noexcept
+    {
+        return storage_.get();
+    }
+
     /// Storage for at least count doubles; contents are not preserved when
     /// the buffer grows.
     double* reserve(std::size_t count)
@@ -291,6 +299,10 @@ enum class Triangle { Lower, Upper };
 /// with the global column count, so the choice does not follow the grid.
 inline constexpr int kExactMinColumns = 32;
 
+inline void requireWorkspaceBudget(DistributedState& st, const char* what,
+                                   std::int64_t needed,
+                                   AvailableMemory available);
+
 inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                  const int* desc_t, double* B, const int* desc_b, int n,
                  int ncols, bool lower_rhs)
@@ -318,11 +330,45 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     // The solved block row and the broadcast panel are packed aligned, so
     // the update products read them in place.
     std::vector<double> diagonal;
-    AlignedBuffer solved_store, panel_store;
     std::vector<double> left_stack;
-    std::vector<int> active_cols, active_rows;
     const auto exact = schemeIIContext();
-    std::vector<std::size_t> col_offset, row_offset;
+    // Rows inside a group receive each preceding panel before their solve.
+    // Rows outside it receive the same updates on one aligned tile copy.
+    const auto local_rows = (row_tiles + g.nprow - 1LL) / g.nprow;
+    const int requested_group =
+        std::clamp(choleskyPanelGroup().load(), 1, row_tiles);
+    const long double max_prefetch =
+        static_cast<long double>(requested_group) * (local_rows + 1) *
+        ((static_cast<std::int64_t>(g.nb) * g.nb + 7) / 8 * 8);
+    const int group =
+        exact || single || max_prefetch > std::numeric_limits<int>::max()
+            ? 1
+            : requested_group;
+    struct Panel {
+        AlignedBuffer solved_store, panel_store;
+        double* panel = nullptr;
+        std::vector<int> active_cols, active_rows;
+        std::vector<std::size_t> col_offset, row_offset;
+        std::size_t diagonal_offset = 0;
+        int k = 0;
+    };
+    std::vector<Panel> panels(static_cast<std::size_t>(group));
+    AlignedBuffer prefetched;
+    std::vector<int> counts(g.npcol), displacements(g.npcol);
+    std::vector<std::size_t> factor_offsets(static_cast<std::size_t>(group));
+    if (group > 1) {
+        const auto local_cols = (col_tiles + g.npcol - 1LL) / g.npcol;
+        const long double bytes =
+            static_cast<long double>(group) * (local_rows + 1 + local_cols) *
+            ((static_cast<std::int64_t>(g.nb) * g.nb + 7) / 8 * 8) *
+            sizeof(double);
+        if (bytes > std::numeric_limits<std::int64_t>::max())
+            throw std::length_error(
+                "canonical substitution panels exceed addressable storage");
+        requireWorkspaceBudget(st, "canonical substitution panels",
+                               static_cast<std::int64_t>(bytes),
+                               availableHostBudget());
+    }
     // Tiles are packed at aligned offsets for the tile kernels; the Scheme
     // II products read the solved block row as one dense matrix.
     const auto pad = [&](std::size_t count) {
@@ -330,7 +376,78 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     };
 
     for (int step = 0; step < row_tiles; ++step) {
+        if (group > 1 && step % group == 0) {
+            // T is immutable throughout substitution. Each process row
+            // collects its factor panels and their diagonal tiles together;
+            // only the solved right-hand sides depend on preceding steps.
+            // Rank-ordered packing makes every sender's segment contiguous.
+            const int end = std::min(row_tiles, step + group);
+            std::size_t total = 0;
+            for (int owner = 0; owner < g.npcol; ++owner) {
+                displacements[owner] = static_cast<int>(total);
+                for (int next = step; next < end; ++next) {
+                    const int k = forward ? next : row_tiles - 1 - next;
+                    if (g.ownerCol(k) != owner) continue;
+                    const auto slot = static_cast<std::size_t>(next % group);
+                    Panel& p = panels[slot];
+                    p.k = k;
+                    p.active_rows.clear();
+                    p.row_offset.clear();
+                    factor_offsets[slot] = total;
+                    std::size_t size = 0;
+                    const int first = forward ? k + 1 : 0;
+                    const int last = forward ? row_tiles : k;
+                    const int start =
+                        first +
+                        ((g.myrow - first % g.nprow) + g.nprow) % g.nprow;
+                    const int bk = g.span(k, n);
+                    for (int i = start; i < last; i += g.nprow) {
+                        p.active_rows.push_back(i);
+                        p.row_offset.push_back(size);
+                        size +=
+                            pad(static_cast<std::size_t>(g.span(i, n)) * bk);
+                    }
+                    p.diagonal_offset = size;
+                    if (g.myrow == g.ownerRow(k))
+                        size += pad(static_cast<std::size_t>(bk) * bk);
+                    total += size;
+                }
+                counts[owner] = static_cast<int>(total) - displacements[owner];
+            }
+            double* const data = prefetched.reserve(total);
+            for (int next = step; next < end; ++next) {
+                const auto slot = static_cast<std::size_t>(next % group);
+                Panel& p = panels[slot];
+                p.panel = total > 0 ? data + factor_offsets[slot] : nullptr;
+                if (g.mycol != g.ownerCol(p.k)) continue;
+                const int bk = g.span(p.k, n);
+                for (std::size_t q = 0; q < p.active_rows.size(); ++q) {
+                    const int i = p.active_rows[q];
+                    const int bi = g.span(i, n);
+                    Eigen::Map<Eigen::MatrixXd>(p.panel + p.row_offset[q], bi,
+                                                bk) =
+                        tileAt(const_cast<double*>(T), lld_t, g, i, p.k, bi,
+                               bk);
+                }
+                if (g.myrow == g.ownerRow(p.k))
+                    Eigen::Map<Eigen::MatrixXd>(p.panel + p.diagonal_offset, bk,
+                                                bk) =
+                        tileAt(const_cast<double*>(T), lld_t, g, p.k, p.k, bk,
+                               bk);
+            }
+            if (total > 0)
+                MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DOUBLE, data, counts.data(),
+                               displacements.data(), MPI_DOUBLE, comms.row);
+        }
         const int k = forward ? step : row_tiles - 1 - step;
+        Panel& current = panels[static_cast<std::size_t>(step % group)];
+        current.k = k;
+        auto& solved_store = current.solved_store;
+        auto& panel_store = current.panel_store;
+        auto& active_cols = current.active_cols;
+        auto& active_rows = current.active_rows;
+        auto& col_offset = current.col_offset;
+        auto& row_offset = current.row_offset;
         const int kr = g.ownerRow(k);
         const int kc = g.ownerCol(k);
         const int bk = g.span(k, n);
@@ -353,7 +470,11 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
         if (g.myrow == kr &&
             (!active_cols.empty() || !single || sends_diagonal)) {
             diagonal.assign(static_cast<std::size_t>(bk) * bk, 0.0);
-            {
+            if (group > 1) {
+                Eigen::Map<Eigen::MatrixXd>(diagonal.data(), bk, bk) =
+                    Eigen::Map<const Eigen::MatrixXd>(
+                        current.panel + current.diagonal_offset, bk, bk);
+            } else {
                 if (g.mycol == kc) {
                     TileMap source =
                         tileAt(const_cast<double*>(T), lld_t, g, k, k, bk, bk);
@@ -388,12 +509,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                 }
                 AlignedMap rhs(solved + col_offset[q], bk, bj);
                 rhs = target;
-                if (forward)
-                    factor.map().triangularView<Eigen::Lower>().solveInPlace(
-                        rhs);
-                else
-                    factor.map().triangularView<Eigen::Upper>().solveInPlace(
-                        rhs);
+                portable_tiles::solveLeft(factor.map().data(), rhs.data(), bk,
+                                          bj, forward);
                 target = rhs;
             });
         }
@@ -403,41 +520,47 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
 
         // Panel of T below (forward) or above (backward) the diagonal tile,
         // restricted to the tile rows of this process row.
-        active_rows.clear();
-        row_offset.clear();
-        std::size_t panel_size = 0;
-        const int first = forward ? k + 1 : 0;
-        const int last = forward ? row_tiles : k;
-        int start = first + ((g.myrow - first % g.nprow) + g.nprow) % g.nprow;
-        for (int i = start; i < last; i += g.nprow) {
-            active_rows.push_back(i);
-            row_offset.push_back(panel_size);
-            panel_size += pad(static_cast<std::size_t>(g.span(i, n)) * bk);
-        }
-        double* const panel = panel_store.reserve(panel_size);
-        {
-            if (g.mycol == kc) {
-                for (std::size_t q = 0; q < active_rows.size(); ++q) {
-                    const int i = active_rows[q];
-                    const int bi = g.span(i, n);
-                    TileMap source =
-                        tileAt(const_cast<double*>(T), lld_t, g, i, k, bi, bk);
-                    Eigen::Map<Eigen::MatrixXd>(panel + row_offset[q], bi, bk) =
-                        source;
+        if (group == 1) {
+            active_rows.clear();
+            row_offset.clear();
+            std::size_t panel_size = 0;
+            const int first = forward ? k + 1 : 0;
+            const int last = forward ? row_tiles : k;
+            int start =
+                first + ((g.myrow - first % g.nprow) + g.nprow) % g.nprow;
+            for (int i = start; i < last; i += g.nprow) {
+                active_rows.push_back(i);
+                row_offset.push_back(panel_size);
+                panel_size += pad(static_cast<std::size_t>(g.span(i, n)) * bk);
+            }
+            current.panel = panel_store.reserve(panel_size);
+            double* const panel = current.panel;
+            {
+                if (g.mycol == kc) {
+                    for (std::size_t q = 0; q < active_rows.size(); ++q) {
+                        const int i = active_rows[q];
+                        const int bi = g.span(i, n);
+                        TileMap source = tileAt(const_cast<double*>(T), lld_t,
+                                                g, i, k, bi, bk);
+                        Eigen::Map<Eigen::MatrixXd>(panel + row_offset[q], bi,
+                                                    bk) = source;
+                    }
+                }
+                if (panel_size > 0) {
+                    if (!single)
+                        MPI_Bcast(panel, static_cast<int>(panel_size),
+                                  MPI_DOUBLE, kc, comms.row);
+                    else if (kc != 0 && g.mycol == kc)
+                        MPI_Send(panel, static_cast<int>(panel_size),
+                                 MPI_DOUBLE, 0, 1, comms.row);
+                    else if (kc != 0 && g.mycol == 0)
+                        MPI_Recv(panel, static_cast<int>(panel_size),
+                                 MPI_DOUBLE, kc, 1, comms.row,
+                                 MPI_STATUS_IGNORE);
                 }
             }
-            if (panel_size > 0) {
-                if (!single)
-                    MPI_Bcast(panel, static_cast<int>(panel_size), MPI_DOUBLE,
-                              kc, comms.row);
-                else if (kc != 0 && g.mycol == kc)
-                    MPI_Send(panel, static_cast<int>(panel_size), MPI_DOUBLE, 0,
-                             1, comms.row);
-                else if (kc != 0 && g.mycol == 0)
-                    MPI_Recv(panel, static_cast<int>(panel_size), MPI_DOUBLE,
-                             kc, 1, comms.row, MPI_STATUS_IGNORE);
-            }
         }
+        const double* const panel = current.panel;
 
         // Update: B_ij -= T_ik X_kj. With a Scheme II engine: one exact
         // product per step for wide right-hand sides, a fixed-order kernel
@@ -514,6 +637,9 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             }
             continue;
         }
+        const int group_first = step - step % group;
+        const int group_end = std::min(row_tiles, group_first + group);
+        const bool group_complete = step + 1 == group_end;
         const long updates = static_cast<long>(active_rows.size()) *
                              static_cast<long>(active_cols.size());
         parallelFor(updates, [&](long u) {
@@ -524,16 +650,52 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             const int i = active_rows[qi];
             const int j = active_cols[qj];
             if (lower_rhs && j > i) return;
+            if (!group_complete) {
+                const int row_step = forward ? i : row_tiles - 1 - i;
+                if (row_step >= group_end) return;
+            }
             const int bi = g.span(i, n);
             const int bj = g.span(j, ncols);
-            const AlignedMap right(solved + col_offset[qj], bk, bj);
             TileMap target = tileAt(B, lld_b, g, i, j, bi, bj);
             AlignedTile result(target);
-            const AlignedMap left(panel + row_offset[qi], bi, bk);
-            result.map().noalias() -= left * right;
+            const int begin = group_complete ? group_first : step;
+            for (int update_step = begin; update_step <= step; ++update_step) {
+                const Panel& p =
+                    panels[static_cast<std::size_t>(update_step % group)];
+                if (lower_rhs && j > p.k) continue;
+                const int width = g.span(p.k, n);
+                const auto row_slot = static_cast<std::size_t>(
+                    (i - p.active_rows.front()) / g.nprow);
+                // Active columns are a prefix of this process column's tiles.
+                const auto col_slot = static_cast<std::size_t>(j / g.npcol);
+                const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> left(
+                    p.panel + p.row_offset[row_slot], bi, width);
+                const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> right(
+                    p.solved_store.data() + p.col_offset[col_slot], width, bj);
+                portable_tiles::subtractProduct(result.map(), left, right);
+            }
             target = result.map();
         });
     }
+}
+
+/// All ranks refuse a workspace when any rank lacks its local share. No
+/// peer can enter the following data exchange after another rank throws.
+inline void requireWorkspaceBudget(DistributedState& st, const char* what,
+                                   std::int64_t needed,
+                                   AvailableMemory available)
+{
+    const int local_shortfall =
+        !fitsRankShare(needed, available, st.node_ranks());
+    int any_shortfall = local_shortfall;
+    if (st.nprocs() > 1 &&
+        MPI_Allreduce(&local_shortfall, &any_shortfall, 1, MPI_INT, MPI_MAX,
+                      st.world_comm()) != MPI_SUCCESS)
+        throw std::runtime_error("cannot collect workspace memory limits");
+    if (!any_shortfall) return;
+    requireRankShare(what, needed, available, st.node_ranks());
+    throw std::runtime_error(std::string(what) +
+                             " exceeds another rank's memory share");
 }
 
 /// Entries of one message batch of the factor transpose: 2^24 doubles
@@ -576,10 +738,10 @@ inline std::vector<double> transposeFactor(DistributedState& st,
     if (batch_entries <= 0) batch_entries = kTransposeBatchEntries;
     batch_entries = std::max<std::int64_t>(
         batch_entries, static_cast<std::int64_t>(g.nb) * g.nb);
-    requireRankShare(
-        "the transposed Cholesky factor",
+    requireWorkspaceBudget(
+        st, "the transposed Cholesky factor",
         transposeWorkspaceBytes(desc, local_cols, np > 1 ? batch_entries : 0),
-        availableHostBytes(), st.node_ranks());
+        availableHostBudget());
     std::vector<double> U(local_size, 0.0);
     // Tile (k, i) of L, i <= k, transposed into tile (i, k) of U; only the
     // lower triangle of a diagonal tile is read.
@@ -802,20 +964,22 @@ inline Eigen::MatrixXd gramTiles(const Eigen::MatrixXd& x, int nb)
     for (int k = 0; k < row_tiles; ++k) {
         const int bk = std::min(nb, rows - k * nb);
         const Eigen::MatrixXd slab = x.middleRows(k * nb, bk);
-        parallelFor(
-            static_cast<long>(col_tiles) * (col_tiles + 1) / 2, [&](long pair) {
-                int i = 0;
-                while ((i + 1) * (i + 2) / 2 <= pair)
-                    ++i;
-                const int j = pair - i * (i + 1) / 2;
-                const int bi = std::min(nb, cols - i * nb);
-                const int bj = std::min(nb, cols - j * nb);
-                AlignedTile left(slab.middleCols(i * nb, bi)),
-                    right(slab.middleCols(j * nb, bj)),
-                    sum(gram.block(i * nb, j * nb, bi, bj));
-                sum.map().noalias() += left.map().transpose() * right.map();
-                gram.block(i * nb, j * nb, bi, bj) = sum.map();
-            });
+        parallelFor(static_cast<long>(col_tiles) * (col_tiles + 1) / 2,
+                    [&](long pair) {
+                        int i = 0;
+                        while ((i + 1) * (i + 2) / 2 <= pair)
+                            ++i;
+                        const int j = pair - i * (i + 1) / 2;
+                        const int bi = std::min(nb, cols - i * nb);
+                        const int bj = std::min(nb, cols - j * nb);
+                        AlignedTile left(slab.middleCols(i * nb, bi)),
+                            right(slab.middleCols(j * nb, bj)),
+                            sum(gram.block(i * nb, j * nb, bi, bj));
+                        portable_tiles::addTransposeProduct(
+                            sum.map().data(), left.map().data(),
+                            right.map().data(), bi, bj, bk);
+                        gram.block(i * nb, j * nb, bi, bj) = sum.map();
+                    });
     }
     for (int j = 0; j < cols; ++j)
         for (int i = 0; i < j; ++i)
@@ -839,21 +1003,23 @@ inline void solveLowerFactor(DistributedState& st, const double* L,
  * diagonal (tiles above the diagonal hold zero), in the layout of desc.
  * L is the lower Cholesky factor in the same layout; upper, when given, is
  * its transpose from transposeFactor, which is otherwise built and dropped.
+ * Cache presence is independent of the local pointer: a rank with no matrix
+ * columns has an empty cached transpose and can pass an engaged null pointer.
  */
-inline void choleskyInverseLower(DistributedState& st, const double* L,
-                                 const int* desc, int n,
-                                 std::vector<double>& inverse,
-                                 const double* upper = nullptr)
+inline void choleskyInverseLower(
+    DistributedState& st, const double* L, const int* desc, int n,
+    std::vector<double>& inverse,
+    std::optional<const double*> upper = std::nullopt)
 {
     const TileGeometry g = geometryOf(st, desc);
     const std::size_t local_size =
         static_cast<std::size_t>(desc[8]) * g.localColumns(n);
     // The inverse takes a local array; without a cached transpose it is
     // followed by transposeFactor's, which that call checks itself.
-    requireRankShare("the Cholesky inverse",
-                     static_cast<std::int64_t>(local_size) *
-                         static_cast<std::int64_t>(sizeof(double)),
-                     availableHostBytes(), st.node_ranks());
+    requireWorkspaceBudget(st, "the Cholesky inverse",
+                           static_cast<std::int64_t>(local_size) *
+                               static_cast<std::int64_t>(sizeof(double)),
+                           availableHostBudget());
     inverse.assign(local_size, 0.0);
     // Identity right-hand side, tile by tile on the diagonal.
     for (int k = 0; k < g.tiles(n); ++k) {
@@ -864,8 +1030,8 @@ inline void choleskyInverseLower(DistributedState& st, const double* L,
     }
     // X = L^{-1} (lower triangular), then Y = L^{-T} X.
     trsm(st, Triangle::Lower, L, desc, inverse.data(), desc, n, n, true);
-    if (upper != nullptr) {
-        trsm(st, Triangle::Upper, upper, desc, inverse.data(), desc, n, n,
+    if (upper.has_value()) {
+        trsm(st, Triangle::Upper, *upper, desc, inverse.data(), desc, n, n,
              true);
         return;
     }
@@ -979,13 +1145,12 @@ inline void extendBorder(DistributedState& st,
                         xrow[static_cast<std::size_t>(q)].middleCols(
                             static_cast<Eigen::Index>(k) * nb, nb)),
                         right(factor_tile(k));
-                    pending.map().noalias() -=
-                        left.map() * right.map().transpose();
+                    portable_tiles::subtractProduct<true>(
+                        pending.map(), left.map(), right.map());
                 }
                 AlignedTile factor(upper);
-                factor.map()
-                    .triangularView<Eigen::Upper>()
-                    .solveInPlace<Eigen::OnTheRight>(pending.map());
+                portable_tiles::solveRightUpper(factor.map().data(),
+                                                pending.map().data(), bi, nb);
                 const Eigen::MatrixXd solved = pending.map();
                 tile = solved;
                 xrow[static_cast<std::size_t>(q)].middleCols(
@@ -1059,7 +1224,8 @@ inline void extendBorder(DistributedState& st,
             AlignedTile left(
                 xrow[q].middleCols(static_cast<Eigen::Index>(j) * nb, nb)),
                 right(other.middleCols(static_cast<Eigen::Index>(j) * nb, nb));
-            sum.map().noalias() -= left.map() * right.map().transpose();
+            portable_tiles::subtractProduct<true>(sum.map(), left.map(),
+                                                  right.map());
         }
         target = sum.map();
     });
@@ -1395,9 +1561,10 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                                                offset % group)];
     };
     std::vector<double> diagonal;
+    std::vector<int> counts(g.nprow), displacements(g.nprow);
     Eigen::MatrixXd scratch;
 
-    // Diagonal factor, panel solve and the row and column broadcasts of
+    // Diagonal factor, panel solve and the row and column exchanges of
     // panel k. Expects every tile of column k to hold all updates of the
     // panels before k.
     const auto factorPanel = [&](int k, Panel& p) {
@@ -1412,9 +1579,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 TileMap tile = tileAt(A, lld, g, k, k, bk, bk);
                 scratch = tile;
                 AlignedTile block(scratch);
-                auto factor = block.map();
-                Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> llt(factor);
-                if (llt.info() == Eigen::Success) {
+                if (portable_tiles::factorLower(block.map().data(), bk)) {
                     scratch = block.map().triangularView<Eigen::Lower>();
                 } else {
                     healthy = 0;
@@ -1453,9 +1618,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 AlignedMap rhs(
                     p.row + p.row_offset[static_cast<std::size_t>(q)], bi, bk);
                 rhs = tile;
-                factor.map()
-                    .triangularView<Eigen::Upper>()
-                    .solveInPlace<Eigen::OnTheRight>(rhs);
+                portable_tiles::solveRightUpper(factor.map().data(), rhs.data(),
+                                                bi, bk);
                 tile = rhs;
             });
         }
@@ -1465,10 +1629,11 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
 
         // The process column that owns tile column j needs panel tile j,
         // which the row broadcast delivered to process (j mod nprow, any
-        // column). Each process row r sends its share straight into the
-        // packed column panel.
+        // column). Rank-ordered packing lets the process rows collect
+        // their shares directly into the aligned column panel.
         p.cols.clear();
         std::size_t col_size = 0;
+        int contributors = 0, sole_owner = 0;
         p.chunk_offset.assign(static_cast<std::size_t>(g.nprow) + 1, 0);
         const int first_col =
             k + 1 + ((g.mycol - (k + 1) % g.npcol) + g.npcol) % g.npcol;
@@ -1481,30 +1646,52 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                     static_cast<std::size_t>(g.span(j, n)) * bk);
                 p.cols.push_back(j);
             }
+            if (col_size > p.chunk_offset[static_cast<std::size_t>(r)]) {
+                ++contributors;
+                sole_owner = r;
+            }
         }
         p.chunk_offset[static_cast<std::size_t>(g.nprow)] = col_size;
         p.col = p.col_store.reserve(col_size);
-        for (int r = 0; r < g.nprow; ++r) {
-            const std::size_t begin =
-                p.chunk_offset[static_cast<std::size_t>(r)];
-            const std::size_t chunk =
-                p.chunk_offset[static_cast<std::size_t>(r) + 1] - begin;
-            if (chunk == 0) continue;
-            if (g.myrow == r) {
-                for (int j = first_col; j < tiles; j += g.npcol) {
-                    if (g.ownerRow(j) != r) continue;
-                    // Panel rows of this process row ascend in steps of
-                    // nprow from rows[0].
-                    const std::size_t q = static_cast<std::size_t>(
-                        (j - p.rows.front()) / g.nprow);
-                    std::copy_n(
-                        p.row + p.row_offset[q],
+        for (int j = first_col; j < tiles; j += g.npcol) {
+            if (g.ownerRow(j) != g.myrow) continue;
+            // Panel rows of this process row ascend in steps of nprow
+            // from rows[0].
+            const std::size_t q =
+                static_cast<std::size_t>((j - p.rows.front()) / g.nprow);
+            std::copy_n(p.row + p.row_offset[q],
                         static_cast<std::size_t>(g.span(j, n)) * bk,
                         p.col + p.col_slot[static_cast<std::size_t>(j)]);
-                }
+        }
+        // Each process column has the same chunk offsets, including empty
+        // owners. Bound each receive window by MPI's integer count limit.
+        // This exchange copies tiles; their arithmetic order is unchanged.
+        for (std::size_t begin = 0; g.nprow > 1 && begin < col_size;) {
+            const std::size_t end =
+                begin + std::min(col_size - begin,
+                                 static_cast<std::size_t>(
+                                     std::numeric_limits<int>::max()));
+            // Square grids, and column counts divisible by the row count,
+            // give each column panel one owner throughout factorization.
+            if (contributors == 1) {
+                MPI_Bcast(p.col + begin, static_cast<int>(end - begin),
+                          MPI_DOUBLE, sole_owner, comms.col);
+                begin = end;
+                continue;
             }
-            MPI_Bcast(p.col + begin, static_cast<int>(chunk), MPI_DOUBLE, r,
-                      comms.col);
+            for (int r = 0; r < g.nprow; ++r) {
+                const std::size_t first = std::max(
+                    begin, p.chunk_offset[static_cast<std::size_t>(r)]);
+                const std::size_t last = std::min(
+                    end, p.chunk_offset[static_cast<std::size_t>(r) + 1]);
+                counts[r] = first < last ? static_cast<int>(last - first) : 0;
+                displacements[r] =
+                    first < last ? static_cast<int>(first - begin) : 0;
+            }
+            MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DOUBLE, p.col + begin,
+                           counts.data(), displacements.data(), MPI_DOUBLE,
+                           comms.col);
+            begin = end;
         }
     };
 
@@ -1539,7 +1726,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             const AlignedMap left(p.row + p.row_offset[q], bi, bk);
             const AlignedMap right(
                 p.col + p.col_slot[static_cast<std::size_t>(j)], bj, bk);
-            sum.map().noalias() -= left * right.transpose();
+            portable_tiles::subtractProduct<true>(sum.map(), left, right);
         }
         target = sum.map();
     };

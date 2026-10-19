@@ -48,8 +48,15 @@ public:
     void reset() override
     {
         iteration_ = 0;
-        // dest FireState::reset: drop velocity and mixing; keep dt.
+        // The band resets the stepper when the objective changes: a refit
+        // surrogate is a new surface, so the opening step returns with the
+        // velocity and mixing. Keeping dt (dest FireState::reset) ratchets it
+        // down here: the first step after a reset has zero velocity, so zero
+        // power, and FIRE 2.0 halves dt on it; with the band resetting every
+        // outer, dt would halve without bound until every step fell below
+        // the coordinate resolution.
         if (vel_.size() > 0) vel_.setZero();
+        dt_ = kIstep;
         alpha_ = kAlphaStart;
         n_pos_ = 0;
     }

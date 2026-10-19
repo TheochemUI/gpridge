@@ -1160,3 +1160,53 @@ TEST(MapObjectiveProcessGroupTest, DenseAndDistributedPathsAgree)
     }
 }
 #endif
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(MapObjectiveProcessGroupTest, SplitObservationBlocksKeepGradientBits)
+{
+    auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    const HarmonicLooFixture fixture;
+    for (int block_size: {4, 8}) {
+        ProcessGroupModel local(self), distributed(world);
+        for (auto* model: {&local, &distributed}) {
+            fixture.configure(*model);
+            model->setHssvdBackend(false);
+            model->setScalapackBlockSize(block_size);
+        }
+        gpr::TrainingKernelGeometry local_geometry, distributed_geometry;
+        ASSERT_TRUE(local.prepareTrainingKernelGeometry(
+            fixture.x, fixture.x_ind, local_geometry));
+        ASSERT_TRUE(distributed.prepareTrainingKernelGeometry(
+            fixture.x, fixture.x_ind, distributed_geometry));
+        const double parameters[][2] = {{-0.5, -1.1}, {0.8, -0.2}};
+        for (const auto& values: parameters) {
+            SCOPED_TRACE(::testing::Message()
+                         << "block=" << block_size << " theta=" << values[0]
+                         << "," << values[1]);
+            Eigen::VectorXd theta(2);
+            theta << values[0], values[1];
+            double local_energy = 0.0, distributed_energy = 0.0;
+            Eigen::VectorXd local_gradient, distributed_gradient;
+            gpr::EnergyAndGradient local_result(local_energy, local_gradient);
+            gpr::EnergyAndGradient distributed_result(distributed_energy,
+                                                      distributed_gradient);
+            local.evaluateEnergyAndGradientFromGeometry(
+                theta, local_geometry, fixture.x, fixture.x_ind, fixture.y,
+                local_result);
+            distributed.evaluateEnergyAndGradientFromGeometry(
+                theta, distributed_geometry, fixture.x, fixture.x_ind,
+                fixture.y, distributed_result);
+            ASSERT_TRUE(std::isfinite(local_energy));
+            ASSERT_TRUE(std::isfinite(distributed_energy));
+            ASSERT_TRUE(local_gradient.allFinite());
+            ASSERT_EQ(local_gradient.size(), 2);
+            ASSERT_EQ(distributed_gradient.size(), 2);
+            EXPECT_EQ(0, std::memcmp(&local_energy, &distributed_energy,
+                                     sizeof(double)));
+            expectBitwiseEqual(distributed_gradient, local_gradient,
+                               "gradient with split observation blocks");
+        }
+    }
+}
+#endif

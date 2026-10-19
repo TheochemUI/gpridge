@@ -200,6 +200,19 @@ foreach quantum_case : [
     test('test_quantum_' + quantum_case[0], quantum_executable,
         suite: 'quantum', env: test_env, timeout: 120)
 endforeach
+tile_gtest = gtest
+if not tile_gtest.found()
+    tile_gtest = gtest_proj.get_variable('gtest_main')
+endif
+tile_product_test = executable(
+    'test_tile_product',
+    'gpr/linalg/TileProductTest.cpp',
+    dependencies: [eigen_dep, tile_gtest],
+    include_directories: gpr_optim_incdirs,
+    cpp_args: canonical_tile_args + ['-UNDEBUG'],
+    link_with: libgpr_canonical_tiles,
+)
+test('test_tile_product', tile_product_test, env: test_env)
 
 if host_machine.system() == 'linux'
     likelihood_storage_test = executable(
@@ -553,7 +566,10 @@ if linalg_backend in ['scalapack', 'slate']
         dependencies: test_deps,
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
-        cpp_args: test_args,
+        # The serial reference uses the canonical Eigen operations. Its
+        # templates stay private from application BLAS instantiations.
+        cpp_args: canonical_tile_args + ['-fvisibility-inlines-hidden'],
+        gnu_symbol_visibility: 'hidden',
         link_language: 'cpp',
     )
     foreach ranks : ['1', '2', '4']
@@ -1170,6 +1186,7 @@ foreach slow_test : [
         'test_gpr',
         files(
             'gpr/ml/GaussianProcessRegressionTest.cpp',
+            'gpr/numerics/PortableMathTest.cpp',
             'gpr/ml/QuadraticEvidenceTest.cpp',
         ),
     ],
