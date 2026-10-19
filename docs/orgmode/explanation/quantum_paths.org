@@ -429,3 +429,29 @@ with a single-node curvature perturbation, retains rejection of indefinite
 probability covariances and verifies measured-span projection. A link with
 an implicit shared endpoint block needs an explicit unchanged right block
 when perturbing only its left endpoint.
+
+* Fixed-energy spatial excursions
+In mass coordinates the abbreviated forbidden-region action is
+\[
+ W_E=\int\sqrt{2(V-E)}\,ds,\qquad -\partial_E W_E=\tau.
+\]
+=JacobiAction.h= integrates the square root of a potential interpolated
+linearly between each pair of spatial nodes. For endpoint gaps a,b and
+p=sqrt(a), q=sqrt(b), its link action is
+\[
+ W_{ab}=\frac{2\sqrt2\,l}{3}\frac{p^2+pq+q^2}{p+q}.
+\]
+Scaled roots avoid cancellation at nearly equal endpoint potentials.
+The returned endpoint gradients include both the segment-length derivative
+and the endpoint potential gradients. The returned traversal time equals
+the negative energy derivative. A single turning endpoint is supported;
+negative gaps, zero-length links and two zero-gap endpoints are rejected.
+
+The cubic model V(x)=x^2(1-x)/2 has zero-energy bounce action 8/15.
+=JacobiActionTest= checks this action with 17, 33, 65 and 129 spatial nodes,
+its coordinate and energy derivatives, and turning-point limits. This
+quadrature test does not optimize a multidimensional path or calculate a
+rate. Turning-energy closure, stationarity and transverse fluctuations
+require their own checks. The abbreviated-action and fluctuation framework
+is described in Richardson, J. Chem. Phys. 144, 114106 (2016),
+https://arxiv.org/abs/1512.04292.
