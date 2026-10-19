@@ -1895,3 +1895,37 @@ TEST(GPNEBTest, LimitBandMotionClipsCartesianNormNotMass)
 }
 
 }  // namespace
+
+TEST(GPNEBTest, MeasuredForceErrorLeavesRoomForOracleConvergence)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.0514221;
+    config.gp_tol_divisor = 10.0;
+    const double error = 0.006;
+    const double tightened = gpr::neb::detail::oieGpForceErrorTolerance(
+        config, config.conv_tol, 0.055, 0.049, error);
+    EXPECT_LT(tightened, 0.049);
+    EXPECT_LE(tightened + error, config.conv_tol);
+    EXPECT_GE(tightened, config.conv_tol / config.gp_tol_divisor);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpForceErrorTolerance(
+                         config, tightened, 0.055, 0.049, error / 2.0),
+                     tightened);
+}
+
+TEST(GPNEBTest, MeasuredForceMarginOnlyTightensFalseSurrogateConvergence)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    const auto tolerance = [&](double oracle, double predicted, double error) {
+        return gpr::neb::detail::oieGpForceErrorTolerance(
+            config, config.conv_tol, oracle, predicted, error);
+    };
+    EXPECT_DOUBLE_EQ(tolerance(0.04, 0.03, 0.01), config.conv_tol);
+    EXPECT_DOUBLE_EQ(tolerance(1.0, 0.8, 0.2), config.conv_tol);
+    EXPECT_DOUBLE_EQ(tolerance(0.06, 0.05, 0.01), config.conv_tol);
+    EXPECT_DOUBLE_EQ(tolerance(0.06, 0.04,
+                               std::numeric_limits<double>::quiet_NaN()),
+                     config.conv_tol);
+    EXPECT_DOUBLE_EQ(tolerance(1.0, 0.0, 1.0),
+                     config.conv_tol / config.gp_tol_divisor);
+}
