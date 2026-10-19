@@ -121,3 +121,23 @@ A curved-barrier check finds a midpoint displacement 0.150189 where the
 potential valley lies at 0.2, demonstrating corner cutting. SIDPP checks
 preserve the fixed atoms, and a nonstationary native path refuses orbit
 certification.
+
+* Native proposals with a harmonic inner tail
+
+=ZeroEnergyGeodesicPotential::propose= accepts the owned native state and
+returns a target path in mass coordinates. An empty path requests the
+native Newton step. A molecular GP can fit that state's native energies
+and gradients and relax a surrogate geodesic with the same harmonic inner
+root and radius. The outer optimizer reevaluates the proposal with native
+forces, preserves the outward inner and inward outer orientations, and
+requires the same native residual decrease as its Newton step. Rejected
+model proposals use the native Newton direction. =modelProposals= and
+=rejectedModelProposals= count these decisions separately.
+
+The native convergence test retains all five conditions: interior force,
+inner momentum, inner radius, mesh spacing and outer turning energy.
+Neither surrogate stationarity nor its iteration count can certify the
+native path. The proposal test reduces native evaluations from 85 to 34
+with an exact surrogate and also verifies rejection of a hostile proposal.
+That test measures the proposal interface; it is separate from the
+molecular-GP benchmark.
