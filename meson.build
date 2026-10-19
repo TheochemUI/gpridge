@@ -1795,6 +1795,7 @@ if get_option('do_install')
             'GaussianSegments.h',
             'ArcTailAction.h',
             'JacobiAction.h',
+            'JacobiTurningPoint.h',
             'ArcTailNewton.h',
             'ArcTailOptimizer.h',
             'GaussianTwistedTrace.h',
