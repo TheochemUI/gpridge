@@ -3,6 +3,7 @@
 #include "LineIntegralNEB.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/NEBPath.h"
+#include "gpr/auxiliary/MinImage.h"
 
 namespace gpr::quantum {
 // The molecular GP is the joint energy/gradient model used by GPNEB. Its
@@ -11,7 +12,7 @@ class LineIntegralGPModel {
 public:
   LineIntegralGPModel(const InputParameters& parameters,
       AtomsConfiguration configuration, MassMetric metric)
-      : configuration_(std::move(configuration)), metric_(std::move(metric)) {
+      : configuration_(std::move(configuration)), metric_(std::move(metric)),box_(configuration_.cell) {
     gp_.initialize(parameters,configuration_);
   }
   void refit(const std::vector<Eigen::VectorXd>& q,
@@ -20,8 +21,13 @@ public:
     for(std::size_t j=0;j<q.size();++j) {
       const Eigen::VectorXd x=metric_.physical(q[j]);
       bool present=false;
-      for(Eigen::Index row=0;row<observations_.R.rows();++row)
-        if((observations_.R.row(row).transpose()-x).norm()<1e-12) {present=true;break;}
+      for(Eigen::Index row=0;row<observations_.R.rows();++row){
+        const Eigen::VectorXd previous=observations_.R.row(row).transpose();
+        const auto delta=geometry::flatMinimumImageDisplacement(&box_,previous,x);
+        const double scale=std::max({1.,previous.cwiseAbs().maxCoeff(),x.cwiseAbs().maxCoeff()});
+        const double tolerance=std::max(1e-12,128*std::numeric_limits<double>::epsilon()*scale);
+        if(delta.cwiseAbs().maxCoeff()<=tolerance) {present=true;break;}
+      }
       if(present) continue;
       Observation one;
       one.R.resize(1,x.size());one.R.row(0)=x.transpose();
@@ -54,6 +60,7 @@ private:
   GaussianProcessRegression gp_;
   AtomsConfiguration configuration_;
   MassMetric metric_;
+  geometry::PairBox box_;
   Observation observations_;
 };
 
