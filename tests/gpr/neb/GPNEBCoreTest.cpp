@@ -1951,6 +1951,25 @@ TEST(GPNEBTest, MeasuredForceMarginSurvivesUnmeasuredSurrogateSteps)
                      config.conv_tol);
 }
 
+TEST(GPNEBTest, MeasuredForceMarginRetainsErrorAcrossStoppingThreshold)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.0514221;
+    config.gp_tol_divisor = 10.0;
+    gpr::neb::detail::OieMeasuredForceMargin margin;
+    margin.observe(9, 0.055, 0.003);
+    // The measured interval lies above tolerance, but the relaxed GP force
+    // enters it. The residual still consumes the available force margin.
+    EXPECT_GT(0.055 - 0.003, config.conv_tol);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.052),
+                     config.conv_tol);
+    const double target = margin.tolerance(config, 9, config.conv_tol, 0.050);
+    EXPECT_LT(target, 0.050);
+    EXPECT_LE(target + 0.003, config.conv_tol);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 11, config.conv_tol, 0.050),
+                     config.conv_tol);
+}
+
 TEST(GPNEBTest, MeasuredForceMarginDoesNotExtrapolateFarFromStationarity)
 {
     gpr::neb::GPNEBConfig config;
