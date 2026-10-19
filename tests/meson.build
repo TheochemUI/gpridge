@@ -26,6 +26,8 @@ endif
 
 quantum_standalone = [
     ['segments', 'GaussianSegmentsTest.cpp'],
+    ['arc_tail_action', 'ArcTailActionTest.cpp'],
+    ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
     ['twisted_trace', 'GaussianTwistedTraceTest.cpp'],
     ['twisted_restriction', 'GaussianTwistedRestrictionTest.cpp'],
     ['twisted_covariance', 'GaussianTwistedMultiTest.cpp'],
