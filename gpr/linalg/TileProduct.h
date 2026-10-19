@@ -36,8 +36,9 @@ template <bool TransposeRight>
 __attribute__((target("avx512f,fma"))) inline void subtractFullTileWide(
     double* out, const double* left, const double* right)
 {
-    for (int j = 0; j < 64; j += 4) {
-        for (int i = 0; i < 64; i += 32) {
+    // Reuse a 16 KiB left panel across the output columns in L1 cache.
+    for (int i = 0; i < 64; i += 32) {
+        for (int j = 0; j < 64; j += 4) {
             __m512d c00 = _mm512_setzero_pd(), c01 = c00, c02 = c00, c03 = c00;
             __m512d c10 = c00, c11 = c00, c12 = c00, c13 = c00;
             __m512d c20 = c00, c21 = c00, c22 = c00, c23 = c00;
@@ -101,6 +102,8 @@ __attribute__((target("avx512f,fma"))) inline void subtractFullTileWide(
             _mm512_mask_storeu_pd(c + 24, i == 0 ? 0xff : 0x0f,
                                   _mm512_sub_pd(_mm512_loadu_pd(c + 24), c33));
         }
+    }
+    for (int j = 0; j < 64; j += 4) {
         __m256d even[4], odd[4];
         for (int q = 0; q < 4; ++q)
             even[q] = odd[q] = _mm256_setzero_pd();
