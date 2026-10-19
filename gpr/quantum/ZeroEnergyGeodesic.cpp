@@ -32,6 +32,7 @@ ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(const M& omega,double ra
   const V momentum=omega*path.front()-p*t0;const V angular=pr*momentum;
   out.residual.front()=angular+frequency*(r-radius)*radial;
   out.momentumResidual=angular.norm();out.radiusResidual=std::abs(r-radius);
+  out.tailPointsOutward=(omega*path.front()).dot(t0)>0;
   if(!hessians.empty())for(int side=0;side<2;++side){const M dq=M((side==0?1.:0.)*identity);
     const M dr=pr*dq/r,dt=(identity-t0*t0.transpose())/lengths.front()*((side==0?-1.:1.)*identity);
     const M dm=omega*dq-t0*native.front().gradient.transpose()*dq/p-p*dt;
@@ -58,6 +59,7 @@ ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(const M& omega,double ra
   const double length=lengths.back(),energy=native.back().energy;
   const V transverse=projection*g;out.residual.back()=transverse+(energy/length)*t;
   out.forceResidual=std::max(out.forceResidual,transverse.norm());out.turningEnergyResidual=std::abs(energy);
+  out.turningPointsInward=g.dot(t)<0;
   if(!hessians.empty())for(int side=0;side<2;++side){const M here=M((side==1?1.:0.)*identity);
     const M delta=M((side==1?1.:-1.)*identity),dt=projection*delta/length;
     const Eigen::RowVectorXd dl=t.transpose()*delta;
@@ -95,7 +97,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
   auto measure=[&](const std::vector<V>& q){ZeroEnergyGeodesicResult result;result.path=q;
     result.native=potential.evaluate(q);evaluations+=q.size();++batches;
     result.evaluation=evaluateZeroEnergyGeodesic(omega,radius,q,result.native,options.meshStiffness);
-    const auto& e=result.evaluation;result.converged=e.forceResidual<=options.forceTolerance&&e.momentumResidual<=options.momentumTolerance&&
+    const auto& e=result.evaluation;result.converged=e.tailPointsOutward&&e.turningPointsInward&&e.forceResidual<=options.forceTolerance&&e.momentumResidual<=options.momentumTolerance&&
       e.radiusResidual<=options.radiusTolerance&&e.meshResidual<=options.meshTolerance&&e.turningEnergyResidual<=options.energyTolerance;
     result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;return result;};
   auto merit=[&](const auto& state){const auto& e=state.evaluation;
@@ -110,7 +112,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
     double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;bool accepted=false;
     for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){auto q=state.path;
       for(std::size_t j=0;j<q.size();++j)q[j]+=scale*step[j];
-      try{auto next=measure(q);if(merit(next)<merit(state)||next.converged){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);accepted=true;if(retain)retain(state);break;}}
+      try{auto next=measure(q);if((state.evaluation.tailPointsOutward&&!next.evaluation.tailPointsOutward)||(state.evaluation.turningPointsInward&&!next.evaluation.turningPointsInward))continue;if(merit(next)<merit(state)||next.converged){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);accepted=true;if(retain)retain(state);break;}}
       catch(const std::domain_error&){continue;}
     }
     if(!accepted){state.failure="Native geodesic residual does not decrease along the search step";break;}
