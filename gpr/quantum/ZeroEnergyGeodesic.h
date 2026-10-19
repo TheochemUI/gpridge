@@ -9,6 +9,7 @@ struct ZeroEnergyGeodesicEvaluation {
   std::vector<Eigen::VectorXd> residual;
   std::vector<Eigen::MatrixXd> lower,diagonal,upper;
   double forceResidual{},momentumResidual{},radiusResidual{},meshResidual{},turningEnergyResidual{};
+  bool tailPointsOutward{},turningPointsInward{};
 };
 // The positive well root maps a mass displacement to its harmonic tail momentum.
 // Native energies are relative to that well's minimum; only the outer endpoint
