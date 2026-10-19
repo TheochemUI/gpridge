@@ -44,6 +44,7 @@ public:
       if(prediction.E.rows()!=1 || prediction.E.cols()!=1 ||
          prediction.G.rows()!=1 || prediction.G.cols()!=p.size())
         throw std::runtime_error("LI-NEB GP prediction shape mismatch");
+      if(!std::isfinite(prediction.E(0,0))) throw std::runtime_error("Nonfinite LI-NEB GP energy prediction");
       values.push_back({prediction.E(0,0),metric_.gradient(prediction.G.row(0).transpose())});
     }
     return values;
