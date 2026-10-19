@@ -29,8 +29,8 @@ V residualVector(const ArcTailEvaluation& state,const std::vector<M>& normals,
     result.segment(j*d,d)/=time*options.forceTolerance;}
   result[n*d]=state.durationGradient/options.energyTolerance;return result;
 }
-// Truncated Gauss-Newton uses products with the projected residual Jacobian.
-// Scaling bounds both the Cartesian step and the admissible duration change.
+// Damped Gauss-Newton uses products with the projected residual Jacobian.
+// Scaling bounds both the coordinate step and the admissible duration change.
 ArcTailNewtonStep residualTrustStep(const ArcTailEvaluation& state,const std::vector<M>& normals,
     const std::vector<double>& weights,double duration,double period,const ArcTailSearchOptions& options) {
   const auto n=state.gradient.size(),d=static_cast<std::size_t>(state.gradient.front().size()),nd=n*d;
@@ -54,20 +54,24 @@ ArcTailNewtonStep residualTrustStep(const ArcTailEvaluation& state,const std::ve
     result[nd]=dt*(cross.dot(spatial)+state.durationHessian*temporal);return result;
   };
   const V rhs=-transpose(residualVector(state,normals,weights,duration,options));
-  V step=V::Zero(nd+1),residual=rhs,direction=rhs;
-  const double initial=rhs.squaredNorm();double squared=initial;
-  for(std::size_t iteration=0;iteration<std::min<std::size_t>(4*(nd+1),512)&&squared>initial*1e-24;++iteration){
-    const V product=transpose(jacobian(direction));const double curvature=direction.dot(product);
-    if(!(curvature>0)||!std::isfinite(curvature))break;
-    const double alpha=squared/curvature;const V candidate=step+alpha*direction;
-    if(candidate.squaredNorm()>=1.){
-      const double along=step.dot(direction),length=direction.squaredNorm();
-      const double boundary=(-along+std::sqrt(std::max(0.,along*along+length*(1-step.squaredNorm()))))/length;
-      step+=boundary*direction;break;
-    }
-    step=candidate;residual-=alpha*product;const double next=residual.squaredNorm();
-    direction=residual+(next/squared)*direction;squared=next;
+  const double initial=rhs.squaredNorm();
+  auto damped=[&](double damping){V step=V::Zero(nd+1),residual=rhs,direction=rhs;double squared=initial;
+    for(std::size_t iteration=0;iteration<std::min<std::size_t>(4*(nd+1),512)&&squared>initial*1e-24;++iteration){
+      const V product=transpose(jacobian(direction))+damping*direction;
+      const double curvature=direction.dot(product);
+      if(!(curvature>0)||!std::isfinite(curvature))break;
+      const double alpha=squared/curvature;step+=alpha*direction;residual-=alpha*product;
+      const double next=residual.squaredNorm();direction=residual+(next/squared)*direction;squared=next;
+    }return step;};
+  double lower=0,upper=rhs.norm(),damping=upper;
+  V step=V::Zero(nd+1);
+  for(std::size_t attempt=0;attempt<48&&initial>0;++attempt){
+    step=damped(damping);const double length=step.norm();
+    if(length>=.5&&length<=1.)break;
+    if(length>1.)lower=damping;else upper=damping;
+    damping=lower>0?.5*(lower+upper):.5*upper;
   }
+  if(step.norm()>1.)step/=step.norm();
   const V q=dx*project(step.head(nd),normals);ArcTailNewtonStep result;
   result.durationDisplacement=dt*step[nd];
   for(std::size_t j=0;j<n;++j)result.displacement.push_back(q.segment(j*d,d));return result;
