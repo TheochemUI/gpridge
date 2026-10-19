@@ -447,7 +447,8 @@ struct CliArgs {
         gpr::neb::GPNEBConfig{}.band_certificate_force_scale;
     bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_nonperiodic = false;
-    double gp_frozen_activation_distance = 0.0;  // --gp-frozen-activation-distance
+    double gp_frozen_activation_distance =
+        0.0;  // --gp-frozen-activation-distance
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
     bool gp_additive_pair_residuals = false;  // --gp-additive-pair-residuals
@@ -1279,7 +1280,8 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
      "One of lj, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, "
-     "cpmd, lammps, skala, uma, mopac, depending on build options. Default lj."},
+     "cpmd, lammps, skala, uma, mopac, depending on build options. Default "
+     "lj."},
     {"Oracle / potential", "--lammps-params <file>",
      "Parameters file for --potential lammps. pair_style, pair_coeff and "
      "type lines name the LAMMPS interaction. Required for lammps."},
@@ -1412,8 +1414,7 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Output / report --------------------------------------------
     {"Output / report", "--output <path.h5>",
      "HDF5 output path. Default gpr_neb_out.h5."},
-    {"Output / report", "--con-output <neb.con>",
-     "Same file as --write-con."},
+    {"Output / report", "--con-output <neb.con>", "Same file as --write-con."},
     {"Output / report", "--write-con <neb.con>",
      "Write a multi-frame readcon spec-v2 file with per-image energy "
      "and neb_band/neb_bead metadata."},
@@ -2720,8 +2721,8 @@ makeGpSetup(
             profile_energy_split, profile_gradient_split, gp_opt_tol,
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
             configure_parameters = std::move(configure_parameters),
-            frozen_activation_distance](
-               gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
+            frozen_activation_distance](gpr::InputParameters& params,
+                                        gpr::AtomsConfiguration& atoms) {
         ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -3096,10 +3097,10 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
             const char* symbol =
                 (z >= 1 && z <= 103) ? kElementSymbols[z] : "X";
             const uint64_t atom_id = ids_row ? (*ids_row)[a] : atom.atom_id;
-            if (readcon::rkr_frame_add_atom(
-                    builder, symbol, placed[3 * a], placed[3 * a + 1],
-                    placed[3 * a + 2], atom.is_fixed, atom_id,
-                    atom.mass) != 0) {
+            if (readcon::rkr_frame_add_atom(builder, symbol, placed[3 * a],
+                                            placed[3 * a + 1],
+                                            placed[3 * a + 2], atom.is_fixed,
+                                            atom_id, atom.mass) != 0) {
                 ok = false;
             }
         }
@@ -3526,10 +3527,10 @@ rgsaddle_status_t oracleRgsaddleSurface(void* user,
 
 }  // namespace
 
-void configureFrozenBandContacts(
-    gpr::neb::GPNEBConfig& config, const Eigen::VectorXd& full_reactant_positions,
-    const std::vector<int>& full_atomic_numbers,
-    const std::vector<int>& moving_file_index)
+void configureFrozenBandContacts(gpr::neb::GPNEBConfig& config,
+                                 const Eigen::VectorXd& full_reactant_positions,
+                                 const std::vector<int>& full_atomic_numbers,
+                                 const std::vector<int>& moving_file_index)
 {
     // An empty index map denotes an unpacked frame with every atom moving.
     config.frozen_positions.resize(0);
@@ -3546,7 +3547,8 @@ void configureFrozenBandContacts(
         for (std::size_t i = 0; i < full_atomic_numbers.size(); ++i) {
             if (moves[i]) continue;
             config.frozen_positions.segment<3>(k) =
-                full_reactant_positions.segment<3>(3 * static_cast<Eigen::Index>(i));
+                full_reactant_positions.segment<3>(
+                    3 * static_cast<Eigen::Index>(i));
             config.frozen_atomic_numbers.push_back(full_atomic_numbers[i]);
             k += 3;
         }
