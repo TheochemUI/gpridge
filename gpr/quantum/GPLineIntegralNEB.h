@@ -20,15 +20,7 @@ public:
     if(q.size()!=values.size()) throw std::invalid_argument("Matching native GP observations required");
     for(std::size_t j=0;j<q.size();++j) {
       const Eigen::VectorXd x=metric_.physical(q[j]);
-      bool present=false;
-      for(Eigen::Index row=0;row<observations_.R.rows();++row){
-        const Eigen::VectorXd previous=observations_.R.row(row).transpose();
-        const auto delta=geometry::flatMinimumImageDisplacement(&box_,previous,x);
-        const double scale=std::max({1.,previous.cwiseAbs().maxCoeff(),x.cwiseAbs().maxCoeff()});
-        const double tolerance=std::max(1e-12,128*std::numeric_limits<double>::epsilon()*scale);
-        if(delta.cwiseAbs().maxCoeff()<=tolerance) {present=true;break;}
-      }
-      if(present) continue;
+      if(hasPhysicalObservation(x)) continue;
       Observation one;
       one.R.resize(1,x.size());one.R.row(0)=x.transpose();
       one.G.resize(1,x.size());one.G.row(0)=(metric_.roots().array()*values[j].gradient.array()).matrix().transpose();
@@ -56,7 +48,22 @@ public:
     return values;
   }
   Eigen::Index observations() const {return observations_.R.rows();}
+  // Validation points must be absent under the same periodic geometry rule
+  // that selects the model's native observations.
+  bool hasObservation(const Eigen::VectorXd& q) const {
+    return hasPhysicalObservation(metric_.physical(q));
+  }
 private:
+  bool hasPhysicalObservation(const Eigen::VectorXd& x) const {
+    for(Eigen::Index row=0;row<observations_.R.rows();++row){
+      const Eigen::VectorXd previous=observations_.R.row(row).transpose();
+      const auto delta=geometry::flatMinimumImageDisplacement(&box_,previous,x);
+      const double scale=std::max({1.,previous.cwiseAbs().maxCoeff(),x.cwiseAbs().maxCoeff()});
+      const double tolerance=std::max(1e-12,128*std::numeric_limits<double>::epsilon()*scale);
+      if(delta.cwiseAbs().maxCoeff()<=tolerance) return true;
+    }
+    return false;
+  }
   GaussianProcessRegression gp_;
   AtomsConfiguration configuration_;
   MassMetric metric_;

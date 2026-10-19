@@ -31,6 +31,7 @@ quantum_standalone = [
     ['line_integral_neb', 'LineIntegralNEBTest.cpp'],
     ['gp_line_integral_neb', 'GPLineIntegralNEBTest.cpp'],
     ['gp_line_integral_periodicity', 'GPLineIntegralPeriodicityTest.cpp'],
+    ['gp_observation_membership', 'GPObservationMembershipTest.cpp'],
     ['line_integral_guards', 'LineIntegralGuardsTest.cpp'],
     ['jacobi_turning_point', 'JacobiTurningPointTest.cpp'],
     ['zero_energy_geodesic', 'ZeroEnergyGeodesicTest.cpp'],
