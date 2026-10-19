@@ -1796,6 +1796,8 @@ if get_option('do_install')
             'GaussianSegments.h',
             'ArcTailAction.h',
             'JacobiAction.h',
+            'LineIntegralNEB.h',
+            'GPLineIntegralNEB.h',
             'JacobiTurningPoint.h',
             'ZeroEnergyGeodesic.h',
             'ArcTailNewton.h',
