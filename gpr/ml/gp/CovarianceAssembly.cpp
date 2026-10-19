@@ -882,6 +882,60 @@ struct JointOperand {
 
 }  // namespace
 
+std::optional<bool> GaussianProcessRegression::tryPairLocalDirectionalCovariance(
+    const TrainingKernelGeometry& geom, const Eigen::VectorXd& indices,
+    const Eigen::VectorXd& direction, EigenMatrix& first,
+    EigenMatrix& second) const
+{
+    if (!use_pair_local_directional_tiles_ || !pairLocalCoversGeometry(geom) ||
+        sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel())
+        return std::nullopt;
+    const Eigen::Index configurations = geom.pair_local.n_conf;
+    const Eigen::Index tile = geom.pair_local.dof + 1;
+    if (indices.size() != geom.n) return false;
+    for (Eigen::Index channel = 0; channel < tile; ++channel)
+        for (Eigen::Index i = 0; i < configurations; ++i)
+            if (indices(channel * configurations + i) != channel)
+                return std::nullopt;
+    if (std::any_of(geom.blocks.begin(), geom.blocks.end(),
+                    [&](const auto& block) {
+                        return !trainingBlockGeometryUsable(geom, block);
+                    }))
+        return false;
+    const Eigen::VectorXd theta = sexpat_cov_func->combineParameters();
+    const auto weights =
+        pairlocal::weightsFromLogParameters(theta, geom.pair_local.n_pt);
+    if (!weights.valid || direction.size() < theta.size() ||
+        !direction.allFinite())
+        return false;
+    pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
+    const Eigen::VectorXd kernel_direction = direction.head(theta.size());
+    first.setZero(geom.n, geom.n);
+    second.setZero(geom.n, geom.n);
+    Eigen::MatrixXd block_first, block_second;
+    for (Eigen::Index i = 0; i < configurations; ++i)
+        for (Eigen::Index j = 0; j <= i; ++j) {
+            evaluator.prepare(i, j);
+            evaluator.directional(kernel_direction, block_first, block_second);
+            if (!block_first.allFinite() || !block_second.allFinite())
+                return false;
+            for (Eigen::Index r = 0; r < tile; ++r)
+                for (Eigen::Index c = 0; c < tile; ++c) {
+                    const Eigen::Index row = r * configurations + i;
+                    const Eigen::Index column = c * configurations + j;
+                    first(row, column) = block_first(r, c);
+                    second(row, column) = block_second(r, c);
+                    if (i != j) {
+                        first(column, row) = block_first(r, c);
+                        second(column, row) = block_second(r, c);
+                    }
+                }
+            ++pair_local_directional_tiles_for_testing_;
+        }
+    return true;
+}
+
 bool GaussianProcessRegression::assembleCompositeJointCovariance(
     const EigenMatrix& x, const Eigen::VectorXd& indices, SexpatCF& covariance,
     EigenMatrix& result) const

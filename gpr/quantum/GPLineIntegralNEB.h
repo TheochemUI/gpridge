@@ -11,9 +11,11 @@ namespace gpr::quantum {
 class LineIntegralGPModel {
 public:
   LineIntegralGPModel(const InputParameters& parameters,
-      AtomsConfiguration configuration, MassMetric metric)
+      AtomsConfiguration configuration, MassMetric metric,
+      bool pairLocalDirectional=true)
       : configuration_(std::move(configuration)), metric_(std::move(metric)),box_(configuration_.cell) {
     gp_.initialize(parameters,configuration_);
+    gp_.setPairLocalDirectionalTiles(pairLocalDirectional);
   }
   void refit(const std::vector<Eigen::VectorXd>& q,
       const std::vector<PotentialEvaluation>& values) {

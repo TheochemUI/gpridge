@@ -1579,6 +1579,13 @@ public:
     {
         return use_pair_local_tiles_;
     }
+    /// Local complete energy/gradient layouts may assemble directional
+    /// curvature from sparse pair tiles. Distributed layouts retain their
+    /// per-channel block ownership and collective assembly.
+    void setPairLocalDirectionalTiles(bool enabled) noexcept
+    {
+        use_pair_local_directional_tiles_ = enabled;
+    }
     void setPrincipledNugget(bool use) noexcept
     {
         principled_nugget_ = use;
@@ -2984,6 +2991,13 @@ public:
         const Eigen::VectorXd& direction, EigenMatrix& first,
         EigenMatrix& second, bool serial_per_rank = false) const;
 
+    /// nullopt selects the per-channel representation. A returned false
+    /// rejects invalid data; true supplies the local bare kernel derivatives.
+    [[nodiscard]] std::optional<bool> tryPairLocalDirectionalCovariance(
+        const TrainingKernelGeometry& geom, const Eigen::VectorXd& indices,
+        const Eigen::VectorXd& direction, EigenMatrix& first,
+        EigenMatrix& second) const;
+
     // Single held-out geometry's LOCAL_LOO NLPD term: builds the small
     // dense neighborhood kernel (K_JJ), the cross block (K_iJ), and the
     // raw prior block (K_ii), solves via Eigen::LLT, and returns the
@@ -3538,6 +3552,7 @@ private:
     bool use_pair_local_tiles_ =
         std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
         std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
+    bool use_pair_local_directional_tiles_ = false;
     LengthScaleTies length_scale_ties_;
     bool use_length_scale_ties_ = true;
     // Only a tied objective may request group contractions. Release
@@ -3549,6 +3564,7 @@ private:
 public:
     /// Training covariance assemblies that took the pair-local tiles.
     mutable std::size_t pair_local_assemblies_for_testing_ = 0;
+    mutable std::size_t pair_local_directional_tiles_for_testing_ = 0;
     mutable std::size_t pair_local_grouped_gradients_for_testing_ = 0;
 
 private:
