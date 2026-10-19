@@ -1923,9 +1923,9 @@ TEST(GPNEBTest, MeasuredForceMarginOnlyTightensFalseSurrogateConvergence)
     EXPECT_DOUBLE_EQ(tolerance(0.04, 0.03, 0.01), config.conv_tol);
     EXPECT_DOUBLE_EQ(tolerance(1.0, 0.8, 0.2), config.conv_tol);
     EXPECT_DOUBLE_EQ(tolerance(0.06, 0.05, 0.01), config.conv_tol);
-    EXPECT_DOUBLE_EQ(tolerance(0.06, 0.04,
-                               std::numeric_limits<double>::quiet_NaN()),
-                     config.conv_tol);
+    EXPECT_DOUBLE_EQ(
+        tolerance(0.06, 0.04, std::numeric_limits<double>::quiet_NaN()),
+        config.conv_tol);
     EXPECT_DOUBLE_EQ(tolerance(1.0, 0.0, 1.0),
                      config.conv_tol / config.gp_tol_divisor);
 }
