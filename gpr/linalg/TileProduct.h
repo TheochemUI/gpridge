@@ -5,8 +5,9 @@
 #include <Eigen/Core>
 #include <type_traits>
 
-#if defined(__x86_64__) && defined(__GNUC__) && \
-    defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && !defined(EIGEN_USE_BLAS)
+#if defined(__x86_64__) && defined(__GNUC__) &&                         \
+    defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && \
+    !defined(EIGEN_USE_BLAS)
 #include <immintrin.h>
 #endif
 
@@ -14,8 +15,9 @@ namespace gpr::linalg::canonical {
 
 inline bool wideTileProductAvailable() noexcept
 {
-#if defined(__x86_64__) && defined(__GNUC__) && \
-    defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && !defined(EIGEN_USE_BLAS)
+#if defined(__x86_64__) && defined(__GNUC__) &&                         \
+    defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && \
+    !defined(EIGEN_USE_BLAS)
     static const bool available =
         __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("fma");
     return available;
@@ -24,8 +26,9 @@ inline bool wideTileProductAvailable() noexcept
 #endif
 }
 
-#if defined(__x86_64__) && defined(__GNUC__) && \
-    defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && !defined(EIGEN_USE_BLAS)
+#if defined(__x86_64__) && defined(__GNUC__) &&                         \
+    defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && \
+    !defined(EIGEN_USE_BLAS)
 /// Match the four-lane Eigen GEMM order: rows 0..59 accumulate ascending
 /// inner indices; rows 60..63 accumulate even and odd indices separately,
 /// then add those sums. Vector lanes always hold independent output rows.
@@ -74,33 +77,29 @@ __attribute__((target("avx512f,fma"))) inline void subtractFullTileWide(
             _mm512_storeu_pd(c + 8, _mm512_sub_pd(_mm512_loadu_pd(c + 8), c01));
             _mm512_storeu_pd(c + 16,
                              _mm512_sub_pd(_mm512_loadu_pd(c + 16), c02));
-            _mm512_mask_storeu_pd(
-                c + 24, i == 0 ? 0xff : 0x0f,
-                _mm512_sub_pd(_mm512_loadu_pd(c + 24), c03));
+            _mm512_mask_storeu_pd(c + 24, i == 0 ? 0xff : 0x0f,
+                                  _mm512_sub_pd(_mm512_loadu_pd(c + 24), c03));
             c += 64;
             _mm512_storeu_pd(c, _mm512_sub_pd(_mm512_loadu_pd(c), c10));
             _mm512_storeu_pd(c + 8, _mm512_sub_pd(_mm512_loadu_pd(c + 8), c11));
             _mm512_storeu_pd(c + 16,
                              _mm512_sub_pd(_mm512_loadu_pd(c + 16), c12));
-            _mm512_mask_storeu_pd(
-                c + 24, i == 0 ? 0xff : 0x0f,
-                _mm512_sub_pd(_mm512_loadu_pd(c + 24), c13));
+            _mm512_mask_storeu_pd(c + 24, i == 0 ? 0xff : 0x0f,
+                                  _mm512_sub_pd(_mm512_loadu_pd(c + 24), c13));
             c += 64;
             _mm512_storeu_pd(c, _mm512_sub_pd(_mm512_loadu_pd(c), c20));
             _mm512_storeu_pd(c + 8, _mm512_sub_pd(_mm512_loadu_pd(c + 8), c21));
             _mm512_storeu_pd(c + 16,
                              _mm512_sub_pd(_mm512_loadu_pd(c + 16), c22));
-            _mm512_mask_storeu_pd(
-                c + 24, i == 0 ? 0xff : 0x0f,
-                _mm512_sub_pd(_mm512_loadu_pd(c + 24), c23));
+            _mm512_mask_storeu_pd(c + 24, i == 0 ? 0xff : 0x0f,
+                                  _mm512_sub_pd(_mm512_loadu_pd(c + 24), c23));
             c += 64;
             _mm512_storeu_pd(c, _mm512_sub_pd(_mm512_loadu_pd(c), c30));
             _mm512_storeu_pd(c + 8, _mm512_sub_pd(_mm512_loadu_pd(c + 8), c31));
             _mm512_storeu_pd(c + 16,
                              _mm512_sub_pd(_mm512_loadu_pd(c + 16), c32));
-            _mm512_mask_storeu_pd(
-                c + 24, i == 0 ? 0xff : 0x0f,
-                _mm512_sub_pd(_mm512_loadu_pd(c + 24), c33));
+            _mm512_mask_storeu_pd(c + 24, i == 0 ? 0xff : 0x0f,
+                                  _mm512_sub_pd(_mm512_loadu_pd(c + 24), c33));
         }
         __m256d even[4], odd[4];
         for (int q = 0; q < 4; ++q)
@@ -109,15 +108,19 @@ __attribute__((target("avx512f,fma"))) inline void subtractFullTileWide(
             const __m256d ae = _mm256_loadu_pd(left + 60 + 64 * k);
             const __m256d ao = _mm256_loadu_pd(left + 60 + 64 * (k + 1));
             for (int q = 0; q < 4; ++q) {
-                const int offset = TransposeRight ? j + q + 64 * k : k + 64 * (j + q);
+                const int offset =
+                    TransposeRight ? j + q + 64 * k : k + 64 * (j + q);
                 constexpr int next = TransposeRight ? 64 : 1;
-                even[q] = _mm256_fmadd_pd(ae, _mm256_set1_pd(right[offset]), even[q]);
-                odd[q] = _mm256_fmadd_pd(ao, _mm256_set1_pd(right[offset + next]), odd[q]);
+                even[q] =
+                    _mm256_fmadd_pd(ae, _mm256_set1_pd(right[offset]), even[q]);
+                odd[q] = _mm256_fmadd_pd(
+                    ao, _mm256_set1_pd(right[offset + next]), odd[q]);
             }
         }
         for (int q = 0; q < 4; ++q) {
             double* c = out + 60 + 64 * (j + q);
-            _mm256_storeu_pd(c, _mm256_sub_pd(_mm256_loadu_pd(c), _mm256_add_pd(even[q], odd[q])));
+            _mm256_storeu_pd(c, _mm256_sub_pd(_mm256_loadu_pd(c),
+                                              _mm256_add_pd(even[q], odd[q])));
         }
     }
 }
@@ -129,8 +132,9 @@ template <bool TransposeRight = false, class Target, class Left, class Right>
 inline void subtractTileProduct(Target&& out, const Left& left,
                                 const Right& right)
 {
-#if defined(__x86_64__) && defined(__GNUC__) && \
-    defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && !defined(EIGEN_USE_BLAS)
+#if defined(__x86_64__) && defined(__GNUC__) &&                         \
+    defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && \
+    !defined(EIGEN_USE_BLAS)
     if constexpr (!std::decay_t<Target>::IsRowMajor && !Left::IsRowMajor &&
                   !Right::IsRowMajor) {
         if (out.rows() == 64 && out.cols() == 64 && left.rows() == 64 &&
