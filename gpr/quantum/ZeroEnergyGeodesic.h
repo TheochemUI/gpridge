@@ -29,13 +29,17 @@ struct ZeroEnergyGeodesicResult {
   std::vector<Eigen::VectorXd> path;
   std::vector<PotentialEvaluation> native;
   ZeroEnergyGeodesicEvaluation evaluation;
-  std::size_t evaluations{},batchEvaluations{},searchHessianEvaluations{},acceptedSteps{};
+  std::size_t evaluations{},batchEvaluations{},searchHessianEvaluations{},acceptedSteps{},modelProposals{},rejectedModelProposals{};
   bool converged{};
   std::string failure;
 };
 struct ZeroEnergyGeodesicPotential {
   std::function<std::vector<PotentialEvaluation>(const std::vector<Eigen::VectorXd>&)> evaluate;
   std::function<std::vector<Eigen::MatrixXd>(const std::vector<Eigen::VectorXd>&)> searchHessians;
+  // A surrogate supplies a target path from this owned native state. Empty
+  // requests the native Newton step. Every nonempty proposal passes the same
+  // native residual and turning-orientation checks as that Newton step.
+  std::function<std::vector<Eigen::VectorXd>(const ZeroEnergyGeodesicResult&)> propose;
 };
 ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
     const Eigen::MatrixXd& positiveWellRoot,double radius,
