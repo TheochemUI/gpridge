@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "LineIntegralNEB.h"
+#include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/neb/NEBPath.h"
+
+namespace gpr::quantum {
+// The molecular GP is the joint energy/gradient model used by GPNEB. Its
+// inverse-distance descriptor and periodic cell belong to AtomsConfiguration.
+class LineIntegralGPModel {
+public:
+  LineIntegralGPModel(const InputParameters& parameters,
+      AtomsConfiguration configuration, MassMetric metric)
+      : configuration_(std::move(configuration)), metric_(std::move(metric)) {
+    gp_.initialize(parameters,configuration_);
+  }
+  void refit(const std::vector<Eigen::VectorXd>& q,
+      const std::vector<PotentialEvaluation>& values) {
+    if(q.size()!=values.size()) throw std::invalid_argument("Matching native GP observations required");
+    for(std::size_t j=0;j<q.size();++j) {
+      const Eigen::VectorXd x=metric_.physical(q[j]);
+      bool present=false;
+      for(Eigen::Index row=0;row<observations_.R.rows();++row)
+        if((observations_.R.row(row).transpose()-x).norm()<1e-12) {present=true;break;}
+      if(present) continue;
+      Observation one;
+      one.R.resize(1,x.size());one.R.row(0)=x.transpose();
+      one.G.resize(1,x.size());one.G.row(0)=(metric_.roots().array()*values[j].gradient.array()).matrix().transpose();
+      one.E.resize(1,1);one.E(0,0)=values[j].energy;
+      if(observations_.R.rows()==0) observations_=one;
+      else observations_.append(one);
+    }
+    const bool cold=!gp_.hasBeenOptimized();
+    gp_.setHyperparameters(observations_,configuration_,cold,cold,cold);
+    gp_.optimize(observations_);
+    if(gp_.failedOptim()) throw std::runtime_error("LI-NEB GP fit failed");
+  }
+  std::vector<PotentialEvaluation> evaluate(const std::vector<Eigen::VectorXd>& q) {
+    std::vector<PotentialEvaluation> values;
+    for(const auto& p:q) {
+      Observation prediction;
+      prediction.R.resize(1,p.size());prediction.R.row(0)=metric_.physical(p).transpose();
+      gp_.calculatePotential(prediction);
+      if(prediction.E.rows()!=1 || prediction.E.cols()!=1 ||
+         prediction.G.rows()!=1 || prediction.G.cols()!=p.size())
+        throw std::runtime_error("LI-NEB GP prediction shape mismatch");
+      values.push_back({prediction.E(0,0),metric_.gradient(prediction.G.row(0).transpose())});
+    }
+    return values;
+  }
+  Eigen::Index observations() const {return observations_.R.rows();}
+private:
+  GaussianProcessRegression gp_;
+  AtomsConfiguration configuration_;
+  MassMetric metric_;
+  Observation observations_;
+};
+
+// SIDPP acts on physical Cartesian coordinates, not on mass coordinates.
+// The shared NEBPath implementation supplies minimum-image pair geometry.
+inline std::vector<Eigen::VectorXd> lineIntegralSIDPPSeed(
+    neb::NEBPath& physicalBand, int atoms, const std::vector<char>& moving,
+    const MassMetric& metric, double alpha=.33) {
+  physicalBand.initializeSIDPP(atoms,moving,alpha);
+  std::vector<Eigen::VectorXd> result;
+  for(int j=0;j<physicalBand.numImages();++j)
+    result.push_back(metric.weighted(physicalBand.image(j).positions));
+  return result;
+}
+
+struct GPLineIntegralNEBOptions {
+  LineIntegralNEBOptions path;
+  std::size_t maximumOuterIterations{64}, innerIterations{200}, nativeRecoveryIterations{8};
+  double maximumProposalDisplacement{.1};
+};
+struct GPLineIntegralNEBResult {
+  LineIntegralNEBResult native;
+  std::size_t outerIterations{}, surrogateEvaluations{}, refits{};
+};
+
+// AIE outer loop: the surrogate moves the contour endpoints and the interior
+// together. Every convergence decision uses an entire fresh native band.
+template<class Model>
+GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
+    const std::vector<Eigen::VectorXd>& initial, const LineIntegralNEBBatch& potential,
+    Model& model, const GPLineIntegralNEBOptions& options={},
+    const std::function<void(const GPLineIntegralNEBResult&)>& retain={}) {
+  if(!(options.maximumProposalDisplacement>0) ||
+     !std::isfinite(options.maximumProposalDisplacement) || !potential)
+    throw std::invalid_argument("Positive finite GP proposal radius and native calculator required");
+  GPLineIntegralNEBResult result;
+  auto native=[&](const auto& q){++result.native.batchEvaluations;
+    result.native.evaluations+=q.size();return potential(q);};
+  auto measured=[&](const auto& q,const auto& v){const auto& o=options.path;
+    return evaluateLineIntegralNEB(q,v,o.energy,o.spring,o.contour,o.hbar);};
+  result.native.path=initial;result.native.native=native(initial);
+  result.native.state=measured(initial,result.native.native);
+  for(std::size_t outer=0;outer<=options.maximumOuterIterations;++outer) {
+    result.outerIterations=outer;
+    auto& current=result.native;
+    current.converged=current.state.maximumForce<options.path.forceTolerance &&
+        current.state.endpointEnergyError<options.path.energyTolerance;
+    if(retain) retain(result);
+    if(current.converged) return result;
+    if(outer==options.maximumOuterIterations) break;
+    model.refit(current.path,current.native);++result.refits;
+    auto inner=options.path;inner.maximumIterations=options.innerIterations;
+    auto surrogate=[&](const auto& q){result.surrogateEvaluations+=q.size();return model.evaluate(q);};
+    auto proposal=current.path;
+    try {proposal=optimizeLineIntegralNEB(current.path,surrogate,inner).path;}
+    catch(const std::domain_error&) {}
+    double maximum=0;
+    for(std::size_t j=0;j<proposal.size();++j)
+      maximum=std::max(maximum,(proposal[j]-current.path[j]).norm());
+    double fraction=maximum>options.maximumProposalDisplacement ? options.maximumProposalDisplacement/maximum:1.;
+    bool accepted=false;
+    if(maximum>1e-12) for(int attempt=0;attempt<12;++attempt) {
+      auto trial=current.path;
+      for(std::size_t j=0;j<trial.size();++j) trial[j]+=fraction*(proposal[j]-current.path[j]);
+      auto values=native(trial);
+      try {
+        auto state=measured(trial,values);
+        // No GP-only stationarity or action is reported as native evidence.
+        if(state.maximumForce<current.state.maximumForce) {
+          current.path=std::move(trial);current.native=std::move(values);current.state=std::move(state);
+          accepted=true;break;
+        }
+      }catch(const std::domain_error&) {}
+      fraction*=.5;
+    }
+    if(!accepted) {
+      auto recovery=options.path;recovery.maximumIterations=options.nativeRecoveryIterations;
+      const auto savedCalls=current.evaluations,savedBatches=current.batchEvaluations;
+      auto recovered=optimizeLineIntegralNEB(current.path,potential,recovery);
+      recovered.evaluations+=savedCalls;recovered.batchEvaluations+=savedBatches;
+      current=std::move(recovered);
+    }
+    ++current.iterations;
+  }
+  result.native.failure="GP LI-NEB outer iteration limit";return result;
+}
+}
