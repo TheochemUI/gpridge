@@ -455,3 +455,34 @@ rate. Turning-energy closure, stationarity and transverse fluctuations
 require their own checks. The abbreviated-action and fluctuation framework
 is described in Richardson, J. Chem. Phys. 144, 114106 (2016),
 https://arxiv.org/abs/1512.04292.
+
+* A zero-energy spatial solve with simple turning endpoints
+=ZeroEnergyGeodesic= solves an outgoing forbidden-region curve in mass
+coordinates, with native energies measured from the reactant minimum.
+For unit arclength tangent t and curvature kappa, its normal equation is
+\[
+ (I-tt^T)\nabla V-2V\kappa=0.
+\]
+Adjacent unit link tangents u,v and lengths a,b define
+\[
+ t=(u+v)/|u+v|,\qquad \kappa=2(v-u)/(a+b).
+\]
+An independent tangential residual enforces a=b. It fixes the mesh gauge
+without replacing the energy equation.
+
+A positive harmonic well root Omega supplies the inner momentum Omega q.
+At the radius cut, match its angular component to sqrt(2V) times the first
+link tangent. At the outer turn, require V=0 and the native gradient
+parallel to the last link. The inner tangent must point outward and the
+outer gradient must point inward. A collapsed return to a stationary well
+is rejected even when its residual norms vanish. Equal-energy well-to-well
+splitting paths require different endpoint conditions.
+
+The search uses an analytic block tridiagonal Jacobian, a checked block
+solve and a residual line search. Native energy and gradient callbacks
+qualify the residuals. Supplied Hessians are search models and do not
+qualify a physical fluctuation prefactor. The independent checks compare
+every Jacobian block with finite differences and solve a rotated cubic
+bounce with a transverse anharmonic mode. Action mesh comparisons, matching
+radius checks and physical fluctuations remain separate from a stationary
+spatial solution. The time-domain optimizer has its own test status.
