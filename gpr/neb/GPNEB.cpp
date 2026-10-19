@@ -4033,10 +4033,13 @@ double OieMeasuredForceMargin::tolerance(const GPNEBConfig& config,
                                          double predicted_force) const
 {
     if (image_index != image_index_) return inner_tolerance;
-    // Retain a residual only when its force interval reaches the stopping
-    // threshold. A residual measured far from stationarity does not bound
-    // the error at the relaxed point.
-    if (oracle_force_ - force_error_ > config.conv_tol) return inner_tolerance;
+    // A measured force within one stopping tolerance of convergence can
+    // cross the threshold during relaxation even when its initial GP force
+    // is outside it. Retain its error through that crossing. Further away,
+    // retain the residual only if its interval reaches the threshold.
+    if (oracle_force_ - config.conv_tol > config.conv_tol &&
+        oracle_force_ - force_error_ > config.conv_tol)
+        return inner_tolerance;
     return oieGpForceErrorTolerance(config, inner_tolerance, oracle_force_,
                                     predicted_force, force_error_);
 }
