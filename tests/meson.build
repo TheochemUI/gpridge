@@ -28,6 +28,7 @@ quantum_standalone = [
     ['segments', 'GaussianSegmentsTest.cpp'],
     ['arc_tail_action', 'ArcTailActionTest.cpp'],
     ['jacobi_action', 'JacobiActionTest.cpp'],
+    ['jacobi_turning_point', 'JacobiTurningPointTest.cpp'],
     ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
     ['arc_tail_optimizer', 'ArcTailOptimizerTest.cpp'],
     ['twisted_trace', 'GaussianTwistedTraceTest.cpp'],
