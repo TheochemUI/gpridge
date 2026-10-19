@@ -2,6 +2,8 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Core>
+#include <Eigen/Cholesky>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -128,4 +130,56 @@ TEST(TileProduct, OffsetAndStridedTilesPreserveTheirNeighbors)
             if (i < 1 || i >= 65 || j < 1 || j >= 65) {
                 ASSERT_EQ(bits(c(i, j)), bits(initial(i, j)));
             }
+}
+
+TEST(TileProduct, IsolatedFactorsAndSolvesMatchEveryEigenBit)
+{
+    Eigen::setNbThreads(1);
+    std::uint64_t state = 0x3547c4ca67091d2fULL;
+    for (const int order: {1, 7, 32, 64}) {
+        alignas(64) std::array<double, 4096> factor_data{}, expected_data{};
+        using Map = Eigen::Map<Eigen::MatrixXd, Eigen::Aligned64>;
+        Map factor(factor_data.data(), order, order);
+        Map expected(expected_data.data(), order, order);
+        Eigen::MatrixXd seed(order, order);
+        fill(seed, state, 2);
+        expected = seed * seed.transpose();
+        expected.diagonal().array() += order;
+        factor = expected;
+        Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> llt(expected);
+        ASSERT_EQ(llt.info(), Eigen::Success);
+        ASSERT_TRUE(gpr::linalg::portable_tiles::factorLower(factor.data(), order));
+        for (int i = 0; i < order * order; ++i)
+            ASSERT_EQ(bits(factor.data()[i]), bits(expected.data()[i]));
+
+        for (const int columns: {1, 5, 64}) {
+            alignas(64) std::array<double, 4096> actual_data{}, reference_data{};
+            Map actual(actual_data.data(), order, columns);
+            Map reference(reference_data.data(), order, columns);
+            Eigen::MatrixXd initial(order, columns);
+            fill(initial, state, 3);
+            for (const bool lower: {false, true}) {
+                actual = initial;
+                reference = initial;
+                if (lower)
+                    expected.triangularView<Eigen::Lower>().solveInPlace(reference);
+                else
+                    expected.triangularView<Eigen::Upper>().solveInPlace(reference);
+                gpr::linalg::portable_tiles::solveLeft(
+                    factor.data(), actual.data(), order, columns, lower);
+                for (int i = 0; i < order * columns; ++i)
+                    ASSERT_EQ(bits(actual.data()[i]), bits(reference.data()[i]));
+            }
+            Map right_actual(actual_data.data(), columns, order);
+            Map right_reference(reference_data.data(), columns, order);
+            right_actual = initial.transpose();
+            right_reference = initial.transpose();
+            expected.triangularView<Eigen::Upper>()
+                .solveInPlace<Eigen::OnTheRight>(right_reference);
+            gpr::linalg::portable_tiles::solveRightUpper(
+                factor.data(), right_actual.data(), columns, order);
+            for (int i = 0; i < order * columns; ++i)
+                ASSERT_EQ(bits(right_actual.data()[i]), bits(right_reference.data()[i]));
+        }
+    }
 }
