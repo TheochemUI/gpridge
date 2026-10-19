@@ -49,11 +49,11 @@
 #include <utility>
 #include <vector>
 
+#include "CanonicalTileKernels.h"
 #include "DistributedState.h"
 #include "FixedOrderKernels.h"
 #include "MemoryBudget.h"
 #include "TileParallel.h"
-#include "CanonicalTileKernels.h"
 #include "TrainingProduct.h"
 #include "schemeii/SchemeII.h"
 
@@ -509,8 +509,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                 }
                 AlignedMap rhs(solved + col_offset[q], bk, bj);
                 rhs = target;
-                portable_tiles::solveLeft(factor.map().data(), rhs.data(),
-                                            bk, bj, forward);
+                portable_tiles::solveLeft(factor.map().data(), rhs.data(), bk,
+                                          bj, forward);
                 target = rhs;
             });
         }
@@ -1143,12 +1143,12 @@ inline void extendBorder(DistributedState& st,
                         xrow[static_cast<std::size_t>(q)].middleCols(
                             static_cast<Eigen::Index>(k) * nb, nb)),
                         right(factor_tile(k));
-                    portable_tiles::subtractProduct<true>(pending.map(), left.map(),
-                                              right.map());
+                    portable_tiles::subtractProduct<true>(
+                        pending.map(), left.map(), right.map());
                 }
                 AlignedTile factor(upper);
-                portable_tiles::solveRightUpper(
-                    factor.map().data(), pending.map().data(), bi, nb);
+                portable_tiles::solveRightUpper(factor.map().data(),
+                                                pending.map().data(), bi, nb);
                 const Eigen::MatrixXd solved = pending.map();
                 tile = solved;
                 xrow[static_cast<std::size_t>(q)].middleCols(
@@ -1222,7 +1222,8 @@ inline void extendBorder(DistributedState& st,
             AlignedTile left(
                 xrow[q].middleCols(static_cast<Eigen::Index>(j) * nb, nb)),
                 right(other.middleCols(static_cast<Eigen::Index>(j) * nb, nb));
-            portable_tiles::subtractProduct<true>(sum.map(), left.map(), right.map());
+            portable_tiles::subtractProduct<true>(sum.map(), left.map(),
+                                                  right.map());
         }
         target = sum.map();
     });
@@ -1614,8 +1615,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                 AlignedMap rhs(
                     p.row + p.row_offset[static_cast<std::size_t>(q)], bi, bk);
                 rhs = tile;
-                portable_tiles::solveRightUpper(factor.map().data(),
-                                                  rhs.data(), bi, bk);
+                portable_tiles::solveRightUpper(factor.map().data(), rhs.data(),
+                                                bi, bk);
                 tile = rhs;
             });
         }
