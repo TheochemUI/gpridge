@@ -10,6 +10,7 @@
 #include <minimage.h>
 
 #include <array>
+#include <cmath>
 #include <cstring>
 
 #include "gpr/auxiliary/MinImage.h"
@@ -100,6 +101,44 @@ TEST(PairBoxPeriodicity, DependentPeriodicRowsAreRefused)
 {
     const double parallel[9] = {4.0, 0.0, 0.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     EXPECT_THROW(PairBox{parallel}, std::invalid_argument);
+}
+
+// h_i / 2 over the periodic rows, h_i the part of row i orthogonal to the
+// other periodic rows: L / 2 for a cube, 4 sin 60 / 2 for a 120 degree
+// hexagonal cell, the in-plane spacing for a slab, zero off the MIC path.
+TEST(PairBoxPeriodicity, UniqueImageRadiusIsHalfTheRowSpacing)
+{
+    const double cube[9] = {10.862, 0.0, 0.0, 0.0, 10.862,
+                            0.0,    0.0, 0.0, 10.862};
+    EXPECT_NEAR(gpr::geometry::uniqueImageRadius(cube), 5.431, 1e-12);
+    const double hexagonal[9] = {
+        4.0, 0.0, 0.0, -2.0, 2.0 * std::sqrt(3.0), 0.0, 0.0, 0.0, 10.0};
+    EXPECT_NEAR(gpr::geometry::uniqueImageRadius(hexagonal), std::sqrt(3.0),
+                1e-12);
+    const double slab[9] = {4.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0};
+    EXPECT_NEAR(gpr::geometry::uniqueImageRadius(slab), 2.0, 1e-12);
+    const double molecule[9] = {};
+    EXPECT_EQ(gpr::geometry::uniqueImageRadius(molecule), 0.0);
+    const double vacuum[9] = {25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0};
+    EXPECT_EQ(gpr::geometry::uniqueImageRadius(vacuum), 0.0);
+}
+
+// Past that radius the nearest image changes and the displacement turns:
+// two atoms a hair either side of L / 2 apart along x see opposite x.
+TEST(PairBoxPeriodicity, DisplacementTurnsAtTheUniqueImageRadius)
+{
+    const double cube[9] = {10.862, 0.0, 0.0, 0.0, 10.862,
+                            0.0,    0.0, 0.0, 10.862};
+    const PairBox box(cube);
+    const double r = gpr::geometry::uniqueImageRadius(cube);
+    const Eigen::Vector3d p(0.0, 0.0, 0.0);
+    const Eigen::Vector3d below =
+        box.displacement(p, Eigen::Vector3d(r - 1e-6, 0.0, 0.0));
+    const Eigen::Vector3d above =
+        box.displacement(p, Eigen::Vector3d(r + 1e-6, 0.0, 0.0));
+    EXPECT_GT(below.x(), 0.0);
+    EXPECT_LT(above.x(), 0.0);
+    EXPECT_NEAR(below.norm(), above.norm(), 1e-5);
 }
 
 }  // namespace

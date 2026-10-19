@@ -8,11 +8,21 @@
 #include <Eigen/Dense>
 #include <array>
 #include <memory>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 namespace gpr {
 namespace geometry {
+
+/// A primitive with no value at the geometry it is evaluated at: a bond of
+/// zero length, an angle with a zero-length or collinear leg, a dihedral
+/// whose plane is undefined. The arguments are well formed; the chart does
+/// not cover that geometry.
+class UndefinedInternalCoordinate : public std::invalid_argument {
+public:
+    using std::invalid_argument::invalid_argument;
+};
 
 enum class PrimitiveKind {
     Bond,

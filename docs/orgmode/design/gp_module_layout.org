@@ -157,8 +157,7 @@ to the carved .cpps:
   =symmetrizeObservedInformation=, =inlaClipToLogBox=,
   =appendScalarColumn=, =priorParametersVector=,
   =writePredictionVectorToObservation=, =writeBMAOutput=,
-  =reduce_laplace_factor_vectors_in_grid_order=, plus the
-  =kInlaMaxLogMagnSigma2= constant.
+  =reduce_laplace_factor_vectors_in_grid_order=.
 - =gp/LaplacePosteriorTypes.h= -- out-of-class definitions of
   =LaplacePosteriorStamp=, =LaplacePosteriorSignature=,
   =LaplacePosteriorState=, =SliceLaplaceState=. Forward-declared in the

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <limits>
 #include <random>
 #include <sstream>
@@ -6192,6 +6193,68 @@ TEST_F(GaussianProcessRegressionTest,
 
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
+       HssvdObjectiveStoresOnlyOwnedCovarianceUntilDiagnostics)
+{
+    auto& state = this->backend().distributed();
+    state.configure(3, 0);
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+
+    this->setPairLocalTiles(false);
+    gpr::TrainingKernelGeometry dense_geometry;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(x1, x1_ind, dense_geometry));
+    double dense_energy = 0.0;
+    Eigen::VectorXd dense_gradient;
+    gpr::EnergyAndGradient reference(dense_energy, dense_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, dense_geometry, x1,
+                                                x1_ind, inputs.y, reference);
+    ASSERT_TRUE(std::isfinite(dense_energy));
+    ASSERT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(),
+              inputs.y.size() * inputs.y.size());
+
+    this->setPairLocalTiles(true);
+    gpr::TrainingKernelGeometry distributed_geometry;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(x1, x1_ind, distributed_geometry));
+    this->resetDistributedTrainingCovarianceAssemblyCallsForTesting();
+    double distributed_energy = 0.0;
+    Eigen::VectorXd distributed_gradient;
+    gpr::EnergyAndGradient result(distributed_energy, distributed_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, distributed_geometry,
+                                                x1, x1_ind, inputs.y, result);
+    ASSERT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(), 1u);
+    EXPECT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(), 0);
+    int descriptor[9];
+    state.make_desc(static_cast<int>(inputs.y.size()),
+                    static_cast<int>(inputs.y.size()), descriptor);
+    const auto owned_entries =
+        static_cast<std::size_t>(descriptor[8]) *
+        state.local_cols(static_cast<int>(inputs.y.size()));
+    EXPECT_EQ(this->hssvdObjectivePendingDistributedCapacityForTesting(),
+              owned_entries);
+    EXPECT_FALSE(this->hssvdObjectiveTraceBasisMaterializedForTesting());
+    EXPECT_NEAR(distributed_energy, dense_energy,
+                1.0e-6 * std::max(1.0, std::abs(dense_energy)));
+    ASSERT_EQ(distributed_gradient.size(), dense_gradient.size());
+    EXPECT_LE((distributed_gradient - dense_gradient).cwiseAbs().maxCoeff(),
+              1.0e-6 * std::max(1.0, dense_gradient.cwiseAbs().maxCoeff()));
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_EQ(this->hssvdObjectiveRankForTesting(), inputs.y.size());
+    EXPECT_EQ(this->hssvdObjectivePendingReplicatedEntriesForTesting(), 0);
+    EXPECT_EQ(this->hssvdObjectivePendingDistributedCapacityForTesting(), 0u);
+    Eigen::VectorXd gradient_after;
+    ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
+        inputs.w, distributed_geometry, x1, x1_ind, inputs.y, gradient_after));
+    EXPECT_EQ((gradient_after - distributed_gradient).norm(), 0.0);
+}
+#endif
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
        HssvdObjectiveContractionsKeepReplicatedDenseCholesky)
 {
     auto& st = this->backend().distributed();
@@ -7690,6 +7753,110 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       PairLocalCovarianceLeavesFallbackFactorsEmpty)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(true);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    ASSERT_TRUE(geometry.pair_local.valid);
+    ASSERT_NE(geometry.lazy_factors, nullptr);
+    EXPECT_EQ(geometry.factors.Q.size(), 0);
+    EXPECT_TRUE(geometry.factors.J.empty());
+    EXPECT_EQ(geometry.lazy_factors->factors.Q.size(), 0);
+    EXPECT_TRUE(geometry.lazy_factors->factors.J.empty());
+    EigenMatrix actual;
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        geometry, x1, x1_ind, actual, true, true));
+    EXPECT_EQ(geometry.lazy_factors->factors.Q.size(), 0);
+    EXPECT_TRUE(geometry.lazy_factors->factors.J.empty());
+    TrainingKernelGeometry eager = geometry;
+    eager.lazy_factors.reset();
+    ASSERT_TRUE(buildFactoredTrainingGeometry(
+        conf_info, geometry.x_loc_by_dim[0], eager.factors));
+    EigenMatrix expected;
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        eager, x1, x1_ind, expected, true, true));
+    EXPECT_EQ((actual - expected).norm(), 0.0);
+    std::weak_ptr<LazyFactoredTrainingGeometry> lifetime =
+        geometry.lazy_factors;
+    geometry.clear();
+    EXPECT_TRUE(lifetime.expired());
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LazyFallbackKeepsGeometryAndSupportsConcurrentReaders)
+{
+    configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(true);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    ASSERT_NE(geometry.lazy_factors, nullptr);
+    const auto* block = geometry.find(1, 1);
+    ASSERT_NE(block, nullptr);
+    FactoredTrainingGeometry eager;
+    ASSERT_TRUE(buildFactoredTrainingGeometry(conf_info,
+                                              geometry.x_loc_by_dim[0], eager));
+    SexpatCF::CrossBlockGeometry expected;
+    ASSERT_TRUE(buildCrossBlockDerivativesFactored(
+        eager, block->block_n, block->block_m, block->derivative_options,
+        expected));
+    auto changed = conf_info;
+    changed.pair_cutoff = 0.01;
+    changed.pair_cutoff_width = 0.002;
+    getSexpAtCovarianceFunction().setConfInfo(changed);
+    std::vector<std::future<SexpatCF::CrossBlockGeometry>> readers;
+    for (int reader = 0; reader < 4; ++reader) {
+        readers.push_back(std::async(std::launch::async, [&] {
+            SexpatCF::CrossBlockGeometry scratch;
+            if (resolveTrainingBlockGeometry(getSexpAtCovarianceFunction(),
+                                             geometry, *block,
+                                             scratch) == nullptr)
+                return SexpatCF::CrossBlockGeometry{};
+            return scratch;
+        }));
+    }
+    for (auto& reader: readers) {
+        const auto actual = reader.get();
+        ASSERT_TRUE(actual.valid);
+        for (auto member: {&SexpatCF::CrossBlockGeometry::d1,
+                           &SexpatCF::CrossBlockGeometry::d2,
+                           &SexpatCF::CrossBlockGeometry::d12}) {
+            ASSERT_EQ((actual.*member).size(), (expected.*member).size());
+            for (std::size_t i = 0; i < (expected.*member).size(); ++i)
+                EXPECT_EQ(((actual.*member)[i] - (expected.*member)[i]).norm(),
+                          0.0);
+        }
+    }
+    EXPECT_TRUE(geometry.lazy_factors->factors.valid);
+    EXPECT_EQ((geometry.lazy_factors->factors.Q - eager.Q).norm(), 0.0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       LazyFallbackPreservesObjectiveAndGradientExactly)
+{
+    const auto inputs = configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(true);
+    TrainingKernelGeometry geometry;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, geometry));
+    TrainingKernelGeometry eager = geometry;
+    eager.lazy_factors.reset();
+    ASSERT_TRUE(buildFactoredTrainingGeometry(
+        conf_info, geometry.x_loc_by_dim[0], eager.factors));
+    double expected_energy = 0.0, actual_energy = 0.0;
+    Eigen::VectorXd expected_gradient, actual_gradient;
+    EnergyAndGradient expected(expected_energy, expected_gradient);
+    EnergyAndGradient actual(actual_energy, actual_gradient);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, eager, x1, x1_ind, inputs.y,
+                                          expected);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, geometry, x1, x1_ind,
+                                          inputs.y, actual);
+    EXPECT_EQ(expected_energy, actual_energy);
+    ASSERT_EQ(expected_gradient.size(), actual_gradient.size());
+    EXPECT_EQ((expected_gradient - actual_gradient).norm(), 0.0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        StoredAndStreamedGeometryGiveTheSameObjective)
 {
     // A stored geometry applies its per-block derivative tensors; a
@@ -7751,6 +7918,54 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(stored_theta.size(), streamed_theta.size());
     EXPECT_LT((stored_theta - streamed_theta).norm(),
               1e-8 * (1.0 + stored_theta.norm()));
+}
+
+TEST_F(GaussianProcessRegressionTest, GeometryCacheSpillPreservesEveryBit)
+{
+    struct RestoreEnvironment {
+        bool present = std::getenv("GPR_GEOM_FORCE_STREAM") != nullptr;
+        std::string value = present ? std::getenv("GPR_GEOM_FORCE_STREAM") : "";
+        ~RestoreEnvironment()
+        {
+            if (present)
+                setenv("GPR_GEOM_FORCE_STREAM", value.c_str(), 1);
+            else
+                unsetenv("GPR_GEOM_FORCE_STREAM");
+        }
+    } restore_environment;
+    unsetenv("GPR_GEOM_FORCE_STREAM");
+    const auto inputs = configureTrainingGeometryModel(*this, conf_info);
+    setPairLocalTiles(false);
+    TrainingKernelGeometry stored, spilled;
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, stored, true));
+    ASSERT_FALSE(stored.streamed);
+    setenv("GPR_GEOM_FORCE_STREAM", "1", 1);
+    ASSERT_TRUE(prepareTrainingKernelGeometry(x1, x1_ind, spilled, true));
+    ASSERT_TRUE(spilled.streamed);
+    EigenMatrix stored_covariance, spilled_covariance;
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        stored, x1, x1_ind, stored_covariance, true, true));
+    ASSERT_TRUE(evaluateTrainingCovarianceMatrixFromGeometry(
+        spilled, x1, x1_ind, spilled_covariance, true, true));
+    ASSERT_EQ(stored_covariance.rows(), spilled_covariance.rows());
+    ASSERT_EQ(stored_covariance.cols(), spilled_covariance.cols());
+    EXPECT_EQ(std::memcmp(stored_covariance.data(), spilled_covariance.data(),
+                          stored_covariance.size() * sizeof(double)),
+              0);
+
+    double stored_energy = 0.0, spilled_energy = 0.0;
+    Eigen::VectorXd stored_gradient, spilled_gradient;
+    EnergyAndGradient stored_result(stored_energy, stored_gradient);
+    EnergyAndGradient spilled_result(spilled_energy, spilled_gradient);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, stored, x1, x1_ind,
+                                          inputs.y, stored_result);
+    evaluateEnergyAndGradientFromGeometry(inputs.w, spilled, x1, x1_ind,
+                                          inputs.y, spilled_result);
+    EXPECT_EQ(std::memcmp(&stored_energy, &spilled_energy, sizeof(double)), 0);
+    ASSERT_EQ(stored_gradient.size(), spilled_gradient.size());
+    EXPECT_EQ(std::memcmp(stored_gradient.data(), spilled_gradient.data(),
+                          stored_gradient.size() * sizeof(double)),
+              0);
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -7835,6 +8050,133 @@ TEST_F(GaussianProcessRegressionTest, FitGeometryIsBuiltOnceAndStoredForReuse)
     EXPECT_NE(model.fitGeometryFor(packed, indices), nullptr);
     EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 2);
     model.releaseFitGeometry();
+}
+
+TEST_F(GaussianProcessRegressionTest, FitGeometryTracksObservationChannels)
+{
+    GaussianProcessRegression model;
+    gpr::InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    (void)configureTrainingGeometryModel(model, conf_info);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model.getSexpAtCovarianceFunction().setLengthScale(1.0);
+    model.setPairLocalTiles(true);
+    EigenMatrix packed(4, x1.cols());
+    packed.topRows(2) = x1.topRows(2);
+    packed.bottomRows(2) = x1.topRows(2);
+    Eigen::VectorXd indices(4);
+    indices << 0, 0, 1, 1;
+    const auto* geometry = model.fitGeometryFor(packed, indices);
+    ASSERT_NE(geometry, nullptr);
+    ASSERT_TRUE(geometry->streamed);
+    EigenMatrix first;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        *geometry, packed, indices, first, true, true));
+    const auto builds = model.fitGeometryBuildsForTesting();
+
+    indices << 0, 0, 2, 2;
+    geometry = model.fitGeometryFor(packed, indices);
+    ASSERT_NE(geometry, nullptr);
+    EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    EigenMatrix reused, direct;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        *geometry, packed, indices, reused, true, true));
+    model.evaluateTrainingCovarianceMatrix(packed, indices, direct, true);
+    EXPECT_LT((reused - direct).norm(), 1e-11 * (1.0 + direct.norm()));
+    EXPECT_GT((first - direct).norm(), 1e-8);
+}
+
+TEST_F(GaussianProcessRegressionTest, FitGeometryTracksKernelConfiguration)
+{
+    for (int change = 0; change < 5; ++change) {
+        SCOPED_TRACE(change);
+        GaussianProcessRegression model;
+        gpr::InputParameters parameters;
+        model.initialize(parameters, conf_info);
+        (void)configureTrainingGeometryModel(model, conf_info);
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        kernel.setMagnSigma2(1.0);
+        kernel.getLengthScaleRef() << 1.0, 2.0;
+        EigenMatrix packed;
+        Eigen::VectorXd indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            x1.topRows(2), packed, indices);
+        ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
+        const auto builds = model.fitGeometryBuildsForTesting();
+        AtomsConfiguration changed = conf_info;
+        switch (change) {
+            case 0:
+                changed.pair_cutoff = 2.5;
+                changed.pair_cutoff_width = 0.2;
+                break;
+            case 1:
+                ASSERT_GT(changed.atoms_froz_active.positions.size(), 0);
+                changed.atoms_froz_active.positions(0) += 0.3;
+                break;
+            case 2:
+                changed.cell[0] = changed.cell[4] = changed.cell[8] = 4.0;
+                break;
+            case 3:
+                for (Eigen::Index i = 0; i < changed.pairtype.size(); ++i) {
+                    if (changed.pairtype(i) == 0)
+                        changed.pairtype(i) = 1;
+                    else if (changed.pairtype(i) == 1)
+                        changed.pairtype(i) = 0;
+                }
+                break;
+            case 4:
+                model.setPairLocalTiles(!model.pairLocalTilesEnabled());
+                break;
+        }
+        kernel.setConfInfo(changed);
+        const auto* geometry = model.fitGeometryFor(packed, indices);
+        ASSERT_NE(geometry, nullptr);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+        EigenMatrix reused, direct;
+        ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+            *geometry, packed, indices, reused, true, true));
+        model.evaluateTrainingCovarianceMatrix(packed, indices, direct, true);
+        EXPECT_LT((reused - direct).norm(), 1e-11 * (1.0 + direct.norm()));
+        EXPECT_EQ(model.fitGeometryFor(packed, indices), geometry);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds + 1);
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest, FitGeometryRejectsChangedKernelOperator)
+{
+    GaussianProcessRegression model;
+    gpr::InputParameters parameters;
+    model.initialize(parameters, conf_info);
+    (void)configureTrainingGeometryModel(model, conf_info);
+    EigenMatrix packed;
+    Eigen::VectorXd indices;
+    const Coord positions = x1.topRows(2);
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, packed, indices);
+    ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    kernel.setGeodesicHeatReferencePath(positions, 0.3);
+    ASSERT_TRUE(kernel.usesGeodesicHeatKernel());
+    EXPECT_EQ(model.fitGeometryFor(packed, indices), nullptr);
+    TrainingKernelGeometry geometry;
+    EXPECT_FALSE(
+        model.prepareTrainingKernelGeometry(packed, indices, geometry));
+    kernel.clearGeodesicHeatKernel();
+    ASSERT_NE(model.fitGeometryFor(packed, indices), nullptr);
+
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, positions.row(0).transpose());
+    ASSERT_TRUE(chart->valid());
+    kernel.setManifoldChart(chart, 0.7);
+    EXPECT_EQ(model.fitGeometryFor(packed, indices), nullptr);
+    EXPECT_FALSE(
+        model.prepareTrainingKernelGeometry(packed, indices, geometry));
+    kernel.clearManifoldChart();
+    EXPECT_NE(model.fitGeometryFor(packed, indices), nullptr);
 }
 
 // Robust rows: a configuration whose targets the rest of the data cannot

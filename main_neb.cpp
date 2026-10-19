@@ -414,6 +414,7 @@ struct CliArgs {
     int uma_charge = 0;              // --uma-charge
     int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
     double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
+    std::string lammps_params;           // --lammps-params FILE
     int uma_spin = 1;                    // --uma-spin (multiplicity)
     int mopac_charge = 0;                // --mopac-charge
     int mopac_spin = 0;                  // --mopac-spin (OpenMOPAC excitations)
@@ -446,6 +447,8 @@ struct CliArgs {
         gpr::neb::GPNEBConfig{}.band_certificate_force_scale;
     bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_nonperiodic = false;
+    double gp_frozen_activation_distance =
+        0.0;  // --gp-frozen-activation-distance
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
     bool gp_additive_pair_residuals = false;  // --gp-additive-pair-residuals
@@ -603,7 +606,7 @@ struct CliArgs {
     double scalefree_tau = 0.5;             // --scalefree-tau
     bool ls_prior = true;                   // --ls-prior (default on; Karvonen)
     bool lognormal_magn_prior = false;      // --gp-lognormal-magn-prior
-    bool ls_seed_chemical_floor = true;     // --gp-ls-seed-chemical-floor
+    bool ls_seed_chemical_floor = false;    // --gp-ls-seed-chemical-floor
     bool principled_nugget = true;          // --principled-nugget (Marchildon)
     bool subset_failure_escalation = true;  // --gp-subset-failure-escalation
     double gp_initial_log_move = 1.0;       // --gp-initial-log-move
@@ -1091,9 +1094,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use an isolated molecular GP and band independently of the CON vacuum "
      "box. Exclude molecular rigid rotations in dimer searches. Default "
      "false."},
+    {"GP model", "--gp-frozen-activation-distance <angstrom>",
+     "Radius around the moving atoms within which frozen atoms enter the "
+     "kernel. Zero keeps the loader default of 5 A."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
      "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
-     "unbounded inverse distances. Default 0."},
+     "unbounded inverse distances for a molecule and, in a periodic "
+     "cell, cuts at half the shortest lattice-row spacing, past which "
+     "the minimum image changes. Default 0."},
     {"GP model", "--gp-pair-cutoff-width <angstrom>",
      "C2 switching-shell width. Zero selects min(1 A, cutoff / 5). "
      "Default 0."},
@@ -1164,10 +1172,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "magnitude prior. Default false."},
     {"GP model", "--gp-ls-seed-chemical-floor <bool>",
      "Floor each pair type's length-scale seed, MAP anchor, and INLA "
-     "box at the covalent descriptor scale 1/r_bond. Without the floor "
-     "the INLA lower edge is a thousandth of the descriptor diameter and "
-     "the shortest length scale sits there, inside one band step. Default "
-     "true."},
+     "box at the covalent descriptor scale 1/r_bond. Default false."},
     {"GP model", "--principled-nugget <bool>",
      "Marchildon-Zingg diagonal nugget. Default true."},
     {"GP model", "--gp-subset-failure-escalation <bool>",
@@ -1275,7 +1280,11 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
      "One of lj, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, "
-     "cpmd, skala, uma, mopac, depending on build options. Default lj."},
+     "cpmd, lammps, skala, uma, mopac, depending on build options. Default "
+     "lj."},
+    {"Oracle / potential", "--lammps-params <file>",
+     "Parameters file for --potential lammps. pair_style, pair_coeff and "
+     "type lines name the LAMMPS interaction. Required for lammps."},
     {"Oracle / potential", "--model <path.pt2>",
      "Model path; required for metatomic (.pt) and uma/omol (AOTI .pt2 "
      "UmaPot). "
@@ -1287,7 +1296,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Oracle / potential", "--oracle-path engine|direct",
      "Reach the potential through its rgpot engine plugin (engine) or the "
      "backend compiled into this binary (direct). Default: the engine for "
-     "potentials with a generic engine (UMA today), direct for the rest."},
+     "potentials with a generic engine (UMA, CPMD, LAMMPS), direct for the "
+     "rest."},
     {"Oracle / potential", "--potential-library PATH",
      "Engine library to load instead of the potential name's default "
      "(engine path)."},
@@ -1404,6 +1414,7 @@ constexpr FlagDoc kFlagDocs[] = {
     // -- Output / report --------------------------------------------
     {"Output / report", "--output <path.h5>",
      "HDF5 output path. Default gpr_neb_out.h5."},
+    {"Output / report", "--con-output <neb.con>", "Same file as --write-con."},
     {"Output / report", "--write-con <neb.con>",
      "Write a multi-frame readcon spec-v2 file with per-image energy "
      "and neb_band/neb_bead metadata."},
@@ -1950,6 +1961,8 @@ CliArgs parseCli(int argc, char** argv)
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
+    doubleOpt("--gp-frozen-activation-distance",
+              a.gp_frozen_activation_distance);
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
     boolOpt("--gp-additive-pair-residuals", a.gp_additive_pair_residuals);
@@ -2069,6 +2082,7 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--task-name", a.task_name);
     intOpt("--uma-charge", a.uma_charge);
     intOpt("--uma-spin", a.uma_spin);
+    strOpt("--lammps-params", a.lammps_params);
     intOpt("--cpmd-scf-max-iter", a.cpmd_scf_max_iter);
     doubleOpt("--cpmd-scf-convergence", a.cpmd_scf_convergence);
     intOpt("--mopac-charge", a.mopac_charge);
@@ -2139,6 +2153,7 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     doubleOpt("--mlflow-timeout-seconds", a.mlflow_timeout_seconds);
     cstrOpt("--write-con", a.con_output);
+    cstrOpt("--con-output", a.con_output);
     cstrOpt("--oracle-stencil", a.oracle_stencil_output);
     doubleOpt("--oracle-stencil-step", a.oracle_stencil_step);
     boolOpt("--trace-band-history", a.trace_band_history);
@@ -2220,6 +2235,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("gp_environment_types", cstr(a.gp_environment_types));
     add("gp_population_prior", cstr(a.gp_population_prior));
     add("gp_nonperiodic", bstr(a.gp_nonperiodic));
+    add("gp_frozen_activation_distance", dstr(a.gp_frozen_activation_distance));
     add("gp_manifold_chart", bstr(a.gp_manifold_chart));
     add("reactant_file", cstr(a.reactant_file));
     add("product_file", cstr(a.product_file));
@@ -2307,6 +2323,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("task_name", a.task_name);
     add("uma_charge", std::to_string(a.uma_charge));
     add("uma_spin", std::to_string(a.uma_spin));
+    add("lammps_params", a.lammps_params);
     add("cpmd_scf_max_iter", std::to_string(a.cpmd_scf_max_iter));
     add("cpmd_scf_convergence", std::to_string(a.cpmd_scf_convergence));
     add("metatomic_rotations", std::to_string(a.metatomic_rotations));
@@ -2696,14 +2713,16 @@ makeGpSetup(
     bool profile_gradient_split, double gp_opt_tol = 1e-3,
     int gp_report_level = 0, const char* product_path = nullptr,
     bool reactive_types = false, bool gp_nonperiodic = false,
-    std::function<void(gpr::InputParameters&)> configure_parameters = {})
+    std::function<void(gpr::InputParameters&)> configure_parameters = {},
+    double frozen_activation_distance = 0.0)
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
             profile_energy_split, profile_gradient_split, gp_opt_tol,
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
-            configure_parameters = std::move(configure_parameters)](
-               gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
+            configure_parameters = std::move(configure_parameters),
+            frozen_activation_distance](gpr::InputParameters& params,
+                                        gpr::AtomsConfiguration& atoms) {
         ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -2733,6 +2752,9 @@ makeGpSetup(
         gpr::Coord R_init;
         std::vector<int> reactive_atoms;
         params.gp_nonperiodic.value = gp_nonperiodic ? 1 : 0;
+        // The loader activates the frozen atoms, so the radius is set first.
+        if (frozen_activation_distance > 0.0)
+            params.actdist_fro.value = frozen_activation_distance;
         gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params,
                                                  product_cf, &reactive_atoms);
         if (product_cf) {
@@ -3010,11 +3032,34 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
                               tmpl->angles[2]};
     const int n_images = result.path->numImages();
     const auto n_atoms = tmpl->num_atoms;
+    int n_moving = 0;
+    for (std::size_t a = 0; a < n_atoms; ++a)
+        if (!tmpl->atoms[a].is_fixed) ++n_moving;
 
     bool ok = true;
     for (int i = 0; i < n_images && ok; ++i) {
         const auto& im = result.path->image(i);
-        if (im.positions.size() != static_cast<Eigen::Index>(3 * n_atoms)) {
+        std::vector<double> expanded;
+        const double* placed = im.positions.data();
+        if (im.positions.size() == static_cast<Eigen::Index>(3 * n_moving) &&
+            n_moving > 0 && n_moving != static_cast<int>(n_atoms)) {
+            expanded.assign(3 * n_atoms, 0.0);
+            int moving = 0;
+            for (std::size_t a = 0; a < n_atoms; ++a) {
+                if (tmpl->atoms[a].is_fixed) {
+                    expanded[3 * a + 0] = tmpl->atoms[a].x;
+                    expanded[3 * a + 1] = tmpl->atoms[a].y;
+                    expanded[3 * a + 2] = tmpl->atoms[a].z;
+                } else {
+                    expanded[3 * a + 0] = im.positions[3 * moving + 0];
+                    expanded[3 * a + 1] = im.positions[3 * moving + 1];
+                    expanded[3 * a + 2] = im.positions[3 * moving + 2];
+                    ++moving;
+                }
+            }
+            placed = expanded.data();
+        } else if (im.positions.size() !=
+                   static_cast<Eigen::Index>(3 * n_atoms)) {
             std::cerr << "write-con: image " << i << " has "
                       << im.positions.size() / 3 << " atoms, template has "
                       << n_atoms << "\n";
@@ -3052,10 +3097,10 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
             const char* symbol =
                 (z >= 1 && z <= 103) ? kElementSymbols[z] : "X";
             const uint64_t atom_id = ids_row ? (*ids_row)[a] : atom.atom_id;
-            if (readcon::rkr_frame_add_atom(
-                    builder, symbol, im.positions[3 * a],
-                    im.positions[3 * a + 1], im.positions[3 * a + 2],
-                    atom.is_fixed, atom_id, atom.mass) != 0) {
+            if (readcon::rkr_frame_add_atom(builder, symbol, placed[3 * a],
+                                            placed[3 * a + 1],
+                                            placed[3 * a + 2], atom.is_fixed,
+                                            atom_id, atom.mass) != 0) {
                 ok = false;
             }
         }
@@ -3482,6 +3527,34 @@ rgsaddle_status_t oracleRgsaddleSurface(void* user,
 
 }  // namespace
 
+void configureFrozenBandContacts(gpr::neb::GPNEBConfig& config,
+                                 const Eigen::VectorXd& full_reactant_positions,
+                                 const std::vector<int>& full_atomic_numbers,
+                                 const std::vector<int>& moving_file_index)
+{
+    // An empty index map denotes an unpacked frame with every atom moving.
+    config.frozen_positions.resize(0);
+    config.frozen_atomic_numbers.clear();
+    if (!moving_file_index.empty() &&
+        moving_file_index.size() < full_atomic_numbers.size()) {
+        std::vector<char> moves(full_atomic_numbers.size(), 0);
+        for (int index: moving_file_index)
+            moves[static_cast<std::size_t>(index)] = 1;
+        const std::size_t n_frozen =
+            full_atomic_numbers.size() - moving_file_index.size();
+        config.frozen_positions.resize(3 * static_cast<Eigen::Index>(n_frozen));
+        Eigen::Index k = 0;
+        for (std::size_t i = 0; i < full_atomic_numbers.size(); ++i) {
+            if (moves[i]) continue;
+            config.frozen_positions.segment<3>(k) =
+                full_reactant_positions.segment<3>(
+                    3 * static_cast<Eigen::Index>(i));
+            config.frozen_atomic_numbers.push_back(full_atomic_numbers[i]);
+            k += 3;
+        }
+    }
+}
+
 static int runGprn(int argc, char** argv)
 {
     // Parallelism policy (Baker 16 layer isolation, 2026-06-26):
@@ -3638,10 +3711,11 @@ static int runGprn(int argc, char** argv)
                              "correspondence, Hausdorff distance "
                           << assign.hausdorff << " A)\n";
             } else {
-                std::cout << "Endpoint assignment: product rigidly aligned onto "
-                             "the reactant frame (identity atom correspondence, "
-                             "Hausdorff distance "
-                          << assign.hausdorff << " A";
+                std::cout
+                    << "Endpoint assignment: product rigidly aligned onto "
+                       "the reactant frame (identity atom correspondence, "
+                       "Hausdorff distance "
+                    << assign.hausdorff << " A";
                 if (assign.bond_graph_kept_identity)
                     std::cout << "; min-distance re-pairing rejected: "
                               << assign.bond_changes_assigned
@@ -3692,8 +3766,8 @@ static int runGprn(int argc, char** argv)
     moving_file_index.reserve(reactant.moving_atoms.size());
     for (std::size_t i = 0; i < reactant.moving_atoms.size(); ++i) {
         const bool reactant_moves = reactant.moving_atoms[i] != 0;
-        const bool product_moves = i < product.moving_atoms.size() &&
-                                   product.moving_atoms[i] != 0;
+        const bool product_moves =
+            i < product.moving_atoms.size() && product.moving_atoms[i] != 0;
         if (reactant_moves || product_moves)
             moving_file_index.push_back(static_cast<int>(i));
     }
@@ -3827,6 +3901,7 @@ static int runGprn(int argc, char** argv)
     engine_request.engine_dir = cli.engine_dir;
     engine_request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
     engine_request.cpmd_scf_convergence = cli.cpmd_scf_convergence;
+    engine_request.lammps_params_path = cli.lammps_params;
     // The report prints once per run however many handles the factory opens.
     auto engine_reported = std::make_shared<std::atomic<bool>>(false);
     // Only the reporting rank states the model digest. Its worker thread
@@ -4158,8 +4233,8 @@ static int runGprn(int argc, char** argv)
     auto oracle = make_oracle();
     if (!moving_file_index.empty()) {
         const auto full_oracle = oracle;
-        oracle = [full_oracle, full_reactant_positions, moving_file_index](
-                     const Eigen::VectorXd& moving)
+        oracle = [full_oracle, full_reactant_positions,
+                  moving_file_index](const Eigen::VectorXd& moving)
             -> std::pair<double, Eigen::VectorXd> {
             Eigen::VectorXd full = full_reactant_positions;
             for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
@@ -4229,6 +4304,8 @@ static int runGprn(int argc, char** argv)
         };
     }
     applyCliToNebConfig(cli, reactant, product, config);
+    configureFrozenBandContacts(config, full_reactant_positions,
+                                full_atomic_numbers, moving_file_index);
 
     // Binary config override: the NebParams
     // block (driver knobs, L-BFGS, trust, reparam), the GP-conditioning
@@ -4265,7 +4342,7 @@ static int runGprn(int argc, char** argv)
             cli.profile_predict_mean, cli.profile_energy_split,
             cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
             cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic,
-            std::move(configure_parameters));
+            std::move(configure_parameters), cli.gp_frozen_activation_distance);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every

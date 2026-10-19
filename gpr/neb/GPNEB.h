@@ -361,6 +361,11 @@ struct GPNEBConfig {
     // per-element-pair contact floor of the band domain (the ZBL prior's
     // repulsion onset); empty falls back to the endpoint scalar bound.
     std::vector<int> atomic_numbers;
+    // Atoms of the frame the band does not move (fixed in the .con), as flat
+    // positions and atomic numbers. The contact floor holds the moving atoms
+    // off them as well as off each other; empty for a band of every atom.
+    Eigen::VectorXd frozen_positions;
+    std::vector<int> frozen_atomic_numbers;
     bool use_idpp = true;
     bool use_sidpp = false;  // sequential IDPP for initial path
     double sidpp_alpha = 0.33;
@@ -670,7 +675,7 @@ struct GPNEBConfig {
     // Floor the per-pair length-scale seed, MAP anchor, and INLA box at
     // the covalent descriptor scale (see
     // GaussianProcessRegression::setLengthScaleSeedChemicalFloor).
-    bool ls_seed_chemical_floor = true;
+    bool ls_seed_chemical_floor = false;
     // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
     bool principled_nugget = true;
     // Refit on every retained row after a failed subset fit; false keeps the
@@ -2119,6 +2124,27 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                          double smallest_oracle_force,
                                          bool ci_active);
 
+[[nodiscard]] double oieGpForceErrorTolerance(const GPNEBConfig& config,
+                                              double inner_tolerance,
+                                              double oracle_force,
+                                              double predicted_force,
+                                              double force_error);
+
+// A measured force discrepancy sets a local stopping margin throughout
+// one surrogate relaxation, including trial geometries without oracle rows.
+// A different climbing image cannot inherit another image's discrepancy.
+class OieMeasuredForceMargin {
+public:
+    void observe(int image_index, double oracle_force, double force_error);
+    double tolerance(const GPNEBConfig& config, int image_index,
+                     double inner_tolerance, double predicted_force) const;
+
+private:
+    int image_index_ = -1;
+    double oracle_force_ = 0.0;
+    double force_error_ = 0.0;
+};
+
 [[nodiscard]] double oieGpRelaxationForce(const GPNEBConfig& config,
                                           bool ci_active, double chain_force,
                                           double ci_force,
@@ -2608,6 +2634,15 @@ struct OffBandResidualGuard {
     bool proposal_in_training, const Eigen::VectorXd& proposal,
     double residual_force, double force_tolerance);
 
+/// The guard trades an unprotected proposal for a remeasure of the image
+/// that still carries the band force. When the remeasure has no image, a
+/// proposal the ledger lacks is the only measurement on offer and keeps it:
+/// dropping it leaves the outer with nothing to measure, and the next outer
+/// repeats the same state.
+[[nodiscard]] bool keepProposalWithoutRemeasure(bool proposal_has_positions,
+                                                bool proposal_in_training,
+                                                int remeasure_image) noexcept;
+
 /// A pending acquisition whose geometry is already in the training set
 /// must not keep the inner relaxation skipped while the band force is
 /// still above the tolerance. Releasing it lets the band move.
@@ -2775,6 +2810,9 @@ struct NEBBandObjectiveGeodesicOptions {
     // Atomic numbers (frame order) for the per-element-pair contact floor;
     // empty keeps the scalar endpoint bound alone.
     std::vector<int> atomic_numbers;
+    // Fixed atoms the moving atoms must also stay off (GPNEBConfig).
+    Eigen::VectorXd frozen_positions;
+    std::vector<int> frozen_atomic_numbers;
     std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
         internal_coordinates;
     // Minimum-interatomic-distance step limit (Goswami 2026 Eq. 5.3, r_limit
@@ -2810,6 +2848,15 @@ public:
     [[nodiscard]] virtual Eigen::VectorXd positions() const = 0;
     [[nodiscard]] virtual Eigen::VectorXd force() const = 0;
     virtual void setPositions(const Eigen::VectorXd& positions) = 0;
+    /// Whether a proposal preserves the objective's physical domain.
+    /// Trust interpolation and projection must check the resulting point:
+    /// a minimum pair distance does not define a convex set. An infeasible
+    /// seed may recover without increasing its domain violation.
+    [[nodiscard]] virtual bool stepAdmissible(const Eigen::VectorXd& from,
+                                              const Eigen::VectorXd& to) const
+    {
+        return from.size() == to.size() && from.allFinite() && to.allFinite();
+    }
     virtual bool refresh(bool finite_difference_step) = 0;
     [[nodiscard]] virtual Eigen::Index imageDof() const = 0;
     [[nodiscard]] virtual Eigen::VectorXd difference(
@@ -2853,6 +2900,8 @@ public:
     [[nodiscard]] Eigen::VectorXd positions() const override;
     [[nodiscard]] Eigen::VectorXd force() const override;
     void setPositions(const Eigen::VectorXd& positions) override;
+    [[nodiscard]] bool stepAdmissible(const Eigen::VectorXd& from,
+                                      const Eigen::VectorXd& to) const override;
     bool refresh(bool finite_difference_step) override;
     [[nodiscard]] Eigen::Index imageDof() const override;
     [[nodiscard]] Eigen::VectorXd stepPositions(
@@ -2884,6 +2933,7 @@ private:
     bool clean_ = false;
 
     [[nodiscard]] bool imageIsActive(int image_idx) const;
+    [[nodiscard]] bool hasFrozenContacts() const noexcept;
 };
 
 ProposalAcquisitionTarget holdOieUnsupportedImages(

@@ -15,6 +15,7 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Dense>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -25,6 +26,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -107,6 +109,20 @@ struct FactoredTrainingGeometry {
     std::vector<std::vector<Index_t>> features_by_pt;
     Index_t n_pt = 0;
     bool valid = false;
+};
+
+/// A fallback block consumer initializes the dense Jacobians once. Pair-local
+/// assembly uses its compact geometry without allocating these factors.
+struct LazyFactoredTrainingGeometry {
+    LazyFactoredTrainingGeometry(const AtomsConfiguration& conf,
+                                 const FieldMatrixd& rows)
+        : configuration(conf), coordinates(rows)
+    {
+    }
+    AtomsConfiguration configuration;
+    FieldMatrixd coordinates;
+    std::once_flag initialize;
+    FactoredTrainingGeometry factors;
 };
 
 [[nodiscard]] bool buildFactoredTrainingGeometry(
@@ -209,6 +225,7 @@ struct TrainingKernelGeometry {
     bool streamed = false;
     std::vector<FieldMatrixd> x_loc_by_dim;  ///< indexed by dimension value
     FactoredTrainingGeometry factors;        ///< streamed blocks come from here
+    std::shared_ptr<LazyFactoredTrainingGeometry> lazy_factors;
     /// Pair-local tiles: the joint covariance and its hyperparameter
     /// contractions per configuration pair, the assembly and gradient of
     /// choice whenever it is valid.
@@ -218,6 +235,7 @@ struct TrainingKernelGeometry {
         streamed = false;
         x_loc_by_dim.clear();
         factors = FactoredTrainingGeometry{};
+        lazy_factors.reset();
         pair_local = pairlocal::Geometry{};
         blocks.clear();
         shared_distance_neg_per_pt.clear();
@@ -561,7 +579,8 @@ public:
     /// The theta-independent block geometry of the rows a hyperparameter
     /// fit evaluates, built on the first objective evaluation of the fit
     /// and reused by the rest; nullptr when the rows have no geometry.
-    /// Keyed on the rows themselves and released when the fit ends.
+    /// Keyed on coordinates, observation channels, kernel geometry and
+    /// execution layout; released when the fit ends.
     [[nodiscard]] const TrainingKernelGeometry* fitGeometryFor(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind) const;
     void releaseFitGeometry() const noexcept;
@@ -2155,6 +2174,18 @@ public:
     {
         return hssvd_objective_trace_basis_.size() > 0;
     }
+    [[nodiscard]] Eigen::Index
+    hssvdObjectivePendingReplicatedEntriesForTesting() const noexcept
+    {
+        return hssvd_objective_pending_covariance_.size();
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    [[nodiscard]] std::size_t
+    hssvdObjectivePendingDistributedCapacityForTesting() const noexcept
+    {
+        return hssvd_objective_pending_owned_.capacity();
+    }
+#endif
     [[nodiscard]] double hssvdObjectiveConditionNumberForTesting() const
     {
         return ensureHssvdObjectiveTraceBasis() ? 1.0 : 0.0;
@@ -2281,13 +2312,16 @@ public:
     }
     void calculateInlaModeLogBoundsForTesting(const Eigen::VectorXd& theta_seed,
                                               double min_lengthscale,
+                                              const EigenMatrix& x,
+                                              const Eigen::VectorXd& y,
                                               Eigen::VectorXd& lower,
                                               Eigen::VectorXd& upper) const
     {
-        calculateInlaModeLogBounds(theta_seed, min_lengthscale, lower, upper);
+        calculateInlaModeLogBounds(theta_seed, min_lengthscale,
+                                   inlaMaxLogMagnSigma2(x, y, theta_seed),
+                                   lower, upper);
     }
-    [[nodiscard]] double inlaMinimumLengthScaleForTesting(
-        double range_x) const
+    [[nodiscard]] double inlaMinimumLengthScaleForTesting(double range_x) const
     {
         return inlaMinimumLengthScale(range_x);
     }
@@ -3671,6 +3705,18 @@ private:
     // The Cholesky objective needs no eigenbasis. Its covariance and row
     // layout are retained so diagnostics can materialize the same basis.
     mutable EigenMatrix hssvd_objective_pending_covariance_;
+#ifdef GPR_LINALG_SCALAPACK
+    mutable std::vector<double> hssvd_objective_pending_owned_;
+    mutable std::array<int, 9> hssvd_objective_pending_descriptor_{};
+#endif
+    void clearHssvdPendingCovariance() const
+    {
+        hssvd_objective_pending_covariance_.resize(0, 0);
+#ifdef GPR_LINALG_SCALAPACK
+        std::vector<double>().swap(hssvd_objective_pending_owned_);
+        hssvd_objective_pending_descriptor_.fill(0);
+#endif
+    }
     StructuredPermutation hssvd_objective_pending_permutation_;
     double hssvd_objective_pending_noise_ = 0.0;
     bool hssvd_objective_pending_lapack_rrr_ = false;
@@ -3732,6 +3778,10 @@ private:
     const TrainingKernelGeometry* active_training_geom_ = nullptr;
     mutable TrainingKernelGeometry fit_geometry_cache_;
     mutable EigenMatrix fit_geometry_cache_rows_;
+    mutable Eigen::VectorXd fit_geometry_cache_indices_;
+    mutable AtomsConfiguration fit_geometry_cache_conf_;
+    mutable bool fit_geometry_cache_pair_local_ = false;
+    mutable std::array<int, 4> fit_geometry_cache_grid_{};
     mutable std::size_t fit_geometry_builds_for_testing_ = 0;
     const Eigen::VectorXd* active_training_w_ = nullptr;
 
@@ -4289,8 +4339,12 @@ protected:
         Eigen::VectorXd& ls_k);
     [[nodiscard]] bool canUseTrainingGeometryObjective() const noexcept;
     void optimizeLaplaceINLA(const Observation& observation);
+    [[nodiscard]] double inlaMaxLogMagnSigma2(
+        const EigenMatrix& x, const Eigen::VectorXd& y,
+        const Eigen::VectorXd& theta_seed) const;
     void calculateInlaModeLogBounds(const Eigen::VectorXd& theta_seed,
                                     double min_lengthscale,
+                                    double max_log_magn_sigma2,
                                     Eigen::VectorXd& lower,
                                     Eigen::VectorXd& upper) const;
     // Lower edge of the INLA length-scale box. Without the covalent floor

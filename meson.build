@@ -207,6 +207,7 @@ gpr_optim_deps += linkcell_dep
 openblas_uma_link_depends = []
 
 if get_option('use_openblas')
+    gpr_optim_args += ['-DGPR_HAVE_OPENBLAS']
     # Shared libopenblas exports cblas_sgemm_batch. Torch AOTI
     # aoti_torch_cpu_bmm_out -> mkl_gemm_batched binds that symbol
     # and OpenBLAS inner_small_matrix_thread SIGSEGVs at 0x160 on the
@@ -451,6 +452,7 @@ gpr_optim_sources = files(
     'gpr/quantum/CentralHessianColumns.cpp',
     'gpr/quantum/FrequencyFittedKinetic.cpp',
     'gpr/quantum/GaussianPolynomial.cpp',
+    'gpr/numerics/PortableMath.cpp',
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
     'gpr/AtomicDimerInit.cpp',
@@ -1117,8 +1119,66 @@ if get_option('use_capnp')
         install: true,
     )
 endif
+# liblammps_engine.so is the rgpot engine table in front of lammpc. It
+# dlopens liblammpc.so at create time, so the gpridge build does not need
+# a LAMMPS toolchain. The saddle tests are registered only for
+# use_lammps=enabled, after gprd and gprn exist.
+use_lammps_opt = get_option('use_lammps')
+build_lammps_engine = false
+if use_lammps_opt.enabled() and not get_option('use_capnp')
+    error('use_lammps=enabled requires -Duse_capnp=true')
+endif
+if use_lammps_opt.enabled() and not get_option('use_readcon')
+    error('use_lammps=enabled requires -Duse_readcon=true')
+endif
+if use_lammps_opt.enabled() and not get_option('with_tests')
+    error('use_lammps=enabled requires -Dwith_tests=true')
+endif
+if not use_lammps_opt.disabled() and get_option('use_capnp')
+    build_lammps_engine = true
+endif
+lammps_engine_lib = disabler()
+if build_lammps_engine
+    lammps_engine_lib = shared_library(
+        'lammps_engine',
+        'gpr/potentials/LammpsEngineAbi.cc',
+        dependencies: [
+            rgpot_dep,
+            declare_dependency(link_args: ['-ldl']),
+        ],
+        cpp_args: gpr_optim_args,
+        install: true,
+    )
+endif
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
 gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
+
+core_math_project = subproject('core-math')
+
+# Private Eigen instantiations keep canonical arithmetic independent of
+# BLAS dispatch without changing the application's other decompositions.
+canonical_tile_args = []
+foreach arg : gpr_optim_args
+    if arg not in [
+        '-DEIGEN_USE_BLAS',
+        '-DEIGEN_USE_LAPACKE',
+        '-DEIGEN_USE_MKL_ALL',
+    ]
+        canonical_tile_args += arg
+    endif
+endforeach
+libgpr_canonical_tiles = shared_library(
+    'gpr_canonical_tiles',
+    'gpr/linalg/CanonicalTileKernels.cpp',
+    dependencies: eigen_dep,
+    cpp_args: canonical_tile_args + [
+        '-DGPR_CANONICAL_TILES_BUILD',
+        '-fvisibility-inlines-hidden',
+    ],
+    gnu_symbol_visibility: 'hidden',
+    install: get_option('do_install'),
+)
+gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 
 libgpr_optim = library(
     'gpr_optim',
@@ -1126,6 +1186,7 @@ libgpr_optim = library(
     dependencies: gpr_optim_deps,
     cpp_args: gpr_optim_args,
     link_with: gpr_optim_link_with,
+    link_whole: core_math_project.get_variable('core_math_lib'),
     link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     build_rpath: env_libdir,
@@ -1584,6 +1645,34 @@ if get_option('with_tests')
         install_rpath: gprn_rpath,
         install: true,
     )
+    if get_option('use_lammps').enabled()
+        test(
+            'test_lammps_oracle',
+            executable(
+                'test_lammps_oracle',
+                files('tests/gpr/potentials/LammpsOracleTest.cpp'),
+                dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+                link_with: gprd_link_with,
+                cpp_args: gpr_optim_args + [
+                    '-DMESON_SOURCE_ROOT="' + meson.project_source_root() + '"',
+                ],
+                override_options: ['cpp_std=c++20'],
+                link_language: 'cpp',
+                link_depends: openblas_uma_link_depends,
+                build_rpath: gprn_rpath,
+            ),
+            timeout: 900,
+            workdir: meson.project_source_root(),
+            env: environment(
+                {
+                    'GPR_LAMMPS_ENGINE': lammps_engine_lib.full_path(),
+                    'GPRD_BIN': gprd.full_path(),
+                    'GPRN_BIN': gprn.full_path(),
+                },
+            ),
+            depends: [lammps_engine_lib, gprd, gprn],
+        )
+    endif
     if get_option('use_rgpot_uma')
         # Direct UMA and the engine plugin in one process, on stored
         # reference geometries (tests/data/engine_parity).
@@ -1781,6 +1870,7 @@ if get_option('do_install')
             'Backend.h',
             'BackendContext.h',
             'CanonicalTriangular.h',
+            'CanonicalTileKernels.h',
             'CholeskyPanels.h',
             'CholeskyUpdate.h',
             'CholmodBackend.h',
@@ -1797,6 +1887,7 @@ if get_option('do_install')
             'EnvironmentGpuExecutor.h',
             'ExactSum.h',
             'FixedOrderKernels.h',
+            'TileProduct.h',
             'KernelInverse.h',
             'KokkosBackend.h',
             'LinalgThreads.h',
@@ -1865,6 +1956,9 @@ if get_option('do_install')
             'ObservationArchive.h',
             'rgsaddle_c_abi.h',
         ],
+        'gpr/numerics': [
+            'PortableMath.h',
+        ],
         'gpr/observation_models': [
             'LikGaussian.h',
             'LikGaussian.inl',
@@ -1892,6 +1986,7 @@ if get_option('do_install')
             'PriorLogNormal.h',
             'PriorLogUnif.h',
             'PriorMeanHessian.h',
+            'PriorPairFrame.h',
             'PriorSqrtt.h',
             'PriorT.h',
             'PriorUnif.h',

@@ -14,6 +14,7 @@
 
 #include "../auxiliary/MinImage.h"
 #include "../linalg/TileParallel.h"
+#include "../numerics/PortableMath.h"
 #include "KernelOperator.h"
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
@@ -152,7 +153,7 @@ bool valid_gradient_parameter_selection(
 inline Dual2 log_dual(const Dual2& a)
 {
     const double inv = 1.0 / a.value;
-    return {std::log(a.value), a.first * inv,
+    return {numerics::log(a.value), a.first * inv,
             a.second * inv - a.first * a.first * inv * inv};
 }
 
@@ -273,10 +274,10 @@ double SexpatCF::calculateLogPrior()
             PriorLogNormal prior_lognormal;
             prior_lognormal.setParameters(prior_parameters_lognormal);
             lp = prior_lognormal.calculateLogPrior(magn_sigma2) +
-                 std::log(magnSigma2);
+                 numerics::log(magnSigma2);
         } else {
             lp = prior_sqrtt.calculateLogPrior(magn_sigma2) +
-                 std::log(magnSigma2);
+                 numerics::log(magnSigma2);
         }
         FieldMatrixd one(1, 1);
         const bool anchors_ready =
@@ -287,14 +288,17 @@ double SexpatCF::calculateLogPrior()
             const double s2 = hierarchicalPriorVariance(n + 1);
             if (anchors_ready && hierarchicalAnchored(n) && s2 > 0.0) {
                 // The population's log-Gaussian on this pair type.
-                const double d = std::log(length) - hierarchical_mu_log_(n + 1);
+                const double d =
+                    numerics::log(length) - hierarchical_mu_log_(n + 1);
                 lp -= lengthPriorWeight(n) * 0.5 *
-                      (std::log(2.0 * M_PI) + std::log(s2) + d * d / s2);
+                      (numerics::log(2.0 * M_PI) + numerics::log(s2) +
+                       d * d / s2);
                 continue;
             }
             one(0, 0) = length;
-            lp += lengthPriorWeight(n) *
-                  (prior_gaussian.calculateLogPrior(one) + std::log(length));
+            lp +=
+                lengthPriorWeight(n) *
+                (prior_gaussian.calculateLogPrior(one) + numerics::log(length));
         }
         return lp;
     }
@@ -318,20 +322,21 @@ double SexpatCF::calculateLogPrior()
         // Each packed parameter has its own variance (the shared one
         // unless the population prior set a pair type's width); a
         // parameter without a positive width carries no term.
-        const double log_2_pi = std::log(2.0 * M_PI);
+        const double log_2_pi = numerics::log(2.0 * M_PI);
         double lp = 0.0;
         const double s2_m = hierarchicalPriorVariance(0);
         if (s2_m > 0.0) {
-            const double dm = std::log(magnSigma2) - hierarchical_mu_log_(0);
-            lp -= 0.5 * (log_2_pi + std::log(s2_m)) + 0.5 * dm * dm / s2_m;
+            const double dm =
+                numerics::log(magnSigma2) - hierarchical_mu_log_(0);
+            lp -= 0.5 * (log_2_pi + numerics::log(s2_m)) + 0.5 * dm * dm / s2_m;
         }
         for (Eigen::Index n = 0; n < active_lengths.size(); ++n) {
             const double s2 = hierarchicalPriorVariance(n + 1);
             if (!(s2 > 0.0)) continue;
-            const double log_ls = std::log(*(active_lengths.data() + n));
+            const double log_ls = numerics::log(*(active_lengths.data() + n));
             const double dl = log_ls - hierarchical_mu_log_(n + 1);
             const double weight = lengthPriorWeight(n);
-            lp -= 0.5 * weight * (log_2_pi + std::log(s2) + dl * dl / s2);
+            lp -= 0.5 * weight * (log_2_pi + numerics::log(s2) + dl * dl / s2);
         }
         return lp;
     }
@@ -351,7 +356,7 @@ double SexpatCF::calculateLogPrior()
             const double lam = pc_lambda_(n);
             if (lam > 0.0 && rho > 0.0)
                 lp += lengthPriorWeight(n) *
-                      (std::log(lam) - std::log(rho) - lam / rho);
+                      (numerics::log(lam) - numerics::log(rho) - lam / rho);
         }
         return lp;
     }
@@ -381,7 +386,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
             if (!(magnSigma2 > 0.0) || !std::isfinite(magnSigma2)) {
                 lpg(0, 0) = std::numeric_limits<double>::quiet_NaN();
             } else {
-                const double log_m = std::log(magnSigma2);
+                const double log_m = numerics::log(magnSigma2);
                 lpg(0, 0) = -(log_m - prior_parameters_lognormal.getMu()) /
                             prior_parameters_lognormal.getS2();
             }
@@ -401,7 +406,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
             if (anchors_ready && hierarchicalAnchored(n) && s2 > 0.0) {
                 lpg(0, 1 + n) =
                     -lengthPriorWeight(n) *
-                    (std::log(length) - hierarchical_mu_log_(n + 1)) / s2;
+                    (numerics::log(length) - hierarchical_mu_log_(n + 1)) / s2;
                 continue;
             }
             lpg(0, 1 + n) = lengthPriorWeight(n) *
@@ -424,11 +429,11 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         const double s2_m = hierarchicalPriorVariance(0);
         if (s2_m > 0.0)
             lpg(0, 0) =
-                -(std::log(magnSigma2) - hierarchical_mu_log_(0)) / s2_m;
+                -(numerics::log(magnSigma2) - hierarchical_mu_log_(0)) / s2_m;
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
             const double s2 = hierarchicalPriorVariance(n + 1);
             if (!(s2 > 0.0)) continue;
-            const double log_ls = std::log(*(active_lengths.data() + n));
+            const double log_ls = numerics::log(*(active_lengths.data() + n));
             lpg(0, 1 + n) = -lengthPriorWeight(n) *
                             (log_ls - hierarchical_mu_log_(n + 1)) / s2;
         }
@@ -1013,9 +1018,10 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
     if (scalar_length && n_pairtypes == 1) {
         const auto& q = geometry.distance[0];
         if (q.rows() != rows || q.cols() != cols) return false;
-        const double inv_length_sq = std::exp(-2.0 * theta(1));
-        out = (std::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
-                  .matrix();
+        const double inv_length_sq = numerics::exp(-2.0 * theta(1));
+        out =
+            (numerics::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
+                .matrix();
         switch (geometry.derivative_options) {
             case 0:
                 return true;
@@ -1080,7 +1086,7 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
             return false;
         }
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
-        const double inv_length_sq = std::exp(-2.0 * log_length);
+        const double inv_length_sq = numerics::exp(-2.0 * log_length);
         q.noalias() +=
             inv_length_sq * geometry.distance[static_cast<std::size_t>(pt)];
         if (need_d1 && !add_scaled_fields(geometry.d1, d1, pt, inv_length_sq)) {
@@ -1093,7 +1099,7 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
         }
     }
 
-    out = (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
+    out = (numerics::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
     switch (geometry.derivative_options) {
         case 0:
             return true;
@@ -1140,9 +1146,10 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
     if (scalar_length && n_pairtypes == 1) {
         const auto& q = shared_distance_neg_per_pt[0];
         if (q.rows() != rows || q.cols() != cols) return false;
-        const double inv_length_sq = std::exp(-2.0 * theta(1));
-        out = (std::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
-                  .matrix();
+        const double inv_length_sq = numerics::exp(-2.0 * theta(1));
+        out =
+            (numerics::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
+                .matrix();
         switch (geometry.derivative_options) {
             case 0:
                 return true;
@@ -1209,7 +1216,7 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
             return false;
         }
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
-        const double inv_length_sq = std::exp(-2.0 * log_length);
+        const double inv_length_sq = numerics::exp(-2.0 * log_length);
         q.noalias() += inv_length_sq *
                        shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
         if (need_d1 && !add_scaled_fields(geometry.d1, d1, pt, inv_length_sq)) {
@@ -1222,7 +1229,7 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
         }
     }
 
-    out = (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
+    out = (numerics::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
     switch (geometry.derivative_options) {
         case 0:
             return true;
@@ -1300,11 +1307,11 @@ bool SexpatCF::buildSharedKernel(
             shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
         if (q_pt.rows() != rows || q_pt.cols() != cols) return fail();
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
-        const double inv_length_sq = std::exp(-2.0 * log_length);
+        const double inv_length_sq = numerics::exp(-2.0 * log_length);
         kernel_out.noalias() += inv_length_sq * q_pt;
     }
     scaledExpOfHalfNegative(kernel_out.data(), kernel_out.size(),
-                            std::exp(theta(0)));
+                            numerics::exp(theta(0)));
     return true;
 }
 
@@ -1368,7 +1375,7 @@ bool SexpatCF::evaluateCrossBlockGeometryWithSharedKernel(
     };
     for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
-        const double inv_length_sq = std::exp(-2.0 * log_length);
+        const double inv_length_sq = numerics::exp(-2.0 * log_length);
         if (need_d1 && !add(geometry.d1, d1, pt, inv_length_sq)) {
             return false;
         }
@@ -1452,7 +1459,7 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
         if (parameter == 0) {
             DKff[out] = K;
         } else if (scalar_length) {
-            const double inv_length_sq = std::exp(-2.0 * theta(1));
+            const double inv_length_sq = numerics::exp(-2.0 * theta(1));
             FieldMatrixd dist_sq = FieldMatrixd::Zero(rows, cols);
             for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
                 dist_sq.noalias() +=
@@ -1461,7 +1468,7 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
             DKff[out] = (K.array() * inv_length_sq * dist_sq.array()).matrix();
         } else {
             const Eigen::Index pt = parameter - 1;
-            const double inv_length_sq = std::exp(-2.0 * theta(1 + pt));
+            const double inv_length_sq = numerics::exp(-2.0 * theta(1 + pt));
             DKff[out] =
                 (K.array() * inv_length_sq *
                  shared_distance_neg_per_pt[static_cast<std::size_t>(pt)]
@@ -1484,7 +1491,7 @@ bool accumulate_per_pt(const std::vector<Field>& src, Field& dst,
     if (static_cast<Eigen::Index>(src.size()) < n_pt) return false;
     for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
-        const double inv_length_sq = std::exp(-2.0 * log_length);
+        const double inv_length_sq = numerics::exp(-2.0 * log_length);
         dst.noalias() += inv_length_sq * src[static_cast<std::size_t>(pt)];
     }
     return true;
@@ -1534,7 +1541,7 @@ bool directional_kernel_prefactors(
 
     for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
-        const double inv_length_sq = std::exp(-2.0 * log_length);
+        const double inv_length_sq = numerics::exp(-2.0 * log_length);
         const double dir = expanded_length_direction(dirs.length_dir, pt);
         const auto& q =
             shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
@@ -1563,7 +1570,7 @@ bool accumulate_directional_geometry_field(
         const auto& field = src[static_cast<std::size_t>(pt)];
         if (field.rows() != rows || field.cols() != cols) return false;
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
-        const double inv_length_sq = std::exp(-2.0 * log_length);
+        const double inv_length_sq = numerics::exp(-2.0 * log_length);
         const double dir = expanded_length_direction(length_direction, pt);
         value.noalias() += inv_length_sq * field;
         first.noalias() += (-2.0 * dir * inv_length_sq) * field;
@@ -1791,7 +1798,7 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
         }
         const Eigen::Index pt = parameter - 1;
         const double inv_length_sq =
-            std::exp(-2.0 * (scalar_length ? theta(1) : theta(1 + pt)));
+            numerics::exp(-2.0 * (scalar_length ? theta(1) : theta(1 + pt)));
         const auto& d1_pt = geometry.d1[static_cast<std::size_t>(pt)];
         const auto& dn_pt =
             shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
@@ -1899,7 +1906,7 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
         }
         const Eigen::Index pt = parameter - 1;
         const double inv_length_sq =
-            std::exp(-2.0 * (scalar_length ? theta(1) : theta(1 + pt)));
+            numerics::exp(-2.0 * (scalar_length ? theta(1) : theta(1 + pt)));
         const auto& d1_pt = geometry.d1[static_cast<std::size_t>(pt)];
         const auto& d2_pt = geometry.d2[static_cast<std::size_t>(pt)];
         const auto& d12_pt = geometry.d12[static_cast<std::size_t>(pt)];
@@ -1985,12 +1992,12 @@ bool SexpatCF::applyCrossBlockGeometryToVector(
     for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
         const double log_length = scalar_length ? theta(1) : theta(1 + pt);
         inv_length_sq[static_cast<std::size_t>(pt)] =
-            std::exp(-2.0 * log_length);
+            numerics::exp(-2.0 * log_length);
     }
 
     out.resize(expected_out);
     out.setZero();
-    const double magn_sigma = std::exp(theta(0));
+    const double magn_sigma = numerics::exp(theta(0));
 
     auto add_entry = [&](Eigen::Index row, Eigen::Index col, double value) {
         if (transpose_field) {
@@ -2024,7 +2031,7 @@ bool SexpatCF::applyCrossBlockGeometryToVector(
                 }
             }
 
-            double value = magn_sigma * std::exp(-0.5 * q);
+            double value = magn_sigma * numerics::exp(-0.5 * q);
             switch (geometry.derivative_options) {
                 case 0:
                     break;
@@ -2522,8 +2529,9 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
 
         Dual2 centered = sqrt_sigma - constant_dual(mu);
         Dual2 log_prior =
-            constant_dual(std::lgamma(0.5 * (nu + 1)) - std::lgamma(0.5 * nu) -
-                          0.5 * std::log(nu * M_PI * s2)) -
+            constant_dual(numerics::lgamma(0.5 * (nu + 1)) -
+                          numerics::lgamma(0.5 * nu) -
+                          0.5 * numerics::log(nu * M_PI * s2)) -
             0.5 * (nu + 1) *
                 log_dual(constant_dual(1.0) +
                          centered * centered / constant_dual(nu * s2)) -
@@ -2551,8 +2559,8 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             Dual2 ell = direction_dual(value, dir);
             Dual2 centered = ell - constant_dual(gauss_mu);
             Dual2 log_prior =
-                constant_dual(-0.5 *
-                              (std::log(2.0 * M_PI) + std::log(gauss_s2))) -
+                constant_dual(-0.5 * (numerics::log(2.0 * M_PI) +
+                                      numerics::log(gauss_s2))) -
                 0.5 * centered * centered / constant_dual(gauss_s2) +
                 log_dual(ell);
             curvature += lengthPriorWeight(i) * log_prior.second;

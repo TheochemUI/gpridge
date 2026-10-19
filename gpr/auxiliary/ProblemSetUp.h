@@ -48,7 +48,9 @@ public:
      * \e conf_info_inactive.atomtype_fro. If the new frozen atom activates new
      * pairtypes, also \e conf_info.pairtype and \e conf_info.n_pt are updated.
      *
-     * @param R Coordinates of moving atoms
+     * @param R Coordinates of moving atoms, one row per configuration. A
+     * row of the full frame is accepted and cut to its moving atoms; the
+     * frozen atoms it lists do not count as moving.
      * @param activation_distance Activation distance for moving+frozen atom
      * pairs (pass a negative value if you want to activate all atoms)
      * @param atoms_config Structure including information about the

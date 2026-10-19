@@ -77,6 +77,30 @@ TEST(DestFireEngineTest, ResetForgetsVelocity)
     EXPECT_EQ(engine.iteration(), 0);
 }
 
+// A reset is a new objective, so the opening step returns with it: from the
+// same geometry, the first step after any number of reset-and-step cycles is
+// the first step a fresh engine takes.
+TEST(DestFireEngineTest, ResetRestoresTheOpeningStep)
+{
+    Eigen::VectorXd x(2);
+    x << 3.0, -4.0;
+    BowlBand first(x);
+    gpr::neb::detail::DestFireEngine fresh;
+    ASSERT_TRUE(fresh.step(first, 1.0));
+    const Eigen::VectorXd opening = first.positions() - x;
+    ASSERT_GT(opening.norm(), 0.0);
+
+    gpr::neb::detail::DestFireEngine engine;
+    for (int cycle = 0; cycle < 12; ++cycle) {
+        BowlBand band(x);
+        engine.reset();
+        ASSERT_TRUE(engine.step(band, 1.0));
+        EXPECT_TRUE((band.positions() - x).isApprox(opening, 1e-15))
+            << "cycle " << cycle << " step " << (band.positions() - x).norm()
+            << " against the opening " << opening.norm();
+    }
+}
+
 TEST(DestFireEngineTest, EmptyIterateFailsClosed)
 {
     BowlBand bowl(Eigen::VectorXd(0));

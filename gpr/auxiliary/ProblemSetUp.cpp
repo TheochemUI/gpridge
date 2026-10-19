@@ -75,10 +75,38 @@ void ProblemSetUp::cutOffEnergy(const gpr::FieldMatrixd& E_reference,
     E_R = E_R - E_reference;
 }
 
-bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
+namespace {
+
+// Rows of R that list every atom of the frame, frozen ones included, cut
+// down to their moving columns. A frozen atom in such a row sits at
+// distance zero from itself and would activate whatever the radius. Rows
+// that already hold only the moving atoms come back unchanged.
+gpr::Coord movingColumns(const gpr::Coord& R,
+                         const gpr::AtomsConfiguration& atoms_config)
+{
+    const Eigen::Index n_atoms = atoms_config.is_frozen.size();
+    const Eigen::Index n_moving = atoms_config.atoms_mov.positions.cols() / 3;
+    if (n_moving == n_atoms || R.cols() != 3 * n_atoms) return R;
+    gpr::Coord packed(R.rows(), 3 * n_moving);
+    for (Eigen::Index i = 0; i < R.rows(); ++i) {
+        Eigen::Index m = 0;
+        for (Eigen::Index a = 0; a < n_atoms; ++a) {
+            if (*(atoms_config.is_frozen.data() + a) != MOVING_ATOM) continue;
+            for (Eigen::Index c = 0; c < 3; ++c)
+                packed(i, 3 * m + c) = R(i, 3 * a + c);
+            ++m;
+        }
+    }
+    return packed;
+}
+
+}  // namespace
+
+bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
                                        const double activation_distance,
                                        gpr::AtomsConfiguration& atoms_config)
 {
+    const gpr::Coord R = movingColumns(R_given, atoms_config);
     gpr::AtomsPositionAndType* inactive_atoms =
         &atoms_config.atoms_froz_inactive;
     gpr::AtomsPositionAndType* active_atoms = &atoms_config.atoms_froz_active;

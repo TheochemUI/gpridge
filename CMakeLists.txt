@@ -5,7 +5,7 @@ if(TARGET gpr_optim)
     return()
 endif()
 
-project(gpr_optim VERSION 0.3.0 LANGUAGES CXX Fortran)
+project(gpr_optim VERSION 0.3.0 LANGUAGES C CXX Fortran)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -303,9 +303,49 @@ if(NOT _gpr_single_tree EQUAL 0)
     message(FATAL_ERROR "${_gpr_single_tree_err}")
 endif()
 
+# Private elementary functions for GP calculations. The object files are
+# embedded in both static and shared builds, with no libm symbol interposition.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/core-math/src/binary64/exp/exp.c")
+    set(_gpr_core_math_source "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/core-math")
+else()
+    include(FetchContent)
+    FetchContent_Declare(gpr_core_math_source
+        GIT_REPOSITORY https://gitlab.inria.fr/core-math/core-math.git
+        GIT_TAG dae5dd8c0d5bd2691b45de28c9edbe12f067c3d3
+        GIT_SUBMODULES "")
+    FetchContent_MakeAvailable(gpr_core_math_source)
+    set(_gpr_core_math_source "${gpr_core_math_source_SOURCE_DIR}")
+endif()
+add_library(gpr_core_math OBJECT
+    "${_gpr_core_math_source}/src/binary64/exp/exp.c"
+    "${_gpr_core_math_source}/src/binary64/log/log.c"
+    subprojects/packagefiles/core-math/PrivateLgamma.c)
+set_target_properties(gpr_core_math PROPERTIES
+    C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON
+    C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
+target_include_directories(gpr_core_math PRIVATE "${_gpr_core_math_source}")
+target_compile_definitions(gpr_core_math PRIVATE
+    cr_exp=gpr_core_exp cr_log=gpr_core_log cr_lgamma=gpr_core_lgamma)
+target_compile_options(gpr_core_math PRIVATE
+    -ffp-contract=off -fno-fast-math -frounding-math -fno-math-errno)
+include(CheckCCompilerFlag)
+check_c_compiler_flag(-mfma GPR_CORE_MATH_HAS_FMA)
+if(GPR_CORE_MATH_HAS_FMA)
+    target_compile_options(gpr_core_math PRIVATE -mfma)
+endif()
+
+add_library(gpr_canonical_tiles SHARED gpr/linalg/CanonicalTileKernels.cpp)
+target_link_libraries(gpr_canonical_tiles PRIVATE Eigen3::Eigen)
+target_compile_definitions(gpr_canonical_tiles PRIVATE GPR_CANONICAL_TILES_BUILD)
+target_compile_options(gpr_canonical_tiles PRIVATE -ffp-contract=off)
+set_target_properties(gpr_canonical_tiles PROPERTIES
+    CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+
 # --- Library ---
 # Keep this list aligned with meson.build gpr_optim_sources (unconditional TUs).
 add_library(gpr_optim
+    $<TARGET_OBJECTS:gpr_core_math>
+    gpr/numerics/PortableMath.cpp
     backend/DistributionFunctions.cpp
     gpr/AtomicDimer.cpp
     gpr/AtomicDimerInit.cpp
@@ -314,6 +354,8 @@ add_library(gpr_optim
     gpr/potentials/ActiveGP.cpp
     gpr/potentials/ActiveGPPotential.cpp
     gpr/potentials/EnginePotential.cpp
+    gpr/potentials/OracleBatch.cpp
+    gpr/potentials/AotiPackageIsa.cpp
     gpr/potentials/EngineRegistry.cpp
     gpr/potentials/NestedEngineOracle.cpp
     gpr/potentials/GprMeanPotential.cpp
@@ -342,12 +384,15 @@ add_library(gpr_optim
     gpr/dimer/Dimer.cpp
     gpr/irc/IRCDriver.cpp
     gpr/linalg/DenseLLTInverse.cpp
+    gpr/linalg/OzakiScheme.cpp
+    gpr/linalg/PredictProduct.cpp
     gpr/linalg/TwoStageEigen.cpp
     gpr/linalg/ArrowheadEigen.cpp
     gpr/linalg/CusolverInverse.cpp
     gpr/linalg/CusolverEigh.cpp
     gpr/linalg/TrainingProduct.cpp
     gpr/linalg/TrainingCholesky.cpp
+    gpr/linalg/schemeii/SchemeII.cpp
     gpr/linalg/ProbeExecutor.cpp
     gpr/linalg/MpiCommunicator.cpp
     gpr/linalg/BackendContext.cpp
@@ -424,6 +469,7 @@ add_library(gpr_optim
     managers/io/SeedKernel.cpp
 )
 add_library(gpr_optim::gpr_optim ALIAS gpr_optim)
+target_link_libraries(gpr_optim PUBLIC gpr_canonical_tiles)
 
 target_include_directories(gpr_optim PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -452,7 +498,10 @@ if(GPR_OPTIM_ALLOCATOR STREQUAL "mimalloc")
 endif()
 target_link_libraries(gpr_optim PRIVATE ${CMAKE_DL_LIBS})
 # Periodic cutoff lists use linkcell; open axes use the potential's Vesin ABI.
-target_link_libraries(gpr_optim PRIVATE linkcell::cpp)
+# Name the compiled target so consumer link steps can locate its shared
+# library even when gpr_optim is shared and the dependency is private.
+target_link_libraries(gpr_optim PRIVATE linkcell::cpp linkcell::linkcell)
+target_link_options(gpr_optim PRIVATE "$<$<PLATFORM_ID:Linux>:LINKER:-z,defs>")
 if(TARGET rgpot::vesin)
     target_link_libraries(gpr_optim PRIVATE rgpot::vesin)
 else()
@@ -531,6 +580,12 @@ if(GPR_OPTIM_BUILD_TESTS)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endmacro()
 
+    add_executable(test_tile_product tests/gpr/linalg/TileProductTest.cpp)
+    target_link_libraries(test_tile_product PRIVATE Eigen3::Eigen GTest::gtest_main gpr_canonical_tiles)
+    target_include_directories(test_tile_product PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(test_tile_product PRIVATE -UNDEBUG -ffp-contract=off)
+    add_test(NAME test_tile_product COMMAND test_tile_product)
+
     gpr_add_test(test_field tests/data_types/FieldTest.cpp)
     gpr_add_test(test_observation tests/data_types/ObservationTest.cpp)
     gpr_add_test(test_distance tests/gpr/auxiliary/DistanceTest.cpp)
@@ -554,7 +609,8 @@ if(GPR_OPTIM_BUILD_TESTS)
     endif()
     gpr_add_test(test_dimer tests/gpr/dimer/DimerTest.cpp)
     gpr_add_test(test_dimerrotrem tests/gpr/dimer/DimerRotRemTest.cpp)
-    gpr_add_test(test_gpr tests/gpr/ml/GaussianProcessRegressionTest.cpp)
+    gpr_add_test(test_gpr tests/gpr/ml/GaussianProcessRegressionTest.cpp
+        tests/gpr/numerics/PortableMathTest.cpp)
     gpr_add_test(test_precision_matrix tests/gpr/ml/PrecisionMatrixTest.cpp)
     gpr_add_test(test_scg tests/gpr/ml/SCGTest.cpp)
     gpr_add_test(test_rgmin_objective tests/gpr/ml/RgminObjectiveTest.cpp)
@@ -660,7 +716,7 @@ endif()
 if(GPR_OPTIM_INSTALL)
     include(GNUInstallDirs)
 
-    install(TARGETS gpr_optim
+    install(TARGETS gpr_optim gpr_canonical_tiles
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )
