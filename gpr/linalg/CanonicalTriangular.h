@@ -1561,9 +1561,10 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                                                offset % group)];
     };
     std::vector<double> diagonal;
+    std::vector<int> counts(g.nprow), displacements(g.nprow);
     Eigen::MatrixXd scratch;
 
-    // Diagonal factor, panel solve and the row and column broadcasts of
+    // Diagonal factor, panel solve and the row and column exchanges of
     // panel k. Expects every tile of column k to hold all updates of the
     // panels before k.
     const auto factorPanel = [&](int k, Panel& p) {
@@ -1628,8 +1629,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
 
         // The process column that owns tile column j needs panel tile j,
         // which the row broadcast delivered to process (j mod nprow, any
-        // column). Each process row r sends its share straight into the
-        // packed column panel.
+        // column). Rank-ordered packing lets the process rows collect
+        // their shares directly into the aligned column panel.
         p.cols.clear();
         std::size_t col_size = 0;
         p.chunk_offset.assign(static_cast<std::size_t>(g.nprow) + 1, 0);
@@ -1647,27 +1648,37 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
         }
         p.chunk_offset[static_cast<std::size_t>(g.nprow)] = col_size;
         p.col = p.col_store.reserve(col_size);
-        for (int r = 0; r < g.nprow; ++r) {
-            const std::size_t begin =
-                p.chunk_offset[static_cast<std::size_t>(r)];
-            const std::size_t chunk =
-                p.chunk_offset[static_cast<std::size_t>(r) + 1] - begin;
-            if (chunk == 0) continue;
-            if (g.myrow == r) {
-                for (int j = first_col; j < tiles; j += g.npcol) {
-                    if (g.ownerRow(j) != r) continue;
-                    // Panel rows of this process row ascend in steps of
-                    // nprow from rows[0].
-                    const std::size_t q = static_cast<std::size_t>(
-                        (j - p.rows.front()) / g.nprow);
-                    std::copy_n(
-                        p.row + p.row_offset[q],
+        for (int j = first_col; j < tiles; j += g.npcol) {
+            if (g.ownerRow(j) != g.myrow) continue;
+            // Panel rows of this process row ascend in steps of nprow
+            // from rows[0].
+            const std::size_t q =
+                static_cast<std::size_t>((j - p.rows.front()) / g.nprow);
+            std::copy_n(p.row + p.row_offset[q],
                         static_cast<std::size_t>(g.span(j, n)) * bk,
                         p.col + p.col_slot[static_cast<std::size_t>(j)]);
-                }
+        }
+        // Each process column has the same chunk offsets, including empty
+        // owners. Bound each receive window by MPI's integer count limit.
+        // This exchange copies tiles; their arithmetic order is unchanged.
+        for (std::size_t begin = 0; g.nprow > 1 && begin < col_size;) {
+            const std::size_t end =
+                begin + std::min(col_size - begin,
+                                 static_cast<std::size_t>(
+                                     std::numeric_limits<int>::max()));
+            for (int r = 0; r < g.nprow; ++r) {
+                const std::size_t first = std::max(
+                    begin, p.chunk_offset[static_cast<std::size_t>(r)]);
+                const std::size_t last = std::min(
+                    end, p.chunk_offset[static_cast<std::size_t>(r) + 1]);
+                counts[r] = first < last ? static_cast<int>(last - first) : 0;
+                displacements[r] =
+                    first < last ? static_cast<int>(first - begin) : 0;
             }
-            MPI_Bcast(p.col + begin, static_cast<int>(chunk), MPI_DOUBLE, r,
-                      comms.col);
+            MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DOUBLE, p.col + begin,
+                           counts.data(), displacements.data(), MPI_DOUBLE,
+                           comms.col);
+            begin = end;
         }
     };
 
