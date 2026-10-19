@@ -93,31 +93,51 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
   for(double value:{options.forceTolerance,options.momentumTolerance,options.radiusTolerance,options.meshTolerance,options.energyTolerance,options.maximumStep,options.meshStiffness})
     require(value>0&&std::isfinite(value),"Positive finite geodesic search scales required");
   require(options.maximumBacktracks>0,"Geodesic line search needs at least one trial");
-  std::size_t evaluations=0,batches=0,hessians=0;
+  std::size_t evaluations=0,batches=0,hessians=0,proposals=0,rejectedProposals=0;
   auto measure=[&](const std::vector<V>& q){ZeroEnergyGeodesicResult result;result.path=q;
     result.native=potential.evaluate(q);evaluations+=q.size();++batches;
     result.evaluation=evaluateZeroEnergyGeodesic(omega,radius,q,result.native,options.meshStiffness);
     const auto& e=result.evaluation;result.converged=e.tailPointsOutward&&e.turningPointsInward&&e.forceResidual<=options.forceTolerance&&e.momentumResidual<=options.momentumTolerance&&
       e.radiusResidual<=options.radiusTolerance&&e.meshResidual<=options.meshTolerance&&e.turningEnergyResidual<=options.energyTolerance;
-    result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;return result;};
+    result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;result.modelProposals=proposals;result.rejectedModelProposals=rejectedProposals;return result;};
   auto merit=[&](const auto& state){const auto& e=state.evaluation;
     return std::hypot(std::hypot(e.forceResidual/options.forceTolerance,e.momentumResidual/options.momentumTolerance),
       std::hypot(e.radiusResidual/options.radiusTolerance,std::hypot(e.meshResidual/options.meshTolerance,e.turningEnergyResidual/options.energyTolerance)));};
   auto state=measure(initial);if(retain)retain(state);
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
-    const auto search=potential.searchHessians(state.path);hessians+=state.path.size();
-    const auto quadratic=evaluateZeroEnergyGeodesic(omega,radius,state.path,state.native,options.meshStiffness,search);
-    std::vector<V> step;try{step=solveZeroEnergyGeodesicStep(quadratic);}catch(const std::exception& error){state.failure=error.what();break;}
-    double maximum=0;for(const auto& value:step)maximum=std::max(maximum,value.norm());
-    double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;bool accepted=false;
-    for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){auto q=state.path;
-      for(std::size_t j=0;j<q.size();++j)q[j]+=scale*step[j];
-      try{auto next=measure(q);if((state.evaluation.tailPointsOutward&&!next.evaluation.tailPointsOutward)||(state.evaluation.turningPointsInward&&!next.evaluation.turningPointsInward))continue;if(merit(next)<merit(state)||next.converged){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);accepted=true;if(retain)retain(state);break;}}
-      catch(const std::domain_error&){continue;}
+    auto attempt=[&](const std::vector<V>& step){
+      double maximum=0;for(const auto& value:step)maximum=std::max(maximum,value.norm());
+      double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;
+      for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){auto q=state.path;
+        for(std::size_t j=0;j<q.size();++j)q[j]+=scale*step[j];
+        try{auto next=measure(q);if((state.evaluation.tailPointsOutward&&!next.evaluation.tailPointsOutward)||(state.evaluation.turningPointsInward&&!next.evaluation.turningPointsInward))continue;
+          if(merit(next)<merit(state)||next.converged){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);if(retain)retain(state);return true;}}
+        catch(const std::domain_error&){continue;}
+      }
+      return false;
+    };
+    bool accepted=false;
+    if(potential.propose){
+      const auto proposed=potential.propose(state);
+      if(!proposed.empty()){
+        require(proposed.size()==state.path.size(),"Geodesic model proposal image count differs");
+        std::vector<V> step;double maximum=0;
+        for(std::size_t j=0;j<proposed.size();++j){
+          require(proposed[j].size()==state.path[j].size()&&proposed[j].allFinite(),"Invalid geodesic model proposal metric or coordinate");
+          step.push_back(proposed[j]-state.path[j]);maximum=std::max(maximum,step.back().norm());
+        }
+        if(maximum>0){++proposals;accepted=attempt(step);if(!accepted)++rejectedProposals;}
+      }
+    }
+    if(!accepted){
+      const auto search=potential.searchHessians(state.path);hessians+=state.path.size();
+      const auto quadratic=evaluateZeroEnergyGeodesic(omega,radius,state.path,state.native,options.meshStiffness,search);
+      std::vector<V> step;try{step=solveZeroEnergyGeodesicStep(quadratic);}catch(const std::exception& error){state.failure=error.what();break;}
+      accepted=attempt(step);
     }
     if(!accepted){state.failure="Native geodesic residual does not decrease along the search step";break;}
   }
   if(!state.converged&&state.failure.empty())state.failure="Maximum native geodesic iterations reached";
-  state.evaluations=evaluations;state.batchEvaluations=batches;state.searchHessianEvaluations=hessians;return state;
+  state.evaluations=evaluations;state.batchEvaluations=batches;state.searchHessianEvaluations=hessians;state.modelProposals=proposals;state.rejectedModelProposals=rejectedProposals;return state;
 }
 }
