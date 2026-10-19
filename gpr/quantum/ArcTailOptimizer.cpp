@@ -126,15 +126,13 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
     double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;
     if(step.durationDisplacement!=0)scale=std::min(scale,options.maximumDurationFraction*
       std::min(state.arcDuration,period-state.arcDuration)/std::abs(step.durationDisplacement));
-    const bool bounded=scale<1.;
-    if(bounded){step=residualTrustStep(quadratic,constraints.normals,weights,state.arcDuration,period,options);scale=1.;}
     bool accepted=false;
     for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){
       auto candidate=state.path;for(std::size_t j=0;j<n;++j)candidate[j]+=scale*step.displacement[j];enforce(candidate);
       auto next=measure(candidate,state.arcDuration+scale*step.durationDisplacement);
       if(merit(next,state.arcDuration)<merit(state,state.arcDuration)){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);accepted=true;if(retain)retain(state);break;}
     }
-    if(!accepted&&!bounded){
+    if(!accepted){
       step=residualTrustStep(quadratic,constraints.normals,weights,state.arcDuration,period,options);
       scale=1.;
       for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){
