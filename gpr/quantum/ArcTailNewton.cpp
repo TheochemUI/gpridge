@@ -7,7 +7,7 @@ namespace gpr::quantum {
 namespace {
 using M=Eigen::MatrixXd;
 using V=Eigen::VectorXd;
-M apply(const std::vector<gaussian::Segment>& links,const M& x) {
+M applyKernel(const std::vector<gaussian::Segment>& links,const M& x) {
   const auto n=links.size();const auto d=links.front().A.rows();
   M result=M::Zero(x.rows(),x.cols());
   for(std::size_t j=0;j<n;++j) {
@@ -36,7 +36,7 @@ ArcTailNewtonStep solveArcTailNewton(const ArcTailEvaluation& state,
   if((normal.transpose()*normal-M::Identity(k,k)).norm()>1e-10)
     throw std::invalid_argument("Arc-tail constraint normals must be jointly orthonormal");
   const V particular=normal*correction;
-  M sources(n*d,2);sources.col(0)=-gradient-apply(state.fluctuationSegments,particular);
+  M sources(n*d,2);sources.col(0)=-gradient-applyKernel(state.fluctuationSegments,particular);
   sources.col(1)=cross;
   const auto solved=gaussian::solveRestrictedTraceKernel(state.fluctuationSegments,M::Identity(d,d),normal,sources);
   const V first=solved.values.col(0),response=solved.values.col(1);
@@ -49,7 +49,7 @@ ArcTailNewtonStep solveArcTailNewton(const ArcTailEvaluation& state,
   result.durationDisplacement=(-state.durationGradient-cross.dot(particular)-cross.dot(first))/schur;
   const V step=particular+first-response*result.durationDisplacement;
   result.multipliers=solved.multipliers.col(0)-solved.multipliers.col(1)*result.durationDisplacement;
-  const V spatial=apply(state.fluctuationSegments,step)+cross*result.durationDisplacement+normal*result.multipliers+gradient;
+  const V spatial=applyKernel(state.fluctuationSegments,step)+cross*result.durationDisplacement+normal*result.multipliers+gradient;
   const double temporal=cross.dot(step)+state.durationHessian*result.durationDisplacement+state.durationGradient;
   result.relativeEquationResidual=std::hypot(spatial.norm(),temporal)/std::max(1.,std::hypot(gradient.norm(),state.durationGradient));
   result.constraintResidual=(normal.transpose()*step-correction).norm();
