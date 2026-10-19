@@ -521,7 +521,10 @@ if linalg_backend in ['scalapack', 'slate']
         dependencies: test_deps,
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
-        cpp_args: test_args,
+        # The serial reference uses the canonical Eigen operations. Its
+        # templates stay private from application BLAS instantiations.
+        cpp_args: canonical_tile_args + ['-fvisibility-inlines-hidden'],
+        gnu_symbol_visibility: 'hidden',
         link_language: 'cpp',
     )
     foreach ranks : ['1', '2', '4']
