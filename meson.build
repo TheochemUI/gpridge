@@ -1144,7 +1144,11 @@ core_math_project = subproject('core-math')
 # BLAS dispatch without changing the application's other decompositions.
 canonical_tile_args = []
 foreach arg : gpr_optim_args
-    if arg not in ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE', '-DEIGEN_USE_MKL_ALL']
+    if arg not in [
+        '-DEIGEN_USE_BLAS',
+        '-DEIGEN_USE_LAPACKE',
+        '-DEIGEN_USE_MKL_ALL',
+    ]
         canonical_tile_args += arg
     endif
 endforeach
@@ -1152,7 +1156,10 @@ libgpr_canonical_tiles = shared_library(
     'gpr_canonical_tiles',
     'gpr/linalg/CanonicalTileKernels.cpp',
     dependencies: eigen_dep,
-    cpp_args: canonical_tile_args + ['-DGPR_CANONICAL_TILES_BUILD', '-fvisibility-inlines-hidden'],
+    cpp_args: canonical_tile_args + [
+        '-DGPR_CANONICAL_TILES_BUILD',
+        '-fvisibility-inlines-hidden',
+    ],
     gnu_symbol_visibility: 'hidden',
     install: get_option('do_install'),
 )

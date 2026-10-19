@@ -6,8 +6,8 @@
 #include <cstdint>
 #include <cstring>
 
-#include "gpr/linalg/TileProduct.h"
 #include "gpr/linalg/CanonicalTileKernels.h"
+#include "gpr/linalg/TileProduct.h"
 
 namespace {
 std::uint64_t bits(double value)
