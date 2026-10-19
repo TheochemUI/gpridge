@@ -53,6 +53,7 @@
 #include "FixedOrderKernels.h"
 #include "MemoryBudget.h"
 #include "TileParallel.h"
+#include "TileProduct.h"
 #include "TrainingProduct.h"
 #include "schemeii/SchemeII.h"
 
@@ -675,7 +676,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     p.panel + p.row_offset[row_slot], bi, width);
                 const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> right(
                     p.solved_store.data() + p.col_offset[col_slot], width, bj);
-                result.map().noalias() -= left * right;
+                subtractTileProduct(result.map(), left, right);
             }
             target = result.map();
         });
@@ -1146,8 +1147,8 @@ inline void extendBorder(DistributedState& st,
                         xrow[static_cast<std::size_t>(q)].middleCols(
                             static_cast<Eigen::Index>(k) * nb, nb)),
                         right(factor_tile(k));
-                    pending.map().noalias() -=
-                        left.map() * right.map().transpose();
+                    subtractTileProduct<true>(pending.map(), left.map(),
+                                              right.map());
                 }
                 AlignedTile factor(upper);
                 factor.map()
@@ -1226,7 +1227,7 @@ inline void extendBorder(DistributedState& st,
             AlignedTile left(
                 xrow[q].middleCols(static_cast<Eigen::Index>(j) * nb, nb)),
                 right(other.middleCols(static_cast<Eigen::Index>(j) * nb, nb));
-            sum.map().noalias() -= left.map() * right.map().transpose();
+            subtractTileProduct<true>(sum.map(), left.map(), right.map());
         }
         target = sum.map();
     });
@@ -1706,7 +1707,7 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             const AlignedMap left(p.row + p.row_offset[q], bi, bk);
             const AlignedMap right(
                 p.col + p.col_slot[static_cast<std::size_t>(j)], bj, bk);
-            sum.map().noalias() -= left * right.transpose();
+            subtractTileProduct<true>(sum.map(), left, right);
         }
         target = sum.map();
     };
