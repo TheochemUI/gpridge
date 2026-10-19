@@ -2124,6 +2124,10 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                          double smallest_oracle_force,
                                          bool ci_active);
 
+[[nodiscard]] double oieGpForceErrorTolerance(
+    const GPNEBConfig& config, double inner_tolerance, double oracle_force,
+    double predicted_force, double force_error);
+
 [[nodiscard]] double oieGpRelaxationForce(const GPNEBConfig& config,
                                           bool ci_active, double chain_force,
                                           double ci_force,
