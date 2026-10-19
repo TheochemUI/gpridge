@@ -964,22 +964,22 @@ inline Eigen::MatrixXd gramTiles(const Eigen::MatrixXd& x, int nb)
     for (int k = 0; k < row_tiles; ++k) {
         const int bk = std::min(nb, rows - k * nb);
         const Eigen::MatrixXd slab = x.middleRows(k * nb, bk);
-        parallelFor(
-            static_cast<long>(col_tiles) * (col_tiles + 1) / 2, [&](long pair) {
-                int i = 0;
-                while ((i + 1) * (i + 2) / 2 <= pair)
-                    ++i;
-                const int j = pair - i * (i + 1) / 2;
-                const int bi = std::min(nb, cols - i * nb);
-                const int bj = std::min(nb, cols - j * nb);
-                AlignedTile left(slab.middleCols(i * nb, bi)),
-                    right(slab.middleCols(j * nb, bj)),
-                    sum(gram.block(i * nb, j * nb, bi, bj));
-                portable_tiles::addTransposeProduct(sum.map().data(),
-                                                    left.map().data(),
-                                                    right.map().data(), bi, bj, bk);
-                gram.block(i * nb, j * nb, bi, bj) = sum.map();
-            });
+        parallelFor(static_cast<long>(col_tiles) * (col_tiles + 1) / 2,
+                    [&](long pair) {
+                        int i = 0;
+                        while ((i + 1) * (i + 2) / 2 <= pair)
+                            ++i;
+                        const int j = pair - i * (i + 1) / 2;
+                        const int bi = std::min(nb, cols - i * nb);
+                        const int bj = std::min(nb, cols - j * nb);
+                        AlignedTile left(slab.middleCols(i * nb, bi)),
+                            right(slab.middleCols(j * nb, bj)),
+                            sum(gram.block(i * nb, j * nb, bi, bj));
+                        portable_tiles::addTransposeProduct(
+                            sum.map().data(), left.map().data(),
+                            right.map().data(), bi, bj, bk);
+                        gram.block(i * nb, j * nb, bi, bj) = sum.map();
+                    });
     }
     for (int j = 0; j < cols; ++j)
         for (int i = 0; i < j; ++i)

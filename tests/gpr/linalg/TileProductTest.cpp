@@ -217,10 +217,11 @@ TEST(TileProduct, IsolatedGramProductsMatchEveryEigenBit)
                 for (int update = 0; update < 3; ++update) {
                     expected.noalias() += left.transpose() * right;
                     gpr::linalg::portable_tiles::addTransposeProduct(
-                        actual.data(), left.data(), right.data(), rows,
-                        columns, depth);
+                        actual.data(), left.data(), right.data(), rows, columns,
+                        depth);
                     for (int i = 0; i < rows * columns; ++i)
-                        ASSERT_EQ(bits(actual.data()[i]), bits(expected.data()[i]));
+                        ASSERT_EQ(bits(actual.data()[i]),
+                                  bits(expected.data()[i]));
                 }
             }
 }
