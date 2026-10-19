@@ -60,6 +60,8 @@ int main(){try{
     Matrix delta(d,d);delta<<.6,.2,.2,-.3;
     const double step=1e-5;
     auto plus=links,minus=links;
+    plus[1].rightA=links[1].rightEndpoint();
+    minus[1].rightA=links[1].rightEndpoint();
     plus[1].A+=step*h*delta/2;minus[1].A-=step*h*delta/2;
     plus[0].rightA=l+h*hv/2+step*h*delta/2;
     minus[0].rightA=l+h*hv/2-step*h*delta/2;
