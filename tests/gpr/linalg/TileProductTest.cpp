@@ -117,6 +117,7 @@ TEST(TileProduct, OffsetAndStridedTilesPreserveTheirNeighbors)
     compare<true>(actual, left, right);
     for (int j = 0; j < 67; ++j)
         for (int i = 0; i < 67; ++i)
-            if (i < 1 || i >= 65 || j < 1 || j >= 65)
+            if (i < 1 || i >= 65 || j < 1 || j >= 65) {
                 ASSERT_EQ(bits(c(i, j)), bits(initial(i, j)));
+            }
 }
