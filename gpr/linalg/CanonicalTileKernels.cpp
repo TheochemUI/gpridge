@@ -34,6 +34,16 @@ void subtract(double* out, std::ptrdiff_t out_stride, const double* left,
     }
 }
 
+void addTransposeProduct(double* out, const double* left, const double* right,
+                         std::ptrdiff_t rows, std::ptrdiff_t columns,
+                         std::ptrdiff_t depth)
+{
+    using ConstMap = Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64>;
+    Eigen::Map<Eigen::MatrixXd, Eigen::Aligned64> result(out, rows, columns);
+    const ConstMap a(left, depth, rows), b(right, depth, columns);
+    result.noalias() += a.transpose() * b;
+}
+
 bool factorLower(double* matrix, std::ptrdiff_t order)
 {
     Eigen::Map<Eigen::MatrixXd, Eigen::Aligned64> block(matrix, order, order);

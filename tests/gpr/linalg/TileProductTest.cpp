@@ -189,3 +189,38 @@ TEST(TileProduct, IsolatedFactorsAndSolvesMatchEveryEigenBit)
         }
     }
 }
+
+TEST(TileProduct, IsolatedGramProductsMatchEveryEigenBit)
+{
+    Eigen::setNbThreads(1);
+    std::uint64_t state = 0xe045c9c72d5368faULL;
+    using Map = Eigen::Map<Eigen::MatrixXd, Eigen::Aligned64>;
+    for (const int rows: {1, 7, 64})
+        for (const int columns: {1, 5, 64})
+            for (const int depth: {1, 31, 64}) {
+                alignas(64) std::array<double, 4096> left_data{}, right_data{},
+                    actual_data{}, expected_data{};
+                Map left(left_data.data(), depth, rows);
+                Map right(right_data.data(), depth, columns);
+                Map actual(actual_data.data(), rows, columns);
+                Map expected(expected_data.data(), rows, columns);
+                Eigen::MatrixXd seed(depth, rows);
+                fill(seed, state, 8);
+                left = seed;
+                seed.resize(depth, columns);
+                fill(seed, state, 8);
+                right = seed;
+                seed.resize(rows, columns);
+                fill(seed, state, 8);
+                actual = seed;
+                expected = seed;
+                for (int update = 0; update < 3; ++update) {
+                    expected.noalias() += left.transpose() * right;
+                    gpr::linalg::portable_tiles::addTransposeProduct(
+                        actual.data(), left.data(), right.data(), rows,
+                        columns, depth);
+                    for (int i = 0; i < rows * columns; ++i)
+                        ASSERT_EQ(bits(actual.data()[i]), bits(expected.data()[i]));
+                }
+            }
+}
