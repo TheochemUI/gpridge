@@ -33,6 +33,7 @@ quantum_standalone = [
     ['line_integral_guards', 'LineIntegralGuardsTest.cpp'],
     ['jacobi_turning_point', 'JacobiTurningPointTest.cpp'],
     ['zero_energy_geodesic', 'ZeroEnergyGeodesicTest.cpp'],
+    ['zero_energy_proposal', 'ZeroEnergyProposalTest.cpp'],
     ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
     ['arc_tail_optimizer', 'ArcTailOptimizerTest.cpp'],
     ['twisted_trace', 'GaussianTwistedTraceTest.cpp'],
