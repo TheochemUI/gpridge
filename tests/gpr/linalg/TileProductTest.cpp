@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "gpr/linalg/TileProduct.h"
+#include "gpr/linalg/CanonicalTileKernels.h"
 
 namespace {
 std::uint64_t bits(double value)
@@ -35,6 +36,7 @@ void compare(Target&& actual, const Left& left, const Right& right,
              int updates = 1)
 {
     Eigen::MatrixXd expected = actual;
+    Eigen::MatrixXd isolated = actual;
     for (int iteration = 0; iteration < updates; ++iteration) {
         if constexpr (TransposeRight)
             expected.noalias() -= left * right.transpose();
@@ -42,11 +44,17 @@ void compare(Target&& actual, const Left& left, const Right& right,
             expected.noalias() -= left * right;
         gpr::linalg::canonical::subtractTileProduct<TransposeRight>(
             actual, left, right);
+        gpr::linalg::portable_tiles::subtractProduct<TransposeRight>(
+            isolated, left, right);
         for (Eigen::Index j = 0; j < actual.cols(); ++j)
-            for (Eigen::Index i = 0; i < actual.rows(); ++i)
+            for (Eigen::Index i = 0; i < actual.rows(); ++i) {
                 ASSERT_EQ(bits(actual(i, j)), bits(expected(i, j)))
                     << "iteration=" << iteration << " row=" << i
                     << " column=" << j;
+                ASSERT_EQ(bits(isolated(i, j)), bits(expected(i, j)))
+                    << "isolated iteration=" << iteration << " row=" << i
+                    << " column=" << j;
+            }
     }
 }
 }  // namespace

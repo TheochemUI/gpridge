@@ -334,6 +334,13 @@ if(GPR_CORE_MATH_HAS_FMA)
     target_compile_options(gpr_core_math PRIVATE -mfma)
 endif()
 
+add_library(gpr_canonical_tiles SHARED gpr/linalg/CanonicalTileKernels.cpp)
+target_link_libraries(gpr_canonical_tiles PRIVATE Eigen3::Eigen)
+target_compile_definitions(gpr_canonical_tiles PRIVATE GPR_CANONICAL_TILES_BUILD)
+target_compile_options(gpr_canonical_tiles PRIVATE -ffp-contract=off)
+set_target_properties(gpr_canonical_tiles PROPERTIES
+    CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+
 # --- Library ---
 # Keep this list aligned with meson.build gpr_optim_sources (unconditional TUs).
 add_library(gpr_optim
@@ -462,6 +469,7 @@ add_library(gpr_optim
     managers/io/SeedKernel.cpp
 )
 add_library(gpr_optim::gpr_optim ALIAS gpr_optim)
+target_link_libraries(gpr_optim PUBLIC gpr_canonical_tiles)
 
 target_include_directories(gpr_optim PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -573,7 +581,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     endmacro()
 
     add_executable(test_tile_product tests/gpr/linalg/TileProductTest.cpp)
-    target_link_libraries(test_tile_product PRIVATE Eigen3::Eigen GTest::gtest_main)
+    target_link_libraries(test_tile_product PRIVATE Eigen3::Eigen GTest::gtest_main gpr_canonical_tiles)
     target_include_directories(test_tile_product PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(test_tile_product PRIVATE -UNDEBUG -ffp-contract=off)
     add_test(NAME test_tile_product COMMAND test_tile_product)
@@ -708,7 +716,7 @@ endif()
 if(GPR_OPTIM_INSTALL)
     include(GNUInstallDirs)
 
-    install(TARGETS gpr_optim
+    install(TARGETS gpr_optim gpr_canonical_tiles
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )
