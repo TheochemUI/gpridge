@@ -19,6 +19,10 @@ test_thread_env = {
 }
 test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
+if conda_prefix != ''
+    test_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+endif
 pair_directional_test = executable(
     'test_pair_local_directional',
     'gpr/covariance_functions/PairLocalDirectionalTest.cpp',
@@ -37,10 +41,6 @@ pair_directional_assembly_test = executable(
 )
 test('test_pair_local_directional_assembly', pair_directional_assembly_test,
     suite: 'gp', env: test_env, timeout: 120)
-conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
-if conda_prefix != ''
-    test_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
-endif
 
 quantum_standalone = [
     ['segments', 'GaussianSegmentsTest.cpp'],
