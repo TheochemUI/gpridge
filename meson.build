@@ -1794,6 +1794,7 @@ if get_option('do_install')
         'gpr/quantum': [
             'GaussianSegments.h',
             'ArcTailAction.h',
+            'JacobiAction.h',
             'ArcTailNewton.h',
             'ArcTailOptimizer.h',
             'GaussianTwistedTrace.h',
