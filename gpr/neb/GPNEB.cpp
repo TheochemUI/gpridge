@@ -4020,7 +4020,7 @@ double oieGpForceErrorTolerance(const GPNEBConfig& config,
 }
 
 void OieMeasuredForceMargin::observe(int image_index, double oracle_force,
-                                      double force_error)
+                                     double force_error)
 {
     image_index_ = image_index;
     oracle_force_ = oracle_force;
