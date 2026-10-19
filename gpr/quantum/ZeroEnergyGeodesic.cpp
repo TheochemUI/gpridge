@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MIT
+#include "ZeroEnergyGeodesic.h"
+#include <Eigen/Eigenvalues>
+#include <Eigen/LU>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace gpr::quantum {
+namespace {using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
+void require(bool value,const char* message){if(!value)throw std::invalid_argument(message);}
+}
+ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(const M& omega,double radius,
+    const std::vector<V>& path,const std::vector<PotentialEvaluation>& native,
+    double stiffness,const std::vector<M>& hessians) {
+  const auto n=path.size();require(n>=3&&native.size()==n&&(hessians.empty()||hessians.size()==n),"Matching geodesic nodes and native values required");
+  const auto d=path.front().size();const M identity=M::Identity(d,d);
+  require(d>0&&omega.rows()==d&&omega.cols()==d&&omega.allFinite()&&
+    (omega-omega.transpose()).norm()<=1e-12*std::max(1.,omega.norm())&&radius>0&&std::isfinite(radius)&&stiffness>0&&std::isfinite(stiffness),"Positive geodesic well, radius and mesh scale required");
+  Eigen::SelfAdjointEigenSolver<M> spectrum(omega);require(spectrum.info()==Eigen::Success&&spectrum.eigenvalues().minCoeff()>0,"Positive harmonic well root required");
+  for(std::size_t j=0;j<n;++j){require(path[j].size()==d&&path[j].allFinite()&&native[j].gradient.size()==d&&native[j].gradient.allFinite()&&std::isfinite(native[j].energy),"Invalid native geodesic point");
+    if(j+1<n&&!(native[j].energy>0))throw std::domain_error("Interior geodesic nodes must remain in the forbidden region");
+    if(!hessians.empty())require(hessians[j].rows()==d&&hessians[j].cols()==d&&hessians[j].allFinite()&&
+      (hessians[j]-hessians[j].transpose()).norm()<1e-12*std::max(1.,hessians[j].norm()),"Invalid geodesic search curvature");}
+  std::vector<double> lengths;std::vector<V> unit;
+  for(std::size_t j=0;j+1<n;++j){const V delta=path[j+1]-path[j];const double length=delta.norm();require(length>0&&std::isfinite(length),"Distinct finite geodesic nodes required");lengths.push_back(length);unit.push_back(delta/length);}
+  ZeroEnergyGeodesicEvaluation out;out.residual.assign(n,V::Zero(d));
+  if(!hessians.empty()){out.lower.assign(n,M::Zero(d,d));out.diagonal=out.lower;out.upper=out.lower;}
+  const double r=path.front().norm();require(r>0&&std::isfinite(r),"Nonzero harmonic matching cut required");
+  const V radial=path.front()/r,t0=unit.front();const M pr=identity-radial*radial.transpose();
+  const double p=std::sqrt(2*native.front().energy),frequency=omega.trace()/d;
+  const V momentum=omega*path.front()-p*t0;const V angular=pr*momentum;
+  out.residual.front()=angular+frequency*(r-radius)*radial;
+  out.momentumResidual=angular.norm();out.radiusResidual=std::abs(r-radius);
+  if(!hessians.empty())for(int side=0;side<2;++side){const M dq=M((side==0?1.:0.)*identity);
+    const M dr=pr*dq/r,dt=(identity-t0*t0.transpose())/lengths.front()*((side==0?-1.:1.)*identity);
+    const M dm=omega*dq-t0*native.front().gradient.transpose()*dq/p-p*dt;
+    M block=pr*dm-(momentum.dot(radial)*identity+radial*momentum.transpose())*dr+
+      frequency*(radial*radial.transpose()*dq+(r-radius)*dr);
+    if(side==0)out.diagonal.front()=block;else out.upper.front()=block;}
+  for(std::size_t j=1;j+1<n;++j){const double a=lengths[j-1],b=lengths[j],sum=a+b;
+    const V u=unit[j-1],v=unit[j],both=u+v;const double norm=both.norm();require(norm>1e-12,"Geodesic links cannot reverse at an interior node");
+    const V t=both/norm,kappa=2*(v-u)/sum,g=native[j].gradient;const M projection=identity-t*t.transpose();
+    const V force=projection*g-2*native[j].energy*kappa;const double mesh=a-b;
+    out.forceResidual=std::max(out.forceResidual,force.norm());out.meshResidual=std::max(out.meshResidual,std::abs(mesh));
+    out.residual[j]=force+stiffness*mesh*t;
+    if(!hessians.empty())for(int side=-1;side<=1;++side){const M prev=M((side==-1?1.:0.)*identity),here=M((side==0?1.:0.)*identity),next=M((side==1?1.:0.)*identity);
+      const M du=(identity-u*u.transpose())/a*(here-prev),dv=(identity-v*v.transpose())/b*(next-here);
+      const M dt=projection*(du+dv)/norm;
+      const Eigen::RowVectorXd dl=u.transpose()*(here-prev)+v.transpose()*(next-here);
+      const Eigen::RowVectorXd dc=u.transpose()*(here-prev)-v.transpose()*(next-here);
+      const M dk=2*(dv-du)/sum-kappa*dl/sum;
+      const M block=projection*hessians[j]*here-(g.dot(t)*identity+t*g.transpose())*dt-
+        2*kappa*g.transpose()*here-2*native[j].energy*dk+stiffness*(t*dc+mesh*dt);
+      if(side==-1)out.lower[j]=block;else if(side==0)out.diagonal[j]=block;else out.upper[j]=block;}
+  }
+  const auto last=n-1;const V t=unit.back(),g=native.back().gradient;const M projection=identity-t*t.transpose();
+  const double length=lengths.back(),energy=native.back().energy;
+  const V transverse=projection*g;out.residual.back()=transverse+(energy/length)*t;
+  out.forceResidual=std::max(out.forceResidual,transverse.norm());out.turningEnergyResidual=std::abs(energy);
+  if(!hessians.empty())for(int side=0;side<2;++side){const M here=M((side==1?1.:0.)*identity);
+    const M delta=M((side==1?1.:-1.)*identity),dt=projection*delta/length;
+    const Eigen::RowVectorXd dl=t.transpose()*delta;
+    const M block=projection*hessians[last]*here+((-g.dot(t)+energy/length)*identity-t*g.transpose())*dt+
+      t*(g.transpose()*here/length-energy*dl/(length*length));
+    if(side==0)out.lower.back()=block;else out.diagonal.back()=block;}
+  for(const auto& value:out.residual)require(value.allFinite(),"Nonfinite geodesic residual");
+  return out;
+}
+std::vector<V> solveZeroEnergyGeodesicStep(const ZeroEnergyGeodesicEvaluation& state) {
+  const auto n=state.residual.size();require(n>=3&&state.lower.size()==n&&state.diagonal.size()==n&&state.upper.size()==n,"Geodesic Jacobian blocks required");
+  const auto d=state.residual.front().size();require(d>0,"Nonempty geodesic metric required");
+  for(std::size_t j=0;j<n;++j){require(state.residual[j].size()==d&&state.residual[j].allFinite(),"Invalid geodesic Newton source");
+    for(const M* block:{&state.lower[j],&state.diagonal[j],&state.upper[j]})require(block->rows()==d&&block->cols()==d&&block->allFinite(),"Invalid geodesic Newton block");}
+  std::vector<M> forward(n);std::vector<V> rhs(n),step(n);
+  for(std::size_t j=0;j<n;++j){M pivot=state.diagonal[j];V source=-state.residual[j];
+    if(j){pivot-=state.lower[j]*forward[j-1];source-=state.lower[j]*rhs[j-1];}
+    Eigen::FullPivLU<M> solve(pivot);if(solve.rank()!=d)throw std::runtime_error("Unresolved geodesic block pivot");
+    rhs[j]=solve.solve(source);if(j+1<n)forward[j]=solve.solve(state.upper[j]);}
+  for(std::size_t j=n;j-->0;)step[j]=j+1==n?rhs[j]:V(rhs[j]-forward[j]*step[j+1]);
+  double error=0,scale=0;for(std::size_t j=0;j<n;++j){V r=state.diagonal[j]*step[j]+state.residual[j];
+    if(j)r+=state.lower[j]*step[j-1];if(j+1<n)r+=state.upper[j]*step[j+1];
+    error+=r.squaredNorm();scale+=state.residual[j].squaredNorm();}
+  if(!std::isfinite(error)||std::sqrt(error)>1e-8*std::max(1.,std::sqrt(scale)))throw std::runtime_error("Geodesic step fails its original block equations");
+  return step;
+}
+ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius,const std::vector<V>& initial,
+    const ZeroEnergyGeodesicPotential& potential,const ZeroEnergyGeodesicOptions& options,
+    const std::function<void(const ZeroEnergyGeodesicResult&)>& retain) {
+  require(bool(potential.evaluate)&&bool(potential.searchHessians),"Native geodesic value and search-curvature callbacks required");
+  for(double value:{options.forceTolerance,options.momentumTolerance,options.radiusTolerance,options.meshTolerance,options.energyTolerance,options.maximumStep,options.meshStiffness})
+    require(value>0&&std::isfinite(value),"Positive finite geodesic search scales required");
+  require(options.maximumBacktracks>0,"Geodesic line search needs at least one trial");
+  std::size_t evaluations=0,batches=0,hessians=0;
+  auto measure=[&](const std::vector<V>& q){ZeroEnergyGeodesicResult result;result.path=q;
+    result.native=potential.evaluate(q);evaluations+=q.size();++batches;
+    result.evaluation=evaluateZeroEnergyGeodesic(omega,radius,q,result.native,options.meshStiffness);
+    const auto& e=result.evaluation;result.converged=e.forceResidual<=options.forceTolerance&&e.momentumResidual<=options.momentumTolerance&&
+      e.radiusResidual<=options.radiusTolerance&&e.meshResidual<=options.meshTolerance&&e.turningEnergyResidual<=options.energyTolerance;
+    result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;return result;};
+  auto merit=[&](const auto& state){const auto& e=state.evaluation;
+    return std::hypot(std::hypot(e.forceResidual/options.forceTolerance,e.momentumResidual/options.momentumTolerance),
+      std::hypot(e.radiusResidual/options.radiusTolerance,std::hypot(e.meshResidual/options.meshTolerance,e.turningEnergyResidual/options.energyTolerance)));};
+  auto state=measure(initial);if(retain)retain(state);
+  for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
+    const auto search=potential.searchHessians(state.path);hessians+=state.path.size();
+    const auto quadratic=evaluateZeroEnergyGeodesic(omega,radius,state.path,state.native,options.meshStiffness,search);
+    std::vector<V> step;try{step=solveZeroEnergyGeodesicStep(quadratic);}catch(const std::exception& error){state.failure=error.what();break;}
+    double maximum=0;for(const auto& value:step)maximum=std::max(maximum,value.norm());
+    double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;bool accepted=false;
+    for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){auto q=state.path;
+      for(std::size_t j=0;j<q.size();++j)q[j]+=scale*step[j];
+      try{auto next=measure(q);if(merit(next)<merit(state)||next.converged){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);accepted=true;if(retain)retain(state);break;}}
+      catch(const std::domain_error&){continue;}
+    }
+    if(!accepted){state.failure="Native geodesic residual does not decrease along the search step";break;}
+  }
+  if(!state.converged&&state.failure.empty())state.failure="Maximum native geodesic iterations reached";
+  state.evaluations=evaluations;state.batchEvaluations=batches;state.searchHessianEvaluations=hessians;return state;
+}
+}
