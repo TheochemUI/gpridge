@@ -4318,7 +4318,8 @@ bool acceptTrustCertifiedProposal(
         // Inner-loop certification guards against extrapolation by
         // checking that every chain image is inside the per-image GP
         // training envelope.
-        return objective.stepAdmissible(accepted_positions, objective.positions()) &&
+        return objective.stepAdmissible(accepted_positions,
+                                        objective.positions()) &&
                (!trust_at_current || trust_at_current());
     };
     if (certified()) {
@@ -6328,12 +6329,13 @@ void NEBBandObjective::setPositions(const Eigen::VectorXd& positions)
     clean_ = false;
 }
 
-bool NEBBandObjective::stepAdmissible(
-    const Eigen::VectorXd& from, const Eigen::VectorXd& to) const
+bool NEBBandObjective::stepAdmissible(const Eigen::VectorXd& from,
+                                      const Eigen::VectorXd& to) const
 {
     const Eigen::Index per = imageDof();
     if (!from.allFinite() || !to.allFinite() || per <= 0 ||
-        from.size() != (path_.numImages() - 2) * per || to.size() != from.size())
+        from.size() != (path_.numImages() - 2) * per ||
+        to.size() != from.size())
         return false;
     if (!contact_floor_.active()) return true;
     for (int i = 1; i < path_.numImages() - 1; ++i) {
@@ -6341,11 +6343,13 @@ bool NEBBandObjective::stepAdmissible(
         auto ratio = [&](const Eigen::VectorXd& positions) {
             if (hasFrozenContacts()) {
                 Eigen::VectorXd frame(per + geodesic_.frozen_positions.size());
-                frame << positions.segment(offset, per), geodesic_.frozen_positions;
-                return contact_floor_.minimumRatio(frame, geodesic_.cell, per / 3);
+                frame << positions.segment(offset, per),
+                    geodesic_.frozen_positions;
+                return contact_floor_.minimumRatio(frame, geodesic_.cell,
+                                                   per / 3);
             }
             return contact_floor_.minimumRatio(positions.segment(offset, per),
-                                                geodesic_.cell);
+                                               geodesic_.cell);
         };
         // minimumRatio is capped at one. A feasible image stays feasible;
         // a compressed seed can separate its atoms but cannot compress more.
@@ -10907,14 +10911,16 @@ GPNEBResult runGpOieNeb(
         }
         const double inner_variance_tolerance =
             effective_inner_conv_tol * effective_inner_conv_tol;
-        const Eigen::VectorXd inner_start_positions = band_objective.positions();
+        const Eigen::VectorXd inner_start_positions =
+            band_objective.positions();
         auto flattenedPositionsTrustCertified =
             [&](const Eigen::VectorXd& positions) {
                 const Eigen::Index image_dof = band_objective.imageDof();
                 const Eigen::Index expected_size =
                     static_cast<Eigen::Index>(path.numImages() - 2) * image_dof;
                 if (image_dof <= 0 || positions.size() != expected_size ||
-                    !band_objective.stepAdmissible(inner_start_positions, positions)) {
+                    !band_objective.stepAdmissible(inner_start_positions,
+                                                   positions)) {
                     return false;
                 }
                 // Surrogate motion requires normalized energy covariance

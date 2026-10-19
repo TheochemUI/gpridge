@@ -1395,7 +1395,8 @@ TEST(GPNEBTest, TrustCertificationAllowsCompressedSeedsToSeparate)
 
             EXPECT_EQ(result, distance > 0.2);
             const Eigen::VectorXd expected = result ? proposed : accepted;
-            EXPECT_TRUE((objective.positions().array() == expected.array()).all());
+            EXPECT_TRUE(
+                (objective.positions().array() == expected.array()).all());
         }
     }
 }
