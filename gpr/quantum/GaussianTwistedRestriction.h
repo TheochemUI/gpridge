@@ -23,6 +23,20 @@ TwistedRestrictedResult restrictedTraceDeterminant(
     const std::vector<Segment> &segments, const Matrix &twist,
     const Matrix &orthonormalNormals);
 
+struct RestrictedKernelSolution {
+  Matrix values;
+  Matrix multipliers;
+  double relativeEquationResidual{};
+  double relativeConstraintResidual{};
+};
+
+// Solve K X+N Lambda=F with N^T X=0 on a resolved restricted kernel.
+// Signed saddle directions are retained. Columns of F are independent sources.
+RestrictedKernelSolution solveRestrictedTraceKernel(
+    const std::vector<Segment> &segments, const Matrix &twist,
+    const Matrix &orthonormalNormals, const Matrix &sources);
+
+
 struct RestrictedInverseProjection {
   Matrix inverse;
   double relativeEquationResidual{};
