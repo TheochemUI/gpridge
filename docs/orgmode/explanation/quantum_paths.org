@@ -360,3 +360,72 @@ options.retainQuadratic = true;
 and inertia at 5, 8, 16 and 32 nodes, tests constant wells and the crossover,
 and verifies that the optimizer retains fluctuations of its own mean action.
 The default =SymmetricResidual= action retains its PSD-reference contract.
+
+* Signed inverse response and selection of native curvature probes
+
+Let Q span the complement of the fixed orthonormal constraint normals.
+The resolved restricted operator is B=Q^T K Q. It may have a negative
+eigenvalue under a declared saddle contour. Its lifted inverse is
+
+\[
+G=Q B^{-1}Q^T,\qquad
+\delta\log|\det B|=\operatorname{tr}(G\,\delta K).
+\]
+
+=restrictedTraceInverseProjection= computes F^T G F for supplied observable
+columns F, retaining signs and checking the original bordered equations.
+It requires a resolved nonsingular restricted operator. It does not define
+a probability covariance for an indefinite saddle. The positive covariance
+interface retains its independent positivity requirement.
+
+For a fixed mean orbit and fixed kinetic reference, a local physical
+curvature perturbation at node j contributes delta K_jj=h delta H_j.
+The logarithm of the Gaussian orbit rate therefore has derivative
+
+\[
+\delta\log k_G=-\frac h2\operatorname{tr}(G_{jj}\delta H_j).
+\]
+
+Choose F to insert the d Cartesian mass-coordinate observables at node j.
+This supplies G_jj without constructing the full Nd by Nd inverse. The
+reference population, mean action, phase normal and coarea factor are held
+fixed in this derivative; their physical responses are different terms.
+
+If U spans already measured curvature directions and P=I-UU^T, an unknown
+symmetric completion consistent with exact measured responses has the
+form P delta H P. Its rate derivative is governed by
+
+\[
+C_j=-\frac h2 P G_{jj}P.
+\]
+
+Among unit rank-one updates alpha vv^T in the unmeasured space, the largest
+absolute first-order effect per |alpha| is the spectral radius of C_j.
+The corresponding normalized eigenvector selects a collective response
+probe. Diagonal entries rank Cartesian probes. The Frobenius norm gives
+|delta log k_G| <= ||C_j||_F ||delta H_j||_F at first order. None of these
+quantities bounds the unmeasured physical curvature itself.
+
+=nodalCurvatureRateInfluence= returns the full and unmeasured gradients,
+the leading direction, its absolute influence and the remaining dimension.
+The measured basis must be orthonormal. A fully measured space has zero
+unmeasured influence and no nonzero recommended direction.
+
+For a matched rate k_U=k_PB+a k_G with its other inputs fixed,
+
+\[
+\delta\log|k_U|=\frac{a k_G}{k_U}\,\delta\log k_G.
+\]
+
+Near cancellation, this amplification can be much larger than one. A small
+change in a Gaussian determinant is therefore not a small relative rate
+error. For several orbit contributions, retain the signed coefficient of
+each contribution separately. A finite-difference stencil check does not
+replace convergence of the measured curvature span.
+
+=CurvatureRateInfluenceTest= compares signed projected inverses with an
+independent dense orthogonal restriction, checks determinant derivatives
+with a single-node curvature perturbation, retains rejection of indefinite
+probability covariances and verifies measured-span projection. A link with
+an implicit shared endpoint block needs an explicit unchanged right block
+when perturbing only its left endpoint.
