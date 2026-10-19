@@ -32,9 +32,9 @@ struct ArcTailPotential {
 // Duration is a matching variable; no extra Gaussian integration measure or
 // physical rate is inferred from a stationary coordinate/time solution.
 ArcTailSearchResult optimizeArcTail(
-    const ArcTailAction& action, double totalPeriod,
+    const ArcTailAction& action,
     const std::vector<Eigen::VectorXd>& initial, double initialArcDuration,
-    const std::vector<double>& arcWeights, const PathConstraints& constraints,
+    const PathConstraints& constraints,
     const ArcTailPotential& potential,const ArcTailSearchOptions& options={},
     const std::function<void(const ArcTailSearchResult&)>& retain={});
 }

@@ -439,6 +439,7 @@ endif
 gpr_optim_sources = files(
     'gpr/quantum/GaussianSegments.cpp',
     'gpr/quantum/ArcTailNewton.cpp',
+    'gpr/quantum/ArcTailOptimizer.cpp',
     'gpr/quantum/GaussianTwistedTrace.cpp',
     'gpr/quantum/GaussianTwistedRestriction.cpp',
     'gpr/quantum/TwistedConstraintNewton.cpp',
@@ -1794,6 +1795,7 @@ if get_option('do_install')
             'GaussianSegments.h',
             'ArcTailAction.h',
             'ArcTailNewton.h',
+            'ArcTailOptimizer.h',
             'GaussianTwistedTrace.h',
             'GaussianTwistedRestriction.h',
             'TwistedConstraintNewton.h',

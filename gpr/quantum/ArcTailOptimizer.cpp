@@ -5,11 +5,12 @@
 
 namespace gpr::quantum {
 namespace {using V=Eigen::VectorXd;using M=Eigen::MatrixXd;}
-ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,double period,
-    const std::vector<V>& initial,double duration,const std::vector<double>& weights,
+ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
+    const std::vector<V>& initial,double duration,
     const PathConstraints& constraints,const ArcTailPotential& potential,
     const ArcTailSearchOptions& options,const std::function<void(const ArcTailSearchResult&)>& retain) {
   auto require=[](bool value,const char* text){if(!value)throw std::invalid_argument(text);};
+  const double period=action.period();const auto& weights=action.arcWeights();
   const auto n=initial.size();const auto k=constraints.target.size();
   require(n>=2&&weights.size()+1==n&&constraints.normals.size()==n&&k>0&&constraints.target.allFinite()&&
     bool(potential.evaluate)&&bool(potential.searchHessians),"Arc search requires nodes, weights, affine constraints and callbacks");
