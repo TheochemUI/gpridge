@@ -10,6 +10,32 @@
 #include <capnp/serialize.h>
 #endif
 
+TEST(GprnCliTest, AllMovingBandHasNoFrozenContacts)
+{
+    Eigen::VectorXd positions(6);
+    positions << 0, 0, 0, 1, 0, 0;
+    for (const std::vector<int> moving: {std::vector<int>{}, {0, 1}}) {
+        gpr::neb::GPNEBConfig config;
+        config.frozen_positions = positions;
+        config.frozen_atomic_numbers = {1, 1};
+        configureFrozenBandContacts(config, positions, {1, 1}, moving);
+        EXPECT_EQ(config.frozen_positions.size(), 0);
+        EXPECT_TRUE(config.frozen_atomic_numbers.empty());
+    }
+}
+
+TEST(GprnCliTest, PackedBandContactsContainOnlyTheFixedAtoms)
+{
+    Eigen::VectorXd positions(12), expected(6);
+    positions << 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11;
+    expected << 3, 4, 5, 9, 10, 11;
+    gpr::neb::GPNEBConfig config;
+    configureFrozenBandContacts(config, positions, {1, 8, 6, 14}, {0, 2});
+    EXPECT_EQ(config.frozen_atomic_numbers, (std::vector<int>{8, 14}));
+    ASSERT_EQ(config.frozen_positions.size(), expected.size());
+    EXPECT_TRUE((config.frozen_positions.array() == expected.array()).all());
+}
+
 TEST(GprnCliTest, DefaultDoesNotPruneObservations)
 {
     std::array<char*, 5> argv = {
