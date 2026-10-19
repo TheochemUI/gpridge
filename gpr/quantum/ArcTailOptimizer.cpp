@@ -4,75 +4,7 @@
 #include <cmath>
 
 namespace gpr::quantum {
-namespace {
-using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
-V project(const V& value,const std::vector<M>& normals) {
-  const auto d=normals.front().rows();V normal=V::Zero(normals.front().cols());
-  for(std::size_t j=0;j<normals.size();++j)normal+=normals[j].transpose()*value.segment(j*d,d);
-  V result=value;for(std::size_t j=0;j<normals.size();++j)result.segment(j*d,d)-=normals[j]*normal;
-  return result;
-}
-V spatialProduct(const ArcTailEvaluation& state,const V& value) {
-  const auto n=state.gradient.size(),d=static_cast<std::size_t>(state.gradient.front().size());
-  V result=V::Zero(value.size());
-  for(std::size_t j=0;j<n;++j){const auto k=(j+1)%n;const auto& link=state.fluctuationSegments[j];
-    result.segment(j*d,d)+=link.A*value.segment(j*d,d)-link.L*value.segment(k*d,d);
-    result.segment(k*d,d)+=link.rightEndpoint()*value.segment(k*d,d)-link.L.transpose()*value.segment(j*d,d);}
-  return result;
-}
-V residualVector(const ArcTailEvaluation& state,const std::vector<M>& normals,
-    const std::vector<double>& weights,double duration,const ArcTailSearchOptions& options) {
-  const auto n=state.gradient.size(),d=static_cast<std::size_t>(state.gradient.front().size());
-  V result(n*d+1);for(std::size_t j=0;j<n;++j)result.segment(j*d,d)=state.gradient[j];
-  if(!options.requireFullStationarity)result.head(n*d)=project(result.head(n*d),normals);
-  for(std::size_t j=0;j<n;++j){const double time=duration*.5*((j?weights[j-1]:0)+(j+1<n?weights[j]:0));
-    result.segment(j*d,d)/=time*options.forceTolerance;}
-  result[n*d]=state.durationGradient/options.energyTolerance;return result;
-}
-// Truncated Gauss-Newton uses products with the projected residual Jacobian.
-// Scaling bounds both the Cartesian step and the admissible duration change.
-ArcTailNewtonStep residualTrustStep(const ArcTailEvaluation& state,const std::vector<M>& normals,
-    const std::vector<double>& weights,double duration,double period,const ArcTailSearchOptions& options) {
-  const auto n=state.gradient.size(),d=static_cast<std::size_t>(state.gradient.front().size()),nd=n*d;
-  const double dx=options.maximumStep,dt=options.maximumDurationFraction*std::min(duration,period-duration);
-  V cross(nd);for(std::size_t j=0;j<n;++j)cross.segment(j*d,d)=state.durationCrossGradient[j];
-  auto spatialWeight=[&](V value){for(std::size_t j=0;j<n;++j){
-    const double time=duration*.5*((j?weights[j-1]:0)+(j+1<n?weights[j]:0));
-    value.segment(j*d,d)/=time*options.forceTolerance;}return value;};
-  auto jacobian=[&](const V& value)->V {
-    const V q=dx*project(value.head(nd),normals);const double u=dt*value[nd];
-    V spatial=spatialProduct(state,q)+cross*u;
-    if(!options.requireFullStationarity)spatial=project(spatial,normals);
-    V result(nd+1);result.head(nd)=spatialWeight(spatial);
-    result[nd]=(cross.dot(q)+state.durationHessian*u)/options.energyTolerance;return result;
-  };
-  auto transpose=[&](const V& value)->V {
-    V spatial=spatialWeight(value.head(nd));
-    if(!options.requireFullStationarity)spatial=project(spatial,normals);
-    const double temporal=value[nd]/options.energyTolerance;
-    V result(nd+1);result.head(nd)=dx*project(spatialProduct(state,spatial)+cross*temporal,normals);
-    result[nd]=dt*(cross.dot(spatial)+state.durationHessian*temporal);return result;
-  };
-  const V rhs=-transpose(residualVector(state,normals,weights,duration,options));
-  V step=V::Zero(nd+1),residual=rhs,direction=rhs;
-  const double initial=rhs.squaredNorm();double squared=initial;
-  for(std::size_t iteration=0;iteration<std::min<std::size_t>(4*(nd+1),512)&&squared>initial*1e-24;++iteration){
-    const V product=transpose(jacobian(direction));const double curvature=direction.dot(product);
-    if(!(curvature>0)||!std::isfinite(curvature))break;
-    const double alpha=squared/curvature;const V candidate=step+alpha*direction;
-    if(candidate.squaredNorm()>=1.){
-      const double along=step.dot(direction),length=direction.squaredNorm();
-      const double boundary=(-along+std::sqrt(std::max(0.,along*along+length*(1-step.squaredNorm()))))/length;
-      step+=boundary*direction;break;
-    }
-    step=candidate;residual-=alpha*product;const double next=residual.squaredNorm();
-    direction=residual+(next/squared)*direction;squared=next;
-  }
-  const V q=dx*project(step.head(nd),normals);ArcTailNewtonStep result;
-  result.durationDisplacement=dt*step[nd];
-  for(std::size_t j=0;j<n;++j)result.displacement.push_back(q.segment(j*d,d));return result;
-}
-}
+namespace {using V=Eigen::VectorXd;using M=Eigen::MatrixXd;}
 ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
     const std::vector<V>& initial,double duration,
     const PathConstraints& constraints,const ArcTailPotential& potential,
@@ -112,9 +44,8 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
     result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;
     return result;
   };
-  auto merit=[&](const ArcTailSearchResult& result,double referenceDuration){
-    return std::hypot(residualVector(result.evaluation,constraints.normals,weights,referenceDuration,options).norm(),
-      result.constraintResidual/options.constraintTolerance);};
+  auto merit=[&](const ArcTailSearchResult& result,double referenceDuration){const double force=options.requireFullStationarity?result.fullForce:result.conditionalForce;
+    return std::hypot(std::hypot(force*result.arcDuration/(referenceDuration*options.forceTolerance),result.energyResidual/options.energyTolerance),result.constraintResidual/options.constraintTolerance);};
   auto points=initial;enforce(points);auto state=measure(points,duration);if(retain)retain(state);
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
     const auto curvature=potential.searchHessians(state.path);hessians+=state.path.size();
@@ -131,15 +62,6 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
       auto candidate=state.path;for(std::size_t j=0;j<n;++j)candidate[j]+=scale*step.displacement[j];enforce(candidate);
       auto next=measure(candidate,state.arcDuration+scale*step.durationDisplacement);
       if(merit(next,state.arcDuration)<merit(state,state.arcDuration)){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);accepted=true;if(retain)retain(state);break;}
-    }
-    if(!accepted){
-      step=residualTrustStep(quadratic,constraints.normals,weights,state.arcDuration,period,options);
-      scale=1.;
-      for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){
-        auto candidate=state.path;for(std::size_t j=0;j<n;++j)candidate[j]+=scale*step.displacement[j];enforce(candidate);
-        auto next=measure(candidate,state.arcDuration+scale*step.durationDisplacement);
-        if(merit(next,state.arcDuration)<merit(state,state.arcDuration)){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);accepted=true;if(retain)retain(state);break;}
-      }
     }
     if(!accepted){state.failure="Arc-tail native residual does not decrease along the joint step";break;}
   }
