@@ -40,7 +40,7 @@ public:
     for(const auto& p:q) {
       Observation prediction;
       prediction.R.resize(1,p.size());prediction.R.row(0)=metric_.physical(p).transpose();
-      gp_.calculatePotential(prediction);
+      gp_.calculatePotentialDispatched(prediction);
       if(prediction.E.rows()!=1 || prediction.E.cols()!=1 ||
          prediction.G.rows()!=1 || prediction.G.cols()!=p.size())
         throw std::runtime_error("LI-NEB GP prediction shape mismatch");
