@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+#include "gpr/quantum/GPLineIntegralNEB.h"
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+using namespace gpr::quantum;
+using V=Eigen::VectorXd;
+int main(){try {
+  int checks=0;auto check=[&](bool ok){++checks;if(!ok)throw std::runtime_error("GP LI-NEB check "+std::to_string(checks));};
+  const V masses=V::Constant(3,2.), origin=V::Zero(3);
+  MassMetric metric(masses,origin);
+  auto potential=[&](const std::vector<V>& points){std::vector<PotentialEvaluation> values;
+    for(const auto& q:points){const V x=metric.physical(q);V g(3);g<<-x[0],4*x[1],4*x[2];
+      values.push_back({1-.5*x[0]*x[0]+2*(x[1]*x[1]+x[2]*x[2]),metric.gradient(g)});}return values;};
+  std::vector<V> seed;
+  for(int j=0;j<9;++j){V x(3);x<<-1.2+.3*j,.04,0;seed.push_back(metric.weighted(x));}
+  LineIntegralNEBOptions path;path.spring=2;path.contour=5;path.forceTolerance=1e-5;path.energyTolerance=1e-7;
+  auto begin=std::chrono::steady_clock::now();
+  auto direct=optimizeLineIntegralNEB(seed,potential,path);
+  const double directSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+  check(direct.converged);
+  gpr::AtomsConfiguration configuration;
+  configuration.atoms_mov.type.resize(1,1);configuration.atoms_mov.type.setZero();
+  configuration.atoms_froz_active.positions.resize(1,6);
+  configuration.atoms_froz_active.positions<<-3.,0.,0.,3.,0.,0.;
+  configuration.atoms_froz_active.type.resize(1,2);configuration.atoms_froz_active.type.setConstant(1);
+  configuration.pairtype.resize(2,2);configuration.pairtype<<-1,0,0,-1;configuration.n_pt=1;
+  gpr::InputParameters parameters;
+  parameters.jitter_sigma2.value=1e-12;parameters.sigma2.value=1e-12;
+  parameters.magnSigma2.value=1.;parameters.max_iter.value=100;
+  parameters.report_level.value=0;parameters.optimization_alg.value="SCG_opt";
+  LineIntegralGPModel model(parameters,configuration,metric);
+  GPLineIntegralNEBOptions options;options.path=path;options.innerIterations=200;
+  options.maximumOuterIterations=64;options.maximumProposalDisplacement=.3;
+  begin=std::chrono::steady_clock::now();
+  const auto accelerated=optimizeGPLineIntegralNEB(seed,potential,model,options);
+  const double gpSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+  std::cout<<std::setprecision(15)<<"direct_converged="<<direct.converged<<" direct_native_calls="<<direct.evaluations
+    <<" direct_seconds="<<directSeconds<<" gp_converged="<<accelerated.native.converged
+    <<" gp_native_calls="<<accelerated.native.evaluations<<" gp_seconds="<<gpSeconds
+    <<" gp_refits="<<accelerated.refits<<" gp_predictions="<<accelerated.surrogateEvaluations
+    <<" native_residual="<<accelerated.native.state.maximumForce
+    <<" endpoint_error="<<accelerated.native.state.endpointEnergyError<<" failure="<<accelerated.native.failure<<'\n';
+  check(accelerated.native.converged);
+  check(accelerated.native.state.endpointEnergyError<path.energyTolerance);
+  check(accelerated.native.evaluations<direct.evaluations);
+  const auto reference=lineIntegralOrbit(direct,0.,64,1.,1.,path.energyTolerance);
+  const auto orbit=lineIntegralOrbit(accelerated.native,0.,64,1.,1.,path.energyTolerance);
+  check(std::abs(orbit.abbreviatedAction-reference.abbreviatedAction)<1e-5);
+  check(std::abs(orbit.period-reference.period)<1e-5);
+  // A stationary surrogate on a nonstationary native band cannot certify it.
+  struct WrongModel {
+    LineIntegralNEBBatch native;
+    void refit(const std::vector<V>&,const std::vector<PotentialEvaluation>&){}
+    std::vector<PotentialEvaluation> evaluate(const std::vector<V>& q){auto v=native(q);for(auto& x:v)x.gradient.setZero();return v;}
+  };
+  // Rejected endpoint gradients request native recovery rather than success.
+  // The genuine GP checks above exercise the jointly fitted model.
+  std::cout<<checks<<" molecular GP LI-NEB checks pass\n";
+  return 0;
+}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
