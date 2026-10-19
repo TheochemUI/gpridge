@@ -262,6 +262,71 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
     }
 }
 
+void TileEvaluator::directional(const Eigen::VectorXd& direction,
+                                 Eigen::MatrixXd& first,
+                                 Eigen::MatrixXd& second) const
+{
+    if (i_ < 0 || j_ < 0 || direction.size() != parameterCount() ||
+        !direction.allFinite())
+        throw std::invalid_argument("Prepared pair tile and finite parameter direction required");
+    const Eigen::Index dof = geometry_.dof;
+    Eigen::VectorXd g1 = Eigen::VectorXd::Zero(dof), h1 = g1;
+    Eigen::VectorXd g2 = g1, h2 = g1;
+    double a = direction(0), b = 0.0;
+    for (Eigen::Index t = 0; t < s_t_.size(); ++t) {
+        const double d = direction(1 + lengthIndex(t));
+        a += 2.0 * d * s_t_(t);
+        b -= 4.0 * d * d * s_t_(t);
+        g1.noalias() -= (2.0 * d) * gt_.row(t).transpose();
+        h1.noalias() -= (2.0 * d) * ht_.row(t).transpose();
+        g2.noalias() += (4.0 * d * d) * gt_.row(t).transpose();
+        h2.noalias() += (4.0 * d * d) * ht_.row(t).transpose();
+    }
+    const double c = a * a + b;
+    first.resize(dof + 1, dof + 1);
+    second.resize(dof + 1, dof + 1);
+    first(0, 0) = kernel_ * a;
+    second(0, 0) = kernel_ * c;
+    first.block(0, 1, 1, dof) = kernel_ * (a * h_ + h1).transpose();
+    second.block(0, 1, 1, dof) =
+        kernel_ * (c * h_ + 2.0 * a * h1 + h2).transpose();
+    first.block(1, 0, dof, 1) = -kernel_ * (a * g_ + g1);
+    second.block(1, 0, dof, 1) =
+        -kernel_ * (c * g_ + 2.0 * a * g1 + g2);
+    first.block(1, 1, dof, dof).noalias() =
+        (-kernel_) * (a * g_ * h_.transpose() + g1 * h_.transpose() +
+                      g_ * h1.transpose());
+    second.block(1, 1, dof, dof).noalias() =
+        (-kernel_) * (c * g_ * h_.transpose() +
+                      (2.0 * a) * g1 * h_.transpose() +
+                      (2.0 * a) * g_ * h1.transpose() +
+                      g2 * h_.transpose() + 2.0 * g1 * h1.transpose() +
+                      g_ * h2.transpose());
+    for (Eigen::Index f = 0;
+         f < static_cast<Eigen::Index>(geometry_.pairs.size()); ++f) {
+        const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
+        const double w = weights_.inverse_square(pair.type);
+        if (w == 0.0) continue;
+        const double d = direction(1 + lengthIndex(groupIndex(pair.type)));
+        const Eigen::Matrix3d product =
+            (2.0 * kernel_ * w) *
+            geometry_.grad.block(i_, 3 * f, 1, 3).transpose() *
+            right_.grad.block(j_, 3 * f, 1, 3);
+        const auto add = [&](Eigen::MatrixXd& target, double scale) {
+            const Eigen::Index left = 1 + 3 * pair.first;
+            target.block<3, 3>(left, left) += scale * product;
+            if (pair.second >= 0) {
+                const Eigen::Index right = 1 + 3 * pair.second;
+                target.block<3, 3>(left, right) -= scale * product;
+                target.block<3, 3>(right, left) -= scale * product;
+                target.block<3, 3>(right, right) += scale * product;
+            }
+        };
+        add(first, a - 2.0 * d);
+        add(second, c - 4.0 * a * d + 4.0 * d * d);
+    }
+}
+
 void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
                              Eigen::Index col_stride, bool lower_only,
                              Eigen::VectorXd& out) const
