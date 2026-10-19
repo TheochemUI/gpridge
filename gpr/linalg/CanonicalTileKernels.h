@@ -27,7 +27,11 @@ GPR_TILE_API void subtract(double* out, std::ptrdiff_t out_stride,
                            std::ptrdiff_t rows, std::ptrdiff_t columns,
                            std::ptrdiff_t depth, bool transpose_right);
 
-// Factor and solve operands are contiguous, column-major and 64-byte aligned.
+// Gram, factor and solve operands are contiguous, column-major and 64-byte aligned.
+GPR_TILE_API void addTransposeProduct(double* out, const double* left,
+                                      const double* right, std::ptrdiff_t rows,
+                                      std::ptrdiff_t columns, std::ptrdiff_t depth);
+
 GPR_TILE_API bool factorLower(double* matrix, std::ptrdiff_t order);
 GPR_TILE_API void solveLeft(const double* factor, double* rhs,
                             std::ptrdiff_t order, std::ptrdiff_t columns,

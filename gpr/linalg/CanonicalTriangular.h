@@ -975,7 +975,9 @@ inline Eigen::MatrixXd gramTiles(const Eigen::MatrixXd& x, int nb)
                 AlignedTile left(slab.middleCols(i * nb, bi)),
                     right(slab.middleCols(j * nb, bj)),
                     sum(gram.block(i * nb, j * nb, bi, bj));
-                sum.map().noalias() += left.map().transpose() * right.map();
+                portable_tiles::addTransposeProduct(sum.map().data(),
+                                                    left.map().data(),
+                                                    right.map().data(), bi, bj, bk);
                 gram.block(i * nb, j * nb, bi, bj) = sum.map();
             });
     }
