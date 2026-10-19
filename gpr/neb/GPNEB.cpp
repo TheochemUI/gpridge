@@ -3996,6 +3996,32 @@ double oieGpInnerTolerance(const GPNEBConfig& config,
     return std::max(floor_tol, smallest_oracle_force / divisor);
 }
 
+double oieGpForceErrorTolerance(const GPNEBConfig& config,
+                                  double inner_tolerance,
+                                  double oracle_force,
+                                  double predicted_force,
+                                  double force_error)
+{
+    if (!(config.conv_tol > 0.0) || !std::isfinite(config.conv_tol) ||
+        !std::isfinite(oracle_force) || !std::isfinite(predicted_force) ||
+        !std::isfinite(force_error) || force_error < 0.0 ||
+        oracle_force <= config.conv_tol ||
+        !(predicted_force < config.conv_tol)) {
+        return inner_tolerance;
+    }
+    const double divisor =
+        config.gp_tol_divisor > 1.0 && std::isfinite(config.gp_tol_divisor)
+            ? config.gp_tol_divisor
+            : 10.0;
+    // The measured residual consumes part of the true-force tolerance:
+    // ||F_true|| <= ||F_GP|| + ||F_true - F_GP||. This local error budget
+    // tightens a false surrogate convergence; the outer oracle still
+    // certifies every candidate. The configured floor bounds inner work.
+    return std::min(inner_tolerance,
+                    std::max(config.conv_tol / divisor,
+                             config.conv_tol - force_error));
+}
+
 double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
                             double chain_force, double ci_force,
                             bool ci_saddle_energy_certified)
@@ -10339,7 +10365,7 @@ GPNEBResult runGpOieNeb(
         double window_best_force = std::numeric_limits<double>::infinity();
         double window_best_force_before =
             std::numeric_limits<double>::infinity();
-        const double effective_inner_conv_tol = detail::oieGpInnerTolerance(
+        double effective_inner_conv_tol = detail::oieGpInnerTolerance(
             config, smallest_oracle_force, ci_active);
         // Whole-band relaxation uses the adaptive non-CI tolerance. A
         // CI-only phase retains neighbours for its tangent without imposing
@@ -10477,6 +10503,23 @@ GPNEBResult runGpOieNeb(
             relaxation_inner = detail::oieGpRelaxationForce(
                 config, ci_active, max_inner, force_measure.climbing_force,
                 ci_saddle_energy_certified);
+            if (!preserve_evaluated && ci_active &&
+                config.climbing_image_converged_only && ci_inner_idx > 0 &&
+                ci_inner_idx < path.numImages() - 1) {
+                const Image& image = path.image(ci_inner_idx);
+                const int row =
+                    detail::findRestorableObservationRow(training_obs, image);
+                if (row >= 0) {
+                    const Eigen::VectorXd measured =
+                        training_obs.G.row(row).transpose();
+                    const Eigen::VectorXd error = measured - image.gradient;
+                    effective_inner_conv_tol = detail::oieGpForceErrorTolerance(
+                        config, effective_inner_conv_tol,
+                        saddleForceMagnitude(measured),
+                        saddleForceMagnitude(image.gradient),
+                        saddleForceMagnitude(error));
+                }
+            }
             if (std::isfinite(relaxation_inner))
                 window_best_force =
                     std::min(window_best_force, relaxation_inner);
