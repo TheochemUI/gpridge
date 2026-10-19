@@ -1163,7 +1163,7 @@ libgpr_canonical_tiles = shared_library(
     gnu_symbol_visibility: 'hidden',
     install: get_option('do_install'),
 )
-gpr_optim_link_with += libgpr_canonical_tiles
+gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 
 libgpr_optim = library(
     'gpr_optim',
