@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include <gtest/gtest.h>
 
-#include <Eigen/Core>
 #include <Eigen/Cholesky>
+#include <Eigen/Core>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -148,12 +148,14 @@ TEST(TileProduct, IsolatedFactorsAndSolvesMatchEveryEigenBit)
         factor = expected;
         Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> llt(expected);
         ASSERT_EQ(llt.info(), Eigen::Success);
-        ASSERT_TRUE(gpr::linalg::portable_tiles::factorLower(factor.data(), order));
+        ASSERT_TRUE(
+            gpr::linalg::portable_tiles::factorLower(factor.data(), order));
         for (int i = 0; i < order * order; ++i)
             ASSERT_EQ(bits(factor.data()[i]), bits(expected.data()[i]));
 
         for (const int columns: {1, 5, 64}) {
-            alignas(64) std::array<double, 4096> actual_data{}, reference_data{};
+            alignas(64) std::array<double, 4096> actual_data{},
+                reference_data{};
             Map actual(actual_data.data(), order, columns);
             Map reference(reference_data.data(), order, columns);
             Eigen::MatrixXd initial(order, columns);
@@ -162,13 +164,16 @@ TEST(TileProduct, IsolatedFactorsAndSolvesMatchEveryEigenBit)
                 actual = initial;
                 reference = initial;
                 if (lower)
-                    expected.triangularView<Eigen::Lower>().solveInPlace(reference);
+                    expected.triangularView<Eigen::Lower>().solveInPlace(
+                        reference);
                 else
-                    expected.triangularView<Eigen::Upper>().solveInPlace(reference);
+                    expected.triangularView<Eigen::Upper>().solveInPlace(
+                        reference);
                 gpr::linalg::portable_tiles::solveLeft(
                     factor.data(), actual.data(), order, columns, lower);
                 for (int i = 0; i < order * columns; ++i)
-                    ASSERT_EQ(bits(actual.data()[i]), bits(reference.data()[i]));
+                    ASSERT_EQ(bits(actual.data()[i]),
+                              bits(reference.data()[i]));
             }
             Map right_actual(actual_data.data(), columns, order);
             Map right_reference(reference_data.data(), columns, order);
@@ -179,7 +184,8 @@ TEST(TileProduct, IsolatedFactorsAndSolvesMatchEveryEigenBit)
             gpr::linalg::portable_tiles::solveRightUpper(
                 factor.data(), right_actual.data(), columns, order);
             for (int i = 0; i < order * columns; ++i)
-                ASSERT_EQ(bits(right_actual.data()[i]), bits(right_reference.data()[i]));
+                ASSERT_EQ(bits(right_actual.data()[i]),
+                          bits(right_reference.data()[i]));
         }
     }
 }
