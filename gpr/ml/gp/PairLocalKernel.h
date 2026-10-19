@@ -106,6 +106,11 @@ public:
     /// which equals its derivative with respect to log m).
     void tile(Eigen::Index parameter, Eigen::MatrixXd& out) const;
 
+    /// Exact first and second derivatives along one packed log-parameter
+    /// direction. Pair products use their six-entry Cartesian support.
+    void directional(const Eigen::VectorXd& direction,
+                     Eigen::MatrixXd& first, Eigen::MatrixXd& second) const;
+
     /// Frobenius products of a weight tile with the covariance tile and
     /// every derivative tile: out(p) = <W, dK/dtheta_p>, out(0) = <W, K>.
     /// Entry (c, c') of W sits at W[c * row_stride + c' * col_stride]. When
