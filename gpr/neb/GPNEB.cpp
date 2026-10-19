@@ -3997,10 +3997,8 @@ double oieGpInnerTolerance(const GPNEBConfig& config,
 }
 
 double oieGpForceErrorTolerance(const GPNEBConfig& config,
-                                  double inner_tolerance,
-                                  double oracle_force,
-                                  double predicted_force,
-                                  double force_error)
+                                double inner_tolerance, double oracle_force,
+                                double predicted_force, double force_error)
 {
     if (!(config.conv_tol > 0.0) || !std::isfinite(config.conv_tol) ||
         !std::isfinite(oracle_force) || !std::isfinite(predicted_force) ||
@@ -4017,9 +4015,8 @@ double oieGpForceErrorTolerance(const GPNEBConfig& config,
     // ||F_true|| <= ||F_GP|| + ||F_true - F_GP||. This local error budget
     // tightens a false surrogate convergence; the outer oracle still
     // certifies every candidate. The configured floor bounds inner work.
-    return std::min(inner_tolerance,
-                    std::max(config.conv_tol / divisor,
-                             config.conv_tol - force_error));
+    return std::min(inner_tolerance, std::max(config.conv_tol / divisor,
+                                              config.conv_tol - force_error));
 }
 
 double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
