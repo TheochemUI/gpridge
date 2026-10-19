@@ -572,6 +572,12 @@ if(GPR_OPTIM_BUILD_TESTS)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endmacro()
 
+    add_executable(test_tile_product tests/gpr/linalg/TileProductTest.cpp)
+    target_link_libraries(test_tile_product PRIVATE Eigen3::Eigen GTest::gtest_main)
+    target_include_directories(test_tile_product PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(test_tile_product PRIVATE -UNDEBUG -ffp-contract=off)
+    add_test(NAME test_tile_product COMMAND test_tile_product)
+
     gpr_add_test(test_field tests/data_types/FieldTest.cpp)
     gpr_add_test(test_observation tests/data_types/ObservationTest.cpp)
     gpr_add_test(test_distance tests/gpr/auxiliary/DistanceTest.cpp)
