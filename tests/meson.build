@@ -155,6 +155,19 @@ else
     test_deps += gtest_proj.get_variable('gtest_main')
 endif
 
+tile_gtest = gtest
+if not tile_gtest.found()
+    tile_gtest = gtest_proj.get_variable('gtest_main')
+endif
+tile_product_test = executable(
+    'test_tile_product',
+    'gpr/linalg/TileProductTest.cpp',
+    dependencies: [eigen_dep, tile_gtest],
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
+test('test_tile_product', tile_product_test, env: test_env)
+
 if host_machine.system() == 'linux'
     likelihood_storage_test = executable(
         'test_likelihood_storage',
