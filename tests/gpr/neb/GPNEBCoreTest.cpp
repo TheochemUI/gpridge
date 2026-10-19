@@ -1950,3 +1950,16 @@ TEST(GPNEBTest, MeasuredForceMarginSurvivesUnmeasuredSurrogateSteps)
     EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.039),
                      config.conv_tol);
 }
+
+TEST(GPNEBTest, MeasuredForceMarginDoesNotExtrapolateFarFromStationarity)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.0514221;
+    config.gp_tol_divisor = 10.0;
+    gpr::neb::detail::OieMeasuredForceMargin margin;
+    margin.observe(9, 0.333952, 0.0449373);
+    EXPECT_DOUBLE_EQ(margin.tolerance(config, 9, config.conv_tol, 0.049),
+                     config.conv_tol);
+    margin.observe(9, 0.055, 0.006);
+    EXPECT_LT(margin.tolerance(config, 9, config.conv_tol, 0.049), 0.049);
+}
