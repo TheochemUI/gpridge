@@ -33,7 +33,15 @@ public:
     const bool cold=!gp_.hasBeenOptimized();
     gp_.setHyperparameters(observations_,configuration_,cold,cold,cold);
     gp_.optimize(observations_);
-    if(gp_.failedOptim()) throw std::runtime_error("LI-NEB GP fit failed");
+    if(!gp_.isDecomposedSuccessfully()) throw std::runtime_error("LI-NEB GP posterior factorization failed");
+    // A finite posterior supplies proposals. Hyperparameter stationarity is
+    // a separate diagnostic; path acceptance uses native energies and forces.
+    if(gp_.failedOptim()) {
+      std::vector<Eigen::VectorXd> training;
+      for(Eigen::Index row=0;row<observations_.R.rows();++row)
+        training.push_back(metric_.weighted(observations_.R.row(row).transpose()));
+      (void)evaluate(training);
+    }
   }
   std::vector<PotentialEvaluation> evaluate(const std::vector<Eigen::VectorXd>& q) {
     std::vector<PotentialEvaluation> values;
@@ -66,6 +74,7 @@ public:
       return result.allFinite();
     };
   }
+  bool hyperparametersConverged() const noexcept {return !gp_.failedOptim();}
   Eigen::Index observations() const {return observations_.R.rows();}
   std::size_t directionalPairTiles() const {
     return gp_.pair_local_directional_tiles_for_testing_;
