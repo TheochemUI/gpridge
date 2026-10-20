@@ -1,0 +1,4 @@
+[hssvd] cond(Psi)=1.000000 rank=30/0 nobs=35
+periodic=0 maximum_derivative_error=2.36371e-07 Hessian_norm=7.63514
+periodic=1 maximum_derivative_error=2.36053e-07 Hessian_norm=7.63511
+59 posterior curvature, unequal masses, linearity and periodic image checks pass
