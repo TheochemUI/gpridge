@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include "gpr/linalg/CanonicalTileKernels.h"
 #include "gpr/linalg/TileProduct.h"
@@ -224,4 +225,53 @@ TEST(TileProduct, IsolatedGramProductsMatchEveryEigenBit)
                                   bits(expected.data()[i]));
                 }
             }
+}
+
+TEST(TileProduct, PackedOperandsKeepEveryBitWithOffsetStridedResults)
+{
+    Eigen::setNbThreads(1);
+    std::uint64_t state = 0x7598d2394ba60c1eULL;
+    using Packed = Eigen::Map<Eigen::MatrixXd, Eigen::Aligned64>;
+    using Strided = Eigen::Map<Eigen::MatrixXd, 0, Eigen::OuterStride<>>;
+    alignas(64) std::array<double, 4096> left_data{}, right_data{}, expected_data{};
+    Packed left(left_data.data(), 64, 64);
+    Packed right(right_data.data(), 64, 64);
+    Packed expected(expected_data.data(), 64, 64);
+    Eigen::MatrixXd values(64, 64);
+    fill(values, state, 20);
+    left = values;
+    fill(values, state, 20);
+    right = values;
+    for (const int stride: {64, 65, 79, 2240}) {
+        for (int offset = 0; offset < 8; ++offset) {
+            for (const bool transpose: {false, true}) {
+                std::vector<double> storage(stride * 64 + 16, -0.125);
+                Strided actual(storage.data() + offset, 64, 64,
+                               Eigen::OuterStride<>(stride));
+                fill(values, state, 30);
+                actual = values;
+                expected = values;
+                for (int update = 0; update < 4; ++update) {
+                    gpr::linalg::portable_tiles::subtract(
+                        expected.data(), 64, left.data(), 64, right.data(), 64,
+                        64, 64, 64, transpose);
+                    gpr::linalg::portable_tiles::subtract(
+                        actual.data(), stride, left.data(), 64, right.data(), 64,
+                        64, 64, 64, transpose);
+                    for (int j = 0; j < 64; ++j)
+                        for (int i = 0; i < 64; ++i)
+                            ASSERT_EQ(bits(actual(i, j)), bits(expected(i, j)))
+                                << "stride=" << stride << " offset=" << offset
+                                << " transpose=" << transpose << " update=" << update
+                                << " row=" << i << " column=" << j;
+                }
+                for (std::size_t i = 0; i < storage.size(); ++i) {
+                    const auto relative = static_cast<std::ptrdiff_t>(i) - offset;
+                    const bool touched = relative >= 0 && relative / stride < 64 &&
+                                         relative % stride < 64;
+                    if (!touched) ASSERT_EQ(bits(storage[i]), bits(-0.125));
+                }
+            }
+        }
+    }
 }
