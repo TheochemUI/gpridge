@@ -37,8 +37,13 @@ direction is
 
 Only its component perpendicular to the band changes the shape. A tangential
 spring \(k(l_{j+1}-l_j)t_j\) controls spacing. The tangent points towards
-the higher-energy neighbouring image. At an equal-energy maximum the
-normalized sum of the adjacent unit chords supplies the symmetric tangent.
+the higher-energy neighbour on monotonic segments. At extrema, define
+\(d_-=q_j-q_{j-1}\), \(d_+=q_{j+1}-q_j\), and let
+\(\Delta_{\max},\Delta_{\min}\) be the larger and smaller adjacent
+absolute energy differences. If \(V_{j+1}>V_{j-1}\), normalize
+\(\Delta_{\max}d_++\Delta_{\min}d_-\); otherwise normalize
+\(\Delta_{\min}d_++\Delta_{\max}d_-\). These are raw chords, retaining
+their lengths. A flat-energy segment uses the sum of its two chords.
 
 The endpoints move along their energy contours. With
 \(n=\nabla V/|\nabla V|\) and inward spring pull \(p\), their search

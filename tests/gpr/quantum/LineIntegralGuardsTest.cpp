@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "gpr/quantum/GPLineIntegralNEB.h"
+#include <array>
 #include <iostream>
 using namespace gpr::quantum;using V=Eigen::VectorXd;
 int main(){try{
