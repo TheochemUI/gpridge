@@ -402,28 +402,40 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             throw std::logic_error(missing_panel);
         return row_slot;
     };
+    const bool in_place_full_tiles =
+        g.nb == 64 && portable_tiles::fullTileInPlaceAvailable();
     const auto updateTile = [&](int i, int j, int begin_step, int last_step) {
         if (lower_rhs && j > i) return;
         const int bi = g.span(i, n);
         const int bj = g.span(j, ncols);
         TileMap target = tileAt(B, lld_b, g, i, j, bi, bj);
-        AlignedTile result(target);
-        for (int update_step = begin_step; update_step <= last_step;
-             ++update_step) {
-            const Panel& p = panels[panelIndex(update_step)];
-            if (lower_rhs && j > p.k) continue;
-            const auto row_slot = panelRow(p, i);
-            const auto col_slot = static_cast<std::size_t>(j / g.npcol);
-            if (col_slot >= p.col_offset.size())
-                throw std::logic_error(missing_panel);
-            const int width = g.span(p.k, n);
-            const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> left(
-                p.panel + p.row_offset[row_slot], bi, width);
-            const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> right(
-                p.solved_store.data() + p.col_offset[col_slot], width, bj);
-            portable_tiles::subtractProduct(result.map(), left, right);
+        const auto apply = [&](auto&& result) {
+            for (int update_step = begin_step; update_step <= last_step;
+                 ++update_step) {
+                const Panel& p = panels[panelIndex(update_step)];
+                if (lower_rhs && j > p.k) continue;
+                const auto row_slot = panelRow(p, i);
+                const auto col_slot = static_cast<std::size_t>(j / g.npcol);
+                if (col_slot >= p.col_offset.size())
+                    throw std::logic_error(missing_panel);
+                const int width = g.span(p.k, n);
+                const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> left(
+                    p.panel + p.row_offset[row_slot], bi, width);
+                const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64> right(
+                    p.solved_store.data() + p.col_offset[col_slot], width, bj);
+                portable_tiles::subtractProduct(result, left, right);
+            }
+        };
+        const int last_panel = std::max(panels[panelIndex(begin_step)].k,
+                                        panels[panelIndex(last_step)].k);
+        if (in_place_full_tiles && bi == 64 && bj == 64 &&
+            g.span(last_panel, n) == 64) {
+            apply(target);
+        } else {
+            AlignedTile result(target);
+            apply(result.map());
+            target = result.map();
         }
-        target = result.map();
     };
     const auto applyRows = [&](const std::vector<int>& rows,
                                const std::vector<int>& cols, int begin_step,
@@ -1782,6 +1794,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
     // A_ij -= L_ik L_jk^T for the panels k in [k_first, k_last], ascending,
     // one whole-tile product per panel on one aligned copy of the tile.
     // `rows` is the panel whose row list `pairs` indexes.
+    const bool in_place_full_tiles =
+        g.nb == 64 && portable_tiles::fullTileInPlaceAvailable();
     const auto update = [&](int k_first, int k_last, const Panel& rows,
                             const std::vector<std::pair<int, int>>& pairs,
                             long u) {
@@ -1791,18 +1805,26 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
         const int bi = g.span(i, n);
         const int bj = g.span(j, n);
         TileMap target = tileAt(A, lld, g, i, j, bi, bj);
-        AlignedTile sum(target);
-        for (int k = k_first; k <= k_last; ++k) {
-            const Panel& p = panelOf(k);
-            const int bk = g.span(k, n);
-            const std::size_t q =
-                static_cast<std::size_t>((i - p.rows.front()) / g.nprow);
-            const AlignedMap left(p.row + p.row_offset[q], bi, bk);
-            const AlignedMap right(
-                p.col + p.col_slot[static_cast<std::size_t>(j)], bj, bk);
-            portable_tiles::subtractProduct<true>(sum.map(), left, right);
+        const auto apply = [&](auto&& sum) {
+            for (int k = k_first; k <= k_last; ++k) {
+                const Panel& p = panelOf(k);
+                const int bk = g.span(k, n);
+                const std::size_t q =
+                    static_cast<std::size_t>((i - p.rows.front()) / g.nprow);
+                const AlignedMap left(p.row + p.row_offset[q], bi, bk);
+                const AlignedMap right(
+                    p.col + p.col_slot[static_cast<std::size_t>(j)], bj, bk);
+                portable_tiles::subtractProduct<true>(sum, left, right);
+            }
+        };
+        if (in_place_full_tiles && bi == 64 && bj == 64 &&
+            g.span(k_last, n) == 64) {
+            apply(target);
+        } else {
+            AlignedTile sum(target);
+            apply(sum.map());
+            target = sum.map();
         }
-        target = sum.map();
     };
     // Factors the panels [k0, k_end) of a group whose columns hold every
     // update of the earlier groups. Each panel updates the later columns of
