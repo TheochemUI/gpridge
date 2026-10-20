@@ -428,13 +428,11 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                                const std::vector<int>& cols, int begin_step,
                                int last_step) {
         if (rows.empty() || cols.empty()) return;
-        const long count = static_cast<long>(rows.size()) *
-                           static_cast<long>(cols.size());
+        const long count =
+            static_cast<long>(rows.size()) * static_cast<long>(cols.size());
         parallelFor(count, [&](long u) {
-            const std::size_t qi =
-                static_cast<std::size_t>(u) / cols.size();
-            const std::size_t qj =
-                static_cast<std::size_t>(u) % cols.size();
+            const std::size_t qi = static_cast<std::size_t>(u) / cols.size();
+            const std::size_t qj = static_cast<std::size_t>(u) % cols.size();
             updateTile(rows[qi], cols[qj], begin_step, last_step);
         });
     };
@@ -487,9 +485,10 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             double* const data = prefetch_store[prefetch_set].reserve(total);
             for (int next = step; next < end; ++next) {
                 Panel& p = panels[panelIndex(next)];
-                p.panel = total > 0 ? data + factor_offsets[static_cast<std::size_t>(
-                                                     next % group)]
-                                    : nullptr;
+                p.panel = total > 0
+                              ? data + factor_offsets[static_cast<std::size_t>(
+                                           next % group)]
+                              : nullptr;
                 if (g.mycol != g.ownerCol(p.k)) continue;
                 const int bk = g.span(p.k, n);
                 for (std::size_t q = 0; q < p.active_rows.size(); ++q) {
@@ -742,8 +741,10 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
         std::vector<int> next_rows, rest_rows;
         for (int row: active_rows) {
             const int row_step = rowStep(row);
-            if (row_step < next_end) next_rows.push_back(row);
-            else rest_rows.push_back(row);
+            if (row_step < next_end)
+                next_rows.push_back(row);
+            else
+                rest_rows.push_back(row);
         }
         const std::vector<int> columns(active_cols.begin(), active_cols.end());
         applyRows(next_rows, columns, group_first, step);
