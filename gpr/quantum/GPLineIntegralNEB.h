@@ -49,6 +49,23 @@ public:
     }
     return values;
   }
+  // H_q v = M^(-1/2) H_x M^(-1/2) v. The prepared physical
+  // posterior includes its mean and residual; consume it before refitting.
+  GaussianProcessRegression::MeanHessianAction prepareHessian(const Eigen::VectorXd& q) {
+    Coord position(1,q.size());position.row(0)=metric_.physical(q).transpose();
+    auto physical=gp_.prepareMeanHessian(position);
+    if(!physical)return {};
+    const Eigen::VectorXd roots=metric_.roots();
+    return [physical=std::move(physical),roots](const Eigen::VectorXd& direction,
+        Eigen::VectorXd& result) {
+      if(direction.size()!=roots.size()||!direction.allFinite())return false;
+      const Eigen::VectorXd cartesian=direction.array()/roots.array();
+      Eigen::VectorXd response;
+      if(!physical(cartesian,response)||response.size()!=roots.size()||!response.allFinite())return false;
+      result=response.array()/roots.array();
+      return result.allFinite();
+    };
+  }
   Eigen::Index observations() const {return observations_.R.rows();}
   std::size_t directionalPairTiles() const {
     return gp_.pair_local_directional_tiles_for_testing_;
