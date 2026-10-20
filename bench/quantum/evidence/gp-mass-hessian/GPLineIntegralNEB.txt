@@ -1,0 +1,3 @@
+[hssvd] cond(Psi)=1.000000 rank=27/0 nobs=36
+direct_converged=1 direct_native_calls=1251 direct_seconds=0.000149283 gp_converged=1 gp_native_calls=37 gp_seconds=0.04327714 gp_refits=2 gp_predictions=1836 native_residual=9.93953886078266e-06 endpoint_error=2.97227665622969e-16 failure=
+6 molecular GP LI-NEB checks pass
