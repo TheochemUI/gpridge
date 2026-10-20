@@ -301,21 +301,26 @@ void exerciseSubstitutionGroups(DistributedState& st, int nb)
     const Mat inverse = refTrsm(
         tileUpper(lower, nb),
         refTrsm(lower, Mat::Identity(n, n), nb, true, true), nb, false, true);
-    for (int group: {1, 3, 8, 16}) {
-        canonical::choleskyPanelGroup().store(group);
-        int rhs_desc[9];
-        std::vector<double> work = st.scatter(rhs, n, ncols, rhs_desc);
-        canonical::solveLowerFactor(st, factor.data(), desc, work.data(),
-                                    rhs_desc, n, ncols);
-        check(sameBits(st.gather(work.data(), rhs_desc, n, ncols), expected, nb,
-                       false),
-              "grouped substitution preserves every result bit, group=" +
-                  std::to_string(group));
-        canonical::choleskyInverseLower(st, factor.data(), desc, n, work);
-        check(sameBits(st.gather(work.data(), desc, n, n), inverse, nb, true),
-              "grouped inverse preserves every result bit, group=" +
-                  std::to_string(group));
+    const int original_threads = gpr::linalg::tileThreadCount().load();
+    for (int threads: {1, 2, 3}) {
+        gpr::linalg::setTileThreads(threads);
+        for (int group: {1, 3, 8, 16}) {
+            canonical::choleskyPanelGroup().store(group);
+            int rhs_desc[9];
+            std::vector<double> work = st.scatter(rhs, n, ncols, rhs_desc);
+            canonical::solveLowerFactor(st, factor.data(), desc, work.data(),
+                                        rhs_desc, n, ncols);
+            check(sameBits(st.gather(work.data(), rhs_desc, n, ncols), expected, nb,
+                           false),
+                  "grouped substitution preserves every result bit, group=" +
+                      std::to_string(group) + " threads=" + std::to_string(threads));
+            canonical::choleskyInverseLower(st, factor.data(), desc, n, work);
+            check(sameBits(st.gather(work.data(), desc, n, n), inverse, nb, true),
+                  "grouped inverse preserves every result bit, group=" +
+                      std::to_string(group) + " threads=" + std::to_string(threads));
+        }
     }
+    gpr::linalg::setTileThreads(original_threads);
     canonical::choleskyPanelGroup().store(original);
 }
 
