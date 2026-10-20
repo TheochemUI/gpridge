@@ -14,6 +14,11 @@
 
 namespace gpr::linalg::portable_tiles {
 
+bool fullTileInPlaceAvailable() noexcept
+{
+    return canonical::wideTileProductAvailable();
+}
+
 void subtract(double* out, std::ptrdiff_t out_stride, const double* left,
               std::ptrdiff_t left_stride, const double* right,
               std::ptrdiff_t right_stride, std::ptrdiff_t rows,

@@ -21,6 +21,10 @@ namespace gpr::linalg::portable_tiles {
 // Only scalar buffers cross this boundary. The library's private Eigen
 // instantiations use compiled kernels independently of the caller's BLAS
 // configuration and cannot interpose on its decompositions.
+/// Whether full packed operands can update a strided result in place
+/// with the same arithmetic as a packed result.
+GPR_TILE_API bool fullTileInPlaceAvailable() noexcept;
+
 GPR_TILE_API void subtract(double* out, std::ptrdiff_t out_stride,
                            const double* left, std::ptrdiff_t left_stride,
                            const double* right, std::ptrdiff_t right_stride,
