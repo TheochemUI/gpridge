@@ -310,14 +310,17 @@ void exerciseSubstitutionGroups(DistributedState& st, int nb)
             std::vector<double> work = st.scatter(rhs, n, ncols, rhs_desc);
             canonical::solveLowerFactor(st, factor.data(), desc, work.data(),
                                         rhs_desc, n, ncols);
-            check(sameBits(st.gather(work.data(), rhs_desc, n, ncols), expected, nb,
-                           false),
+            check(sameBits(st.gather(work.data(), rhs_desc, n, ncols), expected,
+                           nb, false),
                   "grouped substitution preserves every result bit, group=" +
-                      std::to_string(group) + " threads=" + std::to_string(threads));
+                      std::to_string(group) +
+                      " threads=" + std::to_string(threads));
             canonical::choleskyInverseLower(st, factor.data(), desc, n, work);
-            check(sameBits(st.gather(work.data(), desc, n, n), inverse, nb, true),
-                  "grouped inverse preserves every result bit, group=" +
-                      std::to_string(group) + " threads=" + std::to_string(threads));
+            check(
+                sameBits(st.gather(work.data(), desc, n, n), inverse, nb, true),
+                "grouped inverse preserves every result bit, group=" +
+                    std::to_string(group) +
+                    " threads=" + std::to_string(threads));
         }
     }
     gpr::linalg::setTileThreads(original_threads);
