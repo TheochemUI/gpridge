@@ -1,0 +1,22 @@
+#+title: Mass-coordinate posterior curvature controls
+
+Terra 27190 exits zero. The C++ programs satisfy 59 posterior-Hessian,
+six GP LI-NEB, twelve periodic-observation and twenty-four membership
+checks. The Hessian test compares all six columns to independent
+posterior-gradient differences for two moving atoms of masses 2 and 5.
+It includes a displaced origin, an isolated cell, a skew-periodic cell
+and a lattice translation of one atom. The highest derivative errors
+are 2.36371e-7 and 2.36053e-7 in the two cases.
+
+The Hessian test is unchanged from 5b3b0a5ff. Wrapper 835390d87 separates
+hyperparameter stationarity from posterior factorization and requires
+finite training predictions if hyperparameters do not converge.
+=results.sha256= verifies the original test outputs and statuses;
+=source.sha256= identifies the shared header and unchanged test sources.
+The build links the GPR runtime with SHA-256
+a7449e6418c5a5de707d14125c67eca322fea27c14157df9e6fdd6b2c97e7d48,
+and minimage e5989802eb13edaa2bf0496941be666b1ddab994145ce33f08fd3889e2c412b4.
+
+These are analytic-potential and posterior-derivative checks. They are
+not material force measurements or a tunnelling rate. The full quantum
+suite retains its ArcTailOptimizerTest failure.
