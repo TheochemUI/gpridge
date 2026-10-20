@@ -38,6 +38,35 @@ int main(){try{
   check(path.converged);check(path.path[8][1]>0);check(path.path[8][1]<c);
   const auto orbit=lineIntegralOrbit(path,0.,64);
   check(orbit.period>0);check(orbit.abbreviatedAction>0);
+  // Unequal chord lengths distinguish raw-chord and unit-chord tangents.
+  std::vector<V> corner(3,V(2));corner[0]<<-1,0;corner[1]<<0,.2;corner[2]<<2,1;
+  V gradient(2);gradient<<.3,-.7;
+  for(const auto energies:{std::array<double,3>{.2,3.,.5},
+                           std::array<double,3>{.5,3.,.2},
+                           std::array<double,3>{2.,1.,3.},
+                           std::array<double,3>{1.,3.,1.},
+                           std::array<double,3>{.2,1.,3.},
+                           std::array<double,3>{3.,1.,.2}}) {
+    std::vector<PotentialEvaluation> measured;
+    for(double energy:energies) measured.push_back({energy,gradient});
+    const V minus=corner[1]-corner[0],plus=corner[2]-corner[1];
+    V tangent(2);
+    if(energies[0]<energies[1] && energies[1]<energies[2]) tangent=plus;
+    else if(energies[2]<energies[1] && energies[1]<energies[0]) tangent=minus;
+    else {
+      const double high=std::max(std::abs(energies[2]-energies[1]),std::abs(energies[0]-energies[1]));
+      const double low=std::min(std::abs(energies[2]-energies[1]),std::abs(energies[0]-energies[1]));
+      if(energies[2]>energies[0]) tangent=high*plus+low*minus;
+      else tangent=low*plus+high*minus;
+    }
+    tangent.normalize();
+    const double hbar=.7,xi=std::sqrt(2*energies[1])/hbar,spring=2.;
+    const V descent=-.5*(minus.norm()+plus.norm())/(hbar*hbar*xi)*gradient
+      -.5*xi*minus.normalized()+.5*xi*plus.normalized();
+    const V expected=descent-descent.dot(tangent)*tangent+spring*(plus.norm()-minus.norm())*tangent;
+    const auto evaluated=evaluateLineIntegralNEB(corner,measured,0.,spring,5.,hbar);
+    check((evaluated.force[1]-expected).norm()<2e-14);
+  }
   std::cout<<checks<<" SIDPP, fixed atoms, native refusal and corner-cutting checks pass\n";
   return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
