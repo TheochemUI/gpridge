@@ -1,0 +1,7 @@
+images=9 converged=1 iterations=193 native_calls=1746 residual=9.98050217543261e-08 endpoint_error=9.67700760643126e-10 failure=
+action=6.22310114477108 period=6.43956079001956 exact=6.28318530717959 seconds=0.000277735
+images=17 converged=1 iterations=268 native_calls=4573 residual=8.69169723912058e-08 endpoint_error=7.27791517713309e-10 failure=
+action=6.26782874384895 period=6.33667664070148 exact=6.28318530717959 seconds=0.000623269
+images=33 converged=1 iterations=360 native_calls=11913 residual=9.54208573179984e-08 endpoint_error=7.47718400211873e-10 failure=
+action=6.27927748305372 period=6.30181731941905 exact=6.28318530717959 seconds=0.001697993
+281 LI-NEB rotation, native convergence, forbidden-region and orbit checks pass
