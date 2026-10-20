@@ -2061,7 +2061,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             const auto report = funcmin::annealMapStage(
                 opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                 parameters_cf, objective, callback, map_objective_config,
-                anneal_lower, anneal_upper, stage, report_level);
+                anneal_lower, anneal_upper, stage,
+                optimizer_settings.common.report_level);
             last_anneal_stage_.ran = report.ran;
             last_anneal_stage_.failed = report.failed;
             last_anneal_stage_.improved = report.improved;
