@@ -46,10 +46,24 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
   for(std::size_t j=1;j+1<n;++j) {
     const Eigen::VectorXd left=(q[j]-q[j-1])/length[j-1];
     const Eigen::VectorXd right=(q[j+1]-q[j])/length[j];
-    Eigen::VectorXd tangent=values[j+1].energy>values[j-1].energy ? right : left;
-    // A symmetric maximum has no unique uphill neighbour.
-    if(values[j+1].energy==values[j-1].energy && (left+right).norm()>1e-14)
-      tangent=(left+right).normalized();
+    const double lower=values[j-1].energy,current=values[j].energy,upper=values[j+1].energy;
+    Eigen::VectorXd tangent;
+    if(upper>current && current>lower) tangent=q[j+1]-q[j];
+    else if(upper<current && current<lower) tangent=q[j]-q[j-1];
+    else {
+      // The improved NEB tangent weights raw chords at an extremum.
+      const double largest=std::max(std::abs(upper-current),std::abs(lower-current));
+      const double smallest=std::min(std::abs(upper-current),std::abs(lower-current));
+      if(largest==0) tangent=q[j+1]-q[j-1];
+      else if(upper>lower)
+        tangent=(q[j+1]-q[j])+(smallest/largest)*(q[j]-q[j-1]);
+      else
+        tangent=(smallest/largest)*(q[j+1]-q[j])+(q[j]-q[j-1]);
+    }
+    const double tangentNorm=tangent.norm();
+    if(!(tangentNorm>0) || !std::isfinite(tangentNorm))
+      throw std::domain_error("A finite nonzero LI-NEB tangent is required");
+    tangent/=tangentNorm;
     const Eigen::VectorXd gradient=-.5*(length[j-1]+length[j])/
         (hbar*hbar*xi[j])*values[j].gradient
         -.5*(xi[j]+xi[j-1])*left+.5*(xi[j+1]+xi[j])*right;
