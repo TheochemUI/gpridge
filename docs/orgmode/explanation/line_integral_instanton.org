@@ -152,10 +152,21 @@ Terra Slurm measurements are frozen in =bench/quantum/evidence/line-integral/=.
 The molecular-GP comparison uses a three-coordinate barrier with two fixed
 neighbouring atoms and coordinate masses of 2. Both searches require native
 force below \(10^{-5}\) and endpoint energy error below \(10^{-7}\).
-Direct LI-NEB takes 1287 native evaluations; the GP-assisted search takes 37
-and two GP fits. This is a 34.8-fold reduction in native calls. Wall times
-are 0.000278 s and 0.065805 s on the cheap analytic potential: the GP overhead
+The improved-tangent measurement in
+=bench/quantum/evidence/line-integral-tangent/= uses 1251 native evaluations
+for direct LI-NEB, versus 37 and two fits for the GP-assisted search.
+The native-call ratio is 33.8. Wall times are 0.000266384 s and 0.351174431 s
+on the cheap analytic potential: the GP overhead
 is visible, and this measurement does not establish a CPMD wall-time speedup.
+
+The three fixed-energy test programs satisfy 281, 37 and six checks.
+Six force checks distinguish the improved raw-chord tangent from selecting
+only one neighbour or combining unit chords. They cover asymmetric maxima,
+an asymmetric minimum, equal-energy neighbours, both monotonic orientations,
+unequal chord lengths and hbar=0.7. A separate build with the unchanged
+tangent rejects the first added force check. Its nonzero exit is the expected
+negative-control result. The full affected quantum suite retains a failure
+in =ArcTailOptimizerTest=; these measurements do not assert suite acceptance.
 
 The independent two-dimensional checks cover rotation, action and period
 against a parabolic barrier, and convergence with 9, 17 and 33 spatial images.
