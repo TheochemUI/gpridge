@@ -194,3 +194,36 @@ native path. The proposal test reduces native evaluations from 85 to 34
 with an exact surrogate and also verifies rejection of a hostile proposal.
 That test measures the proposal interface; it is separate from the
 molecular-GP benchmark.
+
+* Consistent posterior curvature in mass coordinates
+
+For physical coordinates x=x_ref+M^(-1/2)q, the chain rule gives
+
+\[
+ \nabla_q V=M^{-1/2}\nabla_x V,\qquad
+ H_q v=M^{-1/2}H_x(M^{-1/2}v).
+\]
+
+=LineIntegralGPModel::prepareHessian(q)= prepares this linear action from
+=GaussianProcessRegression::prepareMeanHessian=. It differentiates the
+physical posterior, including its mean and residual. The fitted model
+must remain unchanged while the action is consumed. Nonfinite or wrongly
+sized directions return failure. The operator supplies surrogate search
+curvature; it is not a measured native fluctuation Hessian.
+
+Posterior factorization and hyperparameter stationarity have separate
+roles. A finite, factorized posterior can supply path proposals when its
+hyperparameter optimizer reaches a limit. The wrapper checks all training
+predictions in that case, and =hyperparametersConverged()= retains the
+optimization diagnostic. Failed factorization still refuses a model.
+Every path acceptance and convergence decision uses native forces.
+
+The independent C++ curvature control retains two moving atoms with
+masses 2 and 5, a displaced coordinate origin, and both isolated and
+skew-periodic cells. Its 59 assertions compare every mass-coordinate
+Hessian column against differences of the posterior gradient, check
+linearity and symmetry, and translate one atom by a cell lattice vector.
+Terra validation 27190 measures maximum derivative errors 2.36371e-7
+and 2.36053e-7 for the isolated and periodic cases. The three existing
+GP path programs retain their six, twelve and twenty-four successes.
+The full quantum suite retains the =ArcTailOptimizerTest= failure.
