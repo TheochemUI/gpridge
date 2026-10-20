@@ -347,8 +347,9 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
         exact || single || max_prefetch > std::numeric_limits<int>::max()
             ? 1
             : requested_group;
-    // Lookahead is the group > 1 schedule only. group == 1 keeps one panel.
-    const bool lookahead = group > 1;
+    // Overlap needs a worker while the caller solves the next group. A
+    // single-threaded rank updates all trailing rows before reusing panels.
+    const bool lookahead = group > 1 && tileThreadCount().load() > 1;
     const auto panelIndex = [group, lookahead](int update_step) {
         const int set = lookahead ? (update_step / group) % 2 : 0;
         return static_cast<std::size_t>(set * group + update_step % group);
@@ -369,7 +370,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     if (group > 1) {
         const auto local_cols = (col_tiles + g.npcol - 1LL) / g.npcol;
         const long double bytes =
-            2.0L * static_cast<long double>(group) *
+            (lookahead ? 2.0L : 1.0L) * static_cast<long double>(group) *
             (local_rows + 1 + local_cols) *
             ((static_cast<std::int64_t>(g.nb) * g.nb + 7) / 8 * 8) *
             sizeof(double);
@@ -481,7 +482,7 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                 }
                 counts[owner] = static_cast<int>(total) - displacements[owner];
             }
-            const int prefetch_set = (step / group) % 2;
+            const int prefetch_set = lookahead ? (step / group) % 2 : 0;
             double* const data = prefetch_store[prefetch_set].reserve(total);
             for (int next = step; next < end; ++next) {
                 Panel& p = panels[panelIndex(next)];
@@ -732,6 +733,10 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                 if (rowStep(i) >= group_end) return;
                 updateTile(i, j, step, step);
             });
+            continue;
+        }
+        if (!lookahead) {
+            applyRows(active_rows, active_cols, group_first, step);
             continue;
         }
         // Far rows of the previous group must hold that group's panels before
