@@ -438,18 +438,10 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             updateTile(rows[qi], cols[qj], begin_step, last_step);
         });
     };
-    // TileBackground is not movable. finish() then reset() drops it; reset
-    // after a throwing finish() still runs on the way out.
     std::unique_ptr<TileBackground> trailing;
     const auto joinTrailing = [&] {
-        if (!trailing) return;
-        try {
-            trailing->finish();
-        } catch (...) {
-            trailing.reset();
-            throw;
-        }
-        trailing.reset();
+        auto job = std::move(trailing);
+        if (job) job->finish();
     };
 
     for (int step = 0; step < row_tiles; ++step) {
@@ -716,41 +708,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             }
             continue;
         }
-        // One panel, one store. This is the whole schedule for group == 1,
-        // including a single right-hand-side column: every trailing row is
-        // updated before the next step's broadcast.
         if (group == 1) {
-            const long updates = static_cast<long>(active_rows.size()) *
-                                 static_cast<long>(active_cols.size());
-            parallelFor(updates, [&](long u) {
-                const std::size_t qi =
-                    static_cast<std::size_t>(u) / active_cols.size();
-                const std::size_t qj =
-                    static_cast<std::size_t>(u) % active_cols.size();
-                const int i = active_rows[qi];
-                const int j = active_cols[qj];
-                if (lower_rhs && j > i) return;
-                const int bi = g.span(i, n);
-                const int bj = g.span(j, ncols);
-                TileMap target = tileAt(B, lld_b, g, i, j, bi, bj);
-                AlignedTile result(target);
-                if (!(lower_rhs && j > current.k)) {
-                    const int width = g.span(current.k, n);
-                    const auto row_slot = static_cast<std::size_t>(
-                        (i - current.active_rows.front()) / g.nprow);
-                    const auto col_slot =
-                        static_cast<std::size_t>(j / g.npcol);
-                    const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64>
-                        left(current.panel + current.row_offset[row_slot], bi,
-                             width);
-                    const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64>
-                        right(current.solved_store.data() +
-                                  current.col_offset[col_slot],
-                              width, bj);
-                    portable_tiles::subtractProduct(result.map(), left, right);
-                }
-                target = result.map();
-            });
+            applyRows(active_rows, active_cols, step, step);
             continue;
         }
         const int group_first = step - step % group;
@@ -771,27 +730,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     static_cast<std::size_t>(u) % active_cols.size();
                 const int i = active_rows[qi];
                 const int j = active_cols[qj];
-                if (lower_rhs && j > i) return;
                 if (rowStep(i) >= group_end) return;
-                const int bi = g.span(i, n);
-                const int bj = g.span(j, ncols);
-                TileMap target = tileAt(B, lld_b, g, i, j, bi, bj);
-                AlignedTile result(target);
-                const Panel& p = panels[panelIndex(step)];
-                if (!(lower_rhs && j > p.k)) {
-                    const int width = g.span(p.k, n);
-                    const auto row_slot = static_cast<std::size_t>(
-                        (i - p.active_rows.front()) / g.nprow);
-                    const auto col_slot =
-                        static_cast<std::size_t>(j / g.npcol);
-                    const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64>
-                        left(p.panel + p.row_offset[row_slot], bi, width);
-                    const Eigen::Map<const Eigen::MatrixXd, Eigen::Aligned64>
-                        right(p.solved_store.data() + p.col_offset[col_slot],
-                              width, bj);
-                    portable_tiles::subtractProduct(result.map(), left, right);
-                }
-                target = result.map();
+                updateTile(i, j, step, step);
             });
             continue;
         }
