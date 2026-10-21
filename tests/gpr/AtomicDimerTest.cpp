@@ -10040,7 +10040,8 @@ TEST_F(AtomicDimerTest, HigherOrderRestartUsesThePhysicalMassMetric)
     verifyMeasuredFallbackConsumesFittedCurvature(true, false, true, true);
 }
 
-void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement)
+void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement,
+                                                    double max_step)
 {
     // A saddle ridge with a flat second negative mode. Along the unit
     // directions v and w of the vibrational space the energy is
@@ -10056,7 +10057,7 @@ void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement)
     initializeTriatomicDimerForHssvdTest(dimer, reference);
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.dimer_sep = 1e-3;
-    dimer.transition_param.max_step_length = 0.01;
+    dimer.transition_param.max_step_length = max_step;
     dimer.stop_citeria_dimer.force = 1e-5;
     dimer.atoms_config.atomic_masses = Eigen::Vector3d::Ones();
     const Eigen::Index dof = reference.cols();
@@ -10129,6 +10130,14 @@ TEST_F(AtomicDimerTest, SoftSecondModeRefinementReachesTheIndexOneSaddle)
 TEST_F(AtomicDimerTest, SoftSecondModeRefinementMeasuresAnIncompleteMidpoint)
 {
     verifySoftSecondModeRefinement(true);
+}
+
+TEST_F(AtomicDimerTest, SoftSecondModeRefinementRecoversAfterForceRejection)
+{
+    // The initial trial crosses the quartic valley and exceeds the force
+    // guard. Smaller measured steps must recover its minimum within the
+    // same iteration bound and force tolerance.
+    verifySoftSecondModeRefinement(false, 0.1);
 }
 
 void AtomicDimerTest::verifyIdenticalMidpointRetainsFittedModel(bool supplied)
