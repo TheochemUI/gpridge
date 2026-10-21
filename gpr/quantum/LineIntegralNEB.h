@@ -13,6 +13,7 @@ namespace gpr::quantum {
 struct LineIntegralNEBState {
   std::vector<Eigen::VectorXd> force;
   double abbreviatedAction{}, maximumForce{}, endpointEnergyError{};
+  bool turningOrientationsQualified{};
 };
 namespace detail {
 inline Eigen::VectorXd lineIntegralUnitTangent(const std::vector<Eigen::VectorXd>& q,
@@ -62,7 +63,7 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
         throw std::domain_error("Distinct finite adjacent LI-NEB images required");
     }
   }
-  LineIntegralNEBState out;
+  LineIntegralNEBState out;out.turningOrientationsQualified=true;
   out.force.resize(n);
   JacobiPathEvaluation exact;
   if(action==LineIntegralAction::LinearPotential){
@@ -91,6 +92,7 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
     if(!(norm>0)) throw std::domain_error("Turning contour requires a nonzero endpoint gradient");
     const Eigen::VectorXd normal=values[j].gradient/norm;
     const Eigen::VectorXd pull=spring*(q[j==0?1:n-2]-q[j]);
+    out.turningOrientationsQualified=out.turningOrientationsQualified&&normal.dot(pull)>0;
     // Knarr's contour endpoint uses force/|force|, hence this minus sign
     // with the positive energy gradient drives V towards E on either side.
     out.force[j]=pull-pull.dot(normal)*normal-contour*(values[j].energy-energy)*normal;
@@ -215,6 +217,9 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     if(retain) retain(result);
     if(result.state.maximumForce<options.forceTolerance &&
        result.state.endpointEnergyError<options.energyTolerance) {
+      if(!result.state.turningOrientationsQualified){
+        result.failure="LI-NEB turning orientation does not enter the forbidden region";return result;
+      }
       result.converged=true;return result;
     }
     if(iteration==options.maximumIterations) break;
@@ -279,6 +284,13 @@ inline LineIntegralOrbit lineIntegralOrbit(const LineIntegralNEBResult& result,
   for(auto j:{std::size_t(0),values.size()-1}) {
     if(std::abs(values[j].energy-energy)>tolerance)
       throw std::domain_error("LI-NEB turning energy is not qualified");
+    const auto neighbour=j==0?std::size_t(1):values.size()-2;
+    if(result.path[j].size()<1||result.path[neighbour].size()!=result.path[j].size()||
+       values[j].gradient.size()!=result.path[j].size()||!values[j].gradient.allFinite()||
+       !result.path[j].allFinite()||!result.path[neighbour].allFinite())
+      throw std::invalid_argument("Finite matching LI-NEB turning coordinates and gradients required");
+    if(!(values[j].gradient.dot(result.path[neighbour]-result.path[j])>0))
+      throw std::domain_error("LI-NEB turning orientation does not enter the forbidden region");
     values[j].energy=energy;
   }
   std::vector<double> cumulative{0.};
