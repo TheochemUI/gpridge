@@ -19,6 +19,13 @@ public:
   }
   // Loading owned native observations does not optimize hyperparameters.
   // A changed data set must be fitted before any prediction is consumed.
+  std::vector<PotentialEvaluation> observeNativeBatch(
+      const std::vector<Eigen::VectorXd>& q,const LineIntegralNEBBatch& native) {
+    if(!native)throw std::invalid_argument("Native batch callback required");
+    auto values=native(q);
+    addObservations(q,values);
+    return values;
+  }
   std::size_t addObservations(const std::vector<Eigen::VectorXd>& q,
       const std::vector<PotentialEvaluation>& values) {
     if(q.size()!=values.size()) throw std::invalid_argument("Matching native GP observations required");
