@@ -8,7 +8,7 @@ namespace gpr::quantum {
 struct ThermalJacobiPeriod {
   double energy{},logEnergy{},tailHalfDuration{},oneWayArcTime{};
   double abbreviatedAction{},canonicalAction{},period{},periodResidual{};
-  double outerContourEnergyError{},matchingEnergyError{},outerTurningDisplacement{};
+  double outerContourEnergyError{},matchingEnergyError{},outerTurningDisplacement{},cutMomentumResidual{};
   Eigen::VectorXd tailMomentum,outerTurningPoint;
 };
 
@@ -73,6 +73,8 @@ inline ThermalJacobiPeriod matchThermalJacobiPeriod(
     out.outerContourEnergyError=std::abs(native.back().energy-harmonic.energy);
     out.matchingEnergyError=std::abs(native.front().energy-cutEnergy);
     out.tailMomentum=harmonic.momentum;out.outerTurningPoint=turning;
+    const Eigen::VectorXd tangent=(path[1]-path.front()).normalized();
+    out.cutMomentumResidual=(harmonic.momentum-std::sqrt(2*(native.front().energy-harmonic.energy))*tangent).norm();
     out.outerTurningDisplacement=(turning-path.back()).norm();
     return out;
   };

@@ -27,6 +27,7 @@ int main(){try{
     check(std::abs(matched.periodResidual)<1e-10*period,"Thermal period equation is not satisfied");
     check(matched.tailHalfDuration>0&&matched.oneWayArcTime>0,"Thermal arc and dwell times must be positive");
     check(matched.outerTurningPoint[0]>.2&&matched.outerTurningPoint[0]<.4,"Outer contour must lie on the measured descending chord");
+    check(matched.cutMomentumResidual<1e-14,"The full cut momentum must match the harmonic tail");
     check(matched.matchingEnergyError<1e-16,"The tail must retain its native cut mismatch diagnostic");
     check(std::isfinite(matched.canonicalAction)&&std::isfinite(matched.logEnergy),"Thermal action or log energy is nonfinite");
     check(std::abs(matched.canonicalAction-matched.abbreviatedAction-period*matched.energy)<1e-15,
