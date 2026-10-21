@@ -10041,7 +10041,8 @@ TEST_F(AtomicDimerTest, HigherOrderRestartUsesThePhysicalMassMetric)
 }
 
 void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement,
-                                                    double max_step)
+                                                    double max_step,
+                                                    double quartic)
 {
     // A saddle ridge with a flat second negative mode. Along the unit
     // directions v and w of the vibrational space the energy is
@@ -10067,7 +10068,8 @@ void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement,
     const Eigen::VectorXd v = physical.col(0).normalized();
     const Eigen::VectorXd w = physical.col(1).normalized();
     const Eigen::VectorXd u = physical.col(2).normalized();
-    constexpr double a = 1.0, eps = 0.02, q = 0.5, b = 1e-4, stiff = 2.0;
+    constexpr double a = 1.0, eps = 0.02, b = 1e-4, stiff = 2.0;
+    const double q = quartic;
     std::size_t calls = 0;
     std::size_t origin_calls = 0;
     pot::PotentialWrapper oracle([&](long n, const double* positions,
@@ -10138,6 +10140,14 @@ TEST_F(AtomicDimerTest, SoftSecondModeRefinementRecoversAfterForceRejection)
     // guard. Smaller measured steps must recover its minimum within the
     // same iteration bound and force tolerance.
     verifySoftSecondModeRefinement(false, 0.1);
+}
+
+TEST_F(AtomicDimerTest, SoftSecondModeRefinementCrossesAWideQuarticValley)
+{
+    // A smaller quartic coefficient puts the index-one point near -sqrt(0.1).
+    // Force rejection near the starting ridge must not fix every subsequent
+    // step to that ridge's small admissible displacement.
+    verifySoftSecondModeRefinement(false, 0.1, 0.2);
 }
 
 void AtomicDimerTest::verifyIdenticalMidpointRetainsFittedModel(bool supplied)

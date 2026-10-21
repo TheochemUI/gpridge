@@ -634,7 +634,9 @@ public:
     /// lowest mode and minimize along all others, with a Bofill update of a
     /// mass-weighted model from each measured gradient, rigid motion
     /// projected at the current geometry, and a Cartesian trust radius of
-    /// four translation limits. They stop once the model has index one and
+    /// at most four translation limits. Rejected steps contract the radius;
+    /// measured gradient-change agreement can restore it. The steps stop
+    /// once the model has index one and
     /// the measured force is inside the tolerance, or after 4 * 3N steps.
     /// One oracle call per step; the probes stay out of the training set,
     /// the end point becomes its only new row, and the next execute starts
