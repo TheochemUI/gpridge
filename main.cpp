@@ -866,8 +866,9 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("BOOL")
                    .help("measure the Hessian index at a force-converged "
                          "point inside the search and leave a higher-index "
-                         "point; false stops at force convergence; default "
-                         "true")
+                         "point; false retains force and dimer-mode "
+                         "convergence without transverse index checks; "
+                         "default true")
                    .handler([&](std::string_view value) {
                        if (value != "true" && value != "false")
                            throw std::invalid_argument(

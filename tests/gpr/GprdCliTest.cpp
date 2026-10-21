@@ -1132,6 +1132,22 @@ TEST(GprdCliTest, CompleteStencilOwnsTerminalIndexRecovery)
     EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
 }
 
+TEST(GprdCliTest, ExplicitlyDisablesOptionalIndexMeasurements)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--dimer-index-recovery"),
+        const_cast<char*>("false"),
+    };
+    const CliArgs cli = parseCli(static_cast<int>(argv.size()), argv.data());
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
+    EXPECT_TRUE(cli.oracle_stencil_output.empty());
+}
+
 TEST(GprdCliTest, DefaultCholeskyConditionsCloseAtomTrainingRows)
 {
     atmd::AtomicDimer dimer;
