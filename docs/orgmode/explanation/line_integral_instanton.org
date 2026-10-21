@@ -227,3 +227,34 @@ Terra validation 27190 measures maximum derivative errors 2.36371e-7
 and 2.36053e-7 for the isolated and periodic cases. The three existing
 GP path programs retain their six, twelve and twenty-four successes.
 The full quantum suite retains the =ArcTailOptimizerTest= failure.
+
+* Turning direction and independent orbit qualification
+
+A stationary contour force only aligns the endpoint link with the energy
+normal. It does not choose the sign of that alignment. For the band to
+enter the forbidden region, its inward endpoint displacements must satisfy
+\[
+ \nabla V(q_a)\cdot(q_1-q_a)>0,\qquad
+ \nabla V(q_b)\cdot(q_{N-1}-q_b)>0.
+\]
+=LineIntegralNEBState::turningOrientationsQualified= records this necessary
+condition. Direct and GP-assisted convergence require it together with the
+unchanged force and contour-energy tolerances. Searches with nonzero
+residual may rotate their endpoints. A stationary reversed band returns
+nonconvergence; =lineIntegralOrbit= independently checks the native
+coordinates and gradients rather than trusting a stored convergence flag.
+
+A smooth counterexample is
+\[
+ V(x,y)=-5x^3+\frac{15}{2}x^2-x-\frac12+\frac12y^2,
+ \quad E=0,
+ \quad q_a=(0,-1),\ q_1=(1,0),\ q_b=(0,1).
+\]
+Its nodal energies are (0,1,0). Both action quadratures have zero projected
+nodal force, but each inward energy derivative is -2. Along the first link,
+V(q_a+0.1(q_1-q_a))=-1/8: the link enters the allowed region. The 27 checks
+in =LineIntegralTurningOrientationTest= exercise this polynomial, direct
+and GP searches, native-call bounds, independent orbit refusal and valid
+turns for both quadratures. Positive endpoint derivatives do not prove
+that every point between nodes lies in the forbidden region; native mesh
+refinement remains necessary.
