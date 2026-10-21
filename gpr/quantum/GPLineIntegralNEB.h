@@ -208,8 +208,12 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     }
     current.state=measured(current.path,current.native);
     current.converged=current.state.maximumForce<options.path.forceTolerance &&
-        current.state.endpointEnergyError<options.path.energyTolerance;
+        current.state.endpointEnergyError<options.path.energyTolerance&&current.state.turningOrientationsQualified;
     if(retain) retain(result);
+    if(!current.state.turningOrientationsQualified&&current.state.maximumForce<options.path.forceTolerance&&
+       current.state.endpointEnergyError<options.path.energyTolerance){
+      current.failure="LI-NEB turning orientation does not enter the forbidden region";return result;
+    }
     if(current.converged) {current.failure.clear();return result;}
     if(outer==options.maximumOuterIterations) break;
     model.refit(measuredPoints,measuredValues);++result.refits;
