@@ -489,3 +489,20 @@ every Jacobian block with finite differences and solve a rotated cubic
 bounce with a transverse anharmonic mode. Action mesh comparisons, matching
 radius checks and physical fluctuations remain separate from a stationary
 spatial solution. The time-domain optimizer has its own test status.
+
+* Native-band acceptance during GP line-integral searches
+=GPLineIntegralNEBOptions::proposalAcceptance= controls intermediate native
+bands. Its default, =LineIntegralProposalAcceptance::ForceDescent=, retains
+a proposal only when its actual native maximum force decreases.
+=LineIntegralProposalAcceptance::AdmissibleBand= retains a band whose native
+energies and gradients satisfy the forbidden-region and endpoint-normal
+requirements, then fits the measured observations for the following search.
+Its native force can rise while the model learns the sampled region.
+
+Both policies apply the same final native force and turning-energy
+thresholds. Every returned observation, including rejected proposals and
+contour corrections, belongs to the training data. An intermediate band
+with a lower action or a stationary surrogate supplies no converged orbit
+or rate. =GPLineIntegralAcceptanceTest= checks both policies against a
+biased surrogate, requires a genuine intermediate native force increase in
+the admissible-band case, and compares the final action and period.
