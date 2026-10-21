@@ -4,6 +4,7 @@
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/auxiliary/MinImage.h"
+#include <numeric>
 
 namespace gpr::quantum {
 // The molecular GP is the joint energy/gradient model used by GPNEB. Its
@@ -30,7 +31,7 @@ public:
   std::size_t addObservations(const std::vector<Eigen::VectorXd>& q,
       const std::vector<PotentialEvaluation>& values) {
     if(q.size()!=values.size()) throw std::invalid_argument("Matching native GP observations required");
-    const auto before=observations_.R.rows();
+    const auto before=archive_.R.rows();
     for(std::size_t j=0;j<q.size();++j) {
       const Eigen::VectorXd x=metric_.physical(q[j]);
       if(hasPhysicalObservation(x)) continue;
@@ -39,14 +40,56 @@ public:
       one.G.resize(1,x.size());one.G.row(0)=(metric_.roots().array()*values[j].gradient.array()).matrix().transpose();
       one.E.resize(1,1);one.E(0,0)=values[j].energy;
       fitted_=false;
-      if(observations_.R.rows()==0) observations_=one;
-      else observations_.append(one);
+      if(archive_.R.rows()==0) archive_=one;
+      else archive_.append(one);
     }
-    return static_cast<std::size_t>(observations_.R.rows()-before);
+    return static_cast<std::size_t>(archive_.R.rows()-before);
   }
   void refit(const std::vector<Eigen::VectorXd>& q,
       const std::vector<PotentialEvaluation>& values) {
     addObservations(q,values);
+    observations_=archive_;
+    fit();
+  }
+  // Native ownership spans the archive. A bounded posterior retains every
+  // requested site and fills its remaining rows by mass-metric proximity.
+  void refitLocal(const std::vector<Eigen::VectorXd>& q,
+      const std::vector<PotentialEvaluation>& values,std::size_t maximumSites) {
+    if(q.empty()||maximumSites==0)throw std::invalid_argument("Local GP fitting requires sites and a positive budget");
+    addObservations(q,values);
+    std::vector<Eigen::VectorXd> physical;
+    for(const auto& point:q)physical.push_back(metric_.physical(point));
+    std::vector<Eigen::Index> selected;
+    std::vector<bool> required(archive_.R.rows(),false);
+    for(const auto& point:physical)for(Eigen::Index row=0;row<archive_.R.rows();++row)
+      if(samePhysical(archive_.R.row(row).transpose(),point)){
+        if(!required[row]){selected.push_back(row);required[row]=true;}break;
+      }
+    if(selected.size()>maximumSites)throw std::invalid_argument("Local GP budget cannot exclude a requested native site");
+    std::vector<std::pair<double,Eigen::Index>> candidates;
+    for(Eigen::Index row=0;row<archive_.R.rows();++row)if(!required[row]){
+      double distance=std::numeric_limits<double>::infinity();
+      const Eigen::VectorXd site=archive_.R.row(row).transpose();
+      for(const auto& point:physical){
+        const auto delta=geometry::flatMinimumImageDisplacement(&box_,site,point);
+        distance=std::min(distance,(delta.array()*metric_.roots().array()).matrix().squaredNorm());
+      }
+      candidates.emplace_back(distance,row);
+    }
+    std::stable_sort(candidates.begin(),candidates.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+    for(const auto& candidate:candidates){if(selected.size()==maximumSites)break;selected.push_back(candidate.second);}
+    observations_.R.resize(selected.size(),archive_.R.cols());
+    observations_.G.resize(selected.size(),archive_.G.cols());
+    observations_.E.resize(selected.size(),archive_.E.cols());
+    for(std::size_t row=0;row<selected.size();++row){
+      observations_.R.row(row)=archive_.R.row(selected[row]);
+      observations_.G.row(row)=archive_.G.row(selected[row]);
+      observations_.E.row(row)=archive_.E.row(selected[row]);
+    }
+    fit();
+  }
+private:
+  void fit() {
     if(observations_.R.rows()==0)throw std::invalid_argument("At least one native GP observation required");
     fitted_=false;
     const bool cold=!gp_.hasBeenOptimized();
@@ -63,6 +106,7 @@ public:
       (void)evaluate(training);
     }
   }
+public:
   std::vector<PotentialEvaluation> evaluate(const std::vector<Eigen::VectorXd>& q) {
     if(!q.empty()&&!fitted_)throw std::logic_error("Native GP observations require fitting before prediction");
     std::vector<PotentialEvaluation> values;
@@ -97,7 +141,15 @@ public:
     };
   }
   bool hyperparametersConverged() const noexcept {return fitted_&&!gp_.failedOptim();}
-  Eigen::Index observations() const {return observations_.R.rows();}
+  Eigen::Index observations() const {return archive_.R.rows();}
+  Eigen::Index fittedObservations() const {return fitted_?observations_.R.rows():0;}
+  bool hasFittedObservation(const Eigen::VectorXd& q) const {
+    if(!fitted_)return false;
+    const auto x=metric_.physical(q);
+    for(Eigen::Index row=0;row<observations_.R.rows();++row)
+      if(samePhysical(observations_.R.row(row).transpose(),x))return true;
+    return false;
+  }
   std::size_t directionalPairTiles() const {
     return gp_.pair_local_directional_tiles_for_testing_;
   }
@@ -108,20 +160,22 @@ public:
   }
 private:
   bool hasPhysicalObservation(const Eigen::VectorXd& x) const {
-    for(Eigen::Index row=0;row<observations_.R.rows();++row){
-      const Eigen::VectorXd previous=observations_.R.row(row).transpose();
-      const auto delta=geometry::flatMinimumImageDisplacement(&box_,previous,x);
-      const double scale=std::max({1.,previous.cwiseAbs().maxCoeff(),x.cwiseAbs().maxCoeff()});
-      const double tolerance=std::max(1e-12,128*std::numeric_limits<double>::epsilon()*scale);
-      if(delta.cwiseAbs().maxCoeff()<=tolerance) return true;
-    }
+    for(Eigen::Index row=0;row<archive_.R.rows();++row)
+      if(samePhysical(archive_.R.row(row).transpose(),x))return true;
     return false;
+  }
+  bool samePhysical(const Eigen::VectorXd& previous,const Eigen::VectorXd& x) const {
+    const auto delta=geometry::flatMinimumImageDisplacement(&box_,previous,x);
+    const double scale=std::max({1.,previous.cwiseAbs().maxCoeff(),x.cwiseAbs().maxCoeff()});
+    const double tolerance=std::max(1e-12,128*std::numeric_limits<double>::epsilon()*scale);
+    return delta.cwiseAbs().maxCoeff()<=tolerance;
   }
   GaussianProcessRegression gp_;
   AtomsConfiguration configuration_;
   MassMetric metric_;
   geometry::PairBox box_;
   Observation observations_;
+  Observation archive_;
   bool fitted_{};
 };
 
