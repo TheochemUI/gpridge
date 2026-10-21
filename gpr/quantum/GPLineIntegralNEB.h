@@ -234,11 +234,15 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
       const auto repaired=restoreLineIntegralInterior(trial,values,current.native,restoration,native,options.nativeInteriorCorrections);
       result.interiorCorrectionBatches+=repaired.batchEvaluations;
       result.interiorCorrectionPoints+=repaired.pointEvaluations;
+      double restoredDisplacement=0;
+      for(std::size_t j=0;j<trial.size();++j)
+        restoredDisplacement=std::max(restoredDisplacement,(trial[j]-current.path[j]).norm());
       try {
         auto state=measured(trial,values);
         // No GP-only stationarity or action is reported as native evidence.
-        if(options.proposalAcceptance==LineIntegralProposalAcceptance::AdmissibleBand ||
-           state.maximumForce<current.state.maximumForce) {
+        if(restoredDisplacement>1e-12&&
+           (options.proposalAcceptance==LineIntegralProposalAcceptance::AdmissibleBand ||
+            state.maximumForce<current.state.maximumForce)) {
           current.path=std::move(trial);current.native=std::move(values);current.state=std::move(state);
           accepted=true;break;
         }
