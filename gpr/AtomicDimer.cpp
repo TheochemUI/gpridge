@@ -2601,16 +2601,21 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // Bofill update of the mass-weighted model from the measured step:
         // Murtagh-Sargent and Powell-symmetric-Broyden, weighted by the
         // angle between the residual and the step.
+        const Eigen::RowVectorXd cartesian_change =
+            trial.G.row(0) - current.G.row(0);
         const Eigen::VectorXd change =
-            (trial.G.row(0) - current.G.row(0)).transpose().cwiseQuotient(root);
+            cartesian_change.transpose().cwiseQuotient(root);
         const Eigen::VectorXd predicted_change = model * weighted;
         const Eigen::VectorXd residual = change - predicted_change;
+        const Eigen::RowVectorXd cartesian_prediction =
+            predicted_change.cwiseProduct(root).transpose();
+        if (!cartesian_change.allFinite() || !cartesian_prediction.allFinite())
+            break;
         // Compare changes before fitting this secant. Cartesian gradients
         // keep the agreement in the physical force metric, while the
         // Hessian and its update use mass-weighted coordinates.
         const double agreement = gpr::optim::gradientChangeAgreement(
-            change.cwiseProduct(root).transpose(),
-            predicted_change.cwiseProduct(root).transpose());
+            cartesian_change, cartesian_prediction);
         if (displacement.norm() >= 0.9 * radius &&
             agreement > trust_config.rho_grow && radius < maximum_radius) {
             radius = std::min(maximum_radius, trust_config.grow_factor * radius);
