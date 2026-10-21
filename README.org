@@ -120,6 +120,17 @@ requested certificate fails. Benchmark acceptance independently verifies
 the physical force, saddle index and reference energy; it is separate from
 the search termination policy.
 
+To run GP-dimer without a Hessian index check, pass
+=--dimer-index-recovery false= and omit =--oracle-stencil=. The dimer
+still checks the measured force and its negative-curvature orientation;
+it does not measure transverse modes or build a final Cartesian Hessian.
+For GP-NEB, use =--ci-index-certificate false=,
+=--band-midpoint-certificate false= and =--band-certificate-force-scale 0=,
+and omit =--oracle-stencil=. These three values are the NEB defaults.
+Such searches report their convergence without establishing that every
+other physical mode has positive curvature. The publication reproducer
+applies its independent saddle check to every method.
+
 Meson and CMake builds also support library development. Publication runs
 use the reproducer's pinned configurations.
 
