@@ -2,9 +2,43 @@
 #pragma once
 #include "PotentialPath.h"
 #include <functional>
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace gpr::quantum {
+// Coordinates belong to a continuous mass-weighted chart. This samples its
+// polyline by arclength and returns geometry only; values need reevaluation.
+inline std::vector<Eigen::VectorXd> regridGeodesicPath(
+    const std::vector<Eigen::VectorXd>& path,const std::vector<double>& weights={}) {
+  if(path.size()<2||path.front().size()<1)
+    throw std::invalid_argument("A nonempty geodesic chart with two endpoints is required");
+  const auto count=weights.empty()?path.size():weights.size()+1;
+  std::vector<double> arc(path.size(),0),fraction(count,0);
+  for(std::size_t j=0;j<path.size();++j){
+    if(path[j].size()!=path.front().size()||!path[j].allFinite())
+      throw std::invalid_argument("Finite matching geodesic chart coordinates required");
+    if(j){const double length=(path[j]-path[j-1]).norm();
+      if(!(length>0)||!std::isfinite(length))throw std::invalid_argument("Distinct finite geodesic chart nodes required");
+      arc[j]=arc[j-1]+length;}
+  }
+  if(!std::isfinite(arc.back()))throw std::invalid_argument("Finite geodesic arclength required");
+  double scale=1.;if(!weights.empty())scale=*std::max_element(weights.begin(),weights.end());
+  for(std::size_t j=1;j<count;++j){const double weight=weights.empty()?1.:weights[j-1];
+    if(!(weight>0)||!std::isfinite(weight))throw std::invalid_argument("Positive finite geodesic sampling weights required");
+    fraction[j]=fraction[j-1]+weight/scale;
+    if(!(fraction[j]>fraction[j-1])||!std::isfinite(fraction[j]))
+      throw std::invalid_argument("Resolved positive geodesic sampling fractions required");
+  }
+  std::vector<Eigen::VectorXd> result(count);result.front()=path.front();result.back()=path.back();
+  for(std::size_t j=1;j+1<count;++j){const double target=arc.back()*(fraction[j]/fraction.back());
+    const auto upper=std::upper_bound(arc.begin(),arc.end(),target);
+    const auto right=std::min(path.size()-1,static_cast<std::size_t>(upper-arc.begin()));
+    const auto left=right-1;const double t=(target-arc[left])/(arc[right]-arc[left]);
+    result[j]=(1-t)*path[left]+t*path[right];
+  }
+  return result;
+}
 struct ZeroEnergyGeodesicEvaluation {
   std::vector<Eigen::VectorXd> residual;
   std::vector<Eigen::MatrixXd> lower,diagonal,upper;
