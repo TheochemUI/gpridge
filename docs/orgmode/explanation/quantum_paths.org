@@ -522,6 +522,15 @@ fitting sequence with direct fits, checks stale-posterior refusal and
 verifies that observation loading performs no directional kernel work.
 Native path stationarity remains independent of GP fit diagnostics.
 
+=observeNativeBatch(points, native)= calls the supplied native batch,
+loads its returned values and returns those same values to the path
+optimizer. Path rejection does not discard a closed force calculation.
+An exception from the native callback adds no observations. A malformed
+batch with a different value count is refused. A distinct closed return
+invalidates the posterior until a fit includes it; repeated periodic
+geometries preserve the fitted posterior. =GPReturnedBatchTest= checks
+these rules and compares predictions with explicit observation loading.
+
 * Graded spatial meshes near the harmonic cut
 =ZeroEnergyGeodesicOptions::meshWeights= prescribes positive link weights
 when the harmonic cut needs finer spatial resolution than the barrier
