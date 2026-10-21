@@ -30,6 +30,51 @@ inline bool wideTileProductAvailable() noexcept
 #if defined(__x86_64__) && defined(__GNUC__) &&                         \
     defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && \
     !defined(EIGEN_USE_BLAS)
+/// Reuse each left vector across eight independent output columns. The
+/// inner index remains ascending for each output entry.
+template <bool TransposeRight, int RowVectors>
+__attribute__((target("avx512f,fma"))) inline void subtractFullTileRowsWide(
+    double* out, std::ptrdiff_t out_stride, const double* left,
+    const double* right, int first_row)
+{
+    for (int j = 0; j < 64; j += 8) {
+        __m512d sums[8][RowVectors];
+#pragma GCC unroll 8
+        for (int column = 0; column < 8; ++column)
+#pragma GCC unroll 3
+            for (int row = 0; row < RowVectors; ++row)
+                sums[column][row] = _mm512_setzero_pd();
+        for (int k = 0; k < 64; ++k) {
+            __m512d a[RowVectors];
+#pragma GCC unroll 3
+            for (int row = 0; row < RowVectors; ++row)
+                a[row] = _mm512_loadu_pd(left + first_row + 8 * row + 64 * k);
+            const double* b =
+                right + (TransposeRight ? j + 64 * k : k + 64 * j);
+            constexpr int stride = TransposeRight ? 1 : 64;
+#pragma GCC unroll 8
+            for (int column = 0; column < 8; ++column) {
+                const __m512d value = _mm512_set1_pd(b[column * stride]);
+#pragma GCC unroll 3
+                for (int row = 0; row < RowVectors; ++row)
+                    sums[column][row] =
+                        _mm512_fmadd_pd(a[row], value, sums[column][row]);
+            }
+        }
+#pragma GCC unroll 8
+        for (int column = 0; column < 8; ++column) {
+#pragma GCC unroll 3
+            for (int row = 0; row < RowVectors; ++row) {
+                const int i = first_row + 8 * row;
+                double* c = out + i + out_stride * (j + column);
+                const __m512d value =
+                    _mm512_sub_pd(_mm512_loadu_pd(c), sums[column][row]);
+                _mm512_mask_storeu_pd(c, i == 56 ? 0x0f : 0xff, value);
+            }
+        }
+    }
+}
+
 /// Match the four-lane Eigen GEMM order: rows 0..59 accumulate ascending
 /// inner indices; rows 60..63 accumulate even and odd indices separately,
 /// then add those sums. Vector lanes always hold independent output rows.
@@ -38,73 +83,9 @@ __attribute__((target("avx512f,fma"))) inline void subtractFullTileWide(
     double* out, std::ptrdiff_t out_stride, const double* left,
     const double* right)
 {
-    // Reuse a 16 KiB left panel across the output columns in L1 cache.
-    for (int i = 0; i < 64; i += 32) {
-        for (int j = 0; j < 64; j += 4) {
-            __m512d c00 = _mm512_setzero_pd(), c01 = c00, c02 = c00, c03 = c00;
-            __m512d c10 = c00, c11 = c00, c12 = c00, c13 = c00;
-            __m512d c20 = c00, c21 = c00, c22 = c00, c23 = c00;
-            __m512d c30 = c00, c31 = c00, c32 = c00, c33 = c00;
-            for (int k = 0; k < 64; ++k) {
-                const double* a = left + i + 64 * k;
-                const __m512d a0 = _mm512_loadu_pd(a);
-                const __m512d a1 = _mm512_loadu_pd(a + 8);
-                const __m512d a2 = _mm512_loadu_pd(a + 16);
-                const __m512d a3 = _mm512_loadu_pd(a + 24);
-                const double* b =
-                    right + (TransposeRight ? j + 64 * k : k + 64 * j);
-                constexpr int stride = TransposeRight ? 1 : 64;
-                const __m512d b0 = _mm512_set1_pd(b[0]);
-                const __m512d b1 = _mm512_set1_pd(b[stride]);
-                const __m512d b2 = _mm512_set1_pd(b[2 * stride]);
-                const __m512d b3 = _mm512_set1_pd(b[3 * stride]);
-                c00 = _mm512_fmadd_pd(a0, b0, c00);
-                c01 = _mm512_fmadd_pd(a1, b0, c01);
-                c02 = _mm512_fmadd_pd(a2, b0, c02);
-                c03 = _mm512_fmadd_pd(a3, b0, c03);
-                c10 = _mm512_fmadd_pd(a0, b1, c10);
-                c11 = _mm512_fmadd_pd(a1, b1, c11);
-                c12 = _mm512_fmadd_pd(a2, b1, c12);
-                c13 = _mm512_fmadd_pd(a3, b1, c13);
-                c20 = _mm512_fmadd_pd(a0, b2, c20);
-                c21 = _mm512_fmadd_pd(a1, b2, c21);
-                c22 = _mm512_fmadd_pd(a2, b2, c22);
-                c23 = _mm512_fmadd_pd(a3, b2, c23);
-                c30 = _mm512_fmadd_pd(a0, b3, c30);
-                c31 = _mm512_fmadd_pd(a1, b3, c31);
-                c32 = _mm512_fmadd_pd(a2, b3, c32);
-                c33 = _mm512_fmadd_pd(a3, b3, c33);
-            }
-            double* c = out + i + out_stride * j;
-            _mm512_storeu_pd(c, _mm512_sub_pd(_mm512_loadu_pd(c), c00));
-            _mm512_storeu_pd(c + 8, _mm512_sub_pd(_mm512_loadu_pd(c + 8), c01));
-            _mm512_storeu_pd(c + 16,
-                             _mm512_sub_pd(_mm512_loadu_pd(c + 16), c02));
-            _mm512_mask_storeu_pd(c + 24, i == 0 ? 0xff : 0x0f,
-                                  _mm512_sub_pd(_mm512_loadu_pd(c + 24), c03));
-            c += out_stride;
-            _mm512_storeu_pd(c, _mm512_sub_pd(_mm512_loadu_pd(c), c10));
-            _mm512_storeu_pd(c + 8, _mm512_sub_pd(_mm512_loadu_pd(c + 8), c11));
-            _mm512_storeu_pd(c + 16,
-                             _mm512_sub_pd(_mm512_loadu_pd(c + 16), c12));
-            _mm512_mask_storeu_pd(c + 24, i == 0 ? 0xff : 0x0f,
-                                  _mm512_sub_pd(_mm512_loadu_pd(c + 24), c13));
-            c += out_stride;
-            _mm512_storeu_pd(c, _mm512_sub_pd(_mm512_loadu_pd(c), c20));
-            _mm512_storeu_pd(c + 8, _mm512_sub_pd(_mm512_loadu_pd(c + 8), c21));
-            _mm512_storeu_pd(c + 16,
-                             _mm512_sub_pd(_mm512_loadu_pd(c + 16), c22));
-            _mm512_mask_storeu_pd(c + 24, i == 0 ? 0xff : 0x0f,
-                                  _mm512_sub_pd(_mm512_loadu_pd(c + 24), c23));
-            c += out_stride;
-            _mm512_storeu_pd(c, _mm512_sub_pd(_mm512_loadu_pd(c), c30));
-            _mm512_storeu_pd(c + 8, _mm512_sub_pd(_mm512_loadu_pd(c + 8), c31));
-            _mm512_storeu_pd(c + 16,
-                             _mm512_sub_pd(_mm512_loadu_pd(c + 16), c32));
-            _mm512_mask_storeu_pd(c + 24, i == 0 ? 0xff : 0x0f,
-                                  _mm512_sub_pd(_mm512_loadu_pd(c + 24), c33));
-        }
-    }
+    subtractFullTileRowsWide<TransposeRight, 3>(out, out_stride, left, right, 0);
+    subtractFullTileRowsWide<TransposeRight, 3>(out, out_stride, left, right, 24);
+    subtractFullTileRowsWide<TransposeRight, 2>(out, out_stride, left, right, 48);
     for (int j = 0; j < 64; j += 4) {
         __m256d even[4], odd[4];
         for (int q = 0; q < 4; ++q)
