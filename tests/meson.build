@@ -75,6 +75,7 @@ quantum_standalone = [
     ['gp_arc_tail_optimizer', 'GPArcTailOptimizerTest.cpp'],
     ['thermal_jacobi_period', 'ThermalJacobiPeriodTest.cpp'],
     ['geodesic_cut_retraction', 'GeodesicCutRetractionTest.cpp'],
+    ['geodesic_cut_restoration', 'GeodesicCutRestorationTest.cpp'],
     ['twisted_trace', 'GaussianTwistedTraceTest.cpp'],
     ['twisted_restriction', 'GaussianTwistedRestrictionTest.cpp'],
     ['twisted_covariance', 'GaussianTwistedMultiTest.cpp'],
