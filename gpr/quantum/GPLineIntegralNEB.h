@@ -135,8 +135,14 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
      !std::isfinite(options.maximumProposalDisplacement) || !potential)
     throw std::invalid_argument("Positive finite GP proposal radius and native calculator required");
   GPLineIntegralNEBResult result;
+  std::vector<Eigen::VectorXd> measuredPoints;
+  std::vector<PotentialEvaluation> measuredValues;
   auto native=[&](const auto& q){++result.native.batchEvaluations;
-    result.native.evaluations+=q.size();return potential(q);};
+    result.native.evaluations+=q.size();auto values=potential(q);
+    if(values.size()!=q.size())throw std::runtime_error("Native GP LI-NEB batch shape mismatch");
+    measuredPoints.insert(measuredPoints.end(),q.begin(),q.end());
+    measuredValues.insert(measuredValues.end(),values.begin(),values.end());
+    return values;};
   auto measured=[&](const auto& q,const auto& v){const auto& o=options.path;
     return evaluateLineIntegralNEB(q,v,o.energy,o.spring,o.contour,o.hbar);};
   result.native.path=initial;result.native.native=native(initial);
@@ -175,18 +181,22 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     if(retain) retain(result);
     if(current.converged) {current.failure.clear();return result;}
     if(outer==options.maximumOuterIterations) break;
-    model.refit(current.path,current.native);++result.refits;
+    model.refit(measuredPoints,measuredValues);++result.refits;
     auto inner=options.path;inner.maximumIterations=options.innerIterations;
     auto surrogate=[&](const auto& q){result.surrogateEvaluations+=q.size();return model.evaluate(q);};
-    auto proposal=current.path;
-    try {proposal=optimizeLineIntegralNEB(current.path,surrogate,inner).path;}
-    catch(const std::domain_error&) {}
-    double maximum=0;
-    for(std::size_t j=0;j<proposal.size();++j)
-      maximum=std::max(maximum,(proposal[j]-current.path[j]).norm());
-    double fraction=maximum>options.maximumProposalDisplacement ? options.maximumProposalDisplacement/maximum:1.;
+    auto propose=[&](){auto path=current.path;
+      try {path=optimizeLineIntegralNEB(current.path,surrogate,inner).path;}
+      catch(const std::domain_error&) {}
+      return path;};
+    auto proposal=propose();
     bool accepted=false;
-    if(maximum>1e-12) for(int attempt=0;attempt<12;++attempt) {
+    double radius=options.maximumProposalDisplacement;
+    for(int attempt=0;attempt<12;++attempt) {
+      double maximum=0;
+      for(std::size_t j=0;j<proposal.size();++j)
+        maximum=std::max(maximum,(proposal[j]-current.path[j]).norm());
+      if(maximum<=1e-12)break;
+      const double fraction=maximum>radius?radius/maximum:1.;
       auto trial=current.path;
       for(std::size_t j=0;j<trial.size();++j) trial[j]+=fraction*(proposal[j]-current.path[j]);
       auto values=native(trial);
@@ -198,7 +208,10 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
           accepted=true;break;
         }
       }catch(const std::domain_error&) {}
-      fraction*=.5;
+      // Rejected native bands and contour corrections remain training data.
+      // Each new proposal uses those forces inside a contracted trust region.
+      model.refit(measuredPoints,measuredValues);++result.refits;
+      proposal=propose();radius*=.5;
     }
     if(!accepted) {
       auto recovery=options.path;recovery.maximumIterations=options.nativeRecoveryIterations;
