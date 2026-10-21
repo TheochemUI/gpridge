@@ -77,13 +77,13 @@ inline ThermalJacobiPeriod matchThermalJacobiPeriod(
     return out;
   };
   double right=maximumTime,left=minimumTime;
-  auto upper=evaluate(right);
+  (void)evaluate(right);
   bool bracketed=false;
   for(unsigned j=1;j<=128;++j){
     const double candidate=maximumTime-(maximumTime-minimumTime)*(double(j)/128.);
     const auto lower=evaluate(candidate);
     if(lower.periodResidual<=0){left=candidate;bracketed=true;break;}
-    right=candidate;upper=lower;
+    right=candidate;
   }
   if(!bracketed)throw std::domain_error("No tail-dominated thermal period bracket on this spatial arc");
   for(unsigned iteration=0;iteration<100;++iteration){
