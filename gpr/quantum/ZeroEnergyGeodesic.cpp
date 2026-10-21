@@ -169,9 +169,9 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
       double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;
       for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){auto q=state.path;
         for(std::size_t j=0;j<q.size();++j)q[j]+=scale*step[j];
-        const double rawRadius=q.front().norm(),currentRadius=state.path.front().norm();
+        const double rawRadius=q.front().norm();
         if(!(rawRadius>0)||!std::isfinite(rawRadius))continue;
-        q.front()*=(currentRadius+scale*(radius-currentRadius))/rawRadius;
+        q.front()*=radius/rawRadius;
         double displacement=0;
         for(std::size_t j=0;j<q.size();++j)displacement=std::max(displacement,(q[j]-state.path[j]).norm());
         if(displacement>options.maximumStep*(1+1e-12))continue;
