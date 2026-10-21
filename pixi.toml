@@ -1,6 +1,6 @@
 [workspace]
 name = "gpr_optim"
-version = "0.3.0"
+version = "0.4.0"
 description = "Library for working with an atomic GP Dimer"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
 channels = ["conda-forge"]
