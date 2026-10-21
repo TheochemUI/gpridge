@@ -114,10 +114,13 @@ inline std::vector<Eigen::VectorXd> lineIntegralSIDPPSeed(
   return result;
 }
 
+enum class LineIntegralProposalAcceptance { ForceDescent, AdmissibleBand };
+
 struct GPLineIntegralNEBOptions {
   LineIntegralNEBOptions path;
   std::size_t maximumOuterIterations{64}, innerIterations{200}, nativeRecoveryIterations{8};
   double maximumProposalDisplacement{.1};
+  LineIntegralProposalAcceptance proposalAcceptance{LineIntegralProposalAcceptance::ForceDescent};
 };
 struct GPLineIntegralNEBResult {
   LineIntegralNEBResult native;
@@ -204,7 +207,8 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
       try {
         auto state=measured(trial,values);
         // No GP-only stationarity or action is reported as native evidence.
-        if(state.maximumForce<current.state.maximumForce) {
+        if(options.proposalAcceptance==LineIntegralProposalAcceptance::AdmissibleBand ||
+           state.maximumForce<current.state.maximumForce) {
           current.path=std::move(trial);current.native=std::move(values);current.state=std::move(state);
           accepted=true;break;
         }
