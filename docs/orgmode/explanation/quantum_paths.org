@@ -609,3 +609,36 @@ Native acceptance and all final tolerances remain unchanged.
 disabled, rotational covariance, fixed points, invalid inputs and hbar
 rescaling. The metric controls optimization only. It is not a physical
 fluctuation operator and must not enter a rate prefactor or determinant.
+
+* Consistent linear-potential link action
+
+=LineIntegralAction::LinearPotential= selects the analytic link integral
+from =JacobiAction.h= for both the action and its normal LI-NEB force.
+Set =LineIntegralNEBOptions::action= to that value for direct or GP-assisted
+optimization. The default =MomentumTrapezoid= retains the Hannes momentum
+quadrature. Both modes keep the same tangent, springs, native turning
+corrections, forbidden-region check and final force criteria.
+
+For link length l and p=sqrt(V_L-E), q=sqrt(V_R-E), the analytic action is
+\[
+ J=\frac{2\sqrt{2}l}{3}\frac{p^2+pq+q^2}{p+q}.
+\]
+Its potential derivatives are
+\[
+ J_{V_L}=\frac{\sqrt{2}l}{3}\frac{p+2q}{(p+q)^2},\qquad
+ J_{V_R}=\frac{\sqrt{2}l}{3}\frac{2p+q}{(p+q)^2}.
+\]
+They have finite single-turning-endpoint limits when the other endpoint
+has positive momentum. The coordinate derivatives include both link
+length and native potential changes. The normal force is the projected
+negative action gradient divided by hbar. The contour endpoint energies
+are set to E for this spatial quadrature; their measured native errors
+retain their separate convergence condition.
+
+This mode uses the same action quadrature as =lineIntegralOrbit=, whose
+link period is -partial_E J at fixed endpoint geometry and potential.
+=LineIntegralActionTest= checks coordinate finite differences, finite
+single-turn derivatives, unchanged contour forces, and the action-period
+identity with moving contours on a triangular barrier. Interior V<=E is
+still refused. Spatial mesh refinement and native path stationarity remain
+necessary; link consistency alone establishes no material rate.
