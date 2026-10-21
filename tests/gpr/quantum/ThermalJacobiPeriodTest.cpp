@@ -37,6 +37,21 @@ int main(){try{
       <<" period_residual="<<matched.periodResidual<<" log_energy_eV="<<matched.logEnergy
       <<" action="<<matched.canonicalAction<<" spatial_nodes="<<q.size()<<" dwell_force_nodes=0\n";
   }
+  auto biased=values;biased.front().energy+=1e-5;
+  const auto unmatched=matchThermalJacobiPeriod(well,q,biased,period5K,hbar);
+  check(unmatched.cutMomentumResidual>1e-5,"Radial cut mismatch must not be hidden by angular matching");
+  M coupled(2,2);coupled<<1.,.3,.3,2.;
+  std::vector<V> points(3,V(2));points[0]<<.1,.02;points[1]<<.2,.04;points[2]<<.4,.08;
+  std::vector<PotentialEvaluation> coupledValues{{.5*points[0].dot(coupled*points[0]),V::Zero(2)},
+    {.02,V::Zero(2)},{-.01,V::Zero(2)}};
+  M rotation(2,2);const double angle=.7;rotation<<std::cos(angle),-std::sin(angle),std::sin(angle),std::cos(angle);
+  auto rotated=points;auto rotatedValues=coupledValues;
+  for(std::size_t j=0;j<points.size();++j){rotated[j]=rotation*points[j];rotatedValues[j].gradient=rotation*coupledValues[j].gradient;}
+  const auto original=matchThermalJacobiPeriod(coupled,points,coupledValues,period5K,hbar);
+  const auto transformed=matchThermalJacobiPeriod(M(rotation*coupled*rotation.transpose()),rotated,rotatedValues,period5K,hbar);
+  check(std::abs(original.logEnergy-transformed.logEnergy)<1e-9&&
+    std::abs(original.canonicalAction-transformed.canonicalAction)<1e-12,"Coupled thermal action must be invariant under mass-coordinate rotations");
+  check((rotation*original.tailMomentum-transformed.tailMomentum).norm()<1e-13,"Coupled harmonic tail momentum must rotate with the geometry");
   bool rejected=false;
   try{(void)matchThermalJacobiPeriod(well,q,values,1.,hbar);}catch(const std::domain_error&){rejected=true;}
   check(rejected,"An unbracketed thermal branch must be refused");
