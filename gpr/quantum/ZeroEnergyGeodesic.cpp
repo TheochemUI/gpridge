@@ -143,33 +143,40 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
   auto forceNorm=[&](const auto& e){double norm=frequency*e.residual.front().norm();
     for(std::size_t j=1;j<e.residual.size();++j)norm=std::hypot(norm,e.residual[j].norm());return norm;};
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
-    // Each line search holds its physical residual frames fixed. An exact
-    // Newton direction descends both these weights and the force-unit norm.
-    const auto& reference=state.path;const auto d=reference.front().size();const M identity=M::Identity(d,d);
-    std::vector<M> weights(reference.size());
-    const V radial=reference.front().normalized();
-    weights.front()=(identity-radial*radial.transpose())/options.momentumTolerance+
-      radial*radial.transpose()/(frequency*options.radiusTolerance);
-    for(std::size_t j=1;j+1<reference.size();++j){
-      const V left=(reference[j]-reference[j-1]).normalized(),right=(reference[j+1]-reference[j]).normalized();
-      const V tangent=options.meshWeights.empty()?V((left+right).normalized()):
-        meshGeometry(reference[j-1],reference[j],reference[j+1],options.meshWeights[j-1],options.meshWeights[j]).tangent;
-      weights[j]=(identity-tangent*tangent.transpose())/options.forceTolerance+
-        tangent*tangent.transpose()/(options.meshStiffness*options.meshTolerance);
-    }
-    const V chord=reference.back()-reference[reference.size()-2],tangent=chord.normalized();
-    weights.back()=(identity-tangent*tangent.transpose())/options.forceTolerance+
-      chord.norm()/options.energyTolerance*tangent*tangent.transpose();
-    auto frameNorm=[&](const auto& e){double norm=0;
-      for(std::size_t j=0;j<weights.size();++j)norm=std::hypot(norm,(weights[j]*e.residual[j]).norm());return norm;};
-    const double initialFrameNorm=frameNorm(state.evaluation),initialForceNorm=forceNorm(state.evaluation);
+    // Momentum and radius have separate physical tolerances. Their merit
+    // uses each trial's tangent frame so a rotated angular residual cannot
+    // acquire the radial constraint's units or tolerance.
+    auto frameNorm=[&](const ZeroEnergyGeodesicResult& point){
+      const auto& q=point.path;const auto& e=point.evaluation;
+      double norm=std::hypot(e.momentumResidual/options.momentumTolerance,
+        e.radiusResidual/options.radiusTolerance);
+      for(std::size_t j=1;j+1<q.size();++j){
+        const V left=(q[j]-q[j-1]).normalized(),right=(q[j+1]-q[j]).normalized();
+        const V tangent=options.meshWeights.empty()?V((left+right).normalized()):
+          meshGeometry(q[j-1],q[j],q[j+1],options.meshWeights[j-1],options.meshWeights[j]).tangent;
+        const double along=e.residual[j].dot(tangent);
+        norm=std::hypot(norm,(e.residual[j]-along*tangent).norm()/options.forceTolerance);
+        norm=std::hypot(norm,along/(options.meshStiffness*options.meshTolerance));
+      }
+      const V chord=q.back()-q[q.size()-2],tangent=chord.normalized();
+      const double along=e.residual.back().dot(tangent);
+      norm=std::hypot(norm,(e.residual.back()-along*tangent).norm()/options.forceTolerance);
+      return std::hypot(norm,along*chord.norm()/options.energyTolerance);
+    };
+    const double initialFrameNorm=frameNorm(state),initialForceNorm=forceNorm(state.evaluation);
     auto attempt=[&](const std::vector<V>& step){
       double maximum=0;for(const auto& value:step)maximum=std::max(maximum,value.norm());
       double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;
       for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){auto q=state.path;
         for(std::size_t j=0;j<q.size();++j)q[j]+=scale*step[j];
+        const double rawRadius=q.front().norm(),currentRadius=state.path.front().norm();
+        if(!(rawRadius>0)||!std::isfinite(rawRadius))continue;
+        q.front()*=(currentRadius+scale*(radius-currentRadius))/rawRadius;
+        double displacement=0;
+        for(std::size_t j=0;j<q.size();++j)displacement=std::max(displacement,(q[j]-state.path[j]).norm());
+        if(displacement>options.maximumStep*(1+1e-12))continue;
         try{auto next=measure(q);if((state.evaluation.tailPointsOutward&&!next.evaluation.tailPointsOutward)||(state.evaluation.turningPointsInward&&!next.evaluation.turningPointsInward))continue;
-          if(next.converged||(frameNorm(next.evaluation)<initialFrameNorm&&forceNorm(next.evaluation)<initialForceNorm)){
+          if(next.converged||(frameNorm(next)<initialFrameNorm&&forceNorm(next.evaluation)<initialForceNorm)){
             next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);if(retain)retain(state);return true;}}
         catch(const std::domain_error&){continue;}
       }
@@ -190,7 +197,11 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
     }
     if(!accepted){
       const auto search=potential.searchHessians(state.path);hessians+=state.path.size();
-      const auto quadratic=evaluateZeroEnergyGeodesic(omega,radius,state.path,state.native,options.meshStiffness,search,options.meshWeights);
+      auto quadratic=evaluateZeroEnergyGeodesic(omega,radius,state.path,state.native,options.meshStiffness,search,options.meshWeights);
+      const auto d=state.path.front().size();const V radial=state.path.front().normalized();
+      const M projection=M::Identity(d,d)-radial*radial.transpose();
+      quadratic.diagonal.front()=(projection*quadratic.diagonal.front()+frequency*radial*radial.transpose()).eval();
+      quadratic.upper.front()=(projection*quadratic.upper.front()).eval();
       std::vector<V> step;try{step=solveZeroEnergyGeodesicStep(quadratic);}catch(const std::exception& error){state.failure=error.what();break;}
       accepted=attempt(step);
     }
