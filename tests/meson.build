@@ -72,6 +72,7 @@ quantum_standalone = [
     ['zero_energy_residual_metric', 'ZeroEnergyResidualMetricTest.cpp'],
     ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
     ['arc_tail_optimizer', 'ArcTailOptimizerTest.cpp'],
+    ['gp_arc_tail_optimizer', 'GPArcTailOptimizerTest.cpp'],
     ['twisted_trace', 'GaussianTwistedTraceTest.cpp'],
     ['twisted_restriction', 'GaussianTwistedRestrictionTest.cpp'],
     ['twisted_covariance', 'GaussianTwistedMultiTest.cpp'],
