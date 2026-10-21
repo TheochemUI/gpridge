@@ -6,7 +6,9 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;
 int main(int argc,char** argv){try {
-  if(argc>1&&(argc!=2||std::string(argv[1])!="--geometric"))throw std::invalid_argument("Expected optional --geometric");
+  const std::string mode=argc==2?argv[1]:"";
+  if(argc>2||(!mode.empty()&&mode!="--geometric"&&mode!="--linear"&&mode!="--linear-geometric"))
+    throw std::invalid_argument("Expected optional --geometric, --linear or --linear-geometric");
   int checks=0;auto check=[&](bool ok){++checks;if(!ok)throw std::runtime_error("GP LI-NEB check "+std::to_string(checks));};
   const V masses=V::Constant(3,2.), origin=V::Zero(3);
   MassMetric metric(masses,origin);
@@ -16,6 +18,7 @@ int main(int argc,char** argv){try {
   std::vector<V> seed;
   for(int j=0;j<9;++j){V x(3);x<<-1.2+.3*j,.04,0;seed.push_back(metric.weighted(x));}
   LineIntegralNEBOptions path;path.spring=2;path.contour=5;path.forceTolerance=1e-5;path.energyTolerance=1e-7;
+  if(mode=="--linear"||mode=="--linear-geometric")path.action=LineIntegralAction::LinearPotential;
   auto begin=std::chrono::steady_clock::now();
   auto direct=optimizeLineIntegralNEB(seed,potential,path);
   const double directSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
@@ -32,7 +35,7 @@ int main(int argc,char** argv){try {
   parameters.report_level.value=0;parameters.optimization_alg.value="SCG_opt";
   LineIntegralGPModel model(parameters,configuration,metric);
   GPLineIntegralNEBOptions options;options.path=path;options.innerIterations=200;
-  options.geometricSurrogateForces=argc==2;
+  options.geometricSurrogateForces=mode=="--geometric"||mode=="--linear-geometric";
   options.maximumOuterIterations=64;options.maximumProposalDisplacement=.3;
   begin=std::chrono::steady_clock::now();
   const auto accelerated=optimizeGPLineIntegralNEB(seed,potential,model,options);
