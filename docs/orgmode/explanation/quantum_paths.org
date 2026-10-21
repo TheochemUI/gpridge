@@ -507,6 +507,21 @@ or rate. =GPLineIntegralAcceptanceTest= checks both policies against a
 biased surrogate, requires a genuine intermediate native force increase in
 the admissible-band case, and compares the final action and period.
 
+* Loading authenticated GP observations
+=LineIntegralGPModel::addObservations= appends native energies and gradients
+and returns the number of distinct geometries added. Its periodic membership
+rule is the same as =refit=. Loading observations performs no hyperparameter
+optimization. =refit({}, {})= fits the stored data; the ordinary
+=refit(points, values)= call both loads and fits.
+
+Adding a distinct geometry invalidates the fitted posterior. =evaluate=
+rejects predictions until fitting succeeds, and =prepareHessian= returns
+no action for an unfitted data set. Duplicate periodic observations retain
+the fitted posterior. =GPObservationPreloadTest= compares this loading and
+fitting sequence with direct fits, checks stale-posterior refusal and
+verifies that observation loading performs no directional kernel work.
+Native path stationarity remains independent of GP fit diagnostics.
+
 * Graded spatial meshes near the harmonic cut
 =ZeroEnergyGeodesicOptions::meshWeights= prescribes positive link weights
 when the harmonic cut needs finer spatial resolution than the barrier
