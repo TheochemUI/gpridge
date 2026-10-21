@@ -14,6 +14,25 @@ struct LineIntegralNEBState {
   std::vector<Eigen::VectorXd> force;
   double abbreviatedAction{}, maximumForce{}, endpointEnergyError{};
 };
+namespace detail {
+inline Eigen::VectorXd lineIntegralUnitTangent(const std::vector<Eigen::VectorXd>& q,
+    const std::vector<PotentialEvaluation>& values,std::size_t j) {
+  const double lower=values[j-1].energy,current=values[j].energy,upper=values[j+1].energy;
+  Eigen::VectorXd tangent;
+  if(upper>current&&current>lower)tangent=q[j+1]-q[j];
+  else if(upper<current&&current<lower)tangent=q[j]-q[j-1];
+  else{
+    const double largest=std::max(std::abs(upper-current),std::abs(lower-current));
+    const double smallest=std::min(std::abs(upper-current),std::abs(lower-current));
+    if(largest==0)tangent=q[j+1]-q[j-1];
+    else if(upper>lower)tangent=(q[j+1]-q[j])+(smallest/largest)*(q[j]-q[j-1]);
+    else tangent=(smallest/largest)*(q[j+1]-q[j])+(q[j]-q[j-1]);
+  }
+  const double norm=tangent.norm();
+  if(!(norm>0)||!std::isfinite(norm))throw std::domain_error("A finite nonzero LI-NEB tangent is required");
+  return tangent/norm;
+}
+}
 inline LineIntegralNEBState evaluateLineIntegralNEB(
     const std::vector<Eigen::VectorXd>& q,
     const std::vector<PotentialEvaluation>& values, double energy,
@@ -46,24 +65,7 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
   for(std::size_t j=1;j+1<n;++j) {
     const Eigen::VectorXd left=(q[j]-q[j-1])/length[j-1];
     const Eigen::VectorXd right=(q[j+1]-q[j])/length[j];
-    const double lower=values[j-1].energy,current=values[j].energy,upper=values[j+1].energy;
-    Eigen::VectorXd tangent;
-    if(upper>current && current>lower) tangent=q[j+1]-q[j];
-    else if(upper<current && current<lower) tangent=q[j]-q[j-1];
-    else {
-      // The improved NEB tangent weights raw chords at an extremum.
-      const double largest=std::max(std::abs(upper-current),std::abs(lower-current));
-      const double smallest=std::min(std::abs(upper-current),std::abs(lower-current));
-      if(largest==0) tangent=q[j+1]-q[j-1];
-      else if(upper>lower)
-        tangent=(q[j+1]-q[j])+(smallest/largest)*(q[j]-q[j-1]);
-      else
-        tangent=(smallest/largest)*(q[j+1]-q[j])+(q[j]-q[j-1]);
-    }
-    const double tangentNorm=tangent.norm();
-    if(!(tangentNorm>0) || !std::isfinite(tangentNorm))
-      throw std::domain_error("A finite nonzero LI-NEB tangent is required");
-    tangent/=tangentNorm;
+    const Eigen::VectorXd tangent=detail::lineIntegralUnitTangent(q,values,j);
     const Eigen::VectorXd gradient=-.5*(length[j-1]+length[j])/
         (hbar*hbar*xi[j])*values[j].gradient
         -.5*(xi[j]+xi[j-1])*left+.5*(xi[j+1]+xi[j])*right;
@@ -92,7 +94,27 @@ struct LineIntegralNEBOptions {
   double forceTolerance{1e-7}, energyTolerance{1e-9};
   double timeStep{.01}, maximumTimeStep{.1}, maximumStep{.05};
   std::size_t maximumIterations{20000};
+  bool geometricPreconditioning{false};
 };
+// This positive normal/tangent metric changes search dynamics while preserving
+// the raw LI-NEB fixed points and all native convergence diagnostics.
+inline std::vector<Eigen::VectorXd> lineIntegralSearchForces(
+    const std::vector<Eigen::VectorXd>& q,const std::vector<PotentialEvaluation>& values,
+    const LineIntegralNEBState& state,const LineIntegralNEBOptions& options) {
+  if(q.size()<3||values.size()!=q.size()||state.force.size()!=q.size())
+    throw std::invalid_argument("Matching LI-NEB search force nodes required");
+  auto result=state.force;if(!options.geometricPreconditioning)return result;
+  for(std::size_t j=1;j+1<q.size();++j){
+    const double length=.5*((q[j]-q[j-1]).norm()+(q[j+1]-q[j]).norm());
+    const double scale=options.hbar*std::sqrt(2*(values[j].energy-options.energy))/length;
+    if(!(scale>0)||!std::isfinite(scale))throw std::domain_error("A resolved positive LI-NEB normal search scale is required");
+    const Eigen::VectorXd tangent=detail::lineIntegralUnitTangent(q,values,j);
+    const Eigen::VectorXd parallel=tangent.dot(state.force[j])*tangent;
+    result[j]=scale*(state.force[j]-parallel)+parallel;
+    if(!result[j].allFinite())throw std::runtime_error("Nonfinite geometrically conditioned LI-NEB search force");
+  }
+  return result;
+}
 struct LineIntegralNEBResult {
   std::vector<Eigen::VectorXd> path;
   std::vector<PotentialEvaluation> native;
@@ -162,6 +184,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     return evaluateLineIntegralNEB(p,v,options.energy,options.spring,options.contour,options.hbar);
   };
   result.native=evaluate(result.path); result.state=state(result.path,result.native);
+  auto searchForce=lineIntegralSearchForces(result.path,result.native,result.state,options);
   std::vector<Eigen::VectorXd> velocity(initial.size(),Eigen::VectorXd::Zero(initial.front().size()));
   double dt=options.timeStep, alpha=.1;
   std::size_t positive=0;
@@ -177,7 +200,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     std::vector<Eigen::VectorXd> step(initial.size());
     double largest=0;
     for(std::size_t j=0;j<trial.size();++j) {
-      step[j]=dt*velocity[j]+.5*dt*dt*result.state.force[j];
+      step[j]=dt*velocity[j]+.5*dt*dt*searchForce[j];
       largest=std::max(largest,step[j].norm());
     }
     const double scale=largest>options.maximumStep?options.maximumStep/largest:1.;
@@ -192,22 +215,24 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
       catch(const std::domain_error&) {fraction*=.5;}
     }
     if(!accepted) {result.failure="No admissible LI-NEB step in the forbidden region";return result;}
+    auto nextSearchForce=lineIntegralSearchForces(trial,next,nextState,options);
     double power=0, vv=0, ff=0;
     for(std::size_t j=0;j<trial.size();++j) {
-      velocity[j]+=.5*dt*(result.state.force[j]+nextState.force[j]);
-      power+=velocity[j].dot(nextState.force[j]);
-      vv+=velocity[j].squaredNorm();ff+=nextState.force[j].squaredNorm();
+      velocity[j]+=.5*dt*(searchForce[j]+nextSearchForce[j]);
+      power+=velocity[j].dot(nextSearchForce[j]);
+      vv+=velocity[j].squaredNorm();ff+=nextSearchForce[j].squaredNorm();
     }
     if(power>0 && fraction==scale) {
       ++positive;
       if(ff>0) for(std::size_t j=0;j<trial.size();++j)
-        velocity[j]=(1-alpha)*velocity[j]+alpha*std::sqrt(vv/ff)*nextState.force[j];
+        velocity[j]=(1-alpha)*velocity[j]+alpha*std::sqrt(vv/ff)*nextSearchForce[j];
       if(positive>5) {dt=std::min(dt*1.1,options.maximumTimeStep);alpha*=.99;}
     } else {
       positive=0;dt*=.5;alpha=.1;
       for(auto& v:velocity) v.setZero();
     }
     result.path=std::move(trial);result.native=std::move(next);result.state=std::move(nextState);
+    searchForce=std::move(nextSearchForce);
     if(!(dt>std::numeric_limits<double>::epsilon())) {
       result.failure="LI-NEB time step underflows";return result;
     }

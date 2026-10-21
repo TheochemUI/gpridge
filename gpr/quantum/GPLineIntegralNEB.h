@@ -145,6 +145,7 @@ struct GPLineIntegralNEBOptions {
   double maximumProposalDisplacement{.1};
   LineIntegralProposalAcceptance proposalAcceptance{LineIntegralProposalAcceptance::ForceDescent};
   std::size_t nativeInteriorCorrections{4};
+  bool geometricSurrogateForces{false};
 };
 struct GPLineIntegralNEBResult {
   LineIntegralNEBResult native;
@@ -213,6 +214,7 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     if(outer==options.maximumOuterIterations) break;
     model.refit(measuredPoints,measuredValues);++result.refits;
     auto inner=options.path;inner.maximumIterations=options.innerIterations;
+    inner.geometricPreconditioning=options.geometricSurrogateForces;
     auto surrogate=[&](const auto& q){result.surrogateEvaluations+=q.size();return model.evaluate(q);};
     auto propose=[&](){auto path=current.path;
       try {path=optimizeLineIntegralNEB(current.path,surrogate,inner).path;}
