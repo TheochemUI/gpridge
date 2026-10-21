@@ -19,11 +19,20 @@ ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(
     const std::vector<Eigen::VectorXd>& path,
     const std::vector<PotentialEvaluation>& native,double meshStiffness=1.,
     const std::vector<Eigen::MatrixXd>& searchHessians={});
+// Positive link weights prescribe a graded spatial mesh. The tangent and
+// curvature use derivatives in this mesh parameter, including its speed.
+ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(
+    const Eigen::MatrixXd& positiveWellRoot,double radius,
+    const std::vector<Eigen::VectorXd>& path,
+    const std::vector<PotentialEvaluation>& native,double meshStiffness,
+    const std::vector<Eigen::MatrixXd>& searchHessians,
+    const std::vector<double>& meshWeights);
 std::vector<Eigen::VectorXd> solveZeroEnergyGeodesicStep(const ZeroEnergyGeodesicEvaluation& state);
 struct ZeroEnergyGeodesicOptions {
   double forceTolerance{1e-6},momentumTolerance{1e-8},radiusTolerance{1e-10},meshTolerance{1e-9},energyTolerance{1e-9};
   double maximumStep{.1},meshStiffness{1.};
   std::size_t maximumIterations{64},maximumBacktracks{12};
+  std::vector<double> meshWeights{};
 };
 struct ZeroEnergyGeodesicResult {
   std::vector<Eigen::VectorXd> path;
