@@ -100,18 +100,40 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
     const auto& e=result.evaluation;result.converged=e.tailPointsOutward&&e.turningPointsInward&&e.forceResidual<=options.forceTolerance&&e.momentumResidual<=options.momentumTolerance&&
       e.radiusResidual<=options.radiusTolerance&&e.meshResidual<=options.meshTolerance&&e.turningEnergyResidual<=options.energyTolerance;
     result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;result.modelProposals=proposals;result.rejectedModelProposals=rejectedProposals;return result;};
-  auto merit=[&](const auto& state){const auto& e=state.evaluation;
-    return std::hypot(std::hypot(e.forceResidual/options.forceTolerance,e.momentumResidual/options.momentumTolerance),
-      std::hypot(e.radiusResidual/options.radiusTolerance,std::hypot(e.meshResidual/options.meshTolerance,e.turningEnergyResidual/options.energyTolerance)));};
+  const double frequency=omega.trace()/initial.front().size();
+  // Multiplication by a fixed well frequency converts the cut momentum
+  // residual to the mass-weighted force units of every other node.
+  auto forceNorm=[&](const auto& e){double norm=frequency*e.residual.front().norm();
+    for(std::size_t j=1;j<e.residual.size();++j)norm=std::hypot(norm,e.residual[j].norm());return norm;};
   auto state=measure(initial);if(retain)retain(state);
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
+    // Each line search holds its physical residual frames fixed. An exact
+    // Newton direction descends both these weights and the force-unit norm.
+    const auto& reference=state.path;const auto d=reference.front().size();const M identity=M::Identity(d,d);
+    std::vector<M> weights(reference.size());
+    const V radial=reference.front().normalized();
+    weights.front()=(identity-radial*radial.transpose())/options.momentumTolerance+
+      radial*radial.transpose()/(frequency*options.radiusTolerance);
+    for(std::size_t j=1;j+1<reference.size();++j){
+      const V left=(reference[j]-reference[j-1]).normalized(),right=(reference[j+1]-reference[j]).normalized();
+      const V tangent=(left+right).normalized();
+      weights[j]=(identity-tangent*tangent.transpose())/options.forceTolerance+
+        tangent*tangent.transpose()/(options.meshStiffness*options.meshTolerance);
+    }
+    const V chord=reference.back()-reference[reference.size()-2],tangent=chord.normalized();
+    weights.back()=(identity-tangent*tangent.transpose())/options.forceTolerance+
+      chord.norm()/options.energyTolerance*tangent*tangent.transpose();
+    auto frameNorm=[&](const auto& e){double norm=0;
+      for(std::size_t j=0;j<weights.size();++j)norm=std::hypot(norm,(weights[j]*e.residual[j]).norm());return norm;};
+    const double initialFrameNorm=frameNorm(state.evaluation),initialForceNorm=forceNorm(state.evaluation);
     auto attempt=[&](const std::vector<V>& step){
       double maximum=0;for(const auto& value:step)maximum=std::max(maximum,value.norm());
       double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;
       for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){auto q=state.path;
         for(std::size_t j=0;j<q.size();++j)q[j]+=scale*step[j];
         try{auto next=measure(q);if((state.evaluation.tailPointsOutward&&!next.evaluation.tailPointsOutward)||(state.evaluation.turningPointsInward&&!next.evaluation.turningPointsInward))continue;
-          if(merit(next)<merit(state)||next.converged){next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);if(retain)retain(state);return true;}}
+          if(next.converged||(frameNorm(next.evaluation)<initialFrameNorm&&forceNorm(next.evaluation)<initialForceNorm)){
+            next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);if(retain)retain(state);return true;}}
         catch(const std::domain_error&){continue;}
       }
       return false;
