@@ -102,6 +102,48 @@ struct LineIntegralNEBResult {
   std::string failure;
 };
 using LineIntegralNEBBatch=std::function<std::vector<PotentialEvaluation>(const std::vector<Eigen::VectorXd>&)>;
+struct LineIntegralFeasibilityResult {
+  std::size_t batchEvaluations{},pointEvaluations{};
+  bool feasible{};
+};
+// Native normal corrections restore trial interiors that cross V=E.
+// Only moved points are evaluated; every retained value belongs to its node.
+inline LineIntegralFeasibilityResult restoreLineIntegralInterior(
+    std::vector<Eigen::VectorXd>& trial,std::vector<PotentialEvaluation>& values,
+    const std::vector<PotentialEvaluation>& source,const LineIntegralNEBOptions& options,
+    const LineIntegralNEBBatch& native,std::size_t maximumCorrections=4) {
+  if(trial.size()<3||values.size()!=trial.size()||source.size()!=trial.size()||!native||
+     !(options.maximumStep>0)||!std::isfinite(options.maximumStep)||
+     !(options.energyTolerance>0)||!std::isfinite(options.energyTolerance)||!std::isfinite(options.energy))
+    throw std::invalid_argument("Matching native LI-NEB trial, source and finite restoration controls required");
+  LineIntegralFeasibilityResult result;
+  for(std::size_t iteration=0;iteration<=maximumCorrections;++iteration){
+    std::vector<Eigen::VectorXd> probes;std::vector<std::size_t> indices;
+    for(std::size_t j=1;j+1<trial.size();++j){
+      if(!(source[j].energy>options.energy)||!std::isfinite(source[j].energy)||
+         !std::isfinite(values[j].energy)||values[j].gradient.size()!=trial[j].size()||
+         !values[j].gradient.allFinite()||!trial[j].allFinite())
+        throw std::invalid_argument("Finite native interiors and a feasible source required");
+      if(values[j].energy>options.energy)continue;
+      if(iteration==maximumCorrections)return result;
+      const double norm2=values[j].gradient.squaredNorm();
+      if(!(norm2>0)||!std::isfinite(norm2))return result;
+      const double margin=std::max(4*options.energyTolerance,.1*(source[j].energy-options.energy));
+      Eigen::VectorXd step=((options.energy+margin-values[j].energy)/norm2)*values[j].gradient;
+      const double length=step.norm();if(!std::isfinite(length))return result;
+      if(length>options.maximumStep)step*=options.maximumStep/length;
+      probes.push_back(trial[j]+step);indices.push_back(j);
+    }
+    if(indices.empty()){result.feasible=true;return result;}
+    const auto returned=native(probes);++result.batchEvaluations;result.pointEvaluations+=probes.size();
+    if(returned.size()!=probes.size())throw std::runtime_error("Native interior correction batch shape differs");
+    for(std::size_t k=0;k<indices.size();++k)
+      if(!std::isfinite(returned[k].energy)||returned[k].gradient.size()!=probes[k].size()||!returned[k].gradient.allFinite())
+        throw std::runtime_error("Native interior correction has no finite matching return");
+    for(std::size_t k=0;k<indices.size();++k){trial[indices[k]]=probes[k];values[indices[k]]=returned[k];}
+  }
+  return result;
+}
 inline LineIntegralNEBResult optimizeLineIntegralNEB(
     const std::vector<Eigen::VectorXd>& initial, const LineIntegralNEBBatch& potential,
     const LineIntegralNEBOptions& options={},
