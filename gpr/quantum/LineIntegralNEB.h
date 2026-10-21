@@ -103,7 +103,14 @@ inline std::vector<Eigen::VectorXd> lineIntegralSearchForces(
     const LineIntegralNEBState& state,const LineIntegralNEBOptions& options) {
   if(q.size()<3||values.size()!=q.size()||state.force.size()!=q.size())
     throw std::invalid_argument("Matching LI-NEB search force nodes required");
+  const auto dimension=q.front().size();
+  for(std::size_t j=0;j<q.size();++j)
+    if(dimension<1||q[j].size()!=dimension||state.force[j].size()!=dimension||
+       !q[j].allFinite()||!state.force[j].allFinite()||!std::isfinite(values[j].energy))
+      throw std::invalid_argument("Finite matching LI-NEB search vectors required");
   auto result=state.force;if(!options.geometricPreconditioning)return result;
+  if(!(options.hbar>0)||!std::isfinite(options.hbar)||!std::isfinite(options.energy))
+    throw std::invalid_argument("Finite positive LI-NEB search units required");
   for(std::size_t j=1;j+1<q.size();++j){
     const double length=.5*((q[j]-q[j-1]).norm()+(q[j+1]-q[j]).norm());
     const double scale=options.hbar*std::sqrt(2*(values[j].energy-options.energy))/length;
