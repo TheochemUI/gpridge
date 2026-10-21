@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "gpr/quantum/LineIntegralNEB.h"
+#include "gpr/quantum/GPLineIntegralNEB.h"
 #include <iostream>
 using namespace gpr::quantum;using V=Eigen::VectorXd;
 int main(){try{
@@ -35,5 +35,28 @@ int main(){try{
   reject([&]{restoreLineIntegralInterior(q,values,known,options,[](const auto&)->std::vector<PotentialEvaluation>{throw std::runtime_error("No closed force return");});});check(q==failed);
   reject([&]{restoreLineIntegralInterior(q,values,known,options,[](const auto&){return std::vector<PotentialEvaluation>{};});});check(q==failed);
   auto invalid=known;invalid[1].energy=options.energy;reject([&]{restoreLineIntegralInterior(q,values,invalid,options,native);});
+  struct BiasedModel {
+    std::vector<V> points;std::vector<PotentialEvaluation> values;
+    void refit(const std::vector<V>& q,const std::vector<PotentialEvaluation>& v){points=q;values=v;}
+    std::vector<PotentialEvaluation> evaluate(const std::vector<V>& q){std::vector<PotentialEvaluation> out;
+      for(const auto& p:q){const double x=p[0],u=x*x-1;out.push_back({.5+.001*u+.2*u*u,V::Constant(1,.002*x+.8*x*u)});}return out;}
+  } biased;
+  std::size_t nativePoints=0;
+  auto actual=[&](const std::vector<V>& q){std::vector<PotentialEvaluation> out;
+    for(const auto& p:q){out.push_back({.5*p.squaredNorm(),p});++nativePoints;}return out;};
+  GPLineIntegralNEBOptions controls;controls.path.energy=.5;controls.path.maximumStep=.4;
+  controls.path.timeStep=1;controls.path.maximumTimeStep=1;controls.maximumProposalDisplacement=.4;
+  controls.maximumOuterIterations=2;controls.innerIterations=1;controls.proposalAcceptance=LineIntegralProposalAcceptance::AdmissibleBand;
+  const std::vector<V> initial{V::Constant(1,1),V::Constant(1,1.3),V::Constant(1,-1)};
+  const auto loop=optimizeGPLineIntegralNEB(initial,actual,biased,controls);
+  check(!loop.native.converged);check(loop.interiorCorrectionBatches>0&&loop.interiorCorrectionPoints>0);
+  check(loop.native.evaluations==nativePoints);check(loop.native.path.front()==initial.front()&&loop.native.path.back()==initial.back());
+  for(std::size_t j=0;j<loop.native.path.size();++j){check(loop.native.native[j].energy==.5*loop.native.path[j].squaredNorm());check(loop.native.native[j].gradient==loop.native.path[j]);}
+  check(loop.native.native[1].energy>controls.path.energy);
+  bool badRetained=false,correctionRetained=false;
+  for(std::size_t j=0;j<biased.points.size();++j){const double x=biased.points[j][0];
+    check(biased.values[j].energy==.5*biased.points[j].squaredNorm()&&biased.values[j].gradient==biased.points[j]);
+    badRetained=badRetained||std::abs(x-.9)<1e-12;correctionRetained=correctionRetained||(x>1&&x<1.3);}
+  check(badRetained&&correctionRetained);
   std::cout<<checks<<" native interior restoration, owned gradients, endpoint identity, bounded probes and failed-return checks pass\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}
