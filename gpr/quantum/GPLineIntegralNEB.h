@@ -4,7 +4,9 @@
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/auxiliary/MinImage.h"
-#include <numeric>
+#include <algorithm>
+#include <limits>
+#include <utility>
 
 namespace gpr::quantum {
 // The molecular GP is the joint energy/gradient model used by GPNEB. Its
