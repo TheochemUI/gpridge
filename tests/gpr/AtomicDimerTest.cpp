@@ -10145,6 +10145,34 @@ TEST_F(AtomicDimerTest, SoftSecondModeRefinementReachesTheIndexOneSaddle)
     verifySoftSecondModeRefinement();
 }
 
+TEST_F(AtomicDimerTest, DisabledIndexRecoveryMakesNoOracleProbes)
+{
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.setRejectHigherIndexSurrogateConvergence(false);
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Constant(1, 1, -2.0);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    gpr::Coord orientation = gpr::Coord::Zero(1, reference.cols());
+    orientation(0, 0) = 1.0;
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long, const double*, const int*, double*,
+                                     double*, double*, const double*) {
+        ++calls;
+        throw std::runtime_error("optional index probe was requested");
+    });
+    gpr::Observation recovery;
+    gpr::Coord measured_mode = orientation;
+    ASSERT_TRUE(dimer.resolveAdditionalNegativeMode(
+        midpoint, orientation, oracle, recovery, &measured_mode));
+    EXPECT_EQ(calls, 0u);
+    EXPECT_EQ(measured_mode.size(), 0);
+    EXPECT_TRUE((recovery.R.array() == midpoint.R.array()).all());
+    EXPECT_TRUE((recovery.G.array() == midpoint.G.array()).all());
+    EXPECT_TRUE((recovery.E.array() == midpoint.E.array()).all());
+}
+
 TEST_F(AtomicDimerTest, SoftSecondModeRefinementMeasuresAnIncompleteMidpoint)
 {
     verifySoftSecondModeRefinement(true);
