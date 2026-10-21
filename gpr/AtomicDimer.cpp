@@ -2524,11 +2524,16 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                                  transition_param.max_step_length > 0.0
                              ? transition_param.max_step_length
                              : std::max(dimer_sep, 1.0e-3);
-    // A Cartesian trust radius of four translation limits; a step that
-    // triples the force beyond the tolerance halves it.
-    double radius = 4.0 * limit;
+    // The Cartesian radius is bounded by four translation limits. Force
+    // growth contracts it; measured agreement with the Hessian permits
+    // recovery of the radius when a step reaches its boundary.
+    const double maximum_radius = 4.0 * limit;
+    const gpr::ScaleFreeTrustConfig trust_config;
+    double radius = maximum_radius;
     bool converged = false;
     Eigen::Index steps = 0;
+    Eigen::Index rejected = 0;
+    Eigen::Index expansions = 0;
     Eigen::VectorXd lowest;
     for (Eigen::Index iteration = 0; iteration < 4 * dof; ++iteration) {
         const Eigen::VectorXd x = current.R.row(0).transpose();
@@ -2589,6 +2594,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
         if (next > 3.0 * std::max(force, tolerance)) {
             radius *= 0.5;
+            ++rejected;
             if (radius < 1e-3 * limit) break;
             continue;
         }
@@ -2597,7 +2603,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // angle between the residual and the step.
         const Eigen::VectorXd change =
             (trial.G.row(0) - current.G.row(0)).transpose().cwiseQuotient(root);
-        const Eigen::VectorXd residual = change - model * weighted;
+        const Eigen::VectorXd predicted_change = model * weighted;
+        const Eigen::VectorXd residual = change - predicted_change;
+        // Compare changes before fitting this secant. Cartesian gradients
+        // keep the agreement in the physical force metric, while the
+        // Hessian and its update use mass-weighted coordinates.
+        const double agreement = gpr::optim::gradientChangeAgreement(
+            change.cwiseProduct(root).transpose(),
+            predicted_change.cwiseProduct(root).transpose());
+        if (displacement.norm() >= 0.9 * radius &&
+            agreement > trust_config.rho_grow && radius < maximum_radius) {
+            radius = std::min(maximum_radius, trust_config.grow_factor * radius);
+            ++expansions;
+        }
         const double rs = residual.dot(weighted);
         const double ss = weighted.squaredNorm();
         const double rr = residual.squaredNorm();
@@ -2632,7 +2650,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     }
     log_man << "Soft second negative mode: measured partitioned RFO from the "
                "stencil Hessian took "
-            << steps << " steps, moved "
+            << steps << " steps (" << rejected << " rejected, " << expansions
+            << " radius expansions), moved "
             << (current.R.row(0).transpose() - origin).norm()
             << ", energy change " << current.E(0, 0) - start_energy
             << ", force " << force
