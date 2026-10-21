@@ -38,6 +38,7 @@ GPArcTailResult optimizeGPArcTail(const ArcTailAction& action,
     for(std::size_t j=0;j<q.size();++j)
       if(values[j].gradient.size()!=q[j].size() || !values[j].gradient.allFinite() ||
          !std::isfinite(values[j].energy))throw std::runtime_error("Native GP arc return is nonfinite");
+    model.addObservations(q,values);
     observedPoints.insert(observedPoints.end(),q.begin(),q.end());
     observedValues.insert(observedValues.end(),values.begin(),values.end());
     result.nativeEvaluations+=q.size();++result.nativeBatches;
