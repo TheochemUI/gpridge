@@ -22,7 +22,7 @@ class WellJetCorrection {
     if(u<=inner2_)return {1.,0.,0.};
     if(u>=outer2_)return {0.,0.,0.};
     const double t=(u-inner2_)/span2_,one=1-t;
-    return {1-t*t*t*(10+t*(-15+6*t)),-30*t*t*one*one/span2_,
+    return {one*one*one*(1+3*t+6*t*t),-30*t*t*one*one/span2_,
       -60*t*one*(1-2*t)/(span2_*span2_)};
   }
 public:
@@ -39,14 +39,14 @@ public:
     require(std::isfinite(innerRadius)&&std::isfinite(outerRadius)&&innerRadius>0&&outerRadius>innerRadius,
       "Positive ordered compact well radii required");
     inner2_=innerRadius*innerRadius;outer2_=outerRadius*outerRadius;span2_=outer2_-inner2_;
-    require(std::isfinite(outer2_)&&span2_>0,"Compact well radius range is invalid");
+    require(inner2_>0&&std::isfinite(outer2_)&&span2_>0,"Compact well radius range is invalid");
     energy_=reference.energy-original.energy;gradient_=reference.gradient-original.gradient;
     curvature_=referenceHessian-originalHessian;
   }
   PotentialEvaluation evaluate(const Eigen::VectorXd& q,const PotentialEvaluation& original)const{
     const auto d=gradient_.size();require(original.gradient.size()==d&&original.gradient.allFinite()&&
       std::isfinite(original.energy),"Finite matching surrogate value and gradient required");
-    const auto w=window(squaredRadius(q));if(w.value==0)return original;
+    const double u=squaredRadius(q);if(u>=outer2_)return original;const auto w=window(u);
     const Eigen::VectorXd g=gradient_+curvature_*q;
     const double value=energy_+gradient_.dot(q)+.5*q.dot(curvature_*q);
     return {original.energy+w.value*value,
@@ -55,7 +55,7 @@ public:
   Eigen::MatrixXd hessian(const Eigen::VectorXd& q,const Eigen::MatrixXd& original)const{
     const auto d=gradient_.size();require(original.rows()==d&&original.cols()==d&&original.allFinite(),
       "Finite matching surrogate Hessian required");
-    const auto w=window(squaredRadius(q));if(w.value==0)return original;
+    const double u=squaredRadius(q);if(u>=outer2_)return original;const auto w=window(u);
     const Eigen::VectorXd g=gradient_+curvature_*q;
     const double value=energy_+gradient_.dot(q)+.5*q.dot(curvature_*q);
     return Eigen::MatrixXd(original+w.value*curvature_+2*w.first*(q*g.transpose()+g*q.transpose())+
