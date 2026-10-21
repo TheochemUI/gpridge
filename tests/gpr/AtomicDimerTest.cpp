@@ -10118,7 +10118,23 @@ void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement,
     EXPECT_EQ(dimer.all_obs.R.rows(), rows + 1);
     // The next execute starts along the climbing mode.
     ASSERT_EQ(dimer.orient_init.cols(), dof);
-    EXPECT_GT(std::abs(dimer.orient_init.row(0).dot(v.transpose())), 0.99);
+    const Eigen::MatrixXd final_basis =
+        gpr::optim::physicalCurvatureBasis(point.R, dimer.atoms_config);
+    const Eigen::MatrixXd final_hessian =
+        -a * v * v.transpose() +
+        (-eps + 3.0 * q * w.dot(d) * w.dot(d)) * w * w.transpose() +
+        stiff * u * u.transpose();
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> final_spectrum(
+        final_basis.transpose() * final_hessian * final_basis);
+    ASSERT_EQ(final_spectrum.info(), Eigen::Success);
+    EXPECT_LT(final_spectrum.eigenvalues()(0), 0.0);
+    EXPECT_GT(final_spectrum.eigenvalues()(1), 0.0);
+    const Eigen::VectorXd final_mode =
+        final_basis * final_spectrum.eigenvectors().col(0);
+    EXPECT_GT(std::abs(dimer.orient_init.row(0).dot(final_mode.transpose())),
+              0.99);
+    EXPECT_LE(dimer.forceNormForConvergence(point.R.row(0), point.G.row(0)),
+              dimer.stop_citeria_dimer.force);
     EXPECT_EQ(totalRecoveryCalls(origin_calls), missing_measurement ? 1u : 0u);
     // At most 4 * 3N steps and one measurement for a missing starting row.
     EXPECT_LE(calls, static_cast<std::size_t>(4 * dof + 1));
