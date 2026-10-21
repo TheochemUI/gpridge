@@ -153,7 +153,8 @@ struct GPLineIntegralNEBResult {
 };
 
 // AIE outer loop: the surrogate moves the contour endpoints and the interior
-// together. Every convergence decision uses an entire fresh native band.
+// together. Every convergence decision uses native values at every current
+// band coordinate, including independently corrected interior points.
 template<class Model>
 GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     const std::vector<Eigen::VectorXd>& initial, const LineIntegralNEBBatch& potential,
