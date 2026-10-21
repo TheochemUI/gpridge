@@ -17,9 +17,12 @@ public:
     gp_.initialize(parameters,configuration_);
     gp_.setPairLocalDirectionalTiles(pairLocalDirectional);
   }
-  void refit(const std::vector<Eigen::VectorXd>& q,
+  // Loading owned native observations does not optimize hyperparameters.
+  // A changed data set must be fitted before any prediction is consumed.
+  std::size_t addObservations(const std::vector<Eigen::VectorXd>& q,
       const std::vector<PotentialEvaluation>& values) {
     if(q.size()!=values.size()) throw std::invalid_argument("Matching native GP observations required");
+    const auto before=observations_.R.rows();
     for(std::size_t j=0;j<q.size();++j) {
       const Eigen::VectorXd x=metric_.physical(q[j]);
       if(hasPhysicalObservation(x)) continue;
@@ -27,13 +30,22 @@ public:
       one.R.resize(1,x.size());one.R.row(0)=x.transpose();
       one.G.resize(1,x.size());one.G.row(0)=(metric_.roots().array()*values[j].gradient.array()).matrix().transpose();
       one.E.resize(1,1);one.E(0,0)=values[j].energy;
+      fitted_=false;
       if(observations_.R.rows()==0) observations_=one;
       else observations_.append(one);
     }
+    return static_cast<std::size_t>(observations_.R.rows()-before);
+  }
+  void refit(const std::vector<Eigen::VectorXd>& q,
+      const std::vector<PotentialEvaluation>& values) {
+    addObservations(q,values);
+    if(observations_.R.rows()==0)throw std::invalid_argument("At least one native GP observation required");
+    fitted_=false;
     const bool cold=!gp_.hasBeenOptimized();
     gp_.setHyperparameters(observations_,configuration_,cold,cold,cold);
     gp_.optimize(observations_);
     if(!gp_.isDecomposedSuccessfully()) throw std::runtime_error("LI-NEB GP posterior factorization failed");
+    fitted_=true;
     // A finite posterior supplies proposals. Hyperparameter stationarity is
     // a separate diagnostic; path acceptance uses native energies and forces.
     if(gp_.failedOptim()) {
@@ -44,6 +56,7 @@ public:
     }
   }
   std::vector<PotentialEvaluation> evaluate(const std::vector<Eigen::VectorXd>& q) {
+    if(!q.empty()&&!fitted_)throw std::logic_error("Native GP observations require fitting before prediction");
     std::vector<PotentialEvaluation> values;
     for(const auto& p:q) {
       Observation prediction;
@@ -60,6 +73,7 @@ public:
   // H_q v = M^(-1/2) H_x M^(-1/2) v. The prepared physical
   // posterior includes its mean and residual; consume it before refitting.
   GaussianProcessRegression::MeanHessianAction prepareHessian(const Eigen::VectorXd& q) {
+    if(!fitted_)return {};
     Coord position(1,q.size());position.row(0)=metric_.physical(q).transpose();
     auto physical=gp_.prepareMeanHessian(position);
     if(!physical)return {};
@@ -74,7 +88,7 @@ public:
       return result.allFinite();
     };
   }
-  bool hyperparametersConverged() const noexcept {return !gp_.failedOptim();}
+  bool hyperparametersConverged() const noexcept {return fitted_&&!gp_.failedOptim();}
   Eigen::Index observations() const {return observations_.R.rows();}
   std::size_t directionalPairTiles() const {
     return gp_.pair_local_directional_tiles_for_testing_;
@@ -100,6 +114,7 @@ private:
   MassMetric metric_;
   geometry::PairBox box_;
   Observation observations_;
+  bool fitted_{};
 };
 
 // SIDPP acts on physical Cartesian coordinates, not on mass coordinates.
