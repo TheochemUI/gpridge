@@ -9,11 +9,30 @@
 namespace gpr::quantum {
 namespace {using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 void require(bool value,const char* message){if(!value)throw std::invalid_argument(message);}
+struct MeshGeometry {V tangent,curvature;double speed{},left{},right{};};
+MeshGeometry meshGeometry(const V& previous,const V& point,const V& next,double left,double right) {
+  const double scale=std::max(left,right);left/=scale;right/=scale;
+  const V first=(right/left*(point-previous)+left/right*(next-point))/(left+right);
+  const V second=2*((next-point)/right-(point-previous)/left)/(left+right);
+  const double speed=first.norm();
+  require(speed>0&&std::isfinite(speed)&&second.allFinite(),"Resolved graded geodesic derivative required");
+  const V tangent=first/speed;
+  const V curvature=(second-tangent.dot(second)*tangent)/(speed*speed);
+  require(curvature.allFinite(),"Finite graded geodesic curvature required");
+  return {tangent,curvature,speed,left,right};
+}
 }
 ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(const M& omega,double radius,
     const std::vector<V>& path,const std::vector<PotentialEvaluation>& native,
     double stiffness,const std::vector<M>& hessians) {
+  return evaluateZeroEnergyGeodesic(omega,radius,path,native,stiffness,hessians,{});
+}
+ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(const M& omega,double radius,
+    const std::vector<V>& path,const std::vector<PotentialEvaluation>& native,
+    double stiffness,const std::vector<M>& hessians,const std::vector<double>& meshWeights) {
   const auto n=path.size();require(n>=3&&native.size()==n&&(hessians.empty()||hessians.size()==n),"Matching geodesic nodes and native values required");
+  require(meshWeights.empty()||meshWeights.size()+1==n,"One graded mesh weight per geodesic link required");
+  for(double weight:meshWeights)require(weight>0&&std::isfinite(weight),"Positive finite geodesic mesh weights required");
   const auto d=path.front().size();const M identity=M::Identity(d,d);
   require(d>0&&omega.rows()==d&&omega.cols()==d&&omega.allFinite()&&
     (omega-omega.transpose()).norm()<=1e-12*std::max(1.,omega.norm())&&radius>0&&std::isfinite(radius)&&stiffness>0&&std::isfinite(stiffness),"Positive geodesic well, radius and mesh scale required");
@@ -41,16 +60,33 @@ ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(const M& omega,double ra
     if(side==0)out.diagonal.front()=block;else out.upper.front()=block;}
   for(std::size_t j=1;j+1<n;++j){const double a=lengths[j-1],b=lengths[j],sum=a+b;
     const V u=unit[j-1],v=unit[j],both=u+v;const double norm=both.norm();require(norm>1e-12,"Geodesic links cannot reverse at an interior node");
-    const V t=both/norm,kappa=2*(v-u)/sum,g=native[j].gradient;const M projection=identity-t*t.transpose();
-    const V force=projection*g-2*native[j].energy*kappa;const double mesh=a-b;
+    V t=both/norm,kappa=2*(v-u)/sum;double mesh=a-b;
+    MeshGeometry graded;
+    if(!meshWeights.empty()){
+      graded=meshGeometry(path[j-1],path[j],path[j+1],meshWeights[j-1],meshWeights[j]);
+      t=graded.tangent;kappa=graded.curvature;
+      mesh=2*(graded.right*a-graded.left*b)/(graded.left+graded.right);
+    }
+    const V g=native[j].gradient;const M projection=identity-t*t.transpose();
+    const V force=projection*g-2*native[j].energy*kappa;
     out.forceResidual=std::max(out.forceResidual,force.norm());out.meshResidual=std::max(out.meshResidual,std::abs(mesh));
     out.residual[j]=force+stiffness*mesh*t;
     if(!hessians.empty())for(int side=-1;side<=1;++side){const M prev=M((side==-1?1.:0.)*identity),here=M((side==0?1.:0.)*identity),next=M((side==1?1.:0.)*identity);
       const M du=(identity-u*u.transpose())/a*(here-prev),dv=(identity-v*v.transpose())/b*(next-here);
-      const M dt=projection*(du+dv)/norm;
+      M dt=projection*(du+dv)/norm;
       const Eigen::RowVectorXd dl=u.transpose()*(here-prev)+v.transpose()*(next-here);
-      const Eigen::RowVectorXd dc=u.transpose()*(here-prev)-v.transpose()*(next-here);
-      const M dk=2*(dv-du)/sum-kappa*dl/sum;
+      Eigen::RowVectorXd dc=u.transpose()*(here-prev)-v.transpose()*(next-here);
+      M dk=2*(dv-du)/sum-kappa*dl/sum;
+      if(!meshWeights.empty()){
+        const double hm=graded.left,hp=graded.right,speed=graded.speed;
+        const M dw=(hp/hm*(here-prev)+hm/hp*(next-here))/(hm+hp);
+        const M dz=2*((next-here)/hp-(here-prev)/hm)/(hm+hp);
+        const V second=2*((path[j+1]-path[j])/hp-(path[j]-path[j-1])/hm)/(hm+hp);
+        dt=projection*dw/speed;
+        dk=(projection*dz-(second.dot(t)*identity+t*second.transpose())*dt)/(speed*speed)-
+          2*kappa*(t.transpose()*dw)/speed;
+        dc=2*(hp*u.transpose()*(here-prev)-hm*v.transpose()*(next-here))/(hm+hp);
+      }
       const M block=projection*hessians[j]*here-(g.dot(t)*identity+t*g.transpose())*dt-
         2*kappa*g.transpose()*here-2*native[j].energy*dk+stiffness*(t*dc+mesh*dt);
       if(side==-1)out.lower[j]=block;else if(side==0)out.diagonal[j]=block;else out.upper[j]=block;}
@@ -96,7 +132,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
   std::size_t evaluations=0,batches=0,hessians=0,proposals=0,rejectedProposals=0;
   auto measure=[&](const std::vector<V>& q){ZeroEnergyGeodesicResult result;result.path=q;
     result.native=potential.evaluate(q);evaluations+=q.size();++batches;
-    result.evaluation=evaluateZeroEnergyGeodesic(omega,radius,q,result.native,options.meshStiffness);
+    result.evaluation=evaluateZeroEnergyGeodesic(omega,radius,q,result.native,options.meshStiffness,{},options.meshWeights);
     const auto& e=result.evaluation;result.converged=e.tailPointsOutward&&e.turningPointsInward&&e.forceResidual<=options.forceTolerance&&e.momentumResidual<=options.momentumTolerance&&
       e.radiusResidual<=options.radiusTolerance&&e.meshResidual<=options.meshTolerance&&e.turningEnergyResidual<=options.energyTolerance;
     result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;result.modelProposals=proposals;result.rejectedModelProposals=rejectedProposals;return result;};
@@ -116,7 +152,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
       radial*radial.transpose()/(frequency*options.radiusTolerance);
     for(std::size_t j=1;j+1<reference.size();++j){
       const V left=(reference[j]-reference[j-1]).normalized(),right=(reference[j+1]-reference[j]).normalized();
-      const V tangent=(left+right).normalized();
+      const V tangent=options.meshWeights.empty()?V((left+right).normalized()):
+        meshGeometry(reference[j-1],reference[j],reference[j+1],options.meshWeights[j-1],options.meshWeights[j]).tangent;
       weights[j]=(identity-tangent*tangent.transpose())/options.forceTolerance+
         tangent*tangent.transpose()/(options.meshStiffness*options.meshTolerance);
     }
@@ -153,7 +190,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
     }
     if(!accepted){
       const auto search=potential.searchHessians(state.path);hessians+=state.path.size();
-      const auto quadratic=evaluateZeroEnergyGeodesic(omega,radius,state.path,state.native,options.meshStiffness,search);
+      const auto quadratic=evaluateZeroEnergyGeodesic(omega,radius,state.path,state.native,options.meshStiffness,search,options.meshWeights);
       std::vector<V> step;try{step=solveZeroEnergyGeodesicStep(quadratic);}catch(const std::exception& error){state.failure=error.what();break;}
       accepted=attempt(step);
     }
