@@ -55,6 +55,7 @@ quantum_standalone = [
     ['line_integral_guards', 'LineIntegralGuardsTest.cpp'],
     ['jacobi_turning_point', 'JacobiTurningPointTest.cpp'],
     ['zero_energy_geodesic', 'ZeroEnergyGeodesicTest.cpp'],
+    ['well_jet_correction', 'WellJetCorrectionTest.cpp'],
     ['zero_energy_proposal', 'ZeroEnergyProposalTest.cpp'],
     ['zero_energy_residual_metric', 'ZeroEnergyResidualMetricTest.cpp'],
     ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
