@@ -199,9 +199,44 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
       const auto search=potential.searchHessians(state.path);hessians+=state.path.size();
       auto quadratic=evaluateZeroEnergyGeodesic(omega,radius,state.path,state.native,options.meshStiffness,search,options.meshWeights);
       const auto d=state.path.front().size();const V radial=state.path.front().normalized();
-      const M projection=M::Identity(d,d)-radial*radial.transpose();
-      quadratic.diagonal.front()=(projection*quadratic.diagonal.front()+frequency*radial*radial.transpose()).eval();
-      quadratic.upper.front()=(projection*quadratic.upper.front()).eval();
+      const M identity=M::Identity(d,d),projection=identity-radial*radial.transpose();
+      // Parallel transport removes K*r from the Cartesian residual
+      // derivative, where K=dt*t^T-t*dt^T. The resulting Newton equation
+      // decreases the separate physical and mesh residual components.
+      auto transport=[&](M& block,const V& tangent,const V& residual,const M& dt){
+        const double along=residual.dot(tangent);const V transverse=residual-along*tangent;
+        block+=tangent*(transverse.transpose()*dt)-along*dt;
+      };
+      transport(quadratic.diagonal.front(),radial,quadratic.residual.front(),projection/state.path.front().norm());
+      for(std::size_t j=1;j+1<state.path.size();++j){
+        const V previous=state.path[j]-state.path[j-1],next=state.path[j+1]-state.path[j];
+        const double a=previous.norm(),b=next.norm();const V u=previous/a,v=next/b,both=u+v;
+        V tangent=both.normalized();MeshGeometry graded;
+        if(!options.meshWeights.empty()){
+          graded=meshGeometry(state.path[j-1],state.path[j],state.path[j+1],options.meshWeights[j-1],options.meshWeights[j]);
+          tangent=graded.tangent;
+        }
+        const M normal=identity-tangent*tangent.transpose();
+        for(int side=-1;side<=1;++side){
+          const double before=side==-1?1.:0.,here=side==0?1.:0.,after=side==1?1.:0.;
+          M dt;
+          if(options.meshWeights.empty()){
+            const M derivative=(here-before)/a*(identity-u*u.transpose())+
+              (after-here)/b*(identity-v*v.transpose());
+            dt=(derivative-tangent*(tangent.transpose()*derivative))/both.norm();
+          }else{
+            const double hm=graded.left,hp=graded.right;
+            const double coefficient=(hp/hm*(here-before)+hm/hp*(after-here))/(hm+hp);
+            dt=(coefficient/graded.speed)*normal;
+          }
+          M& block=side==-1?quadratic.lower[j]:(side==0?quadratic.diagonal[j]:quadratic.upper[j]);
+          transport(block,tangent,quadratic.residual[j],dt);
+        }
+      }
+      const V chord=state.path.back()-state.path[state.path.size()-2],tangent=chord.normalized();
+      const M turnNormal=identity-tangent*tangent.transpose();
+      transport(quadratic.lower.back(),tangent,quadratic.residual.back(),M(-turnNormal/chord.norm()));
+      transport(quadratic.diagonal.back(),tangent,quadratic.residual.back(),M(turnNormal/chord.norm()));
       std::vector<V> step;try{step=solveZeroEnergyGeodesicStep(quadratic);}catch(const std::exception& error){state.failure=error.what();break;}
       accepted=attempt(step);
     }
