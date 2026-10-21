@@ -47,9 +47,9 @@ GPArcTailResult optimizeGPArcTail(const ArcTailAction& action,
   ArcTailPotential owned{observe,potential.searchHessians};
   auto measuredOptions=options.native;measuredOptions.maximumIterations=0;
   auto measure=[&](const auto& q,double t){return optimizeArcTail(action,q,t,constraints,owned,measuredOptions);};
-  auto merit=[&](const ArcTailSearchResult& state){
+  auto merit=[&](const ArcTailSearchResult& state,double referenceDuration){
     const double force=options.native.requireFullStationarity?state.fullForce:state.conditionalForce;
-    return std::hypot(std::hypot(force/options.native.forceTolerance,
+    return std::hypot(std::hypot(force*state.arcDuration/(referenceDuration*options.native.forceTolerance),
       state.energyResidual/options.native.energyTolerance),
       state.constraintResidual/options.native.constraintTolerance);
   };
@@ -84,7 +84,7 @@ GPArcTailResult optimizeGPArcTail(const ArcTailAction& action,
       for(std::size_t j=0;j<candidate.size();++j)
         candidate[j]+=fraction*(proposal.path[j]-candidate[j]);
       auto next=measure(candidate,result.native.arcDuration+fraction*dt);
-      if(merit(next)<merit(result.native)){
+      if(merit(next,result.native.arcDuration)<merit(result.native,result.native.arcDuration)){
         next.acceptedSteps=result.native.acceptedSteps+1;
         result.native=std::move(next);accepted=true;publish();break;
       }
