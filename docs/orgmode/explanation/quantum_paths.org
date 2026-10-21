@@ -583,3 +583,29 @@ of the analytic Jacobian against independent coordinate perturbations,
 weight-rescaling invariance and rotated cubic-bounce solutions with graded
 links. Spatial resolution and harmonic matching still require refinement
 for a material result. Mesh weights do not supply a fluctuation prefactor.
+
+* Geometric conditioning of the LI-NEB search
+
+At a fixed energy E, the normal abbreviated-action force contains an
+inverse factor hbar sqrt(2(V-E)). Close to a turning surface this produces
+a stiff search even for a smooth native potential. For a unit improved
+chord tangent t, define P=I-tt^T and the mean adjacent link length ell.
+The optional search metric is
+\[
+ M=\alpha P+tt^T,\qquad
+ \alpha=\hbar\sqrt{2(V-E)}/\ell>0,\qquad F_{\rm search}=MF_{\rm raw}.
+\]
+Its normal eigenvalues are alpha and its tangential eigenvalue is one.
+It therefore preserves the raw force zeros. At fixed E the conditioned
+normal force is independent of the arbitrary action scaling by hbar.
+Endpoints retain their turning-surface correction. The raw native force,
+endpoint error, action and period determine convergence and reporting.
+
+=LineIntegralNEBOptions::geometricPreconditioning= selects this metric
+for the direct FIRE search. =GPLineIntegralNEBOptions::geometricSurrogateForces=
+selects it for surrogate geometry proposals; its default is false.
+Native acceptance and all final tolerances remain unchanged.
+=LineIntegralMetricTest= checks positivity, raw-force identity when
+disabled, rotational covariance, fixed points, invalid inputs and hbar
+rescaling. The metric controls optimization only. It is not a physical
+fluctuation operator and must not enter a rate prefactor or determinant.
