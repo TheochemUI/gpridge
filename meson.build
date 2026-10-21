@@ -1798,6 +1798,7 @@ if get_option('do_install')
             'JacobiAction.h',
             'LineIntegralNEB.h',
             'GPLineIntegralNEB.h',
+            'WellJetCorrection.h',
             'JacobiTurningPoint.h',
             'ZeroEnergyGeodesic.h',
             'ArcTailNewton.h',
