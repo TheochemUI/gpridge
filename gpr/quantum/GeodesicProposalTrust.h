@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "ZeroEnergyGeodesic.h"
+#include "gpr/quantum/ZeroEnergyGeodesic.h"
 #include <cmath>
 #include <stdexcept>
 
