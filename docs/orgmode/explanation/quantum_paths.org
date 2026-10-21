@@ -8,6 +8,9 @@ code accepts molecular, periodic, analytic and electronic-structure potentials.
 A model-specific example establishes behavior for that model; it does not define
 the mathematical interface.
 
+[[file:reference_force_gradient.org][Gaussian-reference force-gradient corrections]] describe the residual-force
+trace correction, its physical Hessian action and its open-arc endpoint term.
+
 * Coordinates, units and boundary conditions
 
 =QuantumPotentialPath.h= exposes =PathPotential=, =MassMetric=,
