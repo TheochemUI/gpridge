@@ -507,6 +507,30 @@ or rate. =GPLineIntegralAcceptanceTest= checks both policies against a
 biased surrogate, requires a genuine intermediate native force increase in
 the admissible-band case, and compares the final action and period.
 
+* Native restoration of crossed interior turning surfaces
+
+A surrogate proposal can place an interior image at V<=E. For its measured
+mass-coordinate gradient g, the native correction is
+\[
+ \delta q=\frac{E+m-V}{g^Tg}g,\qquad
+ m=\max(4\epsilon_E,0.1[V_{\rm source}-E]).
+\]
+The displacement is limited by the proposal radius. Its first-order
+energy change is positive, but the nonlinear energy requires a new
+native measurement. =restoreLineIntegralInterior= evaluates only the
+affected images and preserves all other coordinate/value pairs.
+
+=GPLineIntegralNEBOptions::nativeInteriorCorrections= bounds the number
+of correction batches, with default four. Zero disables those extra
+probes. The original native forbidden-region, force and endpoint-energy
+checks still decide acceptance and convergence. This positive search
+margin changes neither E nor the Hamiltonian and supplies no rate.
+All returned correction forces remain training data. The result reports
+=interiorCorrectionBatches= and =interiorCorrectionPoints= separately.
+=LineIntegralFeasibilityTest= checks owned gradients, bounded probes,
+unchanged endpoints and failed-return isolation on a two-coordinate
+native callback.
+
 * Loading authenticated GP observations
 =LineIntegralGPModel::addObservations= appends native energies and gradients
 and returns the number of distinct geometries added. Its periodic membership
