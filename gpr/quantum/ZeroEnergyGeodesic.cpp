@@ -136,7 +136,14 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
     const auto& e=result.evaluation;result.converged=e.tailPointsOutward&&e.turningPointsInward&&e.forceResidual<=options.forceTolerance&&e.momentumResidual<=options.momentumTolerance&&
       e.radiusResidual<=options.radiusTolerance&&e.meshResidual<=options.meshTolerance&&e.turningEnergyResidual<=options.energyTolerance;
     result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;result.modelProposals=proposals;result.rejectedModelProposals=rejectedProposals;return result;};
-  auto state=measure(initial);if(retain)retain(state);
+  require(initial.size()>=3&&initial.front().size()>0&&initial.front().allFinite()&&
+    radius>0&&std::isfinite(radius)&&initial.front().norm()>0,"A finite nonzero initial matching cut is required");
+  auto feasibleInitial=initial;
+  const double initialRadius=feasibleInitial.front().norm();
+  require(std::abs(initialRadius-radius)<=options.maximumStep*(1+1e-12),
+    "Initial matching-radius restoration exceeds the native displacement bound");
+  feasibleInitial.front()*=radius/initialRadius;
+  auto state=measure(feasibleInitial);if(retain)retain(state);
   const double frequency=omega.trace()/state.path.front().size();
   // Multiplication by a fixed well frequency converts the cut momentum
   // residual to the mass-weighted force units of every other node.
