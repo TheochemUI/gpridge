@@ -10050,7 +10050,7 @@ void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement,
     // the rest is a stiff well. At d = 0 the force along w is b = 1e-4, far
     // inside the dimer's force tolerance, and the curvature -eps lies inside
     // a stencil resolution; the index-one saddle is at t = 0 and the root of
-    // b - eps s + q s^3 near s = -sqrt(eps / q) = -0.2, where the curvature
+    // b - eps s + q s^3 near s = -sqrt(eps / q), where the curvature
     // along w is positive. The measured refinement from the stencil Hessian
     // at d = 0 must reach it.
     initializeRecoveryCommunicator();
