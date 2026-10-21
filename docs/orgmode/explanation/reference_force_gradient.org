@@ -68,3 +68,27 @@ quartic control checks the nonlinear correction gradient against
 independent finite differences. Rotation and exactly matched Gaussian
 reference controls retain their assertions. These are trace and
 derivative controls; they do not supply a material tunnelling rate.
+
+* Gaussian bath and reduced memory
+
+Partition the mass coordinates into a reaction coordinate q and bath b,
+and write the Gaussian reference curvature as blocks A, C, B. Eliminating
+a positive bath at frequency nu gives the reduced precision
+
+\[
+ K_{\rm eff}(\nu)=\nu^2 I+A-C(\nu^2 I+B)^{-1}C^T.
+\]
+
+If the residual potential U depends only on q, its double commutator
+with the Gaussian Hamiltonian is hbar^2 times |gradient_q U|^2. The
+bath coupling commutes with U. The correction therefore remains local
+to q and leaves the Gaussian bath operator and normalization unchanged.
+This statement requires a positive specified bath and a reaction-only
+residual; it does not establish either premise for measured material data.
+
+The C++ GLE control compares a full three-coordinate Gaussian trace with
+an independent frequency-domain bath Schur reduction. Across eight to
+64 images, they agree within 1.4e-13. The corrected trace error decreases
+by factors approaching 16. Its 500 checks also verify that the bath block
+and its normalization remain unchanged. It uses the finite-step Gaussian
+precision directly, rather than replacing it with the continuum formula.
