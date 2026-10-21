@@ -141,9 +141,10 @@ enum class LineIntegralProposalAcceptance { ForceDescent, AdmissibleBand };
 
 struct GPLineIntegralNEBOptions {
   LineIntegralNEBOptions path;
-  std::size_t maximumOuterIterations{64}, innerIterations{200}, nativeRecoveryIterations{8},nativeInteriorCorrections{4};
+  std::size_t maximumOuterIterations{64}, innerIterations{200}, nativeRecoveryIterations{8};
   double maximumProposalDisplacement{.1};
   LineIntegralProposalAcceptance proposalAcceptance{LineIntegralProposalAcceptance::ForceDescent};
+  std::size_t nativeInteriorCorrections{4};
 };
 struct GPLineIntegralNEBResult {
   LineIntegralNEBResult native;
