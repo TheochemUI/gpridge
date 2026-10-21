@@ -246,7 +246,7 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
       try {
         auto state=measured(trial,values);
         // No GP-only stationarity or action is reported as native evidence.
-        if(restoredDisplacement>1e-12&&
+        if(state.turningOrientationsQualified&&restoredDisplacement>1e-12&&
            (options.proposalAcceptance==LineIntegralProposalAcceptance::AdmissibleBand ||
             state.maximumForce<current.state.maximumForce)) {
           current.path=std::move(trial);current.native=std::move(values);current.state=std::move(state);
