@@ -137,12 +137,13 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
   GPLineIntegralNEBResult result;
   std::vector<Eigen::VectorXd> measuredPoints;
   std::vector<PotentialEvaluation> measuredValues;
-  auto native=[&](const auto& q){++result.native.batchEvaluations;
-    result.native.evaluations+=q.size();auto values=potential(q);
+  auto observe=[&](const auto& q){auto values=potential(q);
     if(values.size()!=q.size())throw std::runtime_error("Native GP LI-NEB batch shape mismatch");
     measuredPoints.insert(measuredPoints.end(),q.begin(),q.end());
     measuredValues.insert(measuredValues.end(),values.begin(),values.end());
     return values;};
+  auto native=[&](const auto& q){++result.native.batchEvaluations;
+    result.native.evaluations+=q.size();return observe(q);};
   auto measured=[&](const auto& q,const auto& v){const auto& o=options.path;
     return evaluateLineIntegralNEB(q,v,o.energy,o.spring,o.contour,o.hbar);};
   result.native.path=initial;result.native.native=native(initial);
@@ -216,7 +217,7 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     if(!accepted) {
       auto recovery=options.path;recovery.maximumIterations=options.nativeRecoveryIterations;
       const auto savedCalls=current.evaluations,savedBatches=current.batchEvaluations;
-      auto recovered=optimizeLineIntegralNEB(current.path,potential,recovery);
+      auto recovered=optimizeLineIntegralNEB(current.path,observe,recovery);
       recovered.evaluations+=savedCalls;recovered.batchEvaluations+=savedBatches;
       current=std::move(recovered);
     }
