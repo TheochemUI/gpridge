@@ -100,12 +100,12 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
     const auto& e=result.evaluation;result.converged=e.tailPointsOutward&&e.turningPointsInward&&e.forceResidual<=options.forceTolerance&&e.momentumResidual<=options.momentumTolerance&&
       e.radiusResidual<=options.radiusTolerance&&e.meshResidual<=options.meshTolerance&&e.turningEnergyResidual<=options.energyTolerance;
     result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;result.modelProposals=proposals;result.rejectedModelProposals=rejectedProposals;return result;};
-  const double frequency=omega.trace()/initial.front().size();
+  auto state=measure(initial);if(retain)retain(state);
+  const double frequency=omega.trace()/state.path.front().size();
   // Multiplication by a fixed well frequency converts the cut momentum
   // residual to the mass-weighted force units of every other node.
   auto forceNorm=[&](const auto& e){double norm=frequency*e.residual.front().norm();
     for(std::size_t j=1;j<e.residual.size();++j)norm=std::hypot(norm,e.residual[j].norm());return norm;};
-  auto state=measure(initial);if(retain)retain(state);
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
     // Each line search holds its physical residual frames fixed. An exact
     // Newton direction descends both these weights and the force-unit norm.
