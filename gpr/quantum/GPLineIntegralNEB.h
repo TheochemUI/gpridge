@@ -141,13 +141,14 @@ enum class LineIntegralProposalAcceptance { ForceDescent, AdmissibleBand };
 
 struct GPLineIntegralNEBOptions {
   LineIntegralNEBOptions path;
-  std::size_t maximumOuterIterations{64}, innerIterations{200}, nativeRecoveryIterations{8};
+  std::size_t maximumOuterIterations{64}, innerIterations{200}, nativeRecoveryIterations{8},nativeInteriorCorrections{4};
   double maximumProposalDisplacement{.1};
   LineIntegralProposalAcceptance proposalAcceptance{LineIntegralProposalAcceptance::ForceDescent};
 };
 struct GPLineIntegralNEBResult {
   LineIntegralNEBResult native;
   std::size_t outerIterations{}, surrogateEvaluations{}, refits{};
+  std::size_t interiorCorrectionBatches{},interiorCorrectionPoints{};
 };
 
 // AIE outer loop: the surrogate moves the contour endpoints and the interior
@@ -227,6 +228,10 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
       auto trial=current.path;
       for(std::size_t j=0;j<trial.size();++j) trial[j]+=fraction*(proposal[j]-current.path[j]);
       auto values=native(trial);
+      auto restoration=options.path;restoration.maximumStep=radius;
+      const auto repaired=restoreLineIntegralInterior(trial,values,current.native,restoration,native,options.nativeInteriorCorrections);
+      result.interiorCorrectionBatches+=repaired.batchEvaluations;
+      result.interiorCorrectionPoints+=repaired.pointEvaluations;
       try {
         auto state=measured(trial,values);
         // No GP-only stationarity or action is reported as native evidence.
