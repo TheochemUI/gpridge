@@ -506,3 +506,32 @@ with a lower action or a stationary surrogate supplies no converged orbit
 or rate. =GPLineIntegralAcceptanceTest= checks both policies against a
 biased surrogate, requires a genuine intermediate native force increase in
 the admissible-band case, and compares the final action and period.
+
+* Graded spatial meshes near the harmonic cut
+=ZeroEnergyGeodesicOptions::meshWeights= prescribes positive link weights
+when the harmonic cut needs finer spatial resolution than the barrier
+interior. An empty vector selects the equal-link formulation. The explicit
+weighted overload of =evaluateZeroEnergyGeodesic= accepts one weight per
+link; its Jacobian differentiates the same weighted residual.
+
+For neighbouring parameter steps h_- and h_+, the three-point derivatives
+at q_j are
+\[
+ w=\frac{(h_+/h_-)(q_j-q_{j-1})+(h_-/h_+)(q_{j+1}-q_j)}{h_-+h_+},
+ \quad z=\frac{2}{h_-+h_+}
+ \left[\frac{q_{j+1}-q_j}{h_+}-\frac{q_j-q_{j-1}}{h_-}\right].
+\]
+The geometric tangent and curvature are t=w/|w| and
+kappa=(I-tt^T)z/|w|^2. The speed factor is essential: these are derivatives
+in the prescribed mesh parameter, which need not be arclength. The normal
+equation remains (I-tt^T) gradient(V)-2V kappa=0. For link lengths a,b, the
+tangential mesh residual is 2(h_+ a-h_- b)/(h_-+h_+). It vanishes when
+a/h_-=b/h_+. Common rescaling of all weights leaves both equations
+unchanged. Cut momentum, cut radius, turning orientation and turning energy
+retain their independent stationarity conditions.
+
+=GradedGeodesicTest= checks exact quadratic-curve derivatives, every block
+of the analytic Jacobian against independent coordinate perturbations,
+weight-rescaling invariance and rotated cubic-bounce solutions with graded
+links. Spatial resolution and harmonic matching still require refinement
+for a material result. Mesh weights do not supply a fluctuation prefactor.
