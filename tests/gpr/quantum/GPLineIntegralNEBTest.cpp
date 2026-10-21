@@ -5,7 +5,8 @@
 #include <iostream>
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;
-int main(){try {
+int main(int argc,char** argv){try {
+  if(argc>1&&(argc!=2||std::string(argv[1])!="--geometric"))throw std::invalid_argument("Expected optional --geometric");
   int checks=0;auto check=[&](bool ok){++checks;if(!ok)throw std::runtime_error("GP LI-NEB check "+std::to_string(checks));};
   const V masses=V::Constant(3,2.), origin=V::Zero(3);
   MassMetric metric(masses,origin);
@@ -31,6 +32,7 @@ int main(){try {
   parameters.report_level.value=0;parameters.optimization_alg.value="SCG_opt";
   LineIntegralGPModel model(parameters,configuration,metric);
   GPLineIntegralNEBOptions options;options.path=path;options.innerIterations=200;
+  options.geometricSurrogateForces=argc==2;
   options.maximumOuterIterations=64;options.maximumProposalDisplacement=.3;
   begin=std::chrono::steady_clock::now();
   const auto accelerated=optimizeGPLineIntegralNEB(seed,potential,model,options);

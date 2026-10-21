@@ -48,6 +48,7 @@ quantum_standalone = [
     ['jacobi_action', 'JacobiActionTest.cpp'],
     ['line_integral_neb', 'LineIntegralNEBTest.cpp'],
     ['line_integral_feasibility', 'LineIntegralFeasibilityTest.cpp'],
+    ['line_integral_metric', 'LineIntegralMetricTest.cpp'],
     ['gp_line_integral_neb', 'GPLineIntegralNEBTest.cpp'],
     ['gp_line_integral_learning', 'GPLineIntegralLearningTest.cpp'],
     ['gp_line_integral_acceptance', 'GPLineIntegralAcceptanceTest.cpp'],
