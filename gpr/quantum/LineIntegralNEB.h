@@ -33,10 +33,14 @@ inline Eigen::VectorXd lineIntegralUnitTangent(const std::vector<Eigen::VectorXd
   return tangent/norm;
 }
 }
+enum class LineIntegralAction { MomentumTrapezoid, LinearPotential };
 inline LineIntegralNEBState evaluateLineIntegralNEB(
     const std::vector<Eigen::VectorXd>& q,
     const std::vector<PotentialEvaluation>& values, double energy,
-    double spring=1., double contour=10., double hbar=1.) {
+    double spring=1., double contour=10., double hbar=1.,
+    LineIntegralAction action=LineIntegralAction::MomentumTrapezoid) {
+  if(action!=LineIntegralAction::MomentumTrapezoid&&action!=LineIntegralAction::LinearPotential)
+    throw std::invalid_argument("Unknown LI-NEB action quadrature");
   const std::size_t n=q.size();
   if(n<3 || values.size()!=n || q.front().size()<1 || !std::isfinite(energy) ||
      !(spring>0) || !(contour>0) || !(hbar>0) || !std::isfinite(spring) ||
@@ -60,13 +64,23 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
   }
   LineIntegralNEBState out;
   out.force.resize(n);
-  for(std::size_t j=0;j+1<n;++j)
-    out.abbreviatedAction+=.5*hbar*(xi[j]+xi[j+1])*length[j];
+  JacobiPathEvaluation exact;
+  if(action==LineIntegralAction::LinearPotential){
+    auto contourValues=values;
+    contourValues.front().energy=energy;contourValues.back().energy=energy;
+    exact=evaluateJacobiPath(q,contourValues,energy);
+    out.abbreviatedAction=exact.action;
+  }else{
+    for(std::size_t j=0;j+1<n;++j)
+      out.abbreviatedAction+=.5*hbar*(xi[j]+xi[j+1])*length[j];
+  }
   for(std::size_t j=1;j+1<n;++j) {
     const Eigen::VectorXd left=(q[j]-q[j-1])/length[j-1];
     const Eigen::VectorXd right=(q[j+1]-q[j])/length[j];
     const Eigen::VectorXd tangent=detail::lineIntegralUnitTangent(q,values,j);
-    const Eigen::VectorXd gradient=-.5*(length[j-1]+length[j])/
+    Eigen::VectorXd gradient;
+    if(action==LineIntegralAction::LinearPotential)gradient=-exact.gradient[j]/hbar;
+    else gradient=-.5*(length[j-1]+length[j])/
         (hbar*hbar*xi[j])*values[j].gradient
         -.5*(xi[j]+xi[j-1])*left+.5*(xi[j+1]+xi[j])*right;
     out.force[j]=gradient-gradient.dot(tangent)*tangent+
@@ -95,6 +109,7 @@ struct LineIntegralNEBOptions {
   double timeStep{.01}, maximumTimeStep{.1}, maximumStep{.05};
   std::size_t maximumIterations{20000};
   bool geometricPreconditioning{false};
+  LineIntegralAction action{LineIntegralAction::MomentumTrapezoid};
 };
 // This positive normal/tangent metric changes search dynamics while preserving
 // the raw LI-NEB fixed points and all native convergence diagnostics.
@@ -188,7 +203,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     ++result.batchEvaluations; result.evaluations+=p.size(); return potential(p);
   };
   auto state=[&](const auto& p,const auto& v) {
-    return evaluateLineIntegralNEB(p,v,options.energy,options.spring,options.contour,options.hbar);
+    return evaluateLineIntegralNEB(p,v,options.energy,options.spring,options.contour,options.hbar,options.action);
   };
   result.native=evaluate(result.path); result.state=state(result.path,result.native);
   auto searchForce=lineIntegralSearchForces(result.path,result.native,result.state,options);

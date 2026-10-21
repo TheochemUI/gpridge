@@ -175,7 +175,7 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
   auto native=[&](const auto& q){++result.native.batchEvaluations;
     result.native.evaluations+=q.size();return observe(q);};
   auto measured=[&](const auto& q,const auto& v){const auto& o=options.path;
-    return evaluateLineIntegralNEB(q,v,o.energy,o.spring,o.contour,o.hbar);};
+    return evaluateLineIntegralNEB(q,v,o.energy,o.spring,o.contour,o.hbar,o.action);};
   result.native.path=initial;result.native.native=native(initial);
   result.native.state=measured(initial,result.native.native);
   for(std::size_t outer=0;outer<=options.maximumOuterIterations;++outer) {
