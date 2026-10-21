@@ -258,3 +258,18 @@ and GP searches, native-call bounds, independent orbit refusal and valid
 turns for both quadratures. Positive endpoint derivatives do not prove
 that every point between nodes lies in the forbidden region; native mesh
 refinement remains necessary.
+
+The native acceptance rule also requires these inward derivatives for
+nonstationary GP proposals. Positive sampled interior energies alone are
+insufficient: a link can enter the allowed region at its endpoint and
+return above E before its next node. A reversed measured proposal stays
+in the training data, triggers a new GP fit and contracts the trust
+region. It cannot replace the current native band under either acceptance
+policy. Final force and contour tolerances are unchanged.
+
+=GPLineIntegralTurningAcceptanceTest= uses the conservative native potential
+V(x,y)=1-x^2/2+50x^2 y^2+2y^2. A biased surrogate proposes a band whose
+endpoint x-gradient reverses for |y|>0.1 although its sampled interior
+energies remain positive. The corrected search retains those measurements
+and converges after two fits; the uncorrected search accepts the reversed
+band without refitting and fails the same behavioral test.
