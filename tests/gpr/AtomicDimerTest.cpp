@@ -10145,7 +10145,7 @@ TEST_F(AtomicDimerTest, SoftSecondModeRefinementReachesTheIndexOneSaddle)
     verifySoftSecondModeRefinement();
 }
 
-TEST_F(AtomicDimerTest, DisabledIndexRecoveryMakesNoOracleProbes)
+void AtomicDimerTest::verifyDisabledIndexRecoveryMakesNoOracleProbes()
 {
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
@@ -10171,6 +10171,11 @@ TEST_F(AtomicDimerTest, DisabledIndexRecoveryMakesNoOracleProbes)
     EXPECT_TRUE((recovery.R.array() == midpoint.R.array()).all());
     EXPECT_TRUE((recovery.G.array() == midpoint.G.array()).all());
     EXPECT_TRUE((recovery.E.array() == midpoint.E.array()).all());
+}
+
+TEST_F(AtomicDimerTest, DisabledIndexRecoveryMakesNoOracleProbes)
+{
+    verifyDisabledIndexRecoveryMakesNoOracleProbes();
 }
 
 TEST_F(AtomicDimerTest, SoftSecondModeRefinementMeasuresAnIncompleteMidpoint)

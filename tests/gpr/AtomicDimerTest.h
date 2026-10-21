@@ -73,6 +73,7 @@ public:
     void expectFirstSurrogateActionPreviewMatchesExecutedStep(bool use_hssvd);
     void verifyTranslationHistoryResetsAtPhaseBoundary();
     void verifyKappaSaddleRefinement();
+    void verifyDisabledIndexRecoveryMakesNoOracleProbes();
     void verifyCurvatureUncertaintyUsesJointCovariance();
     void verifyFailedContourPreviewRetainsModel();
     void verifyProjectedStepContractsToTheSurrogateSaddle();
