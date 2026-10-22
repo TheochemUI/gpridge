@@ -145,6 +145,8 @@ TEST(AtomicEnvironmentModelTest, MeanPreservesCartesianDerivativesAndBatchOrder)
 TEST(AtomicEnvironmentModelTest, UncertaintyAgreesAcrossPublicQueries)
 {
     auto gp = model();
+    gp->setVarianceConvention(
+        GaussianProcessRegression::VarianceConvention::Latent);
     const auto data = training();
     gp->updateModelWithFullData(data);
     const EigenMatrix positions = data.R.topRows(2);
@@ -168,6 +170,17 @@ TEST(AtomicEnvironmentModelTest, UncertaintyAgreesAcrossPublicQueries)
                         1e-10);
     }
     const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.3, 0.7);
+    EXPECT_NEAR(gp->calculateObservationFunctionalVariance(positions, weights),
+                weights.dot(covariance * weights), 1e-9);
+
+    gp->setVarianceConvention(
+        GaussianProcessRegression::VarianceConvention::Predictive);
+    Observation predictive;
+    predictive.R = first.R;
+    gp->calculateVarianceDispatched(predictive);
+    EXPECT_NEAR(predictive.E(0, 0) - first.E(0, 0), gp->getSigma2(), 1e-10);
+    for (Eigen::Index d = 0; d < 9; ++d)
+        EXPECT_NEAR(predictive.G(0, d) - first.G(0, d), gp->getSigma2(), 1e-10);
     EXPECT_NEAR(gp->calculateObservationFunctionalVariance(positions, weights),
                 weights.dot(covariance * weights), 1e-9);
 }
