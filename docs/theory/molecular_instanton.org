@@ -100,6 +100,38 @@ the fluctuation prefactor still uses the complete ring and its physical
 Hessians. Dense reference solves are distinct from the reduced bath
 calculation for the extended material.
 
+** Block fluctuation kernel
+The primitive link has A_j = I/h + h H_j/2,
+rightA_j = I/h + h H_(j+1)/2 and L_j = I/h. These links assemble the same
+complete cyclic action Hessian K = h D. The seven supplied normal vectors
+are the global molecular rigid modes and the normalized time tangent after
+projecting out those rigid modes.
+
+The block kernel returns
+
+  log D_normalized = log |det(K_restricted)| - sum_j log det(L_j).
+
+For n = N d coordinates and k = 7 constraints,
+
+  log D_normalized = log |det(D_restricted)| + (2 n-k) log h,
+
+  log product'_a [h sqrt(|lambda_a|)]^(-1)
+      = -(1/2) log D_normalized + (k/2) log h.
+
+This supplies the same ring measure without constructing a complete nodal
+Hessian or its eigenspectrum. The explicit phase plane and the phase
+eigenvector agree in the continuum limit; their finite-grid difference is
+measured against the independent spectral calculation.
+
+On identical native CBE Hessians at 300 K and N = 160, the spectral
+prefactor takes 14.935541253 seconds and the block prefactor takes
+0.00359963 seconds on one CPU thread. Their tunnelling factors are
+9.815532019607405 and 9.815625045946996, respectively, a relative
+difference of 9.47746280134677e-6. The approximately 4,100-fold reduction
+applies to this prefactor stage. The native electronic Hessian cost remains
+separate. The calculation checks one retained negative direction and removes
+the same six global rigid degrees of freedom.
+
 ** Native comparisons
 The CBE surface is the unmodified native potential from i-PI, pinned at
 =a6b350327ce7cb8fdcc17192b1b9af88513b662f=. Its source digest is
