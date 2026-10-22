@@ -85,6 +85,36 @@ inline double molecularLogTstVibrationalPartition(const Eigen::VectorXd& eigenva
     }
     return value;
 }
+// Exact finite-N product of the primitive harmonic reactant frequencies.
+// Positive curvatures exclude the global rigid modes of the molecule.
+inline double molecularLogHarmonicRingPartition(const Eigen::VectorXd& curvatures,
+    std::size_t nodes,double beta,double hbar=1){
+    if(nodes<4||curvatures.size()==0||!curvatures.allFinite()||!(curvatures.array()>0).all()||
+       !(beta>0)||!std::isfinite(beta)||!(hbar>0)||!std::isfinite(hbar))
+        throw std::invalid_argument("Positive molecular reactant curvature and finite ring units required");
+    double value=0;for(double curvature:curvatures){
+        const double x=nodes*std::asinh(beta*hbar*std::sqrt(curvature)/(2*nodes));
+        value-=x+std::log(-std::expm1(-2*x));
+    }
+    return value;
+}
+// Matched molecular ImF rate in inverse units of beta*hbar. The supplied
+// action uses this reactant's energy zero and the same primitive ring measure.
+// The caller supplies the reaction-channel multiplicity explicitly.
+inline double molecularLogUnimolecularRate(const MolecularRingFluctuations& ring,
+    const Eigen::VectorXd& reactantInternalCurvatures,double reactantLogInertiaDeterminant,
+    double actionRelativeToReactantOverHbar,std::size_t nodes,double beta,
+    double hbar=1,double symmetryFactor=1){
+    if(ring.negativeModes!=1||ring.rigidModes!=6||
+       ring.eigenvalues.size()!=static_cast<Eigen::Index>(nodes*(reactantInternalCurvatures.size()+6)-6)||
+       !std::isfinite(reactantLogInertiaDeterminant)||!std::isfinite(actionRelativeToReactantOverHbar)||
+       !(symmetryFactor>0)||!std::isfinite(symmetryFactor))
+        throw std::invalid_argument("Matched nonlinear molecular ring, reactant and symmetry convention required");
+    const double logReactant=molecularLogHarmonicRingPartition(reactantInternalCurvatures,nodes,beta,hbar);
+    return std::log(symmetryFactor)-std::log(2*std::numbers::pi*beta*hbar)+
+        .5*(ring.logRotationalInertiaDeterminant-reactantLogInertiaDeterminant)+
+        ring.logVibrationalPartition-logReactant-actionRelativeToReactantOverHbar;
+}
 // TST and instanton share the same reaction channel and symmetry convention.
 // The action is relative to this same native saddle, in units of hbar.
 inline double molecularLogTunnelingFactor(const MolecularRingFluctuations& ring,
