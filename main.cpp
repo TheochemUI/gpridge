@@ -541,6 +541,7 @@ struct CliArgs {
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
     bool potential_set = false;
     std::string potential_config;
+    std::vector<unsigned char> potential_parameters;
     std::set<std::string> potential_overrides;
     // --oracle-path engine|direct: reach the potential through its rgpot
     // engine plugin, or through the backend compiled into this binary.

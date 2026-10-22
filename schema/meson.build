@@ -33,6 +33,7 @@ gen_capnp_unified = custom_target(
     command: [
         capnpc_,
         capnp_import_flag,
+        '-I' + (meson.project_source_root() / 'subprojects/rgpot/CppCore'),
         capnpc_cpp_out,
         '@INPUT@',
         '--verbose',
