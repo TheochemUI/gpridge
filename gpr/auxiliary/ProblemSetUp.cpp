@@ -11,7 +11,6 @@
  */
 
 #include "ProblemSetUp.h"
-#include "MinImage.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -27,6 +26,7 @@
 
 #include "../potentials/OracleBatch.h"
 #include "../potentials/PotentialWrapper.h"
+#include "MinImage.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -169,7 +169,8 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
             double dmin = std::numeric_limits<double>::infinity();
             for (Eigen::Index i = 0; i < R.rows(); ++i)
                 for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m)
-                    dmin = std::min(dmin, box.dist2(p, gpr::coord::at(R, i, m)));
+                    dmin =
+                        std::min(dmin, box.dist2(p, gpr::coord::at(R, i, m)));
             mindist[k] = dmin;
         }
         std::vector<gpr::Index_t> order(pool);
