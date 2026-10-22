@@ -152,6 +152,9 @@ int main(int argc,char** argv){try{
         }
         if(learned){
             record["gp_fit_seconds"]=learned->fitSeconds();
+            record["gp_native_callback_seconds"]=learned->nativeCallbackSeconds();
+            record["gp_observation_seconds"]=learned->observationSeconds();
+            record["gp_observation_identity_comparisons"]=gp->observationIdentityComparisons();
             record["gp_search_curvature_seconds"]=learned->searchCurvatureSeconds();
             record["gp_curvature_preparation_seconds"]=learned->curvaturePreparationSeconds();
             record["gp_curvature_application_seconds"]=learned->curvatureApplicationSeconds();

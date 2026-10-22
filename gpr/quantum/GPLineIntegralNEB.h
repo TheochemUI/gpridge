@@ -6,6 +6,7 @@
 #include "gpr/auxiliary/MinImage.h"
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace gpr::quantum {
@@ -34,16 +35,34 @@ public:
       const std::vector<PotentialEvaluation>& values) {
     if(q.size()!=values.size()) throw std::invalid_argument("Matching native GP observations required");
     const auto before=archive_.R.rows();
+    for(std::size_t j=0;j<q.size();++j)
+      if(q[j].size()!=metric_.dimension()||!q[j].allFinite()||
+         values[j].gradient.size()!=metric_.dimension()||!values[j].gradient.allFinite()||
+         !std::isfinite(values[j].energy))
+        throw std::invalid_argument("Finite matching native GP observations required");
+    std::vector<Eigen::VectorXd> pending;
+    std::vector<std::size_t> source;
     for(std::size_t j=0;j<q.size();++j) {
       const Eigen::VectorXd x=metric_.physical(q[j]);
-      if(hasPhysicalObservation(x)) continue;
-      Observation one;
-      one.R.resize(1,x.size());one.R.row(0)=x.transpose();
-      one.G.resize(1,x.size());one.G.row(0)=(metric_.roots().array()*values[j].gradient.array()).matrix().transpose();
-      one.E.resize(1,1);one.E(0,0)=values[j].energy;
+      if(findPhysicalObservation(x,&pending)>=0) continue;
+      if(observationRadii_.empty())observationAnchor_=x;
+      const auto row=before+static_cast<Eigen::Index>(pending.size());
+      pending.push_back(x);source.push_back(j);
+      observationScale_=std::max(observationScale_,x.cwiseAbs().maxCoeff());
+      observationRadii_.emplace(observationRadius(x),row);
+    }
+    if(!pending.empty()) {
+      Observation added;
+      added.R.resize(pending.size(),metric_.dimension());
+      added.G.resize(pending.size(),metric_.dimension());added.E.resize(pending.size(),1);
+      for(std::size_t row=0;row<pending.size();++row){
+        added.R.row(row)=pending[row].transpose();
+        added.G.row(row)=(metric_.roots().array()*values[source[row]].gradient.array()).matrix().transpose();
+        added.E(row,0)=values[source[row]].energy;
+      }
       fitted_=false;
-      if(archive_.R.rows()==0) archive_=one;
-      else archive_.append(one);
+      if(before==0)archive_=std::move(added);
+      else archive_.append(added);
     }
     return static_cast<std::size_t>(archive_.R.rows()-before);
   }
@@ -63,10 +82,8 @@ public:
     for(const auto& point:q)physical.push_back(metric_.physical(point));
     std::vector<Eigen::Index> selected;
     std::vector<bool> required(archive_.R.rows(),false);
-    for(const auto& point:physical)for(Eigen::Index row=0;row<archive_.R.rows();++row)
-      if(samePhysical(archive_.R.row(row).transpose(),point)){
-        if(!required[row]){selected.push_back(row);required[row]=true;}break;
-      }
+    for(const auto& point:physical){const auto row=findPhysicalObservation(point);
+      if(row>=0&&!required[row]){selected.push_back(row);required[row]=true;}}
     if(selected.size()>maximumSites)throw std::invalid_argument("Local GP budget cannot exclude a requested native site");
     std::vector<std::pair<double,Eigen::Index>> candidates;
     for(Eigen::Index row=0;row<archive_.R.rows();++row)if(!required[row]){
@@ -191,6 +208,7 @@ public:
   }
   bool hyperparametersConverged() const noexcept {return fitted_&&!gp_.failedOptim();}
   Eigen::Index observations() const {return archive_.R.rows();}
+  std::size_t observationIdentityComparisons() const noexcept {return observationIdentityComparisons_;}
   Eigen::Index fittedObservations() const {return fitted_?observations_.R.rows():0;}
   bool hasFittedObservation(const Eigen::VectorXd& q) const {
     if(!fitted_)return false;
@@ -209,9 +227,35 @@ public:
   }
 private:
   bool hasPhysicalObservation(const Eigen::VectorXd& x) const {
-    for(Eigen::Index row=0;row<archive_.R.rows();++row)
-      if(samePhysical(archive_.R.row(row).transpose(),x))return true;
-    return false;
+    return findPhysicalObservation(x)>=0;
+  }
+  double observationRadius(const Eigen::VectorXd& x) const {
+    return geometry::flatMinimumImageDisplacement(&box_,observationAnchor_,x).stableNorm();
+  }
+  // Distance to an owned anchor is a scalar metric projection. Reverse
+  // triangle bounds a duplicate's radius difference by sqrt(d)*tolerance,
+  // including for skew and partially periodic cells through minimage.
+  // This only selects candidates: samePhysical owns the identity decision.
+  Eigen::Index findPhysicalObservation(const Eigen::VectorXd& x,
+      const std::vector<Eigen::VectorXd>* pending=nullptr) const {
+    if(observationRadii_.empty())return -1;
+    double scale=std::max({1.,observationScale_,x.cwiseAbs().maxCoeff()});
+    for(double entry:configuration_.cell)scale=std::max(scale,std::abs(entry));
+    const double radius=observationRadius(x);
+    scale=std::max(scale,radius);
+    const double eps=std::numeric_limits<double>::epsilon();
+    const double tolerance=std::max(1e-12,128*eps*scale);
+    const double width=std::sqrt(static_cast<double>(x.size()))*(tolerance+512*eps*scale);
+    const auto begin=observationRadii_.lower_bound(std::nextafter(radius-width,-std::numeric_limits<double>::infinity()));
+    const auto end=observationRadii_.upper_bound(std::nextafter(radius+width,std::numeric_limits<double>::infinity()));
+    Eigen::Index first=-1;
+    for(auto entry=begin;entry!=end;++entry){const auto row=entry->second;
+      if(first>=0&&row>=first)continue;
+      const Eigen::VectorXd point=row<archive_.R.rows()?Eigen::VectorXd(archive_.R.row(row).transpose()):pending->at(row-archive_.R.rows());
+      ++observationIdentityComparisons_;
+      if(samePhysical(point,x))first=row;
+    }
+    return first;
   }
   bool samePhysical(const Eigen::VectorXd& previous,const Eigen::VectorXd& x) const {
     const auto delta=geometry::flatMinimumImageDisplacement(&box_,previous,x);
@@ -225,6 +269,10 @@ private:
   geometry::PairBox box_;
   Observation observations_;
   Observation archive_;
+  std::multimap<double,Eigen::Index> observationRadii_;
+  Eigen::VectorXd observationAnchor_;
+  double observationScale_=1.;
+  mutable std::size_t observationIdentityComparisons_{};
   Eigen::Index backgroundRows_{};
   Eigen::Index consumedArchiveRows_{};
   bool fitted_{};

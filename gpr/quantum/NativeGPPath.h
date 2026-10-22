@@ -24,10 +24,14 @@ template<class Model> class NativeGPPath {
     M referenceHessian_,referenceCorrection_;
     std::size_t fits_{},curvatures_{},referenceCurvatures_{};
     double fitSeconds_{},curvatureSeconds_{},curvaturePreparationSeconds_{},curvatureApplicationSeconds_{};
+    double nativeCallbackSeconds_{},observationSeconds_{};
     std::vector<PotentialEvaluation> observe(const std::vector<V>& physical){
+        const auto begin=std::chrono::steady_clock::now();
         std::vector<PotentialEvaluation> values;
         if(native_.evaluateBatch)values=native_.evaluateBatch(physical);
         else for(const auto& x:physical)values.push_back(native_.evaluate(x));
+        const auto measured=std::chrono::steady_clock::now();
+        nativeCallbackSeconds_+=std::chrono::duration<double>(measured-begin).count();
         if(values.size()!=physical.size())throw std::runtime_error("Native GP path batch shape differs");
         std::vector<V> q;std::vector<PotentialEvaluation> weighted;
         for(std::size_t j=0;j<physical.size();++j){
@@ -41,6 +45,7 @@ template<class Model> class NativeGPPath {
             model_.addObservations(q,weighted);
             points_=std::move(q);values_=std::move(weighted);dirty_=true;
         }
+        observationSeconds_+=std::chrono::duration<double>(std::chrono::steady_clock::now()-measured).count();
         return values;
     }
     M gpPhysicalCurvature(const V& physical){
@@ -122,6 +127,8 @@ public:
     std::size_t referenceSearchHessians() const noexcept{return referenceCurvatures_;}
     bool hasSearchCurvatureReference() const noexcept{return referenceEnabled_;}
     double fitSeconds() const noexcept{return fitSeconds_;}
+    double nativeCallbackSeconds() const noexcept{return nativeCallbackSeconds_;}
+    double observationSeconds() const noexcept{return observationSeconds_;}
     // Curvature timing excludes refitting and includes the saddle-reference
     // query when calibration requests one. Preparation and application are
     // components of the total, not additional disjoint work.

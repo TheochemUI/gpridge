@@ -691,6 +691,9 @@ int main(int argc, char** argv)
                 profile.update({
                     {"gp_fits", learned->fits()},
                     {"gp_fit_seconds", learned->fitSeconds()},
+                    {"gp_native_callback_seconds", learned->nativeCallbackSeconds()},
+                    {"gp_observation_seconds", learned->observationSeconds()},
+                    {"gp_observation_identity_comparisons", model->observationIdentityComparisons()},
                     {"gp_search_hessians", learned->searchHessians()},
                     {"gp_reference_search_hessians", learned->referenceSearchHessians()},
                     {"gp_native_curvature_reference", learned->hasSearchCurvatureReference()},
