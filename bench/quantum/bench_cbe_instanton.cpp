@@ -51,13 +51,31 @@ int main(int argc,char** argv){try{
     options.path.forceTolerance=argc==9?std::stod(argv[8]):5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
     options.path.constraintTolerance=1e-9;options.path.linearTolerance=1e-7;
     options.maximumSamples=20;
-    const auto result=continuePotentialPathAmplitude(initial,metric,native,{M::Identity(18,18),V::Zero(18)},constraints,options);
+    const double startTemperature=std::min(temperature>=300.?temperature:std::min(300.,.9*crossover),crossover);
+    std::vector<double> temperatures{startTemperature};
+    while(temperatures.back()>temperature){const double current=temperatures.back();
+        temperatures.push_back(std::max(temperature,current-(current>200.?25.:10.)));
+    }
+    AmplitudeContinuationResult result;nlohmann::json cooling=nlohmann::json::array();
+    double actualTemperature=startTemperature;
+    for(const double current:temperatures){
+        actualTemperature=current;options.path.duration=1/(kb*current);
+        constraints.target.setZero();for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
+        result=continuePotentialPathAmplitude(initial,metric,native,{M::Identity(18,18),V::Zero(18)},constraints,options);
+        nlohmann::json point{{"temperature_K",current},{"converged",result.converged},{"failure",result.failure},
+            {"native_gradient_calls",oracle.gradientCalls()-referenceGradientCalls}};
+        if(!result.samples.empty())point["full_force"]=result.solution().fullForce;
+        cooling.push_back(point);save("cooling.json",cooling);
+        if(!result.converged)break;
+        initial=result.solution().path;options.upperFactor=1.25;
+    }
     nlohmann::json samples=nlohmann::json::array();
     for(const auto& sample:result.samples)samples.push_back({{"coordinate",sample.coordinate},
         {"full_force",sample.path.fullForce},{"conditional_force",sample.path.conditionalForce},
         {"action_over_hbar",sample.path.actionOverHbar},{"failure",sample.path.failure},
         {"evaluations",sample.path.evaluations},{"hessian_evaluations",sample.path.hessianEvaluations}});
     nlohmann::json report{{"temperature_K",temperature},{"nodes",n},{"crossover_K",crossover},
+      {"actual_temperature_K",actualTemperature},{"cooling",cooling},
       {"mass_force_tolerance",options.path.forceTolerance},
       {"converged",result.converged},{"failure",result.failure},{"samples",samples},
       {"native_rate_computed",false},{"native_path_gradient_calls",oracle.gradientCalls()-referenceGradientCalls},
