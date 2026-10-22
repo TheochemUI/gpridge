@@ -8,10 +8,26 @@ restore trajectory order after CON species grouping.
 
 The benchmark executable is =bench/quantum/bench_cbe_instanton.cpp=.
 It refines the native CBE saddle, follows a nonzero canonical ring through
-=continuePotentialPathAmplitude= and measures its physical Hessians.
+temperature continuation in =optimizeReflectedPotentialPath= and measures
+its physical Hessians.
 Reference preparation, path gradients, fluctuation gradients and wall times
 have separate counters. A native CBE force request uses 37 potential calls,
 matching the original finite-difference driver.
+
+The molecular DFT oracle consumes full-precision native task records and
+Cartesian analytic Hessians. The human-readable gradient table does not
+retain enough digits for stationary reference refinement. The numerical
+quadrature uses =grid huge nodisk=, with an energy threshold of 1e-11,
+density and orbital-gradient thresholds of 1e-10. The uncached grid avoids
+a fixed grid-cache allocation; it does not change the DFT functional or
+basis. Independent energy/force and force/Hessian comparisons remain
+required for a selected Hamiltonian and geometry.
+
+=bench/quantum/bench_nwchem_stationary.cpp= retains qualified references
+in both JSON and readcon CON formats. Qualification requires the full
+Cartesian gradient norm below 1e-7 Ha/Bohr and the requested stationary
+index. CON preserves atom identity and explicit Angstrom/amu units; a
+missing cell produces a warning and a transport box for an isolated molecule.
 
 ** Action and the physical fluctuation matrix
 Let q_j = sqrt(M) x_j, h = beta hbar/N and beta_N = beta/N. The primitive
