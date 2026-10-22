@@ -59,6 +59,7 @@ constexpr Entry kTable[] = {
     {"gfn2", Arm::Builtin, "libxtb_engine.so", "xtb", false, "XTBPot"},
     {"gfnff", Arm::Builtin, "libxtb_engine.so", "gfnff", false, "XTBPot"},
     {"lj", Arm::Builtin, "", "lj", false, ""},
+    {"morse", Arm::Builtin, "", "morse", false, ""},
     {"cuh2", Arm::Builtin, "", "cuh2", false, ""},
     {"mopac", Arm::Builtin, "", "mopac", false, ""},
 };
