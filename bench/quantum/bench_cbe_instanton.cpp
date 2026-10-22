@@ -17,14 +17,15 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>13)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge] [GP-fit-sites] [readcon|author-2025]");
+    if(argc<8||argc>13)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
     const std::string massConvention=argc>=13?argv[12]:"readcon";
     if(massConvention!="readcon"&&massConvention!="author-2025")
         throw std::invalid_argument("Explicit readcon or author-2025 mass convention required");
-    if(searchMethod!="native"&&searchMethod!="gpridge")throw std::invalid_argument("Explicit native or gpridge search required");
+    if(searchMethod!="native"&&searchMethod!="gpridge"&&searchMethod!="saddle-hessian")
+        throw std::invalid_argument("Explicit native, gpridge or saddle-hessian search required");
     if(prefactorMethod!="compare"&&prefactorMethod!="block")throw std::invalid_argument("Explicit compare or block prefactor method required");
     const double temperature=std::stod(argv[4]),amplitude=std::stod(argv[7]);const std::size_t n=std::stoul(argv[5]);
     if(!(temperature>0)||n<8||n%2||!(amplitude>0))throw std::invalid_argument("Positive temperature/amplitude and even node count at least eight required");
@@ -69,10 +70,13 @@ int main(int argc,char** argv){try{
     const double crossover=std::sqrt(-saddle.internalEigenvalues[0])/(2*std::numbers::pi*kb);
     if(temperature>=crossover)throw std::invalid_argument("Native temperature must lie below the measured crossover");
     const auto referenceGradientCalls=oracle.gradientCalls(),referenceEnergyCalls=oracle.energyCalls();
+    const double referenceSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+    const auto pathStart=std::chrono::steady_clock::now();
     MassMetric metric(masses,saddle.x);const V direction=saddle.internalModes.col(0);
     std::unique_ptr<LineIntegralGPModel> gp;
     std::unique_ptr<NativeGPPath<LineIntegralGPModel>> learned;
-    PathPotential searchPotential=native;std::size_t referenceObservationsAdded=0;
+    PathPotential searchPotential=native;std::size_t referenceObservationsAdded=0,constantSearchHessians=0;
+    const M saddlePhysicalHessian=metric.roots().asDiagonal()*saddle.massHessian*metric.roots().asDiagonal();
     if(searchMethod=="gpridge"){
         gpr::AtomsConfiguration configuration;
         configuration.atoms_mov.type.resize(1,6);configuration.atoms_mov.type<<0,1,0,0,0,0;
@@ -90,9 +94,13 @@ int main(int argc,char** argv){try{
         }
         referenceObservationsAdded=gp->addObservations(weightedPositions,weightedValues);
         learned=std::make_unique<NativeGPPath<LineIntegralGPModel>>(*gp,metric,native,fitSites,fitSites/2);
-        learned->calibrateSearchCurvature(saddle.x,
-            metric.roots().asDiagonal()*saddle.massHessian*metric.roots().asDiagonal());
+        learned->calibrateSearchCurvature(saddle.x,saddlePhysicalHessian);
         searchPotential=learned->potential();
+    }else if(searchMethod=="saddle-hessian"){
+        searchPotential.searchHessian=[&](const V& x)->M{
+            if(x.size()!=saddle.x.size()||!x.allFinite())throw std::invalid_argument("Finite compatible search coordinates required");
+            ++constantSearchHessians;return saddlePhysicalHessian;
+        };
     }
     const M rigid=bench::molecularRigidModes(saddle.x,masses);const auto r=rigid.cols();
     const double physicalScale=direction.cwiseQuotient(metric.roots()).cwiseAbs().maxCoeff();
@@ -107,7 +115,7 @@ int main(int argc,char** argv){try{
     AmplitudeContinuationOptions options;options.path.duration=duration;options.path.energyShift=saddle.energy;
     options.path.forceTolerance=argc>=9?std::stod(argv[8]):5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
     options.path.constraintTolerance=1e-9;options.path.linearTolerance=1e-7;
-    options.maximumSamples=20;options.path.nativeJacobianRefinement=searchMethod=="gpridge";
+    options.maximumSamples=20;options.path.nativeJacobianRefinement=searchMethod!="native";
     const double startTemperature=std::min(temperature>=300.?temperature:std::min(300.,.9*crossover),crossover);
     std::vector<double> temperatures{startTemperature};
     while(temperatures.back()>temperature){const double current=temperatures.back();
@@ -133,7 +141,12 @@ int main(int argc,char** argv){try{
         nlohmann::json point{{"temperature_K",current},{"converged",result.converged},{"failure",result.failure},
             {"path_chart","time-reflected half ring"},
             {"native_gradient_calls",oracle.gradientCalls()-referenceGradientCalls}};
-        if(!result.samples.empty())point["full_force"]=result.solution().fullForce;
+        if(!result.samples.empty()){
+            const auto& solution=result.solution();point["full_force"]=solution.fullForce;
+            point["iterations"]=solution.iterations;point["accepted_steps"]=solution.acceptedSteps;
+            point["evaluations"]=solution.evaluations;point["hessian_evaluations"]=solution.hessianEvaluations;
+            point["search_hessian_evaluations"]=solution.searchHessianEvaluations;
+        }
         cooling.push_back(point);save("cooling.json",cooling);
         if(!result.converged)break;
         initial=result.solution().path;options.upperFactor=1.25;
@@ -143,6 +156,8 @@ int main(int argc,char** argv){try{
         {"full_force",sample.path.fullForce},{"conditional_force",sample.path.conditionalForce},
         {"action_over_hbar",sample.path.actionOverHbar},{"failure",sample.path.failure},
         {"evaluations",sample.path.evaluations},{"hessian_evaluations",sample.path.hessianEvaluations},
+        {"search_hessian_evaluations",sample.path.searchHessianEvaluations},
+        {"iterations",sample.path.iterations},{"accepted_steps",sample.path.acceptedSteps},
         {"normal_forces",std::vector<double>(sample.path.normalForces.data(),sample.path.normalForces.data()+sample.path.normalForces.size())}});
     nlohmann::json report{{"constants",constants},{"temperature_K",temperature},{"nodes",n},{"crossover_K",crossover},
       {"actual_temperature_K",actualTemperature},{"cooling",cooling},
@@ -152,6 +167,8 @@ int main(int argc,char** argv){try{
       {"native_path_energy_calls",oracle.energyCalls()-referenceEnergyCalls},
       {"reference_gradient_calls",referenceGradientCalls},{"reference_energy_calls",referenceEnergyCalls},
       {"reference_native_samples_retained",referencePositions.size()},
+      {"reference_seconds",referenceSeconds},
+      {"path_seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-pathStart).count()},
       {"seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()}};
     if(!result.samples.empty()){
         const auto& solution=result.solution();report["full_force"]=solution.fullForce;
@@ -161,6 +178,11 @@ int main(int argc,char** argv){try{
     }
     report["native_tunneling_factor_computed"]=false;
     report["search_method"]=searchMethod;
+    report["native_jacobian_refinement"]=options.path.nativeJacobianRefinement;
+    report["search_curvature_model"]=searchMethod=="native"?"native physical Hessian":
+        searchMethod=="saddle-hessian"?"retained native saddle Hessian":
+        "retained native saddle Hessian plus GP curvature difference";
+    if(searchMethod=="saddle-hessian")report["constant_search_hessians"]=constantSearchHessians;
     if(learned){report["gp_fit_sites_limit"]=fitSites;report["gp_reserved_history_sites"]=fitSites/2;
         report["gp_reference_observations_added"]=referenceObservationsAdded;report["gp_fits"]=learned->fits();
         report["gp_fit_seconds"]=learned->fitSeconds();report["gp_search_hessians"]=learned->searchHessians();
