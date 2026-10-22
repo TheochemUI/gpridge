@@ -10,6 +10,7 @@ struct ArcTailEvaluation {
   double action{},durationGradient{},durationHessian{},logKernelNormalization{};
   std::vector<Eigen::VectorXd> gradient,durationCrossGradient;
   std::vector<gpr::quantum::gaussian::Segment> fluctuationSegments;
+  bool fluctuationHessianPhysical{};
 };
 
 // Native nodes resolve the anharmonic excursion. One exact positive-well
@@ -35,6 +36,7 @@ public:
     require(eig.info()==Eigen::Success&&(eig.eigenvalues().array()>0).all(),"Positive well curvature required");
   }
   double period() const { return period_; }
+  const M& wellCurvature() const { return well_; }
   const std::vector<double>& arcWeights() const { return weights_; }
   // Coordinates are relative to the quadratic well centre. Potential values
   // and gradients use that mass metric and the same relative energy origin.
@@ -50,6 +52,7 @@ public:
     for(std::size_t j=0;j<n;++j)require(q[j].size()==d&&q[j].allFinite()&&
       native[j].gradient.size()==d&&native[j].gradient.allFinite()&&std::isfinite(native[j].energy),"Invalid native arc point");
     ArcTailEvaluation out;out.gradient.assign(n,V::Zero(d));out.durationCrossGradient.assign(n,V::Zero(d));
+    out.fluctuationHessianPhysical=!nativeHessians.empty();
     const double logScale=std::log(2*std::acos(-1.)*hbar_);
     auto add=[&](std::size_t a,std::size_t b,double duration,double durationSlope,bool tail){
       const gpr::quantum::HarmonicReference reference(well_,duration);
