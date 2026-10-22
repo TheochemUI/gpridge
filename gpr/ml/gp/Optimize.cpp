@@ -3506,6 +3506,10 @@ void GaussianProcessRegression::updateConfiguration(
                                                 ? sexpat_cov_func->getConfInfo()
                                                 : atoms_config;
     if (!detail::sameSexpatGeometry(kernel_conf, conf_info)) {
+        // Pair features determine every posterior representation, including
+        // parked factors whose dimensions can match a different environment.
+        invalidateLikelihoodNoiseDependentState();
+        pending_hyperparameter_posterior_ = {};
         serial_factor_signature_.valid = false;
         active_posterior_.reset();
         full_fit_observations_.clear();
