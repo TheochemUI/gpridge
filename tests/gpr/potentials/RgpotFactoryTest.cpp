@@ -204,10 +204,12 @@ TEST(RgpotFactory, ExplicitModelExtrasMatchNativeAndEngineConfiguration)
     EXPECT_EQ(native.task_name, "custom-head");
     EXPECT_EQ(native.charge, -1);
     EXPECT_EQ(native.spin, 3);
-    const auto bytes = pot::potentialConfigArm(request.config, request.potential);
+    const auto bytes =
+        pot::potentialConfigArm(request.config, request.potential);
     std::vector<capnp::word> words(bytes.size() / sizeof(capnp::word));
     std::memcpy(words.data(), bytes.data(), bytes.size());
-    capnp::FlatArrayMessageReader reader(kj::arrayPtr(words.data(), words.size()));
+    capnp::FlatArrayMessageReader reader(
+        kj::arrayPtr(words.data(), words.size()));
     const auto engine = reader.getRoot<::MetatomicParams>();
     EXPECT_EQ(std::string(engine.getTaskName().cStr()), native.task_name);
     EXPECT_EQ(engine.getCharge(), native.charge);
