@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -14,8 +15,11 @@ namespace pot {
 /// Backend inputs shared by the path and single-ended drivers.
 struct RgpotRequest {
     std::string potential;
-    /// TOML with the selected backend's constructor fields.
-    std::string parameters;
+    /// Flat, unpacked rgpot PotentialConfig message. Empty uses native
+    /// defaults.
+    std::vector<unsigned char> config;
+    /// Constructor fields explicitly supplied on the command line.
+    std::set<std::string> overrides;
     std::string model_path;
     std::string device = "cpu";
     std::string task_name = "omol";
@@ -44,9 +48,16 @@ std::vector<RgpotBackend> rgpotBackends();
 bool rgpotBackendAvailable(const std::string& name);
 std::string canonicalRgpotName(const std::string& name);
 std::string formatPotentialCatalog();
-std::string readPotentialParameters(const std::string& path);
+std::vector<unsigned char> readPotentialConfig(const std::string& path);
+/// Validate the selected arm and return its native params message for an
+/// engine.
+std::vector<unsigned char> potentialConfigArm(
+    const std::vector<unsigned char>& config, const std::string& potential);
+/// Resolve shared model settings from the typed configuration for reporting.
+void applyRgpotConfig(RgpotRequest& request);
 
-/// Creates one owned rgpot instance; unavailable names and unused keys throw.
+/// Creates one owned rgpot instance; unavailable names and mismatched
+/// configuration arms throw.
 std::unique_ptr<rgpot::PotentialBase> makeRgpotPotential(
     const RgpotRequest& request);
 
