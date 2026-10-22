@@ -27,7 +27,7 @@ int main(int argc,char** argv){try{
     const double gradientError=std::abs((a.energy-b.energy)/2e-4-value.gradient[0]);
     M translations=M::Zero(d,3);for(Eigen::Index atom=0;atom<d/3;++atom)translations.block<3,3>(3*atom,0)=Eigen::Matrix3d::Identity();
     const double translationError=(hessian*translations).cwiseAbs().maxCoeff();
-    nlohmann::json report{{"functional","B3LYP"},{"basis","6-31G* spherical"},{"grid","xfine"},{"dispersion",dispersion},
+    nlohmann::json report{{"functional","B3LYP"},{"basis","6-31G* spherical"},{"grid","huge"},{"dispersion",dispersion},
         {"energy_Ha",value.energy},{"gradient_source","native full-precision task record"},{"hessian_source","native analytic Cartesian Hessian"},
         {"native_calls",oracle.calls()},{"analytic_hessian_calls",oracle.hessianCalls()},
         {"gradient_energy_difference_error_Ha_Bohr",gradientError},{"hessian_force_difference_error_Ha_Bohr2",hessianError},

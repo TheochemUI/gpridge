@@ -43,7 +43,7 @@ public:
             input<<"start point\necce_print point.ecce\nmemory total 1500 mb\ncharge 0\ngeometry units bohr nocenter noautosym noautoz\n"<<std::setprecision(17);
             for(std::size_t atom=0;atom<elements_.size();++atom)
                 input<<elements_[atom]<<' '<<positions[3*atom]<<' '<<positions[3*atom+1]<<' '<<positions[3*atom+2]<<'\n';
-            input<<"end\nbasis spherical\n * library 6-31g*\nend\ndft\n xc b3lyp\n mult 1\n iterations 500\n direct\n grid xfine\n convergence energy 1e-11 density 1e-10 gradient 1e-10\n";
+            input<<"end\nbasis spherical\n * library 6-31g*\nend\ndft\n xc b3lyp\n mult 1\n iterations 500\n direct\n grid huge\n convergence energy 1e-11 density 1e-10 gradient 1e-10\n";
             if(dispersion_)input<<" disp vdw 3\n";
             input<<"end\n";
             if(curvature)input<<"hessian\n thresh 1e-10\nend\n";

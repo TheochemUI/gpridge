@@ -29,7 +29,7 @@ int main(int argc,char** argv){try{
         nlohmann::json hessian=nlohmann::json::array();for(Eigen::Index r=0;r<point.massHessian.rows();++r){
             nlohmann::json row=nlohmann::json::array();for(Eigen::Index c=0;c<point.massHessian.cols();++c)row.push_back(point.massHessian(r,c));hessian.push_back(row);}
         nlohmann::json report{{"reference_role",role},{"dispersion",dispersion},{"functional","B3LYP"},{"basis","6-31G* spherical"},
-            {"grid","xfine"},{"charge",0},{"multiplicity",1},{"converged",point.converged},{"failure",point.failure},
+            {"grid","huge"},{"charge",0},{"multiplicity",1},{"converged",point.converged},{"failure",point.failure},
             {"energy_Ha",point.energy},{"gradient_norm_Ha_Bohr",point.gradient.norm()},{"force_tolerance_Ha_Bohr",1e-7},
             {"positions_bohr",std::vector<double>(point.x.data(),point.x.data()+point.x.size())},{"atomic_numbers",molecule.numbers},
             {"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())},
