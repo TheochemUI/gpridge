@@ -17,14 +17,20 @@
 #include <unordered_map>
 namespace gpr::quantum::bench {
 namespace detail {
+struct ReadconLibrary {
+    explicit ReadconLibrary(void* nativeHandle) : handle(nativeHandle) {}
+    ~ReadconLibrary() { dlclose(handle); }
+    void* handle;
+    std::recursive_mutex transactionMutex;
+};
 // Each canonical library owns one namespace for the process lifetime.
 // Every operation retains its handle until all native objects are released.
-inline std::shared_ptr<void> readconLibrary(const char* library) {
+inline std::shared_ptr<ReadconLibrary> readconLibrary(const char* library) {
     if (!library || !*library)
         throw std::invalid_argument("A readcon library path is required");
     const auto canonical = std::filesystem::canonical(library).string();
     static std::mutex mutex;
-    static std::unordered_map<std::string, std::shared_ptr<void>> libraries;
+    static std::unordered_map<std::string, std::shared_ptr<ReadconLibrary>> libraries;
     const std::lock_guard<std::mutex> lock(mutex);
     if (const auto found = libraries.find(canonical); found != libraries.end())
         return found->second;
@@ -40,7 +46,7 @@ inline std::shared_ptr<void> readconLibrary(const char* library) {
                                  canonical + "': " +
                                  (error ? error : "dynamic loader supplied no diagnostic"));
     }
-    auto owner = std::shared_ptr<void>(handle, [](void* p) { dlclose(p); });
+    auto owner = std::make_shared<ReadconLibrary>(handle);
     libraries.emplace(canonical, owner);
     return owner;
 }
@@ -56,7 +62,10 @@ struct Molecule {
 inline std::vector<Molecule> readMolecules(const char* library, const char* path,
                                          double coordinateScale) {
     const auto libraryOwner = detail::readconLibrary(library);
-    void* handle = libraryOwner.get();
+    // A transaction retains all native objects under the same library lock.
+    // The writer's verification read recursively enters this transaction.
+    const std::lock_guard<std::recursive_mutex> transaction(libraryOwner->transactionMutex);
+    void* handle = libraryOwner->handle;
     auto read = reinterpret_cast<decltype(&readcon::rkr_read_all_frames_n_threads)>(dlsym(handle,"rkr_read_all_frames_n_threads"));
     auto readOther = reinterpret_cast<decltype(&readcon::rkr_read_chemfiles)>(dlsym(handle,"rkr_read_chemfiles"));
     auto hasOther = reinterpret_cast<decltype(&readcon::rkr_has_chemfiles_support)>(dlsym(handle,"rkr_has_chemfiles_support"));
@@ -108,7 +117,10 @@ inline void writeIsolatedMoleculeCon(const char* library,const std::filesystem::
        molecule.masses.size()!=molecule.positions.size()||!molecule.positions.allFinite()||!molecule.masses.allFinite()||
        !(molecule.masses.array()>0).all()||!(toAngstrom>0)||!std::isfinite(toAngstrom))throw std::invalid_argument("Finite isolated molecular CON input required");
     const auto libraryOwner = detail::readconLibrary(library);
-    void* handle = libraryOwner.get();
+    // A transaction retains all native objects under the same library lock.
+    // The writer's verification read recursively enters this transaction.
+    const std::lock_guard<std::recursive_mutex> transaction(libraryOwner->transactionMutex);
+    void* handle = libraryOwner->handle;
     auto make=reinterpret_cast<decltype(&readcon::rkr_frame_new)>(dlsym(handle,"rkr_frame_new"));
     auto add=reinterpret_cast<decltype(&readcon::rkr_frame_add_atom_full)>(dlsym(handle,"rkr_frame_add_atom_full"));
     auto metadata=reinterpret_cast<decltype(&readcon::rkr_frame_builder_set_metadata_json)>(dlsym(handle,"rkr_frame_builder_set_metadata_json"));
