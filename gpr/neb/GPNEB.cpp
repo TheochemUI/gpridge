@@ -17368,7 +17368,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         raw.push_back({x, energy, gradient, slot});
         while (static_cast<int>(raw.size()) > config.gp_local_window)
             raw.pop_front();
+        const auto t0 = std::chrono::steady_clock::now();
         if (pair) pair->observe(x, energy, gradient, slot);
+        observe_seconds +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         double e;
         Eigen::VectorXd g;
         residual_targets(raw.back(), e, g);
@@ -17378,7 +17381,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // residual model on the new baseline.
     auto refit_models = [&]() {
         if (pair && pair->fit()) factor_far_hessian();
+        const auto t0 = std::chrono::steady_clock::now();
         rebuild_gp();
+        gp_seconds +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     };
 
     struct Measurement {
@@ -17455,6 +17461,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // Measured images carry their oracle energy and gradient; moved images
     // carry the surrogate.
     auto restore = [&]() {
+        const auto t0 = std::chrono::steady_clock::now();
         for (int i = 1; i < n_images - 1; ++i) {
             Image& image = path.image(i);
             const auto& m = meas[static_cast<std::size_t>(i)];
@@ -17468,6 +17475,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             image.evaluated = false;
         }
         path.computeNEBForces();
+        restore_seconds +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     };
     auto image_converged = [&](int i) {
         return measured_current(i) &&
@@ -17483,6 +17492,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     double initial_max_force = 0.0;
     double local_fit_seconds = 0.0, local_polish_seconds = 0.0;
     double measure_seconds = 0.0;
+    double observe_seconds = 0.0, gp_seconds = 0.0, restore_seconds = 0.0;
     int polish_steps_total = 0;
     const int outer_budget = config.max_outer_iter;
     if (config.verbose) {
@@ -17841,6 +17851,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                   << " fit_seconds=" << local_fit_seconds
                   << " polish_seconds=" << local_polish_seconds
                   << " measure_seconds=" << measure_seconds
+                  << " observe_seconds=" << observe_seconds
+                  << " gp_seconds=" << gp_seconds
+                  << " restore_seconds=" << restore_seconds
+                  << " list_builds=" << (pair ? pair->listBuilds() : 0)
+                  << " list_seconds=" << (pair ? pair->listSeconds() : 0.0)
                   << " far_factorisations=" << far_factorisations
                   << " pair_spacing=" << pair_spacing << "\n";
     }
