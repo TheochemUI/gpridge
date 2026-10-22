@@ -378,6 +378,14 @@ public:
     bool configureModeRefit(
         const Observation& oracle, const Coord& mode, double force_tolerance,
         ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM);
+    /// Measurements shared by adjacent refit decisions on an unchanged
+    /// posterior. The report belongs to the caller and retains no model cache.
+    class RefitTrustReport {
+        friend class GaussianProcessRegression;
+        struct State;
+        std::shared_ptr<const State> state_;
+    };
+
     /// Select the active lengths using the lowest eigenvector of the
     /// Cartesian mean Hessian at the least trusted acquired observation.
     /// Every acquired row must satisfy the force uncertainty and error
@@ -386,7 +394,8 @@ public:
     /// The maximum-atom RMS is sqrt(max_a trace(Cov(F_a))).
     bool configureMinimumModeRefit(
         const Observation& oracle, double force_tolerance,
-        ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM);
+        ConvergenceNormType force_norm = ConvergenceNormType::L2_NORM,
+        const RefitTrustReport* trust_report = nullptr);
     /// Agreement between measured rows and the current posterior.
     enum class MeasuredRowVerdict { Unmeasurable, Consistent, Contradicted };
     /// Compare every measured row with the posterior it was drawn against.
@@ -406,7 +415,8 @@ public:
     MeasuredRowVerdict measuredRowsAgreeWithPosterior(
         const Observation& rows, ConvergenceNormType force_norm,
         double* max_force_error = nullptr, double* max_force_sd = nullptr,
-        double* evidence_nats = nullptr, double variance_calibration = 1.0);
+        double* evidence_nats = nullptr, double variance_calibration = 1.0,
+        RefitTrustReport* trust_report = nullptr);
     /// Fitted hyperparameters installed from outside the optimizer, e.g. a
     /// seed kernel handed over by the band that produced the training rows.
     void markHyperparametersFitted() noexcept
