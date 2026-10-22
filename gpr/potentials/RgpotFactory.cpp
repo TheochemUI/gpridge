@@ -696,6 +696,36 @@ void applyRgpotConfig(RgpotRequest& request)
 {
     Parameters parameters(request);
     const auto name = canonicalRgpotName(request.potential);
+#ifdef GPR_FACTORY_SCHEMA
+    if (parameters.configured() && !request.overrides.empty()) {
+        capnp::MallocMessageBuilder message;
+        message.setRoot(parameters.root());
+        auto root = capnp::toDynamic(message.getRoot<::PotentialConfig>());
+        KJ_IF_MAYBE (field, root.which()) {
+            auto native = root.get(*field).as<capnp::DynamicStruct>();
+            const auto set = [&](const char* key, const char* field_name,
+                                 auto value) {
+                if (request.overrides.contains(key))
+                    native.set(field_name, value);
+            };
+            if (name == "uma" || name == "metatomic") {
+                set("model_path", "modelPath",
+                    capnp::Text::Reader(request.model_path));
+                set("device", "device", capnp::Text::Reader(request.device));
+                set("task_name", "taskName",
+                    capnp::Text::Reader(request.task_name));
+                set("charge", "charge", request.charge);
+                set("spin", "spin", request.spin);
+            } else if (name == "mopac") {
+                set("charge", "charge", request.mopac_charge);
+                set("spin", "spin", request.mopac_spin);
+                set("model", "model", request.mopac_model);
+            }
+        }
+        request.config =
+            serializeConfig(message.getRoot<::PotentialConfig>().asReader());
+    }
+#endif
     if (name == "uma" || name == "metatomic") {
         request.model_path = parameters.get("model_path", request.model_path);
         request.device = parameters.get("device", request.device);

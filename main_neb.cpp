@@ -2085,7 +2085,10 @@ CliArgs parseCli(int argc, char** argv)
         str_storage.emplace_back(value);
         return str_storage.back().c_str();
     });
-    longOpt("--metatomic-rotations", a.metatomic_rotations);
+    parser.add(Option("--metatomic-rotations").argName("N").handler([&a](std::string_view value) {
+        a.metatomic_rotations = Argum::parseIntegral<long>(value);
+        a.potential_overrides.insert("n_symmetry_rotations");
+    }));
     parser.add(
         Option("--metatomic-lebedev")
             .argName("N")
@@ -2101,7 +2104,10 @@ CliArgs parseCli(int argc, char** argv)
             }));
     boolOpt("--oracle-ira-align", a.oracle_ira_align);
     boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
-    boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
+    parser.add(Option("--metatomic-deterministic").argName("BOOL").handler([&a, bopt](std::string_view value) {
+        a.metatomic_deterministic = bopt(value);
+        a.potential_overrides.insert("torch_determinism");
+    }));
     parser.add(Option("--metatomic-so3-policy")
                    .argName("VALUE")
                    .handler([&a](std::string_view v) {
@@ -2114,7 +2120,10 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-manifold-chart", a.gp_manifold_chart);
     doubleOpt("--saddle-polish-force", a.saddle_polish_force);
     intOpt("--saddle-polish-max-steps", a.saddle_polish_max_steps);
-    doubleOpt("--metatomic-uncertainty", a.metatomic_uncertainty);
+    parser.add(Option("--metatomic-uncertainty").argName("RMS").handler([&a](std::string_view value) {
+        a.metatomic_uncertainty = Argum::parseFloatingPoint<double>(value);
+        a.potential_overrides.insert("uncertainty_threshold");
+    }));
     strOpt("--nwchem-basis", a.nwchem_basis);
     strOpt("--nwchem-theory", a.nwchem_theory);
     strOpt("--nwchem-scf-type", a.nwchem_scf_type);
@@ -3823,7 +3832,14 @@ static int runGprn(int argc, char** argv)
     const int mopac_charge = cli.mopac_charge;
     const int mopac_spin = cli.mopac_spin;
     const int mopac_model = cli.mopac_model;
-    const long metatomic_rotations = cli.metatomic_rotations;
+    long metatomic_rotations = cli.metatomic_rotations;
+#ifdef RGPOT_HAS_METATOMIC
+    if (cli.potential == "metatomic" && !native_request.config.empty()) {
+        const auto settings = pot::makeRgpotMetatomicConfig(native_request);
+        if (!cli.potential_overrides.contains("n_symmetry_rotations"))
+            metatomic_rotations = settings.n_symmetry_rotations;
+    }
+#endif
     const MetatomicSO3Policy metatomic_so3_policy = cli.metatomic_so3_policy;
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
     const bool metatomic_so3_probe = cli.metatomic_so3_probe;
@@ -3918,10 +3934,14 @@ static int runGprn(int argc, char** argv)
         if (potential_name == "metatomic") {
             configureMetatomicTorchThreads();
             rgpot::MetatomicConfig raw_cfg = pot::makeRgpotMetatomicConfig(native_request);
-            raw_cfg.uncertainty_threshold = metatomic_uncertainty;
-            raw_cfg.torch_determinism =
-                metatomic_deterministic ? rgpot::TorchDeterminismPolicy::Strict
-                                        : rgpot::TorchDeterminismPolicy::Fast;
+            if (native_request.config.empty() ||
+                native_request.overrides.contains("uncertainty_threshold"))
+                raw_cfg.uncertainty_threshold = metatomic_uncertainty;
+            if (native_request.config.empty() ||
+                native_request.overrides.contains("torch_determinism"))
+                raw_cfg.torch_determinism =
+                    metatomic_deterministic ? rgpot::TorchDeterminismPolicy::Strict
+                                            : rgpot::TorchDeterminismPolicy::Fast;
 
             rgpot::MetatomicConfig averaged_cfg = raw_cfg;
             averaged_cfg.n_symmetry_rotations = metatomic_rotations;
