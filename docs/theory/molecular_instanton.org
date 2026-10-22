@@ -64,6 +64,42 @@ log[2 sinh(x)], avoiding exponential overflow. The molecular calculation
 returns a tunnelling factor; it does not infer an absolute bimolecular rate
 without the corresponding reactant partition function and volume convention.
 
+For a unimolecular rate, the matched primitive reactant partition is
+
+  log Q_R,vib(N) = -sum_a log[2 sinh(N asinh(beta hbar omega_a/(2N)))].
+
+This expression is the exact product over the finite-ring Matsubara
+frequencies of each positive reactant vibration. With the action measured
+relative to that reactant,
+
+  log k = log(g) - log(2 pi beta hbar)
+        + (1/2) log(det(I_bar)/det(I_R))
+        + log Q_inst,vib - log Q_R,vib(N) - S_R/hbar.
+
+The channel multiplicity g is supplied explicitly. Atomic units give k in
+inverse atomic time; converting to inverse picoseconds divides by
+2.4188843265864e-5 ps. This expression applies to the two unimolecular
+proton-transfer benchmarks rather than to a bimolecular standard state.
+
+** Time-reflected native reference path
+The bond-centred reflection chart stores m = N/2 nodes and reconstructs
+the ring as [q_0,...,q_(m-1),q_(m-1),...,q_0]. It fixes the time phase by
+reflection while retaining the physical unstable direction. With h equal
+to the full-ring time step, its action is
+
+  S = 2 h sum_(j=0)^(m-1) V_j
+      + (1/h) sum_(j=0)^(m-2) |q_(j+1)-q_j|^2.
+
+The native stationary equation is grad(V_j) + (L q)_j/h^2 = 0, where L is
+the open-chain Laplacian: degree one at the two ends and degree two in the
+interior. The end links in the reconstructed ring have zero displacement.
+The reference Newton equation uses this Hessian, with an explicit rigid
+gauge. Every accepted step must decrease the full native force residual.
+Independent full-ring force and action evaluations test the reconstruction;
+the fluctuation prefactor still uses the complete ring and its physical
+Hessians. Dense reference solves are distinct from the reduced bath
+calculation for the extended material.
+
 ** Native comparisons
 The CBE surface is the unmodified native potential from i-PI, pinned at
 =a6b350327ce7cb8fdcc17192b1b9af88513b662f=. Its source digest is
