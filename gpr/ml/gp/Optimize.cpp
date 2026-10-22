@@ -1035,6 +1035,7 @@ struct GaussianProcessRegression::RefitTrustReport::State {
           optimization_mode(model.hyperparameter_optimization_mode_),
           active_refits(model.active_posterior_refits_),
           hssvd(model.use_hssvd_backend_), rff(model.rff_replaces_exact_),
+          precision(model.use_precision_),
           fitted(model.has_been_optimized_),
           decomposed(model.is_decomposed_succesfully),
           factor_available(model.hasTrainingCholeskyFactor(model.R_matrix.rows())),
@@ -1046,13 +1047,17 @@ struct GaussianProcessRegression::RefitTrustReport::State {
     bool matches(const GaussianProcessRegression& model,
                  const Observation& acquired, ConvergenceNormType norm) const
     {
-        return owner == &model && factor_epoch == model.factor_epoch_ &&
+        // Integrated uncertainty can update its quadrature during prediction.
+        // Reuse is confined to the fixed MAP posterior represented by this stamp.
+        return uncertainty_mode == UncertaintyMode::MAP &&
+               owner == &model && factor_epoch == model.factor_epoch_ &&
                active_posterior == model.active_posterior_ &&
                uncertainty_mode == model.uncertainty_mode_ &&
                optimization_mode == model.hyperparameter_optimization_mode_ &&
                active_refits == model.active_posterior_refits_ &&
                hssvd == model.use_hssvd_backend_ &&
                rff == model.rff_replaces_exact_ &&
+               precision == model.use_precision_ &&
                fitted == model.has_been_optimized_ &&
                decomposed == model.is_decomposed_succesfully &&
                factor_available == model.hasTrainingCholeskyFactor(
@@ -1073,7 +1078,8 @@ struct GaussianProcessRegression::RefitTrustReport::State {
     std::shared_ptr<const ActivePosteriorState> active_posterior;
     UncertaintyMode uncertainty_mode;
     HyperparameterOptimizationMode optimization_mode;
-    bool active_refits, hssvd, rff, fitted, decomposed, factor_available;
+    bool active_refits, hssvd, rff, precision, fitted, decomposed,
+        factor_available;
     double output_mean, output_scale, variance_calibration;
     Observation observations;
     ConvergenceNormType force_norm;

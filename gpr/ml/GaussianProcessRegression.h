@@ -381,6 +381,10 @@ public:
     /// Measurements shared by adjacent refit decisions on an unchanged
     /// posterior. The report belongs to the caller and retains no model cache.
     class RefitTrustReport {
+    public:
+        RefitTrustReport() = default;
+
+    private:
         friend class GaussianProcessRegression;
         struct State;
         std::shared_ptr<const State> state_;
