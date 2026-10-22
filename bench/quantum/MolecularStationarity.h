@@ -38,7 +38,7 @@ inline MolecularStationaryPoint refineMolecularStationaryPoint(Vector x,const Ve
     for(std::size_t iteration=0;iteration<=maximumIterations;++iteration){
         const auto value=potential.evaluate(x);out.x=x;out.energy=value.energy;out.gradient=value.gradient;out.iterations=iteration;
         const Matrix basis=molecularInternalBasis(x,masses);
-        const Matrix h=metric.hessian(nativeForceHessian(x,potential));
+        const Matrix h=metric.hessian(potential.hessian?potential.hessian(x):nativeForceHessian(x,potential));
         Eigen::SelfAdjointEigenSolver<Matrix> eig(Matrix(basis.transpose()*h*basis));
         if(eig.info()!=Eigen::Success)throw std::runtime_error("Native stationary curvature eigensolve failed");
         out.massHessian=h;out.internalEigenvalues=eig.eigenvalues();out.internalModes=basis*eig.eigenvectors();
