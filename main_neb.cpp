@@ -270,6 +270,7 @@ struct CliArgs {
     double gp_local_trust = 0.3;        // --gp-local-trust
     int gp_local_inner_max = 60;        // --gp-local-inner-max
     int gp_local_refit_iters = 6;       // --gp-local-refit-iters
+    bool gp_local_sweep = false;        // --gp-local-sweep
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
 #else
@@ -1082,6 +1083,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: quasi-Newton iterations per polish. Default 60."},
     {"GP model", "--gp-local-refit-iters <N>",
      "gp_local: marginal-likelihood iterations per outer refit. Default 6."},
+    {"GP model", "--gp-local-sweep <bool>",
+     "gp_local: measure every image after each polish instead of the worst "
+     "image only. Default false."},
     {"GP model", "--nn-frozen <N>",
      "Keep N frozen atoms nearest to any moving atom in the band. "
      "Zero seeds the count from the initial activation radius."},
@@ -1932,6 +1936,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-local-trust", a.gp_local_trust);
     intOpt("--gp-local-inner-max", a.gp_local_inner_max);
     intOpt("--gp-local-refit-iters", a.gp_local_refit_iters);
+    boolOpt("--gp-local-sweep", a.gp_local_sweep);
     doubleOpt("--neb-lbfgs-inverse-curvature", a.lbfgs_inverse_curvature);
     doubleOpt("--neb-lbfgs-finite-difference", a.lbfgs_finite_difference);
     boolOpt("--neb-lbfgs-auto-scale", a.lbfgs_auto_scale);
@@ -3331,6 +3336,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_trust = cli.gp_local_trust;
     config.gp_local_inner_max = cli.gp_local_inner_max;
     config.gp_local_refit_iters = cli.gp_local_refit_iters;
+    config.gp_local_sweep = cli.gp_local_sweep;
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
         std::cerr
