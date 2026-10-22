@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <utility>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -39,13 +40,13 @@ public:
         if(!std::filesystem::create_directory(directory))throw std::runtime_error("NWChem point directory must be new");
         {
             std::ofstream input(directory/"point.nw");
-            input<<"start point\nmemory total 1500 mb\ncharge 0\ngeometry units bohr nocenter noautosym noautoz\n"<<std::setprecision(17);
+            input<<"start point\necce_print point.ecce\nmemory total 1500 mb\ncharge 0\ngeometry units bohr nocenter noautosym noautoz\n"<<std::setprecision(17);
             for(std::size_t atom=0;atom<elements_.size();++atom)
                 input<<elements_[atom]<<' '<<positions[3*atom]<<' '<<positions[3*atom+1]<<' '<<positions[3*atom+2]<<'\n';
-            input<<"end\nbasis spherical\n * library 6-31g*\nend\ndft\n xc b3lyp\n mult 1\n iterations 500\n direct\n grid xfine\n convergence energy 1e-10 density 1e-8 gradient 1e-8\n";
+            input<<"end\nbasis spherical\n * library 6-31g*\nend\ndft\n xc b3lyp\n mult 1\n iterations 500\n direct\n grid xfine\n convergence energy 1e-12 density 1e-10 gradient 1e-10\n";
             if(dispersion_)input<<" disp vdw 3\n";
             input<<"end\n";
-            if(curvature)input<<"hessian\n thresh 1e-8\nend\n";
+            if(curvature)input<<"hessian\n thresh 1e-10\nend\n";
             input<<"task dft gradient\n";
             if(curvature){input<<"task dft frequencies\n";++hessianCalls_;}
             if(!input)throw std::runtime_error("Cannot write native NWChem input");
@@ -87,6 +88,29 @@ public:
                 if(found!=elements_.size())throw std::runtime_error("Incomplete NWChem gradient table");gradient=true;
             }
         }
+        // The display table rounds gradients to six decimal places. The
+        // native task record retains the force precision required by Newton.
+        std::ifstream machine(directory/"point.ecce");bool preciseEnergy=false,preciseGradient=false;
+        while(std::getline(machine,line)){
+            const std::string gradientKey="%begin%total gradient%",energyKey="%begin%total energy%";
+            const auto gradientAt=line.find(gradientKey),energyAt=line.find(energyKey);
+            if(energyAt!=std::string::npos){
+                if(!(machine>>result.energy))throw std::runtime_error("Invalid full-precision NWChem energy");
+                preciseEnergy=true;
+            }
+            if(gradientAt!=std::string::npos){
+                const auto begin=gradientAt+gradientKey.size(),end=line.find('%',begin);
+                if(end==std::string::npos)throw std::runtime_error("Missing native NWChem gradient dimensions");
+                std::istringstream dimensions(line.substr(begin,end-begin));std::size_t rows,atoms;
+                if(!(dimensions>>rows>>atoms)||rows!=3||atoms!=elements_.size())throw std::runtime_error("Native NWChem gradient dimensions differ");
+                for(Eigen::Index k=0;k<positions.size();++k)
+                    if(!(machine>>result.gradient[k]))throw std::runtime_error("Incomplete full-precision NWChem gradient");
+                machine>>std::ws;std::string finish;std::getline(machine,finish);
+                if(finish.find("%end%total gradient%") == std::string::npos)throw std::runtime_error("Invalid native NWChem gradient termination");
+                preciseGradient=true;
+            }
+        }
+        if(!preciseEnergy||!preciseGradient)throw std::runtime_error("Full-precision native NWChem task output required");
         if(!energy||!gradient||!std::isfinite(result.energy)||!result.gradient.allFinite())
             throw std::runtime_error("Native NWChem energy/gradient result is incomplete");
         Eigen::MatrixXd hessian;
