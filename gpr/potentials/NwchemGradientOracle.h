@@ -14,6 +14,21 @@
 #include <fcntl.h>
 
 namespace gpr::potentials {
+// Explicit numerical profiles retain the same molecular Hamiltonian while
+// separating quadrature and electronic convergence in reproducibility checks.
+struct NwchemNumericalSettings {
+    enum class Grid { Huge, Medium };
+    enum class Scf { Strict, Author2025 };
+    Grid grid = Grid::Huge;
+    Scf scf = Scf::Strict;
+    void validate() const {
+        if ((grid != Grid::Huge && grid != Grid::Medium) ||
+            (scf != Scf::Strict && scf != Scf::Author2025))
+            throw std::invalid_argument("Unsupported NWChem numerical profile");
+    }
+    const char* gridName() const { validate(); return grid == Grid::Huge ? "huge" : "medium"; }
+    const char* scfName() const { validate(); return scf == Scf::Strict ? "strict" : "author2025"; }
+};
 // File-backed native NWChem energy/gradient calls in atomic units. A unique
 // directory retains every input, output and failed call. No shell interprets
 // the executable or its arguments, and the coordinate frame is preserved.
@@ -21,13 +36,16 @@ class NwchemGradientOracle {
     std::filesystem::path executable_, root_;
     std::vector<std::string> elements_;
     bool dispersion_;
+    const NwchemNumericalSettings settings_;
     std::atomic<std::size_t> calls_{};
     std::atomic<std::size_t> hessianCalls_{};
 public:
     NwchemGradientOracle(std::filesystem::path executable, std::filesystem::path root,
-                        std::vector<std::string> elements, bool dispersion = false)
+                        std::vector<std::string> elements, bool dispersion = false,
+                        NwchemNumericalSettings settings = {})
         : executable_(std::filesystem::absolute(executable)), root_(std::filesystem::absolute(root)),
-          elements_(std::move(elements)), dispersion_(dispersion) {
+          elements_(std::move(elements)), dispersion_(dispersion), settings_(settings) {
+        settings_.validate();
         if(elements_.empty()||!std::filesystem::is_regular_file(executable_)||
            !std::filesystem::create_directory(root_))throw std::invalid_argument("Native NWChem executable and new oracle directory required");
         for(const auto& element:elements_)
@@ -43,7 +61,12 @@ public:
             input<<"start point\necce_print point.ecce\nmemory total 1500 mb\ncharge 0\ngeometry units bohr nocenter noautosym noautoz\n"<<std::setprecision(17);
             for(std::size_t atom=0;atom<elements_.size();++atom)
                 input<<elements_[atom]<<' '<<positions[3*atom]<<' '<<positions[3*atom+1]<<' '<<positions[3*atom+2]<<'\n';
-            input<<"end\nbasis spherical\n * library 6-31g*\nend\ndft\n xc b3lyp\n mult 1\n iterations 500\n direct\n grid huge nodisk\n convergence energy 1e-11 density 1e-10 gradient 1e-10\n";
+            input<<"end\nbasis spherical\n * library 6-31g*\nend\ndft\n xc b3lyp\n mult 1\n iterations 500\n direct\n grid "
+                 <<settings_.gridName()<<" nodisk\n";
+            if(settings_.scf == NwchemNumericalSettings::Scf::Strict)
+                input<<" convergence energy 1e-11 density 1e-10 gradient 1e-10\n";
+            else
+                input<<" convergence energy 1e-6 density 1e-5 gradient 5e-4\n";
             if(dispersion_)input<<" disp vdw 3\n";
             input<<"end\n";
             if(curvature)input<<"hessian\n thresh 1e-10\nend\n";
