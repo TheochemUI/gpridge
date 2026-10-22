@@ -45,7 +45,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--oracle-stencil-step` | `ANGSTROM` | float | finite positive Cartesian validation displacement |
 | `--weak-mode-continuations` | `COUNT` | int | continuations along the softest weak mode from a midpoint whose weak modes the complete stencil cannot certify positive; default 3; 0 returns it at once |
 | `--model` | `PATH` | path | metatomic .pt or UMA/OMol AOTI .pt2 model path |
-| `--potential` | `NAME` | string | lj\|cuh2\|xtb\|gfn2\|gfnff\|metatomic\|nwchem\|cpmd\|lammps\|uma\|omol\|mopac |
+| `--potential` | `NAME` | string | lj\|morse\|cuh2\|xtb\|gfn2\|gfnff\|metatomic\|nwchem\|cpmd\|lammps\|uma\|omol\|mopac |
 | `--oracle-path` | `PATH` | path | engine\|direct: reach the potential through its rgpot engine plugin or the compiled-in backend (default direct) |
 | `--potential-library` | `PATH` | path | engine library to load instead of the name's default (--oracle-path engine) |
 | `--engine-dir` | `DIR` | path | directory holding the engine libraries (--oracle-path engine; else $RGPOT_ENGINE_PATH) |

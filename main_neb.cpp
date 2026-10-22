@@ -95,6 +95,7 @@
 #include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
 #include "rgpot/LennardJones/LJPot.hpp"
+#include "rgpot/Morse/MorsePot.hpp"
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
 #include "rgpot/NWChemPot/NWChemPot.hpp"
@@ -1279,7 +1280,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
     {"Oracle / potential", "--potential <name>",
-     "One of lj, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, "
+     "One of lj, morse, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, "
      "cpmd, lammps, skala, uma, mopac, depending on build options. Default "
      "lj."},
     {"Oracle / potential", "--lammps-params <file>",
@@ -3810,7 +3811,7 @@ static int runGprn(int argc, char** argv)
         moving_file_index.clear();
     }
 
-    bool potential_available = cli.potential == "lj";
+    bool potential_available = cli.potential == "lj" || cli.potential == "morse";
 #ifdef GPRN_HAS_RGPOT_CUH2
     potential_available = potential_available || cli.potential == "cuh2";
 #endif
@@ -3976,6 +3977,10 @@ static int runGprn(int argc, char** argv)
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
+        }
+        if (potential_name == "morse") {
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::MorsePot>());
         }
 #ifdef GPRN_HAS_RGPOT_CUH2
         if (potential_name == "cuh2") {

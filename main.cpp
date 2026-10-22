@@ -60,6 +60,7 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
 #include "rgpot/LennardJones/LJPot.hpp"
+#include "rgpot/Morse/MorsePot.hpp"
 #if __has_include("rgpot/fortran/FortranPots.hpp")
 #define GPRD_HAS_FORTRAN_POTS 1
 #include "rgpot/fortran/FortranPots.hpp"
@@ -1043,7 +1044,7 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--potential")
             .argName("NAME")
-            .help("lj|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|"
+            .help("lj|morse|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|"
                   "cpmd|lammps|uma|omol|mopac")
             .handler([&](std::string_view value) {
                 args.potential = std::string(value);
@@ -3110,6 +3111,10 @@ static int runGprd(int argc, char** argv)
         } else if (cli.potential == "lj") {
             rgpot::LJPot lj;
             auto potential = pot::PotentialWrapper::from_rgpot(lj);
+            execute_search(potential);
+        } else if (cli.potential == "morse") {
+            rgpot::MorsePot morse;
+            auto potential = pot::PotentialWrapper::from_rgpot(morse);
             execute_search(potential);
 #ifdef GPRD_HAS_FORTRAN_POTS
         } else if (cli.potential == "eam_al") {
