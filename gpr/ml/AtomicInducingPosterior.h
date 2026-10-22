@@ -66,6 +66,11 @@ public:
     /// include all moving Cartesian coordinates, with E shaped 1-by-N and G
     /// shaped N-by-D. Variance is latent: observation
     /// noise is absent, and the unresolved prior covariance K-Q is retained.
+    /// Maximum descriptor Jacobian Frobenius norm divided by its fitted
+    /// species length. The bound includes coordinates orthogonal to a query
+    /// direction and supplies a Cartesian finite-difference scale.
+    [[nodiscard]] double inverseCartesianLengthScale(
+        const Eigen::VectorXd& position) const;
     void calculatePotential(Observation& image) const;
     void calculateVariance(Observation& image) const;
     /// Joint layout: every energy, followed by each Cartesian gradient column.
