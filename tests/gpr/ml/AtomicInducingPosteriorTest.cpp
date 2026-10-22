@@ -7,6 +7,8 @@
 #include <Eigen/Eigenvalues>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
+#include <string>
 #include <limits>
 #include <numbers>
 
@@ -440,6 +442,37 @@ TEST(AtomicInducingPosteriorTest,
     EXPECT_FALSE(model.built());
     EXPECT_FALSE(model.fit(theta));
     EXPECT_FALSE(model.built());
+}
+
+TEST(AtomicInducingPosteriorTest, PredictionArithmeticMatchesDenseConditioning)
+{
+    struct RestoreMode {
+        std::optional<std::string> original;
+        RestoreMode()
+        {
+            if (const char* value = std::getenv("GPR_PREDICT_SUM"))
+                original = value;
+        }
+        ~RestoreMode()
+        {
+            if (original) setenv("GPR_PREDICT_SUM", original->c_str(), 1);
+            else unsetenv("GPR_PREDICT_SUM");
+        }
+    } restore;
+    AtomicInducingPosterior model;
+    const auto data = observations();
+    model.prepare(data, descriptor, basis());
+    const Vector theta = parameters(model);
+    ASSERT_TRUE(model.fit(theta));
+    const auto reference = denseReference(data, theta, queryPositions());
+    for (const char* mode: {"compensated", "scheme1", "scheme2"}) {
+        SCOPED_TRACE(mode);
+        ASSERT_EQ(setenv("GPR_PREDICT_SUM", mode, 1), 0);
+        Observation query;
+        query.R = queryPositions();
+        model.calculatePotential(query);
+        expectNear(stack(query), reference.mean);
+    }
 }
 
 TEST(AtomicInducingPosteriorTest, CartesianStencilScaleUsesFittedAtomicLengths)

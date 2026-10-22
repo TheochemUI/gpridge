@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "../linalg/CompensatedSum.h"
 #include "../linalg/DenseLLTInverse.h"
 #include "../linalg/MpiCollectives.h"
 #include "JointObservation.h"
@@ -737,7 +738,19 @@ void AtomicInducingPosterior::calculatePotential(Observation& image) const
         const Matrix cross = Impl::whitenRows(
             impl_->crossRows(environment, impl_->fitted_parameters, false)[0],
             impl_->inducing_lower);
-        const Vector mean = cross * impl_->coefficients;
+        if (cross.cols() > std::numeric_limits<int>::max() ||
+            cross.rows() > std::numeric_limits<int>::max())
+            throw std::length_error("atomic prediction product is too large");
+        const Matrix columns = cross.transpose();
+        std::vector<linalg::StoredProduct> products(cross.rows());
+        for (Eigen::Index channel = 0; channel < cross.rows(); ++channel)
+            products[channel] = {columns.col(channel).data(),
+                                 impl_->coefficients.data(),
+                                 static_cast<int>(cross.cols())};
+        Vector mean(cross.rows());
+        linalg::evaluateStoredProducts(products.data(),
+                                      static_cast<int>(products.size()),
+                                      linalg::productMode(), mean.data());
         image.E(0, row) = impl_->energy_reference + mean(0);
         image.G.row(row) = mean.tail(impl_->dimensions()).transpose();
     }
