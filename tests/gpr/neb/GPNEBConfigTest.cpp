@@ -444,3 +444,53 @@ TEST(GPNEBConfig, MeasuredForceErrorContractsBelowTheExplorationFloor)
         gpr::neb::detail::gradientFidelityTrustRadius(config, 1.0, 0.0),
         config.trust_adaptive_A);
 }
+
+TEST(GPNEBConfigTest, FiniteCutoffUsesPairDerivativesForCurvature)
+{
+    for (bool periodic: {false, true}) {
+        for (double cutoff: {0.0, 3.8}) {
+            gpr::GaussianProcessRegression gp;
+            auto atoms = makeTwoAtomGPConfig();
+            if (periodic) {
+                atoms.cell[0] = atoms.cell[4] = atoms.cell[8] = 8.0;
+            }
+            const auto params = makeTwoAtomGPParams();
+            gp.initialize(params, atoms);
+            gpr::neb::GPNEBConfig config;
+            config.cell = atoms.cell;
+            config.pair_cutoff = cutoff;
+            gpr::neb::applyConfigToGP(config, gp);
+            gp.getSexpAtCovarianceFunction().setMagnSigma2(0.7);
+            gp.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.1);
+
+            gpr::EigenMatrix positions(2, 6);
+            positions << 0., 0., 0., 0., 0., 3.5,
+                         0., 0., 0., 0.1, 0., 3.4;
+            gpr::EigenMatrix x(14, 6);
+            Eigen::VectorXd indices(14);
+            for (Eigen::Index channel = 0; channel < 7; ++channel) {
+                x.middleRows(2 * channel, 2) = positions;
+                indices.segment(2 * channel, 2).setConstant(channel);
+            }
+            gpr::TrainingKernelGeometry geometry;
+            ASSERT_TRUE(gp.prepareTrainingKernelGeometry(x, indices, geometry));
+            const Eigen::VectorXd dimensions = Eigen::VectorXd::LinSpaced(6, 1., 6.);
+            const auto parameters = gp.getSexpAtCovarianceFunction().combineParameters();
+            const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(
+                parameters.size(), -0.7, 0.45);
+            gpr::EigenMatrix first, second, reference_first, reference_second;
+            ASSERT_TRUE(gp.assembleDirectionalCovarianceDerivativesFromGeometry(
+                geometry, x, indices, dimensions, direction, first, second, true));
+            EXPECT_EQ(gp.pair_local_directional_tiles_for_testing_,
+                      periodic || cutoff > 0.0 ? 3U : 0U);
+            gp.setPairLocalDirectionalTiles(false);
+            ASSERT_TRUE(gp.assembleDirectionalCovarianceDerivativesFromGeometry(
+                geometry, x, indices, dimensions, direction,
+                reference_first, reference_second, true));
+            EXPECT_LE((first - reference_first).cwiseAbs().maxCoeff(),
+                      1e-10 * std::max(1.0, reference_first.cwiseAbs().maxCoeff()));
+            EXPECT_LE((second - reference_second).cwiseAbs().maxCoeff(),
+                      1e-10 * std::max(1.0, reference_second.cwiseAbs().maxCoeff()));
+        }
+    }
+}
