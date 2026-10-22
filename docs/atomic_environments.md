@@ -31,7 +31,8 @@ The determinant lemma and Woodbury identity reduce the factorization to the numb
 For `U = LLᵀ`, define the whitened cross covariance `W = C L⁻ᵀ`.
 The implementation accumulates `Wᵀ D⁻¹ W`, `Wᵀ D⁻¹ y`, and the trace terms across configurations, without forming the full observation covariance.
 It factors `I + Wᵀ D⁻¹ W`. Whitening precedes these products to preserve small regularized directions in `U` when energy sums are large.
-Descriptor derivatives retain their exact nonzero entries; the force predictions differentiate the same energy model.
+The descriptor cache stores only derivative rows with nonzero entries, together with their Cartesian indices.
+This storage change preserves every derivative; the force predictions differentiate the same energy model.
 Predictive uncertainty retains `K - Q`, so directions unresolved by the representatives retain prior uncertainty.
 Even with every observed environment represented, derivative observations can retain uncertainty outside the span of the energy inducing variables.
 
