@@ -7146,7 +7146,7 @@ void attachClassicGlobalManifoldChart(const GPNEBConfig& config,
                                       gpr::GaussianProcessRegression& gp,
                                       const gpr::Observation& training_obs)
 {
-    if (!config.attach_manifold_chart ||
+    if (config.atomic_environments || !config.attach_manifold_chart ||
         !usesClassicJointEnergyForcePrior(config.model_profile) ||
         path.numImages() <= 0) {
         return;
@@ -9427,7 +9427,7 @@ GPNEBResult runGpOieNeb(
     // Imported observations initialize a fresh model; their count carries no
     // information about whether this GP owns fitted hyperparameters.
     const bool cold_start = !gp.hasBeenOptimized();
-    if (config.attach_manifold_chart &&
+    if (!config.atomic_environments && config.attach_manifold_chart &&
         usesClassicJointEnergyForcePrior(config.model_profile)) {
         // Seed the pair metric before constructing the chart. The selected
         // chart covariance owns the initial fit used by band relaxation.
@@ -9437,7 +9437,8 @@ GPNEBResult runGpOieNeb(
                                                  training_obs);
     }
     gpr::Coord initial_heat_reference;
-    if (config.use_geodesic_prior && path.numImages() > 0) {
+    if (!config.atomic_environments && config.use_geodesic_prior &&
+        path.numImages() > 0) {
         initial_heat_reference.resize(path.numImages(),
                                       path.image(0).positions.size());
         for (int image = 0; image < path.numImages(); ++image)
@@ -9994,7 +9995,8 @@ GPNEBResult runGpOieNeb(
         // atomistic model (zero optimum = exact fallback). The
         // setter dedups unchanged paths, so this is free on outers
         // where the band did not move.
-        if ((config.use_geodesic_prior || config.use_chem_factorized_hyper ||
+        if (!config.atomic_environments &&
+            (config.use_geodesic_prior || config.use_chem_factorized_hyper ||
              config.use_adaptive_prune) &&
             session) {
             const Eigen::Index band_dof = path.image(0).positions.size();
@@ -10344,7 +10346,8 @@ GPNEBResult runGpOieNeb(
         // refit fires only when the neighbourhood turns over.
         // A global chart changes on the refit boundary, so every band
         // step uses the coordinate map whose parameters were fitted.
-        if (session && usesClassicJointEnergyForcePrior(config.model_profile) &&
+        if (session && !config.atomic_environments &&
+            usesClassicJointEnergyForcePrior(config.model_profile) &&
             config.local_tier_classic && !config.attach_manifold_chart &&
             !config.use_geodesic_image_prior) {
             // Local tier without a composed prior uses per-image models of
@@ -10380,7 +10383,7 @@ GPNEBResult runGpOieNeb(
                               << d_rff << std::endl;
                 }
             }
-        } else if (session &&
+        } else if (session && !config.atomic_environments &&
                    (!usesClassicJointEnergyForcePrior(config.model_profile) ||
                     config.local_tier_classic)) {
             gpr::Coord geodesic_reference_path;

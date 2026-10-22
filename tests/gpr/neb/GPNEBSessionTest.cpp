@@ -2424,7 +2424,7 @@ void runOneOuterTwoAtomGpOie(
     gpr::neb::ActiveLearningSession& session, bool use_geodesic_image_prior,
     gpr::GPModelProfile model_profile = gpr::GPModelProfile::EXTENDED,
     bool attach_manifold_chart = false, bool local_tier_classic = false,
-    int per_image_min_train = 1)
+    int per_image_min_train = 1, bool atomic_environments = false)
 {
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -2449,6 +2449,7 @@ void runOneOuterTwoAtomGpOie(
     gpr::neb::GPNEBConfig config;
     config.mode = gpr::neb::NEBMode::GP_OIE;
     config.model_profile = model_profile;
+    config.atomic_environments = atomic_environments;
     config.attach_manifold_chart = attach_manifold_chart;
     config.local_tier_classic = local_tier_classic;
     config.has_initial_path = true;
@@ -2470,6 +2471,137 @@ void runOneOuterTwoAtomGpOie(
                           product.transpose(), /*n_images=*/3, config,
                           &session);
 }
+
+#ifdef GPR_USE_FEATOMIC
+TEST(GPNEBTest, AtomicGpOieUsesOneGlobalPosteriorWithoutLocalCharts)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::GPRD_ZBL, true,
+                            true, 1, true);
+    ASSERT_TRUE(session.gp.atomicEnvironmentPosteriorBuilt());
+    ASSERT_GT(session.training_obs.R.rows(), 0);
+    ASSERT_EQ(session.image_models.size(), 5U);
+    EXPECT_EQ(session.globalInternalCoordinateChart(), nullptr);
+    EXPECT_FALSE(session.gp.getSexpAtCovarianceFunction().usesManifoldChart());
+    for (int image = 0; image < 5; ++image) {
+        EXPECT_EQ(session.image_models[image].gp(), nullptr);
+        EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
+                  nullptr);
+        EXPECT_FALSE(session.imageModelEligibleForPrediction(image));
+        EXPECT_EQ(session.mmfModelOwner(image, false), -1);
+        auto lease = session.acquireImageModel(image);
+        EXPECT_EQ(lease.owner(), -1);
+        EXPECT_EQ(&lease.gp(), &session.gp);
+        EXPECT_EQ(lease.observations().R, session.training_obs.R);
+        gpr::Observation expected, actual;
+        expected.R = actual.R = session.training_obs.R.topRows(1);
+        session.gp.calculatePotentialDispatched(expected);
+        session.predictAtImage(image, actual);
+        EXPECT_EQ(actual.E, expected.E);
+        EXPECT_EQ(actual.G, expected.G);
+    }
+}
+
+void prepareAtomicSession(gpr::neb::ActiveLearningSession& session)
+{
+    session.gp_setup = [](auto& parameters, auto& configuration) {
+        parameters = makeTwoAtomGPParams();
+        parameters.magnSigma2.value = 1.2;
+        parameters.sigma2.value = 0.02;
+        parameters.gp_sigma2.value = 0.02;
+        parameters.actdist_fro.value = 4.0;
+        parameters.report_level.value = 0;
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    session.gp.setUseZBLPriorMean(false);
+    session.gp.setUseFFPriorMean(false);
+    session.gp.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+    session.training_obs.R = gpr::Coord::Zero(3, 6);
+    session.training_obs.E.resize(3, 1);
+    session.training_obs.G = gpr::Coord::Zero(3, 6);
+    for (Eigen::Index row = 0; row < 3; ++row) {
+        const double distance = 1.2 + 0.1 * row;
+        const double displacement = distance - 1.5;
+        session.training_obs.R(row, 3) = distance;
+        session.training_obs.E(row, 0) = 0.1 * displacement * displacement;
+        session.training_obs.G(row, 0) = -0.2 * displacement;
+        session.training_obs.G(row, 3) = 0.2 * displacement;
+    }
+}
+
+TEST(GPNEBTest, AtomicSelectionPreservesImageRowsAndInvalidatesTrustIdentity)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareAtomicSession(session);
+    session.initializePerImage(3);
+    session.min_per_image_n_train = 1;
+    session.image_models[1].replaceNeighborhood(session.training_obs,
+                                                {0, 1, 2});
+    ASSERT_TRUE(session.imageModelEligibleForPrediction(1));
+    const auto retained = session.image_models[1].observations();
+    session.gp.setAtomicEnvironmentModel(true);
+    session.initializePerImage(3);
+    EXPECT_EQ(session.image_models[1].observations().R, retained.R);
+    EXPECT_EQ(session.image_models[1].observations().E, retained.E);
+    EXPECT_EQ(session.image_models[1].observations().G, retained.G);
+    EXPECT_EQ(session.image_models[1].selectedIndices(),
+              (std::vector<int>{0, 1, 2}));
+    for (const auto& image: session.image_models)
+        EXPECT_EQ(image.gp(), nullptr);
+    session.gp.updateModelWithFullData(session.training_obs);
+    ASSERT_TRUE(session.gp.atomicEnvironmentPosteriorBuilt());
+    EXPECT_FALSE(session.refitImageGP(1));
+    const auto before = session.globalModelSurrogateRevision();
+    auto parameters = session.gp.atomicEnvironmentParameterState();
+    parameters.theta(0) += std::log(2.0);
+    session.gp.restoreAtomicEnvironmentParameterState(parameters);
+    session.gp.updateModelWithFullData(session.training_obs);
+    EXPECT_GT(session.globalModelSurrogateRevision(), before);
+    EXPECT_EQ(session.surrogateFingerprint(1),
+              session.surrogateFingerprint(-1));
+    EXPECT_EQ(session.training_obs.R, retained.R);
+    EXPECT_EQ(session.training_obs.E, retained.E);
+    EXPECT_EQ(session.training_obs.G, retained.G);
+}
+
+TEST(GPNEBTest, AtomicLeaseRestoresParametersAndReconditionsTheRetainedRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareAtomicSession(session);
+    session.gp.setAtomicEnvironmentModel(true);
+    session.gp.updateModelWithFullData(session.training_obs);
+    const auto entry = session.gp.atomicEnvironmentParameterState();
+    ASSERT_GT(entry.theta.size(), 0);
+    gpr::Observation expected;
+    expected.R = session.training_obs.R;
+    expected.R(1, 3) += 0.025;
+    session.gp.calculatePotentialDispatched(expected);
+    {
+        auto lease = session.acquireGlobalModel();
+        auto restore = lease.scopedParameterRestore();
+        auto changed = entry;
+        changed.theta(0) += std::log(3.0);
+        changed.theta(1) += std::log(1.4);
+        lease.gp().restoreAtomicEnvironmentParameterState(changed);
+        EXPECT_FALSE(lease.gp().atomicEnvironmentPosteriorBuilt());
+        lease.gp().updateModelWithFullData(lease.observations());
+        gpr::Observation different;
+        different.R = expected.R;
+        lease.gp().calculatePotentialDispatched(different);
+        EXPECT_GT((different.G - expected.G).norm(), 1e-8);
+    }
+    ASSERT_TRUE(session.gp.atomicEnvironmentPosteriorBuilt());
+    const auto restored = session.gp.atomicEnvironmentParameterState();
+    EXPECT_EQ(restored.species, entry.species);
+    EXPECT_EQ(restored.theta, entry.theta);
+    gpr::Observation actual;
+    actual.R = expected.R;
+    session.gp.calculatePotentialDispatched(actual);
+    EXPECT_TRUE(actual.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(actual.G.isApprox(expected.G, 1e-12));
+}
+#endif
 
 TEST(GPNEBTest, ClassicJointProfileRetainsRequestedInlaFit)
 {
