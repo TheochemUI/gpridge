@@ -610,8 +610,7 @@ const std::vector<Entry>& entries()
         {"metatomic",
          {},
          [](const RgpotRequest& r, Parameters& p) {
-             return std::make_unique<rgpot::MetatomicPot>(
-                 makeRgpotMetatomicConfig(r));
+             return makeRgpotMetatomicPotential(makeRgpotMetatomicConfig(r));
          },
          "metatomic model"},
 #else
@@ -815,6 +814,12 @@ rgpot::MetatomicConfig makeRgpotMetatomicConfig(const RgpotRequest& r)
     positive(c.spin, "spin");
     return c;
 }
+std::unique_ptr<rgpot::PotentialBase> makeRgpotMetatomicPotential(
+    const rgpot::MetatomicConfig& config)
+{
+    return std::make_unique<rgpot::MetatomicPot>(config);
+}
+
 #endif
 
 std::unique_ptr<rgpot::PotentialBase> makeRgpotPotential(
