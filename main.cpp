@@ -2957,6 +2957,7 @@ static int runGprd(int argc, char** argv)
             std::shared_future<std::string> model_digest;
             if (reporting)
                 model_digest = pot::startModelDigest(request.model_path);
+            pot::configureRgpotRuntime(native_request);
             std::string engine_error;
             pot::EngineBinding binding;
             std::shared_ptr<pot::EnginePotential> engine =
@@ -2973,11 +2974,6 @@ static int runGprd(int argc, char** argv)
                 std::cout << pot::formatEngineReport(engine_report) << "\n";
                 pot::recordEngineProvenance(engine_report);
             }
-#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
-            // The engine library maps the same libtorch this binary links, so
-            // its thread count is the one set here.
-            pot::configureRgpotRuntime(native_request);
-#endif
             auto potential = pot::EnginePotential::wrap(engine);
             execute_search(potential);
         } else {
