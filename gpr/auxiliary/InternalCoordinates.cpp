@@ -790,6 +790,22 @@ InternalCoordinateSet::InternalCoordinateSet(
     }
 }
 
+bool InternalCoordinateSet::hasSameDefinition(
+    const InternalCoordinateSet& other) const noexcept
+{
+    if (n_atoms_ != other.n_atoms_ || moving_atoms_ != other.moving_atoms_ ||
+        cell_ != other.cell_ || primitives_.size() != other.primitives_.size())
+        return false;
+    for (std::size_t i = 0; i < primitives_.size(); ++i) {
+        const auto& a = primitives_[i];
+        const auto& b = other.primitives_[i];
+        if (a.kind != b.kind || a.atoms != b.atoms ||
+            (a.reference.array() != b.reference.array()).any())
+            return false;
+    }
+    return true;
+}
+
 void InternalCoordinateSet::validatePositions(
     const Eigen::VectorXd& positions) const
 {

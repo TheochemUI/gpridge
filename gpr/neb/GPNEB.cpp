@@ -7056,7 +7056,7 @@ bool attachImageManifoldChart(
     const auto& existing = session.image_models[i].internalCoordinateChart();
     std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart;
     if (existing && internals && existing->valid() &&
-        &existing->internalCoordinates() == internals.get() &&
+        existing->internalCoordinates().hasSameDefinition(*internals) &&
         existing->anchor().size() == positions.size() &&
         existing->anchor().isApprox(positions, 0.0)) {
         chart = existing;
@@ -7079,7 +7079,7 @@ bool attachGlobalManifoldChart(
     const auto& existing = session.globalInternalCoordinateChart();
     std::shared_ptr<const gpr::geometry::InternalCoordinateChart> chart;
     if (existing && internals && existing->valid() &&
-        &existing->internalCoordinates() == internals.get() &&
+        existing->internalCoordinates().hasSameDefinition(*internals) &&
         existing->anchor().size() == positions.size() &&
         existing->anchor().isApprox(positions, 0.0)) {
         chart = existing;
@@ -10353,8 +10353,19 @@ GPNEBResult runGpOieNeb(
                     }
                 }
             }
-            const auto molecular_internals =
-                detail::makeMolecularInternalCoordinatesForPath(path, config);
+            bool needs_image_chart = false;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                const std::vector<int> neigh = trust.kNearestIndices(
+                    path.image(i).positions, session->per_image_knn);
+                session->setImageNeighborhood(i, neigh,
+                                              &path.image(i).positions);
+                needs_image_chart = needs_image_chart || localEligible(i);
+            }
+            // Ineligible image models predict through the global posterior.
+            // Their unused charts require no Wilson-matrix factorization.
+            const auto molecular_internals = needs_image_chart
+                ? detail::makeMolecularInternalCoordinatesForPath(path, config)
+                : nullptr;
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 if (path_is_finite) {
                     (void)session->setImageGeodesicReferencePath(
@@ -10362,12 +10373,12 @@ GPNEBResult runGpOieNeb(
                 } else {
                     session->image_models[i].clearGeodesicReferencePath();
                 }
-                (void)detail::attachImageManifoldChart(
-                    *session, i, molecular_internals, path.image(i).positions);
-                const std::vector<int> neigh = trust.kNearestIndices(
-                    path.image(i).positions, session->per_image_knn);
-                session->setImageNeighborhood(i, neigh,
-                                              &path.image(i).positions);
+                if (localEligible(i)) {
+                    (void)detail::attachImageManifoldChart(
+                        *session, i, molecular_internals, path.image(i).positions);
+                } else {
+                    session->image_models[i].clearInternalCoordinateChart();
+                }
             }
         }
 
