@@ -47,6 +47,8 @@ quantum_standalone = [
     ['molecular_ring_rate', 'MolecularRingRateTest.cpp'],
     ['reflected_potential_path', 'ReflectedPotentialPathTest.cpp'],
     ['native_gp_path', 'NativeGPPathTest.cpp'],
+    ['native_gp_path_history', 'NativeGPPathHistoryTest.cpp'],
+    ['reflected_native_descent', 'ReflectedNativeDescentTest.cpp'],
     ['arc_tail_action', 'ArcTailActionTest.cpp'],
     ['jacobi_action', 'JacobiActionTest.cpp'],
     ['line_integral_neb', 'LineIntegralNEBTest.cpp'],
