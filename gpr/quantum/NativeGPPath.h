@@ -3,6 +3,7 @@
 #include "PotentialPath.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <stdexcept>
 
 namespace gpr::quantum {
