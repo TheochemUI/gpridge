@@ -5,6 +5,8 @@
 #include "TomlConfigLoader.h"
 
 #ifdef USE_CAPNP
+#include <capnp/dynamic.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -486,6 +488,76 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
     });
 }
 
+// TOML is an input notation for the schema. Unknown fields and mismatched
+// value types are rejected by the schema rather than silently discarded.
+void populatePotentialStruct(const toml::table& table,
+                             capnp::DynamicStruct::Builder output);
+
+capnp::DynamicValue::Reader potentialScalar(const toml::node& node)
+{
+    if (const auto* value = node.as_boolean()) return value->get();
+    if (const auto* value = node.as_integer()) return value->get();
+    if (const auto* value = node.as_floating_point()) return value->get();
+    if (const auto* value = node.as_string())
+        return capnp::Text::Reader(value->get());
+    throw std::invalid_argument(
+        "Potential settings require scalar values, tables or arrays");
+}
+
+void populatePotentialList(const toml::array& values,
+                           capnp::DynamicList::Builder output)
+{
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const auto& value = values[i];
+        if (const auto* table = value.as_table())
+            populatePotentialStruct(*table,
+                                    output[i].as<capnp::DynamicStruct>());
+        else if (const auto* list = value.as_array())
+            populatePotentialList(
+                *list, output.init(i, list->size()).as<capnp::DynamicList>());
+        else
+            output.set(i, potentialScalar(value));
+    }
+}
+
+void populatePotentialStruct(const toml::table& table,
+                             capnp::DynamicStruct::Builder output)
+{
+    bool union_selected = false;
+    for (const auto& [key, value]: table) {
+        std::string field_name;
+        bool upper = false;
+        for (char c: key.str()) {
+            if (c == '_') {
+                upper = true;
+                continue;
+            }
+            field_name += upper ? static_cast<char>(std::toupper(
+                                      static_cast<unsigned char>(c)))
+                                : c;
+            upper = false;
+        }
+        auto field = output.getSchema().getFieldByName(field_name.c_str());
+        if (field.getProto().getDiscriminantValue() !=
+            capnp::schema::Field::NO_DISCRIMINANT) {
+            if (union_selected)
+                throw std::invalid_argument(
+                    "Select one potential configuration arm");
+            union_selected = true;
+        }
+        if (const auto* nested = value.as_table()) {
+            populatePotentialStruct(
+                *nested, output.init(field).as<capnp::DynamicStruct>());
+        } else if (const auto* list = value.as_array()) {
+            populatePotentialList(
+                *list,
+                output.init(field, list->size()).as<capnp::DynamicList>());
+        } else {
+            output.set(field, potentialScalar(value));
+        }
+    }
+}
+
 void populateOracle(const toml::table& root,
                     gpr::schema::InputParameters::Builder params)
 {
@@ -502,6 +574,9 @@ void populateOracle(const toml::table& root,
     setIfPresent<std::string>(*table, "device", [&](const auto& value) {
         params.setDevice(value.c_str());
     });
+    if (const auto* parameters = tableAt(*table, "parameters"))
+        populatePotentialStruct(*parameters,
+                                capnp::toDynamic(params.initPotentialConfig()));
     auto options = params.getMetatomic();
     setIfPresent<int32_t>(*table, "rotations", [&](const auto& value) {
         options.setRotations(value);

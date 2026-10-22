@@ -122,7 +122,9 @@ pot::RgpotRequest potentialRequest(const Args& args)
 {
     pot::RgpotRequest request;
     request.potential = args.potential;
-    request.config = pot::readPotentialConfig(args.potential_config);
+    request.config = args.potential_config.empty()
+                         ? args.potential_parameters
+                         : pot::readPotentialConfig(args.potential_config);
     request.overrides = args.potential_overrides;
     request.model_path = modelPath(args.model_path);
     request.device = args.device;

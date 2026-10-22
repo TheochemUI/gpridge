@@ -4,6 +4,7 @@
 # AcquisitionType, ...) do not collide with the legacy global-namespace
 # gprd_params.capnp root that the dimer loader still consumes.
 using Cxx = import "/capnp/c++.capnp";
+using Rgpot = import "/rgpot/rpc/Potentials.capnp";
 $Cxx.namespace("gpr::schema");
 
 # =====================================================================
@@ -47,7 +48,7 @@ $Cxx.namespace("gpr::schema");
 # threads and trainingProductLibrary.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 2;
+const currentSchemaVersion :UInt16 = 3;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -633,6 +634,9 @@ struct InputParameters {
   # Revision of this schema the writer used; see currentSchemaVersion. A
   # message from before the field existed reads as 1.
   schemaVersion @24 :UInt16 = 1;
+
+  # Oracle constructor settings use the canonical rgpot configuration.
+  potentialConfig @25 :Rgpot.PotentialConfig;
 
   # --- Method selection: a run is either a dimer search or a NEB. ---
   method :union {
