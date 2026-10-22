@@ -14475,16 +14475,18 @@ GPNEBResult runGpOieNeb(
                 // whether the parameters move. Coordinate-map changes and
                 // rows exceeding the active-set ceiling retain their full
                 // refit path.
+                gpr::GaussianProcessRegression::RefitTrustReport trust_report;
                 if (session && !config.attach_manifold_chart &&
                     !config.use_geodesic_prior)
                     conditioned_consistent_rows =
                         session->conditionGPOnConsistentRows(
                             refit_oracle_batch, force_norm,
                             config.adaptive_prune_max_observations,
-                            config.conv_tol);
+                            config.conv_tol, &trust_report);
                 if (!conditioned_consistent_rows)
                     (void)gp.configureMinimumModeRefit(
-                        refit_oracle_batch, config.conv_tol, force_norm);
+                        refit_oracle_batch, config.conv_tol, force_norm,
+                        &trust_report);
             }
         }
         // The posterior and image-row indices must describe the retained set.
