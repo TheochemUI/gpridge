@@ -11,7 +11,40 @@
 #include <array>
 #include <iostream>
 #include <cmath>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 namespace gpr::quantum::bench {
+namespace detail {
+// Each canonical library owns one namespace for the process lifetime.
+// Every operation retains its handle until all native objects are released.
+inline std::shared_ptr<void> readconLibrary(const char* library) {
+    if (!library || !*library)
+        throw std::invalid_argument("A readcon library path is required");
+    const auto canonical = std::filesystem::canonical(library).string();
+    static std::mutex mutex;
+    static std::unordered_map<std::string, std::shared_ptr<void>> libraries;
+    const std::lock_guard<std::mutex> lock(mutex);
+    if (const auto found = libraries.find(canonical); found != libraries.end())
+        return found->second;
+    dlerror();
+#if defined(__GLIBC__)
+    void* handle = dlmopen(LM_ID_NEWLM, canonical.c_str(), RTLD_NOW | RTLD_LOCAL);
+#else
+    void* handle = dlopen(canonical.c_str(), RTLD_NOW | RTLD_LOCAL);
+#endif
+    if (!handle) {
+        const char* error = dlerror();
+        throw std::runtime_error("Cannot load readcon geometry library '" +
+                                 canonical + "': " +
+                                 (error ? error : "dynamic loader supplied no diagnostic"));
+    }
+    auto owner = std::shared_ptr<void>(handle, [](void* p) { dlclose(p); });
+    libraries.emplace(canonical, owner);
+    return owner;
+}
+}
 struct Molecule {
     Eigen::VectorXd positions, masses;
     std::vector<int> numbers;
@@ -22,13 +55,8 @@ struct Molecule {
 // the explicit coordinate conversion because XYZ comments have varied units.
 inline std::vector<Molecule> readMolecules(const char* library, const char* path,
                                          double coordinateScale) {
-#if defined(__GLIBC__)
-    void* handle = dlmopen(LM_ID_NEWLM, library, RTLD_NOW | RTLD_LOCAL);
-#else
-    void* handle = dlopen(library, RTLD_NOW | RTLD_LOCAL);
-#endif
-    if (!handle) throw std::runtime_error("Cannot load readcon geometry reader");
-    struct Library {void* p; ~Library(){dlclose(p);}} guard{handle};
+    const auto libraryOwner = detail::readconLibrary(library);
+    void* handle = libraryOwner.get();
     auto read = reinterpret_cast<decltype(&readcon::rkr_read_all_frames_n_threads)>(dlsym(handle,"rkr_read_all_frames_n_threads"));
     auto readOther = reinterpret_cast<decltype(&readcon::rkr_read_chemfiles)>(dlsym(handle,"rkr_read_chemfiles"));
     auto hasOther = reinterpret_cast<decltype(&readcon::rkr_has_chemfiles_support)>(dlsym(handle,"rkr_has_chemfiles_support"));
@@ -79,8 +107,8 @@ inline void writeIsolatedMoleculeCon(const char* library,const std::filesystem::
     if(path.extension()!=".con"||molecule.numbers.empty()||molecule.positions.size()!=3*static_cast<Eigen::Index>(molecule.numbers.size())||
        molecule.masses.size()!=molecule.positions.size()||!molecule.positions.allFinite()||!molecule.masses.allFinite()||
        !(molecule.masses.array()>0).all()||!(toAngstrom>0)||!std::isfinite(toAngstrom))throw std::invalid_argument("Finite isolated molecular CON input required");
-    void* handle=dlopen(library,RTLD_NOW|RTLD_LOCAL);if(!handle)throw std::runtime_error("Cannot load readcon CON writer");
-    struct Library {void* p;~Library(){dlclose(p);}} owner{handle};
+    const auto libraryOwner = detail::readconLibrary(library);
+    void* handle = libraryOwner.get();
     auto make=reinterpret_cast<decltype(&readcon::rkr_frame_new)>(dlsym(handle,"rkr_frame_new"));
     auto add=reinterpret_cast<decltype(&readcon::rkr_frame_add_atom_full)>(dlsym(handle,"rkr_frame_add_atom_full"));
     auto metadata=reinterpret_cast<decltype(&readcon::rkr_frame_builder_set_metadata_json)>(dlsym(handle,"rkr_frame_builder_set_metadata_json"));
