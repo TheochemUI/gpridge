@@ -123,6 +123,11 @@ public:
                           std::vector<PrimitiveInternal> primitives,
                           std::array<double, 9> cell = {});
 
+    /// Exact coordinate definition, including primitive order and bend axes.
+    /// Equal definitions share a chart at the same Cartesian anchor.
+    [[nodiscard]] bool hasSameDefinition(
+        const InternalCoordinateSet& other) const noexcept;
+
     [[nodiscard]] int numAtoms() const noexcept
     {
         return n_atoms_;
