@@ -41,6 +41,8 @@ constexpr double boltzmannHaPerK = 3.166811563455557e-6;
 constexpr double atomicTimePs = 2.4188843265857e-5;
 constexpr double referenceForceTolerance = 1e-7;
 constexpr double referenceEnergyTolerance = 1e-8;
+constexpr double coordinateMatchTolerance = 1e-10;
+constexpr double massMatchTolerance = 1e-9;
 
 Json vectorJson(const V& v)
 {
@@ -129,9 +131,9 @@ Reference loadReference(const char* readcon, const Path& directory,
             "Retained molecular atom order differs from CON");
     const V positions = vectorFromJson(record.at("positions_bohr"), d);
     result.masses = vectorFromJson(record.at("masses_electron"), d);
-    if ((positions - result.molecule.positions).norm() > 1e-10 ||
+    if ((positions - result.molecule.positions).norm() > coordinateMatchTolerance ||
         (result.masses - electronMassesPerAmu * result.molecule.masses).norm() >
-            1e-9)
+            massMatchTolerance)
         throw std::invalid_argument(
             "Retained molecular coordinates or masses differ from CON");
     if (!(result.masses.array() > 0).all())
@@ -172,6 +174,55 @@ Reference loadReference(const char* readcon, const Path& directory,
             "stationary index");
     return result;
 }
+
+struct WarmStartGeometry {
+    std::vector<V> halfPhysical;
+    double maximumPairDifference{}, maximumFoldDisplacement{};
+};
+WarmStartGeometry validateWarmStartFrames(
+    const std::vector<bench::Molecule>& frames, const Reference& minimum,
+    const Reference& saddle, std::size_t nodes)
+{
+    if (nodes < 8 || nodes % 2 || frames.size() != nodes)
+        throw std::invalid_argument(
+            "Warm-start CON must contain exactly the requested even full-ring "
+            "frame count");
+    const auto d = minimum.masses.size();
+    for (const auto& frame: frames) {
+        if (frame.positions.size() != d || !frame.positions.allFinite() ||
+            frame.masses.size() != d || !frame.masses.allFinite() ||
+            frame.numbers != minimum.molecule.numbers ||
+            frame.numbers != saddle.molecule.numbers ||
+            frame.ids != minimum.molecule.ids ||
+            frame.ids != saddle.molecule.ids ||
+            (electronMassesPerAmu * frame.masses - minimum.masses).norm() >
+                massMatchTolerance ||
+            (electronMassesPerAmu * frame.masses - saddle.masses).norm() >
+                massMatchTolerance)
+            throw std::invalid_argument(
+                "Warm-start CON atom identity, ordering or masses differ "
+                "from the native stationary references");
+    }
+    WarmStartGeometry result;
+    for (std::size_t node = 0; node < nodes / 2; ++node) {
+        const V& left = frames[node].positions;
+        const V& right = frames[nodes - 1 - node].positions;
+        const double difference = (left - right).norm();
+        result.maximumPairDifference =
+            std::max(result.maximumPairDifference, difference);
+        if (difference > coordinateMatchTolerance)
+            throw std::invalid_argument(
+                "Warm-start CON is not a time-reflected full ring within "
+                "the coordinate tolerance");
+        const V folded = left + .5 * (right - left);
+        result.maximumFoldDisplacement =
+            std::max({result.maximumFoldDisplacement,
+                      (folded - left).norm(), (folded - right).norm()});
+        result.halfPhysical.push_back(folded);
+    }
+    return result;
+}
+
 
 struct NativeValue {
     PotentialEvaluation value;
@@ -348,7 +399,7 @@ int main(int argc, char** argv)
     std::unique_ptr<NativeStore> store;
     const auto start = std::chrono::steady_clock::now();
     try {
-        if (argc < 10 || argc > 16)
+        if (argc < 10 || argc > 17)
             throw std::invalid_argument(
                 "Expected NWChem readcon minimum-reference-directory "
                 "saddle-reference-directory "
@@ -356,7 +407,7 @@ int main(int argc, char** argv)
                 "new-output-directory "
                 "[native|gpridge] [maximum-iterations] [GP-fit-sites] "
                 "[reserved-history-sites] [amplitude-bohr] "
-                "[mass-force-tolerance]");
+                "[mass-force-tolerance] [fullring.con]");
         const std::string dispersion = argv[5],
                           method = argc > 10 ? argv[10] : "gpridge";
         const double temperature = std::stod(argv[6]);
@@ -366,6 +417,7 @@ int main(int argc, char** argv)
         const auto historySites = argc > 13 ? std::stoull(argv[13]) : 16;
         const double amplitude = argc > 14 ? std::stod(argv[14]) : .10;
         const double forceTolerance = argc > 15 ? std::stod(argv[15]) : 5e-9;
+        const bool warmStartRequested = argc > 16;
         if ((dispersion != "none" && dispersion != "d3") ||
             (method != "native" && method != "gpridge") || !(temperature > 0) ||
             !std::isfinite(temperature) || nodes < 8 || nodes % 2 || !workers ||
@@ -412,8 +464,8 @@ int main(int argc, char** argv)
              {"constraint_tolerance", 1e-9},
              {"reference_force_tolerance_Ha_Bohr", referenceForceTolerance},
              {"reference_energy_tolerance_Ha", referenceEnergyTolerance},
-             {"coordinate_match_tolerance_bohr", 1e-10},
-             {"mass_match_tolerance_electron", 1e-9},
+             {"coordinate_match_tolerance_bohr", coordinateMatchTolerance},
+             {"mass_match_tolerance_electron", massMatchTolerance},
              {"functional", "B3LYP"},
              {"basis", "6-31G* spherical"},
              {"grid", "huge"},
@@ -433,6 +485,36 @@ int main(int argc, char** argv)
              {"reference_construction_native_calls",
               minimum.record.at("native_calls").get<std::size_t>() +
                   saddle.record.at("native_calls").get<std::size_t>()}});
+        WarmStartGeometry warmGeometry;
+        if (warmStartRequested) {
+            const Path source = std::filesystem::absolute(argv[16]);
+            report["warm_start"] = {
+                {"source", source.string()}, {"geometry_validated", false},
+                {"native_values_imported", false}};
+            if (source.extension() != ".con")
+                throw std::invalid_argument(
+                    "A warm-start geometry must be a native full-ring CON");
+            const Path frozen = output / "warm-start.con";
+            std::filesystem::copy_file(source, frozen);
+            const auto warmFrames = bench::readMolecules(
+                argv[2], frozen.c_str(), 1 / angstromPerBohr);
+            warmGeometry = validateWarmStartFrames(
+                warmFrames, minimum, saddle, nodes);
+            report["warm_start"].update(
+                {{"retained_con", frozen.filename().string()},
+                 {"geometry_validated", true},
+                 {"full_ring_frames", warmFrames.size()},
+                 {"independent_reflected_frames",
+                  warmGeometry.halfPhysical.size()},
+                 {"atom_identity_and_masses_validated", true},
+                 {"maximum_reflection_pair_difference_bohr",
+                  warmGeometry.maximumPairDifference},
+                 {"maximum_fold_displacement_bohr",
+                  warmGeometry.maximumFoldDisplacement},
+                 {"reflection_tolerance_bohr", coordinateMatchTolerance},
+                 {"coordinate_units", "angstrom in CON; bohr internally"},
+                 {"initial_temperature_K", temperature}});
+        }
         for (const auto& [name, reference]:
              std::vector<std::pair<std::string, const Reference*>>{
                  {"minimum", &minimum}, {"saddle", &saddle}}) {
@@ -528,13 +610,19 @@ int main(int argc, char** argv)
         const double physicalScale =
             direction.cwiseQuotient(metric.roots()).cwiseAbs().maxCoeff();
         std::vector<V> folded;
-        for (std::size_t node = 0; node < half; ++node)
-            folded.push_back(
-                (amplitude / physicalScale) *
-                std::cos(2 * std::numbers::pi * (node + .5) / nodes) *
-                direction);
+        if (warmStartRequested) {
+            for (const auto& position: warmGeometry.halfPhysical)
+                folded.push_back(metric.weighted(position));
+        } else {
+            for (std::size_t node = 0; node < half; ++node)
+                folded.push_back(
+                    (amplitude / physicalScale) *
+                    std::cos(2 * std::numbers::pi * (node + .5) / nodes) *
+                    direction);
+        }
         std::vector<double> temperatures{
-            std::max(temperature, .95 * crossover)};
+            warmStartRequested ? temperature :
+                                 std::max(temperature, .95 * crossover)};
         while (temperatures.back() > temperature)
             temperatures.push_back(
                 std::max(temperature, temperatures.back() - 25.));
