@@ -85,8 +85,16 @@ int main(int argc,char** argv){try{
             report["phase_relative_curvature"]=fluctuations.phaseRelativeCurvature;
             report["nonphase_negative_modes"]=fluctuations.negativeModes;report["rigid_modes"]=fluctuations.rigidModes;
             report["log_vibrational_partition"]=fluctuations.logVibrationalPartition;
+            report["log_TST_vibrational_partition"]=molecularLogTstVibrationalPartition(saddle.internalEigenvalues,duration);
+            report["log_ring_inertia_determinant"]=fluctuations.logRotationalInertiaDeterminant;
+            report["log_TST_inertia_determinant"]=molecularLogInertiaDeterminant(saddle.x,masses);
             report["ring_link_mass_displacement"]=fluctuations.linkMassDisplacement;
             if(temperature==300.&&n==40){report["published_reference_kappa"]=11.80;report["relative_reference_error"]=std::abs(kappa/11.80-1);}
+            if(temperature==300.&&n==160){report["published_reference_kappa"]=10.01;report["relative_reference_error"]=std::abs(kappa/10.01-1);}
+            if(temperature==300.&&n==320){report["published_reference_kappa"]=9.93;report["relative_reference_error"]=std::abs(kappa/9.93-1);}
+            if(temperature==150.&&n==40){report["published_reference_kappa"]=4.63e5;report["relative_reference_error"]=std::abs(kappa/4.63e5-1);}
+            if(temperature==150.&&n==160){report["published_reference_kappa"]=9.54e4;report["relative_reference_error"]=std::abs(kappa/9.54e4-1);}
+            if(temperature==150.&&n==320){report["published_reference_kappa"]=8.82e4;report["relative_reference_error"]=std::abs(kappa/8.82e4-1);}
         }catch(const std::exception& error){report["fluctuation_failure"]=error.what();}
         report["native_fluctuation_gradient_calls"]=oracle.gradientCalls()-pathCalls;
         report["fluctuation_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-fluctuationStart).count();
