@@ -2,6 +2,7 @@
 #pragma once
 #include "gpr/quantum/PotentialPath.h"
 #include "gpr/quantum/NativeNewtonKrylov.h"
+#include "gpr/quantum/SearchKktFactor.h"
 #include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
@@ -15,8 +16,8 @@ namespace gpr::quantum {
 // the same PathPotential owner or changing their physical interpretation.
 class ReflectedSearchCache {
     using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
-    M matrix_,normals_;
-    Eigen::PartialPivLU<M> factor_;
+    M normals_;
+    SearchKktFactor<> factor_;
     V roots_,origin_,target_;
     const PathPotential* owner_{};
     std::size_t nodes_{},factorizations_{},reuses_{},probes_{},acceptedProbes_{},reusedProbes_{},solves_{},meritSolves_{};
@@ -25,7 +26,17 @@ class ReflectedSearchCache {
     double duration_{},differenceStep_{};
     bool keyed_{},refresh_{true};
 public:
-    void invalidate(){matrix_.resize(0,0);refresh_=true;}
+    void invalidate(){factor_.clear();refresh_=true;}
+    void useSparseSolver(bool enabled){
+        if(enabled!=factor_.sparseEnabled()){factor_.setSparseEnabled(enabled);refresh_=true;}
+    }
+    bool sparseSolverEnabled() const noexcept{return factor_.sparseEnabled();}
+    bool usingSparseSolver() const noexcept{return factor_.usingSparse();}
+    std::size_t sparseFactorizations() const noexcept{return factor_.sparseFactorizations();}
+    std::size_t sparseDenseFallbacks() const noexcept{return factor_.denseFallbacks();}
+    std::size_t searchResidualChecks() const noexcept{return factor_.residualChecks();}
+    double searchResidualCheckSeconds() const noexcept{return factor_.residualCheckSeconds();}
+    const std::string& sparseFallbackReason() const noexcept{return factor_.fallbackReason();}
     std::size_t factorizations() const noexcept{return factorizations_;}
     std::size_t reuses() const noexcept{return reuses_;}
     std::size_t probes() const noexcept{return probes_;}
@@ -42,11 +53,12 @@ public:
     void recordProbe() noexcept{++probes_;}
     void recordProbeAcceptance() noexcept{++acceptedProbes_;}
     void recordProbeReuse() noexcept{++reusedProbes_;}
-    bool needsRefresh() const noexcept{return refresh_||matrix_.size()==0;}
+    bool needsRefresh() const noexcept{return refresh_||factor_.matrix().size()==0;}
     void requestRefresh(bool value=true) noexcept{refresh_=value;}
     void bind(std::size_t nodes,const MassMetric& metric,const M& normals,
               const V& target,double duration,double differenceStep,
-              const PathPotential& owner){
+              const PathPotential& owner,double linearTolerance=1e-8){
+        factor_.setTolerance(linearTolerance);
         auto same=[](const auto& a,const auto& b){
             return a.rows()==b.rows()&&a.cols()==b.cols()&&(a.array()==b.array()).all();
         };
@@ -60,9 +72,8 @@ public:
         origin_=metric.origin();normals_=normals;target_=target;keyed_=true;
     }
     void build(M matrix){
-        matrix_=std::move(matrix);
         const auto begin=std::chrono::steady_clock::now();
-        factor_.compute(matrix_);
+        factor_.compute(std::move(matrix));
         factorizationSeconds_+=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
         ++factorizations_;refresh_=false;
     }
@@ -73,8 +84,10 @@ public:
         ++solves_;return result;
     }
     void reuse() noexcept{++reuses_;}
-    const M& matrix() const noexcept{return matrix_;}
-    const Eigen::PartialPivLU<M>& factor() const noexcept{return factor_;}
+    const M& matrix() const noexcept{return factor_.matrix();}
+    // Explicit dense-factor access materializes the same KKT factor even
+    // when the selected search backend is sparse.
+    const Eigen::PartialPivLU<M>& factor() const{return factor_.denseFactor();}
 };
 // A bond-centred time-reflection chart stores m nodes and reconstructs the
 // full ring as [q0,...,q(m-1),q(m-1),...,q0]. It fixes the phase by reflection,
@@ -149,7 +162,7 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
     if(retainedSearch&&!reusableSearch)retainedSearch->invalidate();
     auto& searchCache=reusableSearch&&retainedSearch?*retainedSearch:localSearch;
     if(reusableSearch)
-        searchCache.bind(m,metric,normals,gauge.target,options.duration,options.hessianStep,potential);
+        searchCache.bind(m,metric,normals,gauge.target,options.duration,options.hessianStep,potential,options.linearTolerance);
     auto state=evaluate(path);
     for(std::size_t iteration=0;iteration<=options.maximumIterations;++iteration){
         result.iterations=iteration;PathIteration history;history.iteration=iteration;history.fullForce=state.force;
