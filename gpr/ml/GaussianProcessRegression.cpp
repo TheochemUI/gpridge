@@ -15,6 +15,7 @@
 #include <cstdio>
 
 #include "../numerics/PortableMath.h"
+#include "AtomicInducingPosterior.h"
 #include "HyperparameterDomain.h"
 #include "PhaseTimers.h"
 
@@ -189,6 +190,8 @@ void GaussianProcessRegression::setHyperparameterOptimizationMode(
 
 void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 {
+    if (atomic_environment_posterior_)
+        atomic_environment_posterior_->invalidate();
     ++laplace_model_revision_;
     laplace_posterior_.reset();
     slice_laplace_state_.reset();
@@ -250,6 +253,9 @@ GaussianProcessRegression::setLikelihoodNoiseVariance(
         rff_features_ > 0 && !rff_replaces_exact_ && rff_model_.isBuilt();
     lik_gaussian->setSigma2(training_sigma2);
     sigma2 = physical_sigma2;
+    if (atomic_environment_model_ && atomic_environment_parameters_.size() >= 2)
+        atomic_environment_parameters_.tail(2).setConstant(
+            std::log(physical_sigma2));
     invalidateLikelihoodNoiseDependentState();
 
     if (full_observation == nullptr) {
@@ -757,6 +763,12 @@ EigenMatrix GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout(
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
+    if (atomic_environment_model_) invalidateLikelihoodNoiseDependentState();
+    atomic_environment_cutoff_ =
+        std::isfinite(parameters.actdist_fro.value) &&
+                parameters.actdist_fro.value > 0.0
+            ? parameters.actdist_fro.value
+            : 4.0;
     this->atoms_config = conf_info;
     configureLengthScaleTies(conf_info);
     if (parameters.gp_nonperiodic.value) {
@@ -862,6 +874,8 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 
 void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
 {
+    if (atomic_environment_model_ && model_profile_ != profile)
+        invalidateLikelihoodNoiseDependentState();
     model_profile_ = profile;
     scg_opt_settings.model_profile = profile;
 
@@ -974,6 +988,12 @@ void GaussianProcessRegression::setHyperparameters(
     detail::requireJointTrainingObservation(
         all_obs, "GaussianProcessRegression::setHyperparameters",
         /*allow_empty=*/true);
+    if (atomic_environment_model_) {
+        updateConfiguration(conf_info);
+        clearModeRefitHint();
+        invalidateLikelihoodNoiseDependentState();
+        return;
+    }
     if ((hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) &&
         !update_sexpat_cf_param && !update_const_cf_param &&
         !update_sqrt_prior_param && canConditionActivePosterior(all_obs)) {
@@ -1455,6 +1475,10 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
     ScopedVarianceTimer variance_timer;
+    if (atomic_environment_model_) {
+        calculateAtomicEnvironmentVariance(image1);
+        return;
+    }
     if (active_posterior_) {
         calculateActivePosteriorVariance(image1);
         return;
@@ -1560,6 +1584,7 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
+    if (atomic_environment_model_) invalidateLikelihoodNoiseDependentState();
     pending_hyperparameter_posterior_ = {};
 
 #ifndef NDEBUG

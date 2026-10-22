@@ -1098,6 +1098,7 @@ void GaussianProcessRegression::advanceActivePosteriorEpoch()
 bool GaussianProcessRegression::canConditionActivePosterior(
     const Observation& full_observation) const
 {
+    if (atomic_environment_model_) return false;
     if (!is_decomposed_succesfully ||
         uncertainty_mode_ != UncertaintyMode::MAP || rff_replaces_exact_ ||
         !lik_gaussian ||
@@ -2344,6 +2345,7 @@ void GaussianProcessRegression::selectAdditivePairResidual(
 bool GaussianProcessRegression::refreshActivePosterior(
     const Observation& full_observation)
 {
+    if (atomic_environment_model_) return false;
     if (!active_posterior_) return false;
     const auto retained = active_posterior_;
     return reconditionActivePosterior(full_observation, *retained);
@@ -2447,6 +2449,11 @@ GaussianProcessRegression::MeanHessianAction
 GaussianProcessRegression::prepareMeanHessian(const Coord& R)
 {
     if (R.rows() != 1 || R.cols() == 0 || !R.allFinite()) return {};
+    if (atomic_environment_model_)
+        return [this, R](const Eigen::VectorXd& direction,
+                         Eigen::VectorXd& action) {
+            return calculateMeanHessianVectorDispatched(R, direction, action);
+        };
     MeanHessianAction prepared;
     bool add_physical_prior = false;
     if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
@@ -2534,7 +2541,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)
 {
-    if (!active_posterior_ &&
+    if (!atomic_environment_model_ && !active_posterior_ &&
         calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
         return true;
     hessian_vector.resize(0);
@@ -2547,7 +2554,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         hessian_vector = Eigen::VectorXd::Zero(direction.size());
         return true;
     }
-    if (!active_posterior_ && is_decomposed_succesfully &&
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        is_decomposed_succesfully &&
         uncertainty_mode_ == UncertaintyMode::MAP &&
         (sexpat_cov_func->usesManifoldChart() ||
          sexpat_cov_func->usesGeodesicHeatKernel()) &&
@@ -2568,7 +2576,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             return hessian_vector.allFinite();
         }
     }
-    if (active_posterior_ && active_posterior_->mean_weights.size() > 0) {
+    if (!atomic_environment_model_ && active_posterior_ &&
+        active_posterior_->mean_weights.size() > 0) {
         requireActivePosteriorBackground();
         const auto& state = *active_posterior_;
         const auto residual_action =
