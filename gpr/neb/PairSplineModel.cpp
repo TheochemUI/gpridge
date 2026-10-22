@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+#include "PairSplineModel.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <unordered_map>
+
+namespace gpr {
+namespace neb {
+
+namespace {
+
+// Cardinal cubic B-spline on [0, 4) with its first two derivatives.
+inline void cubic(double u, double& b, double& db, double& d2b)
+{
+    if (u < 0.0 || u >= 4.0) {
+        b = db = d2b = 0.0;
+        return;
+    }
+    if (u < 1.0) {
+        b = u * u * u / 6.0;
+        db = 0.5 * u * u;
+        d2b = u;
+    } else if (u < 2.0) {
+        b = (-3.0 * u * u * u + 12.0 * u * u - 12.0 * u + 4.0) / 6.0;
+        db = (-9.0 * u * u + 24.0 * u - 12.0) / 6.0;
+        d2b = (-18.0 * u + 24.0) / 6.0;
+    } else if (u < 3.0) {
+        b = (3.0 * u * u * u - 24.0 * u * u + 60.0 * u - 44.0) / 6.0;
+        db = (9.0 * u * u - 48.0 * u + 60.0) / 6.0;
+        d2b = (18.0 * u - 48.0) / 6.0;
+    } else {
+        const double v = 4.0 - u;
+        b = v * v * v / 6.0;
+        db = -0.5 * v * v;
+        d2b = v;
+    }
+}
+
+}  // namespace
+
+PairSplineModel::PairSplineModel(Eigen::Index n_moving,
+                                 Eigen::VectorXd frozen_positions,
+                                 const std::array<double, 9>& cell,
+                                 double r_min, double r_cut, double spacing)
+    : n_moving_(n_moving),
+      frozen_(std::move(frozen_positions)),
+      box_(cell),
+      r_min_(r_min),
+      r_cut_(r_cut),
+      h_(spacing > 0.0 ? spacing : 0.25)
+{
+    if (!(r_cut_ > r_min_)) r_cut_ = r_min_ + 4.0 * h_;
+    n_basis_ = static_cast<Eigen::Index>(std::floor((r_cut_ - r_min_) / h_)) + 4;
+    const Eigen::Index m = n_basis_ + 1;
+    ete_.setZero(m, m);
+    ety_.setZero(m);
+    gtg_.setZero(n_basis_, n_basis_);
+    gty_.setZero(n_basis_);
+    weights_.setZero(m);
+}
+
+double PairSplineModel::minimumSeparation(const Eigen::VectorXd& x) const
+{
+    double best = std::numeric_limits<double>::infinity();
+    if (x.size() != 3 * n_moving_) return best;
+    const Eigen::Index n_frozen = frozen_.size() / 3;
+    for (Eigen::Index i = 0; i < n_moving_; ++i) {
+        const Eigen::Vector3d xi = x.segment<3>(3 * i);
+        for (Eigen::Index j = i + 1; j < n_moving_; ++j)
+            best = std::min(best, box_.dist2(xi, x.segment<3>(3 * j)));
+        for (Eigen::Index j = 0; j < n_frozen; ++j)
+            best = std::min(best, box_.dist2(xi, frozen_.segment<3>(3 * j)));
+    }
+    return std::sqrt(best);
+}
+
+void PairSplineModel::setNoise(double energy_sigma, double gradient_sigma)
+{
+    noise_energy_ = std::max(energy_sigma, 1e-8);
+    noise_gradient_ = std::max(gradient_sigma, 1e-8);
+}
+
+void PairSplineModel::setPrior(double weight_sigma, double curvature_sigma)
+{
+    prior_weight_ = std::max(weight_sigma, 1e-8);
+    prior_curvature_ = std::max(curvature_sigma, 1e-8);
+}
+
+void PairSplineModel::basis(double r, int& first, double* b, double* db,
+                            double* d2b) const
+{
+    const double t = (r - r_min_) / h_;
+    const int k0 = static_cast<int>(std::floor(t));
+    first = k0;
+    for (int k = 0; k < 4; ++k) {
+        const int index = first + k;
+        const double u = t - static_cast<double>(index) + 3.0;
+        if (index < 0 || index >= n_basis_) {
+            b[k] = db[k] = d2b[k] = 0.0;
+            continue;
+        }
+        cubic(u, b[k], db[k], d2b[k]);
+        db[k] /= h_;
+        d2b[k] /= h_ * h_;
+    }
+}
+
+void PairSplineModel::radial(double r, double& phi, double& dphi,
+                             double& d2phi) const
+{
+    phi = dphi = d2phi = 0.0;
+    if (!ready_ || r < r_min_ || r >= r_cut_) return;
+    int first;
+    double b[4], db[4], d2b[4];
+    basis(r, first, b, db, d2b);
+    for (int k = 0; k < 4; ++k) {
+        const int index = first + k;
+        if (index < 0 || index >= n_basis_) continue;
+        const double w = weights_(1 + index);
+        phi += w * b[k];
+        dphi += w * db[k];
+        d2phi += w * d2b[k];
+    }
+}
+
+void PairSplineModel::rebuildList(const Eigen::VectorXd& x) const
+{
+    list_.clear();
+    const double reach = r_cut_ + skin_;
+    const double reach2 = reach * reach;
+    const Eigen::Index n_frozen = frozen_.size() / 3;
+    for (Eigen::Index i = 0; i < n_moving_; ++i) {
+        const Eigen::Vector3d xi = x.segment<3>(3 * i);
+        for (Eigen::Index j = i + 1; j < n_moving_; ++j) {
+            const Eigen::Vector3d xj = x.segment<3>(3 * j);
+            const Eigen::Vector3d d = box_.displacement(xj, xi);
+            if (d.squaredNorm() > reach2) continue;
+            list_.push_back({static_cast<int>(i), static_cast<int>(j), false,
+                             d - (xi - xj)});
+        }
+        for (Eigen::Index j = 0; j < n_frozen; ++j) {
+            const Eigen::Vector3d xj = frozen_.segment<3>(3 * j);
+            const Eigen::Vector3d d = box_.displacement(xj, xi);
+            if (d.squaredNorm() > reach2) continue;
+            list_.push_back({static_cast<int>(i), static_cast<int>(j), true,
+                             d - (xi - xj)});
+        }
+    }
+    list_positions_ = x;
+}
+
+void PairSplineModel::ensureList(const Eigen::VectorXd& x) const
+{
+    if (list_positions_.size() == x.size()) {
+        double moved = 0.0;
+        for (Eigen::Index i = 0; i < n_moving_; ++i)
+            moved = std::max(moved, (x.segment<3>(3 * i) -
+                                     list_positions_.segment<3>(3 * i))
+                                        .norm());
+        if (moved < 0.5 * skin_) return;
+    }
+    rebuildList(x);
+}
+
+bool PairSplineModel::separation(const Pair& p, const Eigen::VectorXd& x,
+                                 Eigen::Vector3d& d, double& r) const
+{
+    const Eigen::Vector3d xj = p.frozen ? Eigen::Vector3d(frozen_.segment<3>(3 * p.j))
+                                        : Eigen::Vector3d(x.segment<3>(3 * p.j));
+    d = x.segment<3>(3 * p.i) - xj + p.shift;
+    r = d.norm();
+    return r >= r_min_ && r < r_cut_;
+}
+
+void PairSplineModel::features(const Eigen::VectorXd& x, Eigen::VectorXd& phi,
+                               Eigen::MatrixXd& dphi) const
+{
+    ensureList(x);
+    phi.setZero(n_basis_);
+    dphi.setZero(3 * n_moving_, n_basis_);
+    Eigen::Vector3d d;
+    double r;
+    int first;
+    double b[4], db[4], d2b[4];
+    for (const auto& p: list_) {
+        if (!separation(p, x, d, r)) continue;
+        basis(r, first, b, db, d2b);
+        const Eigen::Vector3d n = d / r;
+        for (int k = 0; k < 4; ++k) {
+            const int index = first + k;
+            if (index < 0 || index >= n_basis_) continue;
+            phi(index) += b[k];
+            const Eigen::Vector3d g = db[k] * n;
+            dphi.block<3, 1>(3 * p.i, index) += g;
+            if (!p.frozen) dphi.block<3, 1>(3 * p.j, index) -= g;
+        }
+    }
+}
+
+void PairSplineModel::observe(const Eigen::VectorXd& x, double energy,
+                              const Eigen::VectorXd& gradient)
+{
+    if (x.size() != 3 * n_moving_ || gradient.size() != x.size()) return;
+    if (!std::isfinite(energy) || !x.allFinite() || !gradient.allFinite())
+        return;
+    Eigen::VectorXd phi;
+    Eigen::MatrixXd dphi;
+    features(x, phi, dphi);
+    const Eigen::Index m = n_basis_ + 1;
+    // Energy row: [1, phi].
+    Eigen::VectorXd row(m);
+    row(0) = 1.0;
+    row.tail(n_basis_) = phi;
+    ete_ += row * row.transpose();
+    ety_ += energy * row;
+    // Gradient rows: [0, dphi_i].
+    gtg_ += dphi.transpose() * dphi;
+    gty_ += dphi.transpose() * gradient;
+    sum_g2_ += gradient.squaredNorm();
+    n_gradient_rows_ += gradient.size();
+    ++n_obs_;
+}
+
+bool PairSplineModel::fit()
+{
+    if (n_obs_ == 0) return false;
+    const Eigen::Index m = n_basis_ + 1;
+    const double we = 1.0 / (noise_energy_ * noise_energy_);
+    const double wg = 1.0 / (noise_gradient_ * noise_gradient_);
+    Eigen::MatrixXd A = we * ete_;
+    A.block(1, 1, n_basis_, n_basis_) += wg * gtg_;
+    Eigen::VectorXd rhs = we * ety_;
+    rhs.tail(n_basis_) += wg * gty_;
+    // Weight prior and a second-difference curvature prior along the knots.
+    const double pw = 1.0 / (prior_weight_ * prior_weight_);
+    const double pc = 1.0 / (prior_curvature_ * prior_curvature_);
+    for (Eigen::Index k = 1; k < m; ++k) A(k, k) += pw;
+    for (Eigen::Index k = 1; k + 2 < m; ++k) {
+        Eigen::Vector3d d(1.0, -2.0, 1.0);
+        A.block<3, 3>(k, k) += pc * (d * d.transpose());
+    }
+    A(0, 0) += 1e-12;
+    Eigen::LDLT<Eigen::MatrixXd> ldlt(A);
+    if (ldlt.info() != Eigen::Success) return false;
+    weights_ = ldlt.solve(rhs);
+    if (!weights_.allFinite()) return false;
+    ready_ = true;
+    const Eigen::VectorXd w = weights_.tail(n_basis_);
+    const double ss = sum_g2_ - 2.0 * w.dot(gty_) + w.dot(gtg_ * w);
+    gradient_residual_ =
+        n_gradient_rows_ > 0 && ss > 0.0
+            ? std::sqrt(ss / static_cast<double>(n_gradient_rows_))
+            : 0.0;
+    return true;
+}
+
+double PairSplineModel::energy(const Eigen::VectorXd& x,
+                               Eigen::VectorXd* gradient) const
+{
+    if (gradient) gradient->setZero(x.size());
+    if (!ready_ || x.size() != 3 * n_moving_) return 0.0;
+    ensureList(x);
+    double e = weights_(0);
+    Eigen::Vector3d d;
+    double r;
+    int first;
+    double b[4], db[4], d2b[4];
+    for (const auto& p: list_) {
+        if (!separation(p, x, d, r)) continue;
+        basis(r, first, b, db, d2b);
+        double phi = 0.0, dphi = 0.0;
+        for (int k = 0; k < 4; ++k) {
+            const int index = first + k;
+            if (index < 0 || index >= n_basis_) continue;
+            phi += weights_(1 + index) * b[k];
+            dphi += weights_(1 + index) * db[k];
+        }
+        e += phi;
+        if (gradient) {
+            const Eigen::Vector3d g = (dphi / r) * d;
+            gradient->segment<3>(3 * p.i) += g;
+            if (!p.frozen) gradient->segment<3>(3 * p.j) -= g;
+        }
+    }
+    return e;
+}
+
+double PairSplineModel::partialEnergy(const Eigen::VectorXd& x,
+                                      const std::vector<char>& atom_mask,
+                                      Eigen::VectorXd* gradient) const
+{
+    if (gradient && gradient->size() != x.size()) gradient->setZero(x.size());
+    if (!ready_ || x.size() != 3 * n_moving_ ||
+        atom_mask.size() != static_cast<std::size_t>(n_moving_))
+        return 0.0;
+    ensureList(x);
+    double e = 0.0;
+    Eigen::Vector3d d;
+    double r;
+    int first;
+    double b[4], db[4], d2b[4];
+    for (const auto& p: list_) {
+        const bool mi = atom_mask[static_cast<std::size_t>(p.i)] != 0;
+        const bool mj = !p.frozen && atom_mask[static_cast<std::size_t>(p.j)] != 0;
+        if (!mi && !mj) continue;
+        if (!separation(p, x, d, r)) continue;
+        basis(r, first, b, db, d2b);
+        double phi = 0.0, dphi = 0.0;
+        for (int k = 0; k < 4; ++k) {
+            const int index = first + k;
+            if (index < 0 || index >= n_basis_) continue;
+            phi += weights_(1 + index) * b[k];
+            dphi += weights_(1 + index) * db[k];
+        }
+        e += phi;
+        if (gradient) {
+            const Eigen::Vector3d g = (dphi / r) * d;
+            if (mi) gradient->segment<3>(3 * p.i) += g;
+            if (mj) gradient->segment<3>(3 * p.j) -= g;
+        }
+    }
+    return e;
+}
+
+Eigen::MatrixXd PairSplineModel::hessian(
+    const Eigen::VectorXd& x, const std::vector<Eigen::Index>& dofs) const
+{
+    const Eigen::Index n = static_cast<Eigen::Index>(dofs.size());
+    Eigen::MatrixXd H = Eigen::MatrixXd::Zero(n, n);
+    if (!ready_ || x.size() != 3 * n_moving_) return H;
+    ensureList(x);
+    // Atom -> first row of its block in H, or -1 when absent. Only whole
+    // atoms are supported; a partial atom contributes its present rows.
+    std::vector<Eigen::Index> slot(static_cast<std::size_t>(x.size()), -1);
+    for (Eigen::Index k = 0; k < n; ++k) slot[static_cast<std::size_t>(dofs[k])] = k;
+    Eigen::Vector3d d;
+    double r;
+    for (const auto& p: list_) {
+        if (!separation(p, x, d, r)) continue;
+        double phi, dphi, d2phi;
+        radial(r, phi, dphi, d2phi);
+        const Eigen::Vector3d nvec = d / r;
+        const Eigen::Matrix3d block =
+            d2phi * (nvec * nvec.transpose()) +
+            (dphi / r) * (Eigen::Matrix3d::Identity() - nvec * nvec.transpose());
+        const auto add = [&](int ai, int aj, double sign) {
+            for (int a = 0; a < 3; ++a) {
+                const Eigen::Index ra = slot[static_cast<std::size_t>(3 * ai + a)];
+                if (ra < 0) continue;
+                for (int c = 0; c < 3; ++c) {
+                    const Eigen::Index rc =
+                        slot[static_cast<std::size_t>(3 * aj + c)];
+                    if (rc < 0) continue;
+                    H(ra, rc) += sign * block(a, c);
+                }
+            }
+        };
+        add(p.i, p.i, 1.0);
+        if (!p.frozen) {
+            add(p.j, p.j, 1.0);
+            add(p.i, p.j, -1.0);
+            add(p.j, p.i, -1.0);
+        }
+    }
+    return H;
+}
+
+}  // namespace neb
+}  // namespace gpr

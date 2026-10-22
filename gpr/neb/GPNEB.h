@@ -830,11 +830,17 @@ struct GPNEBConfig {
     int gp_local_refit_iters = 6;
     // Polish exit: local band force below this multiple of conv_tol.
     double gp_local_inner_tol_factor = 0.3;
-    // Likelihood refits after the seed fit, every this many outers
-    // (0 keeps the seeded hyperparameters).
-    int gp_local_refit_every = 0;
+    // Rebuild of the residual model on the refitted baseline, with the
+    // substrate Hessian, every this many outers (0 never rebuilds).
+    int gp_local_refit_every = 4;
     // Standard deviation of the energy and gradient channels.
     double gp_local_noise = 1e-3;
+    // Pair-additive baseline: cutoff of the spline radial function in
+    // Angstrom (0 disables the baseline) and its knot spacing.
+    double gp_local_pair_cutoff = 9.5;
+    double gp_local_pair_spacing = 0.25;
+    // Substrate-step and local-polish cycles per outer iteration.
+    int gp_local_cycles = 2;
     // Measure every image after each polish instead of one image per
     // outer iteration.
     bool gp_local_sweep = false;

@@ -437,6 +437,7 @@ test_array = [  #
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
     ['test_local_gp', files('gpr/neb/LocalGPTest.cpp')],
+    ['test_pair_spline', files('gpr/neb/PairSplineModelTest.cpp')],
     [
         'test_neb_acquisition_strategy',
         files('gpr/neb/AcquisitionStrategyTest.cpp'),
