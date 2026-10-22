@@ -45,7 +45,9 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--oracle-stencil-step` | `ANGSTROM` | float | finite positive Cartesian validation displacement |
 | `--weak-mode-continuations` | `COUNT` | int | continuations along the softest weak mode from a midpoint whose weak modes the complete stencil cannot certify positive; default 3; 0 returns it at once |
 | `--model` | `PATH` | path | metatomic .pt or UMA/OMol AOTI .pt2 model path |
-| `--potential` | `NAME` | string | lj\|morse\|cuh2\|xtb\|gfn2\|gfnff\|metatomic\|nwchem\|cpmd\|lammps\|uma\|omol\|mopac |
+| `--potential` | `NAME` | string | Select an rgpot backend; `--list-potentials` lists the names, aliases and build requirements. |
+| `--list-potentials` | none | flag | Print backend availability without loading a model or reading a geometry. |
+| `--potential-config` | `FILE` | path | Unpacked Cap'n Proto `PotentialConfig` from the canonical rgpot schema; its arm must match the selected backend. See the [shared configuration example](cli_reference.md#shared-oracle-configuration). |
 | `--oracle-path` | `PATH` | path | engine\|direct: reach the potential through its rgpot engine plugin or the compiled-in backend (default direct) |
 | `--potential-library` | `PATH` | path | engine library to load instead of the name's default (--oracle-path engine) |
 | `--engine-dir` | `DIR` | path | directory holding the engine libraries (--oracle-path engine; else $RGPOT_ENGINE_PATH) |
