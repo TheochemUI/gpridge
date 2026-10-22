@@ -17355,8 +17355,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         // rebuilds keep those hyperparameters.
         if (!gp_seeded) {
             gp.setHyperparametersFromData(3.0);
-            (void)gp.fit(config.gp_local_refit_iters);
-            ++result.hyperparameter_refits;
+            if (config.gp_local_refit_iters > 0) {
+                (void)gp.fit(config.gp_local_refit_iters);
+                ++result.hyperparameter_refits;
+            } else {
+                gp.condition();
+            }
             seeded_sf2 = gp.signalVariance();
             seeded_ell = gp.lengthScale();
             gp_seeded = true;
