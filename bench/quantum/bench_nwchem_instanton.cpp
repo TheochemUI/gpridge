@@ -541,6 +541,7 @@ int main(int argc, char** argv)
         report["temperature_schedule_K"] = temperatures;
         report["cooling"] = Json::array();
         PotentialPathResult solution;
+        ReflectedSearchCache searchCache;
         std::size_t acceptedTotal = 0, attemptedTotal = 0;
         for (std::size_t stage = 0; stage < temperatures.size(); ++stage) {
             const double current = temperatures[stage];
@@ -574,7 +575,7 @@ int main(int argc, char** argv)
                     (void)store->batch(points, true);
                 }
                 solution = optimizeReflectedPotentialPath(
-                    folded, metric, search, gauge, options);
+                    folded, metric, search, gauge, options, &searchCache);
                 ++attemptedTotal;
                 acceptedTotal += solution.acceptedSteps;
                 stageAccepted += solution.acceptedSteps;
@@ -589,6 +590,8 @@ int main(int argc, char** argv)
                 report["actual_temperature_K"] = current;
                 report["full_force"] = solution.fullForce;
                 report["accepted_steps"] = acceptedTotal;
+                report["gp_search_factorizations"] = searchCache.factorizations();
+                report["gp_search_factor_reuses"] = searchCache.reuses();
                 report["attempted_steps"] = attemptedTotal;
                 report["native_path_calls"] = store->calls() - referenceCalls;
                 report["native_path_analytic_hessian_calls"] =
