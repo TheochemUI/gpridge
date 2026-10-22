@@ -3,6 +3,7 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -64,6 +65,9 @@ public:
     void invalidate() noexcept;
     [[nodiscard]] Eigen::Index observationCount() const noexcept;
     [[nodiscard]] Eigen::Index inducingCount() const noexcept;
+    /// Stored Jacobian coefficients in this rank's training cache. Rows that
+    /// are identically zero occupy no coefficient storage.
+    [[nodiscard]] std::size_t cachedJacobianElements() const noexcept;
 
     /// Queries are rank-local. They return physical energy/gradient units and
     /// include all moving Cartesian coordinates, with E shaped 1-by-N and G
