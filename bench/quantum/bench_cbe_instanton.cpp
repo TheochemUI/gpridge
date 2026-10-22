@@ -2,6 +2,7 @@
 #include "gpr/potentials/CbeMethaneOracle.h"
 #include "gpr/quantum/AmplitudeContinuation.h"
 #include "gpr/quantum/MolecularRingRate.h"
+#include "gpr/quantum/ReflectedPotentialPath.h"
 #include "MolecularStationarity.h"
 #include "ReadconMolecules.h"
 #include <nlohmann/json.hpp>
@@ -57,12 +58,27 @@ int main(int argc,char** argv){try{
         temperatures.push_back(std::max(temperature,current-(current>200.?25.:10.)));
     }
     AmplitudeContinuationResult result;nlohmann::json cooling=nlohmann::json::array();
-    double actualTemperature=startTemperature;
+    double actualTemperature=startTemperature;bool reflected=false;bool firstTemperature=true;
     for(const double current:temperatures){
         actualTemperature=current;options.path.duration=1/(kb*current);
         constraints.target.setZero();for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
-        result=continuePotentialPathAmplitude(initial,metric,native,{M::Identity(18,18),V::Zero(18)},constraints,options);
+        if(firstTemperature){
+            result=continuePotentialPathAmplitude(initial,metric,native,{M::Identity(18,18),V::Zero(18)},constraints,options);
+            firstTemperature=false;
+        }else{
+            const std::size_t half=n/2;std::vector<V> folded;V stacked(half*18),stackMass(half*18);
+            for(std::size_t j=0;j<half;++j){
+                folded.push_back(reflected?initial[j]:V(.5*(initial[j]+initial[j+1])));
+                stacked.segment(18*j,18)=metric.physical(folded.back());stackMass.segment(18*j,18)=masses;
+            }
+            const M generators=molecularRigidModes(stacked,stackMass);PathConstraints gauge;gauge.target=V::Zero(generators.cols());
+            for(std::size_t j=0;j<half;++j){gauge.normals.push_back(generators.middleRows(18*j,18));gauge.target+=gauge.normals.back().transpose()*folded[j];}
+            auto path=optimizeReflectedPotentialPath(folded,metric,native,gauge,options.path);
+            result=AmplitudeContinuationResult{};result.converged=path.converged;result.failure=path.failure;
+            AmplitudeSample sample;sample.path=std::move(path);result.samples.push_back(std::move(sample));reflected=true;
+        }
         nlohmann::json point{{"temperature_K",current},{"converged",result.converged},{"failure",result.failure},
+            {"path_chart",reflected?"time-reflected half ring":"full-ring amplitude continuation"},
             {"native_gradient_calls",oracle.gradientCalls()-referenceGradientCalls}};
         if(!result.samples.empty())point["full_force"]=result.solution().fullForce;
         cooling.push_back(point);save("cooling.json",cooling);
@@ -73,7 +89,8 @@ int main(int argc,char** argv){try{
     for(const auto& sample:result.samples)samples.push_back({{"coordinate",sample.coordinate},
         {"full_force",sample.path.fullForce},{"conditional_force",sample.path.conditionalForce},
         {"action_over_hbar",sample.path.actionOverHbar},{"failure",sample.path.failure},
-        {"evaluations",sample.path.evaluations},{"hessian_evaluations",sample.path.hessianEvaluations}});
+        {"evaluations",sample.path.evaluations},{"hessian_evaluations",sample.path.hessianEvaluations},
+        {"normal_forces",std::vector<double>(sample.path.normalForces.data(),sample.path.normalForces.data()+sample.path.normalForces.size())}});
     nlohmann::json report{{"temperature_K",temperature},{"nodes",n},{"crossover_K",crossover},
       {"actual_temperature_K",actualTemperature},{"cooling",cooling},
       {"mass_force_tolerance",options.path.forceTolerance},
