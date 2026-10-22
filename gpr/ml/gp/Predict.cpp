@@ -554,6 +554,10 @@ void GaussianProcessRegression::calculateMeanPrediction(
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
 {
+    if (atomic_environment_model_) {
+        calculateAtomicEnvironmentPotential(image1);
+        return;
+    }
     // NOTE: C is a truncated covariance!
 
     Index_t N_im = image1.R.rows();
@@ -813,6 +817,10 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 void GaussianProcessRegression::calculatePotentialDispatched(
     Observation& image1)
 {
+    if (atomic_environment_model_) {
+        calculateAtomicEnvironmentPotential(image1);
+        return;
+    }
     if (active_posterior_) {
         calculateActivePosteriorMean(image1);
         return;
@@ -823,6 +831,10 @@ void GaussianProcessRegression::calculatePotentialDispatched(
 void GaussianProcessRegression::calculateBackgroundPotentialDispatched(
     Observation& image1)
 {
+    if (atomic_environment_model_) {
+        calculateAtomicEnvironmentPotential(image1);
+        return;
+    }
     // The trained model is in standardized output coordinates (targets
     // E~=(E-y_mean_)/y_scale_, G~=G/y_scale_), so the inner predicts below
     // return E~ and its raw-descriptor gradient. Un-normalize once after

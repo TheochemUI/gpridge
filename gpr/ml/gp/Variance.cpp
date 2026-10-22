@@ -302,6 +302,10 @@ void GaussianProcessRegression::calculateMapVarianceInTrainingUnits(
 void GaussianProcessRegression::calculateVariance(Observation& image1)
 {
     ScopedVarianceTimer variance_timer;
+    if (atomic_environment_model_) {
+        calculateAtomicEnvironmentVariance(image1);
+        return;
+    }
     if (canUseHssvdVariance()) {
         calculateVarianceHssvd(image1);
         return;
@@ -502,10 +506,10 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     energy_variance.resize(0);
     const Index_t n = query.R.rows();
     const Index_t D = query.R.cols();
-    if (n <= 0 || D <= 0 || R_matrix.rows() <= 0 ||
-        R_indices.size() != R_matrix.rows()) {
+    if (n <= 0 || D <= 0) return false;
+    if (!atomic_environment_model_ &&
+        (R_matrix.rows() <= 0 || R_indices.size() != R_matrix.rows()))
         return false;
-    }
 
     const auto joint_marginal = [&]() {
         Observation probe;
@@ -518,7 +522,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     // A Cartesian MAP posterior needs only the query energy columns of its
     // joint training covariance. Descriptor charts and mixture posteriors
     // provide their marginal through their corresponding full operators.
-    if (active_posterior_ ||
+    if (atomic_environment_model_ || active_posterior_ ||
         (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
         (rff_replaces_exact_ && rff_model_.isBuilt()) ||
         uncertainty_mode_ != UncertaintyMode::MAP)
@@ -815,6 +819,10 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     const EigenMatrix& positions, EigenMatrix& K_post,
     const bool allow_hssvd_local)
 {
+    if (atomic_environment_model_) {
+        calculateAtomicEnvironmentCovariance(positions, K_post);
+        return;
+    }
     if (active_posterior_) {
         calculateActivePosteriorCovariance(positions, K_post);
         return;
@@ -832,6 +840,8 @@ double GaussianProcessRegression::calculateObservationFunctionalVariance(
         !weights.allFinite())
         throw std::invalid_argument("invalid posterior observation functional");
     if (positions.rows() == 0) return 0.0;
+    if (atomic_environment_model_)
+        return calculateAtomicEnvironmentFunctionalVariance(positions, weights);
     if (active_posterior_)
         return calculateActivePosteriorFunctionalVariance(positions, weights);
     EigenMatrix integrated;
