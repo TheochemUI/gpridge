@@ -52,18 +52,19 @@ public:
         const AtomsConfiguration& configuration, double cutoff = 4.0,
         bool gradients = true)
     {
-        auto supported = forConfigurationSupported(configuration, cutoff,
-                                                    gradients);
-        return [supported = std::move(supported)](const Eigen::VectorXd& positions) {
+        auto supported =
+            forConfigurationSupported(configuration, cutoff, gradients);
+        return [supported =
+                    std::move(supported)](const Eigen::VectorXd& positions) {
             return denseEnvironments(supported(positions));
         };
     }
 
     /// Cartesian derivatives retain their original moving-coordinate indices
     /// without allocating absent rows for each atomic environment.
-    static SpeciesEnvironmentKernel::SupportedDescriptor forConfigurationSupported(
-        const AtomsConfiguration& configuration, double cutoff = 4.0,
-        bool gradients = true)
+    static SpeciesEnvironmentKernel::SupportedDescriptor
+    forConfigurationSupported(const AtomsConfiguration& configuration,
+                              double cutoff = 4.0, bool gradients = true)
     {
         const Eigen::Index atoms = configuration.atomicNrs.size();
         const bool all_moving = configuration.atoms_mov.type.size() == atoms &&
@@ -207,8 +208,8 @@ private:
                     derivative_index[gradient_labels(row, gradient_atom)];
                 if (atom < 0) continue;
                 const auto& support = result.support[center];
-                const auto first = std::lower_bound(support.begin(), support.end(),
-                                                    3 * atom);
+                const auto first =
+                    std::lower_bound(support.begin(), support.end(), 3 * atom);
                 const Eigen::Index offset = first - support.begin();
                 for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
                     for (Eigen::Index feature = 0; feature < n_features; ++feature)
@@ -234,17 +235,19 @@ private:
     }
 
 private:
-    static AtomicEnvironments denseEnvironments(SupportedAtomicEnvironments rows)
+    static AtomicEnvironments denseEnvironments(
+        SupportedAtomicEnvironments rows)
     {
         AtomicEnvironments result;
         result.atomic_numbers = std::move(rows.atomic_numbers);
         result.values = std::move(rows.values);
         result.jacobians.reserve(rows.jacobians.size());
         for (std::size_t atom = 0; atom < rows.jacobians.size(); ++atom) {
-            Eigen::MatrixXd dense = Eigen::MatrixXd::Zero(rows.dimensions,
-                                                         result.values.cols());
+            Eigen::MatrixXd dense =
+                Eigen::MatrixXd::Zero(rows.dimensions, result.values.cols());
             for (std::size_t row = 0; row < rows.support[atom].size(); ++row)
-                dense.row(rows.support[atom][row]) = rows.jacobians[atom].row(row);
+                dense.row(rows.support[atom][row]) =
+                    rows.jacobians[atom].row(row);
             result.jacobians.push_back(std::move(dense));
         }
         return result;
