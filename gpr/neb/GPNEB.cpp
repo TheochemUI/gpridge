@@ -17231,20 +17231,39 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             config.gp_local_pair_cutoff, config.gp_local_pair_spacing);
         pair->setNoise(config.gp_local_noise, config.gp_local_noise);
     }
-    Eigen::MatrixXd far_hessian;
+    // Substrate Hessian of each image at its own geometry, refreshed when
+    // the image moves past gp_local_far_refresh or the baseline is refitted.
+    std::vector<Eigen::MatrixXd> far_hessians(static_cast<std::size_t>(n_images));
+    std::vector<Eigen::VectorXd> far_hessian_at(static_cast<std::size_t>(n_images));
     bool far_hessian_ready = false;
     double far_hessian_shift = 0.0;
     auto factor_far_hessian = [&]() {
-        far_hessian_ready = false;
-        if (!pair || !pair->ready() || df <= 0) return;
-        far_hessian = pair->hessian(path.image(0).positions, far_dofs);
-        far_hessian_ready = far_hessian.allFinite();
+        far_hessian_ready = pair && pair->ready() && df > 0;
+        for (auto& at: far_hessian_at) at.resize(0);
+    };
+    auto image_far_hessian = [&](int i) -> const Eigen::MatrixXd& {
+        auto& H = far_hessians[static_cast<std::size_t>(i)];
+        auto& at = far_hessian_at[static_cast<std::size_t>(i)];
+        const Eigen::VectorXd& x = path.image(i).positions;
+        bool stale = at.size() != x.size();
+        if (!stale) {
+            double moved = 0.0;
+            for (Eigen::Index g = 0; g + per <= x.size(); g += per)
+                moved = std::max(moved, (x.segment(g, per) - at.segment(g, per)).norm());
+            stale = moved > config.gp_local_far_refresh;
+        }
+        if (stale) {
+            H = pair->hessian(x, far_dofs);
+            at = x;
+        }
+        return H;
     };
     // Trust-region Newton step on the substrate Hessian by Steihaug-Toint
     // conjugate gradients: the step stops at the trust boundary or at the
     // first direction of nonpositive curvature, so a soft or indefinite
     // mode cannot dominate the move of every other atom.
-    auto far_trust_step = [&](const Eigen::VectorXd& g, double radius) {
+    auto far_trust_step = [&](const Eigen::MatrixXd& far_hessian,
+                              const Eigen::VectorXd& g, double radius) {
         Eigen::VectorXd z = Eigen::VectorXd::Zero(g.size());
         Eigen::VectorXd r = g;  // residual of H z = -g
         Eigen::VectorXd dvec = -r;
@@ -17495,14 +17514,37 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     (void)pair->energy(image.positions, &g);
                     const Eigen::VectorXd g_far = gather(g, far_dofs);
                     if (!(g_far.norm() > 0.0) || !g_far.allFinite()) continue;
-                    Eigen::VectorXd step = far_trust_step(g_far, config.gp_local_far_trust);
+                    const Eigen::MatrixXd& H = image_far_hessian(i);
+                    Eigen::VectorXd step = far_trust_step(H, g_far, config.gp_local_far_trust);
                     if (!step.allFinite() || !(step.dot(-g_far) > 0.0)) continue;
                     clip_per_atom(step, max_move);
+                    // The model force after the step has to fall; otherwise
+                    // the quadratic model overreached and the step halves.
+                    const Eigen::VectorXd far0 = gather(image.positions, far_dofs);
+                    double after = std::numeric_limits<double>::infinity();
+                    int halvings = 0;
+                    for (; halvings < 4; ++halvings) {
+                        Eigen::VectorXd trial = image.positions;
+                        scatter(far0 + step, far_dofs, trial);
+                        Eigen::VectorXd g_try;
+                        (void)pair->energy(trial, &g_try);
+                        after = gather(g_try, far_dofs).norm();
+                        if (after < g_far.norm()) break;
+                        step *= 0.5;
+                    }
+                    if (halvings == 4) continue;
                     last_far_force = g_far.norm();
                     last_far_step = step.norm();
-                    Eigen::VectorXd far = gather(image.positions, far_dofs) + step;
-                    scatter(far, far_dofs, image.positions);
+                    scatter(far0 + step, far_dofs, image.positions);
                     path.pinFixedAtoms(image.positions);
+                    if (config.verbose && i == n_images - 2) {
+                        neb_log() << "[gp_local] far-step outer=" << outer
+                                  << " cycle=" << cycle << " image=" << i
+                                  << " |g|=" << g_far.norm()
+                                  << " |g_model_after|=" << after
+                                  << " |step|=" << step.norm()
+                                  << " halvings=" << halvings << "\n";
+                    }
                 }
             }
             // 3. Local subspace: quasi-Newton on the surrogate under the band
