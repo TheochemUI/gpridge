@@ -271,8 +271,11 @@ struct CliArgs {
     int gp_local_inner_max = 40;        // --gp-local-inner-max
     int gp_local_refit_iters = 6;       // --gp-local-refit-iters
     bool gp_local_sweep = false;        // --gp-local-sweep
-    int gp_local_refit_every = 0;       // --gp-local-refit-every
+    int gp_local_refit_every = 4;       // --gp-local-refit-every
     double gp_local_noise = 1e-3;       // --gp-local-noise
+    double gp_local_pair_cutoff = 9.5;  // --gp-local-pair-cutoff
+    double gp_local_pair_spacing = 0.25;  // --gp-local-pair-spacing
+    int gp_local_cycles = 2;            // --gp-local-cycles
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
 #else
@@ -1086,11 +1089,20 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-refit-iters <N>",
      "gp_local: marginal-likelihood iterations per outer refit. Default 6."},
     {"GP model", "--gp-local-refit-every <N>",
-     "gp_local: likelihood refits after the seed fit, every N outer "
-     "iterations. Default 0 (seeded hyperparameters stay)."},
+     "gp_local: rebuild the residual model on the refitted baseline, with "
+     "the substrate Hessian, every N outer iterations. Default 4."},
     {"GP model", "--gp-local-noise <sigma>",
      "gp_local: standard deviation of the energy and gradient channels of "
      "the local model. Default 1e-3."},
+    {"GP model", "--gp-local-pair-cutoff <angstrom>",
+     "gp_local: cutoff of the pair-additive spline baseline fitted to every "
+     "measured force; the substrate relaxes on its Hessian. 0 disables it. "
+     "Default 9.5."},
+    {"GP model", "--gp-local-pair-spacing <angstrom>",
+     "gp_local: knot spacing of the baseline radial function. Default 0.25."},
+    {"GP model", "--gp-local-cycles <N>",
+     "gp_local: substrate-step and local-polish cycles per outer iteration. "
+     "Default 2."},
     {"GP model", "--gp-local-sweep <bool>",
      "gp_local: measure every image after each polish instead of the worst "
      "image only. Default false."},
@@ -1947,6 +1959,9 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-local-sweep", a.gp_local_sweep);
     intOpt("--gp-local-refit-every", a.gp_local_refit_every);
     doubleOpt("--gp-local-noise", a.gp_local_noise);
+    doubleOpt("--gp-local-pair-cutoff", a.gp_local_pair_cutoff);
+    doubleOpt("--gp-local-pair-spacing", a.gp_local_pair_spacing);
+    intOpt("--gp-local-cycles", a.gp_local_cycles);
     doubleOpt("--neb-lbfgs-inverse-curvature", a.lbfgs_inverse_curvature);
     doubleOpt("--neb-lbfgs-finite-difference", a.lbfgs_finite_difference);
     boolOpt("--neb-lbfgs-auto-scale", a.lbfgs_auto_scale);
@@ -3349,6 +3364,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_sweep = cli.gp_local_sweep;
     config.gp_local_refit_every = cli.gp_local_refit_every;
     config.gp_local_noise = cli.gp_local_noise;
+    config.gp_local_pair_cutoff = cli.gp_local_pair_cutoff;
+    config.gp_local_pair_spacing = cli.gp_local_pair_spacing;
+    config.gp_local_cycles = cli.gp_local_cycles;
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
         std::cerr
