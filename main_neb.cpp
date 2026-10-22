@@ -237,22 +237,6 @@ bool installOracleSessionPathCheckpoint(
     return true;
 }
 
-#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
-void configureMetatomicTorchThreads()
-{
-    // Force libtorch single-threaded regardless of OMP_NUM_THREADS;
-    // multi-threaded torch CPU is non-deterministic for index_add_-
-    // shaped reductions inside PET-MAD's message-passing layers and
-    // breaks the dimer / NEB trajectory reproducibility. See
-    // main.cpp::configureMetatomicTorchThreads for the full rationale.
-    // OMP_NUM_THREADS still threads Eigen / OpenBLAS / Distance.cpp.
-    static std::once_flag configured;
-    std::call_once(configured, [] {
-        at::set_num_threads(1);
-        at::set_num_interop_threads(1);
-    });
-}
-#endif
 
 struct CliArgs {
     const char* gp_environment_types = nullptr;
@@ -3944,13 +3928,13 @@ static int runGprn(int argc, char** argv)
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
             // The engine library maps the same libtorch this binary links, so
             // its thread count is the one set here.
-            configureMetatomicTorchThreads();
+            pot::configureRgpotRuntime(native_request);
 #endif
             return pot::EnginePotential::wrap(std::move(engine));
         }
 #ifdef RGPOT_HAS_METATOMIC
         if (potential_name == "metatomic") {
-            configureMetatomicTorchThreads();
+            pot::configureRgpotRuntime(native_request);
             rgpot::MetatomicConfig raw_cfg = pot::makeRgpotMetatomicConfig(native_request);
             if (native_request.config.empty() ||
                 native_request.overrides.contains("uncertainty_threshold"))
@@ -4078,7 +4062,7 @@ static int runGprn(int argc, char** argv)
 #endif
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
         if (potential_name == "uma" || potential_name == "omol")
-            configureMetatomicTorchThreads();
+            pot::configureRgpotRuntime(native_request);
 #endif
         std::shared_ptr<rgpot::PotentialBase> backend = pot::makeRgpotPotential(selected);
         return pot::PotentialWrapper::from_rgpot(std::move(backend));

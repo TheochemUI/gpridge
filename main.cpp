@@ -176,38 +176,6 @@ bool cliTrue(std::string_view value) noexcept
 
 }  // namespace
 
-#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
-namespace {
-
-void configureMetatomicTorchThreads()
-{
-    // Force libtorch single-threaded regardless of OMP_NUM_THREADS.
-    //
-    // Multi-threaded libtorch on CPU is non-deterministic for the
-    // index_add_-shaped accumulations PET-MAD's message-passing layers
-    // emit: thread scheduling order varies, FP addition is non-
-    // associative, the model's forward-pass output drifts by ~1e-3 to
-    // 1e-5 across consecutive runs. That FP drift compounds through
-    // SCG -> dimer-trajectory iter count, so the wall-time bench shape
-    // becomes a function of the thread scheduler rather than the
-    // algorithm. This is the same mechanism documented in the metatrain
-    // PhACE regression note (vault: Software/Metatrain/
-    // phace_regression_determinism.org). The fix mirrors that note's
-    // prescription: at::set_num_threads(1) makes the model evaluator
-    // deterministic on any x86-64 host given a fixed wheel.
-    //
-    // OMP_NUM_THREADS still flows through to Eigen, OpenBLAS, and
-    // Distance.cpp's #pragma omp parallel for blocks; those paths are
-    // deterministic at >1 threads (independent loop iterations, no
-    // index_add_-shaped reductions), so they retain the threading
-    // benefit without breaking trajectory reproducibility.
-    at::set_num_threads(1);
-    at::set_num_interop_threads(1);
-}
-
-}  // namespace
-#endif
-
 // ---------------------------------------------------------------------------
 // Legacy CuH2 setup (unchanged, used when no --pos is given)
 // ---------------------------------------------------------------------------
@@ -3008,7 +2976,7 @@ static int runGprd(int argc, char** argv)
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
             // The engine library maps the same libtorch this binary links, so
             // its thread count is the one set here.
-            configureMetatomicTorchThreads();
+            pot::configureRgpotRuntime(native_request);
 #endif
             auto potential = pot::EnginePotential::wrap(engine);
             execute_search(potential);
@@ -3033,7 +3001,7 @@ static int runGprd(int argc, char** argv)
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
             if (native_request.potential == "uma" || native_request.potential == "omol" ||
                 native_request.potential == "metatomic")
-                configureMetatomicTorchThreads();
+                pot::configureRgpotRuntime(native_request);
 #endif
             std::shared_ptr<rgpot::PotentialBase> backend = pot::makeRgpotPotential(native_request);
             auto potential = pot::PotentialWrapper::from_rgpot(std::move(backend));
