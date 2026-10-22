@@ -157,7 +157,7 @@ void accepted(const Path& base)
     const auto frozen = f.root / "destination/native-import/record-000000";
     check(read(frozen / "point.nw") == f.originalInput &&
           gpr::sha256File((frozen / "point.hess").string()) ==
-              evidence.at("records")[0].at("sha256").at("point.hess"),
+              evidence.at("records")[0].at("sha256").at("point.hess").get<std::string>(),
           "Frozen native evidence retains verified source bytes");
     const auto fresh = store.compute(f.x, true, false);
     check(fresh.value.energy == -1.25 && store.calls() == 1 &&
