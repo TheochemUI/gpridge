@@ -271,6 +271,66 @@ TEST(GPNEBTest, FrozenEnvironmentUsesEveryImageAndInvalidatesLocalFactors)
     EXPECT_EQ(session.training_obs.G, retained.G);
 }
 
+TEST(GPNEBTest, FrozenEnvironmentRefreshRetainsExplicitOpenAxes)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](auto& params, auto& atoms) {
+        params = makeTwoAtomGPParams();
+        params.nn_frozen.value = 1;
+        params.nn_auto.value = 0;
+        for (const int diagonal: {0, 4, 8})
+            params.cell_dimensions.value[diagonal] = 10.0;
+        params.cell_periodic.value[2] = 0;
+        atoms.positions.resize(1, 9);
+        atoms.positions << 0, 0, 0.1, 0, 0, 9.9, 1, 0, 0.1;
+        atoms.is_frozen.resize(1, 3);
+        atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+        atoms.type.resize(1, 3);
+        atoms.type.setZero();
+        gpr::io::initializeAtomsConfiguration(atoms.positions, params,
+                                              {{"Pt", 0}}, atoms);
+    };
+    session.initializePerImage(2);
+    const auto expect_shared_lattice = [&]() {
+        const std::array<double, 9> expected{10, 0, 0, 0, 10, 0, 0, 0, 0};
+        const auto expect_model_lattice = [&](auto& model) {
+            for (std::size_t entry = 0; entry < expected.size(); ++entry) {
+                EXPECT_DOUBLE_EQ(model.getAtomsConfig().cell[entry],
+                                 expected[entry]);
+                EXPECT_DOUBLE_EQ(model.getSexpAtCovarianceFunction()
+                                     .getConfInfo()
+                                     .cell[entry],
+                                 expected[entry]);
+            }
+        };
+        for (std::size_t entry = 0; entry < expected.size(); ++entry)
+            EXPECT_DOUBLE_EQ(session.atoms_config.cell[entry], expected[entry]);
+        expect_model_lattice(session.gp);
+        for (auto& model: session.image_models) {
+            ASSERT_NE(model.gp(), nullptr);
+            expect_model_lattice(*model.gp());
+        }
+    };
+    ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0),
+                     1.0);
+    expect_shared_lattice();
+
+    gpr::Coord band(2, 3);
+    band << 0, 0, 0.1, 0, 0, 9.8;
+    ASSERT_TRUE(session.updateFrozenEnvironment(band));
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 2),
+                     9.9);
+    expect_shared_lattice();
+
+    band(1, 2) = 0.2;
+    ASSERT_TRUE(session.updateFrozenEnvironment(band));
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0),
+                     1.0);
+    expect_shared_lattice();
+    EXPECT_FALSE(session.updateFrozenEnvironment(band));
+}
+
 TEST(GPNEBTest, FrozenEnvironmentGlobalLeaseRebuildsTheFittedPosterior)
 {
     for (const bool hssvd: {false, true}) {
