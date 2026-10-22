@@ -41,6 +41,7 @@
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
 #include <capnp/message.h>
+#include "rgpot/rpc/Potentials.capnp.h"
 #endif
 
 #include "gpr/Enums.h"
