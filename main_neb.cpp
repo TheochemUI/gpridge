@@ -221,7 +221,7 @@ struct CliArgs {
     std::set<std::string> potential_overrides;
     std::string potential = "lj";      // --potential
     const char* model_path = nullptr;  // --model
-    std::string nebmode = "gp_oie";    // --nebmode standard|aie|oie|gp_oie
+    std::string nebmode = "gp_oie";    // --nebmode standard|aie|oie|gp_oie|gp_local
     bool climbing_image = true;        // --climbing-image
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
@@ -264,6 +264,12 @@ struct CliArgs {
                                    // not an eOn mass-weighted Matter
                                    // displacement. Numeric default 0.1.
     int lbfgs_memory = 20;         // --neb-lbfgs-memory
+    double gp_local_fraction = 0.1;     // --gp-local-fraction
+    double gp_local_radius = 0.0;       // --gp-local-radius
+    int gp_local_window = 48;           // --gp-local-window
+    double gp_local_trust = 0.3;        // --gp-local-trust
+    int gp_local_inner_max = 60;        // --gp-local-inner-max
+    int gp_local_refit_iters = 6;       // --gp-local-refit-iters
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
 #else
@@ -696,8 +702,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Number of intermediate NEB images (excluding endpoints). "
      "Default 8 (builds 10 images: 8 interior + 2 endpoints)."},
     {"NEB core", "--nebmode <mode>",
-     "One of standard, oie, aie, gp_aie, gp_oie. Default gp_oie. Unknown "
-     "values exit with an error."},
+     "One of standard, oie, aie, gp_aie, gp_oie, gp_local. Default gp_oie. "
+     "gp_local keeps the true-force band steps of standard and polishes the "
+     "atoms that carry the endpoint motion on a Cartesian GP between oracle "
+     "sweeps. Unknown values exit with an error."},
     {"NEB core", "--climbing-image <bool>",
      "Enable the climbing-image variant. Default true."},
     {"NEB core", "--climbing-image-converged-only <bool>",
@@ -1058,6 +1066,22 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-frozen-activation-distance <angstrom>",
      "Radius around the moving atoms within which frozen atoms enter the "
      "kernel. Zero keeps the loader default of 5 A."},
+    {"GP model", "--gp-local-fraction <f>",
+     "gp_local: atoms whose endpoint displacement reaches f times the "
+     "largest endpoint displacement are polished on a Cartesian GP between "
+     "true-force band steps. Default 0.1."},
+    {"GP model", "--gp-local-radius <angstrom>",
+     "gp_local: moving atoms within this distance of a selected atom join "
+     "the polished set. Default 0 (displacement selection only)."},
+    {"GP model", "--gp-local-window <N>",
+     "gp_local: retained observations in the local model. Default 48."},
+    {"GP model", "--gp-local-trust <angstrom>",
+     "gp_local: largest polish displacement per image from the stepped "
+     "band, adapted by the measured energy error. Default 0.3."},
+    {"GP model", "--gp-local-inner-max <N>",
+     "gp_local: quasi-Newton iterations per polish. Default 60."},
+    {"GP model", "--gp-local-refit-iters <N>",
+     "gp_local: marginal-likelihood iterations per outer refit. Default 6."},
     {"GP model", "--nn-frozen <N>",
      "Keep N frozen atoms nearest to any moving atom in the band. "
      "Zero seeds the count from the initial activation radius."},
@@ -1902,6 +1926,12 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--neb-band-engine", a.band_engine);
     doubleOpt("--neb-lbfgs-max-move", a.lbfgs_max_move);
     intOpt("--neb-lbfgs-memory", a.lbfgs_memory);
+    doubleOpt("--gp-local-fraction", a.gp_local_fraction);
+    doubleOpt("--gp-local-radius", a.gp_local_radius);
+    intOpt("--gp-local-window", a.gp_local_window);
+    doubleOpt("--gp-local-trust", a.gp_local_trust);
+    intOpt("--gp-local-inner-max", a.gp_local_inner_max);
+    intOpt("--gp-local-refit-iters", a.gp_local_refit_iters);
     doubleOpt("--neb-lbfgs-inverse-curvature", a.lbfgs_inverse_curvature);
     doubleOpt("--neb-lbfgs-finite-difference", a.lbfgs_finite_difference);
     boolOpt("--neb-lbfgs-auto-scale", a.lbfgs_auto_scale);
@@ -2198,7 +2228,7 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
                "[--nimages N] --potential <name> [--model path.pt2] "
-               "[--nebmode standard|aie|oie|gp_oie] [--converged-force eV/A] "
+               "[--nebmode standard|aie|oie|gp_oie|gp_local] [--converged-force eV/A] "
                "[--max-iterations N] [--neb-max-inner-iter N] "
                "[--oie-fixed-point-measured-step true|false] "
                "[--oie-fixed-point-reparam true|false] "
@@ -2640,6 +2670,7 @@ gpr::neb::NEBMode parseNebMode(const std::string& s)
     if (s == "aie") return gpr::neb::NEBMode::AIE;
     if (s == "gp_aie") return gpr::neb::NEBMode::GP_AIE;
     if (s == "gp_oie") return gpr::neb::NEBMode::GP_OIE;
+    if (s == "gp_local") return gpr::neb::NEBMode::GP_LOCAL;
     rejectFlagValue("--nebmode", s);
 }
 
@@ -3294,6 +3325,12 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.hold_refined_spacing = cli.hold_refined_spacing;
     config.band_leak_bound = cli.band_leak_bound;
     config.lbfgs_memory = cli.lbfgs_memory;
+    config.gp_local_fraction = cli.gp_local_fraction;
+    config.gp_local_radius = cli.gp_local_radius;
+    config.gp_local_window = cli.gp_local_window;
+    config.gp_local_trust = cli.gp_local_trust;
+    config.gp_local_inner_max = cli.gp_local_inner_max;
+    config.gp_local_refit_iters = cli.gp_local_refit_iters;
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
         std::cerr
