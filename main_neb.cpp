@@ -3962,6 +3962,9 @@ static int runGprn(int argc, char** argv)
                                             : rgpot::TorchDeterminismPolicy::Fast;
 
             rgpot::MetatomicConfig averaged_cfg = raw_cfg;
+            raw_cfg.n_symmetry_rotations = 0;
+            raw_cfg.random_rotation = false;
+            raw_cfg.so3_probe_scatter = false;
             averaged_cfg.n_symmetry_rotations = metatomic_rotations;
             averaged_cfg.random_rotation = metatomic_rotations > 0;
             averaged_cfg.so3_probe_scatter = false;

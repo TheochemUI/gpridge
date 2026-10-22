@@ -275,7 +275,9 @@ trust metric, and training-chain seeding.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--potential <name>` | string | `lj` | One of `lj`, `morse`, `cuh2` (always available), `xtb`, `gfn2`, `gfnff` (need a build with `RGPOT_HAS_XTB`), `metatomic` (needs `RGPOT_HAS_METATOMIC`, also requires `--model`), `nwchem` (needs `-Duse_rgpot_nwchem=true` so `GPRN_HAS_RGPOT_NWCHEM` / `GPRD_HAS_RGPOT_NWCHEM`, Cap'n Proto params, and a `libnwchemc.so` via `NWCHEMC_LIBRARY` or `RGPOT_NWCHEMC_ENGINE`), `cpmd` (needs `-Duse_capnp=true`, which builds `libcpmd_engine.so`; BLYP, 70 Ry, 14 angstrom cube, silicon `LMAX=D` `LOC=D`, nitrogen `LMAX=P` `LOC=P`; the calculator is `libcpmdc.so`), `lammps` (needs `-Duse_capnp=true`, which builds `liblammps_engine.so`; `--lammps-params` names the pair style, and the plugin dlopens `liblammpc.so` via `LAMMPC_LIBRARY` or `RGPOT_LAMMPC_ENGINE`). Unavailable or unknown names exit with an error. |
+| `--potential <name>` | string | `lj` | Select a native rgpot backend or an engine plugin. `--list-potentials` lists the names, aliases and build requirements for this binary. |
+| `--list-potentials` | flag | off | Print backend availability without loading a model or reading a geometry. |
+| `--potential-config <file>` | path | none | Unpacked Cap'n Proto `PotentialConfig` from the canonical rgpot schema. Its arm must match the selected backend. Explicit model, device, task, charge and spin options override the matching fields. |
 | `--lammps-params <file>` | path | none | Parameters file for `--potential lammps`. One directive per line: `units`, `atom_style`, `pair_style`, `pair_coeff` (repeatable), `type` (atomic number, repeatable, in LAMMPS type order), `mass` (amu, repeatable, or omitted), `boundary`, `newton_pair`. `pair_style` and `pair_coeff` values are the arguments of those LAMMPS calls, without the command name. `examples/lammps/lj-cut.params` is the three-atom lj/cut barrier. |
 | `--model <path.pt2>` | path | none | Model path; required for `--potential metatomic` (TorchScript `.pt`) and `--potential uma`/`omol` (AOTI `.pt2` UmaPot). Build with `-Duse_rgpot_uma=true` (or `-Duse_rgpot_metatomic=true`); without it the binary reports `--potential uma/omol requires rgpot UmaPot (-DRGPOT_HAS_UMA)`. Combined with `-Duse_openblas=true`, meson static-includes `libopenblas.a`, hides `cblas_*`, and drops campaign `libira.so`'s `DT_NEEDED libopenblas.so.0` so torch AOTI keeps `cblas_sgemm_batch` (shared `libopenblas` SIGSEGVs at 0x160 in `inner_small_matrix_thread` on the first UmaPot force). |
 | `--oracle-path <engine\|direct>` | enum | engine for UMA, else `direct` | `engine` loads the potential's rgpot engine plugin (the versioned `rgpot_engine_*` C table) with `dlopen`, one handle per rank. `direct` evaluates the backend compiled into the binary and stays selectable for one release. Unset, a potential with a generic engine (`uma`, `omol`, `cpmd`, `lammps`) takes the engine path and every other potential takes `direct`; an explicit value is always honoured, and a missing engine library is an error, never a fall back to `direct`. Both drivers print `[startup] oracle path=engine\|direct potential=<name> reason="..."` on rank 0 and record `oracle.path` in the tracking run; the engine path also prints `[startup] engine library=... abi=... arm=... model=... sha256=...` and records `engine.*`. Needs Cap'n Proto. `uma`/`omol` map to `libuma_engine.so` (`UmaParams` from `--model`, `--task-name`, `--device`, `--uma-charge`, `--uma-spin`). `metatomic` (raw model only: rotation averaging, probes, uncertainty and the determinism policy stay on `direct`), `xtb`/`gfn2`/`gfnff`, `lj`, `cuh2`, `mopac` have registry entries that need an engine library through `--potential-library`. |
@@ -305,6 +307,54 @@ trust metric, and training-chain seeding.
 | `--mopac-charge N` | int | 0 | Net charge for --potential mopac. Default 0. |
 | `--mopac-spin N` | int | 0 | OpenMOPAC spin excitations (not multiplicity). Default 0. |
 | `--mopac-model N` | int | 4 (AM1) | OpenMOPAC model index. Default 4 (AM1). |
+
+### Shared oracle configuration
+
+Both executables use Argum for their common potential options. Run
+`gprn --list-potentials` or `gprd --list-potentials` to see which backends
+were compiled. A compiled frontend can still require an external calculator
+library or a model file.
+
+The run configuration carries the canonical rgpot `PotentialConfig`. For
+example, a GP band calculation with the platinum Morse potential can use:
+
+```toml
+[run]
+reactant = "reactant.con"
+product = "product.con"
+
+[oracle]
+potential = "morse"
+
+[oracle.parameters.morse]
+de = 0.7102
+a = 1.6047
+re = 2.897
+cutoff = 9.5
+```
+
+`gprn --config platinum.toml` translates these settings into the run's
+Cap'n Proto message. Unknown parameter names, invalid types and multiple
+backend arms are errors. Geometry and species remain in the CON files.
+
+Both executables also accept the backend message directly:
+
+```sh
+printf '%s\n' '(morse = (de = 0.7102, a = 1.6047, re = 2.897, cutoff = 9.5))' | \
+  capnp encode subprojects/rgpot/CppCore/rgpot/rpc/Potentials.capnp PotentialConfig > platinum.bin
+gprd --pos start.con --potential morse --potential-config platinum.bin
+```
+
+This uses the schema's standard binary representation. The same setting
+message supplies an engine's native parameter arm when that engine accepts
+it. Dimer search parameters retain their existing `--config` format.
+
+Native selection includes `lj`, `lj_cluster`, `morse`, `zbl`, `cuh2`, the
+Fortran potentials, xTB, tblite, D3, D4, expressions, MOPAC, NWChem, CPMD,
+Skala, UMA and metatomic when compiled. D3 and D4 are dispersion corrections;
+use them as terms of a suitable total potential. Morse uses an energy shift
+at its cutoff; `lj_cluster` removes periodic wrapping but keeps rgpot's
+shifted cutoff convention. Benchmark inputs must use the same convention.
 
 **NWChem notes (gprd and gprn):** dual-RRR (`--gp-hssvd-dual-lapack-rrr`) is forced off for `--potential nwchem` because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR path. The engine is `dlopen`'d with `RTLD_LOCAL|RTLD_DEEPBIND` so those symbols do not become the process-global `dpotf2` used by ScaLAPACK Cholesky during GP hyperparameter optimization. Oracle failures throw into the CLI and exit with code 2 (not SIGABRT). After a successful NWChem run, MPI is finalized only if it is still active (avoids OpenMPI exit code 14 when the engine already finalized).
 
