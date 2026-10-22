@@ -471,6 +471,7 @@ gpr_optim_sources = files(
     'gpr/potentials/NestedEngineOracle.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
     'gpr/auxiliary/Distance.cpp',
+    'gpr/auxiliary/KabschAlign.cpp',
     'gpr/auxiliary/Sha256.cpp',
     'gpr/auxiliary/MlflowFileStore.cpp',
     'gpr/auxiliary/CutoffNeighbors.cpp',
