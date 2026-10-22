@@ -10,6 +10,7 @@ struct ArcTailSearchOptions {
   double maximumStep{.1},maximumDurationFraction{.25};
   std::size_t maximumIterations{64},maximumBacktracks{12};
   bool requireFullStationarity{true};
+  // Match the residual force-gradient action using physical Hessian actions.
   bool referenceForceGradient{true};
   double physicalHessianStep{1e-4};
   std::size_t maximumHessianRefinements{4};
@@ -47,6 +48,8 @@ struct ArcTailPotential {
 // The cut and phase conditions are caller-supplied affine constraints.
 // Duration is a matching variable; no extra Gaussian integration measure or
 // physical rate is inferred from a stationary coordinate/time solution.
+// The selected action includes the bulk reference force-gradient correction
+// by default. Native derivative probes share the returned evaluation counts.
 ArcTailSearchResult optimizeArcTail(
     const ArcTailAction& action,
     const std::vector<Eigen::VectorXd>& initial, double initialArcDuration,
