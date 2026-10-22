@@ -19,7 +19,8 @@ inline MolecularBlockFluctuations molecularBlockFluctuations(
     if(n<4||n%2||d<9||d%3||physicalHessians.size()!=n||!(beta>0)||!std::isfinite(beta)||
        !(hbar>0)||!std::isfinite(hbar)||!masses.allFinite()||!(masses.array()>0).all())
         throw std::invalid_argument("Matching molecular block ring and positive finite units required");
-    const double h=beta*hbar/n;const V roots=masses.array().sqrt(),inverse=roots.cwiseInverse();
+    const double h=beta*hbar/n;if(!(h>0)||!std::isfinite(h))throw std::invalid_argument("Resolved positive molecular link duration required");
+    const V roots=masses.array().sqrt(),inverse=roots.cwiseInverse();
     V stacked(nd),stackMass(nd),phase(nd);std::vector<M> curvatures;double bn=0;
     for(std::size_t j=0;j<n;++j){
         if(positions[j].size()!=d||!positions[j].allFinite()||physicalHessians[j].rows()!=d||physicalHessians[j].cols()!=d||!physicalHessians[j].allFinite())
@@ -50,7 +51,7 @@ inline MolecularBlockFluctuations molecularBlockFluctuations(
     result.determinant=gaussian::restrictedTraceDeterminant(links,M::Identity(d,d),normals);
     if(!result.determinant.logAbsNormalizedDet||result.determinant.inertia.negative!=1||result.determinant.inertia.zero||result.determinant.codimension!=7)
         throw std::domain_error("Resolved one-index molecular block determinant required");
-    result.logVibrationalPartition=-.5**result.determinant.logAbsNormalizedDet+3.5*std::log(h)+
+    result.logVibrationalPartition=-.5*(*result.determinant.logAbsNormalizedDet)+3.5*std::log(h)+
         7*std::log(double(n))+.5*std::log(2*std::numbers::pi*bn*n/(beta*hbar*hbar));
     result.logRotationalInertiaDeterminant=molecularLogInertiaDeterminant(stacked,stackMass,double(n));
     result.linkMassDisplacement=bn;result.phaseRayleigh=phase.dot(response);result.phaseEquationResidual=response.norm();
