@@ -17231,27 +17231,57 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             config.gp_local_pair_cutoff, config.gp_local_pair_spacing);
         pair->setNoise(config.gp_local_noise, config.gp_local_noise);
     }
-    Eigen::LLT<Eigen::MatrixXd> far_hessian;
+    Eigen::MatrixXd far_hessian;
     bool far_hessian_ready = false;
     double far_hessian_shift = 0.0;
-    // A fitted radial function can leave the substrate Hessian indefinite
-    // far from the data; a diagonal shift restores a descent model.
     auto factor_far_hessian = [&]() {
         far_hessian_ready = false;
         if (!pair || !pair->ready() || df <= 0) return;
-        const Eigen::MatrixXd H = pair->hessian(path.image(0).positions, far_dofs);
-        double shift = 0.0;
-        for (int attempt = 0; attempt < 12; ++attempt) {
-            Eigen::MatrixXd Hs = H;
-            Hs.diagonal().array() += shift;
-            far_hessian.compute(Hs);
-            if (far_hessian.info() == Eigen::Success) {
-                far_hessian_ready = true;
-                far_hessian_shift = shift;
-                return;
+        far_hessian = pair->hessian(path.image(0).positions, far_dofs);
+        far_hessian_ready = far_hessian.allFinite();
+    };
+    // Trust-region Newton step on the substrate Hessian by Steihaug-Toint
+    // conjugate gradients: the step stops at the trust boundary or at the
+    // first direction of nonpositive curvature, so a soft or indefinite
+    // mode cannot dominate the move of every other atom.
+    auto far_trust_step = [&](const Eigen::VectorXd& g, double radius) {
+        Eigen::VectorXd z = Eigen::VectorXd::Zero(g.size());
+        Eigen::VectorXd r = g;  // residual of H z = -g
+        Eigen::VectorXd dvec = -r;
+        const double g_norm = g.norm();
+        if (!(g_norm > 0.0)) return z;
+        const double tol = std::min(0.1, std::sqrt(g_norm)) * g_norm;
+        const int max_iter = static_cast<int>(std::min<Eigen::Index>(g.size(), 200));
+        for (int it = 0; it < max_iter; ++it) {
+            const Eigen::VectorXd Hd = far_hessian * dvec;
+            const double curvature = dvec.dot(Hd);
+            if (!(curvature > 1e-12)) {
+                // Follow the direction to the boundary.
+                const double zd = z.dot(dvec), dd = dvec.squaredNorm();
+                const double zz = z.squaredNorm();
+                const double tau =
+                    (-zd + std::sqrt(std::max(zd * zd - dd * (zz - radius * radius), 0.0))) /
+                    std::max(dd, 1e-300);
+                return Eigen::VectorXd(z + tau * dvec);
             }
-            shift = shift > 0.0 ? 2.0 * shift : 0.5;
+            const double alpha = r.squaredNorm() / curvature;
+            const Eigen::VectorXd z_next = z + alpha * dvec;
+            if (z_next.norm() >= radius) {
+                const double zd = z.dot(dvec), dd = dvec.squaredNorm();
+                const double zz = z.squaredNorm();
+                const double tau =
+                    (-zd + std::sqrt(std::max(zd * zd - dd * (zz - radius * radius), 0.0))) /
+                    std::max(dd, 1e-300);
+                return Eigen::VectorXd(z + tau * dvec);
+            }
+            const Eigen::VectorXd r_next = r + alpha * Hd;
+            z = z_next;
+            if (r_next.norm() < tol) return z;
+            const double beta = r_next.squaredNorm() / r.squaredNorm();
+            r = r_next;
+            dvec = -r + beta * dvec;
         }
+        return z;
     };
 
     // Residual model on the local subspace with the full geometry as input.
@@ -17361,12 +17391,14 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         double energy = 0.0;
         gradient.setZero(band_dof);
         if (pair && pair->ready()) energy = pair->energy(x, &gradient);
-        double e_res = 0.0;
-        Eigen::VectorXd g_res;
-        gp.predict(x, e_res, g_res);
-        energy += e_res;
-        for (std::size_t k = 0; k < local_dofs.size(); ++k)
-            gradient(local_dofs[k]) += g_res(static_cast<Eigen::Index>(k));
+        if (config.gp_local_residual) {
+            double e_res = 0.0;
+            Eigen::VectorXd g_res;
+            gp.predict(x, e_res, g_res);
+            energy += e_res;
+            for (std::size_t k = 0; k < local_dofs.size(); ++k)
+                gradient(local_dofs[k]) += g_res(static_cast<Eigen::Index>(k));
+        }
         return energy;
     };
     // Measured images carry their oracle energy and gradient; moved images
@@ -17463,7 +17495,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     (void)pair->energy(image.positions, &g);
                     const Eigen::VectorXd g_far = gather(g, far_dofs);
                     if (!(g_far.norm() > 0.0) || !g_far.allFinite()) continue;
-                    Eigen::VectorXd step = -far_hessian.solve(g_far);
+                    Eigen::VectorXd step = far_trust_step(g_far, config.gp_local_far_trust);
                     if (!step.allFinite() || !(step.dot(-g_far) > 0.0)) continue;
                     clip_per_atom(step, max_move);
                     last_far_force = g_far.norm();
@@ -17475,7 +17507,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             }
             // 3. Local subspace: quasi-Newton on the surrogate under the band
             //    projection, the substrate fixed, inside the trust sphere.
-            if (d > 0 && gp.ready()) {
+            if (d > 0 && (gp.ready() || (pair && pair->ready()))) {
                 std::vector<double> base(static_cast<std::size_t>(n_images), 0.0);
                 std::vector<double> base_partial(static_cast<std::size_t>(n_images),
                                                  0.0);
@@ -17506,12 +17538,14 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             energy = base[static_cast<std::size_t>(i)] +
                                      (partial - base_partial[static_cast<std::size_t>(i)]);
                         }
-                        double e_res = 0.0;
-                        Eigen::VectorXd g_res;
-                        gp.predict(image.positions, e_res, g_res);
-                        energy += e_res;
-                        for (std::size_t k = 0; k < local_dofs.size(); ++k)
-                            grad(local_dofs[k]) += g_res(static_cast<Eigen::Index>(k));
+                        if (config.gp_local_residual) {
+                            double e_res = 0.0;
+                            Eigen::VectorXd g_res;
+                            gp.predict(image.positions, e_res, g_res);
+                            energy += e_res;
+                            for (std::size_t k = 0; k < local_dofs.size(); ++k)
+                                grad(local_dofs[k]) += g_res(static_cast<Eigen::Index>(k));
+                        }
                         image.energy = energy;
                         image.gradient = grad;
                         image.evaluated = false;
@@ -17664,6 +17698,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             continue;
         }
         Image& image = path.image(target);
+        const double far_moved_last =
+            m.have ? (gather(image.positions, far_dofs) -
+                      gather(m.positions, far_dofs)).norm()
+                   : 0.0;
         const double surprise = std::isfinite(predicted_energy)
                                     ? std::abs(res[0].energy - predicted_energy)
                                     : 0.0;
@@ -17681,6 +17719,50 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         record(image.positions, image.energy, image.gradient);
         restore();
         if (config.verbose) {
+            // Largest per-atom true force of the measured image and whether
+            // that atom belongs to the local subspace.
+            Eigen::Index worst_atom = -1;
+            double worst_atom_force = 0.0;
+            for (Eigen::Index g = 0; g + per <= band_dof; g += per) {
+                const double f = image.gradient.segment(g, per).norm();
+                if (f > worst_atom_force) {
+                    worst_atom_force = f;
+                    worst_atom = g / per;
+                }
+            }
+            Eigen::VectorXd g_model;
+            double far_model_error = 0.0, local_model_error = 0.0;
+            {
+                (void)surrogate(image.positions, g_model);
+                far_model_error = (gather(g_model, far_dofs) -
+                                   gather(image.gradient, far_dofs)).norm();
+                local_model_error = (gather(g_model, local_dofs) -
+                                     gather(image.gradient, local_dofs)).norm();
+            }
+            neb_log() << "[gp_local] outer=" << outer << " image=" << target
+                      << " far_moved=" << far_moved_last
+                      << " far_model_err=" << far_model_error
+                      << " local_model_err=" << local_model_error
+                      << " worst_pos="
+                      << Eigen::VectorXd(worst_atom >= 0
+                                             ? image.positions.segment(worst_atom * per, per)
+                                             : Eigen::VectorXd())
+                             .transpose()
+                      << " worst_F="
+                      << Eigen::VectorXd(worst_atom >= 0
+                                             ? image.gradient.segment(worst_atom * per, per)
+                                             : Eigen::VectorXd())
+                             .transpose()
+                      << " worst_atom=" << worst_atom
+                      << " worst_atom_F=" << worst_atom_force
+                      << " worst_local="
+                      << (worst_atom >= 0 &&
+                                  local_atoms[static_cast<std::size_t>(worst_atom)]
+                              ? 1
+                              : 0)
+                      << " neb_F=" << path.nebForceMagnitude(target)
+                      << " raw_F=" << image.gradient.norm()
+                      << " E=" << image.energy << "\n";
             neb_log() << "[gp_local] outer=" << outer << " image=" << target
                       << " est_F=" << worst
                       << " true_F=" << path.nebForceMagnitude(target)

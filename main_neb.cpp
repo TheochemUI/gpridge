@@ -276,6 +276,8 @@ struct CliArgs {
     double gp_local_pair_cutoff = 9.5;  // --gp-local-pair-cutoff
     double gp_local_pair_spacing = 0.25;  // --gp-local-pair-spacing
     int gp_local_cycles = 2;            // --gp-local-cycles
+    double gp_local_far_trust = 0.5;    // --gp-local-far-trust
+    bool gp_local_residual = true;      // --gp-local-residual
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
 #else
@@ -1103,6 +1105,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-cycles <N>",
      "gp_local: substrate-step and local-polish cycles per outer iteration. "
      "Default 2."},
+    {"GP model", "--gp-local-far-trust <angstrom>",
+     "gp_local: trust radius of one substrate step in the far subspace. "
+     "Default 0.5."},
+    {"GP model", "--gp-local-residual <bool>",
+     "gp_local: add the local GP residual on top of the pair baseline. "
+     "Default true."},
     {"GP model", "--gp-local-sweep <bool>",
      "gp_local: measure every image after each polish instead of the worst "
      "image only. Default false."},
@@ -1962,6 +1970,8 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-local-pair-cutoff", a.gp_local_pair_cutoff);
     doubleOpt("--gp-local-pair-spacing", a.gp_local_pair_spacing);
     intOpt("--gp-local-cycles", a.gp_local_cycles);
+    doubleOpt("--gp-local-far-trust", a.gp_local_far_trust);
+    boolOpt("--gp-local-residual", a.gp_local_residual);
     doubleOpt("--neb-lbfgs-inverse-curvature", a.lbfgs_inverse_curvature);
     doubleOpt("--neb-lbfgs-finite-difference", a.lbfgs_finite_difference);
     boolOpt("--neb-lbfgs-auto-scale", a.lbfgs_auto_scale);
@@ -3367,6 +3377,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_pair_cutoff = cli.gp_local_pair_cutoff;
     config.gp_local_pair_spacing = cli.gp_local_pair_spacing;
     config.gp_local_cycles = cli.gp_local_cycles;
+    config.gp_local_far_trust = cli.gp_local_far_trust;
+    config.gp_local_residual = cli.gp_local_residual;
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
         std::cerr

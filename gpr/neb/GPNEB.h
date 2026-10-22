@@ -839,6 +839,10 @@ struct GPNEBConfig {
     // Angstrom (0 disables the baseline) and its knot spacing.
     double gp_local_pair_cutoff = 9.5;
     double gp_local_pair_spacing = 0.25;
+    // Trust radius of one substrate step in the far subspace (Angstrom).
+    double gp_local_far_trust = 0.5;
+    // Add the local GP residual on top of the baseline.
+    bool gp_local_residual = true;
     // Substrate-step and local-polish cycles per outer iteration.
     int gp_local_cycles = 2;
     // Measure every image after each polish instead of one image per
