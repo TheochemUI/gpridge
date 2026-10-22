@@ -1,3 +1,4 @@
+#include "gpr/cli/PotentialOptions.h"
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
@@ -267,6 +268,9 @@ struct CliArgs {
     gpr::io::GpInitializationOverrides gp_initialization;
 #endif
     int n_images = 8;                  // --nimages
+    bool potential_set = false;
+    std::string potential_config;
+    std::set<std::string> potential_overrides;
     std::string potential = "lj";      // --potential
     const char* model_path = nullptr;  // --model
     std::string nebmode = "gp_oie";    // --nebmode standard|aie|oie|gp_oie
@@ -2077,18 +2081,10 @@ CliArgs parseCli(int argc, char** argv)
               a.imspe_refit_skip_relative_tol);
 
     // -- Oracle / potential --
-    strOpt("--potential", a.potential);
-    cstrOpt("--model", a.model_path);
-    strOpt("--device", a.device);
-    strOpt("--task-name", a.task_name);
-    intOpt("--uma-charge", a.uma_charge);
-    intOpt("--uma-spin", a.uma_spin);
-    strOpt("--lammps-params", a.lammps_params);
-    intOpt("--cpmd-scf-max-iter", a.cpmd_scf_max_iter);
-    doubleOpt("--cpmd-scf-convergence", a.cpmd_scf_convergence);
-    intOpt("--mopac-charge", a.mopac_charge);
-    intOpt("--mopac-spin", a.mopac_spin);
-    intOpt("--mopac-model", a.mopac_model);
+    gpr::cli::addPotentialOptions(parser, a, [](std::string_view value) {
+        str_storage.emplace_back(value);
+        return str_storage.back().c_str();
+    });
     longOpt("--metatomic-rotations", a.metatomic_rotations);
     parser.add(
         Option("--metatomic-lebedev")
@@ -2103,19 +2099,6 @@ CliArgs parseCli(int argc, char** argv)
                     std::exit(1);
                 }
             }));
-    parser.add(Option("--oracle-path")
-                   .argName("VALUE")
-                   .handler([&a, toStr](std::string_view v) {
-                       const std::string value = toStr(v);
-                       if (value != "engine" && value != "direct") {
-                           std::cerr << "invalid --oracle-path: " << value
-                                     << " (expected engine or direct)\n";
-                           std::exit(1);
-                       }
-                       a.oracle_path = value;
-                   }));
-    strOpt("--potential-library", a.potential_library);
-    strOpt("--engine-dir", a.engine_dir);
     boolOpt("--oracle-ira-align", a.oracle_ira_align);
     boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
     boolOpt("--metatomic-deterministic", a.metatomic_deterministic);
@@ -2244,6 +2227,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("n_images", std::to_string(a.n_images));
     add("potential", a.potential);
     add("model_path", cstr(a.model_path));
+    add("potential_config", a.potential_config);
     add("nebmode", a.nebmode);
     add("climbing_image", bstr(a.climbing_image));
     add("climbing_image_converged_only", bstr(a.climbing_image_converged_only));
