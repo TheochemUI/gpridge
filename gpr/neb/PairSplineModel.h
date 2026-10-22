@@ -108,8 +108,8 @@ private:
     mutable std::vector<List> lists_;
     double noise_energy_ = 1e-3;
     double noise_gradient_ = 1e-3;
-    double prior_weight_ = 10.0;
-    double prior_curvature_ = 1.0;
+    double prior_weight_ = 1e3;
+    double prior_curvature_ = 1e3;
     // Unweighted normal equations of the energy rows (constant first) and
     // of the gradient rows (spline weights only).
     Eigen::MatrixXd ete_;
