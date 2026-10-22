@@ -105,7 +105,7 @@ int main(int argc,char** argv){try{
     AmplitudeContinuationOptions options;options.path.duration=duration;options.path.energyShift=saddle.energy;
     options.path.forceTolerance=argc>=9?std::stod(argv[8]):5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
     options.path.constraintTolerance=1e-9;options.path.linearTolerance=1e-7;
-    options.maximumSamples=20;
+    options.maximumSamples=20;options.path.nativeJacobianRefinement=searchMethod=="gpridge";
     const double startTemperature=std::min(temperature>=300.?temperature:std::min(300.,.9*crossover),crossover);
     std::vector<double> temperatures{startTemperature};
     while(temperatures.back()>temperature){const double current=temperatures.back();
