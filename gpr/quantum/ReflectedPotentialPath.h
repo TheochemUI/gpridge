@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "gpr/quantum/PotentialPath.h"
+#include "gpr/quantum/NativeNewtonKrylov.h"
 #include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
@@ -81,9 +82,29 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         if(state.force<=options.forceTolerance&&state.constraint<=options.constraintTolerance){result.converged=true;break;}
         if(iteration==options.maximumIterations){result.failure="Reflected native path iteration limit";break;}
         const M matrix=hessian(path);V rhs(nd+k);rhs.head(nd)=-state.gradient;rhs.tail(k)=gauge.target-normals.transpose()*path;
-        const V step=matrix.partialPivLu().solve(rhs);
+        const auto factor=matrix.partialPivLu();
+        V step=factor.solve(rhs);
         if(!step.allFinite()||(matrix*step-rhs).norm()>options.linearTolerance*std::max(1.,rhs.norm())){
             result.failure="Reflected Newton solve fails its native residual check";break;
+        }
+        if(potential.searchHessian&&options.nativeJacobianRefinement){
+            auto project=[&](const V& v)->V{return v-normals*(normals.transpose()*v);};
+            auto nativeAction=[&](const V& vector)->V{
+                const V direction=project(vector);double size=0;
+                for(std::size_t j=0;j<m;++j)
+                    size=std::max(size,(direction.segment(j*d,d).array()/metric.roots().array()).abs().maxCoeff());
+                if(size==0)return V::Zero(nd);
+                const double delta=options.hessianStep/size;
+                const auto plus=evaluate(path+delta*direction),minus=evaluate(path-delta*direction);
+                return project(V((plus.gradient-minus.gradient)/(2*delta)));
+            };
+            auto precondition=[&](const V& v)->V{
+                V right=V::Zero(nd+k);right.head(nd)=project(v);
+                const V solved=factor.solve(right);return project(V(solved.head(nd)));
+            };
+            const auto refined=refineNativeNewtonStep(nativeAction,precondition,-project(state.gradient),project(V(step.head(nd))));
+            step.head(nd)=refined.step;
+            result.history.back().linearResidual=refined.residualNorm;
         }
         double largest=0;for(std::size_t j=0;j<m;++j)largest=std::max(largest,step.segment(j*d,d).norm());
         double scale=largest>options.maximumStep?options.maximumStep/largest:1.;bool accepted=false;

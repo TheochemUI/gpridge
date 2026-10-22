@@ -547,6 +547,7 @@ int main(int argc, char** argv)
             options.energyShift = minimum.energy;
             options.forceTolerance = forceTolerance;
             options.maximumIterations = 1;
+            options.nativeJacobianRefinement = method == "gpridge";
             options.maximumStep = 10.;
             options.constraintTolerance = 1e-9;
             options.linearTolerance = 1e-7;
