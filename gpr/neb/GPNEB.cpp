@@ -8142,6 +8142,9 @@ void applyConfigToGP(const GPNEBConfig& config,
         atoms.pair_cutoff_width = config.pair_cutoff_width;
         gp.updateConfiguration(atoms);
     }
+    // Finite-cutoff models reuse pair derivatives in local curvature
+    // assembly. Distributed layouts keep their channel ownership.
+    gp.setPairLocalDirectionalTiles(pair_cutoff > 0.0);
     const bool objective_requires_hssvd = config.hyperparameter_objective ==
                                           gpr::HyperparameterObjectiveMode::LOO;
 #ifdef USE_RGMIN
