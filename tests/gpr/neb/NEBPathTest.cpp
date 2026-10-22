@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Geometry>
+
 #include <cfenv>
 #include <cmath>
 #include <limits>
@@ -1291,6 +1293,195 @@ TEST(NEBPathTest, FreeCrystalTangentDropsANetTranslation)
     EXPECT_LT(path.tangentAt(1).norm(), 1.0e-12);
     path.computeNEBForces();
     EXPECT_LT(path.nebForce(1).norm(), 1.0e-12);
+}
+
+
+Eigen::VectorXd asymmetricMolecule()
+{
+    Eigen::VectorXd geometry(12);
+    geometry << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0,
+                -0.2, 1.7, 0.1, 0.3, -0.4, 2.1;
+    Eigen::Vector3d center = Eigen::Vector3d::Zero();
+    for (int atom = 0; atom < 4; ++atom)
+        center += geometry.segment<3>(3 * atom) / 4.0;
+    for (int atom = 0; atom < 4; ++atom)
+        geometry.segment<3>(3 * atom) -= center;
+    return geometry;
+}
+
+Eigen::VectorXd transformMolecularVector(const Eigen::VectorXd& vector,
+                                        const Eigen::Matrix3d& rotation,
+                                        const Eigen::Vector3d& translation)
+{
+    Eigen::VectorXd transformed(vector.size());
+    for (Eigen::Index atom = 0; atom < vector.size() / 3; ++atom)
+        transformed.segment<3>(3 * atom) =
+            rotation * vector.segment<3>(3 * atom) + translation;
+    return transformed;
+}
+
+double orientedTetrahedronVolume(const Eigen::VectorXd& geometry)
+{
+    const Eigen::Vector3d a = geometry.segment<3>(3) - geometry.head<3>();
+    const Eigen::Vector3d b = geometry.segment<3>(6) - geometry.head<3>();
+    const Eigen::Vector3d c = geometry.segment<3>(9) - geometry.head<3>();
+    return a.dot(b.cross(c)) / 6.0;
+}
+
+TEST(NEBPathTest, MolecularRigidPolicyRequiresExplicitEligiblePath)
+{
+    const Eigen::VectorXd seed = asymmetricMolecule();
+    const Eigen::Matrix3d rotation =
+        Eigen::AngleAxisd(0.7, Eigen::Vector3d::UnitY()).toRotationMatrix();
+    const Eigen::VectorXd transformed = transformMolecularVector(
+        seed, rotation, Eigen::Vector3d(2.0, -1.0, 3.0));
+    gpr::neb::NEBPath path(seed, transformed, 1);
+    const Eigen::VectorXd before = path.image(1).positions;
+    EXPECT_FALSE(path.molecularRigidMotion());
+    path.alignMolecularFrames();
+    EXPECT_TRUE((path.image(1).positions.array() == before.array()).all());
+    EXPECT_TRUE((path.alignMolecularGeometry(seed, transformed).array() ==
+                 transformed.array()).all());
+    Eigen::VectorXd step = Eigen::VectorXd::Ones(seed.size());
+    path.projectPhysicalVector(seed, step);
+    EXPECT_TRUE((step.array() == 1.0).all());
+
+    path.setMolecularRigidMotion(true);
+    EXPECT_TRUE(path.molecularRigidMotion());
+    path.setMovingAtoms({1, 0, 1, 1});
+    EXPECT_FALSE(path.molecularRigidMotion());
+    path.projectPhysicalVector(seed, step);
+    EXPECT_TRUE((step.array() == 1.0).all());
+    EXPECT_TRUE((path.alignMolecularGeometry(seed, transformed).array() ==
+                 transformed.array()).all());
+    path.setMovingAtoms({1, 1, 1, 1});
+    EXPECT_TRUE(path.molecularRigidMotion());
+    std::array<double, 9> cell{};
+    cell[0] = cell[4] = cell[8] = 12.0;
+    path.setPeriodicCell(cell);
+    EXPECT_FALSE(path.molecularRigidMotion());
+    path.projectPhysicalVector(seed, step);
+    EXPECT_TRUE((step.array() == 1.0).all());
+    EXPECT_TRUE((path.alignMolecularGeometry(seed, transformed).array() ==
+                 transformed.array()).all());
+}
+
+TEST(NEBPathTest, MolecularAlignmentPreservesCorrespondenceAndChirality)
+{
+    const Eigen::VectorXd seed = asymmetricMolecule();
+    gpr::neb::NEBPath path(seed, seed, 1);
+    path.setMolecularRigidMotion(true);
+    const Eigen::Matrix3d rotation = Eigen::AngleAxisd(
+        1.1, Eigen::Vector3d(1.0, 2.0, -3.0).normalized()).toRotationMatrix();
+    const Eigen::VectorXd transformed = transformMolecularVector(
+        seed, rotation, Eigen::Vector3d(-3.0, 2.0, 1.0));
+    EXPECT_NEAR((path.alignMolecularGeometry(seed, transformed) - seed).norm(),
+                0.0, 1e-12);
+
+    Eigen::VectorXd reflected = seed;
+    for (int atom = 0; atom < 4; ++atom) reflected(3 * atom) *= -1.0;
+    const Eigen::VectorXd aligned = path.alignMolecularGeometry(seed, reflected);
+    EXPECT_NEAR(orientedTetrahedronVolume(aligned),
+                -orientedTetrahedronVolume(seed), 1e-12);
+    EXPECT_GT((aligned - seed).norm(), 0.1);
+    for (int i = 0; i < 4; ++i) {
+        for (int j = i + 1; j < 4; ++j) {
+            EXPECT_NEAR((aligned.segment<3>(3 * i) -
+                         aligned.segment<3>(3 * j)).norm(),
+                        (seed.segment<3>(3 * i) -
+                         seed.segment<3>(3 * j)).norm(), 1e-12);
+        }
+    }
+    Eigen::VectorXd swapped = seed;
+    swapped.head<3>() = seed.segment<3>(3);
+    swapped.segment<3>(3) = seed.head<3>();
+    EXPECT_GT((path.alignMolecularGeometry(seed, swapped) - seed).norm(), 0.1);
+}
+
+TEST(NEBPathTest, RigidOnlyMolecularSeedsCollapseAndInvalidateChangedFrames)
+{
+    const Eigen::VectorXd seed = asymmetricMolecule();
+    const Eigen::Matrix3d rotation =
+        Eigen::AngleAxisd(0.9, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+    const Eigen::VectorXd transformed = transformMolecularVector(
+        seed, rotation, Eigen::Vector3d(3.0, -4.0, 2.0));
+    gpr::EigenMatrix images(4, seed.size());
+    images.row(0) = seed.transpose();
+    images.row(1) = seed.transpose();
+    images.row(2) = transformed.transpose();
+    // The final frame is a proper rotation of the same geometry.
+    images.row(3) = transformMolecularVector(
+        seed, rotation.transpose(), Eigen::Vector3d(-2.0, 1.0, 0.5)).transpose();
+    gpr::neb::NEBPath path(images, 1.0);
+    stampSurrogateState(path, 0.125);
+    path.setMolecularRigidMotion(true);
+    path.alignMolecularFrames();
+    EXPECT_TRUE(path.image(0).evaluated);
+    EXPECT_TRUE(path.image(1).evaluated);
+    EXPECT_DOUBLE_EQ(path.image(1).energy, 2.0);
+    EXPECT_DOUBLE_EQ(path.image(1).posterior_variance, 0.125);
+    EXPECT_TRUE(path.hasForceVariance(1));
+    expectClearedSurrogateState(path, 2);
+    expectClearedSurrogateState(path, 3);
+    EXPECT_DOUBLE_EQ(path.image(2).gradient.norm(), 0.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        EXPECT_TRUE((path.image(i).positions.array() == seed.array()).all());
+        path.image(i).gradient.setZero();
+        path.image(i).energy = 0.0;
+    }
+    EXPECT_DOUBLE_EQ(path.maxSpacingDeviation(), 0.0);
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1).norm(), 0.0);
+    EXPECT_DOUBLE_EQ(path.nebForce(2).norm(), 0.0);
+}
+
+TEST(NEBPathTest, MolecularTangentsForcesAndSpacingAreFrameCovariant)
+{
+    const Eigen::VectorXd seed = asymmetricMolecule();
+    const std::array<double, 4> scales{1.0, 1.1, 1.4, 1.6};
+    const std::array<double, 4> energies{0.0, 2.0, 1.0, 0.0};
+    std::array<Eigen::Matrix3d, 4> rotations;
+    gpr::EigenMatrix original(4, seed.size()), transformed(4, seed.size());
+    for (int i = 0; i < 4; ++i) {
+        rotations[i] = Eigen::AngleAxisd(
+            0.4 * i, Eigen::Vector3d(1.0, 2.0, 3.0).normalized()).toRotationMatrix();
+        original.row(i) = scales[i] * seed.transpose();
+        transformed.row(i) = transformMolecularVector(
+            scales[i] * seed, rotations[i],
+            Eigen::Vector3d(2.0 * i, -0.3 * i, 1.0 + i)).transpose();
+    }
+    gpr::neb::NEBPath reference(original, 0.7), path(transformed, 0.7);
+    reference.setMolecularRigidMotion(true);
+    path.setMolecularRigidMotion(true);
+    for (int i = 0; i < 4; ++i) {
+        Eigen::VectorXd gradient = 0.2 * seed;
+        const Eigen::Vector3d pair = seed.head<3>() - seed.segment<3>(3);
+        gradient.head<3>() += 0.3 * pair;
+        gradient.segment<3>(3) -= 0.3 * pair;
+        reference.image(i).gradient = gradient;
+        path.image(i).gradient = transformMolecularVector(
+            gradient, rotations[i], Eigen::Vector3d::Zero());
+        reference.image(i).energy = path.image(i).energy = energies[i];
+    }
+    reference.computeNEBForces();
+    path.computeNEBForces();
+    EXPECT_GT(reference.nebForce(1).norm(), 0.1);
+    EXPECT_NEAR(path.maxSpacingDeviation(), reference.maxSpacingDeviation(), 1e-12);
+    for (int i = 1; i < 3; ++i) {
+        EXPECT_NEAR((path.tangentAt(i) - transformMolecularVector(
+            reference.tangentAt(i), rotations[i], Eigen::Vector3d::Zero())).norm(),
+            0.0, 1e-12);
+        EXPECT_NEAR((path.nebForce(i) - transformMolecularVector(
+            reference.nebForce(i), rotations[i], Eigen::Vector3d::Zero())).norm(),
+            0.0, 1e-12);
+    }
+    ASSERT_GT(path.reparametrizeByArcLength(), 0.0);
+    for (int i = 1; i < 3; ++i) {
+        const Eigen::VectorXd expected = (1.0 + 0.2 * i) * seed;
+        EXPECT_NEAR((path.alignMolecularGeometry(expected, path.image(i).positions) -
+                     expected).norm(), 0.0, 1e-12);
+    }
+    EXPECT_NEAR(path.maxSpacingDeviation(), 0.0, 1e-12);
 }
 
 }  // namespace
