@@ -358,7 +358,8 @@ gpr::AtomsConfiguration configurationFor(const std::vector<int>& numbers)
 
 Path retainPath(const Path& output, std::size_t stage, std::size_t step,
                 const char* readcon, const bench::Molecule& source,
-                const PotentialPathResult& result, double temperature)
+                const PotentialPathResult& result, double temperature,
+                const Json& searchProfile)
 {
     const auto directory =
         output / ("path-" + number(stage) + "-" + number(step));
@@ -377,16 +378,17 @@ Path retainPath(const Path& output, std::size_t stage, std::size_t step,
     }
     for (std::size_t node = 0; node < 2 * half; ++node)
         reconstruction.push_back(node < half ? node : 2 * half - 1 - node);
-    writeJson(directory / "path.json",
-              {{"temperature_K", temperature},
-               {"half_ring_con_files", names},
-               {"full_ring_reconstruction", reconstruction},
-               {"converged", result.converged},
-               {"failure", result.failure},
-               {"full_mass_force", result.fullForce},
-               {"constraint_residual", result.constraintResidual},
-               {"action_relative_to_reactant", result.action},
-               {"accepted_steps_in_chunk", result.acceptedSteps}});
+    Json checkpoint{{"temperature_K", temperature},
+                    {"half_ring_con_files", names},
+                    {"full_ring_reconstruction", reconstruction},
+                    {"converged", result.converged},
+                    {"failure", result.failure},
+                    {"full_mass_force", result.fullForce},
+                    {"constraint_residual", result.constraintResidual},
+                    {"action_relative_to_reactant", result.action},
+                    {"accepted_steps_in_chunk", result.acceptedSteps}};
+    checkpoint.update(searchProfile);
+    writeJson(directory / "path.json", checkpoint);
     return directory;
 }
 }  // namespace
@@ -399,6 +401,28 @@ int main(int argc, char** argv)
     std::unique_ptr<NativeStore> store;
     const auto start = std::chrono::steady_clock::now();
     try {
+        double probeContraction = 0.;
+        const std::string probePrefix = "--native-probe-contraction=";
+        if (argc > 1) {
+            const std::string trailing = argv[argc - 1];
+            if (trailing.rfind("--native-probe-contraction", 0) == 0) {
+                if (trailing.rfind(probePrefix, 0) != 0)
+                    throw std::invalid_argument(
+                        "Use --native-probe-contraction=<value>");
+                const auto value = trailing.substr(probePrefix.size());
+                std::size_t consumed = 0;
+                probeContraction = std::stod(value, &consumed);
+                if (consumed != value.size())
+                    throw std::invalid_argument(
+                        "Native probe contraction must be one numeric value");
+                --argc;
+                if (argc > 1 &&
+                    std::string(argv[argc - 1]).rfind(
+                        "--native-probe-contraction", 0) == 0)
+                    throw std::invalid_argument(
+                        "Supply the native probe contraction only once");
+            }
+        }
         if (argc < 10 || argc > 17)
             throw std::invalid_argument(
                 "Expected NWChem readcon minimum-reference-directory "
@@ -407,7 +431,8 @@ int main(int argc, char** argv)
                 "new-output-directory "
                 "[native|gpridge] [maximum-iterations] [GP-fit-sites] "
                 "[reserved-history-sites] [amplitude-bohr] "
-                "[mass-force-tolerance] [fullring.con]");
+                "[mass-force-tolerance] [fullring.con] "
+                "[--native-probe-contraction=<value>]");
         const std::string dispersion = argv[5],
                           method = argc > 10 ? argv[10] : "gpridge";
         const double temperature = std::stod(argv[6]);
@@ -418,6 +443,11 @@ int main(int argc, char** argv)
         const double amplitude = argc > 14 ? std::stod(argv[14]) : .10;
         const double forceTolerance = argc > 15 ? std::stod(argv[15]) : 5e-9;
         const bool warmStartRequested = argc > 16;
+        if (!(probeContraction >= 0 && probeContraction < 1) ||
+            !std::isfinite(probeContraction) ||
+            (method == "native" && probeContraction > 0))
+            throw std::invalid_argument(
+                "A finite probe contraction in [0,1) requires GP search refinement");
         if ((dispersion != "none" && dispersion != "d3") ||
             (method != "native" && method != "gpridge") || !(temperature > 0) ||
             !std::isfinite(temperature) || nodes < 8 || nodes % 2 || !workers ||
@@ -456,6 +486,7 @@ int main(int argc, char** argv)
              {"nodes", nodes},
              {"workers", workers},
              {"search_method", method},
+             {"native_probe_contraction", probeContraction},
              {"gp_fit_sites", fitSites},
              {"reserved_history_sites", historySites},
              {"maximum_iterations_per_temperature", maximumIterations},
@@ -630,6 +661,46 @@ int main(int argc, char** argv)
         report["cooling"] = Json::array();
         PotentialPathResult solution;
         ReflectedSearchCache searchCache;
+        auto searchProfile = [&] {
+            Json profile{
+                {"native_probe_contraction", probeContraction},
+                {"native_search_probes", searchCache.probes()},
+                {"native_search_probes_accepted", searchCache.acceptedProbes()},
+                {"native_search_probes_reused", searchCache.reusedProbes()},
+                {"native_path_calls", store->calls() - referenceCalls},
+                {"native_path_analytic_hessian_calls",
+                 store->hessianCalls() - referenceHessians},
+                {"native_cache_hits_total", store->cacheHits()},
+                {"search_profile_scope",
+                 "cumulative path search; excludes physical prefactor"},
+                {"search_timer_overlap",
+                 "matrix assembly includes GP fits and curvature; preparation "
+                 "and application are components of GP curvature"}};
+            if (method == "gpridge") {
+                profile.update({
+                    {"search_factorizations", searchCache.factorizations()},
+                    {"search_matrix_reuses", searchCache.reuses()},
+                    {"search_kkt_solves", searchCache.solves()},
+                    {"search_merit_solves", searchCache.meritSolves()},
+                    {"search_matrix_assembly_seconds", searchCache.assemblySeconds()},
+                    {"search_factorization_seconds", searchCache.factorizationSeconds()},
+                    {"search_solve_seconds", searchCache.solveSeconds()},
+                    {"search_merit_algebra_seconds", searchCache.meritAlgebraSeconds()}});
+            }
+            if (learned) {
+                profile.update({
+                    {"gp_fits", learned->fits()},
+                    {"gp_fit_seconds", learned->fitSeconds()},
+                    {"gp_search_hessians", learned->searchHessians()},
+                    {"gp_reference_search_hessians", learned->referenceSearchHessians()},
+                    {"gp_native_curvature_reference", learned->hasSearchCurvatureReference()},
+                    {"gp_owned_observations", model->observations()},
+                    {"gp_search_curvature_seconds", learned->searchCurvatureSeconds()},
+                    {"gp_curvature_preparation_seconds", learned->curvaturePreparationSeconds()},
+                    {"gp_curvature_application_seconds", learned->curvatureApplicationSeconds()}});
+            }
+            return profile;
+        };
         std::size_t acceptedTotal = 0, attemptedTotal = 0;
         for (std::size_t stage = 0; stage < temperatures.size(); ++stage) {
             const double current = temperatures[stage];
@@ -639,6 +710,7 @@ int main(int argc, char** argv)
             options.forceTolerance = forceTolerance;
             options.maximumIterations = 1;
             options.nativeJacobianRefinement = method == "gpridge";
+            options.nativeJacobianProbeContraction = probeContraction;
             options.maximumStep = 10.;
             options.constraintTolerance = 1e-9;
             options.linearTolerance = 1e-7;
@@ -662,8 +734,13 @@ int main(int argc, char** argv)
                         points.push_back(metric.physical(point));
                     (void)store->batch(points, true);
                 }
-                solution = optimizeReflectedPotentialPath(
-                    folded, metric, search, gauge, options, &searchCache);
+                try {
+                    solution = optimizeReflectedPotentialPath(
+                        folded, metric, search, gauge, options, &searchCache);
+                } catch (...) {
+                    report.update(searchProfile());
+                    throw;
+                }
                 ++attemptedTotal;
                 acceptedTotal += solution.acceptedSteps;
                 stageAccepted += solution.acceptedSteps;
@@ -673,7 +750,8 @@ int main(int argc, char** argv)
                         "ring");
                 const auto checkpoint =
                     retainPath(output, stage, step, argv[2], saddle.molecule,
-                               solution, current);
+                               solution, current, searchProfile());
+                report.update(searchProfile());
                 report["last_checkpoint"] = checkpoint.filename().string();
                 report["actual_temperature_K"] = current;
                 report["full_force"] = solution.fullForce;
@@ -701,12 +779,14 @@ int main(int argc, char** argv)
                 throw std::runtime_error(
                     "A noncollapsed instanton below the static saddle action "
                     "is required");
-            report["cooling"].push_back(
-                {{"temperature_K", current},
-                 {"full_force", solution.fullForce},
-                 {"accepted_steps", stageAccepted},
-                 {"action_relative_to_reactant", solution.action}});
+            Json cooling = searchProfile();
+            cooling.update({{"temperature_K", current},
+                            {"full_force", solution.fullForce},
+                            {"accepted_steps", stageAccepted},
+                            {"action_relative_to_reactant", solution.action}});
+            report["cooling"].push_back(cooling);
         }
+        report.update(searchProfile());
         report["converged"] = true;
         report["native_path_calls"] = store->calls() - referenceCalls;
         report["native_path_analytic_hessian_calls"] =
