@@ -420,17 +420,22 @@ int main(int argc, char** argv)
                     gp.innerIterations = 500; gp.nativeRecoveryIterations = 8;
                     gp.geometricSurrogateForces = geometricForces;
                     gp.maximumProposalDisplacement = options.maximumStep;
+                    Json history = Json::array();
                     const auto optimized = optimizeGPLineIntegralNEB(seed, native, model, gp,
                         [&](const GPLineIntegralNEBResult& state) {
                             model.current = state.native.path; model.values = state.native.native;
-                            save(directory / "progress.json",
-                                 {{"outer_iterations", state.outerIterations},
-                                  {"native_gradient_calls", state.native.evaluations},
-                                  {"maximum_force", state.native.state.maximumForce},
-                                  {"endpoint_energy_error_Ha", state.native.state.endpointEnergyError}});
+                            Json point{{"outer_iterations", state.outerIterations},
+                                       {"native_gradient_calls", state.native.evaluations},
+                                       {"GP_refits", state.refits},
+                                       {"maximum_force", state.native.state.maximumForce},
+                                       {"endpoint_energy_error_Ha", state.native.state.endpointEnergyError}};
+                            history.push_back(point);
+                            save(directory / "progress.json", point);
                         });
                     result = optimized.native;
-                    extra = {{"GP_refits", optimized.refits},
+                    extra = {{"GP_outer_iterations", optimized.outerIterations},
+                             {"GP_native_progress", history},
+                             {"GP_refits", optimized.refits},
                              {"GP_surrogate_evaluations", optimized.surrogateEvaluations},
                              {"GP_fit_seconds", model.fitSeconds},
                              {"GP_owned_native_observations", model.model.observations()},
