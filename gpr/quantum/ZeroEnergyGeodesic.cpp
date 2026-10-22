@@ -191,6 +191,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
     };
     bool accepted=false;
     if(potential.propose)for(std::size_t modelTrial=0;modelTrial<2&&!accepted;++modelTrial){
+      state.evaluations=evaluations;state.batchEvaluations=batches;state.searchHessianEvaluations=hessians;
+      state.modelProposals=proposals;state.rejectedModelProposals=rejectedProposals;
       const auto proposed=potential.propose(state);
       if(!proposed.empty()){
         require(proposed.size()==state.path.size(),"Geodesic model proposal image count differs");
