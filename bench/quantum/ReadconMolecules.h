@@ -4,6 +4,7 @@
 #include <Eigen/Core>
 #include <dlfcn.h>
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 #include <vector>
 namespace gpr::quantum::bench {
@@ -15,15 +16,23 @@ struct Molecule {
 // the explicit coordinate conversion because XYZ comments have varied units.
 inline std::vector<Molecule> readMolecules(const char* library, const char* path,
                                          double coordinateScale) {
+#if defined(__GLIBC__)
+    void* handle = dlmopen(LM_ID_NEWLM, library, RTLD_NOW | RTLD_LOCAL);
+#else
     void* handle = dlopen(library, RTLD_NOW | RTLD_LOCAL);
+#endif
     if (!handle) throw std::runtime_error("Cannot load readcon geometry reader");
     struct Library {void* p; ~Library(){dlclose(p);}} guard{handle};
     auto read = reinterpret_cast<decltype(&readcon::rkr_read_all_frames_n_threads)>(dlsym(handle,"rkr_read_all_frames_n_threads"));
+    auto readOther = reinterpret_cast<decltype(&readcon::rkr_read_chemfiles)>(dlsym(handle,"rkr_read_chemfiles"));
+    auto hasOther = reinterpret_cast<decltype(&readcon::rkr_has_chemfiles_support)>(dlsym(handle,"rkr_has_chemfiles_support"));
     auto release = reinterpret_cast<decltype(&readcon::free_rkr_frame_array)>(dlsym(handle,"free_rkr_frame_array"));
     auto view = reinterpret_cast<decltype(&readcon::rkr_frame_to_c_frame)>(dlsym(handle,"rkr_frame_to_c_frame"));
     auto freeView = reinterpret_cast<decltype(&readcon::free_c_frame)>(dlsym(handle,"free_c_frame"));
     if(!read||!release||!view||!freeView)throw std::runtime_error("Incomplete readcon geometry interface");
-    std::uintptr_t count=0;auto frames=read(path,&count,1);
+    const bool con=std::filesystem::path(path).extension()==".con";
+    if(!con&&(!readOther||!hasOther||!hasOther()))throw std::runtime_error("readcon requires native chemfiles support for this geometry format");
+    std::uintptr_t count=0;auto frames=con?read(path,&count,1):readOther(path,&count);
     if(!frames||count==0)throw std::runtime_error("Cannot read molecular geometry");
     struct Frames {decltype(frames) p;std::uintptr_t n;decltype(release) free;~Frames(){free(p,n);}} owner{frames,count,release};
     std::vector<Molecule> result;
