@@ -12,6 +12,12 @@
 
 #include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/potentials/RgpotFactory.h"
+#ifdef RGPOT_HAS_UMA
+#include "rgpot/UmaPot/UmaPot.hpp"
+#endif
+#if defined(RGPOT_HAS_UMA) || defined(RGPOT_HAS_METATOMIC)
+#include <ATen/Parallel.h>
+#endif
 
 #ifdef USE_CAPNP
 #include <capnp/serialize.h>
@@ -41,6 +47,16 @@ TEST(RgpotFactory, SharedCatalogIncludesNativeAliases)
         }
     }
 }
+
+#ifdef RGPOT_HAS_UMA
+TEST(RgpotFactory, UmaAdvertisesItsNativeBatchEntryPoint)
+{
+    rgpot::UmaConfig config;
+    config.model_path = "unloaded.pt2";
+    rgpot::UmaPot backend(config);
+    EXPECT_TRUE(backend.caps().batched);
+}
+#endif
 
 #ifdef USE_CAPNP
 std::vector<unsigned char> configBytes(capnp::MessageBuilder& message)
@@ -98,6 +114,44 @@ TEST(RgpotFactory, RejectsMismatchedAndMalformedConfiguration)
     request.config = configBytes(message);
     EXPECT_THROW(pot::makeRgpotPotential(request), std::invalid_argument);
 }
+
+TEST(RgpotFactory, RejectsAnXtbAliasThatChangesTheConfiguredMethod)
+{
+    capnp::MallocMessageBuilder message;
+    message.initRoot<::PotentialConfig>().initXtb().setMethod("gfn1");
+    pot::RgpotRequest request;
+    request.potential = "gfn2";
+    request.config = configBytes(message);
+    EXPECT_THROW(pot::applyRgpotConfig(request), std::invalid_argument);
+    request.potential = "gfn1";
+    EXPECT_NO_THROW(pot::applyRgpotConfig(request));
+    request.potential = "xtb";
+    EXPECT_NO_THROW(pot::applyRgpotConfig(request));
+}
+
+#if defined(RGPOT_HAS_UMA) || defined(RGPOT_HAS_METATOMIC)
+TEST(RgpotFactory, TensorRuntimeUsesConfiguredCountsAndAcceptsRepeatedSetup)
+{
+    capnp::MallocMessageBuilder message;
+    auto config = message.initRoot<::PotentialConfig>().initUma();
+    config.setIntraopThreads(2);
+    config.setInteropThreads(1);
+    pot::RgpotRequest request;
+    request.potential = "uma";
+    request.config = configBytes(message);
+    pot::configureRgpotRuntime(request);
+    EXPECT_EQ(at::get_num_threads(), 2);
+    EXPECT_EQ(at::get_num_interop_threads(), 1);
+    EXPECT_NO_THROW(pot::configureRgpotRuntime(request));
+    config.setIntraopThreads(0);
+    request.config = configBytes(message);
+    pot::configureRgpotRuntime(request);
+    EXPECT_EQ(at::get_num_threads(), 2);
+    request.config.clear();
+    pot::configureRgpotRuntime(request);
+    EXPECT_EQ(at::get_num_threads(), 1);
+}
+#endif
 
 TEST(RgpotFactory, ExplicitOverridesReachTheEngineMessage)
 {
