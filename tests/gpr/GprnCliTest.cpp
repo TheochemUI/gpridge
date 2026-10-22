@@ -205,6 +205,29 @@ TEST(GprnCliTest, EnvironmentResidualsAreSelectable)
     EXPECT_FALSE(parseCli(5, argv.data()).gp_environment_residuals);
 }
 
+TEST(GprnCliTest, AtomicEnvironmentsAreExplicitAndRecorded)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-atomic-environments"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_FALSE(parseCli(5, argv.data()).gp_atomic_environments);
+    EXPECT_FALSE(gpr::neb::GPNEBConfig{}.atomic_environments);
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_TRUE(selected.gp_atomic_environments);
+    const auto provenance = cliArgLines(selected);
+    EXPECT_NE(std::find(provenance.begin(), provenance.end(),
+                        "gp_atomic_environments=true"),
+              provenance.end());
+    argv.back() = const_cast<char*>("false");
+    EXPECT_FALSE(parseCli(argv.size(), argv.data()).gp_atomic_environments);
+}
+
 TEST(GprnCliTest, RelativeNeighborhoodGraphIsExplicitlyOptIn)
 {
     std::array<char*, 7> argv = {

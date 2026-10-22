@@ -884,6 +884,30 @@ TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
 #endif
 }
 
+TEST(GprdCliTest, AtomicEnvironmentOptionReachesTheGp)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-atomic-environments"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_FALSE(parseCli(3, argv.data()).gp_atomic_environments);
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_TRUE(selected.gp_atomic_environments);
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+#if defined(GPR_USE_FEATOMIC)
+    applyGpCliOptions(selected, dimer);
+    EXPECT_TRUE(dimer.getGPRModel()->atomicEnvironmentModelEnabled());
+#else
+    EXPECT_THROW(applyGpCliOptions(selected, dimer), std::invalid_argument);
+#endif
+    argv.back() = const_cast<char*>("false");
+    EXPECT_FALSE(parseCli(argv.size(), argv.data()).gp_atomic_environments);
+}
+
 TEST(GprdCliTest, NwchemCliOptionsAreParsed)
 {
     std::array<char*, 17> argv = {

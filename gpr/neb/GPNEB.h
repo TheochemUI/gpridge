@@ -646,6 +646,7 @@ struct GPNEBConfig {
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     bool active_posterior_refits = false;
     bool environment_residuals = false;
+    bool atomic_environments = false;
     // Additive two-body correction candidate of the active refit.
     bool additive_pair_residuals = false;
     // Statistic of the residual energies the GP reverts to off its data.

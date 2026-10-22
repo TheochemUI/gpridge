@@ -230,6 +230,7 @@ trust metric, and training-chain seeding.
 | `--gp-environment-types <file>` | path | see description | Fixed atom environment types: one index, atomic number, and type per row. Preserves atomic numbers and selects the Cartesian pair kernel. |
 | `--gp-active-posterior <bool>` | bool | false | Fit active corrections to the retained full GP when minimum-mode predictions remain trusted. Default false. |
 | `--gp-environment-residuals <bool>` | bool | false | Enable active corrections and compare pair, SOAP and pair+SOAP using conditional NLML and whole-geometry LOO. Requires featomic. Default false. |
+| `--gp-atomic-environments <bool>` | bool | false | Fit the variational atomic-environment model, retaining all energies and moving-atom forces. Requires featomic. See [atomic environments](atomic_environments.md). |
 | `--gp-prior-mean-statistic <mean\|max>` | string | mean | Statistic of the residual training energies the GP reverts to away from its data. mean lets a surrogate relaxation find lower energy along every coordinate the rows never varied; max makes such extrapolation uphill so the band relaxes where the data supports it. Default mean. |
 | `--gp-additive-pair-residuals <bool>` | bool | false | Compare an additive two-body correction (one squared exponential per pair type on the inverse distance, summed over pairs) alone and on top of the pair correction in every active refit. One measured row then moves every pair of its type. Default false. |
 | `--gp-ff-prior-mean <bool>` | bool | false | Use a Morse force-field prior mean for the GP. |

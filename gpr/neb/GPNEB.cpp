@@ -8237,6 +8237,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setModelProfile(config.model_profile);
     gp.setActivePosteriorRefits(config.active_posterior_refits);
     gp.setEnvironmentResiduals(config.environment_residuals);
+    gp.setAtomicEnvironmentModel(config.atomic_environments);
     gp.setAdditivePairResiduals(config.additive_pair_residuals);
     gp.setPriorMeanStatistic(config.prior_mean_statistic);
     // The classic profiles reset the objective to NLML. An objective named
