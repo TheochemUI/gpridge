@@ -403,6 +403,9 @@ struct CliArgs {
     bool gp_nonperiodic = false;
     double gp_frozen_activation_distance =
         0.0;  // --gp-frozen-activation-distance
+    int nn_frozen = 0;
+    bool nn_auto = true;
+    bool evict_frozen = false;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
     bool gp_additive_pair_residuals = false;  // --gp-additive-pair-residuals
@@ -1054,6 +1057,15 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-frozen-activation-distance <angstrom>",
      "Radius around the moving atoms within which frozen atoms enter the "
      "kernel. Zero keeps the loader default of 5 A."},
+    {"GP model", "--nn-frozen <N>",
+     "Keep N frozen atoms nearest to any moving atom in the band. "
+     "Zero seeds the count from the initial activation radius."},
+    {"GP model", "--radius-only",
+     "Use monotonic radius activation instead of a radius-seeded nearest "
+     "neighbour count."},
+    {"GP model", "--evict-frozen",
+     "Return frozen atoms outside the activation radius to the inactive set. "
+     "An explicit positive --nn-frozen takes precedence."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
      "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
      "unbounded inverse distances for a molecule and, in a periodic "
@@ -1948,6 +1960,15 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
     doubleOpt("--gp-frozen-activation-distance",
               a.gp_frozen_activation_distance);
+    parser.add(Option("--nn-frozen").argName("N").handler(
+        [&a](std::string_view value) {
+            std::size_t consumed = 0;
+            a.nn_frozen = std::stoi(std::string(value), &consumed);
+            if (a.nn_frozen < 0 || consumed != value.size())
+                throw std::invalid_argument("--nn-frozen must be nonnegative");
+        }));
+    flagFalse("--radius-only", a.nn_auto);
+    parser.add(Option("--evict-frozen").handler([&a]() { a.evict_frozen = true; }));
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
     boolOpt("--gp-additive-pair-residuals", a.gp_additive_pair_residuals);
@@ -2225,6 +2246,9 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("gp_population_prior", cstr(a.gp_population_prior));
     add("gp_nonperiodic", bstr(a.gp_nonperiodic));
     add("gp_frozen_activation_distance", dstr(a.gp_frozen_activation_distance));
+    add("nn_frozen", std::to_string(a.nn_frozen));
+    add("nn_auto", bstr(a.nn_auto));
+    add("evict_frozen", bstr(a.evict_frozen));
     add("gp_manifold_chart", bstr(a.gp_manifold_chart));
     add("reactant_file", cstr(a.reactant_file));
     add("product_file", cstr(a.product_file));
@@ -2705,14 +2729,16 @@ makeGpSetup(
     int gp_report_level = 0, const char* product_path = nullptr,
     bool reactive_types = false, bool gp_nonperiodic = false,
     std::function<void(gpr::InputParameters&)> configure_parameters = {},
-    double frozen_activation_distance = 0.0)
+    double frozen_activation_distance = 0.0, int nn_frozen = 0,
+    bool nn_auto = true, bool evict_frozen = false)
 {
     return [reactant_path, environment_types_path, use_prune,
             scalapack_block_size, scalapack_nprow, profile_predict_mean,
             profile_energy_split, profile_gradient_split, gp_opt_tol,
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
             configure_parameters = std::move(configure_parameters),
-            frozen_activation_distance](gpr::InputParameters& params,
+            frozen_activation_distance, nn_frozen, nn_auto,
+            evict_frozen](gpr::InputParameters& params,
                                         gpr::AtomsConfiguration& atoms) {
         ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
@@ -2746,6 +2772,9 @@ makeGpSetup(
         // The loader activates the frozen atoms, so the radius is set first.
         if (frozen_activation_distance > 0.0)
             params.actdist_fro.value = frozen_activation_distance;
+        params.nn_frozen.value = nn_frozen;
+        params.nn_auto.value = nn_auto;
+        params.evict_frozen.value = evict_frozen;
         gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params,
                                                  product_cf, &reactive_atoms);
         if (product_cf) {
@@ -2770,6 +2799,10 @@ makeGpSetup(
         gpr::CanonicalDimerDefaultOptions dimer_defaults;
         dimer_defaults.report_level = gp_report_level;
         dimer_defaults.use_prune = use_prune;
+        dimer_defaults.actdist_fro = params.actdist_fro.value;
+        dimer_defaults.nn_frozen = nn_frozen;
+        dimer_defaults.nn_auto = nn_auto;
+        dimer_defaults.evict_frozen = evict_frozen;
         gpr::applyCanonicalReadconDimerDefaults(params, dimer_defaults);
 
         // Canonical GP defaults. These are the same hyperparameter
@@ -4255,7 +4288,8 @@ static int runGprn(int argc, char** argv)
             cli.profile_predict_mean, cli.profile_energy_split,
             cli.profile_gradient_split, cli.gp_opt_tol, cli.gp_report_level,
             cli.product_file, cli.gp_reactive_types, cli.gp_nonperiodic,
-            std::move(configure_parameters), cli.gp_frozen_activation_distance);
+            std::move(configure_parameters), cli.gp_frozen_activation_distance,
+            cli.nn_frozen, cli.nn_auto, cli.evict_frozen);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every
