@@ -220,6 +220,10 @@ void initializeAtomsConfiguration(
     if (!parameters.gp_nonperiodic.value)
         geometry::copyMicLattice(atoms_config.cell,
                                  parameters.cell_dimensions.value);
+    geometry::zeroOpenAxes(atoms_config.cell,
+                           {parameters.cell_periodic.value[0] != 0,
+                            parameters.cell_periodic.value[1] != 0,
+                            parameters.cell_periodic.value[2] != 0});
     problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
                                       atoms_config);
     // Default policy: hold the active set at the radius-seeded size with the
