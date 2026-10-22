@@ -62,14 +62,11 @@ int main(int argc,char** argv){try{
         temperatures.push_back(std::max(temperature,current-(current>200.?25.:10.)));
     }
     AmplitudeContinuationResult result;nlohmann::json cooling=nlohmann::json::array();
-    double actualTemperature=startTemperature;bool reflected=false;bool firstTemperature=true;
+    double actualTemperature=startTemperature;bool reflected=false;
     for(const double current:temperatures){
         actualTemperature=current;options.path.duration=1/(kb*current);
         constraints.target.setZero();for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
-        if(firstTemperature){
-            result=continuePotentialPathAmplitude(initial,metric,native,{M::Identity(18,18),V::Zero(18)},constraints,options);
-            firstTemperature=false;
-        }else{
+        {
             const std::size_t half=n/2;std::vector<V> folded;V stacked(half*18),stackMass(half*18);
             for(std::size_t j=0;j<half;++j){
                 folded.push_back(reflected?initial[j]:V(.5*(initial[j]+initial[j+1])));
@@ -82,7 +79,7 @@ int main(int argc,char** argv){try{
             AmplitudeSample sample;sample.path=std::move(path);result.samples.push_back(std::move(sample));reflected=true;
         }
         nlohmann::json point{{"temperature_K",current},{"converged",result.converged},{"failure",result.failure},
-            {"path_chart",reflected?"time-reflected half ring":"full-ring amplitude continuation"},
+            {"path_chart","time-reflected half ring"},
             {"native_gradient_calls",oracle.gradientCalls()-referenceGradientCalls}};
         if(!result.samples.empty())point["full_force"]=result.solution().fullForce;
         cooling.push_back(point);save("cooling.json",cooling);
