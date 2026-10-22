@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+#include "gpr/potentials/CbeMethaneOracle.h"
+#include "gpr/quantum/AmplitudeContinuation.h"
+#include "MolecularStationarity.h"
+#include "ReadconMolecules.h"
+#include <nlohmann/json.hpp>
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <numbers>
+using namespace gpr::quantum;
+using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
+int main(int argc,char** argv){try{
+    if(argc!=8)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr");
+    const double temperature=std::stod(argv[4]),amplitude=std::stod(argv[7]);const std::size_t n=std::stoul(argv[5]);
+    if(!(temperature>0)||n<8||n%2||!(amplitude>0))throw std::invalid_argument("Positive temperature/amplitude and even node count at least eight required");
+    const std::filesystem::path output=argv[6];if(!std::filesystem::create_directory(output))throw std::invalid_argument("New benchmark output directory required");
+    auto frames=bench::readMolecules(argv[2],argv[3],1/.529177210903);const auto& molecule=frames.at(0);
+    if(molecule.numbers!=std::vector<int>{1,6,1,1,1,1})throw std::invalid_argument("CBE requires the native H,C,H,H,H,H atom order");
+    const V masses=1822.888486209*molecule.masses;
+    gpr::potentials::CbeMethaneOracle oracle(argv[1]);PathPotential native;
+    native.evaluate=[&](const V& x){return oracle.evaluate(x);};
+    native.hessian=[&](const V& x){return bench::nativeForceHessian(x,native);};
+    const auto start=std::chrono::steady_clock::now();
+    const auto saddle=bench::refineMolecularStationaryPoint(molecule.positions,masses,native);
+    auto save=[&](const std::string& name,const nlohmann::json& data){std::ofstream file(output/name);file<<data.dump(2)<<'\n';if(!file)throw std::runtime_error("Cannot retain molecular benchmark record");};
+    save("saddle.json",{{"converged",saddle.converged},{"failure",saddle.failure},{"energy_Ha",saddle.energy},
+        {"gradient_norm_Ha_Bohr",saddle.gradient.norm()},{"iterations",saddle.iterations},
+        {"positions_bohr",std::vector<double>(saddle.x.data(),saddle.x.data()+saddle.x.size())},
+        {"mass_eigenvalues",std::vector<double>(saddle.internalEigenvalues.data(),saddle.internalEigenvalues.data()+saddle.internalEigenvalues.size())},
+        {"gradient_calls",oracle.gradientCalls()},{"energy_calls",oracle.energyCalls()}});
+    if(!saddle.converged)throw std::runtime_error(saddle.failure);
+    if((saddle.internalEigenvalues.array()<0).count()!=1)throw std::runtime_error("Native molecular reference must have index one");
+    const double kb=3.166811563455557e-6,duration=1/(kb*temperature);
+    const double crossover=std::sqrt(-saddle.internalEigenvalues[0])/(2*std::numbers::pi*kb);
+    if(temperature>=crossover)throw std::invalid_argument("Native temperature must lie below the measured crossover");
+    const auto referenceGradientCalls=oracle.gradientCalls(),referenceEnergyCalls=oracle.energyCalls();
+    MassMetric metric(masses,saddle.x);const V direction=saddle.internalModes.col(0);
+    const M rigid=bench::molecularRigidModes(saddle.x,masses);const auto r=rigid.cols();
+    const double physicalScale=direction.cwiseQuotient(metric.roots()).cwiseAbs().maxCoeff();
+    std::vector<V> initial;PathConstraints constraints;constraints.target=V::Zero(r+2);
+    for(std::size_t j=0;j<n;++j){const double angle=2*std::numbers::pi*j/n;
+        initial.push_back((amplitude/physicalScale)*std::cos(angle)*direction);
+        M normals= M::Zero(masses.size(),r+2);normals.leftCols(r)=rigid/std::sqrt(double(n));
+        normals.col(r)=std::sin(angle)*direction/std::sqrt(n/2.);
+        normals.col(r+1)=std::cos(angle)*direction/std::sqrt(n/2.);
+        constraints.normals.push_back(normals);constraints.target+=normals.transpose()*initial.back();
+    }
+    AmplitudeContinuationOptions options;options.path.duration=duration;options.path.energyShift=saddle.energy;
+    options.path.forceTolerance=5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
+    options.path.constraintTolerance=1e-9;options.path.linearTolerance=1e-7;
+    options.maximumSamples=20;
+    const auto result=continuePotentialPathAmplitude(initial,metric,native,{M::Identity(18,18),V::Zero(18)},constraints,options);
+    nlohmann::json samples=nlohmann::json::array();
+    for(const auto& sample:result.samples)samples.push_back({{"coordinate",sample.coordinate},
+        {"full_force",sample.path.fullForce},{"conditional_force",sample.path.conditionalForce},
+        {"action_over_hbar",sample.path.actionOverHbar},{"failure",sample.path.failure},
+        {"evaluations",sample.path.evaluations},{"hessian_evaluations",sample.path.hessianEvaluations}});
+    nlohmann::json report{{"temperature_K",temperature},{"nodes",n},{"crossover_K",crossover},
+      {"converged",result.converged},{"failure",result.failure},{"samples",samples},
+      {"native_rate_computed",false},{"native_path_gradient_calls",oracle.gradientCalls()-referenceGradientCalls},
+      {"native_path_energy_calls",oracle.energyCalls()-referenceEnergyCalls},
+      {"reference_gradient_calls",referenceGradientCalls},{"reference_energy_calls",referenceEnergyCalls},
+      {"seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()}};
+    if(!result.samples.empty()){
+        const auto& solution=result.solution();report["full_force"]=solution.fullForce;
+        report["action_relative_to_saddle"]=solution.action;report["selected"]=result.selected;
+        nlohmann::json ring=nlohmann::json::array();for(const auto& x:solution.physicalPath)ring.push_back(std::vector<double>(x.data(),x.data()+x.size()));
+        save("ring.json",{{"positions_bohr",ring},{"atom_order",molecule.numbers},{"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())}});
+    }
+    save("native-path.json",report);std::cout<<report.dump(2)<<'\n';return result.converged?0:1;
+}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
