@@ -8990,6 +8990,22 @@ GPNEBResult runGpOieNeb(
         local_training_obs.clear();
     }
 
+    const auto update_frozen_environment = [&]() {
+        if (atoms_config.atoms_froz_active.type.size() == 0 &&
+            atoms_config.atoms_froz_inactive.type.size() == 0)
+            return false;
+        gpr::Coord band(path.numImages(), path.image(0).positions.size());
+        for (int i = 0; i < path.numImages(); ++i)
+            band.row(i) = path.image(i).positions.transpose();
+        if (session) return session->updateFrozenEnvironment(band);
+        aux::ProblemSetUp setup;
+        const bool changed = setup.activateFrozenAtoms(
+            band, parameters.actdist_fro.value, atoms_config);
+        if (changed) gp.updateConfiguration(atoms_config);
+        return changed;
+    };
+    (void)update_frozen_environment();
+
     // Per-image prediction: an always-on precision-weighted
     // partial pool of the global GP and image i's per-image GP.
     // Each posterior is weighted by its inverse variance, so where
@@ -9939,6 +9955,21 @@ GPNEBResult runGpOieNeb(
             : config.max_outer_iter;
     detail::OffBandResidualGuard off_band_residual_guard;
     for (int outer = 0; outer < outer_budget; ++outer) {
+        if (update_frozen_environment()) {
+            if (session) {
+                session->refitGP(true);
+            } else {
+                gp.setHyperparameters(training_obs, atoms_config, true, true, true);
+                gp.optimize(training_obs);
+            }
+            ++result.hyperparameter_refits;
+            trust.setAtomsConfiguration(atoms_config);
+            image_trust.setAtomsConfiguration(atoms_config);
+            measured_variance_calibration = 1.0;
+            if (scalefree_trust_enabled && training_obs.R.rows() >= 2)
+                sftr.initFromTrainingSpread(detail::emdMedianPairwiseDistance(
+                    training_obs.R, atoms_config));
+        }
         // Soft geodesic heat prior: hand the session the live band
         // as the reference path; the next cadence refit
         // evidence-fits the additive amplitude against the current

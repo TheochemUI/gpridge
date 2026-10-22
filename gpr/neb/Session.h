@@ -46,6 +46,7 @@
 #include "OieOracleConsensus.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
+#include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
 
@@ -298,6 +299,14 @@ struct ActiveLearningSession {
         [[nodiscard]] const gpr::Observation& observations() const
         {
             return observations_;
+        }
+
+        void updateConfiguration(const gpr::AtomsConfiguration& configuration)
+        {
+            if (gp_) gp_->updateConfiguration(configuration);
+            ++surrogate_revision_;
+            ++geometry_prior_revision_;
+            invalidateMaterialization();
         }
 
         void setInternalCoordinateChart(
@@ -955,6 +964,31 @@ struct ActiveLearningSession {
         gp_setup(input_parameters, atoms_config);
         gp.initialize(input_parameters, atoms_config);
         initialised = true;
+    }
+
+    /// Select one frozen environment over every image, retaining physical
+    /// observations and invalidating models that depend on its pair features.
+    bool updateFrozenEnvironment(const gpr::Coord& band)
+    {
+        if (!initialised) initialise();
+        if (!initialised ||
+            (atoms_config.atoms_froz_active.type.size() == 0 &&
+             atoms_config.atoms_froz_inactive.type.size() == 0))
+            return false;
+        auto selected = atoms_config;
+        aux::ProblemSetUp setup;
+        if (!setup.activateFrozenAtoms(band, input_parameters.actdist_fro.value,
+                                        selected))
+            return false;
+        parkActiveModelBeforeSwitch(-1);
+        atoms_config = std::move(selected);
+        gp.updateConfiguration(atoms_config);
+        for (auto& model: image_models) model.updateConfiguration(atoms_config);
+        gp_model_ready_ = false;
+        kernel_requires_refit_ = true;
+        ++global_surrogate_revision_;
+        markActiveModel(-1);
+        return true;
     }
 
     /// Allocate per-image local GPs sized to the NEB chain. Each
