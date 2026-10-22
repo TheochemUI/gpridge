@@ -17,12 +17,17 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>14)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction]");
+    if(argc<8||argc>15)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
     const std::string massConvention=argc>=13?argv[12]:"readcon";
     const double probeContraction=argc>=14?std::stod(argv[13]):0.;
+    const std::string searchAlgebra=argc>=15?argv[14]:"dense";
+    if(searchAlgebra!="dense"&&searchAlgebra!="sparse")
+        throw std::invalid_argument("Explicit dense or sparse search algebra required");
+    if(searchAlgebra=="sparse"&&searchMethod=="native")
+        throw std::invalid_argument("Sparse search algebra requires search-curvature refinement");
     if(!(probeContraction>=0&&probeContraction<1)||!std::isfinite(probeContraction)||
        (searchMethod=="native"&&probeContraction>0))
         throw std::invalid_argument("A finite probe contraction in [0,1) requires search-curvature refinement");
@@ -122,10 +127,18 @@ int main(int argc,char** argv){try{
     options.maximumSamples=20;options.path.nativeJacobianRefinement=searchMethod!="native";
     options.path.nativeJacobianProbeContraction=probeContraction;
     ReflectedSearchCache searchCache;
+    searchCache.useSparseSolver(searchAlgebra=="sparse");
     auto appendSearchProfile=[&](nlohmann::json& record){
         record["native_probe_contraction"]=probeContraction;
+        record["search_algebra"]=searchAlgebra;
         if(options.path.nativeJacobianRefinement){
             record["search_factorizations"]=searchCache.factorizations();
+            record["search_sparse_factorizations"]=searchCache.sparseFactorizations();
+            record["search_sparse_dense_fallbacks"]=searchCache.sparseDenseFallbacks();
+            record["search_sparse_factor_active"]=searchCache.usingSparseSolver();
+            record["search_sparse_fallback_reason"]=searchCache.sparseFallbackReason();
+            record["search_equation_residual_checks"]=searchCache.searchResidualChecks();
+            record["search_equation_residual_seconds"]=searchCache.searchResidualCheckSeconds();
             record["search_matrix_reuses"]=searchCache.reuses();
             record["search_kkt_solves"]=searchCache.solves();
             record["search_merit_solves"]=searchCache.meritSolves();
@@ -144,7 +157,7 @@ int main(int argc,char** argv){try{
             record["gp_curvature_application_seconds"]=learned->curvatureApplicationSeconds();
         }
         record["search_profile_scope"]="cumulative path search; excludes physical prefactor";
-        record["search_timer_overlap"]="matrix assembly includes GP fits and curvature; preparation and application are components of GP curvature";
+        record["search_timer_overlap"]="matrix assembly includes GP fits and curvature; preparation and application are components of GP curvature; search solve includes original-matrix residual checks and any solve-triggered dense fallback";
     };
     const double startTemperature=std::min(temperature>=300.?temperature:std::min(300.,.9*crossover),crossover);
     std::vector<double> temperatures{startTemperature};
