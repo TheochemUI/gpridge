@@ -54,7 +54,10 @@ struct AtomicInducingPosterior::Impl {
         std::map<int, Eigen::Index> species_index;
     };
     struct Environment {
-        AtomicEnvironments atoms;
+        std::vector<int> atomic_numbers;
+        Matrix values;
+        std::vector<Matrix> jacobians;
+        // Jacobian rows map to Cartesian coordinates through support.
         std::vector<std::vector<Eigen::Index>> support;
     };
     struct Statistics {
@@ -157,14 +160,20 @@ struct AtomicInducingPosterior::Impl {
     Environment cacheEnvironment(AtomicEnvironments environment) const
     {
         validateEnvironment(environment);
-        Environment result{std::move(environment), {}};
-        result.support.resize(result.atoms.jacobians.size());
-        for (std::size_t atom = 0; atom < result.atoms.jacobians.size();
-             ++atom) {
-            const auto& jacobian = result.atoms.jacobians[atom];
+        Environment result{std::move(environment.atomic_numbers),
+                           std::move(environment.values), {}, {}};
+        result.support.resize(environment.jacobians.size());
+        result.jacobians.reserve(environment.jacobians.size());
+        for (std::size_t atom = 0; atom < environment.jacobians.size(); ++atom) {
+            const auto& jacobian = environment.jacobians[atom];
+            auto& support = result.support[atom];
             for (Eigen::Index row = 0; row < jacobian.rows(); ++row)
                 if ((jacobian.row(row).array() != 0.0).any())
-                    result.support[atom].push_back(row);
+                    support.push_back(row);
+            Matrix compact(support.size(), jacobian.cols());
+            for (std::size_t row = 0; row < support.size(); ++row)
+                compact.row(row) = jacobian.row(support[row]);
+            result.jacobians.push_back(std::move(compact));
         }
         return result;
     }
@@ -262,7 +271,7 @@ struct AtomicInducingPosterior::Impl {
                                   const Parameters& params,
                                   bool derivatives) const
     {
-        const auto& environment = cached.atoms;
+        const auto& environment = cached;
         const Eigen::Index m = basis.values.rows(), d = dimensions();
         const Eigen::Index count = derivatives ? 2 + species.size() : 1;
         std::vector<Matrix> rows(count, Matrix::Zero(d + 1, m));
@@ -282,10 +291,12 @@ struct AtomicInducingPosterior::Impl {
                 const auto derivative = 1 + params.species_index.at(element);
                 if (derivatives)
                     rows[derivative](0, center) += value * distance;
-                for (const Eigen::Index row: cached.support[atom]) {
+                for (std::size_t index = 0;
+                     index < cached.support[atom].size(); ++index) {
+                    const Eigen::Index row = cached.support[atom][index];
                     const double gradient =
                         -value * inverse *
-                        environment.jacobians[atom].row(row).dot(delta);
+                        environment.jacobians[atom].row(index).dot(delta);
                     rows[0](row + 1, center) += gradient;
                     if (derivatives)
                         rows[derivative](row + 1, center) +=
@@ -302,7 +313,7 @@ struct AtomicInducingPosterior::Impl {
                                       const Parameters& params,
                                       bool derivatives) const
     {
-        const auto& environment = cached.atoms;
+        const auto& environment = cached;
         const Eigen::Index d = dimensions();
         std::vector<Vector> diagonal(derivatives ? 2 + species.size() : 1,
                                      Vector::Zero(d + 1));
@@ -334,8 +345,8 @@ struct AtomicInducingPosterior::Impl {
                         continue;
                     }
                     const Eigen::Index row = left[ia];
-                    const auto ja = environment.jacobians[a].row(row);
-                    const auto jb = environment.jacobians[b].row(row);
+                    const auto ja = environment.jacobians[a].row(ia);
+                    const auto jb = environment.jacobians[b].row(ib);
                     const double direct = value * inverse * ja.dot(jb);
                     const double product = value * inverse * inverse *
                                            ja.dot(delta) * jb.dot(delta);
@@ -350,6 +361,38 @@ struct AtomicInducingPosterior::Impl {
             }
         if (derivatives) diagonal[1] = diagonal[0];
         return diagonal;
+    }
+
+    Matrix priorBlock(const Environment& left, const Environment& right,
+                      const Parameters& params) const
+    {
+        Matrix block = Matrix::Zero(dimensions() + 1, dimensions() + 1);
+        for (Eigen::Index a = 0; a < left.values.rows(); ++a)
+            for (Eigen::Index b = 0; b < right.values.rows(); ++b) {
+                const int element = left.atomic_numbers[a];
+                if (element != right.atomic_numbers[b]) continue;
+                const double length = params.lengths.at(element);
+                const double inverse = 1.0 / (length * length);
+                const Vector delta =
+                    (left.values.row(a) - right.values.row(b)).transpose();
+                const double value = params.magnitude *
+                    std::exp(-0.5 * inverse * delta.squaredNorm());
+                const auto& ja = left.jacobians[a];
+                const auto& jb = right.jacobians[b];
+                const Vector dl = ja * delta, dr = jb * delta;
+                const Matrix gradients = value * inverse *
+                    (ja * jb.transpose() - inverse * dl * dr.transpose());
+                block(0, 0) += value;
+                for (std::size_t i = 0; i < left.support[a].size(); ++i) {
+                    const Eigen::Index row = 1 + left.support[a][i];
+                    block(row, 0) -= value * inverse * dl(i);
+                    for (std::size_t j = 0; j < right.support[b].size(); ++j)
+                        block(row, 1 + right.support[b][j]) += gradients(i, j);
+                }
+                for (std::size_t j = 0; j < right.support[b].size(); ++j)
+                    block(0, 1 + right.support[b][j]) += value * inverse * dr(j);
+            }
+        return block;
     }
 
     Statistics statistics(const Parameters& params,
@@ -657,6 +700,15 @@ Eigen::Index AtomicInducingPosterior::inducingCount() const noexcept
 {
     return impl_->basis.values.rows();
 }
+std::size_t AtomicInducingPosterior::cachedJacobianElements() const noexcept
+{
+    std::size_t elements = 0;
+    for (const auto& [index, environment]: impl_->local_environments)
+        for (const auto& jacobian: environment.jacobians)
+            elements += static_cast<std::size_t>(jacobian.size());
+    return elements;
+}
+
 double AtomicInducingPosterior::inverseCartesianLengthScale(
     const Eigen::VectorXd& position) const
 {
@@ -664,11 +716,11 @@ double AtomicInducingPosterior::inverseCartesianLengthScale(
     double inverse_length = 0.0;
     for (std::size_t atom = 0; atom < environment.support.size(); ++atom) {
         double norm = 0.0;
-        for (const Eigen::Index row: environment.support[atom])
-            norm = std::hypot(norm,
-                environment.atoms.jacobians[atom].row(row).norm());
+        const auto& jacobian = environment.jacobians[atom];
+        for (Eigen::Index row = 0; row < jacobian.rows(); ++row)
+            norm = std::hypot(norm, jacobian.row(row).norm());
         inverse_length = std::max(inverse_length, norm /
-            impl_->fitted_parameters.lengths.at(environment.atoms.atomic_numbers[atom]));
+            impl_->fitted_parameters.lengths.at(environment.atomic_numbers[atom]));
     }
     if (!std::isfinite(inverse_length))
         throw std::runtime_error("atomic Cartesian length scale is not finite");
@@ -733,10 +785,8 @@ void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
     covariance.resize(n * (d + 1), n * (d + 1));
     for (Eigen::Index i = 0; i < n; ++i)
         for (Eigen::Index j = 0; j <= i; ++j) {
-            const Matrix block = SpeciesEnvironmentKernel::energyGradientBlock(
-                environments[i].atoms, environments[j].atoms,
-                impl_->fitted_parameters.lengths,
-                impl_->fitted_parameters.magnitude);
+            const Matrix block = impl_->priorBlock(
+                environments[i], environments[j], impl_->fitted_parameters);
             for (Eigen::Index a = 0; a <= d; ++a)
                 for (Eigen::Index b = 0; b <= d; ++b) {
                     covariance(a * n + i, b * n + j) = block(a, b);
@@ -773,24 +823,31 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
             impl_->inducing_lower);
         inducing.noalias() += cross.transpose() * local;
         projected.emplace_back();
-        for (const auto& jacobian: environments.back().atoms.jacobians)
-            projected.back().push_back(jacobian.transpose() * local.tail(d));
+        const auto& environment = environments.back();
+        for (std::size_t atom = 0; atom < environment.jacobians.size(); ++atom) {
+            const auto& support = environment.support[atom];
+            Vector selected(support.size());
+            for (std::size_t index = 0; index < support.size(); ++index)
+                selected(index) = local(1 + support[index]);
+            projected.back().push_back(
+                environment.jacobians[atom].transpose() * selected);
+        }
     }
     long double prior = 0.0L;
     for (Eigen::Index i = 0; i < n; ++i)
         for (Eigen::Index j = 0; j < n; ++j)
-            for (Eigen::Index a = 0; a < environments[i].atoms.values.rows();
+            for (Eigen::Index a = 0; a < environments[i].values.rows();
                  ++a)
                 for (Eigen::Index b = 0;
-                     b < environments[j].atoms.values.rows(); ++b) {
-                    const int element = environments[i].atoms.atomic_numbers[a];
-                    if (element != environments[j].atoms.atomic_numbers[b])
+                     b < environments[j].values.rows(); ++b) {
+                    const int element = environments[i].atomic_numbers[a];
+                    if (element != environments[j].atomic_numbers[b])
                         continue;
                     const double length =
                         impl_->fitted_parameters.lengths.at(element);
                     const double inverse = 1.0 / (length * length);
-                    const Vector delta = (environments[i].atoms.values.row(a) -
-                                          environments[j].atoms.values.row(b))
+                    const Vector delta = (environments[i].values.row(a) -
+                                          environments[j].values.row(b))
                                              .transpose();
                     const double kernel =
                         impl_->fitted_parameters.magnitude *
