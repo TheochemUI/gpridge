@@ -21,6 +21,7 @@
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/ExactSum.h"
+#include "gpr/linalg/MpiCollectives.h"
 #include "gpr/ml/BlockOwnership.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -2572,7 +2573,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     const int mpi_rank = 0, mpi_np = 1;
 #endif
 
-    bool pair_tiles_used = false;
+    [[maybe_unused]] bool pair_tiles_used = false;
     const bool local_ok = [&]() {
         if (!geom.valid || sexpat_cov_func == nullptr) return false;
         if (geom.n != x.rows() || ind_Ddim.size() != x.rows()) return false;
