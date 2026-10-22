@@ -266,11 +266,13 @@ struct CliArgs {
     int lbfgs_memory = 20;         // --neb-lbfgs-memory
     double gp_local_fraction = 0.1;     // --gp-local-fraction
     double gp_local_radius = 0.0;       // --gp-local-radius
-    int gp_local_window = 48;           // --gp-local-window
+    int gp_local_window = 32;           // --gp-local-window
     double gp_local_trust = 0.3;        // --gp-local-trust
-    int gp_local_inner_max = 60;        // --gp-local-inner-max
+    int gp_local_inner_max = 40;        // --gp-local-inner-max
     int gp_local_refit_iters = 6;       // --gp-local-refit-iters
     bool gp_local_sweep = false;        // --gp-local-sweep
+    int gp_local_refit_every = 0;       // --gp-local-refit-every
+    double gp_local_noise = 1e-3;       // --gp-local-noise
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
 #else
@@ -1075,14 +1077,20 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: moving atoms within this distance of a selected atom join "
      "the polished set. Default 0 (displacement selection only)."},
     {"GP model", "--gp-local-window <N>",
-     "gp_local: retained observations in the local model. Default 48."},
+     "gp_local: retained observations in the local model. Default 32."},
     {"GP model", "--gp-local-trust <angstrom>",
      "gp_local: largest polish displacement per image from the stepped "
      "band, adapted by the measured energy error. Default 0.3."},
     {"GP model", "--gp-local-inner-max <N>",
-     "gp_local: quasi-Newton iterations per polish. Default 60."},
+     "gp_local: quasi-Newton iterations per polish. Default 40."},
     {"GP model", "--gp-local-refit-iters <N>",
      "gp_local: marginal-likelihood iterations per outer refit. Default 6."},
+    {"GP model", "--gp-local-refit-every <N>",
+     "gp_local: likelihood refits after the seed fit, every N outer "
+     "iterations. Default 0 (seeded hyperparameters stay)."},
+    {"GP model", "--gp-local-noise <sigma>",
+     "gp_local: standard deviation of the energy and gradient channels of "
+     "the local model. Default 1e-3."},
     {"GP model", "--gp-local-sweep <bool>",
      "gp_local: measure every image after each polish instead of the worst "
      "image only. Default false."},
@@ -1937,6 +1945,8 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--gp-local-inner-max", a.gp_local_inner_max);
     intOpt("--gp-local-refit-iters", a.gp_local_refit_iters);
     boolOpt("--gp-local-sweep", a.gp_local_sweep);
+    intOpt("--gp-local-refit-every", a.gp_local_refit_every);
+    doubleOpt("--gp-local-noise", a.gp_local_noise);
     doubleOpt("--neb-lbfgs-inverse-curvature", a.lbfgs_inverse_curvature);
     doubleOpt("--neb-lbfgs-finite-difference", a.lbfgs_finite_difference);
     boolOpt("--neb-lbfgs-auto-scale", a.lbfgs_auto_scale);
@@ -3337,6 +3347,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_inner_max = cli.gp_local_inner_max;
     config.gp_local_refit_iters = cli.gp_local_refit_iters;
     config.gp_local_sweep = cli.gp_local_sweep;
+    config.gp_local_refit_every = cli.gp_local_refit_every;
+    config.gp_local_noise = cli.gp_local_noise;
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {
         std::cerr

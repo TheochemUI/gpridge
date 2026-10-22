@@ -820,16 +820,21 @@ struct GPNEBConfig {
     // (0 keeps the displacement selection alone).
     double gp_local_radius = 0.0;
     // Retained observations in the local model; older ones leave first.
-    int gp_local_window = 48;
+    int gp_local_window = 32;
     // Largest displacement of a polished image from the band step that
     // preceded the polish, per image, in the local subspace (Angstrom).
     double gp_local_trust = 0.3;
     // Inner quasi-Newton iterations of one polish.
-    int gp_local_inner_max = 60;
+    int gp_local_inner_max = 40;
     // Marginal-likelihood iterations per outer refit (0 keeps the seed).
     int gp_local_refit_iters = 6;
     // Polish exit: local band force below this multiple of conv_tol.
     double gp_local_inner_tol_factor = 0.3;
+    // Likelihood refits after the seed fit, every this many outers
+    // (0 keeps the seeded hyperparameters).
+    int gp_local_refit_every = 0;
+    // Standard deviation of the energy and gradient channels.
+    double gp_local_noise = 1e-3;
     // Measure every image after each polish instead of one image per
     // outer iteration.
     bool gp_local_sweep = false;
