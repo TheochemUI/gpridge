@@ -1603,11 +1603,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             using OptType = std::decay_t<decltype(opt)>;
             if constexpr (kIsScgLike<OptType>) {
                 auto settings = optimizer_settings;
-                settings.common.max_iter = 0;
                 opt.setAlgorithmSettings(settings);
             } else if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
                 auto settings = optimizer_settings;
-                settings.common.max_iter = 0;
                 opt.setAlgorithmSettings(settings);
             }
 #ifdef USE_CERES
