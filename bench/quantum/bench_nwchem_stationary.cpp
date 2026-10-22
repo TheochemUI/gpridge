@@ -48,5 +48,7 @@ int main(int argc,char** argv){try{
     const auto report=record(result,"stationary.json");std::cout<<report.dump(2)<<'\n';
     if(!result.converged)throw std::runtime_error(result.failure);
     if((result.internalEigenvalues.array()<0).count()!=(role=="saddle"?1:0))throw std::runtime_error("Native reference has the wrong stationary index");
+    molecule.positions=result.x;
+    gpr::quantum::bench::writeIsolatedMoleculeCon(argv[2],output/"stationary.con",molecule,.529177210903);
     return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}
