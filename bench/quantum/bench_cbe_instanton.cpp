@@ -12,7 +12,7 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc!=8)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr");
+    if(argc!=8&&argc!=9)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance]");
     const double temperature=std::stod(argv[4]),amplitude=std::stod(argv[7]);const std::size_t n=std::stoul(argv[5]);
     if(!(temperature>0)||n<8||n%2||!(amplitude>0))throw std::invalid_argument("Positive temperature/amplitude and even node count at least eight required");
     const std::filesystem::path output=argv[6];if(!std::filesystem::create_directory(output))throw std::invalid_argument("New benchmark output directory required");
@@ -48,7 +48,7 @@ int main(int argc,char** argv){try{
         constraints.normals.push_back(normals);constraints.target+=normals.transpose()*initial.back();
     }
     AmplitudeContinuationOptions options;options.path.duration=duration;options.path.energyShift=saddle.energy;
-    options.path.forceTolerance=5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
+    options.path.forceTolerance=argc==9?std::stod(argv[8]):5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
     options.path.constraintTolerance=1e-9;options.path.linearTolerance=1e-7;
     options.maximumSamples=20;
     const auto result=continuePotentialPathAmplitude(initial,metric,native,{M::Identity(18,18),V::Zero(18)},constraints,options);
@@ -58,6 +58,7 @@ int main(int argc,char** argv){try{
         {"action_over_hbar",sample.path.actionOverHbar},{"failure",sample.path.failure},
         {"evaluations",sample.path.evaluations},{"hessian_evaluations",sample.path.hessianEvaluations}});
     nlohmann::json report{{"temperature_K",temperature},{"nodes",n},{"crossover_K",crossover},
+      {"mass_force_tolerance",options.path.forceTolerance},
       {"converged",result.converged},{"failure",result.failure},{"samples",samples},
       {"native_rate_computed",false},{"native_path_gradient_calls",oracle.gradientCalls()-referenceGradientCalls},
       {"native_path_energy_calls",oracle.energyCalls()-referenceEnergyCalls},
