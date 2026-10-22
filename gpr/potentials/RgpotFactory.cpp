@@ -9,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -16,6 +17,10 @@
 
 #include "AotiPackageIsa.h"
 #include "RgpotAbi.h"
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+#include <ATen/Context.h>
+#include <ATen/Parallel.h>
+#endif
 #if __has_include("rgpot/CuH2/CuH2Pot.hpp")
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #define GPR_FACTORY_CUH2_CPP 1
@@ -745,6 +750,28 @@ void applyRgpotConfig(RgpotRequest& request)
     }
 }
 
+void configureRgpotRuntime(const RgpotRequest& request)
+{
+    const auto name = canonicalRgpotName(request.potential);
+    if (name != "uma" && name != "metatomic") return;
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+    Parameters parameters(request);
+    const int intra = parameters.get("intraop_threads", 1);
+    const int inter = parameters.get("interop_threads", 1);
+    static std::mutex runtime_mutex;
+    std::lock_guard lock(runtime_mutex);
+    if (inter > 0 && at::get_num_interop_threads() != inter)
+        at::set_num_interop_threads(inter);
+    if (intra > 0) {
+        at::set_num_threads(intra);
+        if (at::get_num_threads() != intra)
+            throw std::runtime_error("The tensor runtime cannot apply intraopThreads");
+    }
+    if (name == "uma" && parameters.get("deterministic_algorithms", false))
+        at::globalContext().setDeterministicAlgorithms(true, false);
+#endif
+}
+
 #ifdef RGPOT_HAS_METATOMIC
 rgpot::MetatomicConfig makeRgpotMetatomicConfig(const RgpotRequest& r)
 {
@@ -787,6 +814,7 @@ std::unique_ptr<rgpot::PotentialBase> makeRgpotPotential(
     const RgpotRequest& request)
 {
     Parameters parameters(request);
+    configureRgpotRuntime(request);
     return construct(request, parameters);
 }
 

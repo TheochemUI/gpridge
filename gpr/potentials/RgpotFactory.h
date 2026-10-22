@@ -56,6 +56,9 @@ std::vector<unsigned char> potentialConfigArm(
     const std::vector<unsigned char>& config, const std::string& potential);
 /// Resolve shared model settings from the typed configuration for reporting.
 void applyRgpotConfig(RgpotRequest& request);
+/// Apply tensor-runtime settings before constructing a model. Repeated
+/// compatible requests share the process runtime; incompatible ones throw.
+void configureRgpotRuntime(const RgpotRequest& request);
 
 #ifdef RGPOT_HAS_METATOMIC
 rgpot::MetatomicConfig makeRgpotMetatomicConfig(const RgpotRequest& request);
