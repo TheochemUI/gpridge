@@ -48,7 +48,7 @@ public:
 
     /// Accumulate one measurement into the normal equations.
     void observe(const Eigen::VectorXd& x, double energy,
-                 const Eigen::VectorXd& gradient);
+                 const Eigen::VectorXd& gradient, int slot = 0);
     /// Solve for the weights. Returns false without enough rows.
     bool fit();
     /// Root-mean-square gradient residual of the retained measurements
@@ -95,7 +95,7 @@ private:
                     Eigen::Vector3d& d, double& r) const;
     void basis(double r, int& first, double* b, double* db, double* d2b) const;
     void features(const Eigen::VectorXd& x, Eigen::VectorXd& phi,
-                  Eigen::MatrixXd& dphi) const;
+                  Eigen::MatrixXd& dphi, int slot) const;
 
     Eigen::Index n_moving_;
     Eigen::VectorXd frozen_;
