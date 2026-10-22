@@ -133,6 +133,8 @@ inline ArcTailForceGradientData prepareArcTailForceGradient(
     for (const auto j : active) {
       const V correction = (fine[j] - coarse[j]) / 3.;
       data.residualResponses[j] = fine[j] + correction;
+      if (!data.residualResponses[j].allFinite() || !correction.allFinite())
+        throw std::overflow_error("Nonfinite extrapolated native Hessian action");
       const double h = effectiveStep(action, j, duration);
       data.maximumForceDifference =
           std::max(data.maximumForceDifference,
@@ -157,8 +159,11 @@ inline ArcTailEvaluation evaluateArcTailForceGradient(
     const ArcTailForceGradientData &data,
     const std::vector<Eigen::MatrixXd> &searchHessians = {}) {
   using namespace arc_force_gradient_detail;
-  if (!data.enabled)
-    return action.evaluate(points, native, duration, searchHessians);
+  if (!data.enabled) {
+    auto out = action.evaluate(points, native, duration, searchHessians);
+    out.fluctuationHessianPhysical = false;
+    return out;
+  }
   const auto n = points.size();
   const auto &well = action.wellCurvature();
   const auto dimension = well.rows();
@@ -180,6 +185,9 @@ inline ArcTailEvaluation evaluateArcTailForceGradient(
         data.residualResponses[j].size() != dimension ||
         !data.residualResponses[j].allFinite())
       throw std::invalid_argument("Force-gradient response or geometry differs");
+    const V residual = native[j].gradient - well * points[j];
+    if ((residual.array() != data.residualGradients[j].array()).any())
+      throw std::invalid_argument("Force-gradient data belongs to different native values");
     const double h = effectiveStep(action, j, duration);
     const auto correction = referenceForceGradient(
         data.residualGradients[j],
