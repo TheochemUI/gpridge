@@ -59,40 +59,6 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #include "gpr/AbiReport.h"
 #include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
-#include "rgpot/LennardJones/LJPot.hpp"
-#include "rgpot/Morse/MorsePot.hpp"
-#if __has_include("rgpot/fortran/FortranPots.hpp")
-#define GPRD_HAS_FORTRAN_POTS 1
-#include "rgpot/fortran/FortranPots.hpp"
-#endif
-#ifdef RGPOT_HAS_XTB
-#include "rgpot/XTBPot/XTBPot.hpp"
-#endif
-#ifdef RGPOT_HAS_METATOMIC
-#include <ATen/Parallel.h>
-
-#include "rgpot/MetatomicPot/MetatomicPot.hpp"
-#endif
-#ifdef RGPOT_HAS_UMA
-#if !defined(RGPOT_HAS_METATOMIC)
-#include <ATen/Parallel.h>
-#endif
-#include "rgpot/UmaPot/UmaPot.hpp"
-#endif
-#ifdef GPRN_HAS_MOPAC
-#include "rgpot/MOPACPot/MOPACPot.hpp"
-#endif
-
-#if defined(RGPOT_HAS_NWCHEM_FRONTEND) &&             \
-    __has_include("rgpot/NWChemPot/NWChemPot.hpp") && \
-                  __has_include("rgpot/rpc/Potentials.capnp.h")
-#define GPRD_HAS_RGPOT_NWCHEM 1
-#endif
-
-#ifdef GPRD_HAS_RGPOT_NWCHEM
-#include "rgpot/NWChemPot/NWChemPot.hpp"
-#endif
-
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #endif
