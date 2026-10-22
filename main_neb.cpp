@@ -1556,7 +1556,8 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.ci_activation_tol = neb_cfg.ci_activation_tol;
     a.ci_activation_factor = neb_cfg.ci_activation_factor;
     a.converged_force = neb_cfg.conv_tol;
-    a.convergence_force_norm = gpr::forceNormName(neb_cfg.convergence_force_norm);
+    a.convergence_force_norm =
+        gpr::forceNormName(neb_cfg.convergence_force_norm);
     a.max_iterations = neb_cfg.max_outer_iter;
     a.spring_constant = neb_cfg.spring_constant;
     a.spring_constant_min = neb_cfg.spring_constant_min;
@@ -1835,8 +1836,8 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--convergence-force-norm")
                    .argName("auto|l2|linf|max_force_on_atom")
                    .handler([&](std::string_view value) {
-                       a.convergence_force_norm = gpr::forceNormName(
-                           gpr::parseForceNorm(value));
+                       a.convergence_force_norm =
+                           gpr::forceNormName(gpr::parseForceNorm(value));
                    }));
     intOpt("--max-iterations", a.max_iterations);
     intOpt("--linalg-threads", a.linalg_threads);
@@ -3880,9 +3881,10 @@ static int runGprn(int argc, char** argv)
         !cli.use_mmf && (neb_mode == gpr::neb::NEBMode::GP_OIE ||
                          neb_mode == gpr::neb::NEBMode::GP_AIE);
     const ConvergenceNormType adaptive_so3_force_norm =
-        gpr::parseForceNorm(cli.convergence_force_norm).value_or(
-            atomic_neb_convergence ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                                   : ConvergenceNormType::L2_NORM);
+        gpr::parseForceNorm(cli.convergence_force_norm)
+            .value_or(atomic_neb_convergence
+                          ? ConvergenceNormType::MAX_FORCE_ON_ATOM
+                          : ConvergenceNormType::L2_NORM);
     auto adaptive_so3_session =
         std::make_shared<gpr::neb::AdaptiveSo3SessionPolicy>(
             metatomic_so3_geometry_sensitive, cli.converged_force,
@@ -4179,7 +4181,8 @@ static int runGprn(int argc, char** argv)
     config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;
     config.conv_tol = cli.converged_force;
-    config.convergence_force_norm = gpr::parseForceNorm(cli.convergence_force_norm);
+    config.convergence_force_norm =
+        gpr::parseForceNorm(cli.convergence_force_norm);
     config.oracle_energy_noise_rms = &oracle_energy_noise_rms;
     config.oracle_force_noise_rms = &oracle_force_noise_rms;
     config.oracle_noise_rms = &oracle_energy_noise_rms;

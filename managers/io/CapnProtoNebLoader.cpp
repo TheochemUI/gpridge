@@ -195,10 +195,12 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
                 config.convergence_force_norm = ConvergenceNormType::LINF_NORM;
                 break;
             case gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
-                config.convergence_force_norm = ConvergenceNormType::MAX_FORCE_ON_ATOM;
+                config.convergence_force_norm =
+                    ConvergenceNormType::MAX_FORCE_ON_ATOM;
                 break;
             default:
-                throw std::invalid_argument("Unknown NEB convergence force norm");
+                throw std::invalid_argument(
+                    "Unknown NEB convergence force norm");
         }
     }
     config.max_outer_iter = neb.getMaxIterations();

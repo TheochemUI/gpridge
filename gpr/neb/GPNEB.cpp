@@ -10540,9 +10540,9 @@ GPNEBResult runGpOieNeb(
                     const Eigen::VectorXd measured =
                         training_obs.G.row(row).transpose();
                     const Eigen::VectorXd error = measured - image.gradient;
-                    measured_force_margin.observe(
-                        ci_inner_idx, path.forceMagnitude(measured),
-                        path.forceMagnitude(error));
+                    measured_force_margin.observe(ci_inner_idx,
+                                                  path.forceMagnitude(measured),
+                                                  path.forceMagnitude(error));
                 }
                 effective_inner_conv_tol = measured_force_margin.tolerance(
                     config, ci_inner_idx, effective_inner_conv_tol,
@@ -14091,8 +14091,7 @@ GPNEBResult runGpOieNeb(
                         measured.R = refit_oracle_batch.R.middleRows(row, 1);
                         measured.G = refit_oracle_batch.G.middleRows(row, 1);
                         ci_walk_verdict = gp.measuredRowsAgreeWithPosterior(
-                            measured,
-                            path.convergenceForceNorm(dof),
+                            measured, path.convergenceForceNorm(dof),
                             &ci_walk_force_error, &ci_walk_force_sd);
                         break;
                     }

@@ -30,9 +30,12 @@ inline std::string_view forceNormName(std::optional<ConvergenceNormType> norm)
 {
     if (!norm) return "auto";
     switch (*norm) {
-        case ConvergenceNormType::L2_NORM: return "l2";
-        case ConvergenceNormType::LINF_NORM: return "linf";
-        case ConvergenceNormType::MAX_FORCE_ON_ATOM: return "max_force_on_atom";
+        case ConvergenceNormType::L2_NORM:
+            return "l2";
+        case ConvergenceNormType::LINF_NORM:
+            return "linf";
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+            return "max_force_on_atom";
     }
     throw std::invalid_argument("invalid convergence force norm");
 }
