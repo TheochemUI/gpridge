@@ -1020,6 +1020,66 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
  * @param opt_observation The subset of data to use for optimization.
  * @return An Eigen::VectorXd containing the optimized hyperparameters.
  */
+struct GaussianProcessRegression::RefitTrustReport::State {
+    struct Row {
+        double force_sd;
+        double force_error;
+    };
+
+    State(const GaussianProcessRegression& model, const Observation& acquired,
+          ConvergenceNormType norm, std::vector<Row> values)
+        : owner(&model), posterior(model.currentLaplacePosteriorStamp()),
+          factor_epoch(model.factor_epoch_),
+          active_posterior(model.active_posterior_),
+          uncertainty_mode(model.uncertainty_mode_),
+          optimization_mode(model.hyperparameter_optimization_mode_),
+          active_refits(model.active_posterior_refits_),
+          hssvd(model.use_hssvd_backend_), rff(model.rff_replaces_exact_),
+          fitted(model.has_been_optimized_),
+          decomposed(model.is_decomposed_succesfully),
+          factor_available(model.hasTrainingCholeskyFactor(model.R_matrix.rows())),
+          output_mean(model.y_mean_), output_scale(model.y_scale_),
+          variance_calibration(model.reportedVarianceCalibrationFactor()),
+          observations(acquired), force_norm(norm), rows(std::move(values))
+    {}
+
+    bool matches(const GaussianProcessRegression& model,
+                 const Observation& acquired, ConvergenceNormType norm) const
+    {
+        return owner == &model && factor_epoch == model.factor_epoch_ &&
+               active_posterior == model.active_posterior_ &&
+               uncertainty_mode == model.uncertainty_mode_ &&
+               optimization_mode == model.hyperparameter_optimization_mode_ &&
+               active_refits == model.active_posterior_refits_ &&
+               hssvd == model.use_hssvd_backend_ &&
+               rff == model.rff_replaces_exact_ &&
+               fitted == model.has_been_optimized_ &&
+               decomposed == model.is_decomposed_succesfully &&
+               factor_available == model.hasTrainingCholeskyFactor(
+                                       model.R_matrix.rows()) &&
+               output_mean == model.y_mean_ && output_scale == model.y_scale_ &&
+               variance_calibration ==
+                   model.reportedVarianceCalibrationFactor() &&
+               force_norm == norm &&
+               rows.size() == static_cast<std::size_t>(acquired.R.rows()) &&
+               detail::matrixExactlyEqual(observations.R, acquired.R) &&
+               detail::matrixExactlyEqual(observations.G, acquired.G) &&
+               posterior.matches(model.currentLaplacePosteriorStamp());
+    }
+
+    const GaussianProcessRegression* owner;
+    LaplacePosteriorStamp posterior;
+    std::uint64_t factor_epoch;
+    std::shared_ptr<const ActivePosteriorState> active_posterior;
+    UncertaintyMode uncertainty_mode;
+    HyperparameterOptimizationMode optimization_mode;
+    bool active_refits, hssvd, rff, fitted, decomposed, factor_available;
+    double output_mean, output_scale, variance_calibration;
+    Observation observations;
+    ConvergenceNormType force_norm;
+    std::vector<Row> rows;
+};
+
 bool GaussianProcessRegression::configureModeRefit(
     const Observation& oracle, const Coord& mode, double force_tolerance,
     ConvergenceNormType force_norm)
@@ -1090,8 +1150,10 @@ GaussianProcessRegression::MeasuredRowVerdict
 GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     const Observation& rows, ConvergenceNormType force_norm,
     double* max_force_error, double* max_force_sd, double* evidence_nats,
-    double variance_calibration)
+    double variance_calibration, RefitTrustReport* trust_report)
 {
+    if (trust_report) trust_report->state_.reset();
+    std::vector<RefitTrustReport::State::Row> measured_trust;
     double worst_error = 0.0, worst_sd = 0.0;
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
@@ -1114,6 +1176,7 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
         double row_sd = 0.0, row_error = 0.0;
         if (!measureModeRefitTrust(measured, row_sd, row_error, force_norm))
             return MeasuredRowVerdict::Unmeasurable;
+        if (trust_report) measured_trust.push_back({row_sd, row_error});
         // The spread the row is judged against is the one the caller has
         // measured for this posterior: the reported variance times its
         // trial calibration.
@@ -1130,6 +1193,9 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
                             : std::numeric_limits<double>::infinity();
         }
     }
+    if (trust_report)
+        trust_report->state_ = std::make_shared<RefitTrustReport::State>(
+            *this, rows, force_norm, std::move(measured_trust));
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
     if (evidence_nats) *evidence_nats = evidence;
@@ -1148,7 +1214,7 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
 
 bool GaussianProcessRegression::configureMinimumModeRefit(
     const Observation& oracle, double force_tolerance,
-    ConvergenceNormType force_norm)
+    ConvergenceNormType force_norm, const RefitTrustReport* trust_report)
 {
     clearModeRefitHint();
     scg_opt_settings.active_parameters =
@@ -1161,6 +1227,11 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         mode_refit_policy_.reset();
         return false;
     }
+    const auto* measured_trust =
+        trust_report && trust_report->state_ &&
+                trust_report->state_->matches(*this, oracle, force_norm)
+            ? trust_report->state_.get()
+            : nullptr;
     Observation witness;
     double worst_trust = -1.0;
     bool overconfident = false;
@@ -1171,8 +1242,15 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         measured.R = oracle.R.middleRows(row, 1);
         measured.G = oracle.G.middleRows(row, 1);
         double row_sd = 0.0, row_error = 0.0;
-        const bool eligible =
-            measureModeRefitTrust(measured, row_sd, row_error, force_norm);
+        bool eligible = true;
+        if (measured_trust) {
+            const auto& row_trust = measured_trust->rows[row];
+            row_sd = row_trust.force_sd;
+            row_error = row_trust.force_error;
+        } else {
+            eligible =
+                measureModeRefitTrust(measured, row_sd, row_error, force_norm);
+        }
         if (!eligible) {
             if (report_level >= 1)
                 log_man << "Minimum-mode refit: full fit, acquired row " << row

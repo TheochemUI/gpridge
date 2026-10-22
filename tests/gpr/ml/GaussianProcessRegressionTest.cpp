@@ -12919,6 +12919,91 @@ TEST(ActivePosteriorTest, RepeatedBackgroundGeometryRetainsConditionalMean)
     }
 }
 
+TEST(ActivePosteriorTest, MinimumModeRefitReusesMeasuredRowTrust)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    Observation training = activePosteriorTraining();
+    training.E *= -1.0;
+    training.G *= -1.0;
+    model.updateModelWithFullData(training);
+    model.markHyperparametersFitted();
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+
+    Observation predicted;
+    predicted.R.resize(2, 6);
+    predicted.R.row(0) = h2ZblPositions(1.01);
+    predicted.R.row(1) = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(predicted);
+    for (const double error: {0.0, 100.0}) {
+        SCOPED_TRACE(error);
+        Observation measured = predicted;
+        measured.G(1, 0) += error;
+        GaussianProcessRegression::RefitTrustReport report;
+        double force_sd = 0.0;
+        const auto before_measurement = PhaseTimers::variance_count;
+        const auto verdict = model.measuredRowsAgreeWithPosterior(
+            measured, ConvergenceNormType::L2_NORM, nullptr, &force_sd,
+            nullptr, 4.0, &report);
+        ASSERT_NE(verdict,
+                  GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+        EXPECT_EQ(PhaseTimers::variance_count - before_measurement, 2);
+        ASSERT_GT(force_sd, 0.0);
+
+        for (const double tolerance: {0.25 * force_sd, 10.0 * force_sd}) {
+            SCOPED_TRACE(tolerance);
+            const bool expected = model.configureMinimumModeRefit(
+                measured, tolerance, ConvergenceNormType::L2_NORM);
+            const bool expected_active = model.hasPendingActivePosteriorRefit();
+            const bool expected_residual = model.hasPendingResidualModelRefit();
+            const auto before_reuse = PhaseTimers::variance_count;
+            const bool actual = model.configureMinimumModeRefit(
+                measured, tolerance, ConvergenceNormType::L2_NORM, &report);
+            EXPECT_EQ(actual, expected);
+            EXPECT_EQ(model.hasPendingActivePosteriorRefit(), expected_active);
+            EXPECT_EQ(model.hasPendingResidualModelRefit(), expected_residual);
+            EXPECT_EQ(PhaseTimers::variance_count, before_reuse);
+        }
+    }
+}
+
+TEST(ActivePosteriorTest, MinimumModeRefitRejectsStaleTrustReport)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setActivePosteriorRefits(true);
+    const Observation training = activePosteriorTraining();
+    model.updateModelWithFullData(training);
+    model.markHyperparametersFitted();
+
+    Observation measured;
+    measured.R.resize(2, 6);
+    measured.R.row(0) = h2ZblPositions(1.01);
+    measured.R.row(1) = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(measured);
+    GaussianProcessRegression::RefitTrustReport report;
+    ASSERT_NE(model.measuredRowsAgreeWithPosterior(
+                  measured, ConvergenceNormType::L2_NORM, nullptr, nullptr,
+                  nullptr, 1.0, &report),
+              GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+    const auto expect_remeasurement = [&](const Observation& acquired,
+                                          ConvergenceNormType norm) {
+        const auto before = PhaseTimers::variance_count;
+        (void)model.configureMinimumModeRefit(acquired, 1e-12, norm, &report);
+        EXPECT_EQ(PhaseTimers::variance_count - before, 2);
+    };
+    Observation changed_force = measured;
+    changed_force.G(1, 0) += 1.0;
+    expect_remeasurement(changed_force, ConvergenceNormType::L2_NORM);
+    Observation changed_position = measured;
+    changed_position.R(1, 3) += 0.01;
+    expect_remeasurement(changed_position, ConvergenceNormType::L2_NORM);
+    expect_remeasurement(measured, ConvergenceNormType::LINF_NORM);
+    model.updateModelWithFullData(training);
+    expect_remeasurement(measured, ConvergenceNormType::L2_NORM);
+}
+
 TEST(ActivePosteriorTest, MinimumModeRefitChecksEveryAcquiredForce)
 {
     GaussianProcessRegression model;
