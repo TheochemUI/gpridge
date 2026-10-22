@@ -206,8 +206,8 @@ bool GaussianProcessRegression::parkTrainingCholeskyFactor()
 
 bool GaussianProcessRegression::hasMaterializedHssvdBackground() const noexcept
 {
-    return use_hssvd_backend_ && hssvd_basis_valid_ &&
-           hssvd_basis_.rank() > 0 &&
+    return !atomic_environment_model_ && use_hssvd_backend_ &&
+           hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
            hssvd_basis_.numObs() == energy_and_gradient.size() &&
            hssvd_p_.size() == hssvd_basis_.rank() &&
            (!hssvd_dual_kernel_ ||
@@ -216,6 +216,7 @@ bool GaussianProcessRegression::hasMaterializedHssvdBackground() const noexcept
 
 bool GaussianProcessRegression::activateMaterializedPosterior()
 {
+    if (atomic_environment_model_) return atomicEnvironmentPosteriorBuilt();
     // The spectral background owns its factors even when an active correction
     // contributes to prediction. Background-only curvature shortcuts still
     // require hasReusableHssvdPosterior().
@@ -241,6 +242,11 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
 
 void GaussianProcessRegression::ensurePosteriorFactorForPrediction()
 {
+    if (atomic_environment_model_) {
+        if (!atomicEnvironmentPosteriorBuilt())
+            throw std::runtime_error("atomic environment posterior is not fitted");
+        return;
+    }
     if (!is_decomposed_succesfully || canUseHssvdVariance() ||
         activateMaterializedPosterior())
         return;
@@ -1356,6 +1362,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     const Coord& R, PreparedHssvdHessianVector& prepared) const
 {
     prepared = PreparedHssvdHessianVector{};
+    if (atomic_environment_model_) return false;
     // These descriptor weights differentiate the MAP mean. Mixture and
     // feature-model means use their own derivative dispatch.
     const bool map_mean = uncertainty_mode_ == UncertaintyMode::MAP ||
@@ -1534,7 +1541,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
 
 bool GaussianProcessRegression::canUseHssvdVariance() const noexcept
 {
-    return use_hssvd_backend_ && hssvd_basis_valid_ &&
+    return !atomic_environment_model_ && use_hssvd_backend_ &&
+           hssvd_basis_valid_ &&
            (hssvd_dual_kernel_ || hssvd_basis_.hasCrossCovariance()) &&
            hssvd_basis_.rank() > 0;
 }

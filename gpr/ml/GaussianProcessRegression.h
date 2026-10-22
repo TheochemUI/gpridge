@@ -72,6 +72,7 @@ namespace detail {
 template <class Inner>
 struct TiedLengthScaleObjective;
 }
+class AtomicInducingPosterior;
 class KernelOperator;
 class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
 namespace laplace {
@@ -354,6 +355,17 @@ public:
     {
         return model_profile_;
     }
+
+    /// Fit an additive atomic-environment posterior to complete physical
+    /// energy and Cartesian-gradient observations. Refits optimize the full
+    /// atomic parameter vector; pair-length active-refit masks do not apply.
+    void setAtomicEnvironmentModel(bool enabled);
+    [[nodiscard]] bool atomicEnvironmentModelEnabled() const noexcept
+    {
+        return atomic_environment_model_;
+    }
+    [[nodiscard]] bool atomicEnvironmentPosteriorBuilt() const;
+    [[nodiscard]] Eigen::Index atomicEnvironmentInducingCount() const;
 
     /**
      * @brief Set up hyperparameters for GPR.
@@ -3295,6 +3307,25 @@ public:
     void calculateVarianceBMA(Observation& image1);
 
 private:
+    bool atomic_environment_model_ = false;
+    std::unique_ptr<AtomicInducingPosterior> atomic_environment_posterior_;
+    Eigen::VectorXd atomic_environment_parameters_;
+    std::vector<int> atomic_environment_parameter_species_;
+    double atomic_environment_cutoff_ = 4.0;
+    double atomic_environment_likelihood_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
+    std::uint64_t atomic_environment_noise_revision_ = 0;
+    bool atomic_environment_zbl_mean_ = false;
+    bool atomic_environment_ff_mean_ = false;
+    void fitAtomicEnvironmentModel(const Observation& observations,
+                                   bool optimize_parameters);
+    void calculateAtomicEnvironmentPotential(Observation& image);
+    void calculateAtomicEnvironmentVariance(Observation& image);
+    void calculateAtomicEnvironmentCovariance(const EigenMatrix& positions,
+                                               EigenMatrix& covariance);
+    [[nodiscard]] double calculateAtomicEnvironmentFunctionalVariance(
+        const EigenMatrix& positions, const Eigen::VectorXd& weights);
+
     struct ActivePosteriorState;
     std::shared_ptr<const ActivePosteriorState> active_posterior_;
     Observation full_fit_observations_;

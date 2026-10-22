@@ -283,6 +283,30 @@ bool sameMatrix(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b)
            (a.array() == b.array()).all();
 }
 
+bool sameAtomicEnvironmentGeometry(const AtomsConfiguration& left,
+                                   const AtomsConfiguration& right)
+{
+    const auto equal = [](const auto& a, const auto& b) {
+        return a.rows() == b.rows() && a.cols() == b.cols() &&
+               (a.size() == 0 || std::equal(a.data(), a.data() + a.size(), b.data()));
+    };
+    if (!equal(left.atomicNrs, right.atomicNrs) ||
+        !equal(left.is_frozen, right.is_frozen))
+        return false;
+    if (left.is_frozen.size() == 0) return true;
+    if (left.positions.size() != right.positions.size() ||
+        left.positions.size() != 3 * left.is_frozen.size())
+        return false;
+    for (Eigen::Index atom = 0; atom < left.is_frozen.size(); ++atom) {
+        if (left.is_frozen.data()[atom] == MOVING_ATOM) continue;
+        for (Eigen::Index axis = 0; axis < 3; ++axis)
+            if (left.positions.data()[3 * atom + axis] !=
+                right.positions.data()[3 * atom + axis])
+                return false;
+    }
+    return true;
+}
+
 // An empty mask and an all-true mask describe the same fitted tangent space.
 std::vector<bool> canonicalMask(std::vector<bool> mask)
 {
@@ -405,6 +429,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
+    if (atomic_environment_model_) {
+        clearModeRefitHint();
+        fitAtomicEnvironmentModel(observation, true);
+        return;
+    }
     fitted_hyperparameter_density_.reset();
     if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) {
         const bool select_components = hasPendingResidualModelRefit();
@@ -1112,6 +1141,7 @@ bool GaussianProcessRegression::configureModeRefit(
     ConvergenceNormType force_norm)
 {
     clearModeRefitHint();
+    if (atomic_environment_model_) return false;
     // A rejected active fit releases every parameter. An empty mask lets
     // the automatic identifiability policy hold length scales instead.
     scg_opt_settings.active_parameters =
@@ -1244,6 +1274,7 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     ConvergenceNormType force_norm, const RefitTrustReport* trust_report)
 {
     clearModeRefitHint();
+    if (atomic_environment_model_) return false;
     scg_opt_settings.active_parameters =
         fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
     double force_sd = 0.0, force_error = 0.0;
@@ -3041,6 +3072,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 {
     if (shift_norm_out != nullptr)
         *shift_norm_out = std::numeric_limits<double>::infinity();
+    if (atomic_environment_model_) return false;
     // A retained active correction does not block the test: the full
     // fit the test stands in for rebuilds every row at the held or
     // stepped parameters and replaces the correction either way. Only a
@@ -3369,6 +3401,11 @@ void GaussianProcessRegression::updateModelWithFullData(
     ScopedPhaseTimer condition_timer(PhaseTimers::condition_seconds);
     detail::requireJointTrainingObservation(
         full_observation, "GaussianProcessRegression::updateModelWithFullData");
+    if (atomic_environment_model_) {
+        clearModeRefitHint();
+        fitAtomicEnvironmentModel(full_observation, false);
+        return;
+    }
     active_posterior_.reset();
     full_fit_observations_ = full_observation;
 #ifdef GPR_LINALG_SCALAPACK
@@ -3528,7 +3565,9 @@ void GaussianProcessRegression::updateConfiguration(
     const AtomsConfiguration& kernel_conf = sexpat_cov_func != nullptr
                                                 ? sexpat_cov_func->getConfInfo()
                                                 : atoms_config;
-    if (!detail::sameSexpatGeometry(kernel_conf, conf_info)) {
+    if (!detail::sameSexpatGeometry(kernel_conf, conf_info) ||
+        (atomic_environment_model_ &&
+         !sameAtomicEnvironmentGeometry(atoms_config, conf_info))) {
         // Pair features determine every posterior representation, including
         // parked factors whose dimensions can match a different environment.
         invalidateLikelihoodNoiseDependentState();
