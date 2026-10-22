@@ -6559,6 +6559,20 @@ Eigen::VectorXd internalTrustFromPathSpacing(
 Eigen::VectorXd NEBBandObjective::stepPositions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
 {
+    Eigen::VectorXd physical_step;
+    const Eigen::VectorXd* effective_step = &step;
+    const Eigen::Index image_dof = imageDof();
+    if (path_.molecularRigidMotion() && positions.size() == step.size() &&
+        image_dof > 0 && positions.size() % image_dof == 0) {
+        physical_step = step;
+        for (Eigen::Index offset = 0; offset < positions.size();
+             offset += image_dof) {
+            path_.projectPhysicalVector(
+                positions.segment(offset, image_dof),
+                physical_step.segment(offset, image_dof));
+        }
+        effective_step = &physical_step;
+    }
     const auto preserve_inactive_images = [&](Eigen::VectorXd trial) {
         const Eigen::Index per = imageDof();
         if (per > 0 && trial.size() == positions.size()) {
@@ -6586,6 +6600,12 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                         trial.segment(offset, per) = contact_floor_.limitStep(
                             positions.segment(offset, per),
                             trial.segment(offset, per), geodesic_.cell);
+                    }
+                    if (path_.molecularRigidMotion()) {
+                        trial.segment(offset, per) =
+                            path_.alignMolecularGeometry(
+                                positions.segment(offset, per),
+                                trial.segment(offset, per));
                     }
                     path_.pinFixedAtoms(trial.segment(offset, per));
                     continue;
@@ -6616,14 +6636,14 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                                      geodesic_.n_atoms > 1;
 
     if (!geodesic_.enabled && !constrained_step && !min_distance_capped) {
-        return preserve_inactive_images(positions + step);
+        return preserve_inactive_images(positions + *effective_step);
     }
     if (positions.size() != step.size())
         return preserve_inactive_images(positions + step);
     const Eigen::Index per = imageDof();
     if (per <= 0 || per != static_cast<Eigen::Index>(3 * geodesic_.n_atoms) ||
         positions.size() % per != 0) {
-        return preserve_inactive_images(positions + step);
+        return preserve_inactive_images(positions + *effective_step);
     }
 
     Eigen::VectorXd trial(positions.size());
@@ -6631,7 +6651,7 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
         for (Eigen::Index offset = 0; offset < positions.size();
              offset += per) {
             const Eigen::VectorXd p = positions.segment(offset, per);
-            Eigen::VectorXd s = step.segment(offset, per);
+            Eigen::VectorXd s = effective_step->segment(offset, per);
             if (min_distance_capped) {
                 // Minimum-distance step limit (Eq. 5.3): cap every atom's
                 // displacement at 0.5 * (1 - r_limit) * d_min so one step
@@ -6698,12 +6718,12 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
             }
         }
     } catch (const std::invalid_argument&) {
-        return preserve_inactive_images(positions + step);
+        return preserve_inactive_images(positions + *effective_step);
     } catch (const std::runtime_error&) {
-        return preserve_inactive_images(positions + step);
+        return preserve_inactive_images(positions + *effective_step);
     }
     return preserve_inactive_images(trial.allFinite() ? trial
-                                                      : positions + step);
+                                                      : positions + *effective_step);
 }
 
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
@@ -17117,6 +17137,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     path.setConvergenceForceNorm(config.convergence_force_norm);
     path.setPeriodicCell(config.cell);
     if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
+    path.setMolecularRigidMotion(config.remove_molecular_rigid_motion &&
+                                config.n_atoms >= 2 &&
+                                config.frozen_positions.size() == 0);
+    path.alignMolecularFrames();
     if (!config.has_initial_path) path.interpolateFromEndpoints();
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
         if (config.use_sidpp) {
@@ -17132,6 +17156,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
     }
     path.setGeometricSpring(config.use_geometric_spring);
+    path.alignMolecularFrames();
     (void)detail::publishOracleSessionPathCheckpoint(config, path);
 
     result.oracle_calls = 0;

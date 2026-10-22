@@ -3345,6 +3345,9 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     } else {
         config.cell.fill(0.0);
     }
+    config.remove_molecular_rigid_motion =
+        config.n_atoms >= 2 && !reactant.any_fixed && !product.any_fixed &&
+        !gpr::geometry::cellIsMicLattice(config.cell.data());
     config.moving_atoms.assign(reactant.moving_atoms.size(), 1);
     for (std::size_t i = 0; i < config.moving_atoms.size(); ++i) {
         const bool reactant_moves =
