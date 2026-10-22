@@ -520,6 +520,110 @@ TEST(AtomicInducingPosteriorTest,
     }
 }
 
+TEST(AtomicInducingPosteriorTest,
+     PreparedTraceMatchesDenseAcrossGeometrySpeciesAndNoiseChanges)
+{
+    AtomicInducingPosterior model;
+    auto data = observations(5);
+    for (const double shift: {0.0, 0.6}) {
+        data.R.col(0).array() += shift;
+        data.R.col(1).array() -= 0.5 * shift;
+        model.prepare(data, descriptor, basis(), 1e-5);
+        EXPECT_EQ(model.observationCount(), data.R.rows() * 4);
+        for (const bool emphasize_forces: {false, true}) {
+            const Vector theta = model.initialParameters(
+                emphasize_forces ? 0.7 : 1.8,
+                {{29, emphasize_forces ? 0.4 : 1.5},
+                 {78, emphasize_forces ? 1.4 : 0.35}},
+                emphasize_forces ? 0.8 : 0.013,
+                emphasize_forces ? 0.007 : 0.9);
+            const auto actual = model.evaluate(theta);
+            const auto expected =
+                denseReference(data, theta, queryPositions(), 1e-5);
+            ASSERT_TRUE(std::isfinite(actual.value));
+            EXPECT_NEAR(actual.value, expected.objective,
+                        2e-10 * std::max(1.0, std::abs(expected.objective)));
+            EXPECT_NEAR(actual.trace_penalty, expected.trace_penalty,
+                        2e-10 * std::max(1.0, expected.trace_penalty));
+            constexpr double step = 1e-6;
+            for (Eigen::Index parameter = 0; parameter < theta.size();
+                 ++parameter) {
+                SCOPED_TRACE(parameter);
+                Vector plus = theta, minus = theta;
+                plus(parameter) += step;
+                minus(parameter) -= step;
+                const double derivative =
+                    (denseReference(data, plus, queryPositions(), 1e-5)
+                         .objective -
+                     denseReference(data, minus, queryPositions(), 1e-5)
+                         .objective) /
+                    (2.0 * step);
+                EXPECT_NEAR(actual.gradient(parameter), derivative,
+                            3e-6 * std::max(1.0, std::abs(derivative)));
+            }
+        }
+    }
+}
+
+TEST(AtomicInducingPosteriorTest,
+     PreparedTraceRetainsCancelingAndUnresolvedForceChannels)
+{
+    Observation data;
+    data.R = Matrix::Zero(1, 7);
+    data.E = Matrix::Zero(1, 1);
+    data.G = Matrix::Zero(1, 7);
+    AtomicInducingPosterior model;
+    for (const double residual: {0.0, 1.0}) {
+        const auto linear = [residual](const Vector& x) {
+            Matrix common = Matrix::Zero(7, 2);
+            common.row(0) << 0.1, 0.2;
+            common.row(2) << 1.0 / 3.0, 0.7;
+            common.row(5) << -0.2, 0.4;
+            AtomicEnvironments environment;
+            environment.atomic_numbers.assign(5, 78);
+            environment.values.resize(5, 2);
+            for (const double coefficient: {1.0, 2.0, -1.0, -2.0})
+                environment.jacobians.push_back(coefficient * common);
+            Matrix last = Matrix::Zero(7, 2);
+            last.row(6) << residual * 0.125, residual * -0.25;
+            environment.jacobians.push_back(last);
+            for (Eigen::Index atom = 0; atom < 5; ++atom)
+                environment.values.row(atom) =
+                    x.transpose() * environment.jacobians[atom];
+            return environment;
+        };
+        model.prepare(data, linear, {{78}, Matrix::Zero(1, 2)});
+        EXPECT_EQ(model.observationCount(), 8);
+        for (const double length: {0.003, 0.001})
+            for (const double noise: {0.2, 1e-4}) {
+                const Vector theta = model.initialParameters(
+                    1.3, {{78, length}}, 0.1, noise);
+                const auto actual = model.evaluate(theta);
+                ASSERT_TRUE(std::isfinite(actual.value));
+                const double magnitude = std::exp(theta(0));
+                const double fitted_length = std::exp(theta(1));
+                const double energy_noise = std::exp(theta(2));
+                const double gradient_noise = std::exp(theta(3));
+                const double energy_variance = 25.0 * magnitude;
+                const double trace = 0.5 * magnitude * residual * residual *
+                    (0.125 * 0.125 + 0.25 * 0.25) /
+                    (fitted_length * fitted_length * gradient_noise);
+                const double expected = trace + 0.5 *
+                    (std::log(energy_variance + energy_noise) +
+                     7.0 * std::log(gradient_noise) +
+                     8.0 * std::log(2.0 * std::numbers::pi));
+                EXPECT_NEAR(actual.value, expected,
+                            2e-10 * std::max(1.0, std::abs(expected)));
+                EXPECT_NEAR(actual.trace_penalty, trace,
+                            2e-10 * std::max(1.0, trace));
+                EXPECT_NEAR(actual.gradient(1), -2.0 * trace,
+                            residual == 0.0 ? 1e-14 : 2e-10 * trace);
+                EXPECT_NEAR(actual.gradient(3), 3.5 - trace,
+                            2e-10 * std::max(1.0, trace));
+            }
+    }
+}
+
 TEST(AtomicInducingPosteriorTest, MeanAndAllForceComponentsMatchDenseReference)
 {
     const auto data = observations();
