@@ -42,12 +42,23 @@ pair_directional_assembly_test = executable(
 test('test_pair_local_directional_assembly', pair_directional_assembly_test,
     suite: 'gp', env: test_env, timeout: 120)
 
+hyperparameter_iteration_limit_test = executable(
+    'test_hyperparameter_iteration_limit',
+    'gpr/ml/HyperparameterIterationLimitTest.cpp',
+    dependencies: gpr_optim_dep,
+    include_directories: gpr_optim_incdirs,
+    cpp_args: test_args,
+)
+test('test_hyperparameter_iteration_limit', hyperparameter_iteration_limit_test,
+    suite: 'gp', env: test_env, timeout: 120)
+
 quantum_standalone = [
     ['segments', 'GaussianSegmentsTest.cpp'],
     ['molecular_ring_rate', 'MolecularRingRateTest.cpp'],
     ['reflected_potential_path', 'ReflectedPotentialPathTest.cpp'],
     ['native_gp_path', 'NativeGPPathTest.cpp'],
     ['native_gp_path_history', 'NativeGPPathHistoryTest.cpp'],
+    ['native_gp_reference', 'NativeGPReferenceTest.cpp'],
     ['native_newton_krylov', 'NativeNewtonKrylovTest.cpp'],
     ['arc_tail_force_gradient', 'ArcTailForceGradientTest.cpp'],
     ['reflected_native_descent', 'ReflectedNativeDescentTest.cpp'],
