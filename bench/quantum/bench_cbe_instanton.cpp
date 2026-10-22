@@ -4,6 +4,8 @@
 #include "gpr/quantum/MolecularRingRate.h"
 #include "gpr/quantum/MolecularBlockRate.h"
 #include "gpr/quantum/ReflectedPotentialPath.h"
+#include "gpr/quantum/GPLineIntegralNEB.h"
+#include "gpr/quantum/NativeGPPath.h"
 #include "MolecularStationarity.h"
 #include "ReadconMolecules.h"
 #include <nlohmann/json.hpp>
@@ -15,8 +17,11 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>10)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block]");
-    const std::string prefactorMethod=argc==10?argv[9]:"compare";
+    if(argc<8||argc>12)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge] [GP-fit-sites]");
+    const std::string prefactorMethod=argc>=10?argv[9]:"compare";
+    const std::string searchMethod=argc>=11?argv[10]:"native";
+    const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
+    if(searchMethod!="native"&&searchMethod!="gpridge")throw std::invalid_argument("Explicit native or gpridge search required");
     if(prefactorMethod!="compare"&&prefactorMethod!="block")throw std::invalid_argument("Explicit compare or block prefactor method required");
     const double temperature=std::stod(argv[4]),amplitude=std::stod(argv[7]);const std::size_t n=std::stoul(argv[5]);
     if(!(temperature>0)||n<8||n%2||!(amplitude>0))throw std::invalid_argument("Positive temperature/amplitude and even node count at least eight required");
@@ -42,6 +47,22 @@ int main(int argc,char** argv){try{
     if(temperature>=crossover)throw std::invalid_argument("Native temperature must lie below the measured crossover");
     const auto referenceGradientCalls=oracle.gradientCalls(),referenceEnergyCalls=oracle.energyCalls();
     MassMetric metric(masses,saddle.x);const V direction=saddle.internalModes.col(0);
+    std::unique_ptr<LineIntegralGPModel> gp;
+    std::unique_ptr<NativeGPPath<LineIntegralGPModel>> learned;
+    PathPotential searchPotential=native;
+    if(searchMethod=="gpridge"){
+        gpr::AtomsConfiguration configuration;
+        configuration.atoms_mov.type.resize(1,6);configuration.atoms_mov.type<<0,1,0,0,0,0;
+        configuration.atoms_froz_active.type.resize(1,0);configuration.atoms_froz_active.positions.resize(1,0);
+        configuration.pairtype.resize(2,2);configuration.pairtype<<0,1,1,-1;configuration.n_pt=2;
+        configuration.cell[0]=configuration.cell[4]=configuration.cell[8]=100.;
+        gpr::InputParameters parameters;parameters.sigma2.value=1e-14;parameters.jitter_sigma2.value=1e-14;
+        parameters.magnSigma2.value=1.;parameters.max_iter.value=100;parameters.report_level.value=0;
+        parameters.optimization_alg.value="MAP_LBFGS_opt";
+        gp=std::make_unique<LineIntegralGPModel>(parameters,configuration,metric);
+        learned=std::make_unique<NativeGPPath<LineIntegralGPModel>>(*gp,metric,native,fitSites);
+        searchPotential=learned->potential();
+    }
     const M rigid=bench::molecularRigidModes(saddle.x,masses);const auto r=rigid.cols();
     const double physicalScale=direction.cwiseQuotient(metric.roots()).cwiseAbs().maxCoeff();
     std::vector<V> initial;PathConstraints constraints;constraints.target=V::Zero(r+2);
@@ -74,7 +95,7 @@ int main(int argc,char** argv){try{
             }
             const M generators=molecularRigidModes(stacked,stackMass);PathConstraints gauge;gauge.target=V::Zero(generators.cols());
             for(std::size_t j=0;j<half;++j){gauge.normals.push_back(generators.middleRows(18*j,18));gauge.target+=gauge.normals.back().transpose()*folded[j];}
-            auto path=optimizeReflectedPotentialPath(folded,metric,native,gauge,options.path);
+            auto path=optimizeReflectedPotentialPath(folded,metric,searchPotential,gauge,options.path);
             result=AmplitudeContinuationResult{};result.converged=path.converged;result.failure=path.failure;
             AmplitudeSample sample;sample.path=std::move(path);result.samples.push_back(std::move(sample));reflected=true;
         }
@@ -107,6 +128,11 @@ int main(int argc,char** argv){try{
         save("ring.json",{{"positions_bohr",ring},{"atom_order",molecule.numbers},{"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())}});
     }
     report["native_tunneling_factor_computed"]=false;
+    report["search_method"]=searchMethod;
+    if(learned){report["gp_fit_sites_limit"]=fitSites;report["gp_fits"]=learned->fits();
+        report["gp_fit_seconds"]=learned->fitSeconds();report["gp_search_hessians"]=learned->searchHessians();
+        report["gp_owned_observations"]=gp->observations();report["gp_fit_observations"]=gp->fittedObservations();
+        report["gp_hyperparameters_converged"]=gp->hyperparametersConverged();}
     report["native_block_tunneling_factor_computed"]=false;
     report["prefactor_method"]=prefactorMethod;
     if(result.converged){
