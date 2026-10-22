@@ -1579,9 +1579,8 @@ public:
     {
         return use_pair_local_tiles_;
     }
-    /// Local complete energy/gradient layouts may assemble directional
-    /// curvature from sparse pair tiles. Distributed layouts retain their
-    /// per-channel block ownership and collective assembly.
+    /// Complete energy/gradient layouts may assemble directional curvature
+    /// from pair tiles, with one owner per tile on distributed layouts.
     void setPairLocalDirectionalTiles(bool enabled) noexcept
     {
         use_pair_local_directional_tiles_ = enabled;
@@ -2992,11 +2991,11 @@ public:
         EigenMatrix& second, bool serial_per_rank = false) const;
 
     /// nullopt selects the per-channel representation. A returned false
-    /// rejects invalid data; true supplies the local bare kernel derivatives.
+    /// rejects invalid data; true supplies the owned bare kernel derivatives.
     [[nodiscard]] std::optional<bool> tryPairLocalDirectionalCovariance(
         const TrainingKernelGeometry& geom, const Eigen::VectorXd& indices,
         const Eigen::VectorXd& direction, EigenMatrix& first,
-        EigenMatrix& second) const;
+        EigenMatrix& second, int rank = 0, int ranks = 1) const;
 
     // Single held-out geometry's LOCAL_LOO NLPD term: builds the small
     // dense neighborhood kernel (K_JJ), the cross block (K_iJ), and the
