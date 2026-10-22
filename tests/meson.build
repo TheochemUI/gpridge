@@ -93,6 +93,7 @@ quantum_standalone = [
     ['arc_tail_action', 'ArcTailActionTest.cpp'],
     ['jacobi_action', 'JacobiActionTest.cpp'],
     ['line_integral_neb', 'LineIntegralNEBTest.cpp'],
+    ['line_integral_benchmark', 'LineIntegralBenchmarkTest.cpp'],
     ['line_integral_feasibility', 'LineIntegralFeasibilityTest.cpp'],
     ['line_integral_metric', 'LineIntegralMetricTest.cpp'],
     ['line_integral_action', 'LineIntegralActionTest.cpp'],
