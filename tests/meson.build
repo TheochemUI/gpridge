@@ -62,6 +62,7 @@ quantum_standalone = [
     ['native_newton_krylov', 'NativeNewtonKrylovTest.cpp'],
     ['reflected_search_cache', 'ReflectedSearchCacheTest.cpp'],
     ['reflected_search_probe', 'ReflectedSearchProbeTest.cpp'],
+    ['reflected_sparse_search_factor', 'ReflectedSparseSearchFactorTest.cpp'],
     ['arc_tail_force_gradient', 'ArcTailForceGradientTest.cpp'],
     ['reflected_native_descent', 'ReflectedNativeDescentTest.cpp'],
     ['arc_tail_action', 'ArcTailActionTest.cpp'],
