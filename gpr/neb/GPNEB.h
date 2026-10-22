@@ -830,6 +830,9 @@ struct GPNEBConfig {
     int gp_local_refit_iters = 6;
     // Polish exit: local band force below this multiple of conv_tol.
     double gp_local_inner_tol_factor = 0.3;
+    // Measure every image after each polish instead of one image per
+    // outer iteration.
+    bool gp_local_sweep = false;
     double lbfgs_max_move = 0.1;  // GP-OIE band L-BFGS max per-atom
                                   // Cartesian displacement, Angstrom.
                                   // Unweighted: not eOn's mass-weighted
