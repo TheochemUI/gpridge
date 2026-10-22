@@ -86,10 +86,15 @@ struct AtomicInducingPosterior::Impl {
                 entries(values);
         }
     };
+    struct Whitening {
+        Matrix lower;
+        std::vector<Matrix> derivative;
+    };
     struct Evaluation {
         Objective objective;
         Parameters parameters;
-        std::unique_ptr<linalg::DenseLLTInverse> inducing, posterior;
+        Matrix inducing_lower;
+        std::unique_ptr<linalg::DenseLLTInverse> posterior;
         Vector coefficients;
     };
 
@@ -102,7 +107,8 @@ struct AtomicInducingPosterior::Impl {
     double relative_jitter = 0.0, energy_reference = 0.0;
     bool prepared = false, fitted = false;
     Parameters fitted_parameters;
-    std::unique_ptr<linalg::KernelInverse> inducing_factor, posterior_factor;
+    Matrix inducing_lower;
+    std::unique_ptr<linalg::KernelInverse> posterior_factor;
     Vector coefficients;
 
     linalg::MpiContext context() const
@@ -121,7 +127,7 @@ struct AtomicInducingPosterior::Impl {
     void clearFit() noexcept
     {
         fitted = false;
-        inducing_factor.reset();
+        inducing_lower.resize(0, 0);
         posterior_factor.reset();
         coefficients.resize(0);
     }
@@ -219,6 +225,39 @@ struct AtomicInducingPosterior::Impl {
         return matrices;
     }
 
+    static Matrix whitenRows(const Matrix& rows, const Matrix& lower)
+    {
+        return lower.triangularView<Eigen::Lower>()
+            .solve(rows.transpose())
+            .transpose();
+    }
+
+    Whitening whitening(const Parameters& params) const
+    {
+        const auto kernel = inducingKernel(params);
+        const Eigen::LLT<Matrix> factor(kernel[0]);
+        if (factor.info() != Eigen::Success)
+            throw std::runtime_error(
+                "atomic inducing covariance is not positive definite");
+        Whitening result;
+        result.lower = factor.matrixL();
+        result.derivative.assign(1 + species.size(),
+                                 Matrix::Zero(basis.values.rows(),
+                                              basis.values.rows()));
+        // A scales with magnitude, including its relative regularization.
+        result.derivative[0].diagonal().setConstant(0.5);
+        for (std::size_t parameter = 1;
+             parameter < result.derivative.size(); ++parameter) {
+            const Matrix left = result.lower.triangularView<Eigen::Lower>()
+                                    .solve(kernel[parameter + 1]);
+            const Matrix normalized = whitenRows(left, result.lower);
+            result.derivative[parameter] =
+                normalized.triangularView<Eigen::Lower>();
+            result.derivative[parameter].diagonal() *= 0.5;
+        }
+        return result;
+    }
+
     std::vector<Matrix> crossRows(const Environment& cached,
                                   const Parameters& params,
                                   bool derivatives) const
@@ -313,7 +352,8 @@ struct AtomicInducingPosterior::Impl {
         return diagonal;
     }
 
-    Statistics statistics(const Parameters& params) const
+    Statistics statistics(const Parameters& params,
+                          const Whitening& transform) const
     {
         const Eigen::Index m = basis.values.rows(), p = parameters(),
                            d = dimensions();
@@ -339,7 +379,13 @@ struct AtomicInducingPosterior::Impl {
                     std::vector<Vector>(p, Vector::Zero(m)),
                     Vector::Zero(p + 1),
                     Vector::Zero(p + 1)};
-                const auto cross = crossRows(environment, params, true);
+                auto cross = crossRows(environment, params, true);
+                cross[0] = whitenRows(cross[0], transform.lower);
+                for (std::size_t parameter = 0;
+                     parameter < transform.derivative.size(); ++parameter)
+                    cross[parameter + 1] =
+                        whitenRows(cross[parameter + 1], transform.lower) -
+                        cross[0] * transform.derivative[parameter].transpose();
                 const auto diagonal = priorDiagonal(environment, params, true);
                 Vector target(d + 1);
                 target(0) = observations.E.data()[index] - energy_reference;
@@ -413,26 +459,25 @@ struct AtomicInducingPosterior::Impl {
     Evaluation evaluate(const Vector& theta) const
     {
         Parameters params;
+        Whitening transform;
         std::exception_ptr failure;
         try {
             params = parse(theta);
+            transform = whitening(params);
         } catch (...) {
             failure = std::current_exception();
         }
         shareFailure(context(), failure);
-        const auto sums = statistics(params);
-        const auto kernel = inducingKernel(params);
-        auto inducing = std::make_unique<linalg::DenseLLTInverse>();
+        const auto sums = statistics(params, transform);
         auto posterior = std::make_unique<linalg::DenseLLTInverse>();
-        if (!inducing->factorise(kernel[0]) ||
-            !posterior->factorise(kernel[0] + sums.gram))
+        Matrix covariance = sums.gram;
+        covariance.diagonal().array() += 1.0;
+        if (!posterior->factorise(covariance))
             throw std::runtime_error(
-                "atomic inducing covariance is not positive definite");
+                "atomic whitened covariance is not positive definite");
         const Vector beta = posterior->solve(sums.rhs);
-        const Matrix projected_gram = inducing->solve_mat(sums.gram);
-        const double projected_trace = projected_gram.trace();
         const double gap = nonnegativeVariance(
-            sums.prior_trace(0) - projected_trace, sums.prior_trace(0));
+            sums.prior_trace(0) - sums.gram.trace(), sums.prior_trace(0));
         const double n = static_cast<double>(observations.R.rows());
         const double d = static_cast<double>(dimensions());
         const double log_noise = n * (std::log(params.energy_noise) +
@@ -441,14 +486,12 @@ struct AtomicInducingPosterior::Impl {
         objective.trace_penalty = 0.5 * gap;
         objective.value =
             0.5 * (sums.target_norm(0) - sums.rhs.dot(beta) +
-                   posterior->log_det() - inducing->log_det() + log_noise +
+                   posterior->log_det() + log_noise +
                    n * (d + 1.0) * std::log(2.0 * std::numbers::pi) + gap);
         objective.gradient.resize(parameters());
-        const Matrix inverse_sandwich =
-            inducing->solve_mat(projected_gram.transpose()).transpose();
         for (Eigen::Index parameter = 0; parameter < parameters();
              ++parameter) {
-            const Matrix change = kernel[parameter + 1] + sums.dgram[parameter];
+            const Matrix& change = sums.dgram[parameter];
             const double log_noise_derivative =
                 parameter == parameters() - 2   ? n
                 : parameter == parameters() - 1 ? n * d
@@ -457,20 +500,16 @@ struct AtomicInducingPosterior::Impl {
                 0.5 *
                 (sums.target_norm(parameter + 1) -
                  2.0 * sums.drhs[parameter].dot(beta) +
-                 beta.dot(change * beta) + posterior->trace_inv_times(change) -
-                 inducing->trace_inv_times(kernel[parameter + 1]) +
+                 beta.dot(change * beta) + posterior->trace_inv_times(change) +
                  log_noise_derivative + sums.prior_trace(parameter + 1) -
-                 inducing->trace_inv_times(sums.dgram[parameter]) +
-                 inverse_sandwich
-                     .cwiseProduct(kernel[parameter + 1].transpose())
-                     .sum());
+                 change.trace());
         }
         if (!std::isfinite(objective.value) ||
             !objective.gradient.allFinite() || !beta.allFinite())
             throw std::runtime_error(
                 "atomic variational objective is not finite");
-        return {std::move(objective), std::move(params), std::move(inducing),
-                std::move(posterior), beta};
+        return {std::move(objective), std::move(params),
+                std::move(transform.lower), std::move(posterior), beta};
     }
 
     Environment query(const Eigen::VectorXd& position) const
@@ -504,7 +543,7 @@ AtomicInducingPosterior& AtomicInducingPosterior::operator=(
 void AtomicInducingPosterior::prepare(
     const Observation& observations,
     SpeciesEnvironmentKernel::Descriptor descriptor, Basis basis,
-    double inducing_relative_jitter)
+    double inducing_relative_jitter, std::optional<double> energy_reference)
 {
     invalidate();
     std::exception_ptr failure;
@@ -516,7 +555,8 @@ void AtomicInducingPosterior::prepare(
             basis.atomic_numbers.size() !=
                 static_cast<std::size_t>(basis.values.rows()) ||
             !basis.values.allFinite() || !(inducing_relative_jitter >= 0.0) ||
-            !std::isfinite(inducing_relative_jitter))
+            !std::isfinite(inducing_relative_jitter) ||
+            (energy_reference && !std::isfinite(*energy_reference)))
             throw std::invalid_argument("invalid atomic inducing basis");
         std::set<int> species(basis.atomic_numbers.begin(),
                               basis.atomic_numbers.end());
@@ -527,7 +567,8 @@ void AtomicInducingPosterior::prepare(
         impl_->basis = std::move(basis);
         impl_->species.assign(species.begin(), species.end());
         impl_->relative_jitter = inducing_relative_jitter;
-        impl_->energy_reference = observations.E.data()[0];
+        impl_->energy_reference =
+            energy_reference.value_or(observations.E.data()[0]);
         const auto context = impl_->context();
         for (Eigen::Index row = context.rank; row < observations.R.rows();
              row += context.nprocs) {
@@ -585,7 +626,7 @@ bool AtomicInducingPosterior::fit(const Vector& theta)
     try {
         auto evaluation = impl_->evaluate(theta);
         impl_->fitted_parameters = std::move(evaluation.parameters);
-        impl_->inducing_factor = std::move(evaluation.inducing);
+        impl_->inducing_lower = std::move(evaluation.inducing_lower);
         impl_->posterior_factor = std::move(evaluation.posterior);
         impl_->coefficients = std::move(evaluation.coefficients);
         impl_->fitted = true;
@@ -641,8 +682,9 @@ void AtomicInducingPosterior::calculatePotential(Observation& image) const
     image.G.resize(image.R.rows(), image.R.cols());
     for (Eigen::Index row = 0; row < image.R.rows(); ++row) {
         const auto environment = impl_->query(image.R.row(row).transpose());
-        const Matrix cross =
-            impl_->crossRows(environment, impl_->fitted_parameters, false)[0];
+        const Matrix cross = Impl::whitenRows(
+            impl_->crossRows(environment, impl_->fitted_parameters, false)[0],
+            impl_->inducing_lower);
         const Vector mean = cross * impl_->coefficients;
         image.E(0, row) = impl_->energy_reference + mean(0);
         image.G.row(row) = mean.tail(impl_->dimensions()).transpose();
@@ -655,13 +697,14 @@ void AtomicInducingPosterior::calculateVariance(Observation& image) const
     image.G.resize(image.R.rows(), image.R.cols());
     for (Eigen::Index row = 0; row < image.R.rows(); ++row) {
         const auto environment = impl_->query(image.R.row(row).transpose());
-        const Matrix cross =
-            impl_->crossRows(environment, impl_->fitted_parameters, false)[0];
+        const Matrix cross = Impl::whitenRows(
+            impl_->crossRows(environment, impl_->fitted_parameters, false)[0],
+            impl_->inducing_lower);
         const Vector prior = impl_->priorDiagonal(
             environment, impl_->fitted_parameters, false)[0];
         const Matrix correction =
             impl_->posterior_factor->solve_mat(cross.transpose()) -
-            impl_->inducing_factor->solve_mat(cross.transpose());
+            cross.transpose();
         Vector variance =
             prior + cross.cwiseProduct(correction.transpose()).rowwise().sum();
         for (Eigen::Index channel = 0; channel < variance.size(); ++channel)
@@ -680,8 +723,10 @@ void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
     Matrix cross(n * (d + 1), impl_->basis.values.rows());
     for (Eigen::Index row = 0; row < n; ++row) {
         environments.push_back(impl_->query(positions.row(row).transpose()));
-        const Matrix block = impl_->crossRows(
-            environments.back(), impl_->fitted_parameters, false)[0];
+        const Matrix block = Impl::whitenRows(
+            impl_->crossRows(environments.back(), impl_->fitted_parameters,
+                            false)[0],
+            impl_->inducing_lower);
         for (Eigen::Index channel = 0; channel <= d; ++channel)
             cross.row(channel * n + row) = block.row(channel);
     }
@@ -701,7 +746,7 @@ void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
     const Vector prior = covariance.diagonal();
     covariance.noalias() +=
         cross * (impl_->posterior_factor->solve_mat(cross.transpose()) -
-                 impl_->inducing_factor->solve_mat(cross.transpose()));
+                 cross.transpose());
     covariance = 0.5 * (covariance + covariance.transpose()).eval();
     for (Eigen::Index index = 0; index < covariance.rows(); ++index)
         covariance(index, index) =
@@ -722,12 +767,11 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
         Vector local(d + 1);
         for (Eigen::Index channel = 0; channel <= d; ++channel)
             local(channel) = weights(channel * n + row);
-        inducing.noalias() +=
-            impl_
-                ->crossRows(environments.back(), impl_->fitted_parameters,
-                            false)[0]
-                .transpose() *
-            local;
+        const Matrix cross = Impl::whitenRows(
+            impl_->crossRows(environments.back(), impl_->fitted_parameters,
+                            false)[0],
+            impl_->inducing_lower);
+        inducing.noalias() += cross.transpose() * local;
         projected.emplace_back();
         for (const auto& jacobian: environments.back().atoms.jacobians)
             projected.back().push_back(jacobian.transpose() * local.tail(d));
@@ -762,7 +806,7 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
                 }
     const double value = static_cast<double>(prior) +
                          inducing.dot(impl_->posterior_factor->solve(inducing) -
-                                      impl_->inducing_factor->solve(inducing));
+                                      inducing);
     return nonnegativeVariance(value, static_cast<double>(prior));
 }
 }  // namespace gpr
