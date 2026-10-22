@@ -44,7 +44,7 @@ GPArcTailResult optimizeGPArcTail(const ArcTailAction& action,
     result.nativeEvaluations+=q.size();++result.nativeBatches;
     return values;
   };
-  ArcTailPotential owned{observe,potential.searchHessians};
+  ArcTailPotential owned{observe,potential.searchHessians,potential.physicalHessianActions};
   auto measuredOptions=options.native;measuredOptions.maximumIterations=0;
   auto measure=[&](const auto& q,double t){return optimizeArcTail(action,q,t,constraints,owned,measuredOptions);};
   auto merit=[&](const ArcTailSearchResult& state,double referenceDuration){
