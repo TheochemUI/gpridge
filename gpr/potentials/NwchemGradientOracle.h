@@ -3,6 +3,7 @@
 #include "gpr/quantum/PotentialPath.h"
 #include <atomic>
 #include <cerrno>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -47,6 +48,10 @@ public:
         }
         const pid_t child=fork();if(child<0)throw std::runtime_error("Cannot start native NWChem");
         if(child==0){
+            if(!std::getenv("NWCHEM_BASIS_LIBRARY")){
+                const auto basis=executable_.parent_path().parent_path()/"share/nwchem/libraries";
+                if(!std::filesystem::is_directory(basis)||setenv("NWCHEM_BASIS_LIBRARY",basis.c_str(),0)!=0)_exit(125);
+            }
             if(chdir(directory.c_str())!=0)_exit(125);
             const int output=open("point.out",O_CREAT|O_EXCL|O_WRONLY,0600);
             if(output<0||dup2(output,STDOUT_FILENO)<0||dup2(output,STDERR_FILENO)<0)_exit(125);
