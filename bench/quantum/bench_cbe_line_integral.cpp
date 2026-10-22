@@ -186,13 +186,13 @@ int main(int argc, char** argv)
             throw std::invalid_argument(
                 "Expected CBE-library readcon-library initial-180K-fullring.con "
                 "new-output-directory [--target-ring=150K-fullring.con] "
-                "[--nodes=10,20,40] [--fit-sites=32] [--maximum-outer=64] "
+                "[--nodes=10,20,40] [--fit-sites=64] [--maximum-outer=64] "
                 "[--time-step-scale=1] [--seed-temperature=180|150] "
                 "[--methods=native|gpridge|both] [--maximum-native-iterations=20000] "
                 "[--geometric-forces=false|true]");
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
-        std::size_t fitSites = 32, maximumOuter = 64, maximumNative = 20000;
+        std::size_t fitSites = 64, maximumOuter = 64, maximumNative = 20000;
         double timeStepScale = 1.;
         std::string seedTemperature = "180", methodSelection = "both";
         bool geometricForces = false;
@@ -414,7 +414,9 @@ int main(int argc, char** argv)
                     parameters.sigma2.value = 1e-14; parameters.jitter_sigma2.value = 1e-14;
                     parameters.magnSigma2.value = 1.; parameters.max_iter.value = 20;
                     parameters.report_level.value = 0; parameters.optimization_alg.value = "MAP_LBFGS_opt";
-                    LocalSpatialModel model(parameters, metric, std::max(nodes, fitSites));
+                    // A full band of archived responses remains available beside
+                    // every required current site, including rejected proposals.
+                    LocalSpatialModel model(parameters, metric, std::max(2 * nodes, fitSites));
                     GPLineIntegralNEBOptions gp;
                     gp.path = options; gp.maximumOuterIterations = maximumOuter;
                     gp.innerIterations = 500; gp.nativeRecoveryIterations = 8;
@@ -440,6 +442,8 @@ int main(int argc, char** argv)
                              {"GP_fit_seconds", model.fitSeconds},
                              {"GP_owned_native_observations", model.model.observations()},
                              {"GP_fitted_observations", model.model.fittedObservations()},
+                             {"GP_requested_fitted_sites", fitSites},
+                             {"GP_minimum_history_site_capacity", nodes},
                              {"GP_maximum_fitted_sites", model.maximumSites},
                              {"GP_hyperparameter_iteration_limit", 20},
                              {"GP_hyperparameters_converged", model.model.hyperparametersConverged()},
