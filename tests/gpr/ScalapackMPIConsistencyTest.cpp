@@ -11,7 +11,9 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Cholesky>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <utility>
 
@@ -31,6 +33,7 @@
 #include <mpi.h>
 
 #include "../../gpr/linalg/DistributedState.h"
+#include "../../gpr/linalg/MpiCollectives.h"
 #include "../../gpr/linalg/MpiCommunicator.h"
 #include "../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../gpr/linalg/TrainingCholesky.h"
@@ -1053,6 +1056,80 @@ void expectSameAcrossRanks(const Eigen::VectorXd& values, const char* what)
 }
 
 }  // namespace
+
+TEST(PairCurvatureMPI, OwnedValuesKeepEveryBitAcrossPanels)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    const auto context = gpr::linalg::MpiContext::fromCommunicator(MPI_COMM_WORLD);
+    const std::uint64_t patterns[] = {
+        0x0000000000000000ULL, 0x8000000000000000ULL,
+        0x0000000000000001ULL, 0x8000000000000001ULL,
+        0xbff0000000000000ULL, 0x7fefffffffffffffULL,
+        0x7ff0000000000000ULL, 0x7ff8000000000042ULL};
+    std::vector<double> values(131089, 0.0), expected(values.size());
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        expected[i] = std::bit_cast<double>(patterns[i % 8]);
+        if (i % context.nprocs == static_cast<std::size_t>(context.rank))
+            values[i] = expected[i];
+    }
+    gpr::linalg::replicate_owned_values(values.data(), values.size(), context);
+    EXPECT_EQ(0, std::memcmp(values.data(), expected.data(),
+                            values.size() * sizeof(double)));
+}
+
+TEST(PairCurvatureMPI, DistributedTilesMatchSingleRankAndRejectInvalidGeometry)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    const auto context = gpr::linalg::MpiContext::fromCommunicator(MPI_COMM_WORLD);
+    const HarmonicLooFixture fixture;
+    for (double cutoff: {0.0, 3.8}) {
+        ProcessGroupModel dense(self), distributed(world);
+        for (auto* model: {&dense, &distributed}) {
+            fixture.configure(*model);
+            auto atoms = model->getAtomsConfig();
+            atoms.pair_cutoff = cutoff;
+            atoms.cell[0] = atoms.cell[4] = atoms.cell[8] = 8.0;
+            model->updateConfiguration(atoms);
+            model->setPairLocalDirectionalTiles(true);
+            Eigen::VectorXd theta(2);
+            theta << std::log(0.7), std::log(1.1);
+            model->setParameters(theta);
+        }
+        gpr::TrainingKernelGeometry dense_geometry, distributed_geometry;
+        ASSERT_TRUE(dense.prepareTrainingKernelGeometry(
+            fixture.x, fixture.x_ind, dense_geometry));
+        ASSERT_TRUE(distributed.prepareTrainingKernelGeometry(
+            fixture.x, fixture.x_ind, distributed_geometry));
+        Eigen::VectorXd channels;
+        dense.extractUniqueIndices(fixture.x_ind, channels);
+        Eigen::VectorXd direction(3);
+        direction << 0.7, -0.3, 0.2;
+        gpr::EigenMatrix first, second, reference_first, reference_second;
+        ASSERT_TRUE(dense.assembleDirectionalCovarianceDerivativesFromGeometry(
+            dense_geometry, fixture.x, fixture.x_ind, channels, direction,
+            reference_first, reference_second, false));
+        ASSERT_TRUE(distributed.assembleDirectionalCovarianceDerivativesFromGeometry(
+            distributed_geometry, fixture.x, fixture.x_ind, channels, direction,
+            first, second, false));
+        expectBitwiseEqual(first, reference_first, "pair first derivative");
+        expectBitwiseEqual(second, reference_second, "pair second derivative");
+        const std::uint64_t owned = distributed.pair_local_directional_tiles_for_testing_;
+        std::uint64_t total = 0;
+        MPI_Allreduce(&owned, &total, 1, MPI_UINT64_T, MPI_SUM, MPI_COMM_WORLD);
+        EXPECT_EQ(total, 6U);
+        EXPECT_EQ(dense.pair_local_directional_tiles_for_testing_, 6U);
+
+        if (context.rank == 0)
+            distributed_geometry.blocks.front().geometry.valid = false;
+        EXPECT_FALSE(distributed.assembleDirectionalCovarianceDerivativesFromGeometry(
+            distributed_geometry, fixture.x, fixture.x_ind, channels, direction,
+            first, second, false));
+        EXPECT_EQ(first.size(), 0);
+        EXPECT_EQ(second.size(), 0);
+    }
+}
 
 // The MAP objective and its gradient at one theta, evaluated on the local
 // process group (the dense path) and on the fitting communicator (the
