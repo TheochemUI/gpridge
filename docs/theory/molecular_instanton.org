@@ -1,0 +1,129 @@
+* Molecular instanton reference calculation
+The C++ molecular reference calculation evaluates native energies, Cartesian
+energy gradients and physical force-difference Hessians. It checks the
+stationary path and its fluctuation factor separately. The implementation
+uses atomic units: coordinates in Bohr, masses in electron masses, energies
+in Hartree and hbar = 1. XYZ input passes through readcon; imported atom IDs
+restore trajectory order after CON species grouping.
+
+The benchmark executable is =bench/quantum/bench_cbe_instanton.cpp=.
+It refines the native CBE saddle, follows a nonzero canonical ring through
+=continuePotentialPathAmplitude= and measures its physical Hessians.
+Reference preparation, path gradients, fluctuation gradients and wall times
+have separate counters. A native CBE force request uses 37 potential calls,
+matching the original finite-difference driver.
+
+** Action and the physical fluctuation matrix
+Let q_j = sqrt(M) x_j, h = beta hbar/N and beta_N = beta/N. The primitive
+uniform-ring action relative to the same native transition state is
+
+  S_rel = sum_j [ |q_(j+1)-q_j|^2/(2h) + h (V(x_j)-V_TS) ].
+
+Its mass-coordinate dynamical matrix is D = Hessian(S)/h, with blocks
+
+  D_jj = M^(-1/2) Hessian(V_j) M^(-1/2) + 2 I/h^2,
+  D_(j,j+1) = -I/h^2,
+
+including the cyclic closing link. Hessians used for proposing optimization
+steps do not substitute for these physical curvatures.
+
+For a nonlinear isolated molecule, the mass-weighted global translations
+and rotations span six rigid directions. An orthonormal complement removes
+these six modes from the complete ring, rather than removing six modes from
+each bead. The candidate time-translation direction is proportional to
+sqrt(M) (x_(j+1)-x_(j-1)). Its overlap identifies the phase eigenmode in the
+remaining fluctuation spectrum. The calculation records its overlap,
+eigenvalue and curvature relative to the nearest retained eigenvalue.
+Excluding that phase direction, exactly one negative eigenvalue is required.
+
+Define B_N = sum_j |q_(j+1)-q_j|^2. With the prime excluding the six rigid
+modes and the phase mode, the reference convention is
+
+  Q_inst,vib = N^7 sqrt(2 pi N B_N/(beta hbar^2))
+               product'_k [ beta_N hbar sqrt(|lambda_k|) ]^(-1).
+
+The absolute value retains the unstable direction's magnitude; it does not
+turn an arbitrary multiple-index stationary point into a rate saddle.
+The phase factor replaces the removed Gaussian direction with its orbit
+measure. For a free cyclic coordinate, the noncentroid product
+product_(k=1)^(N-1) 4 sin^2(pi k/N) equals N^2. The symbolic normalization
+check also verifies the complete finite-ring oscillator determinant against
+its Chebyshev expression at N = 4, 6 and 8.
+
+Let I_bar be the molecular inertia tensor summed over all beads and divided
+by N. Translation cancels against the matched TST reference. For the same
+reaction channel and symmetry convention,
+
+  log(k_inst/k_TST) = (1/2) log(det(I_bar)/det(I_TS))
+                   + log Q_inst,vib - log Q_TS,vib - S_rel/hbar,
+
+  log Q_TS,vib = -sum_(omega_k>0) log[2 sinh(beta hbar omega_k/2)].
+
+The large-argument implementation uses x + log(-expm1(-2x)) for
+log[2 sinh(x)], avoiding exponential overflow. The molecular calculation
+returns a tunnelling factor; it does not infer an absolute bimolecular rate
+without the corresponding reactant partition function and volume convention.
+
+** Native comparisons
+The CBE surface is the unmodified native potential from i-PI, pinned at
+=a6b350327ce7cb8fdcc17192b1b9af88513b662f=. Its source digest is
+=edfa5325f1ca9db205b6677886a290612a1a3e784c1b21720d17a5ba9c489d00=.
+The potential in the authors' pinned implementation has the same digest.
+Atom order is H,C,H,H,H,H; the last atom is the incoming hydrogen.
+
+At 300 K the native 40-bead calculation gives kappa = 11.477534855350195
+with maximum mass-coordinate force 3.700808908321752e-12. The 160-bead
+calculation gives 9.815532019607405 with force 5.296227635635445e-12.
+The published values are respectively 11.80 and 10.01: the differences are
+2.73% and 1.94%. These are numerical comparisons, not an established speed
+improvement or a complete reproduction of every published rate.
+The direct reference search evaluates native force-difference Hessians;
+its force counts must not be presented as the surrogate algorithm's cost.
+
+For malonaldehyde and Z-3-aminopropenal the reference electronic method is
+B3LYP/6-31G*. The pinned tutorial input includes D3, which is not specified
+in the 2025 article's electronic-method description. The native oracle
+therefore requires an explicit dispersion selection and retains every input
+and output. This distinction must remain visible in comparisons.
+
+** Relation to the spatial and bath calculation
+The spatial method uses W(E) = integral sqrt(2(V-E)) ds in mass coordinates.
+For the closed orbit, -dW/dE = beta hbar and S = W + beta hbar E.
+An energy fixed from a separate ring calculation is a supplied reference;
+it is distinct from solving the period condition with the spatial method.
+
+For a quadratic bath with block curvature [[A,B],[B^T,C]], Gaussian
+elimination at Matsubara frequency nu gives
+
+  D_eff(nu) = nu^2 I + A - B (C+nu^2 I)^(-1) B^T
+            = A - B C^(-1) B^T
+              + nu^2 [I + B C^(-1)(C+nu^2 I)^(-1) B^T].
+
+This is the reduced GLE matrix. The bath determinant is retained along
+with the reduced action. Static relaxation alone omits its frequency
+dependence and fluctuation normalization. Positive bath curvature and
+native coupling measurements are physical inputs, not consequences of a
+successful GP fit. The identity is exact for the stated quadratic bath;
+anharmonic bath errors require separate native measurements.
+
+An extended periodic material has a different rigid-mode and volume
+convention from an isolated nonlinear molecule. The molecular six-mode
+prefactor is not the periodic material prefactor. A calculation with frozen
+background atoms does not integrate their fluctuations. The periodic
+calculation must retain its coupled native bath and its boundary conditions.
+
+An apparent activation energy is -d log(k)/d beta. A rate at one temperature
+does not determine that derivative, and S/beta alone omits the prefactor.
+Comparing a small apparent activation energy with a classical barrier
+therefore requires a temperature-dependent rate calculation for the same
+physical observable.
+
+** Sources
+- Zhang et al., JCTC 21, 7517-7534 (2025),
+  https://doi.org/10.1021/acs.jctc.5c00673.
+- Native author implementation at
+  https://github.com/Phyzch/i-pi-GPR-LINEB/tree/22125fd06dba5217d75942056fbd5af32f626098.
+- Zhang et al., A Machine-Learning Framework for Efficient Ring-Polymer
+  Instanton Rate Calculations, https://arxiv.org/abs/2602.16962v3.
+  This extension includes uncertainty-driven LI-String and selective Hessian
+  strategies; comparison of algorithmic improvements must account for it.
