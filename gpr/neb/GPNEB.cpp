@@ -17505,38 +17505,43 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         const auto t2 = std::chrono::steady_clock::now();
         int steps = 0;
         for (int cycle = 0; cycle < std::max(1, config.gp_local_cycles); ++cycle) {
-            // 2. Substrate: one Newton step on the baseline Hessian per image.
+            // 2. Substrate: one Newton step per image on the baseline
+            //    Hessian, driven by the band force so the springs and the
+            //    tangent projection reach the far coordinates as well.
             if (far_hessian_ready && pair && pair->ready()) {
+                restore();
                 for (int i = 1; i < n_images - 1; ++i) {
                     if (frozen[static_cast<std::size_t>(i)]) continue;
                     Image& image = path.image(i);
-                    Eigen::VectorXd g;
-                    (void)pair->energy(image.positions, &g);
-                    const Eigen::VectorXd g_far = gather(g, far_dofs);
+                    const Eigen::VectorXd g_far = -gather(path.nebForce(i), far_dofs);
                     if (!(g_far.norm() > 0.0) || !g_far.allFinite()) continue;
                     const Eigen::MatrixXd& H = image_far_hessian(i);
                     Eigen::VectorXd step = far_trust_step(H, g_far, config.gp_local_far_trust);
                     if (!step.allFinite() || !(step.dot(-g_far) > 0.0)) continue;
                     clip_per_atom(step, max_move);
-                    // The model force after the step has to fall; otherwise
+                    // The band force after the step has to fall; otherwise
                     // the quadratic model overreached and the step halves.
                     const Eigen::VectorXd far0 = gather(image.positions, far_dofs);
+                    const Image before = image;
                     double after = std::numeric_limits<double>::infinity();
                     int halvings = 0;
                     for (; halvings < 4; ++halvings) {
-                        Eigen::VectorXd trial = image.positions;
-                        scatter(far0 + step, far_dofs, trial);
-                        Eigen::VectorXd g_try;
-                        (void)pair->energy(trial, &g_try);
-                        after = gather(g_try, far_dofs).norm();
+                        scatter(far0 + step, far_dofs, image.positions);
+                        path.pinFixedAtoms(image.positions);
+                        image.energy = surrogate(image.positions, image.gradient);
+                        image.evaluated = false;
+                        path.computeNEBForces();
+                        after = gather(path.nebForce(i), far_dofs).norm();
                         if (after < g_far.norm()) break;
                         step *= 0.5;
                     }
-                    if (halvings == 4) continue;
+                    if (halvings == 4) {
+                        image = before;
+                        path.computeNEBForces();
+                        continue;
+                    }
                     last_far_force = g_far.norm();
                     last_far_step = step.norm();
-                    scatter(far0 + step, far_dofs, image.positions);
-                    path.pinFixedAtoms(image.positions);
                     if (config.verbose && i == n_images - 2) {
                         neb_log() << "[gp_local] far-step outer=" << outer
                                   << " cycle=" << cycle << " image=" << i
