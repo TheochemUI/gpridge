@@ -360,6 +360,11 @@ struct GPNEBConfig {
     bool restricted_variance_acquisition = false;
 
     int n_atoms = 0;  // for IDPP
+    /// Remove whole-molecule translation and rotation from path geometry and
+    /// trial steps. This requires an isolated molecule with every atom free;
+    /// periodic cells and fixed atoms retain their physical frame. Generic
+    /// Cartesian objectives opt in explicitly.
+    bool remove_molecular_rigid_motion = false;
     // Atomic numbers of the band's atoms (frame order). They key the
     // per-element-pair contact floor of the band domain (the ZBL prior's
     // repulsion onset); empty falls back to the endpoint scalar bound.
