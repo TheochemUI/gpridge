@@ -41,11 +41,13 @@ public:
     /// descriptor and inducing centers; each rank caches its configuration
     /// slab. An omitted energy reference selects the first measured energy.
     /// Jitter is a fixed nonnegative fraction of the atomic kernel's magnitude
-    /// variance.
+    /// variance. A values-only descriptor must return the same species and
+    /// features as descriptor; when omitted, energy queries use descriptor.
     void prepare(const Observation& observations,
                  SpeciesEnvironmentKernel::Descriptor descriptor, Basis basis,
                  double inducing_relative_jitter = 0.0,
-                 std::optional<double> energy_reference = std::nullopt);
+                 std::optional<double> energy_reference = std::nullopt,
+                 SpeciesEnvironmentKernel::Descriptor values_descriptor = {});
 
     /// Parameter order: log magnitude variance, sorted species log lengths,
     /// log energy noise variance, log gradient noise variance.
@@ -80,6 +82,10 @@ public:
     /// unresolved prior covariance K-Q is retained.
     void calculatePotential(Observation& image) const;
     void calculateVariance(Observation& image) const;
+    /// Energy marginals use descriptor values and one inducing row per query,
+    /// without assembling Cartesian-gradient rows or covariance terms.
+    void calculateEnergyVariance(const EigenMatrix& positions,
+                                 Eigen::RowVectorXd& variance) const;
     /// Joint layout: every energy, followed by each Cartesian gradient column.
     void calculateCovariance(const EigenMatrix& positions,
                              EigenMatrix& covariance) const;

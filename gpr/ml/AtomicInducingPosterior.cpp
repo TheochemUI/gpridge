@@ -149,7 +149,7 @@ struct AtomicInducingPosterior::Impl {
 
     std::shared_ptr<const linalg::MpiCommunicator> communication;
     Observation observations;
-    SpeciesEnvironmentKernel::Descriptor descriptor;
+    SpeciesEnvironmentKernel::Descriptor descriptor, values_descriptor;
     Basis basis;
     std::vector<int> species;
     std::vector<std::pair<Eigen::Index, Environment>> local_environments;
@@ -184,20 +184,26 @@ struct AtomicInducingPosterior::Impl {
     {
         if (!fitted) throw std::logic_error("atomic posterior is not fitted");
     }
-    void validateEnvironment(const AtomicEnvironments& environment) const
+    void validateValues(const AtomicEnvironments& environment) const
     {
         const Eigen::Index atoms = environment.values.rows();
         if (atoms <= 0 || environment.values.cols() != basis.values.cols() ||
             !environment.values.allFinite() ||
-            environment.atomic_numbers.size() !=
-                static_cast<std::size_t>(atoms) ||
-            environment.jacobians.size() != static_cast<std::size_t>(atoms))
+            environment.atomic_numbers.size() != static_cast<std::size_t>(atoms))
+            throw std::invalid_argument("invalid atomic descriptor layout");
+        for (const int element: environment.atomic_numbers)
+            if (!std::binary_search(species.begin(), species.end(), element))
+                throw std::invalid_argument("invalid atomic descriptor species");
+    }
+    void validateEnvironment(const AtomicEnvironments& environment) const
+    {
+        validateValues(environment);
+        const Eigen::Index atoms = environment.values.rows();
+        if (environment.jacobians.size() != static_cast<std::size_t>(atoms))
             throw std::invalid_argument("invalid atomic descriptor layout");
         for (Eigen::Index atom = 0; atom < atoms; ++atom) {
             const auto& jacobian = environment.jacobians[atom];
-            if (!std::binary_search(species.begin(), species.end(),
-                                    environment.atomic_numbers[atom]) ||
-                jacobian.rows() != dimensions() ||
+            if (jacobian.rows() != dimensions() ||
                 jacobian.cols() != basis.values.cols() || !jacobian.allFinite())
                 throw std::invalid_argument(
                     "invalid atomic descriptor Jacobian");
@@ -315,10 +321,12 @@ struct AtomicInducingPosterior::Impl {
 
     std::vector<Matrix> crossRows(const Environment& cached,
                                   const Parameters& params,
-                                  bool derivatives) const
+                                  bool derivatives,
+                                  bool energy_only = false) const
     {
         const auto& environment = cached;
-        const Eigen::Index m = basis.values.rows(), d = dimensions();
+        const Eigen::Index m = basis.values.rows();
+        const Eigen::Index d = energy_only ? 0 : dimensions();
         const Eigen::Index count = derivatives ? 2 + species.size() : 1;
         std::vector<Matrix> rows(count, Matrix::Zero(d + 1, m));
         for (Eigen::Index atom = 0; atom < environment.values.rows(); ++atom) {
@@ -337,6 +345,7 @@ struct AtomicInducingPosterior::Impl {
                 const auto derivative = 1 + params.species_index.at(element);
                 if (derivatives)
                     rows[derivative](0, center) += value * distance;
+                if (energy_only) continue;
                 for (std::size_t index = 0;
                      index < cached.support[atom].size(); ++index) {
                     const Eigen::Index row = cached.support[atom][index];
@@ -357,10 +366,11 @@ struct AtomicInducingPosterior::Impl {
     /// Direct prior diagonals require only vectors of Cartesian components.
     std::vector<Vector> priorDiagonal(const Environment& cached,
                                       const Parameters& params,
-                                      bool derivatives) const
+                                      bool derivatives,
+                                      bool energy_only = false) const
     {
         const auto& environment = cached;
-        const Eigen::Index d = dimensions();
+        const Eigen::Index d = energy_only ? 0 : dimensions();
         std::vector<std::vector<PriorSum>> sums(
             derivatives ? 2 + species.size() : 1, std::vector<PriorSum>(d + 1));
         for (Eigen::Index a = 0; a < environment.values.rows(); ++a)
@@ -381,6 +391,7 @@ struct AtomicInducingPosterior::Impl {
                 const auto derivative = 1 + params.species_index.at(element);
                 if (derivatives)
                     sums[derivative][0].addProduct(value, distance);
+                if (energy_only) continue;
                 const auto& left = cached.support[a];
                 const auto& right = cached.support[b];
                 std::size_t ia = 0, ib = 0;
@@ -636,6 +647,20 @@ struct AtomicInducingPosterior::Impl {
             throw std::invalid_argument("invalid atomic posterior query");
         return cacheEnvironment(descriptor(position));
     }
+    Environment queryValues(const Eigen::VectorXd& position) const
+    {
+        requireFit();
+        if (position.size() != dimensions() || !position.allFinite())
+            throw std::invalid_argument("invalid atomic posterior query");
+        auto environment =
+            (values_descriptor ? values_descriptor : descriptor)(position);
+        if (values_descriptor)
+            validateValues(environment);
+        else
+            validateEnvironment(environment);
+        return {std::move(environment.atomic_numbers),
+                std::move(environment.values), {}, {}};
+    }
     void validateQueries(const EigenMatrix& positions) const
     {
         requireFit();
@@ -660,7 +685,8 @@ AtomicInducingPosterior& AtomicInducingPosterior::operator=(
 void AtomicInducingPosterior::prepare(
     const Observation& observations,
     SpeciesEnvironmentKernel::Descriptor descriptor, Basis basis,
-    double inducing_relative_jitter, std::optional<double> energy_reference)
+    double inducing_relative_jitter, std::optional<double> energy_reference,
+    SpeciesEnvironmentKernel::Descriptor values_descriptor)
 {
     invalidate();
     std::exception_ptr failure;
@@ -681,6 +707,7 @@ void AtomicInducingPosterior::prepare(
             throw std::invalid_argument("invalid atomic inducing species");
         impl_->observations = observations;
         impl_->descriptor = std::move(descriptor);
+        impl_->values_descriptor = std::move(values_descriptor);
         impl_->basis = std::move(basis);
         impl_->species.assign(species.begin(), species.end());
         impl_->relative_jitter = inducing_relative_jitter;
@@ -762,6 +789,7 @@ void AtomicInducingPosterior::invalidate() noexcept
     impl_->prepared = false;
     impl_->observations.clear();
     impl_->descriptor = {};
+    impl_->values_descriptor = {};
     impl_->basis = {};
     impl_->species.clear();
     impl_->local_environments.clear();
@@ -850,6 +878,27 @@ void AtomicInducingPosterior::calculateVariance(Observation& image) const
                 nonnegativeVariance(variance(channel), prior(channel));
         image.E(0, row) = variance(0);
         image.G.row(row) = variance.tail(impl_->dimensions()).transpose();
+    }
+}
+void AtomicInducingPosterior::calculateEnergyVariance(
+    const EigenMatrix& positions, Eigen::RowVectorXd& variance) const
+{
+    impl_->validateQueries(positions);
+    variance.resize(positions.rows());
+    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+        const auto environment = impl_->queryValues(positions.row(row).transpose());
+        const Matrix cross = Impl::whitenRows(
+            impl_->crossRows(environment, impl_->fitted_parameters, false,
+                             true)[0],
+            impl_->inducing_lower);
+        const double prior = impl_->priorDiagonal(
+            environment, impl_->fitted_parameters, false, true)[0](0);
+        const Matrix correction =
+            impl_->posterior_factor->solve_mat(cross.transpose()) -
+            cross.transpose();
+        const double value =
+            prior + cross.cwiseProduct(correction.transpose()).sum();
+        variance(row) = nonnegativeVariance(value, prior);
     }
 }
 void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
