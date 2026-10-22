@@ -269,7 +269,7 @@ struct CliArgs {
     int gp_local_window = 16;           // --gp-local-window
     double gp_local_trust = 0.3;        // --gp-local-trust
     int gp_local_inner_max = 40;        // --gp-local-inner-max
-    int gp_local_refit_iters = 6;       // --gp-local-refit-iters
+    int gp_local_refit_iters = 3;       // --gp-local-refit-iters
     bool gp_local_sweep = false;        // --gp-local-sweep
     int gp_local_refit_every = 4;       // --gp-local-refit-every
     double gp_local_noise = 1e-3;       // --gp-local-noise
@@ -1090,7 +1090,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-inner-max <N>",
      "gp_local: quasi-Newton iterations per polish. Default 40."},
     {"GP model", "--gp-local-refit-iters <N>",
-     "gp_local: marginal-likelihood iterations per outer refit. Default 6."},
+     "gp_local: marginal-likelihood iterations of the seed fit. Default 3."},
     {"GP model", "--gp-local-refit-every <N>",
      "gp_local: rebuild the residual model on the refitted baseline, with "
      "the substrate Hessian, every N outer iterations. Default 4."},

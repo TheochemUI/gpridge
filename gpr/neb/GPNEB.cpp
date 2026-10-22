@@ -17319,6 +17319,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         Eigen::VectorXd x;
         double energy;
         Eigen::VectorXd gradient;
+        int slot;  // band image the geometry belongs to, for its pair list
     };
     std::deque<Raw> raw;
     bool gp_seeded = false;
@@ -17328,7 +17329,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         local_gradient = gather(r.gradient, local_dofs);
         if (pair && pair->ready()) {
             Eigen::VectorXd g;
-            energy -= pair->energy(r.x, &g);
+            energy -= pair->energy(r.x, &g, r.slot);
             local_gradient -= gather(g, local_dofs);
         }
     };
@@ -17363,11 +17364,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         }
     };
     auto record = [&](const Eigen::VectorXd& x, double energy,
-                      const Eigen::VectorXd& gradient) {
-        raw.push_back({x, energy, gradient});
+                      const Eigen::VectorXd& gradient, int slot) {
+        raw.push_back({x, energy, gradient, slot});
         while (static_cast<int>(raw.size()) > config.gp_local_window)
             raw.pop_front();
-        if (pair) pair->observe(x, energy, gradient);
+        if (pair) pair->observe(x, energy, gradient, slot);
         double e;
         Eigen::VectorXd g;
         residual_targets(raw.back(), e, g);
@@ -17399,8 +17400,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         m.energy = image.energy;
         m.gradient = image.gradient;
         m.count = 1;
-        raw.push_back({image.positions, image.energy, image.gradient});
-        if (pair) pair->observe(image.positions, image.energy, image.gradient);
+        raw.push_back({image.positions, image.energy, image.gradient, i});
+        if (pair) pair->observe(image.positions, image.energy, image.gradient, i);
     }
     refit_models();
     const double max_move = config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move : 0.2;
@@ -17771,7 +17772,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         image.energy = res[0].energy;
         image.gradient = res[0].gradient;
         image.evaluated = true;
-        record(image.positions, image.energy, image.gradient);
+        record(image.positions, image.energy, image.gradient, target);
         restore();
         if (config.verbose) {
             // Largest per-atom true force of the measured image and whether
