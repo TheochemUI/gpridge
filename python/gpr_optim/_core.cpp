@@ -1462,6 +1462,10 @@ NB_MODULE(_core, m) {
       .def_rw("use_relative_neighborhood_graph",
               &gpr::neb::GPNEBConfig::use_relative_neighborhood_graph)
       .def_rw("n_atoms", &gpr::neb::GPNEBConfig::n_atoms)
+      .def_rw("remove_molecular_rigid_motion",
+              &gpr::neb::GPNEBConfig::remove_molecular_rigid_motion,
+              "Remove whole-molecule translation and rotation for an isolated "
+              "band with every atom free.")
       .def_rw("use_idpp", &gpr::neb::GPNEBConfig::use_idpp)
       .def_rw("use_sidpp", &gpr::neb::GPNEBConfig::use_sidpp)
       .def_rw("sidpp_alpha", &gpr::neb::GPNEBConfig::sidpp_alpha)

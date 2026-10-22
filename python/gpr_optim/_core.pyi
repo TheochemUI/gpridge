@@ -423,6 +423,7 @@ class GPNEBConfig:
     restricted_variance_acquisition: bool
     use_relative_neighborhood_graph: bool
     n_atoms: int
+    remove_molecular_rigid_motion: bool
     use_idpp: bool
     use_sidpp: bool
     sidpp_alpha: float
