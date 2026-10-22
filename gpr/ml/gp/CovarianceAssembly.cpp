@@ -882,16 +882,17 @@ struct JointOperand {
 
 }  // namespace
 
-std::optional<bool> GaussianProcessRegression::tryPairLocalDirectionalCovariance(
+std::optional<bool>
+GaussianProcessRegression::tryPairLocalDirectionalCovariance(
     const TrainingKernelGeometry& geom, const Eigen::VectorXd& indices,
-    const Eigen::VectorXd& direction, EigenMatrix& first,
-    EigenMatrix& second, int rank, int ranks) const
+    const Eigen::VectorXd& direction, EigenMatrix& first, EigenMatrix& second,
+    int rank, int ranks) const
 {
     if (!use_pair_local_directional_tiles_ || !use_pair_local_tiles_)
         return std::nullopt;
     if (!geom.valid || ranks < 1 || rank < 0 || rank >= ranks) return false;
-    if (!pairLocalCoversGeometry(geom) ||
-        sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart() ||
+    if (!pairLocalCoversGeometry(geom) || sexpat_cov_func == nullptr ||
+        sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel())
         return std::nullopt;
     const Eigen::Index configurations = geom.pair_local.n_conf;
