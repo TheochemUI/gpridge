@@ -86,6 +86,7 @@ struct PotentialPathOptions {
     Eigen::MatrixXd harmonicReferenceHessian;
     ReferenceDiscretization referenceDiscretization{ReferenceDiscretization::SymmetricResidual};
     bool retainQuadratic{false};
+    bool nativeJacobianRefinement{false};
 };
 
 struct PathIteration {
