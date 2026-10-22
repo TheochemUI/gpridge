@@ -45,6 +45,7 @@ test('test_pair_local_directional_assembly', pair_directional_assembly_test,
 quantum_standalone = [
     ['segments', 'GaussianSegmentsTest.cpp'],
     ['molecular_ring_rate', 'MolecularRingRateTest.cpp'],
+    ['reflected_potential_path', 'ReflectedPotentialPathTest.cpp'],
     ['arc_tail_action', 'ArcTailActionTest.cpp'],
     ['jacobi_action', 'JacobiActionTest.cpp'],
     ['line_integral_neb', 'LineIntegralNEBTest.cpp'],
