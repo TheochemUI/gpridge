@@ -9,12 +9,97 @@ struct GPArcTailOptions {
   ArcTailSearchOptions native;
   std::size_t maximumOuterIterations{64}, innerIterations{64}, maximumAttempts{8};
   double maximumProposalDisplacement{.05};
+  double surrogateHessianStep{1e-4};
 };
 struct GPArcTailResult {
   ArcTailSearchResult native;
   std::size_t outerIterations{}, refits{}, surrogateEvaluations{};
   std::size_t nativeEvaluations{}, nativeBatches{}, rejectedProposals{}, physicalHessianActions{};
+  std::size_t surrogateHessianEvaluations{}, surrogateHessianActions{};
+  std::size_t surrogateFiniteDifferenceHessians{};
 };
+
+namespace detail {
+// Search curvature belongs to the fitted posterior. Prepared mean-Hessian
+// actions include its mass metric; models without this operation use their
+// own gradient predictions at displaced coordinates.
+template<class Model, class Evaluate>
+std::vector<Eigen::MatrixXd> gpArcTailSearchHessians(
+    Model& model, const std::vector<Eigen::VectorXd>& points,
+    const Evaluate& evaluate, double step, GPArcTailResult& counts) {
+  using V=Eigen::VectorXd;
+  using M=Eigen::MatrixXd;
+  if(!(step>0)||!std::isfinite(step))
+    throw std::invalid_argument("Positive finite GP Hessian step required");
+  std::vector<M> result(points.size());
+  std::vector<std::size_t> fallback;
+  std::vector<V> probes;
+  for(std::size_t j=0;j<points.size();++j){
+    const auto& point=points[j];
+    const auto d=point.size();
+    if(d==0||!point.allFinite())
+      throw std::invalid_argument("Finite nonempty GP Hessian coordinates required");
+    bool prepared=false;
+    if constexpr(requires {model.prepareHessian(point);}){
+      auto apply=model.prepareHessian(point);
+      if(apply){
+        M hessian(d,d);
+        for(Eigen::Index column=0;column<d;++column){
+          V direction=V::Zero(d),response;
+          direction[column]=1.;
+          ++counts.surrogateHessianActions;
+          if(!apply(direction,response)||response.size()!=d||!response.allFinite())
+            throw std::runtime_error("GP posterior Hessian action failed");
+          hessian.col(column)=response;
+        }
+        if((hessian-hessian.transpose()).norm()>1e-5*std::max(1.,hessian.norm()))
+          throw std::runtime_error("GP posterior Hessian violates derivative symmetry");
+        result[j]=.5*(hessian+hessian.transpose());
+        prepared=true;
+      }
+    }
+    if(!prepared){
+      fallback.push_back(j);
+      for(Eigen::Index column=0;column<d;++column){
+        V plus=point,minus=point;
+        plus[column]+=step;
+        minus[column]-=step;
+        if(plus[column]==point[column]||minus[column]==point[column])
+          throw std::domain_error("GP Hessian displacement is below coordinate resolution");
+        probes.push_back(std::move(plus));
+        probes.push_back(std::move(minus));
+      }
+    }
+  }
+  if(!probes.empty()){
+    const auto values=evaluate(probes);
+    if(values.size()!=probes.size())
+      throw std::runtime_error("GP Hessian prediction batch shape differs");
+    std::size_t offset=0;
+    for(const auto j:fallback){
+      const auto d=points[j].size();
+      M hessian(d,d);
+      for(Eigen::Index column=0;column<d;++column,offset+=2){
+        const auto& plus=values[offset];
+        const auto& minus=values[offset+1];
+        if(plus.gradient.size()!=d||minus.gradient.size()!=d||
+           !plus.gradient.allFinite()||!minus.gradient.allFinite()||
+           !std::isfinite(plus.energy)||!std::isfinite(minus.energy))
+          throw std::runtime_error("GP Hessian prediction is nonfinite or has a different dimension");
+        const double spacing=probes[offset][column]-probes[offset+1][column];
+        hessian.col(column)=(plus.gradient-minus.gradient)/spacing;
+      }
+      if(!hessian.allFinite()||
+         (hessian-hessian.transpose()).norm()>1e-5*std::max(1.,hessian.norm()))
+        throw std::runtime_error("GP gradient-difference Hessian violates derivative symmetry");
+      result[j]=.5*(hessian+hessian.transpose());
+    }
+    counts.surrogateFiniteDifferenceHessians+=fallback.size();
+  }
+  counts.surrogateHessianEvaluations+=points.size();
+  return result;
+}
+}
 
 // Both native and model paths use the same fixed thermal period and exact
 // harmonic dwell. Model stationarity supplies proposals, never a rate or a
@@ -27,8 +112,9 @@ GPArcTailResult optimizeGPArcTail(const ArcTailAction& action,
     const std::function<void(const GPArcTailResult&)>& retain={}) {
   if(!potential.evaluate || !potential.searchHessians ||
      !(options.maximumProposalDisplacement>0) ||
-     !std::isfinite(options.maximumProposalDisplacement) || options.maximumAttempts==0)
-    throw std::invalid_argument("Native callbacks and a positive GP arc trust radius are required");
+     !std::isfinite(options.maximumProposalDisplacement) || options.maximumAttempts==0 ||
+     !(options.surrogateHessianStep>0) || !std::isfinite(options.surrogateHessianStep))
+    throw std::invalid_argument("Native callbacks and positive finite GP arc search scales are required");
   GPArcTailResult result;
   std::vector<Eigen::VectorXd> observedPoints;
   std::vector<PotentialEvaluation> observedValues;
@@ -73,7 +159,10 @@ GPArcTailResult optimizeGPArcTail(const ArcTailAction& action,
       model.refit(observedPoints,observedValues);++result.refits;
       ArcTailPotential surrogate;
       surrogate.evaluate=[&](const auto& q){result.surrogateEvaluations+=q.size();return model.evaluate(q);};
-      surrogate.searchHessians=potential.searchHessians;
+      surrogate.searchHessians=[&](const auto& q){
+        return detail::gpArcTailSearchHessians(model,q,surrogate.evaluate,
+          options.surrogateHessianStep,result);
+      };
       auto inner=options.native;inner.maximumIterations=options.innerIterations;
       const auto proposal=optimizeArcTail(action,result.native.path,result.native.arcDuration,
         constraints,surrogate,inner);
