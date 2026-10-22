@@ -22,6 +22,51 @@ namespace {
 using Matrix = EigenMatrix;
 using Vector = Eigen::VectorXd;
 
+using Sum = linalg::CompensatedSum;
+
+// Keep the rounded product and its FMA residual separate until the complete
+// covariance channel is accumulated; signed Jacobian pairs can cancel exactly.
+void addTripleProduct(Sum& total, double scale, double left, double right)
+{
+    const double product = left * right;
+    total.addProduct(scale, product);
+    total.addProduct(scale, std::fma(left, right, -product));
+}
+
+void addScaled(Sum& total, double scale, const Sum& value)
+{
+    total.addProduct(scale, value.sum);
+    total.addProduct(scale, value.corr);
+}
+
+void addScaledProduct(Sum& total, double scale, const Sum& left,
+                      const Sum& right)
+{
+    addTripleProduct(total, scale, left.sum, right.sum);
+    addTripleProduct(total, scale, left.sum, right.corr);
+    addTripleProduct(total, scale, left.corr, right.sum);
+    addTripleProduct(total, scale, left.corr, right.corr);
+}
+
+template <class Left, class Right>
+Sum compensatedDot(const Eigen::MatrixBase<Left>& left,
+                   const Eigen::MatrixBase<Right>& right)
+{
+    Sum result;
+    for (Eigen::Index feature = 0; feature < left.size(); ++feature)
+        result.addProduct(left.derived().coeff(feature),
+                          right.derived().coeff(feature));
+    return result;
+}
+
+Sum compensatedProjection(const std::vector<Sum>& values, const Vector& delta)
+{
+    Sum result;
+    for (Eigen::Index feature = 0; feature < delta.size(); ++feature)
+        addScaled(result, delta(feature), values[feature]);
+    return result;
+}
+
 void shareFailure(const linalg::MpiContext& context,
                   const std::exception_ptr& failure)
 {
@@ -316,8 +361,8 @@ struct AtomicInducingPosterior::Impl {
     {
         const auto& environment = cached;
         const Eigen::Index d = dimensions();
-        std::vector<Vector> diagonal(derivatives ? 2 + species.size() : 1,
-                                     Vector::Zero(d + 1));
+        std::vector<std::vector<Sum>> sums(
+            derivatives ? 2 + species.size() : 1, std::vector<Sum>(d + 1));
         for (Eigen::Index a = 0; a < environment.values.rows(); ++a)
             for (Eigen::Index b = 0; b <= a; ++b) {
                 const int element = environment.atomic_numbers[a];
@@ -330,9 +375,12 @@ struct AtomicInducingPosterior::Impl {
                 const double distance = inverse * delta.squaredNorm();
                 const double value = (a == b ? 1.0 : 2.0) * params.magnitude *
                                      std::exp(-0.5 * distance);
-                diagonal[0](0) += value;
+                const double direct_weight = value * inverse;
+                const double product_weight = -direct_weight * inverse;
+                sums[0][0].add(value);
                 const auto derivative = 1 + params.species_index.at(element);
-                if (derivatives) diagonal[derivative](0) += value * distance;
+                if (derivatives)
+                    sums[derivative][0].addProduct(value, distance);
                 const auto& left = cached.support[a];
                 const auto& right = cached.support[b];
                 std::size_t ia = 0, ib = 0;
@@ -348,18 +396,26 @@ struct AtomicInducingPosterior::Impl {
                     const Eigen::Index row = left[ia];
                     const auto ja = environment.jacobians[a].row(ia);
                     const auto jb = environment.jacobians[b].row(ib);
-                    const double direct = value * inverse * ja.dot(jb);
-                    const double product = value * inverse * inverse *
-                                           ja.dot(delta) * jb.dot(delta);
-                    diagonal[0](row + 1) += direct - product;
-                    if (derivatives)
-                        diagonal[derivative](row + 1) +=
-                            (distance - 2.0) * direct -
-                            (distance - 4.0) * product;
+                    const Sum direct = compensatedDot(ja, jb);
+                    const Sum dl = compensatedDot(ja, delta);
+                    const Sum dr = compensatedDot(jb, delta);
+                    addScaled(sums[0][row + 1], direct_weight, direct);
+                    addScaledProduct(sums[0][row + 1], product_weight, dl, dr);
+                    if (derivatives) {
+                        addScaled(sums[derivative][row + 1],
+                                  direct_weight * (distance - 2.0), direct);
+                        addScaledProduct(sums[derivative][row + 1],
+                                         product_weight * (distance - 4.0),
+                                         dl, dr);
+                    }
                     ++ia;
                     ++ib;
                 }
             }
+        std::vector<Vector> diagonal(sums.size(), Vector(d + 1));
+        for (std::size_t channel = 0; channel < sums.size(); ++channel)
+            for (Eigen::Index row = 0; row <= d; ++row)
+                diagonal[channel](row) = sums[channel][row].value();
         if (derivatives) diagonal[1] = diagonal[0];
         return diagonal;
     }
@@ -367,7 +423,11 @@ struct AtomicInducingPosterior::Impl {
     Matrix priorBlock(const Environment& left, const Environment& right,
                       const Parameters& params) const
     {
-        Matrix block = Matrix::Zero(dimensions() + 1, dimensions() + 1);
+        const Eigen::Index channels = dimensions() + 1;
+        std::vector<Sum> sums(channels * channels);
+        const auto entry = [&](Eigen::Index row, Eigen::Index column) -> Sum& {
+            return sums[column * channels + row];
+        };
         for (Eigen::Index a = 0; a < left.values.rows(); ++a)
             for (Eigen::Index b = 0; b < right.values.rows(); ++b) {
                 const int element = left.atomic_numbers[a];
@@ -378,21 +438,34 @@ struct AtomicInducingPosterior::Impl {
                     (left.values.row(a) - right.values.row(b)).transpose();
                 const double value = params.magnitude *
                     std::exp(-0.5 * inverse * delta.squaredNorm());
+                const double direct_weight = value * inverse;
+                const double product_weight = -direct_weight * inverse;
                 const auto& ja = left.jacobians[a];
                 const auto& jb = right.jacobians[b];
-                const Vector dl = ja * delta, dr = jb * delta;
-                const Matrix gradients = value * inverse *
-                    (ja * jb.transpose() - inverse * dl * dr.transpose());
-                block(0, 0) += value;
+                std::vector<Sum> dl(ja.rows()), dr(jb.rows());
+                for (Eigen::Index row = 0; row < ja.rows(); ++row)
+                    dl[row] = compensatedDot(ja.row(row), delta);
+                for (Eigen::Index row = 0; row < jb.rows(); ++row)
+                    dr[row] = compensatedDot(jb.row(row), delta);
+                entry(0, 0).add(value);
                 for (std::size_t i = 0; i < left.support[a].size(); ++i) {
                     const Eigen::Index row = 1 + left.support[a][i];
-                    block(row, 0) -= value * inverse * dl(i);
-                    for (std::size_t j = 0; j < right.support[b].size(); ++j)
-                        block(row, 1 + right.support[b][j]) += gradients(i, j);
+                    addScaled(entry(row, 0), -direct_weight, dl[i]);
+                    for (std::size_t j = 0; j < right.support[b].size(); ++j) {
+                        auto& gradient = entry(row, 1 + right.support[b][j]);
+                        addScaled(gradient, direct_weight,
+                                  compensatedDot(ja.row(i), jb.row(j)));
+                        addScaledProduct(gradient, product_weight, dl[i], dr[j]);
+                    }
                 }
                 for (std::size_t j = 0; j < right.support[b].size(); ++j)
-                    block(0, 1 + right.support[b][j]) += value * inverse * dr(j);
+                    addScaled(entry(0, 1 + right.support[b][j]),
+                              direct_weight, dr[j]);
             }
+        Matrix block(channels, channels);
+        for (Eigen::Index column = 0; column < channels; ++column)
+            for (Eigen::Index row = 0; row < channels; ++row)
+                block(row, column) = entry(row, column).value();
         return block;
     }
 
@@ -823,7 +896,7 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
     if (weights.size() != n * (d + 1) || !weights.allFinite())
         throw std::invalid_argument("invalid atomic functional weights");
     std::vector<Impl::Environment> environments;
-    std::vector<std::vector<Vector>> projected;
+    std::vector<std::vector<std::vector<Sum>>> projected;
     Vector inducing = Vector::Zero(impl_->basis.values.rows());
     for (Eigen::Index row = 0; row < n; ++row) {
         environments.push_back(impl_->query(positions.row(row).transpose()));
@@ -839,14 +912,17 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
         const auto& environment = environments.back();
         for (std::size_t atom = 0; atom < environment.jacobians.size(); ++atom) {
             const auto& support = environment.support[atom];
-            Vector selected(support.size());
+            const auto& jacobian = environment.jacobians[atom];
+            std::vector<Sum> features(jacobian.cols());
             for (std::size_t index = 0; index < support.size(); ++index)
-                selected(index) = local(1 + support[index]);
-            projected.back().push_back(
-                environment.jacobians[atom].transpose() * selected);
+                for (Eigen::Index feature = 0; feature < jacobian.cols();
+                     ++feature)
+                    features[feature].addProduct(
+                        jacobian(index, feature), local(1 + support[index]));
+            projected.back().push_back(std::move(features));
         }
     }
-    long double prior = 0.0L;
+    Sum prior;
     for (Eigen::Index i = 0; i < n; ++i)
         for (Eigen::Index j = 0; j < n; ++j)
             for (Eigen::Index a = 0; a < environments[i].values.rows();
@@ -865,18 +941,26 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
                     const double kernel =
                         impl_->fitted_parameters.magnitude *
                         std::exp(-0.5 * inverse * delta.squaredNorm());
-                    const double left = delta.dot(projected[i][a]);
-                    const double right = delta.dot(projected[j][b]);
-                    prior +=
-                        static_cast<long double>(kernel) *
-                        (weights(i) * weights(j) +
-                         inverse * (weights(i) * right - weights(j) * left +
-                                    projected[i][a].dot(projected[j][b])) -
-                         inverse * inverse * left * right);
+                    const auto& pi = projected[i][a];
+                    const auto& pj = projected[j][b];
+                    const Sum left = compensatedProjection(pi, delta);
+                    const Sum right = compensatedProjection(pj, delta);
+                    const double direct_weight = kernel * inverse;
+                    addTripleProduct(prior, kernel, weights(i), weights(j));
+                    addScaledProduct(prior, direct_weight,
+                                     Sum{weights(i), 0.0}, right);
+                    addScaledProduct(prior, -direct_weight,
+                                     Sum{weights(j), 0.0}, left);
+                    for (std::size_t feature = 0; feature < pi.size(); ++feature)
+                        addScaledProduct(prior, direct_weight, pi[feature],
+                                         pj[feature]);
+                    addScaledProduct(prior, -direct_weight * inverse, left,
+                                     right);
                 }
-    const double value = static_cast<double>(prior) +
+    const double prior_value = prior.value();
+    const double value = prior_value +
                          inducing.dot(impl_->posterior_factor->solve(inducing) -
                                       inducing);
-    return nonnegativeVariance(value, static_cast<double>(prior));
+    return nonnegativeVariance(value, prior_value);
 }
 }  // namespace gpr

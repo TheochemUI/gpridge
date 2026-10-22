@@ -364,6 +364,81 @@ TEST(AtomicInducingPosteriorTest, LatentEnergyCentersDoNotEraseUnresolvedForces)
     }
 }
 
+TEST(AtomicInducingPosteriorTest, CancelingEnvironmentJacobiansRetainZeroVariance)
+{
+    const std::vector<std::vector<double>> cases{
+        {1.0, 2.0, -3.0}, {1.0, 2.0, -1.0, -2.0}};
+    for (const auto& coefficients: cases)
+        for (const double requested_length: {0.003, 0.001}) {
+            const auto linear = [coefficients](const Vector& x) {
+                AtomicEnvironments result;
+                result.atomic_numbers.assign(coefficients.size(), 78);
+                result.values.resize(coefficients.size(), 1);
+                for (std::size_t atom = 0; atom < coefficients.size(); ++atom) {
+                    result.values(atom, 0) = coefficients[atom] * x(0);
+                    result.jacobians.push_back(
+                        Matrix::Constant(1, 1, coefficients[atom]));
+                }
+                return result;
+            };
+            Observation data;
+            data.R = Matrix::Zero(1, 1);
+            data.E = Matrix::Zero(1, 1);
+            data.G = Matrix::Zero(1, 1);
+            AtomicInducingPosterior model;
+            model.prepare(data, linear, {{78}, Matrix::Zero(1, 1)});
+            const Vector theta = model.initialParameters(
+                1.0, {{78, requested_length}}, 0.1, 0.2);
+            const auto objective = model.evaluate(theta);
+            ASSERT_TRUE(std::isfinite(objective.value));
+            EXPECT_NEAR(objective.gradient(1), 0.0, 1e-14);
+            ASSERT_TRUE(model.fit(theta));
+            Observation query;
+            query.R = data.R;
+            ASSERT_NO_THROW(model.calculateVariance(query));
+            EXPECT_NEAR(query.G(0, 0), 0.0, 1e-14);
+            Matrix covariance;
+            ASSERT_NO_THROW(model.calculateCovariance(query.R, covariance));
+            EXPECT_NEAR(covariance(1, 1), 0.0, 1e-14);
+            Vector weights(2);
+            weights << 0.0, 1.0;
+            EXPECT_NEAR(model.functionalVariance(query.R, weights), 0.0,
+                        1e-14);
+
+            // Distinct neighboring environments also use the same contraction;
+            // the scalar analytic kernel supplies an independent posterior.
+            const long double length = std::exp(theta(1));
+            const long double inverse = 1.0L / (length * length);
+            query.R(0, 0) = static_cast<double>(length * 1e-3L);
+            const long double x = query.R(0, 0);
+            long double prior = 0.0L, cross = 0.0L;
+            for (const long double a: coefficients) {
+                const long double feature = a * x;
+                cross -= inverse * feature * a *
+                    std::exp(-0.5L * inverse * feature * feature);
+                for (const long double b: coefficients) {
+                    const long double delta = (a - b) * x;
+                    const long double distance = inverse * delta * delta;
+                    prior += inverse * a * b * (1.0L - distance) *
+                             std::exp(-0.5L * distance);
+                }
+            }
+            const long double atoms = coefficients.size();
+            const long double system =
+                1.0L + atoms * atoms / std::exp(theta(2));
+            const double expected =
+                static_cast<double>(prior + cross * cross * (1.0L / system - 1.0L));
+            ASSERT_GT(expected, 0.0);
+            model.calculateVariance(query);
+            const double tolerance = 2e-10 * std::max(1.0, expected);
+            EXPECT_NEAR(query.G(0, 0), expected, tolerance);
+            model.calculateCovariance(query.R, covariance);
+            EXPECT_NEAR(covariance(1, 1), expected, tolerance);
+            EXPECT_NEAR(model.functionalVariance(query.R, weights), expected,
+                        tolerance);
+        }
+}
+
 TEST(AtomicInducingPosteriorTest, CompleteRawGradientRowsAffectConditioning)
 {
     auto data = observations();
