@@ -3423,8 +3423,14 @@ void GaussianProcessRegression::updateConfiguration(
     const AtomsConfiguration& kernel_conf = sexpat_cov_func != nullptr
                                                 ? sexpat_cov_func->getConfInfo()
                                                 : atoms_config;
-    if (!detail::sameSexpatGeometry(kernel_conf, conf_info))
+    if (!detail::sameSexpatGeometry(kernel_conf, conf_info)) {
         serial_factor_signature_.valid = false;
+        active_posterior_.reset();
+        full_fit_observations_.clear();
+        active_kernel_evidence_.clear();
+        clearModeRefitHint();
+        ++factor_epoch_;
+    }
     this->atoms_config = conf_info;
     // Geometry updates retain learned releases. A changed chemical typing
     // requires the hierarchy that belongs to those pair indices.
