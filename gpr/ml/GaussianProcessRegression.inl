@@ -2566,6 +2566,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     int mpi_rank = 0, mpi_np = 1;
     if (!serial_per_rank) {
         auto& mpi_st = backend().distributed();
+        mpi_st.initialize();
         mpi_rank = mpi_st.myrank();
         mpi_np = mpi_st.nprocs();
     }
