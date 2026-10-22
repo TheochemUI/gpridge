@@ -56,17 +56,21 @@ public:
     double gradientResidual() const noexcept { return gradient_residual_; }
 
     /// Energy and, when requested, the gradient on every moving coordinate.
-    double energy(const Eigen::VectorXd& x, Eigen::VectorXd* gradient) const;
+    /// `slot` names the neighbour list to reuse: callers that evaluate
+    /// several geometries in turn, such as band images, keep one list each.
+    double energy(const Eigen::VectorXd& x, Eigen::VectorXd* gradient,
+                  int slot = 0) const;
     /// Energy restricted to the pairs that involve one of `atoms`, with the
     /// gradient on those atoms' coordinates written into `gradient` at the
     /// atoms' flat positions. The omitted pairs are constant while the
     /// other atoms stay put.
     double partialEnergy(const Eigen::VectorXd& x,
                          const std::vector<char>& atom_mask,
-                         Eigen::VectorXd* gradient) const;
+                         Eigen::VectorXd* gradient, int slot = 0) const;
     /// Hessian block over the listed coordinates at x.
     Eigen::MatrixXd hessian(const Eigen::VectorXd& x,
-                            const std::vector<Eigen::Index>& dofs) const;
+                            const std::vector<Eigen::Index>& dofs,
+                            int slot = 0) const;
 
     /// Radial function and its first two derivatives at r.
     void radial(double r, double& phi, double& dphi, double& d2phi) const;
@@ -81,8 +85,12 @@ private:
         Eigen::Vector3d shift;  // lattice shift so that x_i - x_j + shift is the
                                 // minimum-image separation at list build
     };
-    void rebuildList(const Eigen::VectorXd& x) const;
-    void ensureList(const Eigen::VectorXd& x) const;
+    struct List {
+        std::vector<Pair> pairs;
+        Eigen::VectorXd positions;
+    };
+    List& ensureList(const Eigen::VectorXd& x, int slot) const;
+    void rebuildList(const Eigen::VectorXd& x, List& list) const;
     bool separation(const Pair& p, const Eigen::VectorXd& x,
                     Eigen::Vector3d& d, double& r) const;
     void basis(double r, int& first, double* b, double* db, double* d2b) const;
@@ -97,8 +105,7 @@ private:
     double h_;
     Eigen::Index n_basis_;
     double skin_ = 1.0;
-    mutable std::vector<Pair> list_;
-    mutable Eigen::VectorXd list_positions_;
+    mutable std::vector<List> lists_;
     double noise_energy_ = 1e-3;
     double noise_gradient_ = 1e-3;
     double prior_weight_ = 10.0;
