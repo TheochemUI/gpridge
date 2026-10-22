@@ -69,15 +69,15 @@ public:
     /// are identically zero occupy no coefficient storage.
     [[nodiscard]] std::size_t cachedJacobianElements() const noexcept;
 
-    /// Queries are rank-local. They return physical energy/gradient units and
-    /// include all moving Cartesian coordinates, with E shaped 1-by-N and G
-    /// shaped N-by-D. Variance is latent: observation
-    /// noise is absent, and the unresolved prior covariance K-Q is retained.
     /// Maximum descriptor Jacobian Frobenius norm divided by its fitted
     /// species length. The bound includes coordinates orthogonal to a query
     /// direction and supplies a Cartesian finite-difference scale.
     [[nodiscard]] double inverseCartesianLengthScale(
         const Eigen::VectorXd& position) const;
+    /// Queries are rank-local. They return physical energy/gradient units and
+    /// include all moving Cartesian coordinates, with E shaped 1-by-N and G
+    /// shaped N-by-D. Variance is latent: observation noise is absent, and the
+    /// unresolved prior covariance K-Q is retained.
     void calculatePotential(Observation& image) const;
     void calculateVariance(Observation& image) const;
     /// Joint layout: every energy, followed by each Cartesian gradient column.
