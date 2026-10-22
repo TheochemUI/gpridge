@@ -21,6 +21,16 @@ int main(){try{
     const double expected=-std::log(2*std::sinh(1.))-std::log(2*std::sinh(1.5));
     check(std::abs(molecularLogTstVibrationalPartition(spectrum,2.,.5)-expected)<1e-14,"Independent quantum TST oscillator partition");
     check(std::abs(molecularLogTstVibrationalPartition(spectrum,10000.,.5)+12500.)<1e-10,"Low-temperature TST partition must avoid overflow");
+    const Vector positive=(Vector(2)<<1.,4.).finished();
+    for(std::size_t nodes:{4,8,16})for(double beta:{2.,1000.}){
+        const double factor=beta*.5/nodes;double independent=0;
+        for(double curvature:positive)for(std::size_t k=0;k<nodes;++k){
+            const double spring=2*std::sin(std::acos(-1.)*k/nodes)/factor;
+            independent-=std::log(factor*std::sqrt(curvature+spring*spring));
+        }
+        check(std::abs(molecularLogHarmonicRingPartition(positive,nodes,beta,.5)-independent)<1e-11,
+            "Finite-ring reactant partition must match an independent Matsubara product");
+    }
     bool refused=false;try{molecularLogTstVibrationalPartition(Vector::Ones(3),2.);}catch(const std::invalid_argument&){refused=true;}
     check(refused,"Positive minimum cannot substitute for an index-one TST reference");
     refused=false;Vector anisotropic=masses;anisotropic[0]=2;
