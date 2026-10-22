@@ -278,6 +278,8 @@ struct CliArgs {
     int gp_local_cycles = 2;            // --gp-local-cycles
     double gp_local_far_trust = 0.5;    // --gp-local-far-trust
     bool gp_local_residual = true;      // --gp-local-residual
+    bool gp_local_initial_sweep = true; // --gp-local-initial-sweep
+    double gp_local_inner_tol = 0.3;    // --gp-local-inner-tol
     double gp_local_far_refresh = 0.05; // --gp-local-far-refresh
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
@@ -1114,6 +1116,12 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-far-refresh <angstrom>",
      "gp_local: image displacement that refreshes its substrate Hessian. "
      "Default 0.05."},
+    {"GP model", "--gp-local-initial-sweep <bool>",
+     "gp_local: measure every interior image of the seeded band before the "
+     "first relaxation. Default true."},
+    {"GP model", "--gp-local-inner-tol <factor>",
+     "gp_local: surrogate band force at which a relaxation round stops, as a "
+     "fraction of the convergence force. Default 0.3."},
     {"GP model", "--gp-local-residual <bool>",
      "gp_local: add the local GP residual on top of the pair baseline. "
      "Default true."},
@@ -1978,6 +1986,8 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--gp-local-cycles", a.gp_local_cycles);
     doubleOpt("--gp-local-far-trust", a.gp_local_far_trust);
     boolOpt("--gp-local-residual", a.gp_local_residual);
+    boolOpt("--gp-local-initial-sweep", a.gp_local_initial_sweep);
+    doubleOpt("--gp-local-inner-tol", a.gp_local_inner_tol);
     doubleOpt("--gp-local-far-refresh", a.gp_local_far_refresh);
     doubleOpt("--neb-lbfgs-inverse-curvature", a.lbfgs_inverse_curvature);
     doubleOpt("--neb-lbfgs-finite-difference", a.lbfgs_finite_difference);
@@ -3386,6 +3396,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_cycles = cli.gp_local_cycles;
     config.gp_local_far_trust = cli.gp_local_far_trust;
     config.gp_local_residual = cli.gp_local_residual;
+    config.gp_local_initial_sweep = cli.gp_local_initial_sweep;
+    config.gp_local_inner_tol_factor = cli.gp_local_inner_tol;
     config.gp_local_far_refresh = cli.gp_local_far_refresh;
     if (!gpr::neb::GPNEBConfig::parseBandEngineKind(cli.band_engine,
                                                     config.band_engine)) {

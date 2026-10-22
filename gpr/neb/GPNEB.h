@@ -844,6 +844,9 @@ struct GPNEBConfig {
     double gp_local_far_trust = 0.5;
     // Image displacement that refreshes its substrate Hessian (Angstrom).
     double gp_local_far_refresh = 0.05;
+    // Measure every interior image of the seeded band before the first
+    // relaxation; false starts from the endpoints alone.
+    bool gp_local_initial_sweep = true;
     // Add the local GP residual on top of the baseline.
     bool gp_local_residual = true;
     // Substrate-step and local-polish cycles per outer iteration.
