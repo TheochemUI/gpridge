@@ -182,6 +182,24 @@ public:
     /// Empty means every atom moves.
     void setMovingAtoms(std::vector<char> moving_atoms);
 
+    /// Remove whole-molecule rigid motion from an isolated, unfrozen path.
+    /// Generic coordinate paths retain their Cartesian geometry by default.
+    void setMolecularRigidMotion(bool enabled);
+    [[nodiscard]] bool molecularRigidMotion() const;
+
+    /// Project a force or step onto the molecular internal-motion space.
+    /// Linear molecules retain both bending directions.
+    void projectPhysicalVector(const Eigen::VectorXd& reference,
+                               Eigen::Ref<Eigen::VectorXd> vector) const;
+
+    /// Proper rigid alignment with fixed atom correspondence; no reassignment.
+    [[nodiscard]] Eigen::VectorXd alignMolecularGeometry(
+        const Eigen::VectorXd& reference,
+        const Eigen::VectorXd& geometry) const;
+
+    /// Normalize seed frames before evaluation, invalidating changed images.
+    void alignMolecularFrames();
+
     /// Copy reactant coordinates onto fixed atoms.
     void pinFixedAtoms(Eigen::Ref<Eigen::VectorXd> positions) const;
 
@@ -523,6 +541,7 @@ private:
     bool use_geometric_spring_ = false;
     std::array<double, 9> cell_{};
     bool periodic_ = false;
+    bool molecular_rigid_motion_ = false;
     gpr::geometry::PairBox periodic_box_{};
     std::vector<char> moving_atoms_;
 
