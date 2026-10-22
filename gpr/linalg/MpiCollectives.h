@@ -5,6 +5,7 @@
 #define GPR_LINALG_MPI_COLLECTIVES_H_
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -15,6 +16,31 @@
 #include "MpiContext.h"
 
 namespace gpr::linalg {
+
+/// Replicate entries with exactly one owner and positive zero elsewhere.
+/// Integer OR preserves the owner's bits, including signed zero, without
+/// rounding or a rank-dependent floating-point reduction.
+inline void replicate_owned_values(double* data, std::size_t count,
+                                   const MpiContext& context)
+{
+    if (count == 0 || context.nprocs == 1) return;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    constexpr std::size_t panel_size = 131072;
+    std::vector<std::uint64_t> bits(std::min(count, panel_size));
+    for (std::size_t offset = 0; offset < count; offset += bits.size()) {
+        const auto length = std::min(bits.size(), count - offset);
+        for (std::size_t i = 0; i < length; ++i)
+            bits[i] = std::bit_cast<std::uint64_t>(data[offset + i]);
+        MPI_Allreduce(MPI_IN_PLACE, bits.data(), static_cast<int>(length),
+                      MPI_UINT64_T, MPI_BOR, context.comm);
+        for (std::size_t i = 0; i < length; ++i)
+            data[offset + i] = std::bit_cast<double>(bits[i]);
+    }
+#else
+    (void)data;
+    throw std::logic_error("distributed replication requires MPI");
+#endif
+}
 
 /// Replicate a sum with at most one nonzero contributor per entry. Adding
 /// positive zeros preserves that contributor's value regardless of the

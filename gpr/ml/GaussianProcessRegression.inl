@@ -2572,6 +2572,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     const int mpi_rank = 0, mpi_np = 1;
 #endif
 
+    bool pair_tiles_used = false;
     const bool local_ok = [&]() {
         if (!geom.valid || sexpat_cov_func == nullptr) return false;
         if (geom.n != x.rows() || ind_Ddim.size() != x.rows()) return false;
@@ -2583,10 +2584,11 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
             }
         }
 
-        if (serial_per_rank || mpi_np == 1) {
-            const auto local = tryPairLocalDirectionalCovariance(
-                geom, ind_Ddim, direction, first, second);
-            if (local.has_value()) return *local;
+        const auto local = tryPairLocalDirectionalCovariance(
+            geom, ind_Ddim, direction, first, second, mpi_rank, mpi_np);
+        if (local.has_value()) {
+            pair_tiles_used = true;
+            return *local;
         }
 
         const Eigen::VectorXd theta = sexpat_cov_func->combineParameters();
@@ -2687,9 +2689,10 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     bool failed = !local_ok;
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && mpi_np > 1) {
-        const bool local_failed = failed;
-        MPI_Allreduce(&local_failed, &failed, 1, MPI_C_BOOL, MPI_LOR,
+        int state[3] = {failed, pair_tiles_used, !pair_tiles_used};
+        MPI_Allreduce(MPI_IN_PLACE, state, 3, MPI_INT, MPI_MAX,
                       backend().distributed().world_comm());
+        failed = state[0] || (state[1] && state[2]);
     }
 #endif
     // All ranks agree on rejection before entering covariance collectives.
@@ -2701,10 +2704,17 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && mpi_np > 1) {
-        backend().ordered_sum_bcast(first.data(),
-                                    static_cast<int>(first.size()));
-        backend().ordered_sum_bcast(second.data(),
-                                    static_cast<int>(second.size()));
+        if (pair_tiles_used) {
+            linalg::replicate_owned_values(first.data(), first.size(),
+                                           backend().mpi());
+            linalg::replicate_owned_values(second.data(), second.size(),
+                                           backend().mpi());
+        } else {
+            backend().ordered_sum_bcast(first.data(),
+                                        static_cast<int>(first.size()));
+            backend().ordered_sum_bcast(second.data(),
+                                        static_cast<int>(second.size()));
+        }
     }
 #endif
 
