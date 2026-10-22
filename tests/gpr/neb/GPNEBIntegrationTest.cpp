@@ -243,6 +243,49 @@ TEST(GPNEBTest, StandardNEB)
     EXPECT_FALSE(result.max_force_history.empty());
 }
 
+namespace {
+
+gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep)
+{
+    Eigen::VectorXd min1(2), min2(2);
+    min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
+        gpr::potentials::MULLER_BROWN_MINIMA[0][1];
+    min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
+        gpr::potentials::MULLER_BROWN_MINIMA[1][1];
+    gpr::neb::GPNEBConfig config;
+    config.mode = mode;
+    config.max_outer_iter = 400;
+    config.conv_tol = 0.5;
+    config.spring_constant = 1.0;
+    config.lbfgs_max_move = 0.1;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = false;
+    config.gp_local_sweep = sweep;
+    config.gp_local_trust = 0.1;
+    config.verbose = false;
+    return gpr::neb::gpNEB(mb_oracle, min1, min2, 7, config);
+}
+
+}  // namespace
+
+TEST(GPNEBTest, LocalGpBandConvergesWithFewerCallsThanStandard)
+{
+    const auto standard = mullerBrownBand(gpr::neb::NEBMode::Standard, false);
+    ASSERT_TRUE(standard.converged);
+    const auto local = mullerBrownBand(gpr::neb::NEBMode::GP_LOCAL, false);
+    ASSERT_TRUE(local.converged);
+    EXPECT_LT(local.oracle_calls, standard.oracle_calls);
+    EXPECT_NEAR(local.barrier_energy, standard.barrier_energy, 2.0);
+    EXPECT_GT(local.hyperparameter_refits, 0);
+    // Every interior image of the returned band carries an oracle result.
+    ASSERT_NE(local.path, nullptr);
+    for (int i = 1; i < local.path->numImages() - 1; ++i)
+        EXPECT_TRUE(local.path->image(i).evaluated) << "image " << i;
+    const auto swept = mullerBrownBand(gpr::neb::NEBMode::GP_LOCAL, true);
+    ASSERT_TRUE(swept.converged);
+    EXPECT_LT(swept.oracle_calls, standard.oracle_calls);
+}
+
 TEST(GPNEBTest, GpAieMeasuresEveryInteriorImageInTheOracleBatch)
 {
     using namespace gpr::neb;
