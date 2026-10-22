@@ -4,6 +4,7 @@
 #include "RgpotFactory.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -20,7 +21,7 @@
 #include "rgpot/LennardJones/LJPot.hpp"
 #include "rgpot/Morse/MorsePot.hpp"
 #include "rgpot/ZBL/ZBLPot.hpp"
-#include "thirdparty/toml.hpp"
+
 #ifdef RGPOT_HAS_FORTRAN_POTS
 #include "rgpot/fortran/FortranPots.hpp"
 #endif
@@ -53,7 +54,11 @@
 #include "rgpot/MOPACPot/MOPACPot.hpp"
 #endif
 #if defined(USE_CAPNP) && __has_include("rgpot/rpc/Potentials.capnp.h")
+#include <capnp/dynamic.h>
 #include <capnp/serialize.h>
+
+#include "rgpot/rpc/Potentials.capnp.h"
+#define GPR_FACTORY_SCHEMA 1
 #ifdef RGPOT_HAS_NWCHEM_FRONTEND
 #define GPR_FACTORY_NWCHEM 1
 #include "rgpot/NWChemPot/NWChemPot.hpp"
@@ -70,51 +75,127 @@ using Instance = std::unique_ptr<rgpot::PotentialBase>;
 
 class Parameters {
 public:
-    explicit Parameters(toml::table table) : table_(std::move(table)) { }
+    explicit Parameters(const RgpotRequest& request)
+        : overrides_(request.overrides)
+    {
+        if (request.config.empty()) return;
+#ifdef GPR_FACTORY_SCHEMA
+        if (request.config.size() % sizeof(capnp::word) != 0)
+            throw std::invalid_argument(
+                "PotentialConfig must contain complete Cap'n Proto words");
+        words_.resize(request.config.size() / sizeof(capnp::word));
+        std::memcpy(words_.data(), request.config.data(),
+                    request.config.size());
+        reader_ = std::make_unique<capnp::FlatArrayMessageReader>(
+            kj::arrayPtr(words_.data(), words_.size()));
+        root_ = reader_->getRoot<::PotentialConfig>();
+        if (root_.hasCommon())
+            throw std::invalid_argument(
+                "Use native backend settings in PotentialConfig; the common "
+                "overlay is not supported by this driver");
+        auto dynamic = capnp::toDynamic(root_);
+        KJ_IF_MAYBE (field, dynamic.which()) {
+            const std::string arm = field->getProto().getName().cStr();
+            if (arm == "none") return;
+            auto name = canonicalRgpotName(request.potential);
+            if (name == "lj_cluster") name = "lj";
+            if (arm != name)
+                throw std::invalid_argument("PotentialConfig arm '" + arm +
+                                            "' does not match --potential " +
+                                            request.potential);
+            values_ = dynamic.get(*field).as<capnp::DynamicStruct>();
+            configured_ = true;
+            return;
+        }
+        throw std::invalid_argument("Unknown PotentialConfig arm");
+#else
+        throw std::invalid_argument(
+            "--potential-config requires Cap'n Proto support");
+#endif
+    }
 
     template <typename T>
-    T get(const char* key, T fallback)
+    T get(const char* key, T fallback) const
     {
-        used_.insert(key);
-        const auto node = table_[key];
-        if (!node) return fallback;
-        const auto value = node.template value<T>();
-        if (!value)
-            throw std::invalid_argument(
-                std::string("invalid potential parameter: ") + key);
+#ifdef GPR_FACTORY_SCHEMA
+        if (!configured_ || overrides_.contains(key)) return fallback;
+        std::string field;
+        bool upper = false;
+        for (char c: std::string(key)) {
+            if (c == '_') {
+                upper = true;
+                continue;
+            }
+            field += upper ? static_cast<char>(
+                                 std::toupper(static_cast<unsigned char>(c)))
+                           : c;
+            upper = false;
+        }
+        if (field == "De") field = "de";
+        auto value = values_.get(field.c_str());
+        T result;
+        if constexpr (std::is_same_v<T, std::string>) {
+            if (value.getType() == capnp::DynamicValue::ENUM)
+                result = value.as<capnp::DynamicEnum>()
+                             .getEnumerant()
+                             .orDefault(capnp::EnumSchema::Enumerant())
+                             .getProto()
+                             .getName()
+                             .cStr();
+            else
+                result = value.as<capnp::Text>().cStr();
+        } else {
+            result = value.as<T>();
+        }
         if constexpr (std::is_floating_point_v<T>) {
-            if (!std::isfinite(*value))
+            if (!std::isfinite(result))
                 throw std::invalid_argument(
                     std::string("nonfinite potential parameter: ") + key);
         }
-        return *value;
-    }
-
-    const toml::table* table(const char* key)
-    {
-        used_.insert(key);
-        const auto node = table_[key];
-        if (!node) return nullptr;
-        const auto* result = node.as_table();
-        if (!result)
-            throw std::invalid_argument(
-                std::string("expected potential table: ") + key);
         return result;
+#else
+        return fallback;
+#endif
     }
 
-    void check() const
+    void check() const { }
+#ifdef GPR_FACTORY_SCHEMA
+    bool configured() const
     {
-        for (const auto& [key, value]: table_) {
-            if (!used_.contains(std::string(key.str())))
-                throw std::invalid_argument("unused potential parameter: " +
-                                            std::string(key.str()));
-        }
+        return configured_;
     }
+    ::PotentialConfig::Reader root() const
+    {
+        return root_;
+    }
+    capnp::DynamicStruct::Reader values() const
+    {
+        return values_;
+    }
+#endif
 
 private:
-    toml::table table_;
-    std::set<std::string> used_;
+    const std::set<std::string>& overrides_;
+#ifdef GPR_FACTORY_SCHEMA
+    std::vector<capnp::word> words_;
+    std::unique_ptr<capnp::FlatArrayMessageReader> reader_;
+    ::PotentialConfig::Reader root_;
+    capnp::DynamicStruct::Reader values_;
+    bool configured_ = false;
+#endif
 };
+
+#ifdef GPR_FACTORY_SCHEMA
+template <class Reader>
+std::vector<unsigned char> serializeConfig(Reader reader)
+{
+    capnp::MallocMessageBuilder message;
+    message.setRoot(reader);
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    return {bytes.begin(), bytes.end()};
+}
+#endif
 
 void positive(double value, const char* name)
 {
@@ -133,38 +214,83 @@ struct Entry {
 
 Instance construct(const RgpotRequest& request, Parameters& parameters);
 
-#ifdef RGPOT_HAS_EXPR
-Instance expression(const RgpotRequest& request, Parameters& parameters)
+#if defined(RGPOT_HAS_EXPR) && defined(GPR_FACTORY_SCHEMA)
+Instance expressionTree(::ExprParams::Reader params);
+
+Instance expressionLeaf(::PotentialSpec::Reader leaf)
 {
-    const auto expr = parameters.get("expression", std::string{});
-    const auto* terms = parameters.table("terms");
-    if (expr.empty() || !terms || terms->empty())
-        throw std::invalid_argument(
-            "expr requires expression and named [terms.NAME] tables");
-    std::vector<rgpot::ExprPot::Term> children;
-    for (const auto& [key, node]: *terms) {
-        const auto* table = node.as_table();
-        if (!table)
-            throw std::invalid_argument("each expression term must be a table");
-        Parameters child(*table);
-        RgpotRequest selected = request;
-        selected.potential = child.get("potential", std::string{});
-        selected.parameters.clear();
-        selected.native_parameters.clear();
-        if (selected.potential == "expr")
+    RgpotRequest request;
+    capnp::MallocMessageBuilder message;
+    auto config = message.initRoot<::PotentialConfig>();
+    switch (leaf.which()) {
+        case ::PotentialSpec::NWCHEM:
+            request.potential = "nwchem";
+            config.setNwchem(leaf.getNwchem());
+            break;
+        case ::PotentialSpec::CPMD:
+            request.potential = "cpmd";
+            config.setCpmd(leaf.getCpmd());
+            break;
+        case ::PotentialSpec::UMA:
+            request.potential = "uma";
+            config.setUma(leaf.getUma());
+            break;
+        case ::PotentialSpec::METATOMIC:
+            request.potential = "metatomic";
+            config.setMetatomic(leaf.getMetatomic());
+            break;
+        case ::PotentialSpec::BUILTIN:
+            request.potential = leaf.getBuiltin().getName().cStr();
+            if (leaf.getBuiltin().getLibrary().size() != 0)
+                throw std::invalid_argument(
+                    "Native expression leaves do not load engine libraries");
+            message.setRoot(leaf.getBuiltin().getConfig());
+            break;
+        default:
             throw std::invalid_argument(
-                "expression terms must name elementary potentials");
-        children.emplace_back(std::string(key.str()),
-                              construct(selected, child));
+                "Expression leaf requires a compiled rgpot backend");
     }
-    return std::make_unique<rgpot::ExprPot>(expr, std::move(children));
+    request.config =
+        serializeConfig(message.getRoot<::PotentialConfig>().asReader());
+    return makeRgpotPotential(request);
+}
+
+Instance expressionTree(::ExprParams::Reader params)
+{
+    if (params.getExpression().size() == 0 || params.getTerms().size() == 0)
+        throw std::invalid_argument(
+            "expr requires an expression and named terms");
+    std::vector<rgpot::ExprPot::Term> children;
+    for (auto term: params.getTerms()) {
+        auto child = term.getPot();
+        if (child.isExpr())
+            children.emplace_back(term.getName().cStr(),
+                                  expressionTree(child.getExpr()));
+        else if (child.isPotential())
+            children.emplace_back(term.getName().cStr(),
+                                  expressionLeaf(child.getPotential()));
+        else
+            throw std::invalid_argument(
+                "Expression terms must contain a potential or an expression");
+    }
+    return std::make_unique<rgpot::ExprPot>(params.getExpression().cStr(),
+                                            std::move(children));
+}
+
+Instance expression(const RgpotRequest&, Parameters& parameters)
+{
+    if (!parameters.configured())
+        throw std::invalid_argument("expr requires PotentialConfig.expr");
+    return expressionTree(parameters.root().getExpr());
 }
 #endif
 
 #if defined(GPR_FACTORY_NWCHEM) || defined(GPR_FACTORY_CPMD)
 template <class Message, class Backend>
-Instance nativeParams(const RgpotRequest& request)
+Instance nativeParams(const RgpotRequest& request, Parameters& parameters)
 {
+    if (parameters.configured())
+        return std::make_unique<Backend>(parameters.values().as<Message>());
     if (request.native_parameters.empty()) {
         capnp::MallocMessageBuilder message;
         return std::make_unique<Backend>(
@@ -361,7 +487,7 @@ const std::vector<Entry>& entries()
 #else
         {"d4", {}, {}, "rgpot D4 support (dispersion correction)"},
 #endif
-#ifdef RGPOT_HAS_EXPR
+#if defined(RGPOT_HAS_EXPR) && defined(GPR_FACTORY_SCHEMA)
         {"expr", {}, expression, "named rgpot potential terms"},
 #else
         {"expr", {}, {}, "rgpot expression support"},
@@ -392,8 +518,8 @@ const std::vector<Entry>& entries()
 #ifdef GPR_FACTORY_NWCHEM
         {"nwchem",
          {},
-         [](const RgpotRequest& r, Parameters&) {
-             return nativeParams<::NWChemParams, rgpot::NWChemPot>(r);
+         [](const RgpotRequest& r, Parameters& p) {
+             return nativeParams<::NWChemParams, rgpot::NWChemPot>(r, p);
          },
          "libnwchemc.so; native NWChemParams"},
 #else
@@ -402,8 +528,8 @@ const std::vector<Entry>& entries()
 #ifdef GPR_FACTORY_CPMD
         {"cpmd",
          {},
-         [](const RgpotRequest& r, Parameters&) {
-             return nativeParams<::CPMDParams, rgpot::CPMDPot>(r);
+         [](const RgpotRequest& r, Parameters& p) {
+             return nativeParams<::CPMDParams, rgpot::CPMDPot>(r, p);
          },
          "libcpmdc.so; native CPMDParams"},
 #else
@@ -439,8 +565,10 @@ const std::vector<Entry>& entries()
              c.task_name = p.get("task_name", r.task_name);
              c.charge = p.get("charge", r.charge);
              c.spin = p.get("spin", r.spin);
-             c.cutoff = p.get("cutoff", c.cutoff);
-             c.max_neighbors = p.get("max_neighbors", c.max_neighbors);
+             const auto cutoff = p.get("cutoff", c.cutoff);
+             const auto neighbors = p.get("max_neighbors", c.max_neighbors);
+             if (cutoff > 0.0) c.cutoff = cutoff;
+             if (neighbors > 0) c.max_neighbors = neighbors;
              if (c.model_path.empty())
                  throw std::invalid_argument(
                      "--model is required for uma/omol");
@@ -476,7 +604,7 @@ const std::vector<Entry>& entries()
                  p.get("so3_probe_scatter", c.so3_probe_scatter);
              const auto determinism =
                  p.get("torch_determinism", std::string("fast"));
-             if (determinism == "strict")
+             if (determinism == "strict" || determinism == "deterministic")
                  c.torch_determinism = rgpot::TorchDeterminismPolicy::Strict;
              else if (determinism != "fast")
                  throw std::invalid_argument(
@@ -575,20 +703,49 @@ std::string formatPotentialCatalog()
     return out.str();
 }
 
-std::string readPotentialParameters(const std::string& path)
+std::vector<unsigned char> readPotentialConfig(const std::string& path)
 {
     if (path.empty()) return {};
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream)
-        throw std::invalid_argument("cannot read potential parameters: " +
-                                    path);
-    return std::string(std::istreambuf_iterator<char>(stream), {});
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        throw std::invalid_argument("Cannot open PotentialConfig: " + path);
+    std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(input), {}};
+    if (input.bad() || bytes.empty())
+        throw std::invalid_argument("Cannot read PotentialConfig: " + path);
+    return bytes;
 }
 
-Instance makeRgpotPotential(const RgpotRequest& request)
+std::vector<unsigned char> potentialConfigArm(
+    const std::vector<unsigned char>& config, const std::string& potential)
 {
-    gpr::rgpot_abi::requireCompatibleLibrary();
-    Parameters parameters(toml::parse(request.parameters));
+    RgpotRequest request;
+    request.potential = potential;
+    request.config = config;
+    Parameters parameters(request);
+#ifdef GPR_FACTORY_SCHEMA
+    if (parameters.configured()) return serializeConfig(parameters.values());
+#endif
+    return {};
+}
+
+void applyRgpotConfig(RgpotRequest& request)
+{
+    Parameters parameters(request);
+    const auto name = canonicalRgpotName(request.potential);
+    if (name == "uma" || name == "metatomic") {
+        request.model_path = parameters.get("model_path", request.model_path);
+        request.device = parameters.get("device", request.device);
+        request.task_name = parameters.get("task_name", request.task_name);
+        request.charge = parameters.get("charge", request.charge);
+        request.spin = parameters.get("spin", request.spin);
+    }
+}
+
+std::unique_ptr<rgpot::PotentialBase> makeRgpotPotential(
+    const RgpotRequest& request)
+{
+    Parameters parameters(request);
     return construct(request, parameters);
 }
+
 }  // namespace pot
