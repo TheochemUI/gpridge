@@ -517,6 +517,8 @@ int main(int argc, char** argv)
                   metric.gradient(verified[1].value.gradient)}});
             learned = std::make_unique<NativeGPPath<LineIntegralGPModel>>(
                 *model, metric, native, fitSites, historySites);
+            learned->calibrateSearchCurvature(saddle.molecule.positions,
+                metric.roots().asDiagonal() * saddle.massHessian * metric.roots().asDiagonal());
             search = learned->potential();
         }
         const auto referenceCalls = store->calls(),
@@ -622,6 +624,8 @@ int main(int argc, char** argv)
             report["gp_fits"] = learned->fits();
             report["gp_fit_seconds"] = learned->fitSeconds();
             report["gp_search_hessians"] = learned->searchHessians();
+            report["gp_reference_search_hessians"] = learned->referenceSearchHessians();
+            report["gp_native_curvature_reference"] = learned->hasSearchCurvatureReference();
             report["gp_owned_observations"] = model->observations();
         }
         writeJson(output / "native-path.json", report);
