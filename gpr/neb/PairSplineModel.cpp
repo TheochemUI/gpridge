@@ -206,9 +206,9 @@ bool PairSplineModel::separation(const Pair& p, const Eigen::VectorXd& x,
 }
 
 void PairSplineModel::features(const Eigen::VectorXd& x, Eigen::VectorXd& phi,
-                               Eigen::MatrixXd& dphi) const
+                               Eigen::MatrixXd& dphi, int slot) const
 {
-    const auto& list_ = ensureList(x, 0).pairs;
+    const auto& list_ = ensureList(x, slot).pairs;
     phi.setZero(n_basis_);
     dphi.setZero(3 * n_moving_, n_basis_);
     Eigen::Vector3d d;
@@ -231,14 +231,14 @@ void PairSplineModel::features(const Eigen::VectorXd& x, Eigen::VectorXd& phi,
 }
 
 void PairSplineModel::observe(const Eigen::VectorXd& x, double energy,
-                              const Eigen::VectorXd& gradient)
+                              const Eigen::VectorXd& gradient, int slot)
 {
     if (x.size() != 3 * n_moving_ || gradient.size() != x.size()) return;
     if (!std::isfinite(energy) || !x.allFinite() || !gradient.allFinite())
         return;
     Eigen::VectorXd phi;
     Eigen::MatrixXd dphi;
-    features(x, phi, dphi);
+    features(x, phi, dphi, slot);
     const Eigen::Index m = n_basis_ + 1;
     // Energy row: [1, phi].
     Eigen::VectorXd row(m);

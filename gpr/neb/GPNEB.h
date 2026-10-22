@@ -827,7 +827,7 @@ struct GPNEBConfig {
     // Inner quasi-Newton iterations of one polish.
     int gp_local_inner_max = 40;
     // Marginal-likelihood iterations per outer refit (0 keeps the seed).
-    int gp_local_refit_iters = 6;
+    int gp_local_refit_iters = 3;
     // Polish exit: local band force below this multiple of conv_tol.
     double gp_local_inner_tol_factor = 0.3;
     // Rebuild of the residual model on the refitted baseline, with the
