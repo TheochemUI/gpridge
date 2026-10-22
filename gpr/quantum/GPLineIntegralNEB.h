@@ -90,15 +90,51 @@ public:
     }
     fit();
   }
+  // The fitted background is retained while an independent, anchored
+  // correction learns appended native sites. Its bounded suffix prevents
+  // the conditional factor from growing with the ownership archive.
+  bool refitWithActiveResidual(const std::vector<Eigen::VectorXd>& q,
+      const std::vector<PotentialEvaluation>& values,std::size_t maximumBackgroundSites,
+      std::size_t maximumAddedSites) {
+    if(q.empty()||maximumBackgroundSites==0||maximumAddedSites==0)
+      throw std::invalid_argument("Active GP fitting requires sites and positive budgets");
+    addObservations(q,values);
+    auto candidate=observations_;
+    if(backgroundRows_>0&&static_cast<std::size_t>(backgroundRows_)<=maximumBackgroundSites) {
+      for(const auto& point:q){
+        const Eigen::VectorXd x=metric_.physical(point);
+        bool present=false;
+        for(Eigen::Index row=0;row<candidate.R.rows();++row)
+          if(samePhysical(candidate.R.row(row).transpose(),x)){present=true;break;}
+        if(present)continue;
+        for(Eigen::Index row=0;row<archive_.R.rows();++row)
+          if(samePhysical(archive_.R.row(row).transpose(),x)){
+            Observation one;
+            one.R=archive_.R.middleRows(row,1);one.G=archive_.G.middleRows(row,1);one.E=archive_.E.middleRows(row,1);
+            candidate.append(one);break;
+          }
+      }
+      const auto added=candidate.R.rows()-backgroundRows_;
+      if(added>0&&static_cast<std::size_t>(added)<=maximumAddedSites&&
+         gp_.fitActivePosterior(candidate,std::vector<bool>(configuration_.n_pt,true))) {
+        observations_=std::move(candidate);fitted_=true;return true;
+      }
+    }
+    refitLocal(q,values,std::max(maximumBackgroundSites,q.size()));
+    return false;
+  }
+  bool hasConditionedResidual() const noexcept {return fitted_&&gp_.hasActivePosterior();}
 private:
   void fit() {
     if(observations_.R.rows()==0)throw std::invalid_argument("At least one native GP observation required");
     fitted_=false;
+    backgroundRows_=0;
     const bool cold=!gp_.hasBeenOptimized();
     gp_.setHyperparameters(observations_,configuration_,cold,cold,cold);
     gp_.optimize(observations_);
     if(!gp_.isDecomposedSuccessfully()) throw std::runtime_error("LI-NEB GP posterior factorization failed");
     fitted_=true;
+    backgroundRows_=observations_.R.rows();
     // A finite posterior supplies proposals. Hyperparameter stationarity is
     // a separate diagnostic; path acceptance uses native energies and forces.
     if(gp_.failedOptim()) {
@@ -178,6 +214,7 @@ private:
   geometry::PairBox box_;
   Observation observations_;
   Observation archive_;
+  Eigen::Index backgroundRows_{};
   bool fitted_{};
 };
 
