@@ -266,7 +266,7 @@ struct CliArgs {
     int lbfgs_memory = 20;         // --neb-lbfgs-memory
     double gp_local_fraction = 0.1;     // --gp-local-fraction
     double gp_local_radius = 0.0;       // --gp-local-radius
-    int gp_local_window = 32;           // --gp-local-window
+    int gp_local_window = 16;           // --gp-local-window
     double gp_local_trust = 0.3;        // --gp-local-trust
     int gp_local_inner_max = 40;        // --gp-local-inner-max
     int gp_local_refit_iters = 6;       // --gp-local-refit-iters
@@ -274,7 +274,7 @@ struct CliArgs {
     int gp_local_refit_every = 4;       // --gp-local-refit-every
     double gp_local_noise = 1e-3;       // --gp-local-noise
     double gp_local_pair_cutoff = 9.5;  // --gp-local-pair-cutoff
-    double gp_local_pair_spacing = 0.25;  // --gp-local-pair-spacing
+    double gp_local_pair_spacing = 0.0;  // --gp-local-pair-spacing
     int gp_local_cycles = 2;            // --gp-local-cycles
     double gp_local_far_trust = 0.5;    // --gp-local-far-trust
     bool gp_local_residual = true;      // --gp-local-residual
@@ -1083,7 +1083,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: moving atoms within this distance of a selected atom join "
      "the polished set. Default 0 (displacement selection only)."},
     {"GP model", "--gp-local-window <N>",
-     "gp_local: retained observations in the local model. Default 32."},
+     "gp_local: retained observations in the local model. Default 16."},
     {"GP model", "--gp-local-trust <angstrom>",
      "gp_local: largest polish displacement per image from the stepped "
      "band, adapted by the measured energy error. Default 0.3."},
@@ -1102,7 +1102,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "measured force; the substrate relaxes on its Hessian. 0 disables it. "
      "Default 9.5."},
     {"GP model", "--gp-local-pair-spacing <angstrom>",
-     "gp_local: knot spacing of the baseline radial function. Default 0.25."},
+     "gp_local: knot spacing of the baseline radial function in Angstrom. "
+     "Default 0 derives it from the force tolerance (0.05 at 0.01 eV/A)."},
     {"GP model", "--gp-local-cycles <N>",
      "gp_local: substrate-step and local-polish cycles per outer iteration. "
      "Default 2."},

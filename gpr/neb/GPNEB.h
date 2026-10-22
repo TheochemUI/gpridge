@@ -820,7 +820,7 @@ struct GPNEBConfig {
     // (0 keeps the displacement selection alone).
     double gp_local_radius = 0.0;
     // Retained observations in the local model; older ones leave first.
-    int gp_local_window = 32;
+    int gp_local_window = 16;
     // Largest displacement of a polished image from the band step that
     // preceded the polish, per image, in the local subspace (Angstrom).
     double gp_local_trust = 0.3;
@@ -838,7 +838,8 @@ struct GPNEBConfig {
     // Pair-additive baseline: cutoff of the spline radial function in
     // Angstrom (0 disables the baseline) and its knot spacing.
     double gp_local_pair_cutoff = 9.5;
-    double gp_local_pair_spacing = 0.25;
+    // 0 derives the spacing from the force tolerance.
+    double gp_local_pair_spacing = 0.0;
     // Trust radius of one substrate step in the far subspace (Angstrom).
     double gp_local_far_trust = 0.5;
     // Image displacement that refreshes its substrate Hessian (Angstrom).
