@@ -3329,6 +3329,8 @@ private:
     std::uint64_t atomic_environment_noise_revision_ = 0;
     bool atomic_environment_zbl_mean_ = false;
     bool atomic_environment_ff_mean_ = false;
+    PriorMeanStatistic atomic_environment_prior_mean_statistic_ =
+        PriorMeanStatistic::Mean;
     void fitAtomicEnvironmentModel(const Observation& observations,
                                    bool optimize_parameters);
     void calculateAtomicEnvironmentPotential(Observation& image);

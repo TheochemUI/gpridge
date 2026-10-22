@@ -265,7 +265,8 @@ bool GaussianProcessRegression::atomicEnvironmentPosteriorBuilt() const
            atomic_environment_noise_revision_ ==
                lik_gaussian->geometryNoiseRevision() &&
            atomic_environment_zbl_mean_ == use_zbl_prior_mean_ &&
-           atomic_environment_ff_mean_ == use_ff_prior_mean_;
+           atomic_environment_ff_mean_ == use_ff_prior_mean_ &&
+           atomic_environment_prior_mean_statistic_ == prior_mean_statistic_;
 }
 
 Eigen::Index GaussianProcessRegression::atomicEnvironmentInducingCount() const
@@ -390,11 +391,15 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     residual.E = targets.head(count).transpose();
     for (Eigen::Index column = 0; column < observations.R.cols(); ++column)
         residual.G.col(column) = targets.segment(count * (column + 1), count);
+    const double energy_reference =
+        prior_mean_statistic_ == PriorMeanStatistic::Maximum
+            ? residual.E.maxCoeff()
+            : residual.E.mean();
     // Fixed relative jitter is differentiated with the magnitude variance.
     constexpr double relative_jitter = 1e-10;
     atomic_environment_posterior_->prepare(residual, std::move(descriptor),
                                            std::move(selected.basis),
-                                           relative_jitter);
+                                           relative_jitter, energy_reference);
     const auto species = atomic_environment_posterior_->parameterSpecies();
     if (atomic_environment_parameter_species_ != species ||
         atomic_environment_parameters_.size() !=
@@ -499,6 +504,7 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     atomic_environment_noise_revision_ = lik_gaussian->geometryNoiseRevision();
     atomic_environment_zbl_mean_ = use_zbl_prior_mean_;
     atomic_environment_ff_mean_ = use_ff_prior_mean_;
+    atomic_environment_prior_mean_statistic_ = prior_mean_statistic_;
     if (report_level >= 1 && context.rank == 0)
         log_man << "Atomic environment posterior: configurations=" << count
                 << " Cartesian_dimensions=" << observations.R.cols()
