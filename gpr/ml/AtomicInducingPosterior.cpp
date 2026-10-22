@@ -1,0 +1,750 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+#include "AtomicInducingPosterior.h"
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <limits>
+#include <map>
+#include <numbers>
+#include <set>
+#include <stdexcept>
+#include <utility>
+
+#include "../linalg/DenseLLTInverse.h"
+#include "../linalg/MpiCollectives.h"
+#include "JointObservation.h"
+
+namespace gpr {
+namespace {
+using Matrix = EigenMatrix;
+using Vector = Eigen::VectorXd;
+
+void shareFailure(const linalg::MpiContext& context,
+                  const std::exception_ptr& failure)
+{
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    if (context.is_distributed()) {
+        int failed = failure ? 1 : 0;
+        if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
+                          context.comm) != MPI_SUCCESS)
+            throw std::runtime_error("could not share atomic fit status");
+        if (failed && !failure)
+            throw std::runtime_error("atomic fit failed on another rank");
+    }
+#endif
+    if (failure) std::rethrow_exception(failure);
+}
+
+double nonnegativeVariance(double value, double prior)
+{
+    const double tolerance = 256.0 * std::numeric_limits<double>::epsilon() *
+                             std::max(1.0, std::abs(prior));
+    if (!std::isfinite(value) || value < -tolerance)
+        throw std::runtime_error("atomic posterior variance is invalid");
+    return std::max(0.0, value);
+}
+}  // namespace
+
+struct AtomicInducingPosterior::Impl {
+    struct Parameters {
+        double magnitude = 0.0, energy_noise = 0.0, gradient_noise = 0.0;
+        SpeciesEnvironmentKernel::LengthScales lengths;
+        std::map<int, Eigen::Index> species_index;
+    };
+    struct Environment {
+        AtomicEnvironments atoms;
+        std::vector<std::vector<Eigen::Index>> support;
+    };
+    struct Statistics {
+        Matrix gram;
+        Vector rhs;
+        std::vector<Matrix> dgram;
+        std::vector<Vector> drhs;
+        Vector target_norm, prior_trace;
+
+        template <class Visitor>
+        void visit(Visitor&& visitor)
+        {
+            const auto entries = [&](auto& values) {
+                for (Eigen::Index index = 0; index < values.size(); ++index)
+                    visitor(values.data()[index]);
+            };
+            const auto triangle = [&](Matrix& matrix) {
+                for (Eigen::Index column = 0; column < matrix.cols(); ++column)
+                    for (Eigen::Index row = column; row < matrix.rows(); ++row)
+                        visitor(matrix(row, column));
+            };
+            triangle(gram);
+            entries(rhs);
+            entries(target_norm);
+            entries(prior_trace);
+            for (auto& values: dgram)
+                triangle(values);
+            for (auto& values: drhs)
+                entries(values);
+        }
+    };
+    struct Evaluation {
+        Objective objective;
+        Parameters parameters;
+        std::unique_ptr<linalg::DenseLLTInverse> inducing, posterior;
+        Vector coefficients;
+    };
+
+    std::shared_ptr<const linalg::MpiCommunicator> communication;
+    Observation observations;
+    SpeciesEnvironmentKernel::Descriptor descriptor;
+    Basis basis;
+    std::vector<int> species;
+    std::vector<std::pair<Eigen::Index, Environment>> local_environments;
+    double relative_jitter = 0.0, energy_reference = 0.0;
+    bool prepared = false, fitted = false;
+    Parameters fitted_parameters;
+    std::unique_ptr<linalg::KernelInverse> inducing_factor, posterior_factor;
+    Vector coefficients;
+
+    linalg::MpiContext context() const
+    {
+        return communication ? communication->view()
+                             : linalg::MpiContext::local();
+    }
+    Eigen::Index dimensions() const
+    {
+        return observations.R.cols();
+    }
+    Eigen::Index parameters() const
+    {
+        return 3 + species.size();
+    }
+    void clearFit() noexcept
+    {
+        fitted = false;
+        inducing_factor.reset();
+        posterior_factor.reset();
+        coefficients.resize(0);
+    }
+    void requireFit() const
+    {
+        if (!fitted) throw std::logic_error("atomic posterior is not fitted");
+    }
+    void validateEnvironment(const AtomicEnvironments& environment) const
+    {
+        const Eigen::Index atoms = environment.values.rows();
+        if (atoms <= 0 || environment.values.cols() != basis.values.cols() ||
+            !environment.values.allFinite() ||
+            environment.atomic_numbers.size() !=
+                static_cast<std::size_t>(atoms) ||
+            environment.jacobians.size() != static_cast<std::size_t>(atoms))
+            throw std::invalid_argument("invalid atomic descriptor layout");
+        for (Eigen::Index atom = 0; atom < atoms; ++atom) {
+            const auto& jacobian = environment.jacobians[atom];
+            if (!std::binary_search(species.begin(), species.end(),
+                                    environment.atomic_numbers[atom]) ||
+                jacobian.rows() != dimensions() ||
+                jacobian.cols() != basis.values.cols() || !jacobian.allFinite())
+                throw std::invalid_argument(
+                    "invalid atomic descriptor Jacobian");
+        }
+    }
+    Environment cacheEnvironment(AtomicEnvironments environment) const
+    {
+        validateEnvironment(environment);
+        Environment result{std::move(environment), {}};
+        result.support.resize(result.atoms.jacobians.size());
+        for (std::size_t atom = 0; atom < result.atoms.jacobians.size();
+             ++atom) {
+            const auto& jacobian = result.atoms.jacobians[atom];
+            for (Eigen::Index row = 0; row < jacobian.rows(); ++row)
+                if ((jacobian.row(row).array() != 0.0).any())
+                    result.support[atom].push_back(row);
+        }
+        return result;
+    }
+
+    Parameters parse(const Vector& theta) const
+    {
+        if (!prepared)
+            throw std::logic_error("atomic observations are not prepared");
+        if (theta.size() != parameters() || !theta.allFinite())
+            throw std::invalid_argument("invalid atomic posterior parameters");
+        Parameters result;
+        result.magnitude = std::exp(theta(0));
+        result.energy_noise = std::exp(theta(theta.size() - 2));
+        result.gradient_noise = std::exp(theta(theta.size() - 1));
+        if (!(result.magnitude > 0.0) || !std::isfinite(result.magnitude) ||
+            !(result.energy_noise > 0.0) ||
+            !std::isfinite(result.energy_noise) ||
+            !std::isfinite(1.0 / result.energy_noise) ||
+            !(result.gradient_noise > 0.0) ||
+            !std::isfinite(result.gradient_noise) ||
+            !std::isfinite(1.0 / result.gradient_noise))
+            throw std::invalid_argument("invalid atomic covariance scale");
+        for (Eigen::Index index = 0;
+             index < static_cast<Eigen::Index>(species.size()); ++index) {
+            const double length = std::exp(theta(index + 1));
+            const double inverse = 1.0 / (length * length);
+            if (!(length > 0.0) || !std::isfinite(length) || !(inverse > 0.0) ||
+                !std::isfinite(inverse))
+                throw std::invalid_argument("invalid atomic length scale");
+            result.lengths.emplace(species[index], length);
+            result.species_index.emplace(species[index], index + 1);
+        }
+        return result;
+    }
+
+    std::vector<Matrix> inducingKernel(const Parameters& params) const
+    {
+        const Eigen::Index m = basis.values.rows();
+        std::vector<Matrix> matrices(1 + parameters(), Matrix::Zero(m, m));
+        for (Eigen::Index a = 0; a < m; ++a)
+            for (Eigen::Index b = 0; b <= a; ++b) {
+                const int element = basis.atomic_numbers[a];
+                if (element != basis.atomic_numbers[b]) continue;
+                const double length = params.lengths.at(element);
+                const double distance =
+                    (basis.values.row(a) - basis.values.row(b)).squaredNorm() /
+                    (length * length);
+                const double value =
+                    params.magnitude * std::exp(-0.5 * distance);
+                matrices[0](a, b) = matrices[0](b, a) = value;
+                matrices[1](a, b) = matrices[1](b, a) = value;
+                const auto derivative = 1 + params.species_index.at(element);
+                matrices[derivative](a, b) = matrices[derivative](b, a) =
+                    value * distance;
+            }
+        matrices[0].diagonal().array() += params.magnitude * relative_jitter;
+        matrices[1].diagonal().array() += params.magnitude * relative_jitter;
+        return matrices;
+    }
+
+    std::vector<Matrix> crossRows(const Environment& cached,
+                                  const Parameters& params,
+                                  bool derivatives) const
+    {
+        const auto& environment = cached.atoms;
+        const Eigen::Index m = basis.values.rows(), d = dimensions();
+        const Eigen::Index count = derivatives ? 2 + species.size() : 1;
+        std::vector<Matrix> rows(count, Matrix::Zero(d + 1, m));
+        for (Eigen::Index atom = 0; atom < environment.values.rows(); ++atom) {
+            const int element = environment.atomic_numbers[atom];
+            const double length = params.lengths.at(element);
+            const double inverse = 1.0 / (length * length);
+            for (Eigen::Index center = 0; center < m; ++center) {
+                if (element != basis.atomic_numbers[center]) continue;
+                const Vector delta =
+                    (environment.values.row(atom) - basis.values.row(center))
+                        .transpose();
+                const double distance = inverse * delta.squaredNorm();
+                const double value =
+                    params.magnitude * std::exp(-0.5 * distance);
+                rows[0](0, center) += value;
+                const auto derivative = 1 + params.species_index.at(element);
+                if (derivatives)
+                    rows[derivative](0, center) += value * distance;
+                for (const Eigen::Index row: cached.support[atom]) {
+                    const double gradient =
+                        -value * inverse *
+                        environment.jacobians[atom].row(row).dot(delta);
+                    rows[0](row + 1, center) += gradient;
+                    if (derivatives)
+                        rows[derivative](row + 1, center) +=
+                            (distance - 2.0) * gradient;
+                }
+            }
+        }
+        if (derivatives) rows[1] = rows[0];
+        return rows;
+    }
+
+    /// Direct prior diagonals require only vectors of Cartesian components.
+    std::vector<Vector> priorDiagonal(const Environment& cached,
+                                      const Parameters& params,
+                                      bool derivatives) const
+    {
+        const auto& environment = cached.atoms;
+        const Eigen::Index d = dimensions();
+        std::vector<Vector> diagonal(derivatives ? 2 + species.size() : 1,
+                                     Vector::Zero(d + 1));
+        for (Eigen::Index a = 0; a < environment.values.rows(); ++a)
+            for (Eigen::Index b = 0; b <= a; ++b) {
+                const int element = environment.atomic_numbers[a];
+                if (element != environment.atomic_numbers[b]) continue;
+                const double length = params.lengths.at(element);
+                const double inverse = 1.0 / (length * length);
+                const Vector delta =
+                    (environment.values.row(a) - environment.values.row(b))
+                        .transpose();
+                const double distance = inverse * delta.squaredNorm();
+                const double value = (a == b ? 1.0 : 2.0) * params.magnitude *
+                                     std::exp(-0.5 * distance);
+                diagonal[0](0) += value;
+                const auto derivative = 1 + params.species_index.at(element);
+                if (derivatives) diagonal[derivative](0) += value * distance;
+                const auto& left = cached.support[a];
+                const auto& right = cached.support[b];
+                std::size_t ia = 0, ib = 0;
+                while (ia < left.size() && ib < right.size()) {
+                    if (left[ia] < right[ib]) {
+                        ++ia;
+                        continue;
+                    }
+                    if (right[ib] < left[ia]) {
+                        ++ib;
+                        continue;
+                    }
+                    const Eigen::Index row = left[ia];
+                    const auto ja = environment.jacobians[a].row(row);
+                    const auto jb = environment.jacobians[b].row(row);
+                    const double direct = value * inverse * ja.dot(jb);
+                    const double product = value * inverse * inverse *
+                                           ja.dot(delta) * jb.dot(delta);
+                    diagonal[0](row + 1) += direct - product;
+                    if (derivatives)
+                        diagonal[derivative](row + 1) +=
+                            (distance - 2.0) * direct -
+                            (distance - 4.0) * product;
+                    ++ia;
+                    ++ib;
+                }
+            }
+        if (derivatives) diagonal[1] = diagonal[0];
+        return diagonal;
+    }
+
+    Statistics statistics(const Parameters& params) const
+    {
+        const Eigen::Index m = basis.values.rows(), p = parameters(),
+                           d = dimensions();
+        Statistics result{Matrix::Zero(m, m),
+                          Vector::Zero(m),
+                          std::vector<Matrix>(p, Matrix::Zero(m, m)),
+                          std::vector<Vector>(p, Vector::Zero(m)),
+                          Vector::Zero(p + 1),
+                          Vector::Zero(p + 1)};
+        std::size_t entry_count = 0;
+        result.visit([&](double&) { ++entry_count; });
+        std::vector<linalg::ExactSum> exact(entry_count);
+        std::exception_ptr failure;
+        try {
+            Vector precision =
+                Vector::Constant(d + 1, 1.0 / params.gradient_noise);
+            precision(0) = 1.0 / params.energy_noise;
+            for (const auto& [index, environment]: local_environments) {
+                Statistics contribution{
+                    Matrix::Zero(m, m),
+                    Vector::Zero(m),
+                    std::vector<Matrix>(p, Matrix::Zero(m, m)),
+                    std::vector<Vector>(p, Vector::Zero(m)),
+                    Vector::Zero(p + 1),
+                    Vector::Zero(p + 1)};
+                const auto cross = crossRows(environment, params, true);
+                const auto diagonal = priorDiagonal(environment, params, true);
+                Vector target(d + 1);
+                target(0) = observations.E.data()[index] - energy_reference;
+                target.tail(d) = observations.G.row(index).transpose();
+                const Vector weighted_target = precision.cwiseProduct(target);
+                const Matrix weighted_cross = precision.asDiagonal() * cross[0];
+                contribution.gram.noalias() +=
+                    cross[0].transpose() * weighted_cross;
+                contribution.rhs.noalias() +=
+                    cross[0].transpose() * weighted_target;
+                contribution.target_norm(0) += target.dot(weighted_target);
+                contribution.prior_trace(0) += diagonal[0].dot(precision);
+                for (Eigen::Index parameter = 0;
+                     parameter < static_cast<Eigen::Index>(species.size()) + 1;
+                     ++parameter) {
+                    const Matrix term =
+                        cross[parameter + 1].transpose() * weighted_cross;
+                    contribution.dgram[parameter] += term + term.transpose();
+                    contribution.drhs[parameter].noalias() +=
+                        cross[parameter + 1].transpose() * weighted_target;
+                    contribution.prior_trace(parameter + 1) +=
+                        diagonal[parameter + 1].dot(precision);
+                }
+                for (const bool gradient: {false, true}) {
+                    const Eigen::Index parameter = p - (gradient ? 1 : 2);
+                    const Eigen::Index offset = gradient ? 1 : 0;
+                    const Eigen::Index count = gradient ? d : 1;
+                    const auto block = cross[0].middleRows(offset, count);
+                    contribution.dgram[parameter].noalias() -=
+                        block.transpose() *
+                        weighted_cross.middleRows(offset, count);
+                    contribution.drhs[parameter].noalias() -=
+                        block.transpose() *
+                        weighted_target.segment(offset, count);
+                    contribution.target_norm(parameter + 1) -=
+                        target.segment(offset, count)
+                            .dot(weighted_target.segment(offset, count));
+                    contribution.prior_trace(parameter + 1) -=
+                        diagonal[0]
+                            .segment(offset, count)
+                            .dot(precision.segment(offset, count));
+                }
+                // Each addend has a fixed configuration-sized evaluation;
+                // exact merging preserves it across every MPI partition.
+                std::size_t entry = 0;
+                contribution.visit([&](double value) {
+                    if (!std::isfinite(value))
+                        throw std::runtime_error(
+                            "atomic fit statistics are not finite");
+                    exact[entry++].add(value);
+                });
+            }
+        } catch (...) {
+            failure = std::current_exception();
+        }
+        shareFailure(context(), failure);
+        constexpr std::size_t chunk = 4096;
+        for (std::size_t offset = 0; offset < exact.size(); offset += chunk)
+            linalg::exact_sum_bcast(
+                exact.data() + offset,
+                static_cast<int>(std::min(chunk, exact.size() - offset)),
+                context());
+        std::size_t entry = 0;
+        result.visit([&](double& value) { value = exact[entry++].value(); });
+        result.gram = result.gram.selfadjointView<Eigen::Lower>();
+        for (auto& derivative: result.dgram)
+            derivative = derivative.selfadjointView<Eigen::Lower>();
+        return result;
+    }
+
+    Evaluation evaluate(const Vector& theta) const
+    {
+        Parameters params;
+        std::exception_ptr failure;
+        try {
+            params = parse(theta);
+        } catch (...) {
+            failure = std::current_exception();
+        }
+        shareFailure(context(), failure);
+        const auto sums = statistics(params);
+        const auto kernel = inducingKernel(params);
+        auto inducing = std::make_unique<linalg::DenseLLTInverse>();
+        auto posterior = std::make_unique<linalg::DenseLLTInverse>();
+        if (!inducing->factorise(kernel[0]) ||
+            !posterior->factorise(kernel[0] + sums.gram))
+            throw std::runtime_error(
+                "atomic inducing covariance is not positive definite");
+        const Vector beta = posterior->solve(sums.rhs);
+        const Matrix projected_gram = inducing->solve_mat(sums.gram);
+        const double projected_trace = projected_gram.trace();
+        const double gap = nonnegativeVariance(
+            sums.prior_trace(0) - projected_trace, sums.prior_trace(0));
+        const double n = static_cast<double>(observations.R.rows());
+        const double d = static_cast<double>(dimensions());
+        const double log_noise = n * (std::log(params.energy_noise) +
+                                      d * std::log(params.gradient_noise));
+        Objective objective;
+        objective.trace_penalty = 0.5 * gap;
+        objective.value =
+            0.5 * (sums.target_norm(0) - sums.rhs.dot(beta) +
+                   posterior->log_det() - inducing->log_det() + log_noise +
+                   n * (d + 1.0) * std::log(2.0 * std::numbers::pi) + gap);
+        objective.gradient.resize(parameters());
+        const Matrix inverse_sandwich =
+            inducing->solve_mat(projected_gram.transpose()).transpose();
+        for (Eigen::Index parameter = 0; parameter < parameters();
+             ++parameter) {
+            const Matrix change = kernel[parameter + 1] + sums.dgram[parameter];
+            const double log_noise_derivative =
+                parameter == parameters() - 2   ? n
+                : parameter == parameters() - 1 ? n * d
+                                                : 0.0;
+            objective.gradient(parameter) =
+                0.5 *
+                (sums.target_norm(parameter + 1) -
+                 2.0 * sums.drhs[parameter].dot(beta) +
+                 beta.dot(change * beta) + posterior->trace_inv_times(change) -
+                 inducing->trace_inv_times(kernel[parameter + 1]) +
+                 log_noise_derivative + sums.prior_trace(parameter + 1) -
+                 inducing->trace_inv_times(sums.dgram[parameter]) +
+                 inverse_sandwich
+                     .cwiseProduct(kernel[parameter + 1].transpose())
+                     .sum());
+        }
+        if (!std::isfinite(objective.value) ||
+            !objective.gradient.allFinite() || !beta.allFinite())
+            throw std::runtime_error(
+                "atomic variational objective is not finite");
+        return {std::move(objective), std::move(params), std::move(inducing),
+                std::move(posterior), beta};
+    }
+
+    Environment query(const Eigen::VectorXd& position) const
+    {
+        requireFit();
+        if (position.size() != dimensions() || !position.allFinite())
+            throw std::invalid_argument("invalid atomic posterior query");
+        return cacheEnvironment(descriptor(position));
+    }
+    void validateQueries(const EigenMatrix& positions) const
+    {
+        requireFit();
+        if (positions.cols() != dimensions() || !positions.allFinite())
+            throw std::invalid_argument(
+                "invalid atomic posterior query layout");
+    }
+};
+
+AtomicInducingPosterior::AtomicInducingPosterior(
+    std::shared_ptr<const linalg::MpiCommunicator> communication)
+    : impl_(std::make_unique<Impl>())
+{
+    impl_->communication = std::move(communication);
+}
+AtomicInducingPosterior::~AtomicInducingPosterior() = default;
+AtomicInducingPosterior::AtomicInducingPosterior(
+    AtomicInducingPosterior&&) noexcept = default;
+AtomicInducingPosterior& AtomicInducingPosterior::operator=(
+    AtomicInducingPosterior&&) noexcept = default;
+
+void AtomicInducingPosterior::prepare(
+    const Observation& observations,
+    SpeciesEnvironmentKernel::Descriptor descriptor, Basis basis,
+    double inducing_relative_jitter)
+{
+    invalidate();
+    std::exception_ptr failure;
+    try {
+        detail::requireJointTrainingObservation(observations,
+                                                "atomic inducing posterior");
+        if (!descriptor || basis.values.rows() <= 0 ||
+            basis.values.cols() <= 0 ||
+            basis.atomic_numbers.size() !=
+                static_cast<std::size_t>(basis.values.rows()) ||
+            !basis.values.allFinite() || !(inducing_relative_jitter >= 0.0) ||
+            !std::isfinite(inducing_relative_jitter))
+            throw std::invalid_argument("invalid atomic inducing basis");
+        std::set<int> species(basis.atomic_numbers.begin(),
+                              basis.atomic_numbers.end());
+        if (*species.begin() <= 0)
+            throw std::invalid_argument("invalid atomic inducing species");
+        impl_->observations = observations;
+        impl_->descriptor = std::move(descriptor);
+        impl_->basis = std::move(basis);
+        impl_->species.assign(species.begin(), species.end());
+        impl_->relative_jitter = inducing_relative_jitter;
+        impl_->energy_reference = observations.E.data()[0];
+        const auto context = impl_->context();
+        for (Eigen::Index row = context.rank; row < observations.R.rows();
+             row += context.nprocs) {
+            auto environment = impl_->cacheEnvironment(
+                impl_->descriptor(observations.R.row(row).transpose()));
+            impl_->local_environments.emplace_back(row, std::move(environment));
+        }
+    } catch (...) {
+        failure = std::current_exception();
+    }
+    try {
+        shareFailure(impl_->context(), failure);
+    } catch (...) {
+        invalidate();
+        throw;
+    }
+    impl_->prepared = true;
+}
+
+const std::vector<int>& AtomicInducingPosterior::parameterSpecies()
+    const noexcept
+{
+    return impl_->species;
+}
+Eigen::VectorXd AtomicInducingPosterior::initialParameters(
+    double magnitude_variance,
+    const SpeciesEnvironmentKernel::LengthScales& lengths,
+    double energy_noise_variance, double gradient_noise_variance) const
+{
+    Vector theta(impl_->parameters());
+    theta(0) = std::log(magnitude_variance);
+    for (Eigen::Index index = 0;
+         index < static_cast<Eigen::Index>(impl_->species.size()); ++index)
+        theta(index + 1) = std::log(lengths.at(impl_->species[index]));
+    theta(theta.size() - 2) = std::log(energy_noise_variance);
+    theta(theta.size() - 1) = std::log(gradient_noise_variance);
+    (void)impl_->parse(theta);
+    return theta;
+}
+AtomicInducingPosterior::Objective AtomicInducingPosterior::evaluate(
+    const Vector& theta) const
+{
+    try {
+        return impl_->evaluate(theta).objective;
+    } catch (const std::exception&) {
+        return {std::numeric_limits<double>::infinity(),
+                Vector::Constant(impl_->parameters(),
+                                 std::numeric_limits<double>::quiet_NaN()),
+                std::numeric_limits<double>::infinity()};
+    }
+}
+bool AtomicInducingPosterior::fit(const Vector& theta)
+{
+    impl_->clearFit();
+    try {
+        auto evaluation = impl_->evaluate(theta);
+        impl_->fitted_parameters = std::move(evaluation.parameters);
+        impl_->inducing_factor = std::move(evaluation.inducing);
+        impl_->posterior_factor = std::move(evaluation.posterior);
+        impl_->coefficients = std::move(evaluation.coefficients);
+        impl_->fitted = true;
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+bool AtomicInducingPosterior::built() const noexcept
+{
+    return impl_->fitted;
+}
+void AtomicInducingPosterior::invalidate() noexcept
+{
+    impl_->clearFit();
+    impl_->prepared = false;
+    impl_->observations.clear();
+    impl_->descriptor = {};
+    impl_->basis = {};
+    impl_->species.clear();
+    impl_->local_environments.clear();
+}
+Eigen::Index AtomicInducingPosterior::observationCount() const noexcept
+{
+    return impl_->observations.R.rows() * (impl_->dimensions() + 1);
+}
+Eigen::Index AtomicInducingPosterior::inducingCount() const noexcept
+{
+    return impl_->basis.values.rows();
+}
+void AtomicInducingPosterior::calculatePotential(Observation& image) const
+{
+    impl_->validateQueries(image.R);
+    image.E.resize(1, image.R.rows());
+    image.G.resize(image.R.rows(), image.R.cols());
+    for (Eigen::Index row = 0; row < image.R.rows(); ++row) {
+        const auto environment = impl_->query(image.R.row(row).transpose());
+        const Matrix cross =
+            impl_->crossRows(environment, impl_->fitted_parameters, false)[0];
+        const Vector mean = cross * impl_->coefficients;
+        image.E(0, row) = impl_->energy_reference + mean(0);
+        image.G.row(row) = mean.tail(impl_->dimensions()).transpose();
+    }
+}
+void AtomicInducingPosterior::calculateVariance(Observation& image) const
+{
+    impl_->validateQueries(image.R);
+    image.E.resize(1, image.R.rows());
+    image.G.resize(image.R.rows(), image.R.cols());
+    for (Eigen::Index row = 0; row < image.R.rows(); ++row) {
+        const auto environment = impl_->query(image.R.row(row).transpose());
+        const Matrix cross =
+            impl_->crossRows(environment, impl_->fitted_parameters, false)[0];
+        const Vector prior = impl_->priorDiagonal(
+            environment, impl_->fitted_parameters, false)[0];
+        const Matrix correction =
+            impl_->posterior_factor->solve_mat(cross.transpose()) -
+            impl_->inducing_factor->solve_mat(cross.transpose());
+        Vector variance =
+            prior + cross.cwiseProduct(correction.transpose()).rowwise().sum();
+        for (Eigen::Index channel = 0; channel < variance.size(); ++channel)
+            variance(channel) =
+                nonnegativeVariance(variance(channel), prior(channel));
+        image.E(0, row) = variance(0);
+        image.G.row(row) = variance.tail(impl_->dimensions()).transpose();
+    }
+}
+void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
+                                                  EigenMatrix& covariance) const
+{
+    impl_->validateQueries(positions);
+    const Eigen::Index n = positions.rows(), d = impl_->dimensions();
+    std::vector<Impl::Environment> environments;
+    Matrix cross(n * (d + 1), impl_->basis.values.rows());
+    for (Eigen::Index row = 0; row < n; ++row) {
+        environments.push_back(impl_->query(positions.row(row).transpose()));
+        const Matrix block = impl_->crossRows(
+            environments.back(), impl_->fitted_parameters, false)[0];
+        for (Eigen::Index channel = 0; channel <= d; ++channel)
+            cross.row(channel * n + row) = block.row(channel);
+    }
+    covariance.resize(n * (d + 1), n * (d + 1));
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j <= i; ++j) {
+            const Matrix block = SpeciesEnvironmentKernel::energyGradientBlock(
+                environments[i].atoms, environments[j].atoms,
+                impl_->fitted_parameters.lengths,
+                impl_->fitted_parameters.magnitude);
+            for (Eigen::Index a = 0; a <= d; ++a)
+                for (Eigen::Index b = 0; b <= d; ++b) {
+                    covariance(a * n + i, b * n + j) = block(a, b);
+                    covariance(b * n + j, a * n + i) = block(a, b);
+                }
+        }
+    const Vector prior = covariance.diagonal();
+    covariance.noalias() +=
+        cross * (impl_->posterior_factor->solve_mat(cross.transpose()) -
+                 impl_->inducing_factor->solve_mat(cross.transpose()));
+    covariance = 0.5 * (covariance + covariance.transpose()).eval();
+    for (Eigen::Index index = 0; index < covariance.rows(); ++index)
+        covariance(index, index) =
+            nonnegativeVariance(covariance(index, index), prior(index));
+}
+double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
+                                                   const Vector& weights) const
+{
+    impl_->validateQueries(positions);
+    const Eigen::Index n = positions.rows(), d = impl_->dimensions();
+    if (weights.size() != n * (d + 1) || !weights.allFinite())
+        throw std::invalid_argument("invalid atomic functional weights");
+    std::vector<Impl::Environment> environments;
+    std::vector<std::vector<Vector>> projected;
+    Vector inducing = Vector::Zero(impl_->basis.values.rows());
+    for (Eigen::Index row = 0; row < n; ++row) {
+        environments.push_back(impl_->query(positions.row(row).transpose()));
+        Vector local(d + 1);
+        for (Eigen::Index channel = 0; channel <= d; ++channel)
+            local(channel) = weights(channel * n + row);
+        inducing.noalias() +=
+            impl_
+                ->crossRows(environments.back(), impl_->fitted_parameters,
+                            false)[0]
+                .transpose() *
+            local;
+        projected.emplace_back();
+        for (const auto& jacobian: environments.back().atoms.jacobians)
+            projected.back().push_back(jacobian.transpose() * local.tail(d));
+    }
+    long double prior = 0.0L;
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < n; ++j)
+            for (Eigen::Index a = 0; a < environments[i].atoms.values.rows();
+                 ++a)
+                for (Eigen::Index b = 0;
+                     b < environments[j].atoms.values.rows(); ++b) {
+                    const int element = environments[i].atoms.atomic_numbers[a];
+                    if (element != environments[j].atoms.atomic_numbers[b])
+                        continue;
+                    const double length =
+                        impl_->fitted_parameters.lengths.at(element);
+                    const double inverse = 1.0 / (length * length);
+                    const Vector delta = (environments[i].atoms.values.row(a) -
+                                          environments[j].atoms.values.row(b))
+                                             .transpose();
+                    const double kernel =
+                        impl_->fitted_parameters.magnitude *
+                        std::exp(-0.5 * inverse * delta.squaredNorm());
+                    const double left = delta.dot(projected[i][a]);
+                    const double right = delta.dot(projected[j][b]);
+                    prior +=
+                        static_cast<long double>(kernel) *
+                        (weights(i) * weights(j) +
+                         inverse * (weights(i) * right - weights(j) * left +
+                                    projected[i][a].dot(projected[j][b])) -
+                         inverse * inverse * left * right);
+                }
+    const double value = static_cast<double>(prior) +
+                         inducing.dot(impl_->posterior_factor->solve(inducing) -
+                                      impl_->inducing_factor->solve(inducing));
+    return nonnegativeVariance(value, static_cast<double>(prior));
+}
+}  // namespace gpr
