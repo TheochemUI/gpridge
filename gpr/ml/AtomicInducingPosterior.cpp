@@ -288,18 +288,21 @@ struct AtomicInducingPosterior::Impl {
         if (environment.dimensions != dimensions() ||
             environment.jacobians.size() != atoms ||
             environment.support.size() != atoms)
-            throw std::invalid_argument("invalid supported atomic descriptor layout");
+            throw std::invalid_argument(
+                "invalid supported atomic descriptor layout");
         for (std::size_t atom = 0; atom < atoms; ++atom) {
             auto& jacobian = environment.jacobians[atom];
             auto& support = environment.support[atom];
             if (jacobian.rows() != static_cast<Eigen::Index>(support.size()) ||
                 jacobian.cols() != basis.values.cols() || !jacobian.allFinite())
-                throw std::invalid_argument("invalid supported atomic Jacobian");
+                throw std::invalid_argument(
+                    "invalid supported atomic Jacobian");
             Eigen::Index previous = -1;
             std::vector<Eigen::Index> retained;
             for (std::size_t row = 0; row < support.size(); ++row) {
                 if (support[row] <= previous || support[row] >= dimensions())
-                    throw std::invalid_argument("invalid atomic Cartesian row support");
+                    throw std::invalid_argument(
+                        "invalid atomic Cartesian row support");
                 previous = support[row];
                 if ((jacobian.row(row).array() != 0.0).any())
                     retained.push_back(row);
@@ -875,8 +878,8 @@ void AtomicInducingPosterior::prepare(
     try {
         detail::requireJointTrainingObservation(observations,
                                                 "atomic inducing posterior");
-        if ((!descriptor && !supported_descriptor) || basis.values.rows() <= 0 ||
-            basis.values.cols() <= 0 ||
+        if ((!descriptor && !supported_descriptor) ||
+            basis.values.rows() <= 0 || basis.values.cols() <= 0 ||
             basis.atomic_numbers.size() !=
                 static_cast<std::size_t>(basis.values.rows()) ||
             !basis.values.allFinite() || !(inducing_relative_jitter >= 0.0) ||
@@ -899,8 +902,8 @@ void AtomicInducingPosterior::prepare(
         const auto context = impl_->context();
         for (Eigen::Index row = context.rank; row < observations.R.rows();
              row += context.nprocs) {
-            auto environment = impl_->descriptorRows(
-                observations.R.row(row).transpose());
+            auto environment =
+                impl_->descriptorRows(observations.R.row(row).transpose());
             auto prior_trace = impl_->cachePriorTrace(environment);
             impl_->local_environments.push_back(
                 {row, std::move(environment), std::move(prior_trace)});
