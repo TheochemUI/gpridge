@@ -60,9 +60,14 @@ void addPotentialOptions(Argum::Parser& parser, Args& args, Store store)
                        std::cout << pot::formatPotentialCatalog();
                        std::exit(0);
                    }));
-    text("--potential-config",
-         "rgpot PotentialConfig as an unpacked Cap'n Proto message",
-         args.potential_config);
+    parser.add(
+        Option("--potential-config")
+            .argName("FILE")
+            .help("rgpot PotentialConfig as an unpacked Cap'n Proto message")
+            .handler([&args](std::string_view value) {
+                args.potential_config = value;
+                args.potential_set = true;
+            }));
     parser.add(Option("--model")
                    .argName("PATH")
                    .help("metatomic .pt or UMA .pt2 model")
