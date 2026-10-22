@@ -1956,6 +1956,14 @@ enum class OracleSessionBootstrapScope {
 [[nodiscard]] ObservationVariance jointObservationVariance(
     const gpr::Observation& variance, Eigen::Index row = 0);
 
+/// Evaluate the union of global prediction and force-certificate queries in
+/// one batch. Each marginal variance uses the same fitted training covariance.
+[[nodiscard]] std::vector<ObservationVariance> evaluateOieGlobalVariances(
+    const std::vector<char>& prediction_required,
+    const std::vector<char>& force_certification_required,
+    const std::function<void(const std::vector<char>&,
+                             std::vector<ObservationVariance>&)>& evaluate);
+
 /// Preserve reported energy uncertainty while recovering the latent gradient
 /// covariance used to certify force-driven band motion.
 [[nodiscard]] ObservationVariance jointForceCertificationVariance(
