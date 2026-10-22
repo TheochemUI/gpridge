@@ -616,6 +616,24 @@ Eigen::Index AtomicInducingPosterior::inducingCount() const noexcept
 {
     return impl_->basis.values.rows();
 }
+double AtomicInducingPosterior::inverseCartesianLengthScale(
+    const Eigen::VectorXd& position) const
+{
+    const auto environment = impl_->query(position);
+    double inverse_length = 0.0;
+    for (std::size_t atom = 0; atom < environment.support.size(); ++atom) {
+        double norm = 0.0;
+        for (const Eigen::Index row: environment.support[atom])
+            norm = std::hypot(norm,
+                environment.atoms.jacobians[atom].row(row).norm());
+        inverse_length = std::max(inverse_length, norm /
+            impl_->fitted_parameters.lengths.at(environment.atoms.atomic_numbers[atom]));
+    }
+    if (!std::isfinite(inverse_length))
+        throw std::runtime_error("atomic Cartesian length scale is not finite");
+    return inverse_length;
+}
+
 void AtomicInducingPosterior::calculatePotential(Observation& image) const
 {
     impl_->validateQueries(image.R);

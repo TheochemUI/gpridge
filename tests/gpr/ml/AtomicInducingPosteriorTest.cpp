@@ -406,6 +406,28 @@ TEST(AtomicInducingPosteriorTest,
     EXPECT_FALSE(model.built());
 }
 
+TEST(AtomicInducingPosteriorTest, CartesianStencilScaleUsesFittedAtomicLengths)
+{
+    AtomicInducingPosterior model;
+    model.prepare(observations(), descriptor, basis());
+    Vector theta = parameters(model);
+    ASSERT_TRUE(model.fit(theta));
+    const Vector position = queryPositions().row(0).transpose();
+    const auto environment = descriptor(position);
+    double expected = 0.0;
+    for (std::size_t atom = 0; atom < environment.jacobians.size(); ++atom) {
+        const double length = environment.atomic_numbers[atom] == 29 ? 0.75 : 1.1;
+        expected = std::max(expected, environment.jacobians[atom].norm() / length);
+    }
+    EXPECT_GT(expected, 0.0);
+    EXPECT_NEAR(model.inverseCartesianLengthScale(position), expected, 1e-13);
+    theta.segment(1, 2).array() += std::log(3.0);
+    ASSERT_TRUE(model.fit(theta));
+    EXPECT_NEAR(model.inverseCartesianLengthScale(position), expected / 3.0, 1e-13);
+    model.invalidate();
+    EXPECT_THROW(model.inverseCartesianLengthScale(position), std::logic_error);
+}
+
 TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
 {
     struct RestoreThreads {
@@ -457,6 +479,80 @@ TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
     model.calculatePotential(actual);
     expectIdentical(actual.E, expected.E);
     expectIdentical(actual.G, expected.G);
+}
+
+TEST(AtomicInducingPosteriorTest,
+     ProductionScaleRepeatedEnvironmentsPreserveRegularizedDirections)
+{
+    constexpr Eigen::Index atoms = 343, moving = 175, dimensions = 3 * moving;
+    constexpr double noise = 1e-4, jitter = 1e-10;
+    const auto repeated = [](const Vector& x) {
+        AtomicEnvironments result;
+        result.atomic_numbers.assign(atoms, 78);
+        result.values = Matrix::Zero(atoms, 4);
+        result.values.col(0).setOnes();
+        result.jacobians.assign(atoms, Matrix::Zero(dimensions, 4));
+        for (Eigen::Index atom = 0; atom < moving; ++atom) {
+            Eigen::Vector4d value;
+            value << 1.0, x.segment<3>(3 * atom);
+            const double norm = value.norm();
+            result.values.row(atom) = value.transpose() / norm;
+            for (Eigen::Index axis = 0; axis < 3; ++axis)
+                result.jacobians[atom].row(3 * atom + axis) =
+                    (Eigen::Vector4d::Unit(axis + 1) / norm -
+                     value * x(3 * atom + axis) / (norm * norm * norm))
+                        .transpose();
+        }
+        return result;
+    };
+    Observation data;
+    data.R = Matrix::Zero(1, dimensions);
+    data.E = Matrix::Constant(1, 1, 7.0);
+    data.G = Matrix::Zero(1, dimensions);
+    AtomicInducingPosterior::Basis centers;
+    centers.atomic_numbers = {78, 78};
+    centers.values = Matrix::Zero(2, 4);
+    centers.values.col(0).setOnes();
+    AtomicInducingPosterior model;
+    model.prepare(data, repeated, centers, jitter);
+    const Vector theta = model.initialParameters(1.0, {{78, 1.0}}, noise, noise);
+    const auto objective = model.evaluate(theta);
+    ASSERT_TRUE(std::isfinite(objective.value));
+    EXPECT_TRUE(objective.gradient.allFinite());
+    ASSERT_TRUE(model.fit(theta));
+    ASSERT_EQ(model.observationCount(), dimensions + 1);
+    ASSERT_EQ(model.inducingCount(), 2);
+
+    // Two repeated centers have one observed sum and one jitter-regularized
+    // difference. The energy cross covariance scales with every atom, while
+    // all Cartesian derivative channels retain their unresolved prior.
+    const double prior_energy = static_cast<double>(atoms * atoms);
+    const double projected_energy = prior_energy * 2.0 / (2.0 + jitter);
+    const double residual_energy = prior_energy * jitter / (2.0 + jitter);
+    const double trace_penalty = 0.5 * (dimensions + residual_energy) / noise;
+    const double expected_objective =
+        0.5 * (std::log(projected_energy + noise) + dimensions * std::log(noise) +
+               (dimensions + 1) * std::log(2.0 * std::numbers::pi)) +
+        trace_penalty;
+    EXPECT_NEAR(objective.value, expected_objective, 1e-5);
+    EXPECT_NEAR(objective.trace_penalty, trace_penalty, 1e-5);
+    Observation query;
+    query.R = data.R;
+    model.calculatePotential(query);
+    EXPECT_DOUBLE_EQ(query.E(0, 0), data.E(0, 0));
+    EXPECT_EQ(query.G.norm(), 0.0);
+    model.calculateVariance(query);
+    EXPECT_NEAR(query.E(0, 0),
+                residual_energy + noise * projected_energy /
+                                      (projected_energy + noise),
+                2e-8);
+    ASSERT_EQ(query.G.cols(), dimensions);
+    for (Eigen::Index coordinate = 0; coordinate < dimensions; ++coordinate)
+        EXPECT_NEAR(query.G(0, coordinate), 1.0, 1e-12);
+    Vector difference = Vector::Zero(dimensions + 1);
+    difference(1) = 1.0;
+    difference(4) = -1.0;
+    EXPECT_NEAR(model.functionalVariance(data.R, difference), 0.0, 1e-10);
 }
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
