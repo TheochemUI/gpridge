@@ -20,7 +20,7 @@ int main(int argc,char** argv){try{
     const auto a=oracle.evaluate(plus),b=oracle.evaluate(minus);
     const double derivativeError=std::abs((a.energy-b.energy)/(2*h)-value.gradient[0]);
     if(derivativeError>1e-5)throw std::runtime_error("Native NWChem gradient disagrees with energy differences");
-    nlohmann::json report{{"functional","B3LYP"},{"basis","6-31G* spherical"},{"grid","xfine"},
+    nlohmann::json report{{"functional","B3LYP"},{"basis","6-31G* spherical"},{"grid","huge"},
       {"dispersion",dispersion},{"energy_Ha",value.energy},{"gradient_norm_Ha_Bohr",value.gradient.norm()},
       {"native_gradient_step_error",derivativeError},{"native_calls",oracle.calls()},
       {"seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()},
