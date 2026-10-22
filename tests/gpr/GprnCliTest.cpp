@@ -644,7 +644,7 @@ TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
 TEST(GprnCliTest, MolecularRigidMotionPolicyRespectsThePhysicalFrame)
 {
     std::array<char*, 5> argv = {
-        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
         const_cast<char*>("r.con"), const_cast<char*>("--product"),
         const_cast<char*>("p.con"),
     };
@@ -658,7 +658,8 @@ TEST(GprnCliTest, MolecularRigidMotionPolicyRespectsThePhysicalFrame)
     EXPECT_TRUE(config.remove_molecular_rigid_motion);
 
     molecule.has_cell = true;
-    for (const int axis: {0, 4, 8}) molecule.box[axis] = 30.0;
+    for (const int axis: {0, 4, 8})
+        molecule.box[axis] = 30.0;
     applyCliToNebConfig(cli, molecule, molecule, config);
     EXPECT_FALSE(config.remove_molecular_rigid_motion);
     cli.gp_nonperiodic = true;

@@ -641,13 +641,13 @@ TEST(GPNEBTest, MolecularBandStepsRemoveRigidMotionAndKeepExactRollback)
         rigid.segment<3>(3 * atom) = translation + rotation.cross(position);
         internal.segment<3>(3 * atom) = 0.02 * position;
     }
-    EXPECT_NEAR((objective.stepPositions(before, rigid) - before).norm(),
-                0.0, 1e-12);
+    EXPECT_NEAR((objective.stepPositions(before, rigid) - before).norm(), 0.0,
+                1e-12);
     const Eigen::VectorXd trial =
         objective.stepPositions(before, rigid + internal);
     EXPECT_NEAR((trial - before - internal).norm(), 0.0, 1e-12);
-    EXPECT_NEAR((trial.segment<3>(0) - trial.segment<3>(3)).norm(),
-                2.04, 1e-12);
+    EXPECT_NEAR((trial.segment<3>(0) - trial.segment<3>(3)).norm(), 2.04,
+                1e-12);
     EXPECT_TRUE((objective.positions().array() == before.array()).all());
     objective.setPositions(trial);
     objective.setPositions(before);
