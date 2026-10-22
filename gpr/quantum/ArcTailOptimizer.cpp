@@ -55,7 +55,43 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
   auto points=initial;enforce(points);auto state=measure(points,duration);if(retain)retain(state);
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
     const auto curvature=potential.searchHessians(state.path);hessians+=state.path.size();
-    const auto quadratic=evaluateArcTailForceGradient(action,state.path,state.native,state.arcDuration,state.forceGradient,curvature);
+    std::vector<M> thirdContractions;
+    if(state.forceGradient.enabled){
+      require(options.physicalHessianStep>0&&std::isfinite(options.physicalHessianStep),
+        "A finite positive search derivative step is required");
+      const double epsilon=options.physicalHessianStep;
+      thirdContractions.assign(n,M::Zero(d,d));
+      std::vector<std::size_t> active;
+      std::vector<double> norms(n,0.);
+      std::vector<V> probes;
+      probes.reserve(2*n);
+      for(std::size_t j=0;j<n;++j){
+        norms[j]=state.forceGradient.residualGradients[j].norm();
+        require(std::isfinite(norms[j]),"Finite residual-gradient norms required");
+        if(norms[j]==0)continue;
+        const V displacement=epsilon*state.forceGradient.residualGradients[j]/norms[j];
+        active.push_back(j);
+        probes.push_back(state.path[j]+displacement);
+        probes.push_back(state.path[j]-displacement);
+      }
+      if(!probes.empty()){
+        const auto measured=potential.searchHessians(probes);
+        hessians+=probes.size();
+        require(measured.size()==probes.size(),"Search Hessian probe batch shape differs");
+        for(const auto& value:measured)
+          require(value.rows()==d&&value.cols()==d&&value.allFinite()&&
+            (value-value.transpose()).norm()<=1e-12*std::max(1.,value.norm()),
+            "Finite symmetric search Hessian probes required");
+        for(std::size_t slot=0;slot<active.size();++slot){
+          const auto j=active[slot];
+          const M response=norms[j]*(measured[2*slot]-measured[2*slot+1])/(2*epsilon);
+          thirdContractions[j]=.5*(response+response.transpose());
+          require(thirdContractions[j].allFinite(),"Finite search third contraction required");
+        }
+      }
+    }
+    const auto quadratic=evaluateArcTailForceGradient(action,state.path,state.native,
+      state.arcDuration,state.forceGradient,curvature,thirdContractions);
     ArcTailNewtonStep step;
     try {step=solveArcTailNewton(quadratic,constraints.normals,constraints.target-coordinate(state.path));}
     catch(const std::exception& error){state.failure=error.what();break;}
