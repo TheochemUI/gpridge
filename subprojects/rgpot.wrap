@@ -3,4 +3,4 @@ url = https://github.com/OmniPotentRPC/rgpot.git
 revision = cada5ed377c6b4796ec82a1beddb40aac3933c9f
 # potserv compiles MetatomicPot.hpp and needs the torch, metatensor and
 # metatomic headers the engine targets already carry.
-diff_files = rgpot/potserv-metatomic-deps.patch
+diff_files = rgpot/potserv-metatomic-deps.patch, rgpot/native-potential-config.patch
