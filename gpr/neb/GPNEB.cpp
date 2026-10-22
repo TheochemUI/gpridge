@@ -18018,8 +18018,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // endpoints and any chain-relaxation step is on a path-blind
     // surrogate; the chain settles into a wrong basin.
     const bool do_initial_design =
-        !uses_one_image_eval ||
-        (isGpOieMode(config.mode) && config.seed_full_chain);
+        config.mode == NEBMode::GP_LOCAL
+            ? config.gp_local_initial_sweep
+            : (!uses_one_image_eval ||
+               (isGpOieMode(config.mode) && config.seed_full_chain));
 
     if (do_initial_design) {
         // Bayesian continuation across wall-budget restarts: rows the
