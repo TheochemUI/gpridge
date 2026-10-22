@@ -270,6 +270,7 @@ struct CliArgs {
     int n_images = 8;                  // --nimages
     bool potential_set = false;
     std::string potential_config;
+    std::vector<unsigned char> potential_parameters;
     std::set<std::string> potential_overrides;
     std::string potential = "lj";      // --potential
     const char* model_path = nullptr;  // --model
@@ -1545,6 +1546,13 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
                               CliArgs& a, std::deque<std::string>& strings)
 {
     auto params = msg.reader();
+    if (params.hasPotentialConfig()) {
+        capnp::MallocMessageBuilder oracle;
+        oracle.setRoot(params.getPotentialConfig());
+        const auto words = capnp::messageToFlatArray(oracle);
+        const auto bytes = words.asBytes();
+        a.potential_parameters.assign(bytes.begin(), bytes.end());
+    }
 
     gpr::neb::GPNEBConfig neb_cfg;
     gpr::io::applyNebConfigFromCapnp(params, neb_cfg);
@@ -1742,7 +1750,7 @@ CliArgs parseCli(int argc, char** argv)
     }
     if (has_config && !help_requested) {
         a.config_is_toml = gpr::io::isTomlConfigPath(config_path);
-        if (a.config_is_toml) {
+        {
             try {
                 gpr::io::UnifiedConfigMessage message(config_path);
                 applyConfigFileToCliArgs(message, a, str_storage);
