@@ -22,11 +22,14 @@ std::shared_ptr<std::mutex> instanceMutex(const rgpot::PotentialBase* potential)
 {
     static std::mutex registry_mutex;
     static std::unordered_map<const rgpot::PotentialBase*,
-                              std::weak_ptr<std::mutex>> mutexes;
+                              std::weak_ptr<std::mutex>>
+        mutexes;
     std::lock_guard lock(registry_mutex);
     for (auto entry = mutexes.begin(); entry != mutexes.end();) {
-        if (entry->second.expired()) entry = mutexes.erase(entry);
-        else ++entry;
+        if (entry->second.expired())
+            entry = mutexes.erase(entry);
+        else
+            ++entry;
     }
     auto mutex = mutexes[potential].lock();
     if (!mutex) {
