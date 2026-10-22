@@ -1753,7 +1753,15 @@ CliArgs parseCli(int argc, char** argv)
         {
             try {
                 gpr::io::UnifiedConfigMessage message(config_path);
-                applyConfigFileToCliArgs(message, a, str_storage);
+                if (a.config_is_toml) {
+                    applyConfigFileToCliArgs(message, a, str_storage);
+                } else if (message.reader().hasPotentialConfig()) {
+                    capnp::MallocMessageBuilder oracle;
+                    oracle.setRoot(message.reader().getPotentialConfig());
+                    const auto words = capnp::messageToFlatArray(oracle);
+                    const auto bytes = words.asBytes();
+                    a.potential_parameters.assign(bytes.begin(), bytes.end());
+                }
             } catch (const std::exception& error) {
                 std::cerr << "--config " << config_path << ": " << error.what()
                           << "\n";
