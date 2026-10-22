@@ -64,4 +64,15 @@ inline double molecularBlockLogTunnelingFactor(const MolecularBlockFluctuations&
     return .5*(ring.logRotationalInertiaDeterminant-saddleLogInertia)+ring.logVibrationalPartition-
         molecularLogTstVibrationalPartition(saddleCurvatures,beta,hbar)-actionRelativeToSaddleOverHbar;
 }
+inline double molecularBlockLogUnimolecularRate(const MolecularBlockFluctuations& ring,
+    const Eigen::VectorXd& reactantCurvatures,double reactantLogInertia,
+    double actionRelativeToReactantOverHbar,std::size_t nodes,double beta,double hbar=1,double symmetryFactor=1){
+    if(nodes<4||ring.determinant.inertia.negative!=1||ring.determinant.inertia.zero||ring.determinant.codimension!=7||
+       ring.determinant.dimension!=static_cast<Eigen::Index>(nodes*(reactantCurvatures.size()+6)-7)||
+       !std::isfinite(reactantLogInertia)||!std::isfinite(actionRelativeToReactantOverHbar)||
+       !(symmetryFactor>0)||!std::isfinite(symmetryFactor))throw std::invalid_argument("Matched molecular block reactant and channel required");
+    return std::log(symmetryFactor)-std::log(2*std::numbers::pi*beta*hbar)+
+        .5*(ring.logRotationalInertiaDeterminant-reactantLogInertia)+ring.logVibrationalPartition-
+        molecularLogHarmonicRingPartition(reactantCurvatures,nodes,beta,hbar)-actionRelativeToReactantOverHbar;
+}
 }
