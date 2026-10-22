@@ -241,6 +241,13 @@ public:
                  const gpr::FieldMatrixd& lengthscale, gpr::FieldMatrixd& dist,
                  bool take_sqrt = true);
 
+    /// Maximum pair-feature distance over the distinct coordinate rows.
+    /// Observation/channel tags after the moving coordinates are ignored.
+    /// Repeated energy and gradient rows do not enlarge the geometry work.
+    double range_at(const gpr::Coord& positions,
+                    const gpr::AtomsConfiguration& conf_info,
+                    const gpr::FieldMatrixd& lengthscale);
+
     /**
      * @brief Similar to \e dist_at but calculates vector of distances for every
      *        pair of moving and frozen atoms.
