@@ -1960,15 +1960,18 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
     doubleOpt("--gp-frozen-activation-distance",
               a.gp_frozen_activation_distance);
-    parser.add(Option("--nn-frozen").argName("N").handler(
-        [&a](std::string_view value) {
-            std::size_t consumed = 0;
-            a.nn_frozen = std::stoi(std::string(value), &consumed);
-            if (a.nn_frozen < 0 || consumed != value.size())
-                throw std::invalid_argument("--nn-frozen must be nonnegative");
-        }));
+    parser.add(Option("--nn-frozen")
+                   .argName("N")
+                   .handler([&a](std::string_view value) {
+                       std::size_t consumed = 0;
+                       a.nn_frozen = std::stoi(std::string(value), &consumed);
+                       if (a.nn_frozen < 0 || consumed != value.size())
+                           throw std::invalid_argument(
+                               "--nn-frozen must be nonnegative");
+                   }));
     flagFalse("--radius-only", a.nn_auto);
-    parser.add(Option("--evict-frozen").handler([&a]() { a.evict_frozen = true; }));
+    parser.add(
+        Option("--evict-frozen").handler([&a]() { a.evict_frozen = true; }));
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
     boolOpt("--gp-additive-pair-residuals", a.gp_additive_pair_residuals);
@@ -2737,9 +2740,8 @@ makeGpSetup(
             profile_energy_split, profile_gradient_split, gp_opt_tol,
             gp_report_level, product_path, reactive_types, gp_nonperiodic,
             configure_parameters = std::move(configure_parameters),
-            frozen_activation_distance, nn_frozen, nn_auto,
-            evict_frozen](gpr::InputParameters& params,
-                                        gpr::AtomsConfiguration& atoms) {
+            frozen_activation_distance, nn_frozen, nn_auto, evict_frozen](
+               gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         ::gpr::readcon_abi::requireCompatibleLibrary();
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
