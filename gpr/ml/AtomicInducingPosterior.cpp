@@ -7,6 +7,7 @@
 #include <exception>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <numbers>
 #include <set>
 #include <stdexcept>
@@ -146,6 +147,10 @@ struct AtomicInducingPosterior::Impl {
         std::unique_ptr<linalg::DenseLLTInverse> posterior;
         Vector coefficients;
     };
+    struct PendingEvaluation {
+        Vector theta;
+        Evaluation evaluation;
+    };
 
     std::shared_ptr<const linalg::MpiCommunicator> communication;
     Observation observations;
@@ -159,6 +164,39 @@ struct AtomicInducingPosterior::Impl {
     Matrix inducing_lower;
     std::unique_ptr<linalg::KernelInverse> posterior_factor;
     Vector coefficients;
+    std::mutex pending_mutex;
+    std::unique_ptr<PendingEvaluation> pending_evaluation;
+
+    void clearPending()
+    {
+        std::unique_ptr<PendingEvaluation> discarded;
+        {
+            const std::lock_guard lock(pending_mutex);
+            discarded.swap(pending_evaluation);
+        }
+    }
+    void retainEvaluation(const Vector& theta, Evaluation evaluation)
+    {
+        auto pending = std::make_unique<PendingEvaluation>(
+            PendingEvaluation{theta, std::move(evaluation)});
+        {
+            const std::lock_guard lock(pending_mutex);
+            pending.swap(pending_evaluation);
+        }
+    }
+    std::unique_ptr<PendingEvaluation> takePending(const Vector& theta)
+    {
+        std::unique_ptr<PendingEvaluation> pending;
+        {
+            const std::lock_guard lock(pending_mutex);
+            pending.swap(pending_evaluation);
+        }
+        if (pending &&
+            (pending->theta.size() != theta.size() ||
+             !(pending->theta.array() == theta.array()).all()))
+            pending.reset();
+        return pending;
+    }
 
     linalg::MpiContext context() const
     {
@@ -755,9 +793,14 @@ Eigen::VectorXd AtomicInducingPosterior::initialParameters(
 AtomicInducingPosterior::Objective AtomicInducingPosterior::evaluate(
     const Vector& theta) const
 {
+    impl_->clearPending();
     try {
-        return impl_->evaluate(theta).objective;
+        auto evaluation = impl_->evaluate(theta);
+        Objective objective = evaluation.objective;
+        impl_->retainEvaluation(theta, std::move(evaluation));
+        return objective;
     } catch (const std::exception&) {
+        impl_->clearPending();
         return {std::numeric_limits<double>::infinity(),
                 Vector::Constant(impl_->parameters(),
                                  std::numeric_limits<double>::quiet_NaN()),
@@ -768,7 +811,20 @@ bool AtomicInducingPosterior::fit(const Vector& theta)
 {
     impl_->clearFit();
     try {
-        auto evaluation = impl_->evaluate(theta);
+        auto pending = impl_->takePending(theta);
+        int reuse = pending ? 1 : 0;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+        const auto context = impl_->context();
+        if (context.is_distributed() &&
+            MPI_Allreduce(MPI_IN_PLACE, &reuse, 1, MPI_INT, MPI_MIN,
+                          context.comm) != MPI_SUCCESS)
+            throw std::runtime_error("could not share atomic fit reuse status");
+#endif
+        // Every rank follows the same collective sequence even when only some
+        // ranks retain an evaluation at the requested parameters.
+        if (!reuse) pending.reset();
+        auto evaluation = reuse ? std::move(pending->evaluation)
+                                : impl_->evaluate(theta);
         impl_->fitted_parameters = std::move(evaluation.parameters);
         impl_->inducing_lower = std::move(evaluation.inducing_lower);
         impl_->posterior_factor = std::move(evaluation.posterior);
@@ -776,6 +832,7 @@ bool AtomicInducingPosterior::fit(const Vector& theta)
         impl_->fitted = true;
         return true;
     } catch (const std::exception&) {
+        impl_->clearPending();
         return false;
     }
 }
@@ -785,6 +842,7 @@ bool AtomicInducingPosterior::built() const noexcept
 }
 void AtomicInducingPosterior::invalidate() noexcept
 {
+    impl_->clearPending();
     impl_->clearFit();
     impl_->prepared = false;
     impl_->observations.clear();
