@@ -19,8 +19,10 @@ template<class Model> class NativeGPPath {
     std::size_t budget_,reservedHistorySites_;
     std::vector<V> points_;
     std::vector<PotentialEvaluation> values_;
-    bool dirty_{};
-    std::size_t fits_{},curvatures_{};
+    bool dirty_{},referenceEnabled_{},referenceCorrectionValid_{};
+    V referencePhysical_;
+    M referenceHessian_,referenceCorrection_;
+    std::size_t fits_{},curvatures_{},referenceCurvatures_{};
     double fitSeconds_{};
     std::vector<PotentialEvaluation> observe(const std::vector<V>& physical){
         std::vector<PotentialEvaluation> values;
@@ -41,19 +43,7 @@ template<class Model> class NativeGPPath {
         }
         return values;
     }
-    M curvature(const V& physical){
-        if(points_.empty())throw std::logic_error("Native observations must precede GP search curvature");
-        if(dirty_){
-            const auto begin=std::chrono::steady_clock::now();
-            const auto count=std::min(budget_-reservedHistorySites_,points_.size());
-            std::vector<V> anchors;std::vector<PotentialEvaluation> values;
-            for(std::size_t j=0;j<count;++j){
-                const auto index=count==1?0:j*(points_.size()-1)/(count-1);
-                anchors.push_back(points_[index]);values.push_back(values_[index]);
-            }
-            model_.refitLocal(anchors,values,budget_);++fits_;dirty_=false;
-            fitSeconds_+=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
-        }
+    M gpPhysicalCurvature(const V& physical){
         auto action=model_.prepareHessian(metric_.weighted(physical));
         if(!action)throw std::runtime_error("The molecular GP supplies no search Hessian");
         const auto d=metric_.dimension();M h(d,d);
@@ -65,6 +55,31 @@ template<class Model> class NativeGPPath {
         ++curvatures_;
         return metric_.roots().asDiagonal()*M(.5*(h+h.transpose()))*metric_.roots().asDiagonal();
     }
+    M curvature(const V& physical){
+        if(points_.empty())throw std::logic_error("Native observations must precede GP search curvature");
+        if(dirty_){
+            const auto begin=std::chrono::steady_clock::now();
+            const auto count=std::min(budget_-reservedHistorySites_,points_.size());
+            std::vector<V> anchors;std::vector<PotentialEvaluation> values;
+            for(std::size_t j=0;j<count;++j){
+                const auto index=count==1?0:j*(points_.size()-1)/(count-1);
+                anchors.push_back(points_[index]);values.push_back(values_[index]);
+            }
+            model_.refitLocal(anchors,values,budget_);++fits_;dirty_=false;
+            referenceCorrectionValid_=false;
+            fitSeconds_+=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+        }
+        M result=gpPhysicalCurvature(physical);
+        if(referenceEnabled_){
+            if(!referenceCorrectionValid_){
+                referenceCorrection_=referenceHessian_-gpPhysicalCurvature(referencePhysical_);
+                ++referenceCurvatures_;referenceCorrectionValid_=true;
+            }
+            result+=referenceCorrection_;
+            if(!result.allFinite())throw std::runtime_error("Nonfinite calibrated search curvature");
+        }
+        return result;
+    }
 public:
     // Reserved capacity limits mandatory current-batch anchors. The model
     // selects the remaining archive sites; their age is not prescribed.
@@ -74,6 +89,20 @@ public:
         if((!native_.evaluate&&!native_.evaluateBatch)||fitSites<2||reservedHistorySites>=fitSites)
             throw std::invalid_argument("Native forces, at least two GP fitting sites and a history reserve smaller than the fitting budget required");
     }
+    // The physical reference calibrates only the search matrix:
+    // B(x)=H_native(reference)+H_GP(x)-H_GP(reference). Native energies,
+    // gradients and fluctuation Hessians retain their original ownership.
+    void calibrateSearchCurvature(const V& referencePhysical,const M& nativePhysicalHessian){
+        const auto d=metric_.dimension();
+        if(referencePhysical.size()!=d||!referencePhysical.allFinite()||
+           nativePhysicalHessian.rows()!=d||nativePhysicalHessian.cols()!=d||!nativePhysicalHessian.allFinite()||
+           (nativePhysicalHessian-nativePhysicalHessian.transpose()).norm()>
+                1e-12*std::max(1.,nativePhysicalHessian.norm()))
+            throw std::invalid_argument("Finite physical reference coordinates and a matching symmetric native Hessian required");
+        referencePhysical_=referencePhysical;
+        referenceHessian_=.5*(nativePhysicalHessian+nativePhysicalHessian.transpose());
+        referenceEnabled_=true;referenceCorrectionValid_=false;
+    }
     PathPotential potential(){auto result=native_;
         result.evaluate=[this](const V& x){return observe({x}).at(0);};
         result.evaluateBatch=[this](const auto& x){return observe(x);};
@@ -82,6 +111,8 @@ public:
     }
     std::size_t fits() const noexcept{return fits_;}
     std::size_t searchHessians() const noexcept{return curvatures_;}
+    std::size_t referenceSearchHessians() const noexcept{return referenceCurvatures_;}
+    bool hasSearchCurvatureReference() const noexcept{return referenceEnabled_;}
     double fitSeconds() const noexcept{return fitSeconds_;}
 };
 }
