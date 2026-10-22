@@ -2,6 +2,7 @@
 #pragma once
 #include "gpr/quantum/PotentialPath.h"
 #include <Eigen/Eigenvalues>
+#include <Eigen/Geometry>
 #include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
