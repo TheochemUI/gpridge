@@ -6,8 +6,10 @@ using M=gpr::EigenMatrix;
 int main(){try{
   std::size_t checks=0;
   auto check=[&](bool ok){++checks;if(!ok)throw std::runtime_error("Directional assembly check "+std::to_string(checks));};
-  for(bool periodic:{false,true})for(bool noise:{false,true}){
+  for(bool periodic:{false,true})for(double cutoff:{0.,2.8})for(bool noise:{false,true}){
     gpr::AtomsConfiguration configuration;
+    configuration.pair_cutoff=cutoff;
+    configuration.pair_cutoff_width=cutoff>0.?1.:0.;
     configuration.atoms_mov.type.resize(1,2);configuration.atoms_mov.type<<0,1;
     configuration.atoms_froz_active.type.resize(1,2);configuration.atoms_froz_active.type<<2,2;
     configuration.atoms_froz_active.positions.resize(1,6);
