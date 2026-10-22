@@ -24,7 +24,8 @@
 
 namespace {
 
-TEST(ReadConLoaderTest, FrozenSelectionUsesTheLatticeBeforeSeedingAndDuringMigration)
+TEST(ReadConLoaderTest,
+     FrozenSelectionUsesTheLatticeBeforeSeedingAndDuringMigration)
 {
     for (const bool translated: {false, true}) {
         for (const int policy: {0, 1, 2}) {
@@ -37,7 +38,8 @@ TEST(ReadConLoaderTest, FrozenSelectionUsesTheLatticeBeforeSeedingAndDuringMigra
                 atoms.positions(0, 1) += 8;
             }
             atoms.is_frozen.resize(1, 4);
-            atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+            atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM,
+                FROZEN_ATOM;
             atoms.type.resize(1, 4);
             atoms.type.setZero();
             gpr::InputParameters parameters;
@@ -58,7 +60,8 @@ TEST(ReadConLoaderTest, FrozenSelectionUsesTheLatticeBeforeSeedingAndDuringMigra
             EXPECT_TRUE(setup.activateFrozenAtoms(migrated, 0.4, atoms));
             const Eigen::Index expected = policy == 0 ? 2 : 1;
             ASSERT_EQ(atoms.atoms_froz_active.type.size(), expected);
-            EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 3 * (expected - 1)), 1);
+            EXPECT_DOUBLE_EQ(
+                atoms.atoms_froz_active.positions(0, 3 * (expected - 1)), 1);
             EXPECT_FALSE(setup.activateFrozenAtoms(migrated, 0.4, atoms));
             EXPECT_EQ(atoms.atoms_mov.positions.cols(), 3);
         }

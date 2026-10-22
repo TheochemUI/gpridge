@@ -878,23 +878,24 @@ TEST(GprnCliTest, RepeatedTomlParsesKeepConfigurationStrings)
 TEST(GprnCliTest, FrozenSelectionControlsReachLoadedEnvironmentAndFitParameters)
 {
     NebConfigFixture fixture;
-    const auto geometry = fixture.write(
-        "substrate.con",
-        "Local substrate\n0\n10 10 10\n90 90 90\n0 0\n0 0 0\n"
-        "1\n4\n195.084\nPt\nCoordinates of Component 1\n"
-        "0.1 0 0 0 0\n9.9 0 0 1 1\n1 0 0 1 2\n5 0 0 1 3\n");
-    for (const std::string policy: {"--radius-only", "--evict-frozen", "--nn-frozen"}) {
+    const auto geometry =
+        fixture.write("substrate.con",
+                      "Local substrate\n0\n10 10 10\n90 90 90\n0 0\n0 0 0\n"
+                      "1\n4\n195.084\nPt\nCoordinates of Component 1\n"
+                      "0.1 0 0 0 0\n9.9 0 0 1 1\n1 0 0 1 2\n5 0 0 1 3\n");
+    for (const std::string policy:
+         {"--radius-only", "--evict-frozen", "--nn-frozen"}) {
         SCOPED_TRACE(policy);
         std::vector<std::string> args = {
-            "gprn", "--reactant", geometry, "--product", geometry,
-            "--gp-frozen-activation-distance", "0.4", policy};
+            "gprn",      "--reactant", geometry,
+            "--product", geometry,     "--gp-frozen-activation-distance",
+            "0.4",       policy};
         if (policy == "--nn-frozen") args.push_back("2");
         const auto cli = parseConfigArgs(args);
-        auto setup = makeGpSetup(
-            cli.reactant_file, nullptr, false, 64, 0, false, false, false,
-            1e-3, 0, nullptr, false, false, {},
-            cli.gp_frozen_activation_distance, cli.nn_frozen,
-            cli.nn_auto, cli.evict_frozen);
+        auto setup = makeGpSetup(cli.reactant_file, nullptr, false, 64, 0,
+                                 false, false, false, 1e-3, 0, nullptr, false,
+                                 false, {}, cli.gp_frozen_activation_distance,
+                                 cli.nn_frozen, cli.nn_auto, cli.evict_frozen);
         gpr::InputParameters parameters;
         gpr::AtomsConfiguration atoms;
         setup(parameters, atoms);
@@ -904,7 +905,8 @@ TEST(GprnCliTest, FrozenSelectionControlsReachLoadedEnvironmentAndFitParameters)
         EXPECT_EQ(parameters.evict_frozen.value, cli.evict_frozen);
         EXPECT_EQ(atoms.nn_frozen, cli.nn_frozen);
         EXPECT_EQ(atoms.evict_frozen, cli.evict_frozen);
-        ASSERT_EQ(atoms.atoms_froz_active.type.size(), policy == "--nn-frozen" ? 2 : 1);
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(),
+                  policy == "--nn-frozen" ? 2 : 1);
         EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 0), 9.9);
     }
 }
