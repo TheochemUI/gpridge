@@ -141,8 +141,7 @@ rgmin_status_t inlaHess(void* user, const DLManagedTensorVersioned* x,
 }  // namespace
 #endif
 
-double GaussianProcessRegression::inlaMinimumLengthScale(
-    double range_x) const
+double GaussianProcessRegression::inlaMinimumLengthScale(double range_x) const
 {
     double floor = std::max(1.0e-6, range_x * 1.0e-3);
     if (!ls_seed_chemical_floor_ || !std::isfinite(floor)) return floor;
@@ -152,8 +151,8 @@ double GaussianProcessRegression::inlaMinimumLengthScale(
     double covalent = 0.0;
     for (Eigen::Index k = 0; k < chemical.size(); ++k) {
         if (!std::isfinite(chemical(k)) || !(chemical(k) > 0.0)) continue;
-        covalent = covalent == 0.0 ? chemical(k)
-                                   : std::min(covalent, chemical(k));
+        covalent =
+            covalent == 0.0 ? chemical(k) : std::min(covalent, chemical(k));
     }
     if (covalent > 0.0) floor = std::max(floor, covalent);
     return floor;
@@ -170,7 +169,8 @@ double GaussianProcessRegression::inlaMaxLogMagnSigma2(
 {
     const Eigen::Index columns = x.cols();
     Eigen::Index energies = columns > 0 ? y.size() / columns : 0;
-    if (!(energies > 0 && energies < y.size() && energies * columns == y.size()))
+    if (!(energies > 0 && energies < y.size() &&
+          energies * columns == y.size()))
         energies = y.size();
     const Eigen::Index covariance_parameters =
         hasTrailingLikelihoodNoiseParameter(theta_seed) ? theta_seed.size() - 1
