@@ -41,14 +41,23 @@ int main(int argc,char** argv){try{
     const nlohmann::json constants{{"mass_convention",massConvention},{"amu_in_electron_masses",amu},
         {"boltzmann_Ha_per_K",kb},{"masses_amu",std::vector<double>(atomicMasses.data(),atomicMasses.data()+atomicMasses.size())},
         {"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())},
-        {"source",authorConstants?"Phyzch/i-pi-GPR-LINEBfd06dba5217d75942056fbd5af32f626098:i-pi/ipi/utils/units.py":"readcon input masses and benchmark atomic-unit constants"}};
+        {"source",authorConstants?"https://github.com/Phyzch/i-pi-GPR-LINEB/blob/22125fd06dba5217d75942056fbd5af32f626098/i-pi/ipi/utils/units.py":"readcon input masses and benchmark atomic-unit constants"}};
     gpr::potentials::CbeMethaneOracle oracle(argv[1]);PathPotential native;
-    native.evaluate=[&](const V& x){return oracle.evaluate(x);};
+    std::vector<V> referencePositions;std::vector<PotentialEvaluation> referenceValues;
+    bool retainReference=true;
+    native.evaluate=[&](const V& x){auto value=oracle.evaluate(x);
+        if(retainReference){referencePositions.push_back(x);referenceValues.push_back(value);}return value;};
     native.hessian=[&](const V& x){return bench::nativeForceHessian(x,native);};
     const auto start=std::chrono::steady_clock::now();
     const auto saddle=bench::refineMolecularStationaryPoint(molecule.positions,masses,native);
+    retainReference=false;
     auto save=[&](const std::string& name,const nlohmann::json& data){std::ofstream file(output/name);file<<data.dump(2)<<'\n';if(!file)throw std::runtime_error("Cannot retain molecular benchmark record");};
     save("constants.json",constants);
+    nlohmann::json referenceSamples=nlohmann::json::array();
+    for(std::size_t j=0;j<referencePositions.size();++j)
+        referenceSamples.push_back({{"positions_bohr",std::vector<double>(referencePositions[j].data(),referencePositions[j].data()+referencePositions[j].size())},
+            {"energy_Ha",referenceValues[j].energy},{"gradient_Ha_Bohr",std::vector<double>(referenceValues[j].gradient.data(),referenceValues[j].gradient.data()+referenceValues[j].gradient.size())}});
+    save("reference-observations.json",{{"constants",constants},{"native_samples",referenceSamples}});
     save("saddle.json",{{"constants",constants},{"converged",saddle.converged},{"failure",saddle.failure},{"energy_Ha",saddle.energy},
         {"gradient_norm_Ha_Bohr",saddle.gradient.norm()},{"iterations",saddle.iterations},
         {"positions_bohr",std::vector<double>(saddle.x.data(),saddle.x.data()+saddle.x.size())},
@@ -63,7 +72,7 @@ int main(int argc,char** argv){try{
     MassMetric metric(masses,saddle.x);const V direction=saddle.internalModes.col(0);
     std::unique_ptr<LineIntegralGPModel> gp;
     std::unique_ptr<NativeGPPath<LineIntegralGPModel>> learned;
-    PathPotential searchPotential=native;
+    PathPotential searchPotential=native;std::size_t referenceObservationsAdded=0;
     if(searchMethod=="gpridge"){
         gpr::AtomsConfiguration configuration;
         configuration.atoms_mov.type.resize(1,6);configuration.atoms_mov.type<<0,1,0,0,0,0;
@@ -74,7 +83,13 @@ int main(int argc,char** argv){try{
         parameters.magnSigma2.value=1.;parameters.max_iter.value=100;parameters.report_level.value=0;
         parameters.optimization_alg.value="MAP_LBFGS_opt";
         gp=std::make_unique<LineIntegralGPModel>(parameters,configuration,metric);
-        learned=std::make_unique<NativeGPPath<LineIntegralGPModel>>(*gp,metric,native,fitSites);
+        std::vector<V> weightedPositions;std::vector<PotentialEvaluation> weightedValues;
+        for(std::size_t j=0;j<referencePositions.size();++j){
+            weightedPositions.push_back(metric.weighted(referencePositions[j]));
+            weightedValues.push_back({referenceValues[j].energy,metric.gradient(referenceValues[j].gradient)});
+        }
+        referenceObservationsAdded=gp->addObservations(weightedPositions,weightedValues);
+        learned=std::make_unique<NativeGPPath<LineIntegralGPModel>>(*gp,metric,native,fitSites,fitSites/2);
         searchPotential=learned->potential();
     }
     const M rigid=bench::molecularRigidModes(saddle.x,masses);const auto r=rigid.cols();
@@ -134,6 +149,7 @@ int main(int argc,char** argv){try{
       {"native_rate_computed",false},{"native_path_gradient_calls",oracle.gradientCalls()-referenceGradientCalls},
       {"native_path_energy_calls",oracle.energyCalls()-referenceEnergyCalls},
       {"reference_gradient_calls",referenceGradientCalls},{"reference_energy_calls",referenceEnergyCalls},
+      {"reference_native_samples_retained",referencePositions.size()},
       {"seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()}};
     if(!result.samples.empty()){
         const auto& solution=result.solution();report["full_force"]=solution.fullForce;
@@ -143,7 +159,8 @@ int main(int argc,char** argv){try{
     }
     report["native_tunneling_factor_computed"]=false;
     report["search_method"]=searchMethod;
-    if(learned){report["gp_fit_sites_limit"]=fitSites;report["gp_fits"]=learned->fits();
+    if(learned){report["gp_fit_sites_limit"]=fitSites;report["gp_reserved_history_sites"]=fitSites/2;
+        report["gp_reference_observations_added"]=referenceObservationsAdded;report["gp_fits"]=learned->fits();
         report["gp_fit_seconds"]=learned->fitSeconds();report["gp_search_hessians"]=learned->searchHessians();
         report["gp_owned_observations"]=gp->observations();report["gp_fit_observations"]=gp->fittedObservations();
         report["gp_hyperparameters_converged"]=gp->hyperparametersConverged();}
