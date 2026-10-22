@@ -40,10 +40,18 @@ inline std::vector<Molecule> readMolecules(const char* library, const char* path
         auto* frame=view(frames[j]);if(!frame)throw std::runtime_error("Cannot export molecular geometry");
         struct View {decltype(frame) p;decltype(freeView) free;~View(){free(p);}} copy{frame,freeView};
         Molecule molecule;molecule.positions.resize(3*frame->num_atoms);molecule.masses.resize(3*frame->num_atoms);
+        molecule.numbers.resize(frame->num_atoms);
+        std::vector<bool> assigned(frame->num_atoms,false);
         for(std::size_t atom=0;atom<frame->num_atoms;++atom){
-            const auto& a=frame->atoms[atom];molecule.numbers.push_back(a.atomic_number);
-            molecule.positions.segment<3>(3*atom)=coordinateScale*Eigen::Vector3d(a.x,a.y,a.z);
-            molecule.masses.segment<3>(3*atom).setConstant(a.mass);
+            const auto& a=frame->atoms[atom];
+            // Chemfiles import groups CON species while retaining each
+            // trajectory index in atom_id. Restore that original ordering.
+            const std::size_t index=con?atom:a.atom_id;
+            if(index>=frame->num_atoms||assigned[index])
+                throw std::runtime_error("Invalid molecular trajectory atom identity");
+            assigned[index]=true;molecule.numbers[index]=a.atomic_number;
+            molecule.positions.segment<3>(3*index)=coordinateScale*Eigen::Vector3d(a.x,a.y,a.z);
+            molecule.masses.segment<3>(3*index).setConstant(a.mass);
         }
         if(!molecule.positions.allFinite()||!molecule.masses.allFinite()||
            !(molecule.masses.array()>0).all())throw std::runtime_error("Invalid molecular coordinates or masses");
