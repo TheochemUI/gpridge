@@ -4,6 +4,7 @@
 
 #include <Eigen/Core>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "../../structures/Structures.h"
@@ -37,11 +38,13 @@ public:
 
     /// Collective on the supplied process group. Owns the complete raw data,
     /// descriptor and inducing centers; each rank caches its configuration
-    /// slab. The energy reference is the first measured energy. Jitter is a
-    /// fixed nonnegative fraction of the atomic kernel's magnitude variance.
+    /// slab. An omitted energy reference selects the first measured energy.
+    /// Jitter is a fixed nonnegative fraction of the atomic kernel's magnitude
+    /// variance.
     void prepare(const Observation& observations,
                  SpeciesEnvironmentKernel::Descriptor descriptor, Basis basis,
-                 double inducing_relative_jitter = 0.0);
+                 double inducing_relative_jitter = 0.0,
+                 std::optional<double> energy_reference = std::nullopt);
 
     /// Parameter order: log magnitude variance, sorted species log lengths,
     /// log energy noise variance, log gradient noise variance.
