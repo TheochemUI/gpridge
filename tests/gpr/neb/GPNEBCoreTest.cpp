@@ -624,6 +624,52 @@ TEST(GPNEBTest, RepeatedCompressionRetainsTheEndpointDistanceFloor)
     EXPECT_GT((separated.head<3>() - separated.tail<3>()).norm(), 0.4);
 }
 
+TEST(GPNEBTest, MolecularBandStepsRemoveRigidMotionAndKeepExactRollback)
+{
+    Eigen::VectorXd seed(9);
+    seed << -1, 0, 0, 1, 0, 0, 0, 2, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    path.setMolecularRigidMotion(true);
+    gpr::neb::detail::NEBBandObjective objective(path, {});
+    const Eigen::VectorXd before = objective.positions();
+    const Eigen::Vector3d center(0, 2.0 / 3.0, 0);
+    const Eigen::Vector3d translation(0.3, -0.2, 0.1);
+    const Eigen::Vector3d rotation(0.05, -0.08, 0.12);
+    Eigen::VectorXd rigid(9), internal(9);
+    for (int atom = 0; atom < 3; ++atom) {
+        const Eigen::Vector3d position = seed.segment<3>(3 * atom) - center;
+        rigid.segment<3>(3 * atom) = translation + rotation.cross(position);
+        internal.segment<3>(3 * atom) = 0.02 * position;
+    }
+    EXPECT_NEAR((objective.stepPositions(before, rigid) - before).norm(),
+                0.0, 1e-12);
+    const Eigen::VectorXd trial =
+        objective.stepPositions(before, rigid + internal);
+    EXPECT_NEAR((trial - before - internal).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((trial.segment<3>(0) - trial.segment<3>(3)).norm(),
+                2.04, 1e-12);
+    EXPECT_TRUE((objective.positions().array() == before.array()).all());
+    objective.setPositions(trial);
+    objective.setPositions(before);
+    EXPECT_TRUE((objective.positions().array() == before.array()).all());
+}
+
+TEST(GPNEBTest, MolecularBandRetractionRetainsLinearMoleculeBending)
+{
+    Eigen::VectorXd seed(9), bending(9);
+    seed << -1, 0, 0, 0, 0, 0, 1, 0, 0;
+    bending << 0, 0.1, 0, 0, -0.2, 0, 0, 0.1, 0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    path.setMolecularRigidMotion(true);
+    gpr::neb::detail::NEBBandObjective objective(path, {});
+    const Eigen::VectorXd trial = objective.stepPositions(seed, bending);
+    EXPECT_NEAR((trial.segment<3>(0) - trial.segment<3>(3)).norm(),
+                std::sqrt(1.09), 1e-12);
+    EXPECT_NEAR((trial.segment<3>(6) - trial.segment<3>(3)).norm(),
+                std::sqrt(1.09), 1e-12);
+    EXPECT_GT((trial - seed).norm(), 0.2);
+}
+
 TEST(GPNEBTest, ContactFloorUsesPeriodicPairDistances)
 {
     Eigen::VectorXd seed(6), step(6);
