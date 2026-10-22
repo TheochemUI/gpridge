@@ -16,8 +16,8 @@
 #include <utility>
 #include <vector>
 
-#include "schema/params.capnp.h"
 #include "gpr/auxiliary/ForceNorm.h"
+#include "schema/params.capnp.h"
 #include "thirdparty/toml.hpp"
 
 namespace gpr::io {
@@ -151,25 +151,29 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
     setIfPresent<double>(*band, "converged_force", [&](const auto& value) {
         neb.setConvergedForce(value);
     });
-    setIfPresent<std::string>(*band, "convergence_force_norm", [&](const auto& value) {
-        const auto norm = gpr::parseForceNorm(value);
-        auto field = neb.initForceNorm();
-        if (!norm) {
-            field.setAutomatic();
-            return;
-        }
-        switch (*norm) {
-            case ConvergenceNormType::L2_NORM:
-                field.setSelected(gpr::schema::ConvergenceForceNorm::L2_NORM);
-                break;
-            case ConvergenceNormType::LINF_NORM:
-                field.setSelected(gpr::schema::ConvergenceForceNorm::LINF_NORM);
-                break;
-            case ConvergenceNormType::MAX_FORCE_ON_ATOM:
-                field.setSelected(gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
-                break;
-        }
-    });
+    setIfPresent<std::string>(
+        *band, "convergence_force_norm", [&](const auto& value) {
+            const auto norm = gpr::parseForceNorm(value);
+            auto field = neb.initForceNorm();
+            if (!norm) {
+                field.setAutomatic();
+                return;
+            }
+            switch (*norm) {
+                case ConvergenceNormType::L2_NORM:
+                    field.setSelected(
+                        gpr::schema::ConvergenceForceNorm::L2_NORM);
+                    break;
+                case ConvergenceNormType::LINF_NORM:
+                    field.setSelected(
+                        gpr::schema::ConvergenceForceNorm::LINF_NORM);
+                    break;
+                case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+                    field.setSelected(
+                        gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
+                    break;
+            }
+        });
     setIfPresent<int32_t>(*band, "max_iterations", [&](const auto& value) {
         neb.setMaxIterations(value);
     });

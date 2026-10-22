@@ -22,11 +22,10 @@
 #include <limits>
 #include <vector>
 
-#include "../auxiliary/MinImage.h"
-#include "../auxiliary/ForceNorm.h"
-
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
+#include "../auxiliary/ForceNorm.h"
+#include "../auxiliary/MinImage.h"
 
 namespace gpr {
 namespace neb {
