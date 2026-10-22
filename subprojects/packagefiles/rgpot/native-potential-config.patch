@@ -415,3 +415,14 @@
 -# Same ExprParams/PotSpec tree as the vendored copies, on top of the UMA pin.
 -diff_files = expr-potspec.diff
 +revision = 7fa9046d2f0ddff47e4cb9fbbd11b321e35078c6
+--- a/CppCore/rgpot/UmaPot/UmaPot.hpp
++++ b/CppCore/rgpot/UmaPot/UmaPot.hpp
+@@ -40,7 +40,7 @@
+ 
+   [[nodiscard]] PotCaps caps() const noexcept override {
+     return {.reentrancy = Reentrancy::SharedInstance,
+-            .perImageInstances = true};
++            .perImageInstances = true, .batched = true};
+   }
+ 
+   [[nodiscard]] const UmaConfig &config() const noexcept { return m_config; }
