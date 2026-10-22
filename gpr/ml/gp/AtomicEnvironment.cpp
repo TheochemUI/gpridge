@@ -254,6 +254,7 @@ bool GaussianProcessRegression::atomicEnvironmentPosteriorBuilt() const
 {
     return atomic_environment_model_ && atomic_environment_posterior_ &&
            atomic_environment_posterior_->built() &&
+           !use_chem_factorized_hyper_ &&
            uncertainty_mode_ == UncertaintyMode::MAP &&
            hyperparameter_objective_mode_ ==
                HyperparameterObjectiveMode::NLML &&
@@ -332,6 +333,10 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     throw std::invalid_argument(
         "atomic environment models require featomic support");
 #else
+    if (use_chem_factorized_hyper_)
+        throw std::invalid_argument(
+            "atomic environment models do not support chemistry-factorized "
+            "hyperparameter fitting");
     if (uncertainty_mode_ != UncertaintyMode::MAP)
         throw std::invalid_argument(
             "atomic environment models require MAP uncertainty");

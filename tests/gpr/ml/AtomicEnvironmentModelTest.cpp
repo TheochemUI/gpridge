@@ -289,5 +289,24 @@ TEST(AtomicEnvironmentModelTest, PriorMeanStatisticControlsAtomicExtrapolation)
     EXPECT_NEAR(query.E(0, 0), data.E.maxCoeff(), 1e-10);
     EXPECT_LE(query.G.norm(), 1e-10);
 }
+
+TEST(AtomicEnvironmentModelTest, ChemistryFactorizationIsExplicitlyUnsupported)
+{
+    auto gp = model();
+    EXPECT_FALSE(gp->getChemFactorizedHyperparameters());
+    const auto data = training();
+    gp->updateModelWithFullData(data);
+    ASSERT_TRUE(gp->atomicEnvironmentPosteriorBuilt());
+    Observation query;
+    query.R = data.R.row(1);
+    gp->setChemFactorizedHyperparameters(true);
+    EXPECT_FALSE(gp->atomicEnvironmentPosteriorBuilt());
+    EXPECT_THROW(gp->calculatePotentialDispatched(query), std::logic_error);
+    EXPECT_THROW(gp->calculateVariance(query), std::logic_error);
+    EXPECT_THROW(gp->optimize(data), std::invalid_argument);
+    gp->setChemFactorizedHyperparameters(false);
+    gp->updateModelWithFullData(data);
+    EXPECT_TRUE(gp->atomicEnvironmentPosteriorBuilt());
+}
 #endif
 }  // namespace gpr::tests
