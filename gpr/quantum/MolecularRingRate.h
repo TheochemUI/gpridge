@@ -105,7 +105,7 @@ inline double molecularLogUnimolecularRate(const MolecularRingFluctuations& ring
     const Eigen::VectorXd& reactantInternalCurvatures,double reactantLogInertiaDeterminant,
     double actionRelativeToReactantOverHbar,std::size_t nodes,double beta,
     double hbar=1,double symmetryFactor=1){
-    if(ring.negativeModes!=1||ring.rigidModes!=6||
+    if(nodes<4||ring.negativeModes!=1||ring.rigidModes!=6||
        ring.eigenvalues.size()!=static_cast<Eigen::Index>(nodes*(reactantInternalCurvatures.size()+6)-6)||
        !std::isfinite(reactantLogInertiaDeterminant)||!std::isfinite(actionRelativeToReactantOverHbar)||
        !(symmetryFactor>0)||!std::isfinite(symmetryFactor))
