@@ -46,6 +46,16 @@ int main(){try{
     check(!model.hasConditionedResidual(),"Full refit must release the correction");
     check(model.observations()==4&&model.fittedObservations()==2,"Full archive must survive bounded refitting");
     check(model.hasFittedObservation(qe),"Current native site must survive bounded refitting");
+    LineIntegralGPModel rejected(p,config,metric);
+    rejected.refitWithActiveResidual({qa,qb},{native(a),native(b)},2,1);
+    rejected.addObservations({qc},{native(c)});
+    check(rejected.refitWithActiveResidual({qa,qb},{native(a),native(b)},2,1),
+      "Rejected native probes must condition the model at an unchanged accepted path");
+    check(rejected.hasFittedObservation(qc)&&rejected.fittedObservations()==3,
+      "A returned rejected probe must enter the correction factor");
+    const auto returned=rejected.evaluate({qc}).front();
+    check((returned.gradient-native(c).gradient).norm()<1e-4,
+      "Rejected probe gradients must be retained by the conditioned posterior");
     std::cout<<"periodic="<<periodic<<" seconds="<<std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count()<<'\n';
   }
   std::cout<<checks<<" conditioned path, derivative, periodic ownership and bounded-factor checks pass\n";return 0;
