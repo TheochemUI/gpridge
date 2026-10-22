@@ -43,11 +43,16 @@ public:
     /// Jitter is a fixed nonnegative fraction of the atomic kernel's magnitude
     /// variance. A values-only descriptor must return the same species and
     /// features as descriptor; when omitted, energy queries use descriptor.
+    /// A supplied supported descriptor replaces the dense descriptor for full
+    /// queries and training. Its sorted unique row indices retain the complete
+    /// Cartesian dimension; the dense descriptor may then be empty.
     void prepare(const Observation& observations,
                  SpeciesEnvironmentKernel::Descriptor descriptor, Basis basis,
                  double inducing_relative_jitter = 0.0,
                  std::optional<double> energy_reference = std::nullopt,
-                 SpeciesEnvironmentKernel::Descriptor values_descriptor = {});
+                 SpeciesEnvironmentKernel::Descriptor values_descriptor = {},
+                 SpeciesEnvironmentKernel::SupportedDescriptor
+                     supported_descriptor = {});
 
     /// Parameter order: log magnitude variance, sorted species log lengths,
     /// log energy noise variance, log gradient noise variance.

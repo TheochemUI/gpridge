@@ -166,6 +166,7 @@ struct AtomicInducingPosterior::Impl {
     std::shared_ptr<const linalg::MpiCommunicator> communication;
     Observation observations;
     SpeciesEnvironmentKernel::Descriptor descriptor, values_descriptor;
+    SpeciesEnvironmentKernel::SupportedDescriptor supported_descriptor;
     Basis basis;
     std::vector<int> species;
     std::vector<TrainingEnvironment> local_environments;
@@ -233,7 +234,8 @@ struct AtomicInducingPosterior::Impl {
     {
         if (!fitted) throw std::logic_error("atomic posterior is not fitted");
     }
-    void validateValues(const AtomicEnvironments& environment) const
+    template <class Environments>
+    void validateValues(const Environments& environment) const
     {
         const Eigen::Index atoms = environment.values.rows();
         if (atoms <= 0 || environment.values.cols() != basis.values.cols() ||
@@ -277,6 +279,53 @@ struct AtomicInducingPosterior::Impl {
             result.jacobians.push_back(std::move(compact));
         }
         return result;
+    }
+
+    Environment cacheEnvironment(SupportedAtomicEnvironments environment) const
+    {
+        validateValues(environment);
+        const auto atoms = static_cast<std::size_t>(environment.values.rows());
+        if (environment.dimensions != dimensions() ||
+            environment.jacobians.size() != atoms ||
+            environment.support.size() != atoms)
+            throw std::invalid_argument("invalid supported atomic descriptor layout");
+        for (std::size_t atom = 0; atom < atoms; ++atom) {
+            auto& jacobian = environment.jacobians[atom];
+            auto& support = environment.support[atom];
+            if (jacobian.rows() != static_cast<Eigen::Index>(support.size()) ||
+                jacobian.cols() != basis.values.cols() || !jacobian.allFinite())
+                throw std::invalid_argument("invalid supported atomic Jacobian");
+            Eigen::Index previous = -1;
+            std::vector<Eigen::Index> retained;
+            for (std::size_t row = 0; row < support.size(); ++row) {
+                if (support[row] <= previous || support[row] >= dimensions())
+                    throw std::invalid_argument("invalid atomic Cartesian row support");
+                previous = support[row];
+                if ((jacobian.row(row).array() != 0.0).any())
+                    retained.push_back(row);
+            }
+            if (retained.size() != support.size()) {
+                Matrix compact(retained.size(), jacobian.cols());
+                std::vector<Eigen::Index> indices;
+                indices.reserve(retained.size());
+                for (std::size_t row = 0; row < retained.size(); ++row) {
+                    compact.row(row) = jacobian.row(retained[row]);
+                    indices.push_back(support[retained[row]]);
+                }
+                jacobian = std::move(compact);
+                support = std::move(indices);
+            }
+        }
+        return {std::move(environment.atomic_numbers),
+                std::move(environment.values), std::move(environment.jacobians),
+                std::move(environment.support)};
+    }
+
+    Environment descriptorRows(const Vector& position) const
+    {
+        if (supported_descriptor)
+            return cacheEnvironment(supported_descriptor(position));
+        return cacheEnvironment(descriptor(position));
     }
 
     std::vector<PriorTracePair> cachePriorTrace(
@@ -775,13 +824,15 @@ struct AtomicInducingPosterior::Impl {
         requireFit();
         if (position.size() != dimensions() || !position.allFinite())
             throw std::invalid_argument("invalid atomic posterior query");
-        return cacheEnvironment(descriptor(position));
+        return descriptorRows(position);
     }
     Environment queryValues(const Eigen::VectorXd& position) const
     {
         requireFit();
         if (position.size() != dimensions() || !position.allFinite())
             throw std::invalid_argument("invalid atomic posterior query");
+        if (!values_descriptor && supported_descriptor)
+            return descriptorRows(position);
         auto environment =
             (values_descriptor ? values_descriptor : descriptor)(position);
         if (values_descriptor)
@@ -816,14 +867,15 @@ void AtomicInducingPosterior::prepare(
     const Observation& observations,
     SpeciesEnvironmentKernel::Descriptor descriptor, Basis basis,
     double inducing_relative_jitter, std::optional<double> energy_reference,
-    SpeciesEnvironmentKernel::Descriptor values_descriptor)
+    SpeciesEnvironmentKernel::Descriptor values_descriptor,
+    SpeciesEnvironmentKernel::SupportedDescriptor supported_descriptor)
 {
     invalidate();
     std::exception_ptr failure;
     try {
         detail::requireJointTrainingObservation(observations,
                                                 "atomic inducing posterior");
-        if (!descriptor || basis.values.rows() <= 0 ||
+        if ((!descriptor && !supported_descriptor) || basis.values.rows() <= 0 ||
             basis.values.cols() <= 0 ||
             basis.atomic_numbers.size() !=
                 static_cast<std::size_t>(basis.values.rows()) ||
@@ -838,6 +890,7 @@ void AtomicInducingPosterior::prepare(
         impl_->observations = observations;
         impl_->descriptor = std::move(descriptor);
         impl_->values_descriptor = std::move(values_descriptor);
+        impl_->supported_descriptor = std::move(supported_descriptor);
         impl_->basis = std::move(basis);
         impl_->species.assign(species.begin(), species.end());
         impl_->relative_jitter = inducing_relative_jitter;
@@ -846,8 +899,8 @@ void AtomicInducingPosterior::prepare(
         const auto context = impl_->context();
         for (Eigen::Index row = context.rank; row < observations.R.rows();
              row += context.nprocs) {
-            auto environment = impl_->cacheEnvironment(
-                impl_->descriptor(observations.R.row(row).transpose()));
+            auto environment = impl_->descriptorRows(
+                observations.R.row(row).transpose());
             auto prior_trace = impl_->cachePriorTrace(environment);
             impl_->local_environments.push_back(
                 {row, std::move(environment), std::move(prior_trace)});
@@ -942,6 +995,7 @@ void AtomicInducingPosterior::invalidate() noexcept
     impl_->observations.clear();
     impl_->descriptor = {};
     impl_->values_descriptor = {};
+    impl_->supported_descriptor = {};
     impl_->basis = {};
     impl_->species.clear();
     impl_->local_environments.clear();

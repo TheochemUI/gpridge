@@ -44,6 +44,27 @@ AtomicEnvironments descriptor(const Vector& x)
     return result;
 }
 
+gpr::SupportedAtomicEnvironments supportedDescriptor(const Vector& x)
+{
+    auto full = descriptor(x);
+    gpr::SupportedAtomicEnvironments result;
+    result.atomic_numbers = std::move(full.atomic_numbers);
+    result.values = std::move(full.values);
+    result.dimensions = x.size();
+    for (const auto& jacobian: full.jacobians) {
+        std::vector<Eigen::Index> support;
+        for (Eigen::Index row = 0; row < jacobian.rows(); ++row)
+            if ((jacobian.row(row).array() != 0.0).any())
+                support.push_back(row);
+        Matrix compact(support.size(), jacobian.cols());
+        for (std::size_t row = 0; row < support.size(); ++row)
+            compact.row(row) = jacobian.row(support[row]);
+        result.support.push_back(std::move(support));
+        result.jacobians.push_back(std::move(compact));
+    }
+    return result;
+}
+
 Observation observations(Eigen::Index count = 7)
 {
     Observation result;
@@ -319,6 +340,95 @@ TEST(AtomicInducingPosteriorTest, EnergyMarginalRejectsInvalidValuesAndState)
     EXPECT_FALSE(model.fit(theta));
     EXPECT_THROW(model.calculateEnergyVariance(queryPositions(), energy),
                  std::logic_error);
+}
+
+TEST(AtomicInducingPosteriorTest, SupportedRowsPreserveTheCompletePosterior)
+{
+    AtomicInducingPosterior supported, dense;
+    const auto data = observations();
+    const auto forbidden = [](const Vector&) -> AtomicEnvironments {
+        throw std::runtime_error("dense descriptor must not be called");
+    };
+    supported.prepare(data, forbidden, basis(), 1e-5, std::nullopt, {},
+                      supportedDescriptor);
+    dense.prepare(data, descriptor, basis(), 1e-5);
+    EXPECT_EQ(supported.observationCount(), data.R.rows() * 4);
+    EXPECT_EQ(supported.cachedJacobianElements(), dense.cachedJacobianElements());
+    const Vector theta = parameters(dense);
+    const auto actual = supported.evaluate(theta), expected = dense.evaluate(theta);
+    EXPECT_EQ(actual.value, expected.value);
+    EXPECT_EQ(actual.trace_penalty, expected.trace_penalty);
+    expectIdentical(actual.gradient, expected.gradient);
+    ASSERT_TRUE(supported.fit(theta));
+    ASSERT_TRUE(dense.fit(theta));
+    Observation a, b;
+    a.R = b.R = queryPositions();
+    supported.calculatePotential(a);
+    dense.calculatePotential(b);
+    expectIdentical(a.E, b.E);
+    expectIdentical(a.G, b.G);
+    supported.calculateVariance(a);
+    dense.calculateVariance(b);
+    expectIdentical(a.E, b.E);
+    expectIdentical(a.G, b.G);
+    Matrix ca, cb;
+    supported.calculateCovariance(a.R, ca);
+    dense.calculateCovariance(b.R, cb);
+    expectIdentical(ca, cb);
+    const Vector weights = Vector::LinSpaced(ca.rows(), -0.4, 0.8);
+    EXPECT_EQ(supported.functionalVariance(a.R, weights),
+              dense.functionalVariance(b.R, weights));
+    Eigen::RowVectorXd energy;
+    supported.calculateEnergyVariance(a.R, energy);
+    expectNear(energy, b.E);
+    EXPECT_EQ(supported.inverseCartesianLengthScale(a.R.row(0).transpose()),
+              dense.inverseCartesianLengthScale(b.R.row(0).transpose()));
+}
+
+TEST(AtomicInducingPosteriorTest, SupportedRowsRejectInvalidLayoutsAndClearState)
+{
+    const auto data = observations();
+    AtomicInducingPosterior model;
+    for (int fault = 0; fault < 7; ++fault) {
+        model.prepare(data, {}, basis(), 0.0, std::nullopt, {},
+                      supportedDescriptor);
+        ASSERT_TRUE(model.fit(parameters(model)));
+        const auto broken = [fault](const Vector& x) {
+            auto result = supportedDescriptor(x);
+            switch (fault) {
+                case 0: ++result.dimensions; break;
+                case 1: result.support.pop_back(); break;
+                case 2: result.support[0].push_back(2); break;
+                case 3: result.support[0][1] = result.support[0][0]; break;
+                case 4: result.support[0][1] = x.size(); break;
+                case 5: result.support[0][0] = -1; break;
+                case 6:
+                    result.jacobians[0](0, 0) =
+                        std::numeric_limits<double>::quiet_NaN();
+                    break;
+            }
+            return result;
+        };
+        EXPECT_THROW(model.prepare(data, {}, basis(), 0.0, std::nullopt, {},
+                                   broken), std::invalid_argument);
+        EXPECT_FALSE(model.built());
+        EXPECT_EQ(model.observationCount(), 0);
+    }
+    int calls = 0;
+    const auto counted = [&calls](const Vector& x) {
+        ++calls;
+        return supportedDescriptor(x);
+    };
+    model.prepare(data, {}, basis(), 0.0, std::nullopt, {}, counted);
+    const int prepared_calls = calls;
+    model.prepare(data, descriptor, basis());
+    ASSERT_TRUE(model.fit(parameters(model)));
+    Observation query;
+    query.R = queryPositions();
+    model.calculatePotential(query);
+    EXPECT_EQ(calls, prepared_calls);
+    model.invalidate();
+    EXPECT_THROW(model.calculatePotential(query), std::logic_error);
 }
 
 TEST(AtomicInducingPosteriorTest, PendingEvaluationPreservesTheFittedPosterior)
@@ -1080,6 +1190,39 @@ void initializeMpi()
     static int argc = 0;
     static char** argv = nullptr;
     static gpr::MpiLifetime lifetime(argc, argv);
+}
+
+TEST(AtomicInducingPosteriorTest, SupportedRowsPreserveProcessPartitions)
+{
+    initializeMpi();
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    AtomicInducingPosterior local, distributed(world);
+    const auto data = observations();
+    local.prepare(data, descriptor, basis());
+    distributed.prepare(data, {}, basis(), 0.0, std::nullopt, {},
+                        supportedDescriptor);
+    const Vector theta = parameters(local);
+    const auto expected = local.evaluate(theta), actual = distributed.evaluate(theta);
+    EXPECT_EQ(actual.value, expected.value);
+    EXPECT_EQ(actual.trace_penalty, expected.trace_penalty);
+    expectIdentical(actual.gradient, expected.gradient);
+    ASSERT_TRUE(local.fit(theta));
+    ASSERT_TRUE(distributed.fit(theta));
+    Observation a, b;
+    a.R = b.R = queryPositions();
+    local.calculatePotential(a);
+    distributed.calculatePotential(b);
+    expectIdentical(a.E, b.E);
+    expectIdentical(a.G, b.G);
+    const auto broken = [rank = world->view().rank](const Vector& x) {
+        auto result = supportedDescriptor(x);
+        if (rank == 0) result.support[0][0] = -1;
+        return result;
+    };
+    EXPECT_THROW(distributed.prepare(data, {}, basis(), 0.0, std::nullopt, {},
+                                     broken), std::exception);
+    EXPECT_FALSE(distributed.built());
+    EXPECT_EQ(distributed.observationCount(), 0);
 }
 
 TEST(AtomicInducingPosteriorTest, FitReuseRequiresEveryRankToHoldTheEvaluation)
