@@ -148,7 +148,8 @@ inline ArcTailForceGradientData prepareArcTailForceGradient(
       "Native residual Hessian action is unresolved at the force tolerance");
 }
 
-// The corrected gradient uses physical Hessian actions. Optional curvature
+// This bulk correction requires independent mesh and endpoint checks for an
+// open-cut arc. The corrected gradient uses physical Hessian actions. Optional curvature
 // blocks are search operators: H_R^2 retains a positive part of the correction,
 // while the physical third-derivative contraction T_R[grad R] is not supplied.
 // These blocks cannot establish a physical fluctuation prefactor.
