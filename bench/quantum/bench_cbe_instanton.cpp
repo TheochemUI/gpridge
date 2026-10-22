@@ -2,6 +2,7 @@
 #include "gpr/potentials/CbeMethaneOracle.h"
 #include "gpr/quantum/AmplitudeContinuation.h"
 #include "gpr/quantum/MolecularRingRate.h"
+#include "gpr/quantum/MolecularBlockRate.h"
 #include "gpr/quantum/ReflectedPotentialPath.h"
 #include "MolecularStationarity.h"
 #include "ReadconMolecules.h"
@@ -106,12 +107,15 @@ int main(int argc,char** argv){try{
         save("ring.json",{{"positions_bohr",ring},{"atom_order",molecule.numbers},{"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())}});
     }
     report["native_tunneling_factor_computed"]=false;
+    report["native_block_tunneling_factor_computed"]=false;
     if(result.converged){
         const auto pathCalls=oracle.gradientCalls();const auto fluctuationStart=std::chrono::steady_clock::now();
         try{
             const auto& solution=result.solution();std::vector<M> hessians;
             for(const auto& x:solution.physicalPath)hessians.push_back(native.hessian(x));
+            const auto denseStart=std::chrono::steady_clock::now();
             const auto fluctuations=molecularRingFluctuations(solution.physicalPath,masses,hessians,duration);
+            report["dense_prefactor_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-denseStart).count();
             const double logKappa=molecularLogTunnelingFactor(fluctuations,saddle.internalEigenvalues,
                 molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
             const double kappa=std::exp(logKappa);
@@ -131,11 +135,23 @@ int main(int argc,char** argv){try{
             if(temperature==150.&&n==40){report["published_reference_kappa"]=4.63e5;report["relative_reference_error"]=std::abs(kappa/4.63e5-1);}
             if(temperature==150.&&n==160){report["published_reference_kappa"]=9.54e4;report["relative_reference_error"]=std::abs(kappa/9.54e4-1);}
             if(temperature==150.&&n==320){report["published_reference_kappa"]=8.82e4;report["relative_reference_error"]=std::abs(kappa/8.82e4-1);}
+            const auto blockStart=std::chrono::steady_clock::now();
+            const auto blocks=molecularBlockFluctuations(solution.physicalPath,masses,hessians,duration);
+            const double blockLogKappa=molecularBlockLogTunnelingFactor(blocks,saddle.internalEigenvalues,
+                molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
+            report["block_prefactor_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-blockStart).count();
+            report["block_kappa"]=std::exp(blockLogKappa);
+            report["block_dense_relative_kappa_difference"]=std::abs(std::expm1(blockLogKappa-logKappa));
+            report["block_phase_equation_residual"]=blocks.phaseEquationResidual;
+            report["block_nonphase_negative_modes"]=blocks.determinant.inertia.negative;
+            if(!std::isfinite(blockLogKappa)||report["block_dense_relative_kappa_difference"].get<double>()>1e-3)
+                throw std::runtime_error("Block and spectral native prefactors disagree");
+            report["native_block_tunneling_factor_computed"]=true;
         }catch(const std::exception& error){report["fluctuation_failure"]=error.what();}
         report["native_fluctuation_gradient_calls"]=oracle.gradientCalls()-pathCalls;
         report["fluctuation_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-fluctuationStart).count();
     }
     report["total_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
     save("native-path.json",report);std::cout<<report.dump(2)<<'\n';
-    return result.converged&&report["native_tunneling_factor_computed"].get<bool>()?0:1;
+    return result.converged&&report["native_tunneling_factor_computed"].get<bool>()&&report["native_block_tunneling_factor_computed"].get<bool>()?0:1;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
