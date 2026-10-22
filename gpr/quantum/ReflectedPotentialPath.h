@@ -4,6 +4,7 @@
 #include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 namespace gpr::quantum {
 // A bond-centred time-reflection chart stores m nodes and reconstructs the
@@ -106,7 +107,10 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                 V meritGradient=(plus.gradient-minus.gradient)/(2*delta);
                 meritGradient-=normals*(normals.transpose()*meritGradient);
                 const M jacobian=matrix.topLeftCorner(nd,nd);
-                const double regularizer=std::max(1e-12,1e-6*jacobian.norm()/std::sqrt(double(nd)));
+                // Regularization resolves roundoff in the squared search operator
+                // without imposing a force floor on a resolved soft mode.
+                const double regularizer=std::max(1e-15,std::sqrt(std::numeric_limits<double>::epsilon())*
+                    jacobian.norm()/std::sqrt(double(nd)));
                 M positive=M::Zero(nd+k,nd+k);
                 positive.topLeftCorner(nd,nd)=jacobian.transpose()*jacobian;
                 positive.topLeftCorner(nd,nd).diagonal().array()+=regularizer*regularizer;
