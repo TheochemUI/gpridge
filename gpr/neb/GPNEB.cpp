@@ -1278,6 +1278,22 @@ ObservationVariance jointObservationVariance(const gpr::Observation& variance,
     return result;
 }
 
+std::vector<ObservationVariance> evaluateOieGlobalVariances(
+    const std::vector<char>& prediction_required,
+    const std::vector<char>& force_certification_required,
+    const std::function<void(const std::vector<char>&,
+                             std::vector<ObservationVariance>&)>& evaluate)
+{
+    if (prediction_required.size() != force_certification_required.size())
+        throw std::invalid_argument("global variance query masks differ in size");
+    std::vector<char> required = prediction_required;
+    for (std::size_t i = 0; i < required.size(); ++i)
+        required[i] = required[i] || force_certification_required[i];
+    std::vector<ObservationVariance> result;
+    evaluate(required, result);
+    return result;
+}
+
 ObservationVariance jointForceCertificationVariance(
     const ObservationVariance& reported_variance,
     double reported_variance_calibration)
@@ -10688,7 +10704,6 @@ GPNEBResult runGpOieNeb(
                 local_required[i] = eligible_local ? 1 : 0;
                 global_required[i] = local_required[i] ? 0 : 1;
             }
-            std::vector<ObservationVariance> global_variances;
             // Force certification must see the model that owns the
             // observation: global training rows only condition the global
             // GP. Local neighbourhood GPs can be eligible for prediction
@@ -10702,32 +10717,18 @@ GPNEBResult runGpOieNeb(
                     global_for_force_cert[i] = 1;
                 }
             }
-            computeGlobalObservationVariances(global_required,
-                                              global_variances);
-            std::vector<ObservationVariance> global_force_cert_variances;
-            const bool need_extra_global_force_cert = [&]() {
-                for (int i = 1; i < n_im - 1; ++i) {
-                    if (global_for_force_cert[i] && !global_required[i]) {
-                        return true;
-                    }
-                }
-                return false;
-            }();
-            if (need_extra_global_force_cert) {
-                computeGlobalObservationVariances(global_for_force_cert,
-                                                  global_force_cert_variances);
-            } else {
-                global_force_cert_variances = global_variances;
-            }
+            // Query columns solve independently against one training factor.
+            // A shared image contributes the same marginal variance to both
+            // consumers, so their union requires only one global solve.
+            const auto global_variances = detail::evaluateOieGlobalVariances(
+                global_required, global_for_force_cert,
+                computeGlobalObservationVariances);
             const double global_variance_calibration =
                 gp.reportedVarianceCalibrationFactor();
             for (int i = 1; i < n_im - 1; ++i) {
                 ObservationVariance variance = global_variances[i];
                 double variance_calibration = global_variance_calibration;
-                ObservationVariance force_cert_variance =
-                    global_force_cert_variances[i].gradient.size() == dof
-                        ? global_force_cert_variances[i]
-                        : variance;
+                ObservationVariance force_cert_variance = variance;
                 double force_cert_calibration = global_variance_calibration;
                 const bool global_owns_geometry =
                     detail::findRestorableObservationRow(training_obs,

@@ -2964,6 +2964,82 @@ TEST(GPNEBTest, JointBandReadinessTargetsConservativeInfiniteVariance)
     EXPECT_EQ(readiness.acquisition_image, 1);
 }
 
+TEST(GPNEBTest, GlobalVarianceBatchSharesPredictionAndForceCertificateQueries)
+{
+    auto parameters = makeTwoAtomGPParams();
+    auto atoms = makeTwoAtomGPConfig();
+    gpr::GaussianProcessRegression gp;
+    gp.initialize(parameters, atoms);
+    gp.setHssvdBackend(false);
+    gpr::Observation training;
+    training.R.resize(3, 6);
+    training.E.resize(3, 1);
+    training.G = Eigen::MatrixXd::Zero(3, 6);
+    for (int row = 0; row < 3; ++row) {
+        const double displacement = 0.2 * row;
+        training.R.row(row) = atoms.positions.row(0);
+        training.R(row, 5) += displacement;
+        training.E(row, 0) = -100.0 + displacement * displacement;
+        training.G(row, 5) = 2.0 * displacement;
+        training.G(row, 2) = -training.G(row, 5);
+    }
+    gp.setHyperparameters(training, atoms, true, true, true);
+    gp.updateModelWithFullData(training);
+    ASSERT_TRUE(gp.isDecomposedSuccessfully());
+
+    Eigen::MatrixXd positions(5, 6);
+    for (int image = 0; image < 5; ++image) {
+        positions.row(image) = atoms.positions.row(0);
+        positions(image, 5) += 0.1 * image;
+    }
+    // Image 1 predicts globally, image 2 predicts locally but is observed
+    // globally, and image 3 uses only its local posterior.
+    const std::vector<char> prediction_required{0, 1, 0, 0, 0};
+    const std::vector<char> force_certification_required{0, 1, 1, 0, 0};
+    std::vector<gpr::neb::ObservationVariance> expected(5);
+    for (const int image: {1, 2}) {
+        gpr::Observation query;
+        query.R = positions.middleRows(image, 1);
+        gp.calculateVarianceDispatched(query);
+        expected[image] = gpr::neb::detail::jointObservationVariance(query);
+    }
+
+    int calls = 0;
+    const auto actual = gpr::neb::detail::evaluateOieGlobalVariances(
+        prediction_required, force_certification_required,
+        [&](const std::vector<char>& required,
+            std::vector<gpr::neb::ObservationVariance>& result) {
+            ++calls;
+            EXPECT_EQ(required, (std::vector<char>{0, 1, 1, 0, 0}));
+            result.resize(required.size());
+            std::vector<int> selected;
+            for (std::size_t image = 0; image < required.size(); ++image) {
+                result[image].gradient = Eigen::VectorXd::Zero(6);
+                if (required[image]) selected.push_back(static_cast<int>(image));
+            }
+            gpr::Observation query;
+            query.R.resize(static_cast<Eigen::Index>(selected.size()), 6);
+            for (std::size_t row = 0; row < selected.size(); ++row)
+                query.R.row(static_cast<Eigen::Index>(row)) =
+                    positions.row(selected[row]);
+            gp.calculateVarianceDispatched(query);
+            for (std::size_t row = 0; row < selected.size(); ++row)
+                result[selected[row]] = gpr::neb::detail::jointObservationVariance(
+                    query, static_cast<Eigen::Index>(row));
+        });
+
+    EXPECT_EQ(calls, 1);
+    ASSERT_EQ(actual.size(), positions.rows());
+    for (const int image: {1, 2}) {
+        EXPECT_NEAR(actual[image].energy, expected[image].energy, 1e-11);
+        ASSERT_EQ(actual[image].gradient.size(), 6);
+        EXPECT_TRUE(actual[image].gradient.isApprox(expected[image].gradient,
+                                                   1e-11));
+    }
+    EXPECT_DOUBLE_EQ(actual[3].energy, 0.0);
+    EXPECT_TRUE(actual[3].gradient.isZero());
+}
+
 TEST(GPNEBTest, JointForceCertificateRemovesReportedCalibrationOnlyFromForce)
 {
     gpr::neb::ObservationVariance reported;
