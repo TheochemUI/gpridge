@@ -16,7 +16,10 @@
 
 #include "AotiPackageIsa.h"
 #include "RgpotAbi.h"
+#if __has_include("rgpot/CuH2/CuH2Pot.hpp")
 #include "rgpot/CuH2/CuH2Pot.hpp"
+#define GPR_FACTORY_CUH2_CPP 1
+#endif
 #include "rgpot/LennardJones/LJClusterPot.hpp"
 #include "rgpot/LennardJones/LJPot.hpp"
 #include "rgpot/Morse/MorsePot.hpp"
@@ -356,7 +359,15 @@ const std::vector<Entry>& entries()
         {"cuh2",
          {},
          [](const RgpotRequest&, Parameters&) {
+#ifdef GPR_FACTORY_CUH2_CPP
              return std::make_unique<rgpot::CuH2Pot>();
+#elif defined(RGPOT_HAS_FORTRAN_POTS)
+             return std::make_unique<rgpot::fortranpots::CuH2Pot>();
+#else
+             throw std::invalid_argument(
+                 "CuH2 requires the rgpot Fortran kernels");
+             return Instance{};
+#endif
          },
          ""},
 #ifdef RGPOT_HAS_FORTRAN_POTS
