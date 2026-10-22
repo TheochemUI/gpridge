@@ -246,6 +246,9 @@ struct GPNEBConfig {
     /// same values at every rank count.
     Eigen::Index oracle_batch_chunk = 0;
     double conv_tol = 0.01;  // max force convergence
+    /// Explicit norm shared by measured forces, surrogate forces and refits.
+    /// Omission preserves the physical-atom and whole-band defaults.
+    std::optional<ConvergenceNormType> convergence_force_norm;
     // Live RMS uncertainty streams reported by the oracle. Energy noise floors
     // the GP likelihood after conversion to variance. Force noise smears the
     // requested force tolerance in quadrature. The legacy pointer is treated
