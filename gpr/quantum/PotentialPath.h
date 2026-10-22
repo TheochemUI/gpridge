@@ -87,6 +87,10 @@ struct PotentialPathOptions {
     ReferenceDiscretization referenceDiscretization{ReferenceDiscretization::SymmetricResidual};
     bool retainQuadratic{false};
     bool nativeJacobianRefinement{false};
+    // Zero disables the native trial probe. A value in (0,1) accepts a
+    // search step with this full native residual-norm contraction before
+    // invoking native Jacobian refinement.
+    double nativeJacobianProbeContraction{0};
 };
 
 struct PathIteration {
