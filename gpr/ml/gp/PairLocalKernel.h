@@ -13,7 +13,7 @@
 namespace gpr {
 namespace pairlocal {
 
-/// The Sexpat kernel on inverse pair distances,
+/// The Sexpat kernel on radial pair features,
 ///
 ///   K_ij = m exp(-S_ij),   S_ij = sum_f w_f (q_if - q_jf)^2,   w_f = 1 /
 ///   l_t(f)^2,
@@ -39,8 +39,9 @@ struct Pair {
     Eigen::Index type = -1;    ///< pair type (length-scale index)
 };
 
-/// Inverse distances of every active pair per configuration and the
-/// gradient of each with respect to its first atom.
+/// Radial features of every active pair per configuration and the gradient
+/// of each with respect to its first atom. Compact features are zero beyond
+/// their cutoff; the fixed pair ordering also covers cross covariances.
 struct Geometry {
     Eigen::Index n_conf = 0;
     Eigen::Index dof = 0;  ///< 3 x moving atoms
@@ -53,8 +54,9 @@ struct Geometry {
 
 /// Builds the geometry from the moving-atom coordinates of every
 /// configuration (one row each; extra columns are ignored). Pairs are
-/// enumerated as Distance::dist_at does. Fails for configurations with a
-/// pair cutoff, which changes the feature definition.
+/// enumerated as Distance::dist_at does. A finite cutoff uses the same
+/// switched inverse distance and gradient as PairCutoff. Geometry is shared
+/// across all Cartesian channel pairs and hyperparameter evaluations.
 [[nodiscard]] bool buildGeometry(const AtomsConfiguration& configuration,
                                  const Eigen::MatrixXd& positions,
                                  Geometry& geometry);
