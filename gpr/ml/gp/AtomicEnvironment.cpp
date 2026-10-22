@@ -260,6 +260,7 @@ bool GaussianProcessRegression::atomicEnvironmentPosteriorBuilt() const
            hyperparameter_optimization_mode_ !=
                HyperparameterOptimizationMode::INLA &&
            lik_gaussian && !lik_gaussian->getOptimizeSigma2() &&
+           robust_nu_ == 0.0 &&
            atomic_environment_likelihood_sigma2_ == lik_gaussian->getSigma2() &&
            atomic_environment_noise_revision_ ==
                lik_gaussian->geometryNoiseRevision() &&
@@ -504,6 +505,15 @@ void GaussianProcessRegression::calculateAtomicEnvironmentVariance(
             "atomic environment posterior requires conditioning with the "
             "selected state");
     atomic_environment_posterior_->calculateVariance(image);
+    if (variance_convention_ == VarianceConvention::Predictive) {
+        const double noise =
+            trainingToPhysicalNoiseVariance(lik_gaussian->getSigma2());
+        image.E.array() += noise;
+        image.G.array() += noise;
+    }
+    const double calibration = reportedVarianceCalibrationFactor();
+    image.E *= calibration;
+    image.G *= calibration;
 }
 
 void GaussianProcessRegression::calculateAtomicEnvironmentCovariance(
