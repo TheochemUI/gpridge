@@ -39,11 +39,13 @@ inline MolecularRingFluctuations molecularRingFluctuations(
     const double betaN=beta/n,spring=1/std::pow(betaN*hbar,2);
     const V roots=masses.array().sqrt();const V inverse=roots.cwiseInverse();
     M h=M::Zero(nd,nd);V stacked(nd),stackMass(nd),phase(nd);double bn=0;
-    for(std::size_t j=0;j<n;++j){const auto next=(j+1)%n,previous=(j+n-1)%n;
+    for(std::size_t j=0;j<n;++j){
         if(positions[j].size()!=d||!positions[j].allFinite()||physicalHessians[j].rows()!=d||
            physicalHessians[j].cols()!=d||!physicalHessians[j].allFinite())throw std::invalid_argument("Matching finite molecular ring nodes required");
         if((physicalHessians[j]-physicalHessians[j].transpose()).norm()>1e-8*std::max(1.,physicalHessians[j].norm()))
             throw std::invalid_argument("Symmetric physical ring Hessians required");
+    }
+    for(std::size_t j=0;j<n;++j){const auto next=(j+1)%n,previous=(j+n-1)%n;
         h.block(j*d,j*d,d,d)=inverse.asDiagonal()*physicalHessians[j]*inverse.asDiagonal()+2*spring*M::Identity(d,d);
         h.block(j*d,next*d,d,d)-=spring*M::Identity(d,d);
         h.block(next*d,j*d,d,d)-=spring*M::Identity(d,d);
@@ -73,6 +75,16 @@ inline MolecularRingFluctuations molecularRingFluctuations(
     result.logRotationalInertiaDeterminant=molecularLogInertiaDeterminant(stacked,stackMass,double(n));
     return result;
 }
+inline double molecularLogTstVibrationalPartition(const Eigen::VectorXd& eigenvalues,double beta,double hbar=1){
+    if(eigenvalues.size()<2||!eigenvalues.allFinite()||(eigenvalues.array()<0).count()!=1||
+       !(beta>0)||!std::isfinite(beta)||!(hbar>0)||!std::isfinite(hbar))
+        throw std::invalid_argument("Index-one molecular TST eigenvalues and finite positive units required");
+    double value=0;for(double curvature:eigenvalues)if(curvature>=0){
+        if(!(curvature>0))throw std::domain_error("Unresolved molecular TST vibration");
+        const double x=.5*beta*hbar*std::sqrt(curvature);value-=x+std::log(-std::expm1(-2*x));
+    }
+    return value;
+}
 // TST and instanton share the same reaction channel and symmetry convention.
 // The action is relative to this same native saddle, in units of hbar.
 inline double molecularLogTunnelingFactor(const MolecularRingFluctuations& ring,
@@ -82,10 +94,7 @@ inline double molecularLogTunnelingFactor(const MolecularRingFluctuations& ring,
        (saddleInternalEigenvalues.array()<0).count()!=1||!std::isfinite(saddleLogInertiaDeterminant)||
        !std::isfinite(actionRelativeToSaddleOverHbar)||!(beta>0)||!(hbar>0))
         throw std::invalid_argument("Matched index-one molecular TST reference required");
-    double logTst=0;for(double value:saddleInternalEigenvalues)if(value>=0){
-        if(!(value>0))throw std::domain_error("Unresolved molecular TST vibration");
-        const double x=.5*beta*hbar*std::sqrt(value);logTst-=x+std::log(-std::expm1(-2*x));
-    }
+    const double logTst=molecularLogTstVibrationalPartition(saddleInternalEigenvalues,beta,hbar);
     return .5*(ring.logRotationalInertiaDeterminant-saddleLogInertiaDeterminant)+
         ring.logVibrationalPartition-logTst-actionRelativeToSaddleOverHbar;
 }
