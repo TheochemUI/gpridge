@@ -3021,7 +3021,6 @@ TEST_F(SCGTest, optInLeaveOneOutObjectiveRoutesThroughOptimizer)
         gpr::HyperparameterObjectiveMode::LOO);
     data.model.setHssvdBackend(true);
     data.model.setHssvdObjectiveContractions(true);
-    data.model.setScgMaxIterationsForTesting(1);
     data.model.resetLeaveOneOutObjectiveEvaluationsForTesting();
 
     data.model.optimize(makeTwoPointObservation(data.x, data.y));
