@@ -1726,6 +1726,23 @@ TEST(GPNEBTest, AttachImageManifoldChartReusesMatchingAnchor)
                                                            internals, base));
     EXPECT_EQ(session.image_models[1].internalCoordinateChart(), first);
 
+    const auto copied_internals =
+        std::make_shared<gpr::geometry::InternalCoordinateSet>(*internals);
+    ASSERT_NE(copied_internals.get(), internals.get());
+    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(
+        session, 1, copied_internals, base));
+    EXPECT_EQ(session.image_models[1].internalCoordinateChart(), first);
+
+    auto periodic_internals =
+        std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            2, std::vector<char>{}, internals->primitives(),
+            std::array<double, 9>{8., 0., 0., 0., 8., 0., 0., 0., 8.});
+    ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(
+        session, 1, periodic_internals, base));
+    EXPECT_NE(session.image_models[1].internalCoordinateChart(), first);
+    EXPECT_EQ(session.image_models[1].internalCoordinateChart()
+                  ->internalCoordinates().cell(), periodic_internals->cell());
+
     Eigen::VectorXd moved = base;
     moved(5) += 0.2;
     ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(session, 1,
@@ -2148,7 +2165,8 @@ TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
 void runOneOuterTwoAtomGpOie(
     gpr::neb::ActiveLearningSession& session, bool use_geodesic_image_prior,
     gpr::GPModelProfile model_profile = gpr::GPModelProfile::EXTENDED,
-    bool attach_manifold_chart = false, bool local_tier_classic = false)
+    bool attach_manifold_chart = false, bool local_tier_classic = false,
+    int per_image_min_train = 1)
 {
     session.gp_setup = [](gpr::InputParameters& params,
                           gpr::AtomsConfiguration& atoms_config) {
@@ -2186,7 +2204,7 @@ void runOneOuterTwoAtomGpOie(
     config.max_inner_iter_gp = 1;
     config.climbing_image = false;
     config.verbose = false;
-    config.per_image_min_train = 1;
+    config.per_image_min_train = per_image_min_train;
     config.per_image_knn = 5;
     config.gp_setup = session.gp_setup;
 
@@ -2315,6 +2333,27 @@ TEST(GPNEBTest, GpOieAttachesImageManifoldChartsByDefault)
         EXPECT_EQ(
             local.gp().getSexpAtCovarianceFunction().getLengthScaleRef().size(),
             1);
+    }
+}
+
+TEST(GPNEBTest, GpOieIneligibleImagesUseGlobalPredictionWithoutCharts)
+{
+    gpr::neb::ActiveLearningSession session;
+    runOneOuterTwoAtomGpOie(session, false, gpr::GPModelProfile::EXTENDED,
+                            false, false, 100);
+    ASSERT_EQ(session.image_models.size(), 5U);
+    for (int image = 1; image < 4; ++image) {
+        EXPECT_FALSE(session.imageModelEligibleForPrediction(image));
+        EXPECT_EQ(session.image_models[image].internalCoordinateChart(), nullptr);
+        ASSERT_GT(session.image_models[image].observations().R.rows(), 0);
+        gpr::Observation local, global;
+        local.R = session.image_models[image].observations().R.topRows(1);
+        global.R = local.R;
+        session.predictAtImage(image, local);
+        auto model = session.acquireGlobalModel();
+        model.gp().calculatePotentialDispatched(global);
+        EXPECT_TRUE(local.E.isApprox(global.E, 1e-12));
+        EXPECT_TRUE(local.G.isApprox(global.G, 1e-12));
     }
 }
 
