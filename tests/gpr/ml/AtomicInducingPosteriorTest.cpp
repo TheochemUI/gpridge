@@ -551,6 +551,10 @@ TEST(AtomicInducingPosteriorTest,
     centers.values.col(0).setOnes();
     AtomicInducingPosterior model;
     model.prepare(data, repeated, centers, jitter);
+    EXPECT_EQ(model.cachedJacobianElements(),
+              static_cast<std::size_t>(dimensions * 4));
+    EXPECT_LT(model.cachedJacobianElements(),
+              static_cast<std::size_t>(atoms * dimensions * 4));
     const Vector theta = model.initialParameters(1.0, {{78, 1.0}}, noise, noise);
     const auto objective = model.evaluate(theta);
     ASSERT_TRUE(std::isfinite(objective.value));
@@ -600,6 +604,13 @@ TEST(AtomicInducingPosteriorTest,
     difference(1) = 1.0;
     difference(4) = -1.0;
     EXPECT_NEAR(model.functionalVariance(data.R, difference), 0.0, 1e-10);
+    Matrix joint;
+    model.calculateCovariance(data.R, joint);
+    EXPECT_NEAR(joint(1, 4), 1.0, 1e-12);
+    EXPECT_NEAR(joint(1, 2), 0.0, 1e-12);
+    EXPECT_NEAR(joint(0, 0), query.E(0, 0), 2e-8);
+    model.invalidate();
+    EXPECT_EQ(model.cachedJacobianElements(), 0U);
 }
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
