@@ -371,6 +371,7 @@ int main(int argc, char** argv)
             Json comparison{{"nodes", nodes}, {"seed", "equal mass-arc interpolation of declared native half ring"},
                 {"energy_Ha", energy}, {"spring", options.spring}, {"contour_coefficient", options.contour},
                 {"contour_scaling", "0.2/(dt^2*larger initial endpoint mass-gradient norm)"},
+                {"coefficient_endpoint_gradient_mass_coordinates", endpointGradient},
                 {"coefficient_time_step_atomic_units", coefficientTimeStep},
                 {"time_step_atomic_units", options.timeStep},
                 {"maximum_time_step_atomic_units", options.maximumTimeStep},
@@ -459,6 +460,18 @@ int main(int argc, char** argv)
                                commonCalls + oracle->gradientCalls() - calls},
                               {"reported_native_gradient_requests", result.evaluations}};
                 measured.update(extra); measured.update(residualJson(result));
+                measured["endpoint_normal_linearization"] = Json::array();
+                for (const auto endpoint : {std::size_t(0), result.native.size() - 1}) {
+                    const double gradient = result.native[endpoint].gradient.norm();
+                    const double stiffness = options.contour * gradient;
+                    measured["endpoint_normal_linearization"].push_back(
+                        {{"node", endpoint}, {"gradient_norm_mass_coordinates", gradient},
+                         {"normal_restoring_stiffness", stiffness},
+                         {"maximum_step_squared_stiffness",
+                          options.maximumTimeStep * options.maximumTimeStep * stiffness},
+                         {"Verlet_frozen_normal_stability_upper_bound", 4.},
+                         {"full_band_stability_asserted", false}});
+                }
                 measured["positions_bohr"] = coordinatesJson(physicalPath(result.path, metric));
                 measured["native_energies_Ha"] = Json::array();
                 for (const auto& value : result.native)
