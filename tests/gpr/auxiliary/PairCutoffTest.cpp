@@ -15,6 +15,7 @@
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/gp/PairLocalKernel.h"
 
 namespace {
 
@@ -340,6 +341,59 @@ TEST(PairCutoffTest, CachedGeometryMatchesJointCovariance)
                 joint.block((a + 1) * 3, (b + 1) * 2, 3, 2);
             EXPECT_LT((actual - expected).norm(),
                       1e-12 * std::max(1.0, expected.norm()));
+        }
+    }
+}
+
+TEST(PairCutoffTest, PairLocalTilesMatchPeriodicFrozenKernelAndLengthDerivatives)
+{
+    const auto conf = configuration();
+    gpr::Coord left(3, 6), right(2, 6);
+    left.row(0) = positions(3.8);
+    left.row(1) = positions(4.7);
+    left.row(2) = positions(5.2);
+    right.row(0) = positions(4.6);
+    right.row(1) = positions(5.1);
+    right(1, 3) += 20.0;
+    gpr::pairlocal::Geometry a, b;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, left, a));
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, right, b));
+    ASSERT_EQ(a.pairs.size(), b.pairs.size());
+    const gpr::Sexpat kernel(covariance(conf));
+    const Eigen::MatrixXd reference =
+        kernel.jointEnergyGradientCrossCovariance(left, right);
+    Eigen::VectorXd theta(4);
+    theta << std::log(1.2), std::log(0.3), std::log(0.4), std::log(0.5);
+    const auto weights = gpr::pairlocal::weightsFromLogParameters(theta, 3);
+    gpr::pairlocal::TileEvaluator evaluator(a, b, weights);
+    for (Eigen::Index i = 0; i < left.rows(); ++i) {
+        for (Eigen::Index j = 0; j < right.rows(); ++j) {
+            evaluator.prepare(i, j);
+            Eigen::MatrixXd value;
+            evaluator.tile(0, value);
+            for (Eigen::Index r = 0; r < 7; ++r)
+                for (Eigen::Index c = 0; c < 7; ++c)
+                    EXPECT_NEAR(value(r, c), reference(r * 3 + i, c * 2 + j),
+                                1e-12);
+            for (Eigen::Index p = 1; p < theta.size(); ++p) {
+                Eigen::VectorXd plus = theta, minus = theta;
+                plus(p) += 1e-5;
+                minus(p) -= 1e-5;
+                const auto upper =
+                    gpr::pairlocal::weightsFromLogParameters(plus, 3);
+                const auto lower =
+                    gpr::pairlocal::weightsFromLogParameters(minus, 3);
+                gpr::pairlocal::TileEvaluator ep(a, b, upper), em(a, b, lower);
+                ep.prepare(i, j);
+                em.prepare(i, j);
+                Eigen::MatrixXd kp, km, derivative;
+                ep.tile(0, kp);
+                em.tile(0, km);
+                evaluator.tile(p, derivative);
+                const Eigen::MatrixXd finite = (kp - km) / 2e-5;
+                EXPECT_LT((derivative - finite).norm(),
+                          2e-8 * std::max(1.0, finite.norm()));
+            }
         }
     }
 }
