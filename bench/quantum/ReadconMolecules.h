@@ -7,10 +7,15 @@
 #include <filesystem>
 #include <stdexcept>
 #include <vector>
+#include <array>
+#include <iostream>
+#include <cmath>
 namespace gpr::quantum::bench {
 struct Molecule {
     Eigen::VectorXd positions, masses;
     std::vector<int> numbers;
+    std::vector<std::uint64_t> ids;
+    std::array<double,3> cell{},angles{90.,90.,90.};
 };
 // readcon owns file-format parsing and atomic identity. The caller supplies
 // the explicit coordinate conversion because XYZ comments have varied units.
@@ -41,15 +46,21 @@ inline std::vector<Molecule> readMolecules(const char* library, const char* path
         struct View {decltype(frame) p;decltype(freeView) free;~View(){free(p);}} copy{frame,freeView};
         Molecule molecule;molecule.positions.resize(3*frame->num_atoms);molecule.masses.resize(3*frame->num_atoms);
         molecule.numbers.resize(frame->num_atoms);
+        molecule.ids.resize(frame->num_atoms);
+        for(int axis=0;axis<3;++axis){molecule.cell[axis]=coordinateScale*frame->cell[axis];molecule.angles[axis]=frame->angles[axis];}
+        bool permutation=true;std::vector<bool> identities(frame->num_atoms,false);
+        for(std::size_t atom=0;atom<frame->num_atoms;++atom){const auto id=frame->atoms[atom].atom_id;
+            if(id>=frame->num_atoms||identities[id])permutation=false;else identities[id]=true;}
         std::vector<bool> assigned(frame->num_atoms,false);
         for(std::size_t atom=0;atom<frame->num_atoms;++atom){
             const auto& a=frame->atoms[atom];
             // Chemfiles import groups CON species while retaining each
             // trajectory index in atom_id. Restore that original ordering.
-            const std::size_t index=con?atom:a.atom_id;
+            const std::size_t index=(!con||permutation)?a.atom_id:atom;
             if(index>=frame->num_atoms||assigned[index])
                 throw std::runtime_error("Invalid molecular trajectory atom identity");
             assigned[index]=true;molecule.numbers[index]=a.atomic_number;
+            molecule.ids[index]=a.atom_id;
             molecule.positions.segment<3>(3*index)=coordinateScale*Eigen::Vector3d(a.x,a.y,a.z);
             molecule.masses.segment<3>(3*index).setConstant(a.mass);
         }
@@ -58,5 +69,55 @@ inline std::vector<Molecule> readMolecules(const char* library, const char* path
         result.push_back(std::move(molecule));
     }
     return result;
+}
+// CON transports an isolated molecule with explicit Angstrom/amu units.
+// An inferred transport box keeps every intramolecular distance below half
+// its box length. It does not change the isolated oracle's Hamiltonian.
+inline void writeIsolatedMoleculeCon(const char* library,const std::filesystem::path& path,
+    const Molecule& molecule,double toAngstrom){
+    if(path.extension()!=".con"||molecule.numbers.empty()||molecule.positions.size()!=3*static_cast<Eigen::Index>(molecule.numbers.size())||
+       molecule.masses.size()!=molecule.positions.size()||!molecule.positions.allFinite()||!molecule.masses.allFinite()||
+       !(molecule.masses.array()>0).all()||!(toAngstrom>0)||!std::isfinite(toAngstrom))throw std::invalid_argument("Finite isolated molecular CON input required");
+    void* handle=dlopen(library,RTLD_NOW|RTLD_LOCAL);if(!handle)throw std::runtime_error("Cannot load readcon CON writer");
+    struct Library {void* p;~Library(){dlclose(p);}} owner{handle};
+    auto make=reinterpret_cast<decltype(&readcon::rkr_frame_new)>(dlsym(handle,"rkr_frame_new"));
+    auto add=reinterpret_cast<decltype(&readcon::rkr_frame_add_atom_full)>(dlsym(handle,"rkr_frame_add_atom_full"));
+    auto metadata=reinterpret_cast<decltype(&readcon::rkr_frame_builder_set_metadata_json)>(dlsym(handle,"rkr_frame_builder_set_metadata_json"));
+    auto build=reinterpret_cast<decltype(&readcon::rkr_frame_builder_build)>(dlsym(handle,"rkr_frame_builder_build"));
+    auto freeBuilder=reinterpret_cast<decltype(&readcon::free_rkr_frame_builder)>(dlsym(handle,"free_rkr_frame_builder"));
+    auto freeFrame=reinterpret_cast<decltype(&readcon::free_rkr_frame)>(dlsym(handle,"free_rkr_frame"));
+    auto symbol=reinterpret_cast<decltype(&readcon::rkr_z_to_symbol)>(dlsym(handle,"rkr_z_to_symbol"));
+    auto writer=reinterpret_cast<decltype(&readcon::create_writer_from_path_with_precision_c)>(dlsym(handle,"create_writer_from_path_with_precision_c"));
+    auto extend=reinterpret_cast<decltype(&readcon::rkr_writer_extend)>(dlsym(handle,"rkr_writer_extend"));
+    auto close=reinterpret_cast<decltype(&readcon::free_rkr_writer)>(dlsym(handle,"free_rkr_writer"));
+    if(!make||!add||!metadata||!build||!freeBuilder||!freeFrame||!symbol||!writer||!extend||!close)throw std::runtime_error("Incomplete readcon CON writing interface");
+    std::array<double,3> cell=molecule.cell,angles=molecule.angles;bool inferred=false;
+    for(int axis=0;axis<3;++axis)if(!(cell[axis]>0)||!std::isfinite(cell[axis])||!(angles[axis]>0&&angles[axis]<180))inferred=true;
+    for(int axis=0;axis<3;++axis){if(inferred){double lo=molecule.positions[axis],hi=lo;
+            for(std::size_t atom=1;atom<molecule.numbers.size();++atom){lo=std::min(lo,molecule.positions[3*atom+axis]);hi=std::max(hi,molecule.positions[3*atom+axis]);}
+            cell[axis]=2*toAngstrom*(hi-lo)+20.;angles[axis]=90.;
+        }else cell[axis]*=toAngstrom;}
+    if(inferred&&!std::filesystem::exists(path))std::cerr<<"WARNING: no usable cell; inferred an orthorhombic CON transport box with vacuum padding for an isolated molecule.\n";
+    auto* builder=make(cell.data(),angles.data(),"Native molecular geometry",nullptr,nullptr,nullptr);
+    if(!builder)throw std::runtime_error("Cannot create native molecular CON frame");
+    struct Builder {decltype(builder)& p;decltype(freeBuilder) free;~Builder(){if(p)free(p);}} bg{builder,freeBuilder};
+    if(metadata(builder,"{\"con_spec_version\":3,\"boundary_condition\":\"isolated\",\"units\":{\"energy\":\"eV\",\"length\":\"angstrom\",\"mass\":\"amu\",\"time\":\"fs\"}}")!=readcon::RKR_STATUS_SUCCESS)
+        throw std::runtime_error("Cannot declare molecular CON units");
+    for(std::size_t atom=0;atom<molecule.numbers.size();++atom){const char* name=symbol(molecule.numbers[atom]);if(!name)throw std::runtime_error("Invalid molecular element");
+        const auto id=molecule.ids.size()==molecule.numbers.size()?molecule.ids[atom]:atom;
+        if(add(builder,name,toAngstrom*molecule.positions[3*atom],toAngstrom*molecule.positions[3*atom+1],toAngstrom*molecule.positions[3*atom+2],
+            false,false,false,id,molecule.masses[3*atom],nullptr,nullptr)!=readcon::RKR_STATUS_SUCCESS)throw std::runtime_error("Cannot add native molecular CON atom");
+    }
+    auto* frame=build(builder);builder=nullptr;if(!frame)throw std::runtime_error("Cannot build native molecular CON frame");
+    struct Frame {decltype(frame) p;decltype(freeFrame) free;~Frame(){free(p);}} fg{frame,freeFrame};
+    const auto temporary=path.string()+".partial.con";if(std::filesystem::exists(temporary))throw std::runtime_error("A partial molecular CON output requires inspection");
+    auto* output=writer(temporary.c_str(),17);if(!output)throw std::runtime_error("Cannot open native molecular CON writer");
+    struct Writer {decltype(output)& p;decltype(close) free;~Writer(){if(p)free(p);}} wg{output,close};
+    const readcon::RKRConFrame* frames[]={frame};if(extend(output,frames,1)!=readcon::RKR_STATUS_SUCCESS)throw std::runtime_error("Cannot write native molecular CON frame");
+    close(output);output=nullptr;
+    const auto restored=readMolecules(library,temporary.c_str(),1/toAngstrom);
+    if(restored.size()!=1||restored[0].numbers!=molecule.numbers||(restored[0].positions-molecule.positions).norm()>1e-11||
+       (restored[0].masses-molecule.masses).norm()>1e-12)throw std::runtime_error("Molecular CON identity or geometry changes during writing");
+    std::filesystem::rename(temporary,path);
 }
 }
