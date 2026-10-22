@@ -467,6 +467,7 @@ gpr_optim_sources = files(
     'gpr/potentials/OracleBatch.cpp',
     'gpr/potentials/AotiPackageIsa.cpp',
     'gpr/potentials/EngineRegistry.cpp',
+    'gpr/potentials/RgpotFactory.cpp',
     'gpr/potentials/NestedEngineOracle.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
     'gpr/auxiliary/Distance.cpp',

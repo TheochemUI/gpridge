@@ -1,3 +1,4 @@
+#include "gpr/cli/PotentialOptions.h"
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
@@ -539,6 +540,8 @@ struct CliArgs {
     std::string potential =
         "xtb";  // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic|nwchem|uma|omol
     bool potential_set = false;
+    std::string potential_config;
+    std::set<std::string> potential_overrides;
     // --oracle-path engine|direct: reach the potential through its rgpot
     // engine plugin, or through the backend compiled into this binary.
     // "auto" (unset) takes the engine where one loads through the generic
@@ -1035,111 +1038,9 @@ CliArgs parseCli(int argc, char** argv)
                         "integer");
                 args.weak_mode_continuations = static_cast<int>(count);
             }));
-    parser.add(
-        Option("--model")
-            .argName("PATH")
-            .help("metatomic .pt or UMA/OMol AOTI .pt2 model path")
-            .handler([&](std::string_view value) { args.model_path = value; }));
-
-    parser.add(
-        Option("--potential")
-            .argName("NAME")
-            .help("lj|morse|eam_al|tersoff|cuh2|xtb|gfn2|gfnff|metatomic|nwchem|"
-                  "cpmd|lammps|uma|omol|mopac")
-            .handler([&](std::string_view value) {
-                args.potential = std::string(value);
-                args.potential_set = true;
-            }));
-    parser.add(
-        Option("--oracle-path")
-            .argName("PATH")
-            .help("engine|direct: reach the potential through its rgpot "
-                  "engine plugin or the compiled-in backend (default: the "
-                  "engine for potentials with a generic engine: UMA, CPMD, "
-                  "LAMMPS)")
-            .handler([&](std::string_view value) {
-                if (value != "engine" && value != "direct")
-                    throw std::invalid_argument(
-                        "--oracle-path must be engine or direct");
-                args.oracle_path = std::string(value);
-            }));
-    parser.add(Option("--potential-library")
-                   .argName("PATH")
-                   .help("engine library to load instead of the name's "
-                         "default (engine path)")
-                   .handler([&](std::string_view value) {
-                       args.potential_library = std::string(value);
-                   }));
-    parser.add(Option("--engine-dir")
-                   .argName("DIR")
-                   .help("directory holding the engine libraries "
-                         "(engine path; else $RGPOT_ENGINE_PATH, the install "
-                         "prefix and the build tree)")
-                   .handler([&](std::string_view value) {
-                       args.engine_dir = std::string(value);
-                   }));
-    parser.add(
-        Option("--device")
-            .argName("DEV")
-            .help("metatomic/uma device: cpu|cuda")
-            .handler([&](std::string_view value) { args.device = value; }));
-    parser.add(
-        Option("--task-name")
-            .argName("NAME")
-            .help("UMA task head (default omol)")
-            .handler([&](std::string_view value) { args.task_name = value; }));
-    parser.add(Option("--uma-charge")
-                   .argName("N")
-                   .help("UMA total charge (default 0)")
-                   .handler([&](std::string_view value) {
-                       args.uma_charge = parseCliInt(value);
-                   }));
-    parser.add(Option("--uma-spin")
-                   .argName("N")
-                   .help("UMA spin multiplicity (default 1)")
-                   .handler([&](std::string_view value) {
-                       args.uma_spin = parseCliInt(value);
-                   }));
-    parser.add(Option("--lammps-params")
-                   .argName("FILE")
-                   .help("LAMMPS parameters file for --potential lammps: "
-                         "pair_style, pair_coeff, and type lines")
-                   .handler([&](std::string_view value) {
-                       args.lammps_params = std::string(value);
-                   }));
-    parser.add(Option("--cpmd-scf-max-iter")
-                   .argName("N")
-                   .help("SCF steps one CPMD force call may spend; a call "
-                         "that reaches it fails and the search rejects the "
-                         "geometry (default 400)")
-                   .handler([&](std::string_view value) {
-                       args.cpmd_scf_max_iter = parseCliInt(value);
-                   }));
-    parser.add(Option("--cpmd-scf-convergence")
-                   .argName("TOL")
-                   .help("CPMD CONVERGENCE ORBITALS criterion (default 1e-5)")
-                   .handler([&](std::string_view value) {
-                       args.cpmd_scf_convergence = parseCliDouble(value);
-                   }));
-    parser.add(Option("--mopac-charge")
-                   .argName("N")
-                   .help("OpenMOPAC net charge (default 0)")
-                   .handler([&](std::string_view value) {
-                       args.mopac_charge = parseCliInt(value);
-                   }));
-    parser.add(
-        Option("--mopac-spin")
-            .argName("N")
-            .help("OpenMOPAC spin excitations, not multiplicity (default 0)")
-            .handler([&](std::string_view value) {
-                args.mopac_spin = parseCliInt(value);
-            }));
-    parser.add(Option("--mopac-model")
-                   .argName("N")
-                   .help("OpenMOPAC model; 4 is AM1 (default 4)")
-                   .handler([&](std::string_view value) {
-                       args.mopac_model = parseCliInt(value);
-                   }));
+    gpr::cli::addPotentialOptions(parser, args, [](std::string_view value) {
+        return std::string(value);
+    });
     parser.add(Option("--gp-variance-convention")
                    .argName("NAME")
                    .help("reported posterior variance: latent (nugget-free, "

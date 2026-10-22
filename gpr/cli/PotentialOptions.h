@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+#pragma once
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <type_traits>
+
+#include "gpr/potentials/RgpotFactory.h"
+#include "thirdparty/argum.h"
+
+namespace gpr::cli {
+
+inline std::string modelPath(const std::string& value)
+{
+    return value;
+}
+inline std::string modelPath(const char* value)
+{
+    return value ? value : "";
+}
+
+/// Register the shared oracle interface with the same parser as the driver.
+/// store owns text for drivers whose geometry arguments use C strings.
+template <class Args, class Store>
+void addPotentialOptions(Argum::Parser& parser, Args& args, Store store)
+{
+    using Argum::Option;
+    auto text = [&](const char* flag, const char* help, std::string& target,
+                    const char* parameter = "") {
+        parser.add(Option(flag).argName("VALUE").help(help).handler(
+            [&args, &target, parameter](std::string_view value) {
+                target = value;
+                if (*parameter) args.potential_overrides.insert(parameter);
+            }));
+    };
+    auto integer = [&](const char* flag, const char* help, int& target,
+                       const char* parameter = "") {
+        parser.add(Option(flag).argName("N").help(help).handler(
+            [&args, &target, parameter](std::string_view value) {
+                target = Argum::parseIntegral<int>(value);
+                if (*parameter) args.potential_overrides.insert(parameter);
+            }));
+    };
+    parser.add(
+        Option("--potential")
+            .argName("NAME")
+            .help("rgpot backend; --list-potentials shows compiled support")
+            .handler([&args](std::string_view value) {
+                args.potential = value;
+                args.potential_set = true;
+            }));
+    parser.add(Option("--list-potentials")
+                   .help("list rgpot backends and build requirements")
+                   .handler([] {
+                       std::cout << pot::formatPotentialCatalog();
+                       std::exit(0);
+                   }));
+    text("--potential-config",
+         "rgpot PotentialConfig as an unpacked Cap'n Proto message",
+         args.potential_config);
+    parser.add(Option("--model")
+                   .argName("PATH")
+                   .help("metatomic .pt or UMA .pt2 model")
+                   .handler([&args, store](std::string_view value) {
+                       if constexpr (std::is_same_v<decltype(args.model_path),
+                                                    std::string>)
+                           args.model_path = value;
+                       else
+                           args.model_path = store(value);
+                       args.potential_overrides.insert("model_path");
+                   }));
+    text("--device", "model device: cpu or cuda", args.device, "device");
+    text("--task-name", "UMA task head (default omol)", args.task_name,
+         "task_name");
+    integer("--uma-charge", "UMA total charge", args.uma_charge, "charge");
+    integer("--uma-spin", "UMA spin multiplicity", args.uma_spin, "spin");
+    integer("--mopac-charge", "OpenMOPAC total charge", args.mopac_charge,
+            "charge");
+    integer("--mopac-spin", "OpenMOPAC spin excitations, not multiplicity",
+            args.mopac_spin, "spin");
+    integer("--mopac-model", "OpenMOPAC model (4 = AM1)", args.mopac_model,
+            "model");
+    text("--potential-library", "explicit engine library path",
+         args.potential_library);
+    text("--engine-dir", "directory containing engine libraries",
+         args.engine_dir);
+    text("--lammps-params", "LAMMPS pair style, coefficients and atom types",
+         args.lammps_params);
+    integer("--cpmd-scf-max-iter", "maximum CPMD SCF steps per evaluation",
+            args.cpmd_scf_max_iter);
+    parser.add(
+        Option("--cpmd-scf-convergence")
+            .argName("TOL")
+            .help("CPMD orbital convergence threshold")
+            .handler([&args](std::string_view value) {
+                args.cpmd_scf_convergence =
+                    Argum::parseFloatingPoint<double>(value);
+                if (!(args.cpmd_scf_convergence > 0) ||
+                    !std::isfinite(args.cpmd_scf_convergence))
+                    throw std::invalid_argument(
+                        "--cpmd-scf-convergence must be finite and positive");
+            }));
+    parser.add(Option("--oracle-path")
+                   .argName("engine|direct")
+                   .help("engine plugin or compiled rgpot backend; default "
+                         "selects the available route")
+                   .handler([&args](std::string_view value) {
+                       if (value != "engine" && value != "direct")
+                           throw std::invalid_argument(
+                               "--oracle-path must be engine or direct");
+                       args.oracle_path = value;
+                   }));
+}
+
+template <class Args>
+pot::RgpotRequest potentialRequest(const Args& args)
+{
+    pot::RgpotRequest request;
+    request.potential = args.potential;
+    request.config = pot::readPotentialConfig(args.potential_config);
+    request.overrides = args.potential_overrides;
+    request.model_path = modelPath(args.model_path);
+    request.device = args.device;
+    request.task_name = args.task_name;
+    request.charge = args.uma_charge;
+    request.spin = args.uma_spin;
+    request.mopac_charge = args.mopac_charge;
+    request.mopac_spin = args.mopac_spin;
+    request.mopac_model = args.mopac_model;
+    request.basis = args.nwchem_basis;
+    request.xc = args.nwchem_dft_xc;
+    request.molecular_charge = args.nwchem_charge;
+    request.multiplicity = args.nwchem_multiplicity;
+    pot::applyRgpotConfig(request);
+    return request;
+}
+
+}  // namespace gpr::cli
