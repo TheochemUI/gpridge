@@ -79,6 +79,7 @@ quantum_standalone = [
     ['geodesic_cut_restoration', 'GeodesicCutRestorationTest.cpp'],
     ['geodesic_cut_initial_feasibility', 'GeodesicCutInitialFeasibilityTest.cpp'],
     ['geodesic_proposal_trust', 'GeodesicProposalTrustTest.cpp'],
+    ['geodesic_proposal_learning', 'GeodesicProposalLearningTest.cpp'],
     ['twisted_trace', 'GaussianTwistedTraceTest.cpp'],
     ['twisted_restriction', 'GaussianTwistedRestrictionTest.cpp'],
     ['twisted_covariance', 'GaussianTwistedMultiTest.cpp'],

@@ -171,10 +171,10 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
       return std::hypot(norm,along*chord.norm()/options.energyTolerance);
     };
     const double initialFrameNorm=frameNorm(state),initialForceNorm=forceNorm(state.evaluation);
-    auto attempt=[&](const std::vector<V>& step){
+    auto attempt=[&](const std::vector<V>& step,std::size_t maximumBacktracks){
       double maximum=0;for(const auto& value:step)maximum=std::max(maximum,value.norm());
       double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;
-      for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){auto q=state.path;
+      for(std::size_t trial=0;trial<maximumBacktracks;++trial,scale*=.5){auto q=state.path;
         for(std::size_t j=0;j<q.size();++j)q[j]+=scale*step[j];
         const double rawRadius=q.front().norm();
         if(!(rawRadius>0)||!std::isfinite(rawRadius))continue;
@@ -190,7 +190,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
       return false;
     };
     bool accepted=false;
-    if(potential.propose){
+    if(potential.propose)for(std::size_t modelTrial=0;modelTrial<2&&!accepted;++modelTrial){
       const auto proposed=potential.propose(state);
       if(!proposed.empty()){
         require(proposed.size()==state.path.size(),"Geodesic model proposal image count differs");
@@ -199,8 +199,9 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
           require(proposed[j].size()==state.path[j].size()&&proposed[j].allFinite(),"Invalid geodesic model proposal metric or coordinate");
           step.push_back(proposed[j]-state.path[j]);maximum=std::max(maximum,step.back().norm());
         }
-        if(maximum>0){++proposals;accepted=attempt(step);if(!accepted)++rejectedProposals;}
-      }
+        if(maximum>0){++proposals;accepted=attempt(step,1);if(!accepted)++rejectedProposals;}
+        else break;
+      }else break;
     }
     if(!accepted){
       const auto search=potential.searchHessians(state.path);hessians+=state.path.size();
@@ -245,7 +246,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
       transport(quadratic.lower.back(),tangent,quadratic.residual.back(),M(-turnNormal/chord.norm()));
       transport(quadratic.diagonal.back(),tangent,quadratic.residual.back(),M(turnNormal/chord.norm()));
       std::vector<V> step;try{step=solveZeroEnergyGeodesicStep(quadratic);}catch(const std::exception& error){state.failure=error.what();break;}
-      accepted=attempt(step);
+      accepted=attempt(step,options.maximumBacktracks);
     }
     if(!accepted){state.failure="Native geodesic residual does not decrease along the search step";break;}
   }
