@@ -2089,6 +2089,8 @@ CliArgs parseCli(int argc, char** argv)
     });
     parser.add(Option("--metatomic-rotations").argName("N").handler([&a](std::string_view value) {
         a.metatomic_rotations = Argum::parseIntegral<long>(value);
+        if (a.metatomic_rotations < 0)
+            throw std::invalid_argument("--metatomic-rotations must be nonnegative");
         a.potential_overrides.insert("n_symmetry_rotations");
     }));
     parser.add(
@@ -2105,7 +2107,10 @@ CliArgs parseCli(int argc, char** argv)
                 }
             }));
     boolOpt("--oracle-ira-align", a.oracle_ira_align);
-    boolOpt("--metatomic-so3-probe", a.metatomic_so3_probe);
+    parser.add(Option("--metatomic-so3-probe").argName("BOOL").handler([&a, bopt](std::string_view value) {
+        a.metatomic_so3_probe = bopt(value);
+        a.potential_overrides.insert("so3_probe_scatter");
+    }));
     parser.add(Option("--metatomic-deterministic").argName("BOOL").handler([&a, bopt](std::string_view value) {
         a.metatomic_deterministic = bopt(value);
         a.potential_overrides.insert("torch_determinism");
@@ -3835,17 +3840,25 @@ static int runGprn(int argc, char** argv)
     const int mopac_spin = cli.mopac_spin;
     const int mopac_model = cli.mopac_model;
     long metatomic_rotations = cli.metatomic_rotations;
+    double metatomic_uncertainty = cli.metatomic_uncertainty;
+    bool metatomic_so3_probe = cli.metatomic_so3_probe;
+    bool metatomic_deterministic = cli.metatomic_deterministic;
+    bool metatomic_random_rotation = false;
 #ifdef RGPOT_HAS_METATOMIC
     if (cli.potential == "metatomic" && !native_request.config.empty()) {
         const auto settings = pot::makeRgpotMetatomicConfig(native_request);
         if (!cli.potential_overrides.contains("n_symmetry_rotations"))
             metatomic_rotations = settings.n_symmetry_rotations;
+        if (!cli.potential_overrides.contains("so3_probe_scatter"))
+            metatomic_so3_probe = settings.so3_probe_scatter;
+        if (!cli.potential_overrides.contains("uncertainty_threshold"))
+            metatomic_uncertainty = settings.uncertainty_threshold;
+        if (!cli.potential_overrides.contains("torch_determinism"))
+            metatomic_deterministic = settings.torch_determinism == rgpot::TorchDeterminismPolicy::Strict;
+        metatomic_random_rotation = settings.random_rotation;
     }
 #endif
     const MetatomicSO3Policy metatomic_so3_policy = cli.metatomic_so3_policy;
-    const double metatomic_uncertainty = cli.metatomic_uncertainty;
-    const bool metatomic_so3_probe = cli.metatomic_so3_probe;
-    const bool metatomic_deterministic = cli.metatomic_deterministic;
     const NwchemPotentialConfig nwchem_config = makeNwchemPotentialConfig(cli);
     const bool oracle_engine = oracle_choice.engine;
     pot::EngineRequest engine_request;
@@ -3892,7 +3905,7 @@ static int runGprn(int argc, char** argv)
                                    mopac_charge, mopac_spin, mopac_model,
                                    metatomic_rotations, metatomic_so3_policy,
                                    metatomic_so3_probe, metatomic_uncertainty,
-                                   metatomic_deterministic,
+                                   metatomic_deterministic, metatomic_random_rotation,
                                    adaptive_so3_session,
                                    adaptive_so3_transition_enabled,
                                    nwchem_config, oracle_engine, engine_request,
@@ -3903,12 +3916,14 @@ static int runGprn(int argc, char** argv)
             // thread-safety statement, so each rank and thread opens its own.
             if (potential_name == "metatomic" &&
                 (metatomic_rotations > 0 || metatomic_so3_probe ||
-                 metatomic_uncertainty > 0.0 || metatomic_deterministic)) {
+                 metatomic_uncertainty > 0.0 || metatomic_deterministic ||
+                 metatomic_random_rotation)) {
                 std::cerr << "oracle path engine: metatomic rotation "
                              "averaging, probes, uncertainty and the "
                              "determinism policy need --oracle-path direct\n";
                 std::exit(1);
             }
+            pot::configureRgpotRuntime(native_request);
             std::string engine_error;
             pot::EngineBinding binding;
             std::shared_ptr<pot::EnginePotential> engine =
@@ -3925,11 +3940,6 @@ static int runGprn(int argc, char** argv)
                 std::cout << pot::formatEngineReport(report) << "\n";
                 pot::recordEngineProvenance(report);
             }
-#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
-            // The engine library maps the same libtorch this binary links, so
-            // its thread count is the one set here.
-            pot::configureRgpotRuntime(native_request);
-#endif
             return pot::EnginePotential::wrap(std::move(engine));
         }
 #ifdef RGPOT_HAS_METATOMIC
@@ -3947,7 +3957,7 @@ static int runGprn(int argc, char** argv)
 
             rgpot::MetatomicConfig averaged_cfg = raw_cfg;
             raw_cfg.n_symmetry_rotations = 0;
-            raw_cfg.random_rotation = false;
+            raw_cfg.random_rotation = metatomic_rotations == 0 && metatomic_random_rotation;
             raw_cfg.so3_probe_scatter = false;
             averaged_cfg.n_symmetry_rotations = metatomic_rotations;
             averaged_cfg.random_rotation = metatomic_rotations > 0;
