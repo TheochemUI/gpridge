@@ -1111,6 +1111,15 @@ else
     )
 endif
 gpr_optim_deps += rgpot_dep
+# The native constructor registry compiles the metatomic frontend into the
+# library, so it takes the same headers and link dependencies as the drivers.
+if rgpot_proj.get_variable('has_metatomic')
+    gpr_optim_deps += [
+        rgpot_proj.get_variable('torch_dep'),
+        rgpot_proj.get_variable('mts_dep'),
+        rgpot_proj.get_variable('mta_dep'),
+    ]
+endif
 # The CPMD oracle dlopens this plugin. It is the rgpot engine ABI in front of
 # CPMDPot, which itself dlopens libcpmdc.so. A build without Cap'n Proto cannot
 # serialise CPMDParams, so the plugin is absent there.
