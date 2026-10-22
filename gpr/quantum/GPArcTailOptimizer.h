@@ -13,7 +13,7 @@ struct GPArcTailOptions {
 struct GPArcTailResult {
   ArcTailSearchResult native;
   std::size_t outerIterations{}, refits{}, surrogateEvaluations{};
-  std::size_t nativeEvaluations{}, nativeBatches{}, rejectedProposals{};
+  std::size_t nativeEvaluations{}, nativeBatches{}, rejectedProposals{}, physicalHessianActions{};
 };
 
 // Both native and model paths use the same fixed thermal period and exact
@@ -46,7 +46,11 @@ GPArcTailResult optimizeGPArcTail(const ArcTailAction& action,
   };
   ArcTailPotential owned{observe,potential.searchHessians,potential.physicalHessianActions};
   auto measuredOptions=options.native;measuredOptions.maximumIterations=0;
-  auto measure=[&](const auto& q,double t){return optimizeArcTail(action,q,t,constraints,owned,measuredOptions);};
+  auto measure=[&](const auto& q,double t){
+    auto state=optimizeArcTail(action,q,t,constraints,owned,measuredOptions);
+    result.physicalHessianActions+=state.physicalHessianActionEvaluations;
+    return state;
+  };
   auto merit=[&](const ArcTailSearchResult& state,double referenceDuration){
     const double force=options.native.requireFullStationarity?state.fullForce:state.conditionalForce;
     return std::hypot(std::hypot(force*state.arcDuration/(referenceDuration*options.native.forceTolerance),
@@ -57,6 +61,7 @@ GPArcTailResult optimizeGPArcTail(const ArcTailAction& action,
   auto publish=[&](){
     result.native.evaluations=result.nativeEvaluations;
     result.native.batchEvaluations=result.nativeBatches;
+    result.native.physicalHessianActionEvaluations=result.physicalHessianActions;
     if(retain)retain(result);
   };
   publish();
