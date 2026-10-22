@@ -117,11 +117,11 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         full.topRightCorner(nd,k)=normals;full.bottomLeftCorner(k,nd)=normals.transpose();return full;
     };
     ReflectedSearchCache localSearch;
-    auto& searchCache=retainedSearch?*retainedSearch:localSearch;
     const bool reusableSearch=bool(potential.searchHessian)&&options.nativeJacobianRefinement;
+    if(retainedSearch&&!reusableSearch)retainedSearch->invalidate();
+    auto& searchCache=reusableSearch&&retainedSearch?*retainedSearch:localSearch;
     if(reusableSearch)
         searchCache.bind(m,metric,normals,gauge.target,options.duration,options.hessianStep,potential);
-    else searchCache.invalidate();
     auto state=evaluate(path);
     for(std::size_t iteration=0;iteration<=options.maximumIterations;++iteration){
         result.iterations=iteration;PathIteration history;history.iteration=iteration;history.fullForce=state.force;

@@ -60,6 +60,7 @@ quantum_standalone = [
     ['native_gp_path_history', 'NativeGPPathHistoryTest.cpp'],
     ['native_gp_reference', 'NativeGPReferenceTest.cpp'],
     ['native_newton_krylov', 'NativeNewtonKrylovTest.cpp'],
+    ['reflected_search_cache', 'ReflectedSearchCacheTest.cpp'],
     ['arc_tail_force_gradient', 'ArcTailForceGradientTest.cpp'],
     ['reflected_native_descent', 'ReflectedNativeDescentTest.cpp'],
     ['arc_tail_action', 'ArcTailActionTest.cpp'],
