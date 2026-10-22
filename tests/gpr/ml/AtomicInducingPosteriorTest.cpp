@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Cholesky>
+#include <Eigen/Eigenvalues>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <numbers>
+
+#include "../../../gpr/ml/AtomicInducingPosterior.h"
+#include "../../../managers/MpiLifetime.h"
+
+namespace {
+using gpr::AtomicEnvironments;
+using gpr::AtomicInducingPosterior;
+using gpr::Observation;
+using gpr::SpeciesEnvironmentKernel;
+using Matrix = gpr::EigenMatrix;
+using Vector = Eigen::VectorXd;
+
+AtomicEnvironments descriptor(const Vector& x)
+{
+    AtomicEnvironments result;
+    result.atomic_numbers = {78, 78, 29, 78};
+    result.values.resize(4, 2);
+    result.values << x(0), 0.5 * x(1) * x(1), x(1) + 0.2 * x(2), std::sin(x(0)),
+        x(2), 0.2 * x(0) * x(1), -0.6, 0.9;
+    result.jacobians.assign(4, Matrix::Zero(3, 2));
+    result.jacobians[0](0, 0) = 1.0;
+    result.jacobians[0](1, 1) = x(1);
+    result.jacobians[1](0, 1) = std::cos(x(0));
+    result.jacobians[1](1, 0) = 1.0;
+    result.jacobians[1](2, 0) = 0.2;
+    result.jacobians[2](0, 1) = 0.2 * x(1);
+    result.jacobians[2](1, 1) = 0.2 * x(0);
+    result.jacobians[2](2, 0) = 1.0;
+    return result;
+}
+
+Observation observations(Eigen::Index count = 7)
+{
+    Observation result;
+    result.R.resize(count, 3);
+    result.E.resize(1, count);
+    result.G.resize(count, 3);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        const double x = -0.4 + 0.021 * row;
+        const double y = 0.3 * std::cos(0.7 * row);
+        const double z = -0.2 + 0.031 * row;
+        result.R.row(row) << x, y, z;
+        result.E(0, row) =
+            7.0 + 0.3 * x * x + std::cos(y) + 0.4 * z * z + 0.2 * x * y * z;
+        result.G.row(row) << 0.6 * x + 0.2 * y * z, -std::sin(y) + 0.2 * x * z,
+            0.8 * z + 0.2 * x * y;
+    }
+    return result;
+}
+
+AtomicInducingPosterior::Basis basis()
+{
+    AtomicInducingPosterior::Basis result;
+    result.atomic_numbers = {78, 29, 78, 29, 78};
+    result.values.resize(5, 2);
+    result.values << -0.5, 0.2, -0.7, 0.4, 0.4, -0.3, 0.5, -0.2, -0.6, 0.9;
+    return result;
+}
+
+Vector parameters(const AtomicInducingPosterior& model)
+{
+    return model.initialParameters(1.3, {{29, 0.75}, {78, 1.1}}, 0.17, 0.11);
+}
+
+Matrix queryPositions()
+{
+    Matrix result(3, 3);
+    result << 0.2, -0.1, 0.4, -0.7, 0.3, 0.15, 0.5, 0.0, -0.25;
+    return result;
+}
+
+std::vector<AtomicEnvironments> environments(const Matrix& positions)
+{
+    std::vector<AtomicEnvironments> result;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        result.push_back(descriptor(positions.row(row).transpose()));
+    return result;
+}
+
+Vector stack(const Observation& observation, double reference = 0.0)
+{
+    const auto n = observation.R.rows(), d = observation.R.cols();
+    Vector result(n * (d + 1));
+    for (Eigen::Index row = 0; row < n; ++row)
+        result(row) = observation.E.data()[row] - reference;
+    for (Eigen::Index column = 0; column < d; ++column)
+        result.segment((column + 1) * n, n) = observation.G.col(column);
+    return result;
+}
+
+void expectNear(const Matrix& actual, const Matrix& expected,
+                double tolerance = 2e-10)
+{
+    ASSERT_EQ(actual.rows(), expected.rows());
+    ASSERT_EQ(actual.cols(), expected.cols());
+    EXPECT_LE((actual - expected).norm(),
+              tolerance * std::max(1.0, expected.norm()));
+}
+
+void expectIdentical(const Matrix& actual, const Matrix& expected)
+{
+    ASSERT_EQ(actual.rows(), expected.rows());
+    ASSERT_EQ(actual.cols(), expected.cols());
+    EXPECT_EQ(std::memcmp(actual.data(), expected.data(),
+                          actual.size() * sizeof(double)),
+              0);
+}
+
+// This reference factors Q+noise in the complete observation space. Its
+// covariance blocks use the established differentiated atomic kernel.
+struct DenseReference {
+    double objective, trace_penalty;
+    Vector mean;
+    Matrix covariance;
+};
+
+DenseReference denseReference(const Observation& data, const Vector& theta,
+                              const Matrix& queries, double jitter = 0.0)
+{
+    const auto centers = basis();
+    const double magnitude = std::exp(theta(0));
+    const SpeciesEnvironmentKernel::LengthScales lengths{
+        {29, std::exp(theta(1))}, {78, std::exp(theta(2))}};
+    std::vector<AtomicEnvironments> inducing;
+    for (Eigen::Index row = 0; row < centers.values.rows(); ++row)
+        inducing.push_back({{centers.atomic_numbers[row]},
+                            centers.values.row(row),
+                            {Matrix::Zero(0, centers.values.cols())}});
+    const auto train = environments(data.R), query = environments(queries);
+    const auto block = [&](const AtomicEnvironments& left,
+                           const AtomicEnvironments& right) {
+        return SpeciesEnvironmentKernel::energyGradientBlock(
+            left, right, lengths, magnitude);
+    };
+    const auto joint = [&](const auto& left, const auto& right, Eigen::Index dl,
+                           Eigen::Index dr) {
+        const Eigen::Index nl = left.size(), nr = right.size();
+        Matrix result(nl * (dl + 1), nr * (dr + 1));
+        for (Eigen::Index i = 0; i < nl; ++i)
+            for (Eigen::Index j = 0; j < nr; ++j) {
+                const Matrix pair = block(left[i], right[j]);
+                for (Eigen::Index a = 0; a <= dl; ++a)
+                    for (Eigen::Index b = 0; b <= dr; ++b)
+                        result(a * nl + i, b * nr + j) = pair(a, b);
+            }
+        return result;
+    };
+    Matrix c = joint(inducing, inducing, 0, 0);
+    c.diagonal().array() += magnitude * jitter;
+    const Eigen::LLT<Matrix> cf(c);
+    if (cf.info() != Eigen::Success)
+        throw std::runtime_error("reference basis is singular");
+    const Matrix f = joint(train, inducing, data.R.cols(), 0);
+    const Matrix k = joint(train, train, data.R.cols(), data.R.cols());
+    const Matrix q = f * cf.solve(f.transpose());
+    Vector noise = Vector::Constant(k.rows(), std::exp(theta(4)));
+    noise.head(data.R.rows()).setConstant(std::exp(theta(3)));
+    Matrix noisy = q;
+    noisy.diagonal() += noise;
+    const Eigen::LLT<Matrix> factor(noisy);
+    if (factor.info() != Eigen::Success)
+        throw std::runtime_error("reference data covariance is singular");
+    const Vector y = stack(data, data.E.data()[0]);
+    const Vector alpha = factor.solve(y);
+    const Matrix lower = factor.matrixL();
+    DenseReference result;
+    result.trace_penalty =
+        0.5 * (k.diagonal() - q.diagonal()).cwiseQuotient(noise).sum();
+    result.objective =
+        0.5 * (y.dot(alpha) + 2.0 * lower.diagonal().array().log().sum() +
+               y.size() * std::log(2.0 * std::numbers::pi)) +
+        result.trace_penalty;
+    const Matrix fq = joint(query, inducing, queries.cols(), 0);
+    const Matrix projected = fq * cf.solve(f.transpose());
+    result.mean = projected * alpha;
+    result.mean.head(queries.rows()).array() += data.E.data()[0];
+    result.covariance = joint(query, query, queries.cols(), queries.cols()) -
+                        projected * factor.solve(projected.transpose());
+    return result;
+}
+
+TEST(AtomicInducingPosteriorTest,
+     VariationalObjectiveMatchesCompleteDenseReference)
+{
+    const auto data = observations();
+    for (double jitter: {0.0, 1e-5}) {
+        AtomicInducingPosterior model;
+        model.prepare(data, descriptor, basis(), jitter);
+        EXPECT_EQ(model.parameterSpecies(), (std::vector<int>{29, 78}));
+        EXPECT_EQ(model.observationCount(), data.R.rows() * 4);
+        EXPECT_EQ(model.inducingCount(), 5);
+        const Vector theta = parameters(model);
+        const auto actual = model.evaluate(theta);
+        const auto expected =
+            denseReference(data, theta, queryPositions(), jitter);
+        EXPECT_NEAR(actual.value, expected.objective, 2e-9);
+        EXPECT_NEAR(actual.trace_penalty, expected.trace_penalty, 2e-9);
+        EXPECT_GT(actual.trace_penalty, 1.0);
+    }
+}
+
+TEST(AtomicInducingPosteriorTest,
+     EveryLogHyperparameterDerivativeMatchesDenseDifference)
+{
+    const auto data = observations();
+    AtomicInducingPosterior model;
+    model.prepare(data, descriptor, basis(), 1e-5);
+    const Vector theta = parameters(model);
+    const auto actual = model.evaluate(theta);
+    constexpr double step = 1e-6;
+    for (Eigen::Index parameter = 0; parameter < theta.size(); ++parameter) {
+        SCOPED_TRACE(parameter);
+        Vector plus = theta, minus = theta;
+        plus(parameter) += step;
+        minus(parameter) -= step;
+        const double expected =
+            (denseReference(data, plus, queryPositions(), 1e-5).objective -
+             denseReference(data, minus, queryPositions(), 1e-5).objective) /
+            (2.0 * step);
+        EXPECT_NEAR(actual.gradient(parameter), expected,
+                    3e-6 * std::max(1.0, std::abs(expected)));
+    }
+}
+
+TEST(AtomicInducingPosteriorTest, MeanAndAllForceComponentsMatchDenseReference)
+{
+    const auto data = observations();
+    AtomicInducingPosterior model;
+    model.prepare(data, descriptor, basis());
+    const Vector theta = parameters(model);
+    ASSERT_TRUE(model.fit(theta));
+    Observation query;
+    query.R = queryPositions();
+    model.calculatePotential(query);
+    ASSERT_EQ(query.E.rows(), 1);
+    ASSERT_EQ(query.E.cols(), query.R.rows());
+    ASSERT_EQ(query.G.rows(), query.R.rows());
+    ASSERT_EQ(query.G.cols(), query.R.cols());
+    expectNear(stack(query), denseReference(data, theta, query.R).mean);
+    constexpr double step = 1e-6;
+    for (Eigen::Index row = 0; row < query.R.rows(); ++row)
+        for (Eigen::Index coordinate = 0; coordinate < query.R.cols();
+             ++coordinate) {
+            Observation plus, minus;
+            plus.R = minus.R = query.R.row(row);
+            plus.R(0, coordinate) += step;
+            minus.R(0, coordinate) -= step;
+            model.calculatePotential(plus);
+            model.calculatePotential(minus);
+            EXPECT_NEAR(query.G(row, coordinate),
+                        (plus.E(0, 0) - minus.E(0, 0)) / (2.0 * step), 2e-8);
+        }
+}
+
+TEST(AtomicInducingPosteriorTest,
+     VarianceCovarianceAndFunctionalRetainPriorResidual)
+{
+    const auto data = observations();
+    AtomicInducingPosterior model;
+    model.prepare(data, descriptor, basis());
+    const Vector theta = parameters(model);
+    ASSERT_TRUE(model.fit(theta));
+    Observation query;
+    query.R = queryPositions();
+    model.calculateVariance(query);
+    ASSERT_EQ(query.E.rows(), 1);
+    ASSERT_EQ(query.E.cols(), query.R.rows());
+    Matrix covariance;
+    model.calculateCovariance(query.R, covariance);
+    const auto expected = denseReference(data, theta, query.R);
+    expectNear(covariance, expected.covariance);
+    expectNear(stack(query), covariance.diagonal());
+    expectNear(covariance, covariance.transpose(), 1e-14);
+    Eigen::SelfAdjointEigenSolver<Matrix> eigensolver(covariance);
+    ASSERT_EQ(eigensolver.info(), Eigen::Success);
+    EXPECT_GE(eigensolver.eigenvalues().minCoeff(), -1e-11);
+    const Vector weights = Vector::LinSpaced(covariance.rows(), -0.8, 0.6);
+    EXPECT_NEAR(model.functionalVariance(query.R, weights),
+                weights.dot(covariance * weights), 2e-10);
+    EXPECT_DOUBLE_EQ(
+        model.functionalVariance(query.R, Vector::Zero(weights.size())), 0.0);
+}
+
+TEST(AtomicInducingPosteriorTest, LatentEnergyCentersDoNotEraseUnresolvedForces)
+{
+    for (double scale: {1.0, 1e-11}) {
+        const auto linear = [scale](const Vector& x) {
+            AtomicEnvironments result{{78},
+                                      Matrix::Constant(1, 1, scale * x(0)),
+                                      {Matrix::Constant(1, 1, scale)}};
+            return result;
+        };
+        Observation data;
+        data.R = Matrix::Zero(2, 1);
+        data.E = Matrix::Zero(1, 2);
+        data.G = Matrix::Constant(2, 1, 0.2);
+        AtomicInducingPosterior model;
+        model.prepare(data, linear, {{78}, Matrix::Zero(1, 1)});
+        const Vector theta =
+            model.initialParameters(1.4, {{78, 0.8}}, 0.1, 0.2);
+        ASSERT_TRUE(model.fit(theta));
+        Observation query;
+        query.R = Matrix::Zero(1, 1);
+        model.calculateVariance(query);
+        const double unresolved = 1.4 * scale * scale / (0.8 * 0.8);
+        EXPECT_GT(query.G(0, 0), 0.0);
+        EXPECT_NEAR(query.G(0, 0), unresolved, unresolved * 1e-14);
+        Matrix covariance;
+        model.calculateCovariance(query.R, covariance);
+        EXPECT_NEAR(covariance(1, 1), unresolved, unresolved * 1e-14);
+        Vector weights(2);
+        weights << 0.0, 1.0;
+        EXPECT_NEAR(model.functionalVariance(query.R, weights), unresolved,
+                    unresolved * 1e-14);
+    }
+}
+
+TEST(AtomicInducingPosteriorTest, CompleteRawGradientRowsAffectConditioning)
+{
+    auto data = observations();
+    AtomicInducingPosterior model;
+    model.prepare(data, descriptor, basis());
+    const Vector theta = parameters(model);
+    ASSERT_TRUE(model.fit(theta));
+    Observation original;
+    original.R = queryPositions();
+    model.calculatePotential(original);
+    data.G.col(2).array() += 0.7;
+    model.prepare(data, descriptor, basis());
+    ASSERT_TRUE(model.fit(theta));
+    Observation changed;
+    changed.R = original.R;
+    model.calculatePotential(changed);
+    EXPECT_GT((stack(changed) - stack(original)).norm(), 1e-3);
+    expectNear(stack(changed), denseReference(data, theta, changed.R).mean);
+}
+
+TEST(AtomicInducingPosteriorTest,
+     RejectedParametersAndPreparationClearFittedState)
+{
+    AtomicInducingPosterior model;
+    const auto data = observations();
+    model.prepare(data, descriptor, basis());
+    const Vector theta = parameters(model);
+    for (Eigen::Index index: {Eigen::Index(3), Eigen::Index(4)})
+        for (double invalid:
+             {-1000.0, 1000.0, std::numeric_limits<double>::infinity(),
+              std::numeric_limits<double>::quiet_NaN()}) {
+            ASSERT_TRUE(model.fit(theta));
+            Vector bad = theta;
+            bad(index) = invalid;
+            EXPECT_TRUE(std::isinf(model.evaluate(bad).value));
+            EXPECT_FALSE(model.fit(bad));
+            EXPECT_FALSE(model.built());
+            Observation query;
+            query.R = queryPositions();
+            EXPECT_THROW(model.calculatePotential(query), std::logic_error);
+        }
+    ASSERT_TRUE(model.fit(theta));
+    auto incomplete = data;
+    incomplete.G.conservativeResize(incomplete.G.rows(), 2);
+    EXPECT_THROW(model.prepare(incomplete, descriptor, basis()),
+                 std::invalid_argument);
+    EXPECT_FALSE(model.built());
+    EXPECT_EQ(model.observationCount(), 0);
+    model.prepare(data, descriptor, basis());
+    ASSERT_TRUE(model.fit(theta));
+    const auto broken = [](const Vector&) -> AtomicEnvironments {
+        throw std::runtime_error("descriptor failure");
+    };
+    EXPECT_THROW(model.prepare(data, broken, basis()), std::runtime_error);
+    EXPECT_FALSE(model.built());
+    EXPECT_EQ(model.inducingCount(), 0);
+}
+
+TEST(AtomicInducingPosteriorTest,
+     BasisIsOwnedAndRepreparationInvalidatesFactors)
+{
+    AtomicInducingPosterior model;
+    auto centers = basis();
+    model.prepare(observations(), descriptor, centers);
+    const Vector theta = parameters(model);
+    const auto reference = model.evaluate(theta);
+    centers.values.setConstant(100.0);
+    const auto repeated = model.evaluate(theta);
+    EXPECT_EQ(std::memcmp(&reference.value, &repeated.value, sizeof(double)),
+              0);
+    expectIdentical(reference.gradient, repeated.gradient);
+    ASSERT_TRUE(model.fit(theta));
+    auto singular = basis();
+    singular.values.row(2) = singular.values.row(0);
+    model.prepare(observations(), descriptor, singular);
+    EXPECT_FALSE(model.built());
+    EXPECT_FALSE(model.fit(theta));
+    EXPECT_FALSE(model.built());
+}
+
+TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
+{
+    struct RestoreThreads {
+        int value = Eigen::nbThreads();
+        ~RestoreThreads()
+        {
+            Eigen::setNbThreads(value);
+        }
+    } restore;
+    constexpr Eigen::Index dimensions = 192, centers = 96, atoms = 12;
+    const auto sparse = [](const Vector& x) {
+        AtomicEnvironments result;
+        result.atomic_numbers.assign(atoms, 78);
+        result.values.resize(atoms, 1);
+        result.jacobians.assign(atoms, Matrix::Zero(dimensions, 1));
+        for (Eigen::Index atom = 0; atom < atoms; ++atom) {
+            result.values(atom, 0) = 2.0 * atom + x(3 * atom);
+            result.jacobians[atom](3 * atom, 0) = 1.0;
+        }
+        return result;
+    };
+    Observation data;
+    data.R.resize(3, dimensions);
+    data.E.resize(1, 3);
+    data.E << 0.0, 0.2, -0.1;
+    data.G = Matrix::Zero(3, dimensions);
+    for (Eigen::Index row = 0; row < data.R.rows(); ++row)
+        for (Eigen::Index coordinate = 0; coordinate < dimensions; ++coordinate)
+            data.R(row, coordinate) = 0.01 * coordinate + 0.03 * row;
+    AtomicInducingPosterior::Basis inducing;
+    inducing.atomic_numbers.assign(centers, 78);
+    inducing.values = Vector::LinSpaced(centers, 0.0, 0.4 * (centers - 1));
+    AtomicInducingPosterior model;
+    model.prepare(data, sparse, inducing);
+    const Vector theta = model.initialParameters(1.3, {{78, 0.35}}, 0.17, 0.11);
+    Eigen::setNbThreads(1);
+    const auto single = model.evaluate(theta);
+    ASSERT_TRUE(model.fit(theta));
+    Observation expected;
+    expected.R = data.R;
+    model.calculatePotential(expected);
+    Eigen::setNbThreads(4);
+    const auto threaded = model.evaluate(theta);
+    EXPECT_EQ(std::memcmp(&single.value, &threaded.value, sizeof(double)), 0);
+    expectIdentical(single.gradient, threaded.gradient);
+    ASSERT_TRUE(model.fit(theta));
+    Observation actual;
+    actual.R = data.R;
+    model.calculatePotential(actual);
+    expectIdentical(actual.E, expected.E);
+    expectIdentical(actual.G, expected.G);
+}
+
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+void initializeMpi()
+{
+    static int argc = 0;
+    static char** argv = nullptr;
+    static gpr::MpiLifetime lifetime(argc, argv);
+}
+
+TEST(AtomicInducingPosteriorTest, ProcessPartitionsMatchLocalArithmeticExactly)
+{
+    initializeMpi();
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    for (Eigen::Index count: {1, 7, 37}) {
+        SCOPED_TRACE(count);
+        AtomicInducingPosterior local, distributed(world);
+        const auto data = observations(count);
+        local.prepare(data, descriptor, basis());
+        distributed.prepare(data, descriptor, basis());
+        const Vector theta = parameters(local);
+        const auto expected = local.evaluate(theta),
+                   actual = distributed.evaluate(theta);
+        EXPECT_EQ(std::memcmp(&expected.value, &actual.value, sizeof(double)),
+                  0);
+        EXPECT_EQ(std::memcmp(&expected.trace_penalty, &actual.trace_penalty,
+                              sizeof(double)),
+                  0);
+        expectIdentical(actual.gradient, expected.gradient);
+        ASSERT_TRUE(local.fit(theta));
+        ASSERT_TRUE(distributed.fit(theta));
+        Observation wanted, received;
+        wanted.R = received.R = queryPositions();
+        local.calculatePotential(wanted);
+        distributed.calculatePotential(received);
+        expectIdentical(received.E, wanted.E);
+        expectIdentical(received.G, wanted.G);
+        local.calculateVariance(wanted);
+        distributed.calculateVariance(received);
+        expectIdentical(received.E, wanted.E);
+        expectIdentical(received.G, wanted.G);
+        Matrix expected_covariance, actual_covariance;
+        local.calculateCovariance(wanted.R, expected_covariance);
+        distributed.calculateCovariance(received.R, actual_covariance);
+        expectIdentical(actual_covariance, expected_covariance);
+        if (world->view().rank == 0) {
+            // Queries on a collective fit do not require other participants.
+            distributed.calculatePotential(received);
+            distributed.calculateVariance(received);
+        }
+    }
+}
+
+TEST(AtomicInducingPosteriorTest, SingleParticipantFailureInvalidatesEveryFit)
+{
+    initializeMpi();
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    AtomicInducingPosterior model(world);
+    model.prepare(observations(), descriptor, basis());
+    const Vector theta = parameters(model);
+    ASSERT_TRUE(model.fit(theta));
+    Vector invalid = theta;
+    if (world->view().rank == 0)
+        invalid(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(model.fit(invalid));
+    EXPECT_FALSE(model.built());
+    const auto broken = [rank = world->view().rank](const Vector& x) {
+        if (rank == 0) throw std::runtime_error("descriptor failure");
+        return descriptor(x);
+    };
+    EXPECT_THROW(model.prepare(observations(), broken, basis()),
+                 std::runtime_error);
+    EXPECT_FALSE(model.built());
+    EXPECT_EQ(model.observationCount(), 0);
+}
+#endif
+}  // namespace
