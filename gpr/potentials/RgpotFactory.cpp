@@ -136,10 +136,12 @@ public:
         T result;
         if constexpr (std::is_same_v<T, std::string>) {
             if (value.getType() == capnp::DynamicValue::ENUM) {
-                KJ_IF_MAYBE(enumerant, value.as<capnp::DynamicEnum>().getEnumerant()) {
+                KJ_IF_MAYBE (enumerant,
+                             value.as<capnp::DynamicEnum>().getEnumerant()) {
                     result = enumerant->getProto().getName().cStr();
                 } else {
-                    throw std::invalid_argument("Unknown potential configuration enum");
+                    throw std::invalid_argument(
+                        "Unknown potential configuration enum");
                 }
             } else
                 result = value.as<capnp::Text>().cStr();
@@ -157,7 +159,6 @@ public:
 #endif
     }
 
-    void check() const { }
 #ifdef GPR_FACTORY_SCHEMA
     bool configured() const
     {
@@ -585,43 +586,8 @@ const std::vector<Entry>& entries()
         {"metatomic",
          {},
          [](const RgpotRequest& r, Parameters& p) {
-             rgpot::MetatomicConfig c;
-             c.model_path = p.get("model_path", r.model_path);
-             c.device = p.get("device", r.device);
-             c.length_unit = p.get("length_unit", c.length_unit);
-             c.extensions_directory =
-                 p.get("extensions_directory", c.extensions_directory);
-             c.check_consistency =
-                 p.get("check_consistency", c.check_consistency);
-             c.uncertainty_threshold =
-                 p.get("uncertainty_threshold", c.uncertainty_threshold);
-             c.dtype_override = p.get("dtype_override", c.dtype_override);
-             c.random_rotation = p.get("random_rotation", c.random_rotation);
-             c.n_symmetry_rotations =
-                 p.get("n_symmetry_rotations", c.n_symmetry_rotations);
-             c.so3_probe_scatter =
-                 p.get("so3_probe_scatter", c.so3_probe_scatter);
-             const auto determinism =
-                 p.get("torch_determinism", std::string("fast"));
-             if (determinism == "strict" || determinism == "deterministic")
-                 c.torch_determinism = rgpot::TorchDeterminismPolicy::Strict;
-             else if (determinism != "fast")
-                 throw std::invalid_argument(
-                     "torch_determinism must be fast or strict");
-             c.engine_path = p.get("engine_path", c.engine_path);
-             c.task_name = p.get("task_name", c.task_name);
-             c.charge = p.get("charge", c.charge);
-             c.spin = p.get("spin", c.spin);
-             c.attach_system_extras =
-                 p.get("attach_system_extras", c.attach_system_extras);
-             if (c.model_path.empty())
-                 throw std::invalid_argument(
-                     "--model is required for metatomic");
-             if (c.n_symmetry_rotations < 0)
-                 throw std::invalid_argument(
-                     "n_symmetry_rotations must be nonnegative");
-             positive(c.spin, "spin");
-             return std::make_unique<rgpot::MetatomicPot>(c);
+             return std::make_unique<rgpot::MetatomicPot>(
+                 makeRgpotMetatomicConfig(r));
          },
          "metatomic model"},
 #else
@@ -657,7 +623,6 @@ Instance construct(const RgpotRequest& request, Parameters& parameters)
             "native Cap'n Proto parameters require nwchem or cpmd on the "
             "direct path");
     auto result = entry->make(request, parameters);
-    parameters.check();
     return result;
 }
 }  // namespace
@@ -739,6 +704,44 @@ void applyRgpotConfig(RgpotRequest& request)
         request.spin = parameters.get("spin", request.spin);
     }
 }
+
+#ifdef RGPOT_HAS_METATOMIC
+rgpot::MetatomicConfig makeRgpotMetatomicConfig(const RgpotRequest& r)
+{
+    Parameters p(r);
+    rgpot::MetatomicConfig c;
+    c.model_path = p.get("model_path", r.model_path);
+    c.device = p.get("device", r.device);
+    c.length_unit = p.get("length_unit", c.length_unit);
+    c.extensions_directory =
+        p.get("extensions_directory", c.extensions_directory);
+    c.check_consistency = p.get("check_consistency", c.check_consistency);
+    c.uncertainty_threshold =
+        p.get("uncertainty_threshold", c.uncertainty_threshold);
+    c.dtype_override = p.get("dtype_override", c.dtype_override);
+    c.random_rotation = p.get("random_rotation", c.random_rotation);
+    c.n_symmetry_rotations =
+        p.get("n_symmetry_rotations", c.n_symmetry_rotations);
+    c.so3_probe_scatter = p.get("so3_probe_scatter", c.so3_probe_scatter);
+    const auto determinism = p.get("torch_determinism", std::string("fast"));
+    if (determinism == "strict" || determinism == "deterministic")
+        c.torch_determinism = rgpot::TorchDeterminismPolicy::Strict;
+    else if (determinism != "fast")
+        throw std::invalid_argument("torch_determinism must be fast or strict");
+    c.engine_path = p.get("engine_path", c.engine_path);
+    c.task_name = p.get("task_name", c.task_name);
+    c.charge = p.get("charge", c.charge);
+    c.spin = p.get("spin", c.spin);
+    c.attach_system_extras =
+        p.get("attach_system_extras", c.attach_system_extras);
+    if (c.model_path.empty())
+        throw std::invalid_argument("--model is required for metatomic");
+    if (c.n_symmetry_rotations < 0)
+        throw std::invalid_argument("n_symmetry_rotations must be nonnegative");
+    positive(c.spin, "spin");
+    return c;
+}
+#endif
 
 std::unique_ptr<rgpot::PotentialBase> makeRgpotPotential(
     const RgpotRequest& request)
