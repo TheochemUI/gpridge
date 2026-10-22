@@ -20,6 +20,7 @@ public:
       : configuration_(std::move(configuration)), metric_(std::move(metric)),box_(configuration_.cell) {
     gp_.initialize(parameters,configuration_);
     gp_.setPairLocalDirectionalTiles(pairLocalDirectional);
+    observationChartRadius_=.25*geometry::uniqueImageRadius(configuration_.cell);
   }
   // A closed native return belongs to the model independently of acceptance.
   std::vector<PotentialEvaluation> observeNativeBatch(
@@ -46,11 +47,12 @@ public:
       const Eigen::VectorXd x=metric_.physical(q[j]);
       if(!x.allFinite())throw std::invalid_argument("Finite physical native GP coordinates required");
       if(findPhysicalObservation(x,&pending)>=0) continue;
-      if(observationRadii_.empty())observationAnchor_=x;
+      if(before==0&&pending.empty())observationAnchor_=x;
       const auto row=before+static_cast<Eigen::Index>(pending.size());
       pending.push_back(x);source.push_back(j);
       observationScale_=std::max(observationScale_,x.cwiseAbs().maxCoeff());
-      observationRadii_.emplace(observationRadius(x),row);
+      if(inObservationChart(x))observationCoordinates_.emplace(x[0],row);
+      else outsideObservationChart_.push_back(row);
     }
     if(!pending.empty()) {
       Observation added;
@@ -230,33 +232,42 @@ private:
   bool hasPhysicalObservation(const Eigen::VectorXd& x) const {
     return findPhysicalObservation(x)>=0;
   }
-  double observationRadius(const Eigen::VectorXd& x) const {
-    return geometry::flatMinimumImageDisplacement(&box_,observationAnchor_,x).stableNorm();
+  bool inObservationChart(const Eigen::VectorXd& x) const {
+    if(!box_.periodic())return true;
+    if(!(observationChartRadius_>0.)||!std::isfinite(observationChartRadius_))return false;
+    for(Eigen::Index atom=0;atom<x.size();atom+=3)
+      if(!((x.segment<3>(atom)-observationAnchor_.segment<3>(atom)).stableNorm()<observationChartRadius_))return false;
+    return true;
   }
-  // Distance to an owned anchor is a scalar metric projection. Reverse
-  // triangle bounds a duplicate's radius difference by sqrt(d)*tolerance,
-  // including for skew and partially periodic cells through minimage.
-  // This only selects candidates: samePhysical owns the identity decision.
+  // Each chart point lies within one quarter of minimage's unique-image
+  // radius from the anchor, atom by atom. Two chart points therefore have
+  // raw displacements strictly within half that radius: their minimum image
+  // is Cartesian. One coordinate supplies a conservative search interval.
+  // Outside points use exhaustive matching, including translated images.
+  // samePhysical owns every identity decision and its original tolerance.
   Eigen::Index findPhysicalObservation(const Eigen::VectorXd& x,
       const std::vector<Eigen::VectorXd>* pending=nullptr) const {
-    if(observationRadii_.empty())return -1;
-    double scale=std::max({1.,observationScale_,x.cwiseAbs().maxCoeff()});
-    for(double entry:configuration_.cell)scale=std::max(scale,std::abs(entry));
-    const double radius=observationRadius(x);
-    scale=std::max(scale,radius);
-    const double eps=std::numeric_limits<double>::epsilon();
-    const double tolerance=std::max(1e-12,128*eps*scale);
-    const double width=std::sqrt(static_cast<double>(x.size()))*(tolerance+512*eps*scale);
-    const bool bounded=std::isfinite(radius)&&std::isfinite(width);
-    const auto begin=bounded?observationRadii_.lower_bound(std::nextafter(radius-width,-std::numeric_limits<double>::infinity())):observationRadii_.begin();
-    const auto end=bounded?observationRadii_.upper_bound(std::nextafter(radius+width,std::numeric_limits<double>::infinity())):observationRadii_.end();
+    const auto count=archive_.R.rows()+static_cast<Eigen::Index>(pending?pending->size():0);
+    if(count==0)return -1;
     Eigen::Index first=-1;
-    for(auto entry=begin;entry!=end;++entry){const auto row=entry->second;
-      if(first>=0&&row>=first)continue;
+    auto consider=[&](Eigen::Index row){
+      if(first>=0&&row>=first)return;
       const Eigen::VectorXd point=row<archive_.R.rows()?Eigen::VectorXd(archive_.R.row(row).transpose()):pending->at(row-archive_.R.rows());
       ++observationIdentityComparisons_;
       if(samePhysical(point,x))first=row;
+    };
+    if(!inObservationChart(x)){
+      for(Eigen::Index row=0;row<count;++row){consider(row);if(first>=0)break;}
+      return first;
     }
+    const double scale=std::max({1.,observationScale_,x.cwiseAbs().maxCoeff()});
+    const double eps=std::numeric_limits<double>::epsilon();
+    const double tolerance=std::max(1e-12,128*eps*scale);
+    const double width=std::nextafter(tolerance,std::numeric_limits<double>::infinity());
+    const auto begin=observationCoordinates_.lower_bound(std::nextafter(x[0]-width,-std::numeric_limits<double>::infinity()));
+    const auto end=observationCoordinates_.upper_bound(std::nextafter(x[0]+width,std::numeric_limits<double>::infinity()));
+    for(auto entry=begin;entry!=end;++entry)consider(entry->second);
+    for(const auto row:outsideObservationChart_)consider(row);
     return first;
   }
   bool samePhysical(const Eigen::VectorXd& previous,const Eigen::VectorXd& x) const {
@@ -271,8 +282,10 @@ private:
   geometry::PairBox box_;
   Observation observations_;
   Observation archive_;
-  std::multimap<double,Eigen::Index> observationRadii_;
+  std::multimap<double,Eigen::Index> observationCoordinates_;
+  std::vector<Eigen::Index> outsideObservationChart_;
   Eigen::VectorXd observationAnchor_;
+  double observationChartRadius_{};
   double observationScale_=1.;
   mutable std::size_t observationIdentityComparisons_{};
   Eigen::Index backgroundRows_{};

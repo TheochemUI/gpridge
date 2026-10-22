@@ -77,6 +77,7 @@ quantum_standalone = [
     ['gp_line_integral_acceptance', 'GPLineIntegralAcceptanceTest.cpp'],
     ['gp_line_integral_turning_acceptance', 'GPLineIntegralTurningAcceptanceTest.cpp'],
     ['gp_line_integral_periodicity', 'GPLineIntegralPeriodicityTest.cpp'],
+    ['gp_observation_index', 'GPObservationIndexTest.cpp'],
     ['gp_observation_membership', 'GPObservationMembershipTest.cpp'],
     ['gp_observation_preload', 'GPObservationPreloadTest.cpp'],
     ['gp_returned_batch', 'GPReturnedBatchTest.cpp'],
