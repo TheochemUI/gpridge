@@ -92,6 +92,7 @@ public:
         // native task record retains the force precision required by Newton.
         std::ifstream machine(directory/"point.ecce");bool preciseEnergy=false,preciseGradient=false;
         while(std::getline(machine,line)){
+            if(line.rfind("task_gradient%",0)!=0)continue;
             const std::string gradientKey="%begin%total gradient%",energyKey="%begin%total energy%";
             const auto gradientAt=line.find(gradientKey),energyAt=line.find(energyKey);
             if(energyAt!=std::string::npos){
