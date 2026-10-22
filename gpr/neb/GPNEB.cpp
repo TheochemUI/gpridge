@@ -6722,8 +6722,8 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
     } catch (const std::runtime_error&) {
         return preserve_inactive_images(positions + *effective_step);
     }
-    return preserve_inactive_images(trial.allFinite() ? trial
-                                                      : positions + *effective_step);
+    return preserve_inactive_images(
+        trial.allFinite() ? trial : positions + *effective_step);
 }
 
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
@@ -17138,8 +17138,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     path.setPeriodicCell(config.cell);
     if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
     path.setMolecularRigidMotion(config.remove_molecular_rigid_motion &&
-                                config.n_atoms >= 2 &&
-                                config.frozen_positions.size() == 0);
+                                 config.n_atoms >= 2 &&
+                                 config.frozen_positions.size() == 0);
     path.alignMolecularFrames();
     if (!config.has_initial_path) path.interpolateFromEndpoints();
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
