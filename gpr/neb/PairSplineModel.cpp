@@ -344,8 +344,8 @@ Eigen::MatrixXd PairSplineModel::hessian(const Eigen::VectorXd& x,
     const auto& list_ = ensureList(x, slot).pairs;
     // Atom -> first row of its block in H, or -1 when absent. Only whole
     // atoms are supported; a partial atom contributes its present rows.
-    std::vector<Eigen::Index> slot(static_cast<std::size_t>(x.size()), -1);
-    for (Eigen::Index k = 0; k < n; ++k) slot[static_cast<std::size_t>(dofs[k])] = k;
+    std::vector<Eigen::Index> row_of(static_cast<std::size_t>(x.size()), -1);
+    for (Eigen::Index k = 0; k < n; ++k) row_of[static_cast<std::size_t>(dofs[k])] = k;
     Eigen::Vector3d d;
     double r;
     for (const auto& p: list_) {
@@ -358,11 +358,11 @@ Eigen::MatrixXd PairSplineModel::hessian(const Eigen::VectorXd& x,
             (dphi / r) * (Eigen::Matrix3d::Identity() - nvec * nvec.transpose());
         const auto add = [&](int ai, int aj, double sign) {
             for (int a = 0; a < 3; ++a) {
-                const Eigen::Index ra = slot[static_cast<std::size_t>(3 * ai + a)];
+                const Eigen::Index ra = row_of[static_cast<std::size_t>(3 * ai + a)];
                 if (ra < 0) continue;
                 for (int c = 0; c < 3; ++c) {
                     const Eigen::Index rc =
-                        slot[static_cast<std::size_t>(3 * aj + c)];
+                        row_of[static_cast<std::size_t>(3 * aj + c)];
                     if (rc < 0) continue;
                     H(ra, rc) += sign * block(a, c);
                 }
