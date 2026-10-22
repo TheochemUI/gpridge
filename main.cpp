@@ -2967,14 +2967,16 @@ static int runGprd(int argc, char** argv)
                       << "\n";
         }
         pot::recordOraclePath(oracle_choice);
+        auto native_request = gpr::cli::potentialRequest(cli);
         if (oracle_choice.engine) {
             pot::EngineRequest request;
             request.potential = cli.potential;
-            request.model_path = cli.model_path;
-            request.device = cli.device;
-            request.task_name = cli.task_name;
-            request.charge = cli.uma_charge;
-            request.spin = cli.uma_spin;
+            request.model_path = native_request.model_path;
+            request.device = native_request.device;
+            request.task_name = native_request.task_name;
+            request.charge = native_request.charge;
+            request.spin = native_request.spin;
+            request.potential_config = native_request.config;
             request.library = cli.potential_library;
             request.engine_dir = cli.engine_dir;
             request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
@@ -3009,167 +3011,32 @@ static int runGprd(int argc, char** argv)
 #endif
             auto potential = pot::EnginePotential::wrap(engine);
             execute_search(potential);
-        } else if (cli.potential == "lj") {
-            rgpot::LJPot lj;
-            auto potential = pot::PotentialWrapper::from_rgpot(lj);
-            execute_search(potential);
-        } else if (cli.potential == "morse") {
-            rgpot::MorsePot morse;
-            auto potential = pot::PotentialWrapper::from_rgpot(morse);
-            execute_search(potential);
-#ifdef GPRD_HAS_FORTRAN_POTS
-        } else if (cli.potential == "eam_al") {
-            rgpot::fortranpots::EAMAlPot eam;
-            auto potential = pot::PotentialWrapper::from_rgpot(eam);
-            execute_search(potential);
-        } else if (cli.potential == "tersoff" ||
-                   cli.potential == "tersoff_si") {
-            rgpot::fortranpots::TersoffPot tersoff;
-            auto potential = pot::PotentialWrapper::from_rgpot(tersoff);
-            execute_search(potential);
-#endif
-        } else if (cli.potential == "cuh2") {
-#ifdef GPRD_HAS_RGPOT_CUH2
-            gprd::detail::CuH2Pot cuh2;
-            auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
-            execute_search(potential);
-#else
-            std::cerr << "Error: --potential cuh2 requires rgpot CuH2Pot.hpp\n";
-            mpi_lifetime.finalize();
-            return 1;
-#endif
-#ifdef RGPOT_HAS_XTB
-        } else if (cli.potential == "xtb" || cli.potential == "gfn2") {
-            rgpot::XTBPot xtb;
-            auto potential = pot::PotentialWrapper::from_rgpot(xtb);
-            execute_search(potential);
-        } else if (cli.potential == "gfnff") {
-            rgpot::XTBConfig cfg;
-            cfg.method = rgpot::GFNMethod::GFNFF;
-            rgpot::XTBPot xtb(cfg);
-            auto potential = pot::PotentialWrapper::from_rgpot(xtb);
-            execute_search(potential);
-#endif
-#ifdef RGPOT_HAS_METATOMIC
-        } else if (cli.potential == "metatomic") {
-            if (cli.model_path.empty()) {
-                std::cerr
-                    << "Error: --model required for metatomic potential\n";
-                return 1;
-            }
-            configureMetatomicTorchThreads();
-            rgpot::MetatomicConfig mcfg;
-            mcfg.model_path = cli.model_path;
-            mcfg.device = cli.device;
-            rgpot::MetatomicPot mpot(mcfg);
-            auto potential = pot::PotentialWrapper::from_rgpot(mpot);
-            execute_search(potential);
-#endif
-        } else if (cli.potential == "uma" || cli.potential == "omol") {
-#ifdef RGPOT_HAS_UMA
-            if (cli.model_path.empty()) {
-                std::cerr << "Error: --model required for uma/omol potential\n";
-                mpi_lifetime.finalize();
-                return 1;
-            }
-            // A package compiled for CPU extensions this host lacks would
-            // stop at its first force call with SIGILL.
-            try {
-                pot::requireAotiPackageRunsOnHost(cli.model_path);
-            } catch (const std::exception& error) {
-                std::cerr << "Error: " << error.what() << '\n';
-                mpi_lifetime.finalize();
-                return 1;
-            }
-            // Same reduction-order drift as the metatomic path: without
-            // this the model's forward pass varies between runs and the
-            // search reaches a different stationary point from the same
-            // input. 05_cpht returned saddle energies 3.5 eV apart on
-            // repeat runs of identical arguments.
-            configureMetatomicTorchThreads();
-            rgpot::UmaConfig ucfg;
-            ucfg.model_path = cli.model_path;
-            ucfg.device = cli.device;
-            ucfg.task_name = cli.task_name;
-            ucfg.charge = cli.uma_charge;
-            ucfg.spin = cli.uma_spin;
-            rgpot::UmaPot upot(ucfg);
-            auto potential = pot::PotentialWrapper::from_rgpot(upot);
-            execute_search(potential);
-#else
-            std::cerr << "Error: --potential uma/omol requires rgpot UmaPot "
-                         "(-DRGPOT_HAS_UMA)\n";
-            mpi_lifetime.finalize();
-            return 1;
-#endif
-#ifdef GPRD_HAS_RGPOT_NWCHEM
-        } else if (cli.potential == "nwchem") {
-#ifndef USE_CAPNP
-            std::cerr
-                << "Error: --potential nwchem requires -Duse_capnp=true\n";
-            mpi_lifetime.finalize();
-            return 1;
-#else
-            const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
-            ::capnp::MallocMessageBuilder msg;
-            auto params = msg.initRoot<::NWChemParams>();
-            params.setBasis(cli.nwchem_basis);
-            params.setTheory(recipe.theory);
-            params.setScfType(recipe.scf_type);
-            params.setCharge(cli.nwchem_charge);
-            params.setMultiplicity(cli.nwchem_multiplicity);
-            if (!recipe.dft_input_block.empty()) {
-                auto blocks = params.initInputBlocks(1);
-                blocks.set(0, recipe.dft_input_block);
-            }
-
-            rgpot::NWChemPot nwp(params.asReader());
-            if (!nwp.available()) {
-                std::cerr
-                    << "Error: NWChemPot unavailable; set NWCHEMC_LIBRARY "
-                       "(or RGPOT_NWCHEMC_ENGINE) to libnwchemc.so\n";
-                mpi_lifetime.finalize();
-                return 1;
-            }
-            auto potential = pot::PotentialWrapper::from_rgpot(nwp);
-            try {
-                execute_search(potential);
-            } catch (const std::exception& ex) {
-                std::cerr << "Error: NWChem potential evaluation failed: "
-                          << ex.what() << '\n';
-                mpi_lifetime.finalize();
-                return 2;
-            }
-#endif
-#endif
-#ifdef GPRN_HAS_MOPAC
-        } else if (cli.potential == "mopac") {
-            rgpot::MOPACPot::Config mcfg;
-            mcfg.charge = cli.mopac_charge;
-            mcfg.spin = cli.mopac_spin;
-            mcfg.model = cli.mopac_model;
-            try {
-                rgpot::MOPACPot mpot(mcfg);
-                if (!mpot.available()) {
-                    std::cerr << "Error: MOPACPot unavailable; set "
-                                 "MOPACC_LIBRARY (or RGPOT_MOPACC_ENGINE) to "
-                                 "libmopacc.so\n";
-                    mpi_lifetime.finalize();
-                    return 1;
-                }
-                auto potential = pot::PotentialWrapper::from_rgpot(mpot);
-                execute_search(potential);
-            } catch (const std::exception& ex) {
-                std::cerr << "Error: MOPAC potential failed: " << ex.what()
-                          << '\n';
-                mpi_lifetime.finalize();
-                return 2;
-            }
-#endif
         } else {
-            std::cerr << "Unknown potential: " << cli.potential << "\n";
-            mpi_lifetime.finalize();
-            return 1;
+#ifdef USE_CAPNP
+            if (native_request.potential == "nwchem" && native_request.config.empty()) {
+                const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
+                ::capnp::MallocMessageBuilder message;
+                auto params = message.initRoot<::PotentialConfig>().initNwchem();
+                params.setBasis(cli.nwchem_basis);
+                params.setTheory(recipe.theory);
+                params.setScfType(recipe.scf_type);
+                params.setCharge(cli.nwchem_charge);
+                params.setMultiplicity(cli.nwchem_multiplicity);
+                if (!recipe.dft_input_block.empty())
+                    params.initInputBlocks(1).set(0, recipe.dft_input_block);
+                auto words = capnp::messageToFlatArray(message);
+                const auto bytes = words.asBytes();
+                native_request.config.assign(bytes.begin(), bytes.end());
+            }
+#endif
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+            if (native_request.potential == "uma" || native_request.potential == "omol" ||
+                native_request.potential == "metatomic")
+                configureMetatomicTorchThreads();
+#endif
+            std::shared_ptr<rgpot::PotentialBase> backend = pot::makeRgpotPotential(native_request);
+            auto potential = pot::PotentialWrapper::from_rgpot(std::move(backend));
+            execute_search(potential);
         }
 #else
         std::cerr << "Error: --pos requires building with -Duse_readcon=true\n";

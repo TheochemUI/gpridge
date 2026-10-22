@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include "AotiPackageIsa.h"
+#include "RgpotFactory.h"
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/Sha256.h"
@@ -353,6 +354,39 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
         return false;
     }
 #ifdef GPR_ENGINE_REGISTRY_SCHEMA
+    if (!request.potential_config.empty()) {
+        try {
+            binding.config =
+                potentialConfigArm(request.potential_config, request.potential);
+            if (!binding.config.empty()) {
+                switch (entry->arm) {
+                    case Arm::Uma:
+                        binding.params_arm = "UmaParams";
+                        break;
+                    case Arm::Metatomic:
+                        binding.params_arm = "MetatomicParams";
+                        break;
+                    case Arm::Cpmd:
+                        binding.params_arm = "CPMDParams";
+                        break;
+                    case Arm::Lammps:
+                        binding.params_arm = "LammpsParams";
+                        break;
+                    default:
+                        err =
+                            "The selected engine does not accept native "
+                            "constructor settings; use --oracle-path direct";
+                        return false;
+                }
+                if (entry->arm == Arm::Uma)
+                    requireAotiPackageRunsOnHost(request.model_path);
+                return true;
+            }
+        } catch (const std::exception& error) {
+            err = error.what();
+            return false;
+        }
+    }
     capnp::MallocMessageBuilder message;
     switch (entry->arm) {
         case Arm::Uma: {
