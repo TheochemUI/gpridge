@@ -62,6 +62,8 @@ enum class NEBMode {
     OIE,       // One Image Evaluated per iteration (GP-accelerated)
     GP_AIE,    // GP inner relaxation, then oracle every interior image.
     GP_OIE,  // GP inner relaxation, then one oracle eval at the selected image.
+    GP_LOCAL,  // True-force band steps; a Cartesian GP over the atoms that
+               // carry the path motion polishes them between oracle sweeps.
 };
 
 /**
@@ -810,6 +812,24 @@ struct GPNEBConfig {
     /// the force tolerance as well (stricter than the eight-image reference
     /// band, which carries the same leak); the leak is always reported.
     bool band_leak_bound = false;
+    // -- GP_LOCAL: local Cartesian polish between true-force band steps --
+    // Atoms whose endpoint displacement reaches this fraction of the largest
+    // endpoint displacement form the polished set.
+    double gp_local_fraction = 0.1;
+    // Moving atoms within this distance of a selected atom join the set
+    // (0 keeps the displacement selection alone).
+    double gp_local_radius = 0.0;
+    // Retained observations in the local model; older ones leave first.
+    int gp_local_window = 48;
+    // Largest displacement of a polished image from the band step that
+    // preceded the polish, per image, in the local subspace (Angstrom).
+    double gp_local_trust = 0.3;
+    // Inner quasi-Newton iterations of one polish.
+    int gp_local_inner_max = 60;
+    // Marginal-likelihood iterations per outer refit (0 keeps the seed).
+    int gp_local_refit_iters = 6;
+    // Polish exit: local band force below this multiple of conv_tol.
+    double gp_local_inner_tol_factor = 0.3;
     double lbfgs_max_move = 0.1;  // GP-OIE band L-BFGS max per-atom
                                   // Cartesian displacement, Angstrom.
                                   // Unweighted: not eOn's mass-weighted
@@ -1090,6 +1110,14 @@ struct GPNEBConfig {
 };
 
 namespace detail {
+
+/// Coordinates of the atoms whose endpoint displacement reaches `fraction`
+/// of the largest endpoint displacement, grown by every atom within
+/// `radius` of a selected one. Inputs of a length not divisible by three
+/// select single coordinates. No endpoint motion selects every coordinate.
+std::vector<Eigen::Index> selectLocalPolishDofs(const Eigen::VectorXd& initial,
+                                                const Eigen::VectorXd& final_state,
+                                                double fraction, double radius);
 
 class BandRelaxationEngine;
 
