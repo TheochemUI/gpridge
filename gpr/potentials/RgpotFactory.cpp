@@ -52,7 +52,7 @@
 #ifdef RGPOT_HAS_SKALA
 #include "rgpot/SkalaPot/SkalaPot.hpp"
 #endif
-#if defined(RGPOT_HAS_MOPAC_FRONTEND) || defined(GPRN_HAS_MOPAC)
+#if __has_include("rgpot/MOPACPot/MOPACPot.hpp")
 #define GPR_FACTORY_MOPAC 1
 #include "rgpot/MOPACPot/MOPACPot.hpp"
 #endif
@@ -66,7 +66,7 @@
 #define GPR_FACTORY_NWCHEM 1
 #include "rgpot/NWChemPot/NWChemPot.hpp"
 #endif
-#ifdef RGPOT_HAS_CPMD_FRONTEND
+#if __has_include("rgpot/CPMDPot/CPMDPot.hpp")
 #define GPR_FACTORY_CPMD 1
 #include "rgpot/CPMDPot/CPMDPot.hpp"
 #endif
@@ -107,6 +107,15 @@ public:
                                             "' does not match --potential " +
                                             request.potential);
             values_ = dynamic.get(*field).as<capnp::DynamicStruct>();
+            if (arm == "xtb" && request.potential != "xtb" &&
+                request.potential != root_.getXtb().getMethod().cStr())
+                throw std::invalid_argument(
+                    "xTB method conflicts with --potential alias; use "
+                    "--potential xtb to select the method from PotentialConfig");
+            if (arm == "metatomic" && root_.getMetatomic().getOutputs().size())
+                throw std::invalid_argument(
+                    "The metatomic oracle requests energy and its forces; "
+                    "custom PotentialConfig outputs are not supported");
             configured_ = true;
             return;
         }
@@ -521,7 +530,11 @@ const std::vector<Entry>& entries()
         {"nwchem",
          {},
          [](const RgpotRequest& r, Parameters& p) {
-             return nativeParams<::NWChemParams, rgpot::NWChemPot>(r, p);
+             auto result = nativeParams<::NWChemParams, rgpot::NWChemPot>(r, p);
+             if (!static_cast<rgpot::NWChemPot&>(*result).available())
+                 throw std::runtime_error(
+                     "NWChem unavailable: set NWCHEMC_LIBRARY to libnwchemc.so");
+             return result;
          },
          "libnwchemc.so; native NWChemParams"},
 #else
