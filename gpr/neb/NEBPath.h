@@ -229,8 +229,8 @@ public:
     /** The automatic whole-band measure is the Euclidean image norm. */
     double nebForceMagnitude(int i) const
     {
-        return gpr::forceNorm(neb_forces_[i], convergence_force_norm_.value_or(
-            ConvergenceNormType::L2_NORM));
+        if (!convergence_force_norm_) return neb_forces_[i].norm();
+        return gpr::forceNorm(neb_forces_[i], *convergence_force_norm_);
     }
 
     /**
