@@ -287,25 +287,12 @@ Instance expression(const RgpotRequest&, Parameters& parameters)
 
 #if defined(GPR_FACTORY_NWCHEM) || defined(GPR_FACTORY_CPMD)
 template <class Message, class Backend>
-Instance nativeParams(const RgpotRequest& request, Parameters& parameters)
+Instance nativeParams(const RgpotRequest&, Parameters& parameters)
 {
     if (parameters.configured())
         return std::make_unique<Backend>(parameters.values().as<Message>());
-    if (request.native_parameters.empty()) {
-        capnp::MallocMessageBuilder message;
-        return std::make_unique<Backend>(
-            message.initRoot<Message>().asReader());
-    }
-    if (request.native_parameters.size() % sizeof(capnp::word) != 0)
-        throw std::invalid_argument(
-            "native potential parameters are not a Cap'n Proto word array");
-    std::vector<capnp::word> words(request.native_parameters.size() /
-                                   sizeof(capnp::word));
-    std::memcpy(words.data(), request.native_parameters.data(),
-                request.native_parameters.size());
-    capnp::FlatArrayMessageReader reader(
-        kj::arrayPtr(words.data(), words.size()));
-    return std::make_unique<Backend>(reader.getRoot<Message>());
+    capnp::MallocMessageBuilder message;
+    return std::make_unique<Backend>(message.initRoot<Message>().asReader());
 }
 #endif
 
@@ -359,6 +346,10 @@ const std::vector<Entry>& entries()
              rgpot::ZBLConfig c;
              c.cut_inner = p.get("cut_inner", c.cut_inner);
              c.cut_global = p.get("cut_global", c.cut_global);
+             positive(c.cut_inner, "cut_inner");
+             if (!(c.cut_global > c.cut_inner))
+                 throw std::invalid_argument(
+                     "ZBL cut_global must exceed cut_inner");
              return std::make_unique<rgpot::ZBLPot>(c);
          },
          ""},
@@ -617,11 +608,6 @@ Instance construct(const RgpotRequest& request, Parameters& parameters)
     if (!entry->make)
         throw std::invalid_argument("potential '" + request.potential +
                                     "' requires " + entry->requirement);
-    if (!request.native_parameters.empty() && request.potential != "nwchem" &&
-        request.potential != "cpmd")
-        throw std::invalid_argument(
-            "native Cap'n Proto parameters require nwchem or cpmd on the "
-            "direct path");
     auto result = entry->make(request, parameters);
     return result;
 }

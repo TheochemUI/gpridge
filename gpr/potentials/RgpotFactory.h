@@ -35,8 +35,6 @@ struct RgpotRequest {
     std::string xc;
     int molecular_charge = 0;
     int multiplicity = 1;
-    /// Serialized NWChemParams or CPMDParams, preserving the native schema.
-    std::vector<unsigned char> native_parameters;
 };
 
 struct RgpotBackend {
