@@ -52,6 +52,30 @@ hyperparameter_iteration_limit_test = executable(
 test('test_hyperparameter_iteration_limit', hyperparameter_iteration_limit_test,
     suite: 'gp', env: test_env, timeout: 120)
 
+if get_option('use_readcon') and host_machine.system() == 'linux'
+    readcon_native = readcon_proj.get_variable('readcon_cargo')
+    readcon_round_trip_test = executable(
+        'test_readcon_repeated_round_trip',
+        '../bench/quantum/ReadconRepeatedRoundTripTest.cpp',
+        dependencies: [gpr_optim_dep, readcon_dep],
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+    )
+    test(
+        'test_readcon_repeated_round_trip',
+        find_program('sh'),
+        args: [
+            files('../bench/quantum/run_readcon_round_trips.sh'),
+            readcon_round_trip_test,
+            readcon_native[0],
+        ],
+        depends: readcon_native,
+        suite: 'quantum',
+        env: test_env,
+        timeout: 120,
+    )
+endif
+
 quantum_standalone = [
     ['segments', 'GaussianSegmentsTest.cpp'],
     ['molecular_ring_rate', 'MolecularRingRateTest.cpp'],
