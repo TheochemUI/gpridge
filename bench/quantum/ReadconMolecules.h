@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <readcon-core.h>
+#include <Eigen/Core>
+#include <dlfcn.h>
+#include <cstdint>
+#include <stdexcept>
+#include <vector>
+namespace gpr::quantum::bench {
+struct Molecule {
+    Eigen::VectorXd positions, masses;
+    std::vector<int> numbers;
+};
+// readcon owns file-format parsing and atomic identity. The caller supplies
+// the explicit coordinate conversion because XYZ comments have varied units.
+inline std::vector<Molecule> readMolecules(const char* library, const char* path,
+                                         double coordinateScale) {
+    void* handle = dlopen(library, RTLD_NOW | RTLD_LOCAL);
+    if (!handle) throw std::runtime_error("Cannot load readcon geometry reader");
+    struct Library {void* p; ~Library(){dlclose(p);}} guard{handle};
+    auto read = reinterpret_cast<decltype(&readcon::rkr_read_all_frames_n_threads)>(dlsym(handle,"rkr_read_all_frames_n_threads"));
+    auto release = reinterpret_cast<decltype(&readcon::free_rkr_frame_array)>(dlsym(handle,"free_rkr_frame_array"));
+    auto view = reinterpret_cast<decltype(&readcon::rkr_frame_to_c_frame)>(dlsym(handle,"rkr_frame_to_c_frame"));
+    auto freeView = reinterpret_cast<decltype(&readcon::free_c_frame)>(dlsym(handle,"free_c_frame"));
+    if(!read||!release||!view||!freeView)throw std::runtime_error("Incomplete readcon geometry interface");
+    std::uintptr_t count=0;auto frames=read(path,&count,1);
+    if(!frames||count==0)throw std::runtime_error("Cannot read molecular geometry");
+    struct Frames {decltype(frames) p;std::uintptr_t n;decltype(release) free;~Frames(){free(p,n);}} owner{frames,count,release};
+    std::vector<Molecule> result;
+    for(std::uintptr_t j=0;j<count;++j){
+        auto* frame=view(frames[j]);if(!frame)throw std::runtime_error("Cannot export molecular geometry");
+        struct View {decltype(frame) p;decltype(freeView) free;~View(){free(p);}} copy{frame,freeView};
+        Molecule molecule;molecule.positions.resize(3*frame->num_atoms);molecule.masses.resize(3*frame->num_atoms);
+        for(std::size_t atom=0;atom<frame->num_atoms;++atom){
+            const auto& a=frame->atoms[atom];molecule.numbers.push_back(a.atomic_number);
+            molecule.positions.segment<3>(3*atom)=coordinateScale*Eigen::Vector3d(a.x,a.y,a.z);
+            molecule.masses.segment<3>(3*atom).setConstant(a.mass);
+        }
+        if(!molecule.positions.allFinite()||!molecule.masses.allFinite()||
+           !(molecule.masses.array()>0).all())throw std::runtime_error("Invalid molecular coordinates or masses");
+        result.push_back(std::move(molecule));
+    }
+    return result;
+}
+}
