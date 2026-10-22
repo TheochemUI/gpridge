@@ -313,6 +313,37 @@ private:
     Concurrency& state_;
 };
 
+class SerialInstancePotential : public SerialPotential {
+public:
+    using SerialPotential::SerialPotential;
+    rgpot::PotCaps caps() const noexcept override
+    {
+        return {.reentrancy = rgpot::Reentrancy::PerInstance};
+    }
+};
+
+TEST(RgpotFactory, SharedBackendAliasesKeepTheSameInstanceLock)
+{
+    Concurrency state;
+    std::barrier start(2);
+    std::shared_ptr<rgpot::PotentialBase> backend =
+        std::make_shared<SerialInstancePotential>(state);
+    auto first_wrapper = pot::PotentialWrapper::from_rgpot(backend);
+    auto second_wrapper = pot::PotentialWrapper::from_rgpot(backend);
+    auto run = [&](pot::PotentialWrapper& wrapper) {
+        double positions[6]{}, forces[6]{}, energy = 0;
+        start.arrive_and_wait();
+        for (int i = 0; i < 20; ++i)
+            wrapper.force(2, positions, species, forces, &energy, nullptr, cell);
+    };
+    std::thread first(run, std::ref(first_wrapper));
+    std::thread second(run, std::ref(second_wrapper));
+    first.join();
+    second.join();
+    EXPECT_EQ(state.maximum.load(), 1);
+    EXPECT_EQ(state.active.load(), 0);
+}
+
 TEST(RgpotFactory, ProcessSerialCapabilitySerializesSeparateInstances)
 {
     Concurrency state;
