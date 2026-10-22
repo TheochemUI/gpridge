@@ -641,6 +641,36 @@ TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
 }
 
 #ifdef USE_READCON
+TEST(GprnCliTest, MolecularRigidMotionPolicyRespectsThePhysicalFrame)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+    auto cli = parseCli(argv.size(), argv.data());
+    LoadedFrame molecule;
+    molecule.atomic_numbers = {1, 8, 1};
+    molecule.moving_atoms = {1, 1, 1};
+    gpr::neb::GPNEBConfig config;
+    EXPECT_FALSE(config.remove_molecular_rigid_motion);
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_TRUE(config.remove_molecular_rigid_motion);
+
+    molecule.has_cell = true;
+    for (const int axis: {0, 4, 8}) molecule.box[axis] = 30.0;
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_FALSE(config.remove_molecular_rigid_motion);
+    cli.gp_nonperiodic = true;
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_TRUE(config.remove_molecular_rigid_motion);
+
+    molecule.any_fixed = true;
+    molecule.moving_atoms[0] = 0;
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_FALSE(config.remove_molecular_rigid_motion);
+}
+
 TEST(GprnCliTest, ChemicalTypesPreserveTheSelectedChartAndHeatComponents)
 {
     std::array<char*, 11> argv = {
