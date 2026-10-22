@@ -13045,6 +13045,118 @@ TEST(ActivePosteriorTest, MinimumModeRefitRejectsStaleTrustReport)
     EXPECT_GE(PhaseTimers::variance_count - before, 2);
 }
 
+TEST(ActivePosteriorTest, MinimumModeRefitRejectsChangedVariancePolicy)
+{
+    enum class Policy {
+        Convention,
+        SubsetCount,
+        ForcedIds,
+        VirtualNoise,
+        VirtualReplacement,
+        VirtualClear,
+        RobustNoise,
+        RobustReplacement,
+        RobustClear,
+        InvalidRobustClear
+    };
+    for (const auto policy:
+         {Policy::Convention, Policy::SubsetCount, Policy::ForcedIds,
+          Policy::VirtualNoise, Policy::VirtualReplacement, Policy::VirtualClear,
+          Policy::RobustNoise, Policy::RobustReplacement, Policy::RobustClear,
+          Policy::InvalidRobustClear}) {
+        SCOPED_TRACE(static_cast<int>(policy));
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setActivePosteriorRefits(true);
+        Observation training = activePosteriorTraining();
+        training.E *= -1.0;
+        training.G *= -1.0;
+        model.updateModelWithFullData(training);
+        model.markHyperparametersFitted();
+        ASSERT_TRUE(model.isDecomposedSuccessfully());
+
+        Observation measured;
+        measured.R.resize(2, 6);
+        measured.R.row(0) = h2ZblPositions(1.01);
+        measured.R.row(1) = h2ZblPositions(1.17);
+        auto& likelihood = model.getLikGaussian();
+        if (policy == Policy::VirtualReplacement ||
+            policy == Policy::VirtualClear)
+            likelihood.setVirtualGeometryNoise(measured.R, 0.05);
+        if (policy == Policy::RobustReplacement ||
+            policy == Policy::RobustClear || policy == Policy::InvalidRobustClear)
+            likelihood.setGeometryExtraNoise(
+                measured.R, Eigen::VectorXd::Constant(measured.R.rows(), 0.05));
+        model.calculatePotentialDispatched(measured);
+        GaussianProcessRegression::RefitTrustReport report;
+        double initial_sd = 0.0;
+        ASSERT_NE(model.measuredRowsAgreeWithPosterior(
+                      measured, ConvergenceNormType::L2_NORM, nullptr,
+                      &initial_sd, nullptr, 1.0, &report),
+                  GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+        const auto epoch = model.factorEpoch();
+        switch (policy) {
+            case Policy::Convention:
+                model.setVarianceConvention(
+                    GaussianProcessRegression::VarianceConvention::Latent);
+                break;
+            case Policy::SubsetCount:
+                model.setVarianceSubsetConfigurations(1);
+                break;
+            case Policy::ForcedIds:
+                model.setVarianceSubsetConfigurationIds({0, 2});
+                break;
+            case Policy::VirtualNoise:
+            case Policy::VirtualReplacement:
+                likelihood.setVirtualGeometryNoise(measured.R, 0.1);
+                break;
+            case Policy::VirtualClear:
+                likelihood.setVirtualGeometryNoise(Coord{}, 0.0);
+                break;
+            case Policy::RobustNoise:
+            case Policy::RobustReplacement:
+                likelihood.setGeometryExtraNoise(
+                    measured.R, Eigen::VectorXd::Constant(measured.R.rows(), 0.1));
+                break;
+            case Policy::RobustClear:
+                likelihood.setGeometryExtraNoise(Coord{}, Eigen::VectorXd{});
+                break;
+            case Policy::InvalidRobustClear:
+                likelihood.setGeometryExtraNoise(measured.R, Eigen::VectorXd{});
+                break;
+        }
+        EXPECT_EQ(model.factorEpoch(), epoch);
+        double current_sd = 0.0;
+        ASSERT_NE(model.measuredRowsAgreeWithPosterior(
+                      measured, ConvergenceNormType::L2_NORM, nullptr,
+                      &current_sd),
+                  GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+        ASSERT_GT(current_sd, 0.0);
+        if (policy == Policy::Convention || policy == Policy::VirtualClear ||
+            policy == Policy::RobustClear || policy == Policy::InvalidRobustClear)
+            EXPECT_LT(current_sd, initial_sd);
+        if (policy == Policy::VirtualNoise ||
+            policy == Policy::VirtualReplacement || policy == Policy::RobustNoise ||
+            policy == Policy::RobustReplacement)
+            EXPECT_GT(current_sd, initial_sd);
+
+        for (const double tolerance: {0.5 * current_sd, 2.0 * initial_sd}) {
+            SCOPED_TRACE(tolerance);
+            const bool expected = model.configureMinimumModeRefit(
+                measured, tolerance, ConvergenceNormType::L2_NORM);
+            const bool expected_active = model.hasPendingActivePosteriorRefit();
+            const bool expected_residual = model.hasPendingResidualModelRefit();
+            const auto before = PhaseTimers::variance_count;
+            const bool actual = model.configureMinimumModeRefit(
+                measured, tolerance, ConvergenceNormType::L2_NORM, &report);
+            EXPECT_EQ(PhaseTimers::variance_count - before, 2);
+            EXPECT_EQ(actual, expected);
+            EXPECT_EQ(model.hasPendingActivePosteriorRefit(), expected_active);
+            EXPECT_EQ(model.hasPendingResidualModelRefit(), expected_residual);
+        }
+    }
+}
+
 TEST(ActivePosteriorTest, MinimumModeRefitChecksEveryAcquiredForce)
 {
     GaussianProcessRegression model;
