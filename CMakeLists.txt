@@ -672,6 +672,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_symmetric_covariance_cholesky tests/gpr/ml/gp/SymmetricCovarianceCholeskyTest.cpp)
     gpr_add_test(test_covariance_equilibration tests/gpr/linalg/CovarianceEquilibrationTest.cpp)
     gpr_add_test(test_rgpot_wrapper tests/gpr/potentials/RgpotWrapperTest.cpp)
+    gpr_add_test(test_rgpot_factory tests/gpr/potentials/RgpotFactoryTest.cpp)
     gpr_add_test(test_neb tests/gpr/neb/NEBPathTest.cpp)
     gpr_add_test(test_gpneb
         tests/gpr/neb/GPNEBConfigTest.cpp
