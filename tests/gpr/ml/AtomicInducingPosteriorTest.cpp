@@ -353,9 +353,11 @@ TEST(AtomicInducingPosteriorTest, SupportedRowsPreserveTheCompletePosterior)
                       supportedDescriptor);
     dense.prepare(data, descriptor, basis(), 1e-5);
     EXPECT_EQ(supported.observationCount(), data.R.rows() * 4);
-    EXPECT_EQ(supported.cachedJacobianElements(), dense.cachedJacobianElements());
+    EXPECT_EQ(supported.cachedJacobianElements(),
+              dense.cachedJacobianElements());
     const Vector theta = parameters(dense);
-    const auto actual = supported.evaluate(theta), expected = dense.evaluate(theta);
+    const auto actual = supported.evaluate(theta),
+               expected = dense.evaluate(theta);
     EXPECT_EQ(actual.value, expected.value);
     EXPECT_EQ(actual.trace_penalty, expected.trace_penalty);
     expectIdentical(actual.gradient, expected.gradient);
@@ -385,7 +387,8 @@ TEST(AtomicInducingPosteriorTest, SupportedRowsPreserveTheCompletePosterior)
               dense.inverseCartesianLengthScale(b.R.row(0).transpose()));
 }
 
-TEST(AtomicInducingPosteriorTest, SupportedRowsRejectInvalidLayoutsAndClearState)
+TEST(AtomicInducingPosteriorTest,
+     SupportedRowsRejectInvalidLayoutsAndClearState)
 {
     const auto data = observations();
     AtomicInducingPosterior model;
@@ -396,12 +399,24 @@ TEST(AtomicInducingPosteriorTest, SupportedRowsRejectInvalidLayoutsAndClearState
         const auto broken = [fault](const Vector& x) {
             auto result = supportedDescriptor(x);
             switch (fault) {
-                case 0: ++result.dimensions; break;
-                case 1: result.support.pop_back(); break;
-                case 2: result.support[0].push_back(2); break;
-                case 3: result.support[0][1] = result.support[0][0]; break;
-                case 4: result.support[0][1] = x.size(); break;
-                case 5: result.support[0][0] = -1; break;
+                case 0:
+                    ++result.dimensions;
+                    break;
+                case 1:
+                    result.support.pop_back();
+                    break;
+                case 2:
+                    result.support[0].push_back(2);
+                    break;
+                case 3:
+                    result.support[0][1] = result.support[0][0];
+                    break;
+                case 4:
+                    result.support[0][1] = x.size();
+                    break;
+                case 5:
+                    result.support[0][0] = -1;
+                    break;
                 case 6:
                     result.jacobians[0](0, 0) =
                         std::numeric_limits<double>::quiet_NaN();
@@ -409,8 +424,9 @@ TEST(AtomicInducingPosteriorTest, SupportedRowsRejectInvalidLayoutsAndClearState
             }
             return result;
         };
-        EXPECT_THROW(model.prepare(data, {}, basis(), 0.0, std::nullopt, {},
-                                   broken), std::invalid_argument);
+        EXPECT_THROW(
+            model.prepare(data, {}, basis(), 0.0, std::nullopt, {}, broken),
+            std::invalid_argument);
         EXPECT_FALSE(model.built());
         EXPECT_EQ(model.observationCount(), 0);
     }
@@ -1202,7 +1218,8 @@ TEST(AtomicInducingPosteriorTest, SupportedRowsPreserveProcessPartitions)
     distributed.prepare(data, {}, basis(), 0.0, std::nullopt, {},
                         supportedDescriptor);
     const Vector theta = parameters(local);
-    const auto expected = local.evaluate(theta), actual = distributed.evaluate(theta);
+    const auto expected = local.evaluate(theta),
+               actual = distributed.evaluate(theta);
     EXPECT_EQ(actual.value, expected.value);
     EXPECT_EQ(actual.trace_penalty, expected.trace_penalty);
     expectIdentical(actual.gradient, expected.gradient);
@@ -1219,8 +1236,9 @@ TEST(AtomicInducingPosteriorTest, SupportedRowsPreserveProcessPartitions)
         if (rank == 0) result.support[0][0] = -1;
         return result;
     };
-    EXPECT_THROW(distributed.prepare(data, {}, basis(), 0.0, std::nullopt, {},
-                                     broken), std::exception);
+    EXPECT_THROW(
+        distributed.prepare(data, {}, basis(), 0.0, std::nullopt, {}, broken),
+        std::exception);
     EXPECT_FALSE(distributed.built());
     EXPECT_EQ(distributed.observationCount(), 0);
 }
