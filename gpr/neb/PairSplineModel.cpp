@@ -128,8 +128,9 @@ void PairSplineModel::radial(double r, double& phi, double& dphi,
     }
 }
 
-void PairSplineModel::rebuildList(const Eigen::VectorXd& x) const
+void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
 {
+    auto& list_ = list.pairs;
     list_.clear();
     const double reach = r_cut_ + skin_;
     const double reach2 = reach * reach;
@@ -151,20 +152,26 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x) const
                              d - (xi - xj)});
         }
     }
-    list_positions_ = x;
+    list.positions = x;
 }
 
-void PairSplineModel::ensureList(const Eigen::VectorXd& x) const
+PairSplineModel::List& PairSplineModel::ensureList(const Eigen::VectorXd& x,
+                                                   int slot) const
 {
-    if (list_positions_.size() == x.size()) {
+    if (slot < 0) slot = 0;
+    if (static_cast<int>(lists_.size()) <= slot)
+        lists_.resize(static_cast<std::size_t>(slot) + 1);
+    List& list = lists_[static_cast<std::size_t>(slot)];
+    if (list.positions.size() == x.size()) {
         double moved = 0.0;
         for (Eigen::Index i = 0; i < n_moving_; ++i)
             moved = std::max(moved, (x.segment<3>(3 * i) -
-                                     list_positions_.segment<3>(3 * i))
+                                     list.positions.segment<3>(3 * i))
                                         .norm());
-        if (moved < 0.5 * skin_) return;
+        if (moved < 0.5 * skin_) return list;
     }
-    rebuildList(x);
+    rebuildList(x, list);
+    return list;
 }
 
 bool PairSplineModel::separation(const Pair& p, const Eigen::VectorXd& x,
@@ -180,7 +187,7 @@ bool PairSplineModel::separation(const Pair& p, const Eigen::VectorXd& x,
 void PairSplineModel::features(const Eigen::VectorXd& x, Eigen::VectorXd& phi,
                                Eigen::MatrixXd& dphi) const
 {
-    ensureList(x);
+    const auto& list_ = ensureList(x, 0).pairs;
     phi.setZero(n_basis_);
     dphi.setZero(3 * n_moving_, n_basis_);
     Eigen::Vector3d d;
@@ -260,11 +267,11 @@ bool PairSplineModel::fit()
 }
 
 double PairSplineModel::energy(const Eigen::VectorXd& x,
-                               Eigen::VectorXd* gradient) const
+                               Eigen::VectorXd* gradient, int slot) const
 {
     if (gradient) gradient->setZero(x.size());
     if (!ready_ || x.size() != 3 * n_moving_) return 0.0;
-    ensureList(x);
+    const auto& list_ = ensureList(x, slot).pairs;
     double e = weights_(0);
     Eigen::Vector3d d;
     double r;
@@ -292,13 +299,13 @@ double PairSplineModel::energy(const Eigen::VectorXd& x,
 
 double PairSplineModel::partialEnergy(const Eigen::VectorXd& x,
                                       const std::vector<char>& atom_mask,
-                                      Eigen::VectorXd* gradient) const
+                                      Eigen::VectorXd* gradient, int slot) const
 {
     if (gradient && gradient->size() != x.size()) gradient->setZero(x.size());
     if (!ready_ || x.size() != 3 * n_moving_ ||
         atom_mask.size() != static_cast<std::size_t>(n_moving_))
         return 0.0;
-    ensureList(x);
+    const auto& list_ = ensureList(x, slot).pairs;
     double e = 0.0;
     Eigen::Vector3d d;
     double r;
@@ -327,13 +334,14 @@ double PairSplineModel::partialEnergy(const Eigen::VectorXd& x,
     return e;
 }
 
-Eigen::MatrixXd PairSplineModel::hessian(
-    const Eigen::VectorXd& x, const std::vector<Eigen::Index>& dofs) const
+Eigen::MatrixXd PairSplineModel::hessian(const Eigen::VectorXd& x,
+                                         const std::vector<Eigen::Index>& dofs,
+                                         int slot) const
 {
     const Eigen::Index n = static_cast<Eigen::Index>(dofs.size());
     Eigen::MatrixXd H = Eigen::MatrixXd::Zero(n, n);
     if (!ready_ || x.size() != 3 * n_moving_) return H;
-    ensureList(x);
+    const auto& list_ = ensureList(x, slot).pairs;
     // Atom -> first row of its block in H, or -1 when absent. Only whole
     // atoms are supported; a partial atom contributes its present rows.
     std::vector<Eigen::Index> slot(static_cast<std::size_t>(x.size()), -1);
