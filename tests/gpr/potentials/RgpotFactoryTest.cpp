@@ -184,6 +184,37 @@ TEST(RgpotFactory, ExplicitOverridesReachTheEngineMessage)
     EXPECT_EQ(uma.getSpin(), 3);
     EXPECT_EQ(std::string(uma.getDevice().cStr()), "cuda:1");
 }
+#ifdef RGPOT_HAS_METATOMIC
+TEST(RgpotFactory, ExplicitModelExtrasMatchNativeAndEngineConfiguration)
+{
+    capnp::MallocMessageBuilder message;
+    auto config = message.initRoot<::PotentialConfig>().initMetatomic();
+    config.setModelPath("file.pt");
+    config.setCharge(2);
+    config.setSpin(5);
+    pot::RgpotRequest request;
+    request.potential = "metatomic";
+    request.config = configBytes(message);
+    request.task_name = "custom-head";
+    request.charge = -1;
+    request.spin = 3;
+    request.overrides = {"task_name", "charge", "spin"};
+    pot::applyRgpotConfig(request);
+    const auto native = pot::makeRgpotMetatomicConfig(request);
+    EXPECT_EQ(native.task_name, "custom-head");
+    EXPECT_EQ(native.charge, -1);
+    EXPECT_EQ(native.spin, 3);
+    const auto bytes = pot::potentialConfigArm(request.config, request.potential);
+    std::vector<capnp::word> words(bytes.size() / sizeof(capnp::word));
+    std::memcpy(words.data(), bytes.data(), bytes.size());
+    capnp::FlatArrayMessageReader reader(kj::arrayPtr(words.data(), words.size()));
+    const auto engine = reader.getRoot<::MetatomicParams>();
+    EXPECT_EQ(std::string(engine.getTaskName().cStr()), native.task_name);
+    EXPECT_EQ(engine.getCharge(), native.charge);
+    EXPECT_EQ(engine.getSpin(), native.spin);
+}
+#endif
+
 #endif
 
 class CountingPotential : public rgpot::PotentialBase {

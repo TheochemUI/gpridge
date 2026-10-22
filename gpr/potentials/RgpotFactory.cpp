@@ -799,9 +799,10 @@ rgpot::MetatomicConfig makeRgpotMetatomicConfig(const RgpotRequest& r)
     else if (determinism != "fast")
         throw std::invalid_argument("torch_determinism must be fast or strict");
     c.engine_path = p.get("engine_path", c.engine_path);
-    c.task_name = p.get("task_name", c.task_name);
-    c.charge = p.get("charge", c.charge);
-    c.spin = p.get("spin", c.spin);
+    c.task_name = p.get("task_name", r.overrides.contains("task_name")
+                                         ? r.task_name : c.task_name);
+    c.charge = p.get("charge", r.charge);
+    c.spin = p.get("spin", r.spin);
     c.attach_system_extras =
         p.get("attach_system_extras", c.attach_system_extras);
     if (c.model_path.empty())
