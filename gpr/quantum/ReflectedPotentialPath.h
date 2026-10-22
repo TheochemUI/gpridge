@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "PotentialPath.h"
+#include "gpr/quantum/PotentialPath.h"
 #include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
