@@ -520,4 +520,39 @@ TEST(UnifiedConfigMessage, AcceptsAMessageWithoutASchemaVersion)
     std::remove(path.c_str());
 }
 
+TEST(TomlConfigLoader, CarriesCanonicalPotentialSettingsThroughTheBinaryMessage)
+{
+    const auto path = writeTempToml(
+        "[oracle]\npotential = 'morse'\n"
+        "[oracle.parameters.morse]\nde = 2.0\na = 0.8\nre = 3.1\ncutoff = "
+        "5.0\n");
+    capnp::MallocMessageBuilder message;
+    gpr::io::loadInputParametersFromToml(path, message);
+    const auto words = capnp::messageToFlatArray(message);
+    capnp::FlatArrayMessageReader reader(words.asPtr());
+    const auto params = reader.getRoot<gpr::schema::InputParameters>();
+    ASSERT_TRUE(params.hasPotentialConfig());
+    ASSERT_TRUE(params.getPotentialConfig().isMorse());
+    const auto morse = params.getPotentialConfig().getMorse();
+    EXPECT_DOUBLE_EQ(morse.getDe(), 2.0);
+    EXPECT_DOUBLE_EQ(morse.getA(), 0.8);
+    EXPECT_DOUBLE_EQ(morse.getRe(), 3.1);
+    EXPECT_DOUBLE_EQ(morse.getCutoff(), 5.0);
+    std::remove(path.c_str());
+}
+
+TEST(TomlConfigLoader, RejectsUnknownNativeSettingsAndMultiplePotentialArms)
+{
+    for (const std::string text:
+         {"[oracle.parameters.morse]\ncutof = 5.0\n",
+          "[oracle.parameters.morse]\ncutoff = 'five'\n",
+          "[oracle.parameters.morse]\ncutoff = "
+          "5.0\n[oracle.parameters.lj]\ncutoff = 4.0\n"}) {
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        EXPECT_ANY_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+    }
+}
+
 }  // namespace

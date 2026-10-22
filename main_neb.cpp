@@ -1284,6 +1284,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Skip an IMSPE-triggered refit below this relative tolerance. "
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
+    {"Oracle", "--list-potentials", "List native backends, aliases and build requirements."},
+    {"Oracle", "--potential-config <file>", "Canonical rgpot PotentialConfig, encoded with Cap'n Proto."},
     {"Oracle / potential", "--potential <name>",
      "One of lj, morse, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, "
      "cpmd, lammps, skala, uma, mopac, depending on build options. Default "

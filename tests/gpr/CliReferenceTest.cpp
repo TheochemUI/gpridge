@@ -80,7 +80,8 @@ std::set<std::string> documented(const std::string& page)
 
 TEST(CliReference, GprnHelpListsEveryRegisteredOption)
 {
-    const std::string src = slurp("main_neb.cpp");
+    const std::string src =
+        slurp("main_neb.cpp") + slurp("gpr/cli/PotentialOptions.h");
     // kFlagDocs rows are {"Group", "--flag <arg>", "text"}; --help prints them.
     const auto help = matches(
         src, std::regex(R"re(\n\s*\{"[^"]+",\s*"(--[A-Za-z][A-Za-z0-9-]*))re"));
@@ -92,7 +93,8 @@ TEST(CliReference, GprnHelpListsEveryRegisteredOption)
 
 TEST(CliReference, GprnReferencePageListsEveryRegisteredOption)
 {
-    auto reg = registered(slurp("main_neb.cpp"));
+    auto reg =
+        registered(slurp("main_neb.cpp") + slurp("gpr/cli/PotentialOptions.h"));
     reg.erase("--help");
     const auto page = documented(slurp("docs/cli_reference.md"));
     EXPECT_EQ(join(missingFrom(reg, page)), "")
@@ -103,7 +105,8 @@ TEST(CliReference, GprnReferencePageListsEveryRegisteredOption)
 
 TEST(CliReference, GprdReferencePageListsEveryRegisteredOption)
 {
-    auto reg = registered(slurp("main.cpp"));
+    auto reg =
+        registered(slurp("main.cpp") + slurp("gpr/cli/PotentialOptions.h"));
     reg.erase("--help");
     const auto page = documented(slurp("docs/cli_reference_gprd.md"));
     EXPECT_EQ(join(missingFrom(reg, page)), "")
