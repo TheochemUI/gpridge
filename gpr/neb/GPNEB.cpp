@@ -17309,6 +17309,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         return z;
     };
 
+    double observe_seconds = 0.0, gp_seconds = 0.0, restore_seconds = 0.0;
     // Residual model on the local subspace with the full geometry as input.
     LocalCartesianGP gp(band_dof, local_dofs);
     gp.setWindow(config.gp_local_window);
@@ -17492,7 +17493,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     double initial_max_force = 0.0;
     double local_fit_seconds = 0.0, local_polish_seconds = 0.0;
     double measure_seconds = 0.0;
-    double observe_seconds = 0.0, gp_seconds = 0.0, restore_seconds = 0.0;
     int polish_steps_total = 0;
     const int outer_budget = config.max_outer_iter;
     if (config.verbose) {
@@ -17728,18 +17728,35 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             break;
         }
 
-        // 5. Measure the worst image that is not already converged.
+        // 5. Measure the worst image whose geometry has no oracle data. An
+        //    image measured at its current geometry above tolerance needs
+        //    another relaxation round, not a repeated call.
         int target = -1;
         double worst = -1.0;
+        bool pending_relaxation = false;
         for (int i = 1; i < n_images - 1; ++i) {
             if (image_converged(i)) continue;
+            if (measured_current(i)) {
+                pending_relaxation = true;
+                continue;
+            }
             const double f = path.nebForceMagnitude(i);
             if (f > worst) {
                 worst = f;
                 target = i;
             }
         }
-        if (target < 0) break;
+        if (target < 0) {
+            if (pending_relaxation && steps > 0) continue;
+            if (pending_relaxation) {
+                // Nothing moved on the surrogate and a measured image still
+                // exceeds tolerance: the surrogate is converged where the
+                // oracle is not, so the trust spheres cannot help; measure
+                // the worst measured image's neighbours by moving on.
+                break;
+            }
+            break;
+        }
         const double predicted_energy = path.image(target).energy;
         const auto t_measure = std::chrono::steady_clock::now();
         std::vector<char> measured;
