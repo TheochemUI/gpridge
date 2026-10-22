@@ -371,8 +371,11 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     try {
         descriptor = FeatomicEnvironmentDescriptor::forConfiguration(
             atoms_config, atomic_environment_cutoff_);
-        if (context.rank == 0)
-            selected = selectAtomicBasis(observations, descriptor);
+        if (context.rank == 0) {
+            const auto values = FeatomicEnvironmentDescriptor::forConfiguration(
+                atoms_config, atomic_environment_cutoff_, false);
+            selected = selectAtomicBasis(observations, values);
+        }
     } catch (...) {
         failure = std::current_exception();
     }

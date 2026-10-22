@@ -46,9 +46,11 @@ public:
     }
 
     /// Keep frozen environments in the energy sum while differentiating only
-    /// the moving Cartesian coordinates supplied by the GP.
+    /// the moving Cartesian coordinates supplied by the GP. With gradients
+    /// disabled, values and species retain their layout and jacobians is empty.
     static SpeciesEnvironmentKernel::Descriptor forConfiguration(
-        const AtomsConfiguration& configuration, double cutoff = 4.0)
+        const AtomsConfiguration& configuration, double cutoff = 4.0,
+        bool gradients = true)
     {
         const Eigen::Index atoms = configuration.atomicNrs.size();
         const bool all_moving = configuration.atoms_mov.type.size() == atoms &&
@@ -85,8 +87,8 @@ public:
         if (configuration.positions.size() == 3 * atoms)
             fixed = Eigen::Map<const Eigen::VectorXd>(
                 configuration.positions.data(), configuration.positions.size());
-        return [descriptor, moving = std::move(moving),
-                fixed](const Eigen::VectorXd& positions) {
+        return [descriptor, moving = std::move(moving), fixed,
+                gradients](const Eigen::VectorXd& positions) {
             if (positions.size() !=
                 3 * static_cast<Eigen::Index>(moving.size()))
                 throw std::invalid_argument(
@@ -95,22 +97,27 @@ public:
             for (std::size_t atom = 0; atom < moving.size(); ++atom)
                 all.segment<3>(3 * moving[atom]) =
                     positions.segment<3>(3 * atom);
-            return descriptor->evaluate(all, moving);
+            return descriptor->evaluate(all, moving, gradients);
         };
     }
 
+    /// Disabling gradients computes the same normalized features without
+    /// requesting position derivatives or allocating Jacobian blocks.
     [[nodiscard]] AtomicEnvironments operator()(
-        const Eigen::VectorXd& positions) const
+        const Eigen::VectorXd& positions, bool gradients = true) const
     {
-        std::vector<Eigen::Index> atoms(atomic_numbers_.size());
-        std::iota(atoms.begin(), atoms.end(), Eigen::Index{0});
-        return evaluate(positions, atoms);
+        std::vector<Eigen::Index> atoms;
+        if (gradients) {
+            atoms.resize(atomic_numbers_.size());
+            std::iota(atoms.begin(), atoms.end(), Eigen::Index{0});
+        }
+        return evaluate(positions, atoms, gradients);
     }
 
 private:
     [[nodiscard]] AtomicEnvironments evaluate(
         const Eigen::VectorXd& positions,
-        const std::vector<Eigen::Index>& derivative_atoms) const
+        const std::vector<Eigen::Index>& derivative_atoms, bool gradients) const
     {
         if (positions.size() !=
                 3 * static_cast<Eigen::Index>(atomic_numbers_.size()) ||
@@ -119,7 +126,7 @@ private:
                 "SOAP positions must match the element list");
         CartesianSystem system(atomic_numbers_, positions, cell_, periodic_);
         featomic::CalculationOptions options;
-        options.gradients = {"positions"};
+        if (gradients) options.gradients = {"positions"};
         options.selected_keys = keys_;
         auto tensor = calculator_.compute(system, options);
         tensor = tensor.keys_to_samples(std::string("center_type"));
@@ -134,13 +141,6 @@ private:
         AtomicEnvironments result;
         result.atomic_numbers = atomic_numbers_;
         result.values = Eigen::MatrixXd::Zero(n_atoms, n_features);
-        const Eigen::Index dimensions = 3 * derivative_atoms.size();
-        result.jacobians.assign(n_atoms,
-                                Eigen::MatrixXd::Zero(dimensions, n_features));
-        std::vector<Eigen::Index> derivative_index(n_atoms, -1);
-        for (std::size_t index = 0; index < derivative_atoms.size(); ++index)
-            derivative_index[derivative_atoms[index]] =
-                static_cast<Eigen::Index>(index);
         // Keep a borrowed label view alive for indexing without copying
         // metatensor's noncopyable array wrapper.
         const auto& sample_labels = samples.values();
@@ -149,22 +149,31 @@ private:
             for (Eigen::Index feature = 0; feature < n_features; ++feature)
                 result.values(atom, feature) = values(row, feature);
         }
-        auto gradient = block.gradient("positions");
-        const auto gradient_values = gradient.values();
-        const auto gradient_samples = gradient.samples();
-        const auto gradient_atom = column(gradient_samples, "atom");
-        const auto gradient_sample = column(gradient_samples, "sample");
-        const auto& gradient_labels = gradient_samples.values();
-        for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
-            const auto sample = gradient_labels(row, gradient_sample);
-            const auto center = sample_labels(sample, atom_column);
-            const auto atom =
-                derivative_index[gradient_labels(row, gradient_atom)];
-            if (atom < 0) continue;
-            for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
-                for (Eigen::Index feature = 0; feature < n_features; ++feature)
-                    result.jacobians[center](3 * atom + xyz, feature) +=
-                        gradient_values(row, xyz, feature);
+        if (gradients) {
+            const Eigen::Index dimensions = 3 * derivative_atoms.size();
+            result.jacobians.assign(n_atoms,
+                                    Eigen::MatrixXd::Zero(dimensions, n_features));
+            std::vector<Eigen::Index> derivative_index(n_atoms, -1);
+            for (std::size_t index = 0; index < derivative_atoms.size(); ++index)
+                derivative_index[derivative_atoms[index]] =
+                    static_cast<Eigen::Index>(index);
+            auto gradient = block.gradient("positions");
+            const auto gradient_values = gradient.values();
+            const auto gradient_samples = gradient.samples();
+            const auto gradient_atom = column(gradient_samples, "atom");
+            const auto gradient_sample = column(gradient_samples, "sample");
+            const auto& gradient_labels = gradient_samples.values();
+            for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
+                const auto sample = gradient_labels(row, gradient_sample);
+                const auto center = sample_labels(sample, atom_column);
+                const auto atom =
+                    derivative_index[gradient_labels(row, gradient_atom)];
+                if (atom < 0) continue;
+                for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
+                    for (Eigen::Index feature = 0; feature < n_features; ++feature)
+                        result.jacobians[center](3 * atom + xyz, feature) +=
+                            gradient_values(row, xyz, feature);
+            }
         }
         for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
             const double norm = result.values.row(atom).norm();
@@ -172,11 +181,13 @@ private:
                 throw std::runtime_error(
                     "SOAP environment must have finite nonzero norm");
             result.values.row(atom) /= norm;
-            auto& jacobian = result.jacobians[atom];
-            const Eigen::VectorXd projection =
-                jacobian * result.values.row(atom).transpose();
-            jacobian.noalias() -= projection * result.values.row(atom);
-            jacobian /= norm;
+            if (gradients) {
+                auto& jacobian = result.jacobians[atom];
+                const Eigen::VectorXd projection =
+                    jacobian * result.values.row(atom).transpose();
+                jacobian.noalias() -= projection * result.values.row(atom);
+                jacobian /= norm;
+            }
         }
         return result;
     }
