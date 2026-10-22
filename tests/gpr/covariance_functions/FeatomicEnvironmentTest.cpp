@@ -316,3 +316,63 @@ TEST(FeatomicEnvironmentTest,
         2e-6;
     EXPECT_LT((action - reference).norm(), 2e-7 * hessian.norm());
 }
+
+TEST(FeatomicEnvironmentTest, ValuesOnlyPreservesFeaturesAcrossCutoffCrossings)
+{
+    const gpr::FeatomicEnvironmentDescriptor descriptor({1, 1, 8});
+    Eigen::VectorXd positions(9);
+    positions << 0.0, 0.0, 0.0, 0.74, 0.0, 0.0, 0.0, 1.0, 0.0;
+    Eigen::Index features = 0;
+    for (double separation: {1.0, 8.0}) {
+        positions(7) = separation;
+        const auto expected = descriptor(positions);
+        const auto values = descriptor(positions, false);
+        EXPECT_EQ(values.atomic_numbers, expected.atomic_numbers);
+        EXPECT_EQ(values.values, expected.values);
+        EXPECT_TRUE(values.jacobians.empty());
+        ASSERT_EQ(expected.jacobians.size(), 3U);
+        if (features == 0) features = values.values.cols();
+        EXPECT_EQ(values.values.cols(), features);
+        for (Eigen::Index atom = 0; atom < values.values.rows(); ++atom) {
+            EXPECT_NEAR(values.values.row(atom).norm(), 1.0, 1e-13);
+            EXPECT_EQ(expected.jacobians[atom].rows(), positions.size());
+        }
+    }
+}
+
+TEST(FeatomicEnvironmentTest, ValuesOnlyPreservesFrozenPeriodicEnvironments)
+{
+    gpr::AtomsConfiguration configuration;
+    configuration.positions.resize(1, 12);
+    configuration.positions << 0.2, 0.2, 0.0, 4.6, 0.1, 0.2, 0.5, 0.8, 1.0,
+        2.1, 0.5, 1.1;
+    configuration.atomicNrs.resize(1, 4);
+    configuration.atomicNrs << 78, 78, 1, 1;
+    configuration.is_frozen.resize(1, 4);
+    configuration.is_frozen << FROZEN_ATOM, FROZEN_ATOM, MOVING_ATOM,
+        MOVING_ATOM;
+    configuration.atoms_mov.resize(2);
+    std::fill(std::begin(configuration.cell), std::end(configuration.cell), 0.0);
+    configuration.cell[0] = 5.0;
+    configuration.cell[3] = 1.2;
+    configuration.cell[4] = 4.0;
+    const auto full = gpr::FeatomicEnvironmentDescriptor::forConfiguration(
+        configuration, 3.0);
+    const auto values_only =
+        gpr::FeatomicEnvironmentDescriptor::forConfiguration(configuration, 3.0,
+                                                              false);
+    Eigen::VectorXd positions = configuration.positions.rightCols(6).transpose();
+    for (double wrap: {0.0, -5.0}) {
+        positions(0) = configuration.positions(0, 6) + wrap;
+        const auto expected = full(positions);
+        const auto values = values_only(positions);
+        EXPECT_EQ(values.atomic_numbers, expected.atomic_numbers);
+        EXPECT_EQ(values.values, expected.values);
+        EXPECT_TRUE(values.jacobians.empty());
+        ASSERT_EQ(expected.jacobians.size(), 4U);
+        for (const auto& jacobian: expected.jacobians)
+            EXPECT_EQ(jacobian.rows(), 6);
+        EXPECT_GT(expected.jacobians[0].norm(), 0.0);
+        EXPECT_GT(expected.jacobians[1].norm(), 0.0);
+    }
+}
