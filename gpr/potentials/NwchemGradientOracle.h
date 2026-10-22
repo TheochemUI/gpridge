@@ -50,7 +50,8 @@ public:
         if(child==0){
             if(!std::getenv("NWCHEM_BASIS_LIBRARY")){
                 const auto basis=executable_.parent_path().parent_path()/"share/nwchem/libraries";
-                if(!std::filesystem::is_directory(basis)||setenv("NWCHEM_BASIS_LIBRARY",basis.c_str(),0)!=0)_exit(125);
+                const auto directoryName=basis.string()+"/";
+                if(!std::filesystem::is_directory(basis)||setenv("NWCHEM_BASIS_LIBRARY",directoryName.c_str(),0)!=0)_exit(125);
             }
             if(chdir(directory.c_str())!=0)_exit(125);
             const int output=open("point.out",O_CREAT|O_EXCL|O_WRONLY,0600);
