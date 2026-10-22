@@ -247,11 +247,9 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     if (theta_seed.size() == 0 || !theta_seed.allFinite()) return false;
 
     aux::Distance distance;
-    FieldMatrixd dist;
     FieldMatrixd unit_lengthscale(1, 1);
     unit_lengthscale.setConstant(1.0);
-    distance.dist_at(x, x, atoms_config, unit_lengthscale, dist);
-    const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
+    const double range_x = distance.range_at(x, atoms_config, unit_lengthscale);
     const double min_lengthscale = inlaMinimumLengthScale(range_x);
     Eigen::VectorXd lower;
     Eigen::VectorXd upper;
