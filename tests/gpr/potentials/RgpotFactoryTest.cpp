@@ -334,7 +334,8 @@ TEST(RgpotFactory, SharedBackendAliasesKeepTheSameInstanceLock)
         double positions[6]{}, forces[6]{}, energy = 0;
         start.arrive_and_wait();
         for (int i = 0; i < 20; ++i)
-            wrapper.force(2, positions, species, forces, &energy, nullptr, cell);
+            wrapper.force(2, positions, species, forces, &energy, nullptr,
+                          cell);
     };
     std::thread first(run, std::ref(first_wrapper));
     std::thread second(run, std::ref(second_wrapper));
