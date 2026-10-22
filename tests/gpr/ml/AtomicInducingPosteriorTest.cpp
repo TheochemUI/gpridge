@@ -7,6 +7,7 @@
 #include <Eigen/Eigenvalues>
 #include <cmath>
 #include <cstring>
+#include <future>
 #include <cstdlib>
 #include <string>
 #include <limits>
@@ -318,6 +319,129 @@ TEST(AtomicInducingPosteriorTest, EnergyMarginalRejectsInvalidValuesAndState)
     EXPECT_FALSE(model.fit(theta));
     EXPECT_THROW(model.calculateEnergyVariance(queryPositions(), energy),
                  std::logic_error);
+}
+
+TEST(AtomicInducingPosteriorTest, PendingEvaluationPreservesTheFittedPosterior)
+{
+    AtomicInducingPosterior cached, direct;
+    const auto data = observations();
+    cached.prepare(data, descriptor, basis());
+    direct.prepare(data, descriptor, basis());
+    const Vector theta = parameters(cached);
+    const auto objective = cached.evaluate(theta);
+    ASSERT_TRUE(std::isfinite(objective.value));
+    ASSERT_TRUE(cached.fit(theta));
+    ASSERT_TRUE(direct.fit(theta));
+    Observation actual, expected;
+    actual.R = expected.R = queryPositions();
+    cached.calculatePotential(actual);
+    direct.calculatePotential(expected);
+    expectIdentical(actual.E, expected.E);
+    expectIdentical(actual.G, expected.G);
+
+    Vector other = theta;
+    other(1) += 0.3;
+    ASSERT_TRUE(std::isfinite(cached.evaluate(other).value));
+    cached.calculatePotential(actual);
+    expectIdentical(actual.E, expected.E);
+    expectIdentical(actual.G, expected.G);
+    ASSERT_TRUE(cached.fit(other));
+    ASSERT_TRUE(direct.fit(other));
+    cached.calculateVariance(actual);
+    direct.calculateVariance(expected);
+    expectIdentical(actual.E, expected.E);
+    expectIdentical(actual.G, expected.G);
+}
+
+TEST(AtomicInducingPosteriorTest, PendingEvaluationRequiresExactParameters)
+{
+    AtomicInducingPosterior cached, direct;
+    const auto data = observations();
+    cached.prepare(data, descriptor, basis());
+    direct.prepare(data, descriptor, basis());
+    const Vector theta = parameters(cached);
+    for (const double change: {0.3, 1e-13}) {
+        ASSERT_TRUE(std::isfinite(cached.evaluate(theta).value));
+        Vector changed = theta;
+        changed(1) += change;
+        ASSERT_NE(changed(1), theta(1));
+        ASSERT_TRUE(cached.fit(changed));
+        ASSERT_TRUE(direct.fit(changed));
+        Observation actual, expected;
+        actual.R = expected.R = queryPositions();
+        cached.calculatePotential(actual);
+        direct.calculatePotential(expected);
+        expectIdentical(actual.E, expected.E);
+        expectIdentical(actual.G, expected.G);
+        cached.calculateVariance(actual);
+        direct.calculateVariance(expected);
+        expectIdentical(actual.E, expected.E);
+        expectIdentical(actual.G, expected.G);
+    }
+}
+
+TEST(AtomicInducingPosteriorTest, PendingEvaluationCannotSurviveStateChanges)
+{
+    AtomicInducingPosterior cached, direct;
+    const auto data = observations();
+    cached.prepare(data, descriptor, basis());
+    const Vector theta = parameters(cached);
+    ASSERT_TRUE(std::isfinite(cached.evaluate(theta).value));
+    auto changed = data;
+    changed.E(0, 2) += 1.0;
+    changed.G(4, 1) -= 0.7;
+    cached.prepare(changed, descriptor, basis());
+    direct.prepare(changed, descriptor, basis());
+    ASSERT_TRUE(cached.fit(theta));
+    ASSERT_TRUE(direct.fit(theta));
+    Observation actual, expected;
+    actual.R = expected.R = queryPositions();
+    cached.calculatePotential(actual);
+    direct.calculatePotential(expected);
+    expectIdentical(actual.E, expected.E);
+    expectIdentical(actual.G, expected.G);
+
+    ASSERT_TRUE(std::isfinite(cached.evaluate(theta).value));
+    cached.invalidate();
+    EXPECT_FALSE(cached.fit(theta));
+    EXPECT_FALSE(cached.built());
+    cached.prepare(data, descriptor, basis());
+    ASSERT_TRUE(std::isfinite(cached.evaluate(theta).value));
+    Vector invalid = theta;
+    invalid(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(std::isfinite(cached.evaluate(invalid).value));
+    EXPECT_FALSE(cached.fit(invalid));
+    EXPECT_FALSE(cached.built());
+    EXPECT_THROW(cached.calculatePotential(actual), std::logic_error);
+    EXPECT_TRUE(cached.fit(theta));
+}
+
+TEST(AtomicInducingPosteriorTest, ConcurrentLocalEvaluationsKeepIndependentResults)
+{
+    AtomicInducingPosterior model;
+    model.prepare(observations(), descriptor, basis());
+    const Vector theta = parameters(model);
+    Vector other = theta;
+    other(1) += 0.2;
+    const auto expected = model.evaluate(theta);
+    const auto expected_other = model.evaluate(other);
+    auto first = std::async(std::launch::async, [&model, theta] {
+        return model.evaluate(theta);
+    });
+    auto second = std::async(std::launch::async, [&model, other] {
+        return model.evaluate(other);
+    });
+    const auto actual = first.get(), actual_other = second.get();
+    EXPECT_NEAR(actual.value, expected.value, 1e-12);
+    EXPECT_NEAR(actual_other.value, expected_other.value, 1e-12);
+    expectNear(actual.gradient, expected.gradient, 1e-12);
+    expectNear(actual_other.gradient, expected_other.gradient, 1e-12);
+    ASSERT_TRUE(model.fit(theta));
+    Observation prediction;
+    prediction.R = queryPositions();
+    model.calculatePotential(prediction);
+    const auto reference = denseReference(observations(), theta, prediction.R);
+    expectNear(stack(prediction), reference.mean);
 }
 
 TEST(AtomicInducingPosteriorTest,
@@ -852,6 +976,44 @@ void initializeMpi()
     static int argc = 0;
     static char** argv = nullptr;
     static gpr::MpiLifetime lifetime(argc, argv);
+}
+
+TEST(AtomicInducingPosteriorTest, FitReuseRequiresEveryRankToHoldTheEvaluation)
+{
+    initializeMpi();
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    AtomicInducingPosterior cached(world), uncached(world), direct;
+    const auto data = observations();
+    cached.prepare(data, descriptor, basis());
+    uncached.prepare(data, descriptor, basis());
+    direct.prepare(data, descriptor, basis());
+    const Vector theta = parameters(cached);
+    ASSERT_TRUE(std::isfinite(cached.evaluate(theta).value));
+    auto& selected = world->view().rank == 0 ? uncached : cached;
+    ASSERT_TRUE(selected.fit(theta));
+    ASSERT_TRUE(direct.fit(theta));
+    Observation actual, expected;
+    actual.R = expected.R = queryPositions();
+    selected.calculatePotential(actual);
+    direct.calculatePotential(expected);
+    expectIdentical(actual.E, expected.E);
+    expectIdentical(actual.G, expected.G);
+    selected.calculateVariance(actual);
+    direct.calculateVariance(expected);
+    expectIdentical(actual.E, expected.E);
+    expectIdentical(actual.G, expected.G);
+
+    ASSERT_TRUE(std::isfinite(cached.evaluate(theta).value));
+    ASSERT_TRUE(cached.fit(theta));
+    cached.calculateVariance(actual);
+    expectIdentical(actual.E, expected.E);
+    expectIdentical(actual.G, expected.G);
+    ASSERT_TRUE(std::isfinite(cached.evaluate(theta).value));
+    Vector invalid = theta;
+    if (world->view().rank == 0)
+        invalid(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(cached.fit(invalid));
+    EXPECT_FALSE(cached.built());
 }
 
 TEST(AtomicInducingPosteriorTest, ProcessPartitionsMatchLocalArithmeticExactly)
