@@ -1,4 +1,3 @@
-#include "gpr/cli/PotentialOptions.h"
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
@@ -113,7 +112,7 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #include "readcon-core.h"
 #endif
 
-#include "thirdparty/argum.h"
+#include "gpr/cli/PotentialOptions.h"
 
 namespace {
 
