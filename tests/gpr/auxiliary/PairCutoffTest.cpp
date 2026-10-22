@@ -345,7 +345,8 @@ TEST(PairCutoffTest, CachedGeometryMatchesJointCovariance)
     }
 }
 
-TEST(PairCutoffTest, PairLocalTilesMatchPeriodicFrozenKernelAndLengthDerivatives)
+TEST(PairCutoffTest,
+     PairLocalTilesMatchPeriodicFrozenKernelAndLengthDerivatives)
 {
     const auto conf = configuration();
     gpr::Coord left(3, 6), right(2, 6);

@@ -272,12 +272,13 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
 }
 
 void TileEvaluator::directional(const Eigen::VectorXd& direction,
-                                 Eigen::MatrixXd& first,
-                                 Eigen::MatrixXd& second) const
+                                Eigen::MatrixXd& first,
+                                Eigen::MatrixXd& second) const
 {
     if (i_ < 0 || j_ < 0 || direction.size() != parameterCount() ||
         !direction.allFinite())
-        throw std::invalid_argument("Prepared pair tile and finite parameter direction required");
+        throw std::invalid_argument(
+            "Prepared pair tile and finite parameter direction required");
     const Eigen::Index dof = geometry_.dof;
     Eigen::VectorXd g1 = Eigen::VectorXd::Zero(dof), h1 = g1;
     Eigen::VectorXd g2 = g1, h2 = g1;
@@ -300,17 +301,15 @@ void TileEvaluator::directional(const Eigen::VectorXd& direction,
     second.block(0, 1, 1, dof) =
         kernel_ * (c * h_ + 2.0 * a * h1 + h2).transpose();
     first.block(1, 0, dof, 1) = -kernel_ * (a * g_ + g1);
-    second.block(1, 0, dof, 1) =
-        -kernel_ * (c * g_ + 2.0 * a * g1 + g2);
+    second.block(1, 0, dof, 1) = -kernel_ * (c * g_ + 2.0 * a * g1 + g2);
     first.block(1, 1, dof, dof).noalias() =
-        (-kernel_) * (a * g_ * h_.transpose() + g1 * h_.transpose() +
-                      g_ * h1.transpose());
+        (-kernel_) *
+        (a * g_ * h_.transpose() + g1 * h_.transpose() + g_ * h1.transpose());
     second.block(1, 1, dof, dof).noalias() =
-        (-kernel_) * (c * g_ * h_.transpose() +
-                      (2.0 * a) * g1 * h_.transpose() +
-                      (2.0 * a) * g_ * h1.transpose() +
-                      g2 * h_.transpose() + 2.0 * g1 * h1.transpose() +
-                      g_ * h2.transpose());
+        (-kernel_) *
+        (c * g_ * h_.transpose() + (2.0 * a) * g1 * h_.transpose() +
+         (2.0 * a) * g_ * h1.transpose() + g2 * h_.transpose() +
+         2.0 * g1 * h1.transpose() + g_ * h2.transpose());
     for (Eigen::Index f = 0;
          f < static_cast<Eigen::Index>(geometry_.pairs.size()); ++f) {
         const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
