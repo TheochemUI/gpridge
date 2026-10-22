@@ -50,7 +50,8 @@ example, precedence rules, and the exact binary field list.
 | `--climbing-image-converged-only <bool>` | bool | true | Require force convergence only at the active climbing image; false requires the whole band to converge. |
 | `--ci-activation-tol <eV/A>` | double | 0.5 | Absolute force tolerance that arms CI activation (eOn `ci_after`). |
 | `--ci-activation-factor <f>` | double | 0.8 | Relative force factor that arms CI activation (eOn `ci_after_rel`). |
-| `--converged-force <eV/A>` | double | 0.05 | Maximum per-atom force tolerance for the selected climbing-image or whole-band convergence mode. |
+| `--converged-force <eV/A>` | double | 0.05 | Force tolerance in the selected convergence norm. |
+| `--convergence-force-norm <norm>` | string | `auto` | `l2`, `linf`, or `max_force_on_atom`. `auto` keeps the atomic saddle and Euclidean whole-band defaults. The TOML key is `band.convergence_force_norm`. |
 | `--max-iterations N` | int | 200 | Maximum outer NEB iterations. |
 | `--spring-constant <k_max>` | double | 5.0 | NEB spring constant ceiling (`k_max`). The eOn energy-weighted taper still varies k between `0.1*k_max` and `k_max` by image energy. 5.0 is the eOn default; at 0.1 a steep exothermic band tears within one relaxation. |
 | `--spring-constant-min <k_min>` | double | -1.0 | Spring constant floor for the variable-spring taper. Negative derives `0.1*k_max`. |

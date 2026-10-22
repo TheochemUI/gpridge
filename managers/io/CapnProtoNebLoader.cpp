@@ -185,6 +185,22 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.mode = mapMode(neb.getMode());
     config.acquisition = mapAcquisition(neb.getAcquisition());
     config.conv_tol = neb.getConvergedForce();
+    config.convergence_force_norm.reset();
+    if (neb.getForceNorm().isSelected()) {
+        switch (neb.getForceNorm().getSelected()) {
+            case gpr::schema::ConvergenceForceNorm::L2_NORM:
+                config.convergence_force_norm = ConvergenceNormType::L2_NORM;
+                break;
+            case gpr::schema::ConvergenceForceNorm::LINF_NORM:
+                config.convergence_force_norm = ConvergenceNormType::LINF_NORM;
+                break;
+            case gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
+                config.convergence_force_norm = ConvergenceNormType::MAX_FORCE_ON_ATOM;
+                break;
+            default:
+                throw std::invalid_argument("Unknown NEB convergence force norm");
+        }
+    }
     config.max_outer_iter = neb.getMaxIterations();
     config.max_inner_iter_gp = neb.getMaxInnerIter();
     config.spring_constant = neb.getSpringConstant();
