@@ -116,7 +116,8 @@ public:
                 request.potential != root_.getXtb().getMethod().cStr())
                 throw std::invalid_argument(
                     "xTB method conflicts with --potential alias; use "
-                    "--potential xtb to select the method from PotentialConfig");
+                    "--potential xtb to select the method from "
+                    "PotentialConfig");
             if (arm == "metatomic" && root_.getMetatomic().getOutputs().size())
                 throw std::invalid_argument(
                     "The metatomic oracle requests energy and its forces; "
@@ -538,7 +539,8 @@ const std::vector<Entry>& entries()
              auto result = nativeParams<::NWChemParams, rgpot::NWChemPot>(r, p);
              if (!static_cast<rgpot::NWChemPot&>(*result).available())
                  throw std::runtime_error(
-                     "NWChem unavailable: set NWCHEMC_LIBRARY to libnwchemc.so");
+                     "NWChem unavailable: set NWCHEMC_LIBRARY to "
+                     "libnwchemc.so");
              return result;
          },
          "libnwchemc.so; native NWChemParams"},
@@ -765,7 +767,8 @@ void configureRgpotRuntime(const RgpotRequest& request)
     if (intra > 0) {
         at::set_num_threads(intra);
         if (at::get_num_threads() != intra)
-            throw std::runtime_error("The tensor runtime cannot apply intraopThreads");
+            throw std::runtime_error(
+                "The tensor runtime cannot apply intraopThreads");
     }
     if (name == "uma" && parameters.get("deterministic_algorithms", false))
         at::globalContext().setDeterministicAlgorithms(true, false);
