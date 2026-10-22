@@ -1,4 +1,3 @@
-#include "gpr/cli/PotentialOptions.h"
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
@@ -133,7 +132,7 @@
 #include "readcon-core.h"
 #endif
 
-#include "thirdparty/argum.h"
+#include "gpr/cli/PotentialOptions.h"
 #include "thirdparty/magic_enum.hpp"
 
 namespace gpr {
