@@ -1,0 +1,475 @@
+// SPDX-License-Identifier: MIT
+#include "LineIntegralBenchmark.h"
+#include "MolecularStationarity.h"
+#include "ReadconMolecules.h"
+#include "gpr/auxiliary/Sha256.h"
+#include "gpr/potentials/CbeMethaneOracle.h"
+#include "gpr/quantum/GPLineIntegralNEB.h"
+#include "gpr/quantum/ReflectedPotentialPath.h"
+#include "gpr/quantum/ThermalJacobiPeriod.h"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <sstream>
+
+namespace {
+using namespace gpr::quantum;
+using V = Eigen::VectorXd;
+using M = Eigen::MatrixXd;
+using Json = nlohmann::json;
+using Path = std::filesystem::path;
+using Clock = std::chrono::steady_clock;
+constexpr double amu = 1822.8885, kb = 3.1668152e-6;
+constexpr double angstromPerBohr = .529177210903;
+constexpr double atomicTimeFs = .024188843265857;
+constexpr double startTemperature = 180., targetTemperature = 150.;
+constexpr double physicalRingTolerance = 5e-6, contourTolerance = 1e-9;
+constexpr std::size_t fullBeads = 40, independentBeads = fullBeads / 2;
+
+Json vectorJson(const V& x) { return std::vector<double>(x.data(), x.data() + x.size()); }
+void save(const Path& file, const Json& record)
+{
+    std::ofstream output(file);
+    output << record.dump(2) << '\n';
+    output.close();
+    if (!output) throw std::runtime_error("Cannot retain spatial benchmark record");
+}
+double elapsed(Clock::time_point start)
+{
+    return std::chrono::duration<double>(Clock::now() - start).count();
+}
+std::vector<V> physicalPath(const std::vector<V>& q, const MassMetric& metric)
+{
+    std::vector<V> x;
+    for (const auto& point : q) x.push_back(metric.physical(point));
+    return x;
+}
+Json coordinatesJson(const std::vector<V>& points)
+{
+    Json out = Json::array();
+    for (const auto& point : points) out.push_back(vectorJson(point));
+    return out;
+}
+void saveConPath(const char* readcon, const Path& directory,
+                 const bench::Molecule& prototype, const std::vector<V>& points,
+                 const V& masses)
+{
+    std::filesystem::create_directory(directory);
+    auto molecule = prototype;
+    molecule.masses = masses / amu;
+    std::ofstream list(directory / "frames.txt");
+    for (std::size_t j = 0; j < points.size(); ++j) {
+        molecule.positions = points[j];
+        std::ostringstream name;
+        name << "image-" << std::setfill('0') << std::setw(4) << j << ".con";
+        bench::writeIsolatedMoleculeCon(readcon, directory / name.str(), molecule,
+                                       angstromPerBohr);
+        list << name.str() << '\n';
+    }
+    if (!list) throw std::runtime_error("Cannot retain CON path frame list");
+}
+
+struct Reference {
+    bench::Molecule prototype;
+    std::vector<V> physical;
+    std::vector<PotentialEvaluation> values;
+    double reflectionError{};
+};
+Reference loadRing(const char* readcon, const Path& file)
+{
+    if (file.extension() != ".con")
+        throw std::invalid_argument("The initial and target full rings must use CON geometry");
+    const auto frames = bench::readMolecules(readcon, file.c_str(), 1 / angstromPerBohr);
+    if (frames.size() != fullBeads)
+        throw std::invalid_argument("The matched protocol requires forty full-ring frames");
+    Reference result;
+    result.prototype = frames.front();
+    const std::vector<int> order{1, 6, 1, 1, 1, 1};
+    for (const auto& frame : frames) {
+        if (frame.numbers != order || frame.ids != frames.front().ids ||
+            frame.positions.size() != 18 || !frame.positions.allFinite() ||
+            frame.masses.size() != 18 || !frame.masses.allFinite() ||
+            !(frame.masses.array() > 0).all())
+            throw std::invalid_argument("CBE requires finite H,C,H,H,H,H molecular frames");
+        result.physical.push_back(frame.positions);
+    }
+    for (std::size_t j = 0; j < independentBeads; ++j) {
+        const auto opposite = fullBeads - 1 - j;
+        result.reflectionError = std::max(result.reflectionError,
+            (result.physical[j] - result.physical[opposite]).norm());
+    }
+    if (result.reflectionError > 1e-10)
+        throw std::invalid_argument("The CON ring must use the bond-centred reflected phase");
+    return result;
+}
+Json verifyReference(Reference& reference, const V& masses, double temperature,
+                     gpr::potentials::CbeMethaneOracle& oracle)
+{
+    const auto calls = oracle.gradientCalls(), energies = oracle.energyCalls();
+    reference.values.clear();
+    // Every full-ring coordinate is independently checked; no imported forces
+    // or discrete-to-continuum energy identity enters reference qualification.
+    for (const auto& x : reference.physical) reference.values.push_back(oracle.evaluate(x));
+    const auto residual = bench::nativeRingGradientResidual(
+        reference.physical, reference.values, masses, 1 / (kb * temperature));
+    double spread = 0;
+    for (const auto& x : reference.physical)
+        spread = std::max(spread, (x - reference.physical.front()).norm());
+    const bool qualified = residual.cartesianNorm < physicalRingTolerance && spread > 1e-3;
+    return {{"temperature_K", temperature}, {"full_beads", fullBeads},
+            {"independent_reflected_beads", independentBeads},
+            {"cartesian_full_ring_gradient_norm_Ha_Bohr", residual.cartesianNorm},
+            {"maximum_mass_coordinate_bead_residual", residual.maximumMassNorm},
+            {"cartesian_gradient_tolerance_Ha_Bohr", physicalRingTolerance},
+            {"action_over_hbar", residual.action}, {"spread_bohr", spread},
+            {"reflection_error_bohr", reference.reflectionError}, {"qualified", qualified},
+            {"native_gradient_calls", oracle.gradientCalls() - calls},
+            {"native_energy_calls", oracle.energyCalls() - energies}};
+}
+gpr::AtomsConfiguration cbeConfiguration()
+{
+    gpr::AtomsConfiguration c;
+    c.atoms_mov.type.resize(1, 6); c.atoms_mov.type << 0, 1, 0, 0, 0, 0;
+    c.atoms_froz_active.type.resize(1, 0);
+    c.atoms_froz_active.positions.resize(1, 0);
+    c.pairtype.resize(2, 2); c.pairtype << 0, 1, 1, -1; c.n_pt = 2;
+    for (auto& x : c.cell) x = 0.;
+    return c;
+}
+
+// Ownership retains every measured return. Fitting preserves the current
+// native band and selects nearby archived observations within a declared cap.
+struct LocalSpatialModel {
+    LineIntegralGPModel model;
+    std::size_t maximumSites;
+    std::vector<V> current;
+    std::vector<PotentialEvaluation> values;
+    double fitSeconds{};
+    LocalSpatialModel(const gpr::InputParameters& parameters, const MassMetric& metric,
+                      std::size_t sites)
+        : model(parameters, cbeConfiguration(), metric), maximumSites(sites) {}
+    void refit(const std::vector<V>& measured, const std::vector<PotentialEvaluation>& returned)
+    {
+        const auto start = Clock::now();
+        model.addObservations(measured, returned);
+        model.refitLocal(current, values, maximumSites);
+        fitSeconds += elapsed(start);
+    }
+    auto evaluate(const std::vector<V>& q) { return model.evaluate(q); }
+};
+
+Json residualJson(const LineIntegralNEBResult& result)
+{
+    const auto residual = bench::spatialResiduals(result);
+    return {{"maximum_interior_optimization_force", residual.interiorMaximum},
+            {"maximum_endpoint_optimization_force", residual.endpointMaximum},
+            {"sum_interior_transverse_force_norms", residual.transverseSum},
+            {"maximum_endpoint_energy_error_Ha", residual.endpointEnergyError},
+            {"turning_orientations_qualified", residual.orientations},
+            {"satisfies_published_SI_force_criteria", residual.satisfies()}};
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+    Json report{{"converged", false}, {"native_tunneling_factor_computed", false}};
+    Path output;
+    bool outputCreated = false;
+    std::unique_ptr<gpr::potentials::CbeMethaneOracle> oracle;
+    const auto totalStart = Clock::now();
+    try {
+        if (argc < 5)
+            throw std::invalid_argument(
+                "Expected CBE-library readcon-library initial-180K-fullring.con "
+                "new-output-directory [--target-ring=150K-fullring.con] "
+                "[--nodes=10,20,40] [--fit-sites=32] [--maximum-outer=64]");
+        Path targetFile;
+        std::vector<std::size_t> spatialCounts{10, 20, 40};
+        std::size_t fitSites = 32, maximumOuter = 64;
+        for (int argument = 5; argument < argc; ++argument) {
+            const std::string option = argv[argument];
+            const auto at = option.find('=');
+            if (at == std::string::npos) throw std::invalid_argument("Expected --name=value");
+            const auto key = option.substr(0, at), value = option.substr(at + 1);
+            if (key == "--target-ring") targetFile = value;
+            else if (key == "--fit-sites") fitSites = std::stoul(value);
+            else if (key == "--maximum-outer") maximumOuter = std::stoul(value);
+            else if (key == "--nodes") {
+                spatialCounts.clear(); std::istringstream input(value); std::string count;
+                while (std::getline(input, count, ',')) spatialCounts.push_back(std::stoul(count));
+            } else throw std::invalid_argument("Unknown spatial benchmark option: " + key);
+        }
+        if (spatialCounts.empty() || fitSites < 3 || !maximumOuter)
+            throw std::invalid_argument("Positive spatial refinement and fitting budgets required");
+        for (auto count : spatialCounts)
+            if (count < 3 || count > 512)
+                throw std::invalid_argument("Spatial node counts must lie between three and 512");
+        output = argv[4];
+        if (!std::filesystem::create_directory(output))
+            throw std::invalid_argument("A new spatial benchmark output directory is required");
+        outputCreated = true;
+        auto initial = loadRing(argv[2], argv[3]);
+        V masses(18);
+        for (std::size_t atom = 0; atom < 6; ++atom)
+            masses.segment<3>(3 * atom).setConstant(amu * (atom == 1 ? 12.0107 : 1.00794));
+        V origin = V::Zero(18);
+        for (const auto& x : initial.physical) origin += x / double(fullBeads);
+        const MassMetric metric(masses, origin);
+        oracle = std::make_unique<gpr::potentials::CbeMethaneOracle>(argv[1], 1e-5);
+        report.update({
+            {"protocol", "native-verified spatial LI-NEB at a declared conventional end-bead energy"},
+            {"initial_temperature_K", startTemperature}, {"reference_temperature_K", targetTemperature},
+            {"full_conventional_beads", fullBeads}, {"independent_conventional_beads", independentBeads},
+            {"spatial_node_counts", spatialCounts}, {"mass_convention", "author-2025"},
+            {"amu_in_electron_masses", amu}, {"boltzmann_Ha_per_K", kb},
+            {"masses_electron", vectorJson(masses)}, {"gradient_difference_step_bohr", 1e-5},
+            {"native_energy_calls_per_gradient", 37},
+            {"potential", "Corchado-Bravo-Espinosa-Garcia methane abstraction"},
+            {"potential_library_sha256", gpr::sha256File(argv[1])},
+            {"initial_CON_sha256", gpr::sha256File(argv[3])},
+            {"published_comparison", {{"native_potential_gradient_calls", 360},
+                                      {"GP_potential_gradient_calls", 33},
+                                      {"source", "10.1021/acs.jctc.5c00673 section 4.1"},
+                                      {"interpretation", "published comparison values; not measured by this executable"}}}});
+        std::filesystem::copy_file(argv[3], output / "initial-180K.con");
+        report["initial_reference"] = verifyReference(initial, masses, startTemperature, *oracle);
+        save(output / "benchmark.json", report);
+        if (!report["initial_reference"]["qualified"].get<bool>())
+            throw std::runtime_error("The supplied180 K ring fails native stationarity or collapse checks");
+
+        Reference target;
+        const auto targetStart = Clock::now();
+        const auto targetCalls = oracle->gradientCalls(), targetEnergies = oracle->energyCalls();
+        if (!targetFile.empty()) {
+            target = loadRing(argv[2], targetFile);
+            if (target.prototype.ids != initial.prototype.ids)
+                throw std::invalid_argument("Initial and target reference atom identities differ");
+            std::filesystem::copy_file(targetFile, output / "target-150K.con");
+            report["target_source"] = {{"mode", "retained CON with independent native verification"},
+                {"CON_sha256", gpr::sha256File(targetFile.string())},
+                {"reference_construction_cost", "external and not measured in this invocation"}};
+        } else {
+            PathPotential native;
+            native.evaluate = [&](const V& x) { return oracle->evaluate(x); };
+            native.hessian = [&](const V& x) { return bench::nativeForceHessian(x, native); };
+            std::vector<V> half;
+            V stacked(independentBeads * 18), repeatedMasses(independentBeads * 18);
+            for (std::size_t j = 0; j < independentBeads; ++j) {
+                half.push_back(metric.weighted(initial.physical[j]));
+                stacked.segment<18>(18 * j) = initial.physical[j];
+                repeatedMasses.segment<18>(18 * j) = masses;
+            }
+            const M rigid = molecularRigidModes(stacked, repeatedMasses);
+            PathConstraints gauge; gauge.target = V::Zero(rigid.cols());
+            for (std::size_t j = 0; j < independentBeads; ++j) {
+                gauge.normals.push_back(rigid.middleRows(18 * j, 18));
+                gauge.target += gauge.normals.back().transpose() * half[j];
+            }
+            PotentialPathOptions options;
+            options.duration = 1 / (kb * targetTemperature);
+            options.forceTolerance = physicalRingTolerance /
+                                     std::sqrt(fullBeads * masses.maxCoeff());
+            options.maximumIterations = 100; options.maximumStep = 10.;
+            options.constraintTolerance = 1e-9; options.linearTolerance = 1e-7;
+            const auto result = optimizeReflectedPotentialPath(half, metric, native, gauge, options);
+            report["target_source"] = {
+                {"mode", "native reflected Newton continuation from180 to150K"},
+                {"converged", result.converged}, {"failure", result.failure},
+                {"iterations", result.iterations}, {"accepted_steps", result.acceptedSteps},
+                {"solver_energy_gradient_requests", result.evaluations},
+                {"solver_native_Hessian_requests", result.hessianEvaluations},
+                {"native_gradient_calls_including_Hessian_construction",
+                 oracle->gradientCalls() - targetCalls},
+                {"native_energy_calls", oracle->energyCalls() - targetEnergies},
+                {"Hessian_gradient_difference_step_bohr", 1e-3},
+                {"not_the_published_optimizer", "Full native Newton is distinct from the paper quasi-Newton comparator"}};
+            if (!result.converged) {
+                save(output / "benchmark.json", report);
+                throw std::runtime_error("Native150 K continuation failed: " + result.failure);
+            }
+            target.prototype = initial.prototype; target.physical = result.physicalPath;
+            saveConPath(argv[2], output / "target-150K-frames", target.prototype,
+                        target.physical, masses);
+        }
+        report["target_reference"] = verifyReference(target, masses, targetTemperature, *oracle);
+        report["target_preparation_seconds"] = elapsed(targetStart);
+        report["target_preparation_gradient_calls"] = oracle->gradientCalls() - targetCalls;
+        report["target_preparation_energy_calls"] = oracle->energyCalls() - targetEnergies;
+        if (!report["target_reference"]["qualified"].get<bool>())
+            throw std::runtime_error("The150 K reference fails native stationarity or collapse checks");
+        const double energy = target.values.front().energy;
+        const double otherEnergy = target.values[independentBeads - 1].energy;
+        report["contour"] = {
+            {"construction", "native V at target full-ring frame0; explicit finite-ring end-bead convention"},
+            {"energy_Ha", energy}, {"opposite_end_bead_energy_Ha", otherEnergy},
+            {"end_bead_energy_difference_Ha", energy - otherEnergy},
+            {"continuum_turning_energy_asserted", false},
+            {"target_temperature_asserted_from_contour", false},
+            {"phase", "bond-centred reflection; both end beads are half a discrete time step from the turning plane"}};
+        std::vector<V> initialHalf;
+        for (std::size_t j = 0; j < independentBeads; ++j)
+            initialHalf.push_back(metric.weighted(initial.physical[j]));
+        const double endpointGradient = std::max(
+            metric.gradient(initial.values.front().gradient).norm(),
+            metric.gradient(initial.values[independentBeads - 1].gradient).norm());
+        if (!(endpointGradient > 0)) throw std::runtime_error("The native endpoint normal is unresolved");
+        const auto commonCalls = oracle->gradientCalls(), commonEnergies = oracle->energyCalls();
+        report["shared_preparation_gradient_calls"] = commonCalls;
+        report["shared_preparation_energy_calls"] = commonEnergies;
+        report["cases"] = Json::array();
+        bool allConverged = true;
+        for (const auto nodes : spatialCounts) {
+            const auto seed = bench::massArcResample(initialHalf, nodes);
+            const auto caseDirectory = output / ("spatial-" + std::to_string(nodes));
+            std::filesystem::create_directory(caseDirectory);
+            saveConPath(argv[2], caseDirectory / "common-seed", initial.prototype,
+                        physicalPath(seed, metric), masses);
+            double length = 0;
+            for (std::size_t j = 1; j < seed.size(); ++j) length += (seed[j] - seed[j - 1]).norm();
+            LineIntegralNEBOptions options;
+            options.energy = energy; options.timeStep = .05 / atomicTimeFs;
+            options.maximumTimeStep = 3 * options.timeStep;
+            options.spring = .1 / (options.timeStep * options.timeStep);
+            options.contour = .2 / (endpointGradient * options.timeStep * options.timeStep);
+            options.maximumStep = std::max(1., .5 * length / (nodes - 1));
+            options.forceTolerance = std::min(1e-3, 5e-3 / double(nodes - 2));
+            options.energyTolerance = contourTolerance;
+            options.maximumIterations = 20000;
+            Json comparison{{"nodes", nodes}, {"seed", "equal mass-arc interpolation of identical180K half ring"},
+                {"energy_Ha", energy}, {"spring", options.spring}, {"contour_coefficient", options.contour},
+                {"contour_scaling", "0.2/(dt^2*larger initial endpoint mass-gradient norm)"},
+                {"time_step_atomic_units", options.timeStep},
+                {"maximum_time_step_atomic_units", options.maximumTimeStep},
+                {"maximum_step_mass_coordinates", options.maximumStep},
+                {"raw_force_tolerance", options.forceTolerance},
+                {"energy_tolerance_Ha", options.energyTolerance},
+                {"action_quadrature", "paper momentum trapezoid"},
+                {"stopping_rule", "maximum force bound sufficient for all three SI criteria, plus native contour tolerance"},
+                {"FIRE_implementation", "shared C++ FIRE alpha0=0.1, delay5, increase1.1, decrease0.5, shrink0.99"}};
+            for (const std::string method : {"native", "gpridge"}) {
+                const auto directory = caseDirectory / method;
+                std::filesystem::create_directory(directory);
+                const auto calls = oracle->gradientCalls(), energies = oracle->energyCalls();
+                const auto searchStart = Clock::now();
+                auto native = [&](const std::vector<V>& q) {
+                    std::vector<PotentialEvaluation> values;
+                    for (const auto& point : q) {
+                        auto value = oracle->evaluate(metric.physical(point));
+                        values.push_back({value.energy, metric.gradient(value.gradient)});
+                    }
+                    return values;
+                };
+                LineIntegralNEBResult result;
+                Json extra = Json::object();
+                if (method == "native") {
+                    result = optimizeLineIntegralNEB(seed, native, options,
+                        [&](const LineIntegralNEBResult& state) {
+                            if (state.iterations % 100 == 0)
+                                save(directory / "progress.json",
+                                     {{"iterations", state.iterations}, {"native_gradient_calls", state.evaluations},
+                                      {"maximum_force", state.state.maximumForce},
+                                      {"endpoint_energy_error_Ha", state.state.endpointEnergyError}});
+                        });
+                } else {
+                    gpr::InputParameters parameters;
+                    parameters.sigma2.value = 1e-14; parameters.jitter_sigma2.value = 1e-14;
+                    parameters.magnSigma2.value = 1.; parameters.max_iter.value = 20;
+                    parameters.report_level.value = 0; parameters.optimization_alg.value = "MAP_LBFGS_opt";
+                    LocalSpatialModel model(parameters, metric, std::max(nodes, fitSites));
+                    GPLineIntegralNEBOptions gp;
+                    gp.path = options; gp.maximumOuterIterations = maximumOuter;
+                    gp.innerIterations = 500; gp.nativeRecoveryIterations = 8;
+                    gp.maximumProposalDisplacement = options.maximumStep;
+                    const auto optimized = optimizeGPLineIntegralNEB(seed, native, model, gp,
+                        [&](const GPLineIntegralNEBResult& state) {
+                            model.current = state.native.path; model.values = state.native.native;
+                            save(directory / "progress.json",
+                                 {{"outer_iterations", state.outerIterations},
+                                  {"native_gradient_calls", state.native.evaluations},
+                                  {"maximum_force", state.native.state.maximumForce},
+                                  {"endpoint_energy_error_Ha", state.native.state.endpointEnergyError}});
+                        });
+                    result = optimized.native;
+                    extra = {{"GP_refits", optimized.refits},
+                             {"GP_surrogate_evaluations", optimized.surrogateEvaluations},
+                             {"GP_fit_seconds", model.fitSeconds},
+                             {"GP_owned_native_observations", model.model.observations()},
+                             {"GP_fitted_observations", model.model.fittedObservations()},
+                             {"GP_maximum_fitted_sites", model.maximumSites},
+                             {"GP_hyperparameter_iteration_limit", 20},
+                             {"GP_hyperparameters_converged", model.model.hyperparametersConverged()},
+                             {"GP_training_source", "native spatial-search returns only"},
+                             {"GP_acceptance", "all-image native force descent and native turning-contour correction"},
+                             {"native_interior_correction_calls", optimized.interiorCorrectionPoints}};
+                }
+                Json measured{{"converged", result.converged}, {"failure", result.failure},
+                              {"search_seconds", elapsed(searchStart)}, {"iterations", result.iterations},
+                              {"native_gradient_calls", oracle->gradientCalls() - calls},
+                              {"native_energy_calls", oracle->energyCalls() - energies},
+                              {"native_gradient_calls_including_shared_preparation",
+                               commonCalls + oracle->gradientCalls() - calls},
+                              {"reported_native_gradient_requests", result.evaluations}};
+                measured.update(extra); measured.update(residualJson(result));
+                measured["positions_bohr"] = coordinatesJson(physicalPath(result.path, metric));
+                measured["native_energies_Ha"] = Json::array();
+                for (const auto& value : result.native)
+                    measured["native_energies_Ha"].push_back(value.energy);
+                measured["full_round_trip_momentum_trapezoid_action"] = 2 * result.state.abbreviatedAction;
+                if (result.converged) {
+                    if (!bench::spatialResiduals(result).satisfies())
+                        throw std::runtime_error("Spatial solver success fails the explicit published force criteria");
+                    measured["fixed_geometry_native_quadrature"] = Json::array();
+                    for (const auto subdivisions : {1u, 2u, 4u, 8u}) {
+                        try {
+                            const auto quadrature = bench::refineSpatialQuadrature(
+                                result, energy, subdivisions, kb,
+                                [&](const V& q) { return oracle->energy(metric.physical(q)); });
+                            measured["fixed_geometry_native_quadrature"].push_back(
+                                {{"subdivisions_per_link", subdivisions},
+                                 {"period_atomic_units", quadrature.period},
+                                 {"temperature_K", quadrature.temperature},
+                                 {"temperature_difference_from_reference_K", quadrature.temperature - targetTemperature},
+                                 {"round_trip_abbreviated_action", quadrature.abbreviatedAction},
+                                 {"canonical_action_over_hbar", quadrature.canonicalAction},
+                                 {"additional_native_energy_only_calls", quadrature.nativeEnergyCalls}});
+                        } catch (const std::exception& error) {
+                            measured["fixed_geometry_native_quadrature"].push_back(
+                                {{"subdivisions_per_link", subdivisions}, {"failure", error.what()}});
+                        }
+                    }
+                } else allConverged = false;
+                saveConPath(argv[2], directory / "path", initial.prototype,
+                            physicalPath(result.path, metric), masses);
+                save(directory / "result.json", measured);
+                comparison[method] = measured;
+                std::cout << "nodes=" << nodes << " method=" << method
+                          << " converged=" << result.converged
+                          << " native_gradients=" << measured["native_gradient_calls"]
+                          << " maximum_force=" << result.state.maximumForce << '\n' << std::flush;
+            }
+            report["cases"].push_back(comparison);
+            save(output / "benchmark.json", report);
+        }
+        report["converged"] = allConverged;
+        report["total_native_gradient_calls"] = oracle->gradientCalls();
+        report["total_native_energy_calls"] = oracle->energyCalls();
+        report["total_seconds"] = elapsed(totalStart);
+        save(output / "benchmark.json", report);
+        std::cout << report.dump(2) << '\n';
+        return allConverged ? 0 : 1;
+    } catch (const std::exception& error) {
+        report["failure"] = error.what(); report["converged"] = false;
+        if (oracle) {
+            report["total_native_gradient_calls"] = oracle->gradientCalls();
+            report["total_native_energy_calls"] = oracle->energyCalls();
+        }
+        report["total_seconds"] = elapsed(totalStart);
+        if (outputCreated) { try { save(output / "benchmark.json", report); } catch (...) {} }
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
