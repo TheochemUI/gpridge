@@ -88,3 +88,25 @@ TEST(SeedKernelDomain, LegacySeedDescribesTheUnboundedDescriptor)
                   cutoff == 0.0);
     }
 }
+
+#ifdef GPR_USE_FEATOMIC
+TEST(SeedKernelDomain, AtomicPosteriorRejectsPairSeedPersistence)
+{
+    auto atoms = atomsWithCutoff(0.0, 0.0);
+    gpr::GaussianProcessRegression gp;
+    initialize(gp, atoms);
+    std::ostringstream pair_seed;
+    gpr::io::writeSeedKernel(pair_seed, gp, atoms);
+    gp.setAtomicEnvironmentModel(true);
+    const auto before = gp.atomicEnvironmentParameterState();
+    std::ostringstream output;
+    EXPECT_THROW(gpr::io::writeSeedKernel(output, gp, atoms),
+                 std::invalid_argument);
+    EXPECT_TRUE(output.str().empty());
+    std::istringstream input(pair_seed.str());
+    EXPECT_FALSE(gpr::io::readSeedKernel(input, gp, atoms, false));
+    EXPECT_EQ(input.tellg(), 0);
+    EXPECT_EQ(gp.atomicEnvironmentParameterState().theta, before.theta);
+    EXPECT_TRUE(gp.atomicEnvironmentModelEnabled());
+}
+#endif

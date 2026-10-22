@@ -367,6 +367,18 @@ public:
     [[nodiscard]] bool atomicEnvironmentPosteriorBuilt() const;
     [[nodiscard]] Eigen::Index atomicEnvironmentInducingCount() const;
 
+    struct AtomicEnvironmentParameterState {
+        bool enabled = false;
+        std::vector<int> species;
+        Eigen::VectorXd theta;
+    };
+    [[nodiscard]] AtomicEnvironmentParameterState
+    atomicEnvironmentParameterState() const;
+    /// Restore the atomic parameter domain and invalidate its conditioning.
+    /// The caller rebuilds the posterior on the observations it retains.
+    void restoreAtomicEnvironmentParameterState(
+        const AtomicEnvironmentParameterState& state);
+
     /**
      * @brief Set up hyperparameters for GPR.
      * @param all_obs Structure of all observations

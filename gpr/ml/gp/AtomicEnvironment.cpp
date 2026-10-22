@@ -275,6 +275,41 @@ Eigen::Index GaussianProcessRegression::atomicEnvironmentInducingCount() const
                : 0;
 }
 
+GaussianProcessRegression::AtomicEnvironmentParameterState
+GaussianProcessRegression::atomicEnvironmentParameterState() const
+{
+    if (!atomic_environment_model_) return {};
+    return {true, atomic_environment_parameter_species_,
+            atomic_environment_parameters_};
+}
+
+void GaussianProcessRegression::restoreAtomicEnvironmentParameterState(
+    const AtomicEnvironmentParameterState& state)
+{
+    if (state.enabled && state.theta.size() > 0) {
+        if (state.species.empty() ||
+            state.theta.size() !=
+                static_cast<Eigen::Index>(state.species.size()) + 3 ||
+            !state.theta.allFinite() || state.species.front() <= 0 ||
+            !std::is_sorted(state.species.begin(), state.species.end()) ||
+            std::adjacent_find(state.species.begin(), state.species.end()) !=
+                state.species.end())
+            throw std::invalid_argument("invalid atomic parameter state");
+        for (Eigen::Index index = 0; index < state.theta.size(); ++index) {
+            const double value = std::exp(state.theta(index));
+            if (!(value > 0.0) || !std::isfinite(value))
+                throw std::invalid_argument("invalid atomic parameter scale");
+        }
+    } else if (state.enabled && !state.species.empty()) {
+        throw std::invalid_argument("incomplete atomic parameter state");
+    }
+    setAtomicEnvironmentModel(state.enabled);
+    if (!state.enabled) return;
+    invalidateLikelihoodNoiseDependentState();
+    atomic_environment_parameter_species_ = state.species;
+    atomic_environment_parameters_ = state.theta;
+}
+
 void GaussianProcessRegression::fitAtomicEnvironmentModel(
     const Observation& observations, bool optimize_parameters)
 {
