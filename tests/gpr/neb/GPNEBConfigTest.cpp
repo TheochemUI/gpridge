@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -457,7 +458,7 @@ TEST(GPNEBConfigTest, FiniteCutoffUsesPairDerivativesForCurvature)
             const auto params = makeTwoAtomGPParams();
             gp.initialize(params, atoms);
             gpr::neb::GPNEBConfig config;
-            config.cell = atoms.cell;
+            std::copy_n(atoms.cell, config.cell.size(), config.cell.begin());
             config.pair_cutoff = cutoff;
             gpr::neb::applyConfigToGP(config, gp);
             gp.getSexpAtCovarianceFunction().setMagnSigma2(0.7);
