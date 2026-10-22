@@ -10,6 +10,7 @@
 #include <limits>
 #include <numbers>
 
+#include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/ml/AtomicInducingPosterior.h"
 #include "../../../managers/MpiLifetime.h"
 
@@ -125,8 +126,9 @@ struct DenseReference {
     Matrix covariance;
 };
 
-DenseReference denseReference(const Observation& data, const Vector& theta,
-                              const Matrix& queries, double jitter = 0.0)
+DenseReference denseReference(
+    const Observation& data, const Vector& theta, const Matrix& queries,
+    double jitter = 0.0, std::optional<double> energy_reference = std::nullopt)
 {
     const auto centers = basis();
     const double magnitude = std::exp(theta(0));
@@ -171,7 +173,8 @@ DenseReference denseReference(const Observation& data, const Vector& theta,
     const Eigen::LLT<Matrix> factor(noisy);
     if (factor.info() != Eigen::Success)
         throw std::runtime_error("reference data covariance is singular");
-    const Vector y = stack(data, data.E.data()[0]);
+    const double reference = energy_reference.value_or(data.E.data()[0]);
+    const Vector y = stack(data, reference);
     const Vector alpha = factor.solve(y);
     const Matrix lower = factor.matrixL();
     DenseReference result;
@@ -184,7 +187,7 @@ DenseReference denseReference(const Observation& data, const Vector& theta,
     const Matrix fq = joint(query, inducing, queries.cols(), 0);
     const Matrix projected = fq * cf.solve(f.transpose());
     result.mean = projected * alpha;
-    result.mean.head(queries.rows()).array() += data.E.data()[0];
+    result.mean.head(queries.rows()).array() += reference;
     result.covariance = joint(query, query, queries.cols(), queries.cols()) -
                         projected * factor.solve(projected.transpose());
     return result;
@@ -207,6 +210,39 @@ TEST(AtomicInducingPosteriorTest,
         EXPECT_NEAR(actual.value, expected.objective, 2e-9);
         EXPECT_NEAR(actual.trace_penalty, expected.trace_penalty, 2e-9);
         EXPECT_GT(actual.trace_penalty, 1.0);
+    }
+}
+
+TEST(AtomicInducingPosteriorTest, ExplicitEnergyReferenceMatchesDensePosterior)
+{
+    const auto data = observations();
+    for (const double reference: {data.E.mean(), data.E.maxCoeff()}) {
+        AtomicInducingPosterior model;
+        model.prepare(data, descriptor, basis(), 1e-5, reference);
+        const Vector theta = parameters(model);
+        const auto expected =
+            denseReference(data, theta, queryPositions(), 1e-5, reference);
+        const auto actual = model.evaluate(theta);
+        EXPECT_NEAR(actual.value, expected.objective, 2e-9);
+        EXPECT_NEAR(actual.trace_penalty, expected.trace_penalty, 2e-9);
+        ASSERT_TRUE(model.fit(theta));
+        Observation prediction;
+        prediction.R = queryPositions();
+        model.calculatePotential(prediction);
+        expectNear(stack(prediction), expected.mean);
+        Matrix covariance;
+        model.calculateCovariance(prediction.R, covariance);
+        expectNear(covariance, expected.covariance);
+    }
+    for (const double invalid: {std::numeric_limits<double>::infinity(),
+                                std::numeric_limits<double>::quiet_NaN()}) {
+        AtomicInducingPosterior model;
+        model.prepare(data, descriptor, basis());
+        ASSERT_TRUE(model.fit(parameters(model)));
+        EXPECT_THROW(model.prepare(data, descriptor, basis(), 0.0, invalid),
+                     std::invalid_argument);
+        EXPECT_FALSE(model.built());
+        EXPECT_EQ(model.observationCount(), 0);
     }
 }
 
@@ -536,6 +572,17 @@ TEST(AtomicInducingPosteriorTest,
         trace_penalty;
     EXPECT_NEAR(objective.value, expected_objective, 1e-5);
     EXPECT_NEAR(objective.trace_penalty, trace_penalty, 1e-5);
+    EXPECT_NEAR(objective.gradient(0),
+                trace_penalty +
+                    0.5 * projected_energy / (projected_energy + noise),
+                1e-5);
+    EXPECT_NEAR(objective.gradient(1), -dimensions / noise, 1e-5);
+    EXPECT_NEAR(objective.gradient(2),
+                0.5 * (noise / (projected_energy + noise) -
+                       residual_energy / noise),
+                1e-5);
+    EXPECT_NEAR(objective.gradient(3),
+                0.5 * dimensions * (1.0 - 1.0 / noise), 1e-5);
     Observation query;
     query.R = data.R;
     model.calculatePotential(query);
@@ -606,6 +653,93 @@ TEST(AtomicInducingPosteriorTest, ProcessPartitionsMatchLocalArithmeticExactly)
     }
 }
 
+TEST(AtomicInducingPosteriorTest,
+     ProductionShapePreservesReproducibleThreadAndProcessArithmetic)
+{
+    initializeMpi();
+    struct RestorePolicy {
+        int threads = gpr::linalg::configuredLinalgThreads();
+        gpr::linalg::DistributedFactorization mode =
+            gpr::linalg::distributedFactorization();
+        ~RestorePolicy()
+        {
+            gpr::linalg::configureDistributedFactorization(mode);
+            gpr::linalg::configureLinalgThreads(threads);
+        }
+    } restore;
+    constexpr Eigen::Index atoms = 343, moving = 175, dimensions = 525,
+                           centers = 96, configurations = 7;
+    const auto complete = [](const Vector& x) {
+        AtomicEnvironments result;
+        result.atomic_numbers.assign(atoms, 78);
+        result.values.resize(atoms, 1);
+        result.jacobians.assign(atoms, Matrix::Zero(dimensions, 1));
+        for (Eigen::Index atom = 0; atom < atoms; ++atom) {
+            result.values(atom, 0) = 0.1 * atom;
+            if (atom < moving) {
+                result.values(atom, 0) += x(3 * atom) +
+                    0.7 * x(3 * atom + 1) - 0.2 * x(3 * atom + 2);
+                result.jacobians[atom].block<3, 1>(3 * atom, 0) <<
+                    1.0, 0.7, -0.2;
+            }
+        }
+        return result;
+    };
+    Observation data;
+    data.R.resize(configurations, dimensions);
+    data.E.resize(1, configurations);
+    data.G.resize(configurations, dimensions);
+    for (Eigen::Index row = 0; row < configurations; ++row) {
+        data.E(0, row) = 0.2 * std::cos(0.7 * row);
+        for (Eigen::Index coordinate = 0; coordinate < dimensions; ++coordinate) {
+            data.R(row, coordinate) =
+                0.02 * std::sin(0.13 * coordinate + 0.3 * row);
+            data.G(row, coordinate) =
+                0.01 * std::cos(0.2 * coordinate - 0.4 * row);
+        }
+    }
+    AtomicInducingPosterior::Basis inducing;
+    inducing.atomic_numbers.assign(centers, 78);
+    inducing.values = Vector::LinSpaced(centers, -0.2, 34.4);
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    AtomicInducingPosterior local, distributed(world);
+    local.prepare(data, complete, inducing, 1e-8);
+    distributed.prepare(data, complete, inducing, 1e-8);
+    const Vector theta = local.initialParameters(1.3, {{78, 0.3}}, 0.17, 0.11);
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Reproducible);
+    gpr::linalg::configureLinalgThreads(1);
+    const auto expected = local.evaluate(theta);
+    ASSERT_TRUE(std::isfinite(expected.value));
+    ASSERT_TRUE(local.fit(theta));
+    Observation wanted, received;
+    wanted.R = received.R = data.R.topRows(1);
+    local.calculatePotential(wanted);
+    Observation expected_variance;
+    expected_variance.R = wanted.R;
+    local.calculateVariance(expected_variance);
+    for (const int threads: {1, 4}) {
+        SCOPED_TRACE(threads);
+        gpr::linalg::configureLinalgThreads(threads);
+        EXPECT_EQ(Eigen::nbThreads(), 1);
+#ifdef GPR_HAVE_OPENBLAS
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+#endif
+        const auto actual = distributed.evaluate(theta);
+        EXPECT_EQ(std::memcmp(&expected.value, &actual.value, sizeof(double)), 0);
+        EXPECT_EQ(std::memcmp(&expected.trace_penalty, &actual.trace_penalty,
+                              sizeof(double)), 0);
+        expectIdentical(actual.gradient, expected.gradient);
+        ASSERT_TRUE(distributed.fit(theta));
+        distributed.calculatePotential(received);
+        expectIdentical(received.E, wanted.E);
+        expectIdentical(received.G, wanted.G);
+        distributed.calculateVariance(received);
+        expectIdentical(received.E, expected_variance.E);
+        expectIdentical(received.G, expected_variance.G);
+    }
+}
+
 TEST(AtomicInducingPosteriorTest, SingleParticipantFailureInvalidatesEveryFit)
 {
     initializeMpi();
@@ -625,6 +759,12 @@ TEST(AtomicInducingPosteriorTest, SingleParticipantFailureInvalidatesEveryFit)
     };
     EXPECT_THROW(model.prepare(observations(), broken, basis()),
                  std::runtime_error);
+    EXPECT_FALSE(model.built());
+    EXPECT_EQ(model.observationCount(), 0);
+    const double reference = world->view().rank == 0
+        ? std::numeric_limits<double>::quiet_NaN() : 0.0;
+    EXPECT_THROW(model.prepare(observations(), descriptor, basis(), 0.0,
+                               reference), std::exception);
     EXPECT_FALSE(model.built());
     EXPECT_EQ(model.observationCount(), 0);
 }
