@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ArcTailOptimizer.h"
+#include "ArcTailForceGradient.h"
 #include <algorithm>
 #include <cmath>
 
@@ -28,11 +29,16 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
   require(std::abs(sum-1)<1e-12&&(gram-M::Identity(k,k)).norm()<1e-10,"Normalized arc weights and orthonormal constraints required");
   auto coordinate=[&](const std::vector<V>& points){V value=V::Zero(k);for(std::size_t j=0;j<n;++j)value+=constraints.normals[j].transpose()*points[j];return value;};
   auto enforce=[&](std::vector<V>& points){const V correction=constraints.target-coordinate(points);for(std::size_t j=0;j<n;++j)points[j]+=constraints.normals[j]*correction;};
-  std::size_t evaluations=0,batches=0,hessians=0;
+  std::size_t evaluations=0,batches=0,hessians=0,physicalActions=0;
+  auto ownedEvaluate=[&](const std::vector<V>& q){
+    auto values=potential.evaluate(q);++batches;evaluations+=q.size();return values;
+  };
   auto measure=[&](const std::vector<V>& points,double u){
     ArcTailSearchResult result;result.path=points;result.arcDuration=u;
-    result.native=potential.evaluate(points);++batches;evaluations+=points.size();
-    result.evaluation=action.evaluate(points,result.native,u);
+    result.native=ownedEvaluate(points);
+    result.forceGradient=prepareArcTailForceGradient(action,points,u,result.native,potential,options,ownedEvaluate);
+    physicalActions+=result.forceGradient.physicalHessianActionRequests;
+    result.evaluation=evaluateArcTailForceGradient(action,points,result.native,u,result.forceGradient);
     V normal=V::Zero(k);for(std::size_t j=0;j<n;++j)normal+=constraints.normals[j].transpose()*result.evaluation.gradient[j];
     for(std::size_t j=0;j<n;++j){const double time=u*.5*((j?weights[j-1]:0)+(j+1<n?weights[j]:0));
       result.fullForce=std::max(result.fullForce,result.evaluation.gradient[j].norm()/time);
@@ -41,7 +47,7 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
     result.conditionalStationarityQualified=result.conditionalForce<=options.forceTolerance&&result.energyResidual<=options.energyTolerance&&result.constraintResidual<=options.constraintTolerance;
     result.fullStationarityQualified=result.conditionalStationarityQualified&&result.fullForce<=options.forceTolerance;
     result.converged=options.requireFullStationarity?result.fullStationarityQualified:result.conditionalStationarityQualified;
-    result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;
+    result.evaluations=evaluations;result.batchEvaluations=batches;result.searchHessianEvaluations=hessians;result.physicalHessianActionEvaluations=physicalActions;
     return result;
   };
   auto merit=[&](const ArcTailSearchResult& result,double referenceDuration){const double force=options.requireFullStationarity?result.fullForce:result.conditionalForce;
@@ -49,7 +55,7 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
   auto points=initial;enforce(points);auto state=measure(points,duration);if(retain)retain(state);
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
     const auto curvature=potential.searchHessians(state.path);hessians+=state.path.size();
-    const auto quadratic=action.evaluate(state.path,state.native,state.arcDuration,curvature);
+    const auto quadratic=evaluateArcTailForceGradient(action,state.path,state.native,state.arcDuration,state.forceGradient,curvature);
     ArcTailNewtonStep step;
     try {step=solveArcTailNewton(quadratic,constraints.normals,constraints.target-coordinate(state.path));}
     catch(const std::exception& error){state.failure=error.what();break;}
@@ -66,7 +72,7 @@ ArcTailSearchResult optimizeArcTail(const ArcTailAction& action,
     if(!accepted){state.failure="Arc-tail native residual does not decrease along the joint step";break;}
   }
   if(!state.converged&&state.failure.empty())state.failure="Maximum arc-tail iterations reached";
-  state.evaluations=evaluations;state.batchEvaluations=batches;state.searchHessianEvaluations=hessians;
+  state.evaluations=evaluations;state.batchEvaluations=batches;state.searchHessianEvaluations=hessians;state.physicalHessianActionEvaluations=physicalActions;
   return state;
 }
 }
