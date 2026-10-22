@@ -5,6 +5,7 @@
 #include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -18,7 +19,8 @@ class ReflectedSearchCache {
     Eigen::PartialPivLU<M> factor_;
     V roots_,origin_,target_;
     const PathPotential* owner_{};
-    std::size_t nodes_{},factorizations_{},reuses_{},probes_{},acceptedProbes_{},reusedProbes_{};
+    std::size_t nodes_{},factorizations_{},reuses_{},probes_{},acceptedProbes_{},reusedProbes_{},solves_{},meritSolves_{};
+    double assemblySeconds_{},factorizationSeconds_{},solveSeconds_{},meritAlgebraSeconds_{};
     Eigen::Index dimension_{};
     double duration_{},differenceStep_{};
     bool keyed_{},refresh_{true};
@@ -29,6 +31,14 @@ public:
     std::size_t probes() const noexcept{return probes_;}
     std::size_t acceptedProbes() const noexcept{return acceptedProbes_;}
     std::size_t reusedProbes() const noexcept{return reusedProbes_;}
+    std::size_t solves() const noexcept{return solves_;}
+    std::size_t meritSolves() const noexcept{return meritSolves_;}
+    double assemblySeconds() const noexcept{return assemblySeconds_;}
+    double factorizationSeconds() const noexcept{return factorizationSeconds_;}
+    double solveSeconds() const noexcept{return solveSeconds_;}
+    double meritAlgebraSeconds() const noexcept{return meritAlgebraSeconds_;}
+    void recordAssembly(double seconds) noexcept{assemblySeconds_+=seconds;}
+    void recordMeritAlgebra(double seconds) noexcept{meritAlgebraSeconds_+=seconds;++meritSolves_;}
     void recordProbe() noexcept{++probes_;}
     void recordProbeAcceptance() noexcept{++acceptedProbes_;}
     void recordProbeReuse() noexcept{++reusedProbes_;}
@@ -50,8 +60,17 @@ public:
         origin_=metric.origin();normals_=normals;target_=target;keyed_=true;
     }
     void build(M matrix){
-        matrix_=std::move(matrix);factor_.compute(matrix_);
+        matrix_=std::move(matrix);
+        const auto begin=std::chrono::steady_clock::now();
+        factor_.compute(matrix_);
+        factorizationSeconds_+=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
         ++factorizations_;refresh_=false;
+    }
+    V solve(const V& rhs){
+        const auto begin=std::chrono::steady_clock::now();
+        V result=factor_.solve(rhs);
+        solveSeconds_+=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+        ++solves_;return result;
     }
     void reuse() noexcept{++reuses_;}
     const M& matrix() const noexcept{return matrix_;}
@@ -139,11 +158,15 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         if(state.force<=options.forceTolerance&&state.constraint<=options.constraintTolerance){result.converged=true;break;}
         if(iteration==options.maximumIterations){result.failure="Reflected native path iteration limit";break;}
         const bool rebuilt=!reusableSearch||searchCache.needsRefresh();
-        if(rebuilt)searchCache.build(hessian(path));else searchCache.reuse();
+        if(rebuilt){
+            const auto begin=std::chrono::steady_clock::now();
+            M assembled=hessian(path);
+            searchCache.recordAssembly(std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count());
+            searchCache.build(std::move(assembled));
+        }else searchCache.reuse();
         const auto& matrix=searchCache.matrix();
         V rhs(nd+k);rhs.head(nd)=-state.gradient;rhs.tail(k)=gauge.target-normals.transpose()*path;
-        const auto& factor=searchCache.factor();
-        V step=factor.solve(rhs);
+        V step=searchCache.solve(rhs);
         if(!step.allFinite()||(matrix*step-rhs).norm()>options.linearTolerance*std::max(1.,rhs.norm())){
             result.failure="Reflected Newton solve fails its native residual check";break;
         }
@@ -192,7 +215,7 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
             };
             auto precondition=[&](const V& v)->V{
                 V right=V::Zero(nd+k);right.head(nd)=project(v);
-                const V solved=factor.solve(right);return project(V(solved.head(nd)));
+                const V solved=searchCache.solve(right);return project(V(solved.head(nd)));
             };
             const auto refined=refineNativeNewtonStep(nativeAction,precondition,-project(state.gradient),project(V(step.head(nd))));
             step.head(nd)=refined.step;
@@ -222,6 +245,7 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                 const auto minus=evaluate(path-delta*state.gradient);
                 V meritGradient=(plus.gradient-minus.gradient)/(2*delta);
                 meritGradient-=normals*(normals.transpose()*meritGradient);
+                const auto meritBegin=std::chrono::steady_clock::now();
                 const M jacobian=matrix.topLeftCorner(nd,nd);
                 // Regularization resolves roundoff in the squared search operator
                 // without imposing a force floor on a resolved soft mode.
@@ -234,6 +258,8 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                 positive.bottomLeftCorner(k,nd)=normals.transpose();
                 V descentRhs=V::Zero(nd+k);descentRhs.head(nd)=-meritGradient;
                 V descent=positive.partialPivLu().solve(descentRhs).head(nd);
+                searchCache.recordMeritAlgebra(std::chrono::duration<double>(
+                    std::chrono::steady_clock::now()-meritBegin).count());
                 descent-=normals*(normals.transpose()*descent);
                 double slope=meritGradient.dot(descent);
                 if(!descent.allFinite()||!(slope<0)){

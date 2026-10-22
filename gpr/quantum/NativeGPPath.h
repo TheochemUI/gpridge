@@ -23,7 +23,7 @@ template<class Model> class NativeGPPath {
     V referencePhysical_;
     M referenceHessian_,referenceCorrection_;
     std::size_t fits_{},curvatures_{},referenceCurvatures_{};
-    double fitSeconds_{};
+    double fitSeconds_{},curvatureSeconds_{},curvaturePreparationSeconds_{},curvatureApplicationSeconds_{};
     std::vector<PotentialEvaluation> observe(const std::vector<V>& physical){
         std::vector<PotentialEvaluation> values;
         if(native_.evaluateBatch)values=native_.evaluateBatch(physical);
@@ -44,7 +44,9 @@ template<class Model> class NativeGPPath {
         return values;
     }
     M gpPhysicalCurvature(const V& physical){
+        const auto begin=std::chrono::steady_clock::now();
         auto action=model_.prepareHessian(metric_.weighted(physical));
+        const auto prepared=std::chrono::steady_clock::now();
         if(!action)throw std::runtime_error("The molecular GP supplies no search Hessian");
         const auto d=metric_.dimension();M h(d,d);
         for(Eigen::Index axis=0;axis<d;++axis){V column;
@@ -52,8 +54,14 @@ template<class Model> class NativeGPPath {
                 throw std::runtime_error("Invalid GP mass-curvature action");
             h.col(axis)=column;
         }
+        const auto applied=std::chrono::steady_clock::now();
+        M result=metric_.roots().asDiagonal()*M(.5*(h+h.transpose()))*metric_.roots().asDiagonal();
+        const auto end=std::chrono::steady_clock::now();
         ++curvatures_;
-        return metric_.roots().asDiagonal()*M(.5*(h+h.transpose()))*metric_.roots().asDiagonal();
+        curvatureSeconds_+=std::chrono::duration<double>(end-begin).count();
+        curvaturePreparationSeconds_+=std::chrono::duration<double>(prepared-begin).count();
+        curvatureApplicationSeconds_+=std::chrono::duration<double>(applied-prepared).count();
+        return result;
     }
     M curvature(const V& physical){
         if(points_.empty())throw std::logic_error("Native observations must precede GP search curvature");
@@ -114,5 +122,11 @@ public:
     std::size_t referenceSearchHessians() const noexcept{return referenceCurvatures_;}
     bool hasSearchCurvatureReference() const noexcept{return referenceEnabled_;}
     double fitSeconds() const noexcept{return fitSeconds_;}
+    // Curvature timing excludes refitting and includes the saddle-reference
+    // query when calibration requests one. Preparation and application are
+    // components of the total, not additional disjoint work.
+    double searchCurvatureSeconds() const noexcept{return curvatureSeconds_;}
+    double curvaturePreparationSeconds() const noexcept{return curvaturePreparationSeconds_;}
+    double curvatureApplicationSeconds() const noexcept{return curvatureApplicationSeconds_;}
 };
 }

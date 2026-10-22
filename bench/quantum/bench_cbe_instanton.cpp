@@ -17,11 +17,15 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>13)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025]");
+    if(argc<8||argc>14)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
     const std::string massConvention=argc>=13?argv[12]:"readcon";
+    const double probeContraction=argc>=14?std::stod(argv[13]):0.;
+    if(!(probeContraction>=0&&probeContraction<1)||!std::isfinite(probeContraction)||
+       (searchMethod=="native"&&probeContraction>0))
+        throw std::invalid_argument("A finite probe contraction in [0,1) requires search-curvature refinement");
     if(massConvention!="readcon"&&massConvention!="author-2025")
         throw std::invalid_argument("Explicit readcon or author-2025 mass convention required");
     if(searchMethod!="native"&&searchMethod!="gpridge"&&searchMethod!="saddle-hessian")
@@ -116,6 +120,32 @@ int main(int argc,char** argv){try{
     options.path.forceTolerance=argc>=9?std::stod(argv[8]):5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
     options.path.constraintTolerance=1e-9;options.path.linearTolerance=1e-7;
     options.maximumSamples=20;options.path.nativeJacobianRefinement=searchMethod!="native";
+    options.path.nativeJacobianProbeContraction=probeContraction;
+    ReflectedSearchCache searchCache;
+    auto appendSearchProfile=[&](nlohmann::json& record){
+        record["native_probe_contraction"]=probeContraction;
+        if(options.path.nativeJacobianRefinement){
+            record["search_factorizations"]=searchCache.factorizations();
+            record["search_matrix_reuses"]=searchCache.reuses();
+            record["search_kkt_solves"]=searchCache.solves();
+            record["search_merit_solves"]=searchCache.meritSolves();
+            record["search_matrix_assembly_seconds"]=searchCache.assemblySeconds();
+            record["search_factorization_seconds"]=searchCache.factorizationSeconds();
+            record["search_solve_seconds"]=searchCache.solveSeconds();
+            record["search_merit_algebra_seconds"]=searchCache.meritAlgebraSeconds();
+            record["native_search_probes"]=searchCache.probes();
+            record["native_search_probes_accepted"]=searchCache.acceptedProbes();
+            record["native_search_probes_reused"]=searchCache.reusedProbes();
+        }
+        if(learned){
+            record["gp_fit_seconds"]=learned->fitSeconds();
+            record["gp_search_curvature_seconds"]=learned->searchCurvatureSeconds();
+            record["gp_curvature_preparation_seconds"]=learned->curvaturePreparationSeconds();
+            record["gp_curvature_application_seconds"]=learned->curvatureApplicationSeconds();
+        }
+        record["search_profile_scope"]="cumulative path search; excludes physical prefactor";
+        record["search_timer_overlap"]="matrix assembly includes GP fits and curvature; preparation and application are components of GP curvature";
+    };
     const double startTemperature=std::min(temperature>=300.?temperature:std::min(300.,.9*crossover),crossover);
     std::vector<double> temperatures{startTemperature};
     while(temperatures.back()>temperature){const double current=temperatures.back();
@@ -134,7 +164,7 @@ int main(int argc,char** argv){try{
             }
             const M generators=molecularRigidModes(stacked,stackMass);PathConstraints gauge;gauge.target=V::Zero(generators.cols());
             for(std::size_t j=0;j<half;++j){gauge.normals.push_back(generators.middleRows(18*j,18));gauge.target+=gauge.normals.back().transpose()*folded[j];}
-            auto path=optimizeReflectedPotentialPath(folded,metric,searchPotential,gauge,options.path);
+            auto path=optimizeReflectedPotentialPath(folded,metric,searchPotential,gauge,options.path,&searchCache);
             result=AmplitudeContinuationResult{};result.converged=path.converged;result.failure=path.failure;
             AmplitudeSample sample;sample.path=std::move(path);result.samples.push_back(std::move(sample));reflected=true;
         }
@@ -147,6 +177,7 @@ int main(int argc,char** argv){try{
             point["evaluations"]=solution.evaluations;point["hessian_evaluations"]=solution.hessianEvaluations;
             point["search_hessian_evaluations"]=solution.searchHessianEvaluations;
         }
+        appendSearchProfile(point);
         cooling.push_back(point);save("cooling.json",cooling);
         if(!result.converged)break;
         initial=result.solution().path;options.upperFactor=1.25;
@@ -176,6 +207,7 @@ int main(int argc,char** argv){try{
         nlohmann::json ring=nlohmann::json::array();for(const auto& x:solution.physicalPath)ring.push_back(std::vector<double>(x.data(),x.data()+x.size()));
         save("ring.json",{{"constants",constants},{"positions_bohr",ring},{"atom_order",molecule.numbers},{"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())}});
     }
+    appendSearchProfile(report);
     report["native_tunneling_factor_computed"]=false;
     report["search_method"]=searchMethod;
     report["native_jacobian_refinement"]=options.path.nativeJacobianRefinement;
