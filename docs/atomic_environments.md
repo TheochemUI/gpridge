@@ -28,7 +28,9 @@ y^T(Q+D)^{-1}y + \log|Q+D| + n\log(2\pi)
 \]
 
 The determinant lemma and Woodbury identity reduce the factorization to the number of inducing variables.
-The implementation accumulates `Cᵀ D⁻¹ C`, `Cᵀ D⁻¹ y`, and the trace terms across configurations, without forming the full observation covariance.
+For `U = LLᵀ`, define the whitened cross covariance `W = C L⁻ᵀ`.
+The implementation accumulates `Wᵀ D⁻¹ W`, `Wᵀ D⁻¹ y`, and the trace terms across configurations, without forming the full observation covariance.
+It factors `I + Wᵀ D⁻¹ W`. Whitening precedes these products so that large energy sums do not erase small regularized directions in `U`.
 Descriptor derivatives retain their exact nonzero entries; the force predictions differentiate the same energy model.
 Predictive uncertainty retains `K - Q`, so directions unresolved by the representatives retain prior uncertainty.
 Even with every observed environment represented, derivative observations can retain uncertainty outside the span of the energy inducing variables.
@@ -40,7 +42,11 @@ It requires positive likelihood noise and featomic support in the existing build
 The likelihood noise remains fixed during the fit.
 Unsupported uncertainty modes, noise fitting, and geometry-specific noise settings report an error.
 Band searches use one global atomic posterior containing every retained observation.
+The selected mean or maximum of the training energies sets the constant prior mean, after subtracting any physical prior potential.
 The fit report records the number of configurations, Cartesian dimensions, observation channels, inducing variables, and spatial cutoff.
+
+Observation archives retain the measured data for another fit.
+The pair-kernel parameter seed format cannot represent this model and rejects atomic parameter exports.
 
 Use the reproducer's normal campaign profiles to compare this model with the full GP.
 Compare final force convergence, saddle identity, oracle calls, and wall time on the same systems and resources.
