@@ -841,6 +841,8 @@ struct GPNEBConfig {
     double gp_local_pair_spacing = 0.25;
     // Trust radius of one substrate step in the far subspace (Angstrom).
     double gp_local_far_trust = 0.5;
+    // Image displacement that refreshes its substrate Hessian (Angstrom).
+    double gp_local_far_refresh = 0.05;
     // Add the local GP residual on top of the baseline.
     bool gp_local_residual = true;
     // Substrate-step and local-polish cycles per outer iteration.
