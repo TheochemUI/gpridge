@@ -135,14 +135,13 @@ public:
         auto value = values_.get(field.c_str());
         T result;
         if constexpr (std::is_same_v<T, std::string>) {
-            if (value.getType() == capnp::DynamicValue::ENUM)
-                result = value.as<capnp::DynamicEnum>()
-                             .getEnumerant()
-                             .orDefault(capnp::EnumSchema::Enumerant())
-                             .getProto()
-                             .getName()
-                             .cStr();
-            else
+            if (value.getType() == capnp::DynamicValue::ENUM) {
+                KJ_IF_MAYBE(enumerant, value.as<capnp::DynamicEnum>().getEnumerant()) {
+                    result = enumerant->getProto().getName().cStr();
+                } else {
+                    throw std::invalid_argument("Unknown potential configuration enum");
+                }
+            } else
                 result = value.as<capnp::Text>().cStr();
         } else {
             result = value.as<T>();
