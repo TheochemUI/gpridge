@@ -29,7 +29,7 @@ double bowl(const Eigen::VectorXd& x, Eigen::VectorXd& grad)
 gpr::neb::LocalCartesianGP trainedBowl(int n_points, unsigned seed,
                                        int refit)
 {
-    gpr::neb::LocalCartesianGP gp(3);
+    gpr::neb::LocalCartesianGP gp(3, {0, 1, 2});
     gp.setNoise(1e-4, 1e-3);
     gp.setHyperparameters(1.0, 1.0);
     std::mt19937 rng(seed);
@@ -103,7 +103,7 @@ TEST(LocalCartesianGP, InterpolatesEnergyAndGradientOfTheBowl)
 
 TEST(LocalCartesianGP, FitNeverWorsensTheWarmStartAndKeepsTheWindow)
 {
-    gpr::neb::LocalCartesianGP gp(2);
+    gpr::neb::LocalCartesianGP gp(2, {0, 1});
     gp.setWindow(4);
     for (int n = 0; n < 7; ++n) {
         Eigen::VectorXd x(2);
@@ -112,7 +112,8 @@ TEST(LocalCartesianGP, FitNeverWorsensTheWarmStartAndKeepsTheWindow)
         g << x(0), 2.0 * x(1);
         gp.add(x, 0.5 * x(0) * x(0) + x(1) * x(1), g);
     }
-    EXPECT_EQ(gp.size(), 4);
+    // Seven adds into a window of four leave three after the batch drop.
+    EXPECT_EQ(gp.size(), 3);
     gp.setHyperparameters(2.0, 0.5);
     gp.condition();
     const double before = gp.negativeLogMarginalLikelihood();
@@ -124,8 +125,92 @@ TEST(LocalCartesianGP, FitNeverWorsensTheWarmStartAndKeepsTheWindow)
     Eigen::VectorXd g(2);
     g << x(0), 2.0 * x(1);
     gp.add(x, 0.5 * x(0) * x(0) + x(1) * x(1), g);
-    EXPECT_EQ(gp.size(), 4);
+    EXPECT_EQ(gp.size(), 3);
     EXPECT_FALSE(gp.add(x, std::nan(""), g));
+}
+
+TEST(LocalCartesianGP, PartialGradientsStayConsistentWhenContextMoves)
+{
+    // Energy depends on four coordinates; gradient rows cover the first
+    // three. Two inputs that share those three but differ in the fourth are
+    // distinct observations and both are reproduced.
+    gpr::neb::LocalCartesianGP gp(4, {0, 1, 2});
+    gp.setNoise(1e-4, 1e-4);
+    gp.setHyperparameters(1.0, 1.0);
+    const auto f = [](const Eigen::VectorXd& x, Eigen::VectorXd& g) {
+        g.resize(3);
+        double e = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            e += 0.5 * (i + 1) * x(i) * x(i) + 0.3 * x(i) * x(3);
+            g(i) = (i + 1) * x(i) + 0.3 * x(3);
+        }
+        return e + 0.5 * x(3) * x(3);
+    };
+    std::mt19937 rng(5);
+    std::uniform_real_distribution<double> u(-0.5, 0.5);
+    for (int n = 0; n < 20; ++n) {
+        Eigen::VectorXd x(4);
+        x << u(rng), u(rng), u(rng), u(rng);
+        Eigen::VectorXd g;
+        const double e = f(x, g);
+        ASSERT_TRUE(gp.add(x, e, g));
+    }
+    gp.setHyperparametersFromData(3.0);
+    gp.fit(20);
+    Eigen::VectorXd a(4), b(4);
+    a << 0.1, 0.2, -0.1, 0.4;
+    b << 0.1, 0.2, -0.1, -0.4;
+    Eigen::VectorXd ga, gb;
+    const double ea = f(a, ga), eb = f(b, gb);
+    gp.add(a, ea, ga);
+    gp.add(b, eb, gb);
+    gp.condition();
+    double pa = 0.0, pb = 0.0;
+    Eigen::VectorXd qa, qb;
+    gp.predict(a, pa, qa);
+    gp.predict(b, pb, qb);
+    EXPECT_NEAR(pa, ea, 2e-3);
+    EXPECT_NEAR(pb, eb, 2e-3);
+    EXPECT_LT((qa - ga).lpNorm<Eigen::Infinity>(), 5e-3);
+    EXPECT_LT((qb - gb).lpNorm<Eigen::Infinity>(), 5e-3);
+}
+
+TEST(LocalCartesianGP, AppendedConditioningMatchesAFullFactorisation)
+{
+    gpr::neb::LocalCartesianGP grown(3, {0, 1, 2});
+    gpr::neb::LocalCartesianGP fresh(3, {0, 1, 2});
+    for (auto* gp: {&grown, &fresh}) {
+        gp->setNoise(1e-4, 1e-3);
+        gp->setHyperparameters(0.8, 0.7);
+    }
+    std::mt19937 rng(9);
+    std::uniform_real_distribution<double> u(-0.8, 0.8);
+    std::vector<Eigen::VectorXd> xs;
+    std::vector<double> es;
+    std::vector<Eigen::VectorXd> gs;
+    for (int n = 0; n < 12; ++n) {
+        Eigen::VectorXd x(3);
+        x << u(rng), u(rng), u(rng);
+        Eigen::VectorXd g;
+        es.push_back(bowl(x, g));
+        xs.push_back(x);
+        gs.push_back(g);
+    }
+    for (int n = 0; n < 6; ++n) grown.add(xs[n], es[n], gs[n]);
+    grown.condition();
+    for (int n = 6; n < 12; ++n) grown.add(xs[n], es[n], gs[n]);
+    grown.condition();  // appends six observations to the factor
+    for (int n = 0; n < 12; ++n) fresh.add(xs[n], es[n], gs[n]);
+    fresh.condition();
+    Eigen::VectorXd x(3);
+    x << 0.05, -0.15, 0.25;
+    double eg = 0.0, ef = 0.0;
+    Eigen::VectorXd gg, gf;
+    grown.predict(x, eg, gg);
+    fresh.predict(x, ef, gf);
+    EXPECT_NEAR(eg, ef, 1e-9);
+    EXPECT_LT((gg - gf).lpNorm<Eigen::Infinity>(), 1e-8);
+    EXPECT_NEAR(grown.energyVariance(x), fresh.energyVariance(x), 1e-9);
 }
 
 TEST(LocalPolishDofs, SelectsTheAtomsThatCarryTheEndpointMotion)
