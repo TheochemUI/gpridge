@@ -8,6 +8,48 @@
 #include <limits>
 #include <stdexcept>
 namespace gpr::quantum {
+// The cache owns only GP search algebra. Native forces and Jacobian actions
+// are evaluated at every path. Invalidate it when replacing callbacks inside
+// the same PathPotential owner or changing their physical interpretation.
+class ReflectedSearchCache {
+    using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
+    M matrix_,normals_;
+    Eigen::PartialPivLU<M> factor_;
+    V roots_,origin_,target_;
+    const PathPotential* owner_{};
+    std::size_t nodes_{},factorizations_{},reuses_{};
+    Eigen::Index dimension_{};
+    double duration_{},differenceStep_{};
+    bool keyed_{},refresh_{true};
+public:
+    void invalidate(){matrix_.resize(0,0);refresh_=true;}
+    std::size_t factorizations() const noexcept{return factorizations_;}
+    std::size_t reuses() const noexcept{return reuses_;}
+    bool needsRefresh() const noexcept{return refresh_||matrix_.size()==0;}
+    void requestRefresh(bool value=true) noexcept{refresh_=value;}
+    void bind(std::size_t nodes,const MassMetric& metric,const M& normals,
+              const V& target,double duration,double differenceStep,
+              const PathPotential& owner){
+        auto same=[](const auto& a,const auto& b){
+            return a.rows()==b.rows()&&a.cols()==b.cols()&&(a.array()==b.array()).all();
+        };
+        const bool matches=keyed_&&owner_==&owner&&nodes_==nodes&&
+            dimension_==metric.dimension()&&duration_==duration&&differenceStep_==differenceStep&&
+            same(roots_,metric.roots())&&same(origin_,metric.origin())&&
+            same(normals_,normals)&&same(target_,target);
+        if(matches)return;
+        invalidate();nodes_=nodes;dimension_=metric.dimension();duration_=duration;
+        differenceStep_=differenceStep;owner_=&owner;roots_=metric.roots();
+        origin_=metric.origin();normals_=normals;target_=target;keyed_=true;
+    }
+    void build(M matrix){
+        matrix_=std::move(matrix);factor_.compute(matrix_);
+        ++factorizations_;refresh_=false;
+    }
+    void reuse() noexcept{++reuses_;}
+    const M& matrix() const noexcept{return matrix_;}
+    const Eigen::PartialPivLU<M>& factor() const noexcept{return factor_;}
+};
 // A bond-centred time-reflection chart stores m nodes and reconstructs the
 // full ring as [q0,...,q(m-1),q(m-1),...,q0]. It fixes the phase by reflection,
 // retaining the physical unstable mode. Dense Newton supplies a molecular
@@ -15,7 +57,7 @@ namespace gpr::quantum {
 inline PotentialPathResult optimizeReflectedPotentialPath(
     const std::vector<Eigen::VectorXd>& initial,const MassMetric& metric,
     const PathPotential& potential,const PathConstraints& gauge,
-    const PotentialPathOptions& options={}){
+    const PotentialPathOptions& options={},ReflectedSearchCache* retainedSearch=nullptr){
     using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
     const std::size_t m=initial.size();const Eigen::Index d=metric.dimension(),nd=m*d,k=gauge.target.size();
     if(m<2||(!potential.evaluate&&!potential.evaluateBatch)||!(options.duration>0)||!std::isfinite(options.duration)||
@@ -74,18 +116,24 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         }
         full.topRightCorner(nd,k)=normals;full.bottomLeftCorner(k,nd)=normals.transpose();return full;
     };
-    auto state=evaluate(path);M cachedSearch;bool refreshSearch=true;
+    ReflectedSearchCache localSearch;
+    auto& searchCache=retainedSearch?*retainedSearch:localSearch;
+    const bool reusableSearch=bool(potential.searchHessian)&&options.nativeJacobianRefinement;
+    if(reusableSearch)
+        searchCache.bind(m,metric,normals,gauge.target,options.duration,options.hessianStep,potential);
+    else searchCache.invalidate();
+    auto state=evaluate(path);
     for(std::size_t iteration=0;iteration<=options.maximumIterations;++iteration){
         result.iterations=iteration;PathIteration history;history.iteration=iteration;history.fullForce=state.force;
         history.action=state.action;history.evaluations=result.evaluations;history.hessianEvaluations=result.hessianEvaluations;
         result.history.push_back(history);
         if(state.force<=options.forceTolerance&&state.constraint<=options.constraintTolerance){result.converged=true;break;}
         if(iteration==options.maximumIterations){result.failure="Reflected native path iteration limit";break;}
-        const bool rebuilt=!potential.searchHessian||!options.nativeJacobianRefinement||refreshSearch||cachedSearch.size()==0;
-        const M matrix=rebuilt?hessian(path):cachedSearch;
-        if(potential.searchHessian&&options.nativeJacobianRefinement){cachedSearch=matrix;refreshSearch=false;}
+        const bool rebuilt=!reusableSearch||searchCache.needsRefresh();
+        if(rebuilt)searchCache.build(hessian(path));else searchCache.reuse();
+        const auto& matrix=searchCache.matrix();
         V rhs(nd+k);rhs.head(nd)=-state.gradient;rhs.tail(k)=gauge.target-normals.transpose()*path;
-        const auto factor=matrix.partialPivLu();
+        const auto& factor=searchCache.factor();
         V step=factor.solve(rhs);
         if(!step.allFinite()||(matrix*step-rhs).norm()>options.linearTolerance*std::max(1.,rhs.norm())){
             result.failure="Reflected Newton solve fails its native residual check";break;
@@ -117,7 +165,7 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
             result.history.back().linearResidual=refined.residualNorm;
             // Reuse an owned search matrix while its native Krylov response
             // remains effective. Native Jacobian actions follow every path.
-            refreshSearch=!refined.converged||refined.iterations>8;
+            searchCache.requestRefresh(!refined.converged||refined.iterations>8);
         }
         double largest=0;for(std::size_t j=0;j<m;++j)largest=std::max(largest,step.segment(j*d,d).norm());
         double scale=largest>options.maximumStep?options.maximumStep/largest:1.;bool accepted=false;
@@ -171,7 +219,7 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
             }
         }
         if(!accepted&&potential.searchHessian&&options.nativeJacobianRefinement&&!rebuilt){
-            state=evaluate(path);refreshSearch=true;continue;
+            state=evaluate(path);searchCache.requestRefresh();continue;
         }
         if(!accepted){result.failure="Reflected native path force does not decrease";break;}
     }
