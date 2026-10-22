@@ -683,7 +683,10 @@ struct ActiveLearningSession {
             const Eigen::VectorXd& rhs_theta, double rhs_noise_floor_sigma2)
         {
             if (lhs_theta.size() != rhs_theta.size()) return false;
-            if (lhs_theta.size() > 0 && !lhs_theta.isApprox(rhs_theta)) {
+            // Log parameters can represent zero variance or infinite lengths.
+            // Reuse requires identical values, including matching infinities.
+            if (lhs_theta.size() > 0 &&
+                !(lhs_theta.array() == rhs_theta.array()).all()) {
                 return false;
             }
             const bool lhs_floor_enabled =
