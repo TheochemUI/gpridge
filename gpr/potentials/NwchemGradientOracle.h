@@ -51,13 +51,12 @@ public:
         for(const auto& element:elements_)
             if(element!="H"&&element!="C"&&element!="N"&&element!="O")throw std::invalid_argument("Unsupported JCTC benchmark element");
     }
-    std::pair<quantum::PotentialEvaluation,Eigen::MatrixXd> compute(const Eigen::VectorXd& positions,bool curvature) {
+    // Canonical input text is the coordinate, Hamiltonian and numerical-settings
+    // contract shared by fresh calls and retained native observations.
+    std::string inputText(const Eigen::VectorXd& positions,bool curvature) const {
         if(positions.size()!=static_cast<Eigen::Index>(3*elements_.size())||!positions.allFinite())
             throw std::invalid_argument("Finite native NWChem molecular coordinates required");
-        const auto directory=root_/("point-"+std::to_string(calls_++));
-        if(!std::filesystem::create_directory(directory))throw std::runtime_error("NWChem point directory must be new");
-        {
-            std::ofstream input(directory/"point.nw");
+        std::ostringstream input;
             input<<"start point\necce_print point.ecce\nmemory total 1500 mb\ncharge 0\ngeometry units bohr nocenter noautosym noautoz\n"<<std::setprecision(17);
             for(std::size_t atom=0;atom<elements_.size();++atom)
                 input<<elements_[atom]<<' '<<positions[3*atom]<<' '<<positions[3*atom+1]<<' '<<positions[3*atom+2]<<'\n';
@@ -71,8 +70,19 @@ public:
             input<<"end\n";
             if(curvature)input<<"hessian\n thresh 1e-10\nend\n";
             input<<"task dft gradient\n";
-            if(curvature){input<<"task dft frequencies\n";++hessianCalls_;}
+            if(curvature)input<<"task dft frequencies\n";
+        return input.str();
+    }
+    std::pair<quantum::PotentialEvaluation,Eigen::MatrixXd> compute(const Eigen::VectorXd& positions,bool curvature) {
+        if(positions.size()!=static_cast<Eigen::Index>(3*elements_.size())||!positions.allFinite())
+            throw std::invalid_argument("Finite native NWChem molecular coordinates required");
+        const auto directory=root_/("point-"+std::to_string(calls_++));
+        if(!std::filesystem::create_directory(directory))throw std::runtime_error("NWChem point directory must be new");
+        {
+            std::ofstream input(directory/"point.nw");
+            input<<inputText(positions,curvature);
             if(!input)throw std::runtime_error("Cannot write native NWChem input");
+            if(curvature)++hessianCalls_;
         }
         std::vector<std::string> environment;
         for(char** entry=::environ;entry&&*entry;++entry)environment.emplace_back(*entry);
@@ -94,6 +104,18 @@ public:
         do{waited=waitpid(child,&status,0);}while(waited<0&&errno==EINTR);
         if(waited!=child||!WIFEXITED(status)||WEXITSTATUS(status)!=0)
             throw std::runtime_error("Native NWChem failed; retained point output identifies the calculation");
+        return readRetained(directory,positions,curvature);
+    }
+    // The caller owns proof that the retained task returned successfully.
+    // Reparse the same full-precision records used by fresh evaluations.
+    std::pair<quantum::PotentialEvaluation,Eigen::MatrixXd> readRetained(
+        const std::filesystem::path& directory,const Eigen::VectorXd& positions,
+        bool curvature) const {
+        std::ifstream input(directory/"point.nw",std::ios::binary);
+        if(!input)throw std::runtime_error("Retained native NWChem input is absent");
+        const std::string text((std::istreambuf_iterator<char>(input)),{});
+        if(text!=inputText(positions,curvature))
+            throw std::invalid_argument("Retained NWChem coordinates or input settings differ");
         std::ifstream output(directory/"point.out");std::string line;
         quantum::PotentialEvaluation result;result.gradient=Eigen::VectorXd::Zero(positions.size());
         bool energy=false,gradient=false;
