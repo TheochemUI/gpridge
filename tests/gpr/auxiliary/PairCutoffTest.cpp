@@ -359,7 +359,8 @@ TEST(PairCutoffTest, PairLocalTilesMatchPeriodicFrozenKernelAndLengthDerivatives
     ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, left, a));
     ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, right, b));
     ASSERT_EQ(a.pairs.size(), b.pairs.size());
-    const gpr::Sexpat kernel(covariance(conf));
+    const auto primitive = covariance(conf);
+    const gpr::Sexpat kernel(primitive);
     const Eigen::MatrixXd reference =
         kernel.jointEnergyGradientCrossCovariance(left, right);
     Eigen::VectorXd theta(4);
