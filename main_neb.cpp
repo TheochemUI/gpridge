@@ -237,7 +237,6 @@ bool installOracleSessionPathCheckpoint(
     return true;
 }
 
-
 struct CliArgs {
     const char* gp_environment_types = nullptr;
     const char* gp_population_prior = nullptr;  // --gp-population-prior <file>
@@ -251,7 +250,7 @@ struct CliArgs {
     bool config_is_toml = false;
     gpr::io::GpInitializationOverrides gp_initialization;
 #endif
-    int n_images = 8;                  // --nimages
+    int n_images = 8;  // --nimages
     bool potential_set = false;
     std::string potential_config;
     std::vector<unsigned char> potential_parameters;
@@ -1268,10 +1267,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "Skip an IMSPE-triggered refit below this relative tolerance. "
      "Default 0."},
     // -- Oracle / potential ---------------------------------------------
-    {"Oracle", "--list-potentials", "List native backends, aliases and build requirements."},
-    {"Oracle", "--potential-config <file>", "Canonical rgpot PotentialConfig, encoded with Cap'n Proto."},
+    {"Oracle", "--list-potentials",
+     "List native backends, aliases and build requirements."},
+    {"Oracle", "--potential-config <file>",
+     "Canonical rgpot PotentialConfig, encoded with Cap'n Proto."},
     {"Oracle / potential", "--potential <name>",
-     "One of lj, morse, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, nwchem, "
+     "One of lj, morse, eam_al, tersoff, cuh2, xtb, gfn2, gfnff, metatomic, "
+     "nwchem, "
      "cpmd, lammps, skala, uma, mopac, depending on build options. Default "
      "lj."},
     {"Oracle / potential", "--lammps-params <file>",
@@ -2087,12 +2089,16 @@ CliArgs parseCli(int argc, char** argv)
         str_storage.emplace_back(value);
         return str_storage.back().c_str();
     });
-    parser.add(Option("--metatomic-rotations").argName("N").handler([&a](std::string_view value) {
-        a.metatomic_rotations = Argum::parseIntegral<long>(value);
-        if (a.metatomic_rotations < 0)
-            throw std::invalid_argument("--metatomic-rotations must be nonnegative");
-        a.potential_overrides.insert("n_symmetry_rotations");
-    }));
+    parser.add(Option("--metatomic-rotations")
+                   .argName("N")
+                   .handler([&a](std::string_view value) {
+                       a.metatomic_rotations =
+                           Argum::parseIntegral<long>(value);
+                       if (a.metatomic_rotations < 0)
+                           throw std::invalid_argument(
+                               "--metatomic-rotations must be nonnegative");
+                       a.potential_overrides.insert("n_symmetry_rotations");
+                   }));
     parser.add(
         Option("--metatomic-lebedev")
             .argName("N")
@@ -2107,14 +2113,18 @@ CliArgs parseCli(int argc, char** argv)
                 }
             }));
     boolOpt("--oracle-ira-align", a.oracle_ira_align);
-    parser.add(Option("--metatomic-so3-probe").argName("BOOL").handler([&a, bopt](std::string_view value) {
-        a.metatomic_so3_probe = bopt(value);
-        a.potential_overrides.insert("so3_probe_scatter");
-    }));
-    parser.add(Option("--metatomic-deterministic").argName("BOOL").handler([&a, bopt](std::string_view value) {
-        a.metatomic_deterministic = bopt(value);
-        a.potential_overrides.insert("torch_determinism");
-    }));
+    parser.add(Option("--metatomic-so3-probe")
+                   .argName("BOOL")
+                   .handler([&a, bopt](std::string_view value) {
+                       a.metatomic_so3_probe = bopt(value);
+                       a.potential_overrides.insert("so3_probe_scatter");
+                   }));
+    parser.add(Option("--metatomic-deterministic")
+                   .argName("BOOL")
+                   .handler([&a, bopt](std::string_view value) {
+                       a.metatomic_deterministic = bopt(value);
+                       a.potential_overrides.insert("torch_determinism");
+                   }));
     parser.add(Option("--metatomic-so3-policy")
                    .argName("VALUE")
                    .handler([&a](std::string_view v) {
@@ -2127,10 +2137,13 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-manifold-chart", a.gp_manifold_chart);
     doubleOpt("--saddle-polish-force", a.saddle_polish_force);
     intOpt("--saddle-polish-max-steps", a.saddle_polish_max_steps);
-    parser.add(Option("--metatomic-uncertainty").argName("RMS").handler([&a](std::string_view value) {
-        a.metatomic_uncertainty = Argum::parseFloatingPoint<double>(value);
-        a.potential_overrides.insert("uncertainty_threshold");
-    }));
+    parser.add(Option("--metatomic-uncertainty")
+                   .argName("RMS")
+                   .handler([&a](std::string_view value) {
+                       a.metatomic_uncertainty =
+                           Argum::parseFloatingPoint<double>(value);
+                       a.potential_overrides.insert("uncertainty_threshold");
+                   }));
     strOpt("--nwchem-basis", a.nwchem_basis);
     strOpt("--nwchem-theory", a.nwchem_theory);
     strOpt("--nwchem-scf-type", a.nwchem_scf_type);
@@ -3854,7 +3867,8 @@ static int runGprn(int argc, char** argv)
         if (!cli.potential_overrides.contains("uncertainty_threshold"))
             metatomic_uncertainty = settings.uncertainty_threshold;
         if (!cli.potential_overrides.contains("torch_determinism"))
-            metatomic_deterministic = settings.torch_determinism == rgpot::TorchDeterminismPolicy::Strict;
+            metatomic_deterministic = settings.torch_determinism ==
+                                      rgpot::TorchDeterminismPolicy::Strict;
         metatomic_random_rotation = settings.random_rotation;
     }
 #endif
@@ -3900,12 +3914,13 @@ static int runGprn(int argc, char** argv)
         potential_name == "metatomic" && metatomic_rotations > 0 &&
         metatomic_so3_policy == MetatomicSO3Policy::Adaptive &&
         !metatomic_so3_probe;
-    auto base_potential_factory = [native_request, potential_name, model_path, device,
-                                   task_name, uma_charge, uma_spin,
+    auto base_potential_factory = [native_request, potential_name, model_path,
+                                   device, task_name, uma_charge, uma_spin,
                                    mopac_charge, mopac_spin, mopac_model,
                                    metatomic_rotations, metatomic_so3_policy,
                                    metatomic_so3_probe, metatomic_uncertainty,
-                                   metatomic_deterministic, metatomic_random_rotation,
+                                   metatomic_deterministic,
+                                   metatomic_random_rotation,
                                    adaptive_so3_session,
                                    adaptive_so3_transition_enabled,
                                    nwchem_config, oracle_engine, engine_request,
@@ -3945,19 +3960,22 @@ static int runGprn(int argc, char** argv)
 #ifdef RGPOT_HAS_METATOMIC
         if (potential_name == "metatomic") {
             pot::configureRgpotRuntime(native_request);
-            rgpot::MetatomicConfig raw_cfg = pot::makeRgpotMetatomicConfig(native_request);
+            rgpot::MetatomicConfig raw_cfg =
+                pot::makeRgpotMetatomicConfig(native_request);
             if (native_request.config.empty() ||
                 native_request.overrides.contains("uncertainty_threshold"))
                 raw_cfg.uncertainty_threshold = metatomic_uncertainty;
             if (native_request.config.empty() ||
                 native_request.overrides.contains("torch_determinism"))
                 raw_cfg.torch_determinism =
-                    metatomic_deterministic ? rgpot::TorchDeterminismPolicy::Strict
-                                            : rgpot::TorchDeterminismPolicy::Fast;
+                    metatomic_deterministic
+                        ? rgpot::TorchDeterminismPolicy::Strict
+                        : rgpot::TorchDeterminismPolicy::Fast;
 
             rgpot::MetatomicConfig averaged_cfg = raw_cfg;
             raw_cfg.n_symmetry_rotations = 0;
-            raw_cfg.random_rotation = metatomic_rotations == 0 && metatomic_random_rotation;
+            raw_cfg.random_rotation =
+                metatomic_rotations == 0 && metatomic_random_rotation;
             raw_cfg.so3_probe_scatter = false;
             averaged_cfg.n_symmetry_rotations = metatomic_rotations;
             averaged_cfg.random_rotation = metatomic_rotations > 0;
@@ -4064,7 +4082,9 @@ static int runGprn(int argc, char** argv)
 #ifdef GPRN_HAS_RGPOT_NWCHEM
         if (potential_name == "nwchem" && selected.config.empty()) {
             ::capnp::MallocMessageBuilder message;
-            populateNwchemParams(message.initRoot<::PotentialConfig>().initNwchem(), nwchem_config);
+            populateNwchemParams(
+                message.initRoot<::PotentialConfig>().initNwchem(),
+                nwchem_config);
             const auto words = capnp::messageToFlatArray(message);
             const auto bytes = words.asBytes();
             selected.config.assign(bytes.begin(), bytes.end());
@@ -4074,7 +4094,8 @@ static int runGprn(int argc, char** argv)
         if (potential_name == "uma" || potential_name == "omol")
             pot::configureRgpotRuntime(native_request);
 #endif
-        std::shared_ptr<rgpot::PotentialBase> backend = pot::makeRgpotPotential(selected);
+        std::shared_ptr<rgpot::PotentialBase> backend =
+            pot::makeRgpotPotential(selected);
         return pot::PotentialWrapper::from_rgpot(std::move(backend));
     };
 
