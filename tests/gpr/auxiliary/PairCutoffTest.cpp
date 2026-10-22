@@ -491,6 +491,51 @@ TEST(PairCutoffTest, InteriorDistancesMatchTheUnboundedKernel)
     EXPECT_LT((factors.Q.row(0).transpose() - phi).norm(), 1e-14);
 }
 
+TEST(PairCutoffTest, CoordinateRangeMatchesExpandedGradientRowsExactly)
+{
+    for (const double cutoff: {0.0, 5.0}) {
+        auto conf = configuration();
+        conf.pair_cutoff = cutoff;
+        const auto primitive = covariance(conf);
+        const auto lengths = primitive.getLengthScaleRef();
+        gpr::Coord expanded(21, 8);
+        for (Eigen::Index row = 0; row < expanded.rows(); ++row) {
+            expanded.row(row).head(6) = positions(3.8 + 0.7 * (row % 3));
+            expanded(row, 6) = 1.0 + row % 6;
+            expanded(row, 7) = row;
+        }
+        // This distinct geometry occurs only in a gradient-tagged row.
+        expanded(20, 3) = 6.2;
+        aux::Distance distance;
+        gpr::FieldMatrixd full;
+        distance.dist_at(expanded, expanded, conf, lengths, full);
+        EXPECT_DOUBLE_EQ(distance.range_at(expanded, conf, lengths),
+                         full.maxCoeff());
+        EXPECT_DOUBLE_EQ(distance.range_at(gpr::Coord(0, 6), conf, lengths),
+                         0.0);
+    }
+}
+
+TEST(PairCutoffTest, CoordinateRangeDoesNotExpandRepeatedPairFeatures)
+{
+    const auto conf = configuration();
+    gpr::FieldMatrixd lengths(1, 1);
+    lengths.setOnes();
+    gpr::Coord unique(3, 6);
+    for (Eigen::Index row = 0; row < unique.rows(); ++row)
+        unique.row(row) = positions(3.8 + 0.7 * row);
+    gpr::Coord repeated(12000, 7);
+    for (Eigen::Index row = 0; row < repeated.rows(); ++row) {
+        repeated.row(row).head(6) = unique.row(row % 3);
+        repeated(row, 6) = row;
+    }
+    aux::Distance distance;
+    gpr::FieldMatrixd full;
+    distance.dist_at(unique, unique, conf, lengths, full);
+    EXPECT_DOUBLE_EQ(distance.range_at(repeated, conf, lengths),
+                     full.maxCoeff());
+}
+
 TEST(PairCutoffTest, JointCovarianceDifferentiatesAcrossPairCutoffs)
 {
     auto primitive = covariance(configuration());
