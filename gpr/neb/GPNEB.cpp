@@ -17231,8 +17231,28 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             config.gp_local_pair_cutoff, config.gp_local_pair_spacing);
         pair->setNoise(config.gp_local_noise, config.gp_local_noise);
     }
-    Eigen::LDLT<Eigen::MatrixXd> far_hessian;
+    Eigen::LLT<Eigen::MatrixXd> far_hessian;
     bool far_hessian_ready = false;
+    double far_hessian_shift = 0.0;
+    // A fitted radial function can leave the substrate Hessian indefinite
+    // far from the data; a diagonal shift restores a descent model.
+    auto factor_far_hessian = [&]() {
+        far_hessian_ready = false;
+        if (!pair || !pair->ready() || df <= 0) return;
+        const Eigen::MatrixXd H = pair->hessian(path.image(0).positions, far_dofs);
+        double shift = 0.0;
+        for (int attempt = 0; attempt < 12; ++attempt) {
+            Eigen::MatrixXd Hs = H;
+            Hs.diagonal().array() += shift;
+            far_hessian.compute(Hs);
+            if (far_hessian.info() == Eigen::Success) {
+                far_hessian_ready = true;
+                far_hessian_shift = shift;
+                return;
+            }
+            shift = shift > 0.0 ? 2.0 * shift : 0.5;
+        }
+    };
 
     // Residual model on the local subspace with the full geometry as input.
     LocalCartesianGP gp(band_dof, local_dofs);
@@ -17301,13 +17321,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // Fit the baseline, refresh the substrate Hessian and rebuild the
     // residual model on the new baseline.
     auto refit_models = [&]() {
-        if (pair && pair->fit() && df > 0) {
-            const Eigen::MatrixXd H =
-                pair->hessian(path.image(0).positions, far_dofs);
-            far_hessian.compute(H);
-            far_hessian_ready = far_hessian.info() == Eigen::Success &&
-                                far_hessian.isPositive();
-        }
+        if (pair && pair->fit()) factor_far_hessian();
         rebuild_gp();
     };
 
@@ -17388,8 +17402,14 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                   << " window=" << config.gp_local_window
                   << " trust=" << config.gp_local_trust
                   << " pair_basis=" << (pair ? pair->nBasis() : 0)
-                  << " pair_cutoff=" << (pair ? pair->cutoff() : 0.0) << "\n";
+                  << " pair_cutoff=" << (pair ? pair->cutoff() : 0.0)
+                  << " far_hessian=" << (far_hessian_ready ? 1 : 0)
+                  << " shift=" << far_hessian_shift
+                  << " pair_rms=" << (pair ? pair->gradientResidual() : 0.0)
+                  << "\n";
     }
+    double last_far_step = 0.0;
+    double last_far_force = 0.0;
     for (int outer = 0; outer < outer_budget; ++outer) {
         // 1. Models: baseline refit every outer, residual model rebuilt on
         //    the schedule and otherwise appended.
@@ -17446,6 +17466,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     Eigen::VectorXd step = -far_hessian.solve(g_far);
                     if (!step.allFinite() || !(step.dot(-g_far) > 0.0)) continue;
                     clip_per_atom(step, max_move);
+                    last_far_force = g_far.norm();
+                    last_far_step = step.norm();
                     Eigen::VectorXd far = gather(image.positions, far_dofs) + step;
                     scatter(far, far_dofs, image.positions);
                     path.pinFixedAtoms(image.positions);
@@ -17669,6 +17691,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                       << " polish=" << steps << " n_obs=" << gp.size()
                       << " ell=" << gp.lengthScale()
                       << " pair_rms=" << (pair ? pair->gradientResidual() : 0.0)
+                      << " far_F=" << last_far_force << " far_step=" << last_far_step
+                      << " far_H=" << (far_hessian_ready ? 1 : 0)
                       << " noracle=" << result.oracle_calls << "\n";
         }
     }
