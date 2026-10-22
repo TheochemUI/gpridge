@@ -11,10 +11,13 @@
 #include <fstream>
 #include <iostream>
 #include <numbers>
+#include <optional>
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc!=8&&argc!=9)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance]");
+    if(argc<8||argc>10)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block]");
+    const std::string prefactorMethod=argc==10?argv[9]:"compare";
+    if(prefactorMethod!="compare"&&prefactorMethod!="block")throw std::invalid_argument("Explicit compare or block prefactor method required");
     const double temperature=std::stod(argv[4]),amplitude=std::stod(argv[7]);const std::size_t n=std::stoul(argv[5]);
     if(!(temperature>0)||n<8||n%2||!(amplitude>0))throw std::invalid_argument("Positive temperature/amplitude and even node count at least eight required");
     const std::filesystem::path output=argv[6];if(!std::filesystem::create_directory(output))throw std::invalid_argument("New benchmark output directory required");
@@ -50,7 +53,7 @@ int main(int argc,char** argv){try{
         constraints.normals.push_back(normals);constraints.target+=normals.transpose()*initial.back();
     }
     AmplitudeContinuationOptions options;options.path.duration=duration;options.path.energyShift=saddle.energy;
-    options.path.forceTolerance=argc==9?std::stod(argv[8]):5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
+    options.path.forceTolerance=argc>=9?std::stod(argv[8]):5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
     options.path.constraintTolerance=1e-9;options.path.linearTolerance=1e-7;
     options.maximumSamples=20;
     const double startTemperature=std::min(temperature>=300.?temperature:std::min(300.,.9*crossover),crossover);
@@ -108,17 +111,21 @@ int main(int argc,char** argv){try{
     }
     report["native_tunneling_factor_computed"]=false;
     report["native_block_tunneling_factor_computed"]=false;
+    report["prefactor_method"]=prefactorMethod;
     if(result.converged){
         const auto pathCalls=oracle.gradientCalls();const auto fluctuationStart=std::chrono::steady_clock::now();
         try{
             const auto& solution=result.solution();std::vector<M> hessians;
             for(const auto& x:solution.physicalPath)hessians.push_back(native.hessian(x));
+            std::optional<double> denseLogKappa;
+            if(prefactorMethod=="compare"){
             const auto denseStart=std::chrono::steady_clock::now();
             const auto fluctuations=molecularRingFluctuations(solution.physicalPath,masses,hessians,duration);
             report["dense_prefactor_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-denseStart).count();
             const double logKappa=molecularLogTunnelingFactor(fluctuations,saddle.internalEigenvalues,
                 molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
             const double kappa=std::exp(logKappa);
+            denseLogKappa=logKappa;
             if(!std::isfinite(kappa))throw std::runtime_error("Native tunneling factor is nonfinite");
             report["native_tunneling_factor_computed"]=true;report["kappa"]=kappa;report["log_kappa"]=logKappa;
             report["phase_overlap"]=fluctuations.phaseOverlap;report["phase_eigenvalue"]=fluctuations.phaseEigenvalue;
@@ -129,24 +136,33 @@ int main(int argc,char** argv){try{
             report["log_ring_inertia_determinant"]=fluctuations.logRotationalInertiaDeterminant;
             report["log_TST_inertia_determinant"]=molecularLogInertiaDeterminant(saddle.x,masses);
             report["ring_link_mass_displacement"]=fluctuations.linkMassDisplacement;
-            if(temperature==300.&&n==40){report["published_reference_kappa"]=11.80;report["relative_reference_error"]=std::abs(kappa/11.80-1);}
-            if(temperature==300.&&n==160){report["published_reference_kappa"]=10.01;report["relative_reference_error"]=std::abs(kappa/10.01-1);}
-            if(temperature==300.&&n==320){report["published_reference_kappa"]=9.93;report["relative_reference_error"]=std::abs(kappa/9.93-1);}
-            if(temperature==150.&&n==40){report["published_reference_kappa"]=4.63e5;report["relative_reference_error"]=std::abs(kappa/4.63e5-1);}
-            if(temperature==150.&&n==160){report["published_reference_kappa"]=9.54e4;report["relative_reference_error"]=std::abs(kappa/9.54e4-1);}
-            if(temperature==150.&&n==320){report["published_reference_kappa"]=8.82e4;report["relative_reference_error"]=std::abs(kappa/8.82e4-1);}
+            }
             const auto blockStart=std::chrono::steady_clock::now();
             const auto blocks=molecularBlockFluctuations(solution.physicalPath,masses,hessians,duration);
             const double blockLogKappa=molecularBlockLogTunnelingFactor(blocks,saddle.internalEigenvalues,
                 molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
             report["block_prefactor_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-blockStart).count();
             report["block_kappa"]=std::exp(blockLogKappa);
-            report["block_dense_relative_kappa_difference"]=std::abs(std::expm1(blockLogKappa-logKappa));
             report["block_phase_equation_residual"]=blocks.phaseEquationResidual;
             report["block_nonphase_negative_modes"]=blocks.determinant.inertia.negative;
-            if(!std::isfinite(blockLogKappa)||report["block_dense_relative_kappa_difference"].get<double>()>1e-3)
-                throw std::runtime_error("Block and spectral native prefactors disagree");
+            if(!std::isfinite(blockLogKappa))throw std::runtime_error("Nonfinite native block tunneling factor");
+            if(denseLogKappa){
+                report["block_dense_relative_kappa_difference"]=std::abs(std::expm1(blockLogKappa-*denseLogKappa));
+                if(report["block_dense_relative_kappa_difference"].get<double>()>1e-3)
+                    throw std::runtime_error("Block and spectral native prefactors disagree");
+            }else{
+                report["kappa"]=std::exp(blockLogKappa);report["log_kappa"]=blockLogKappa;
+                report["nonphase_negative_modes"]=blocks.determinant.inertia.negative;report["rigid_modes"]=6;
+                report["log_vibrational_partition"]=blocks.logVibrationalPartition;
+                report["log_ring_inertia_determinant"]=blocks.logRotationalInertiaDeterminant;
+                report["ring_link_mass_displacement"]=blocks.linkMassDisplacement;
+                report["native_tunneling_factor_computed"]=true;
+            }
             report["native_block_tunneling_factor_computed"]=true;
+            std::optional<double> reference;
+            if(temperature==300.){if(n==40)reference=11.80;if(n==160)reference=10.01;if(n==320)reference=9.93;}
+            if(temperature==150.){if(n==40)reference=4.63e5;if(n==160)reference=9.54e4;if(n==320)reference=8.82e4;}
+            if(reference){report["published_reference_kappa"]=*reference;report["relative_reference_error"]=std::abs(report["kappa"].get<double>()/(*reference)-1);}
         }catch(const std::exception& error){report["fluctuation_failure"]=error.what();}
         report["native_fluctuation_gradient_calls"]=oracle.gradientCalls()-pathCalls;
         report["fluctuation_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-fluctuationStart).count();
