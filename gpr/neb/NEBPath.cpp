@@ -444,8 +444,8 @@ bool NEBPath::molecularRigidMotion() const
            images_[0].positions.size() % 3 == 0;
 }
 
-void NEBPath::projectPhysicalVector(
-    const Eigen::VectorXd& reference, Eigen::Ref<Eigen::VectorXd> vector) const
+void NEBPath::projectPhysicalVector(const Eigen::VectorXd& reference,
+                                    Eigen::Ref<Eigen::VectorXd> vector) const
 {
     if (!molecularRigidMotion()) return;
     if (reference.size() != vector.size() || reference.size() % 3 != 0 ||
@@ -470,9 +470,10 @@ Eigen::VectorXd NEBPath::alignMolecularGeometry(
         aux::kabschAlignProductToReactant(reference, geometry);
     // Retain exact coordinates when a rigid transform differs only by the
     // roundoff of the centroid and covariance calculations.
-    const double resolution = std::numeric_limits<double>::epsilon() *
-                              static_cast<double>(reference.size()) *
-                              std::max({1.0, reference.norm(), geometry.norm()});
+    const double resolution =
+        std::numeric_limits<double>::epsilon() *
+        static_cast<double>(reference.size()) *
+        std::max({1.0, reference.norm(), geometry.norm()});
     if ((aligned - reference).norm() <= resolution) return reference;
     if ((aligned - geometry).norm() <= resolution) return geometry;
     return aligned;
@@ -662,8 +663,8 @@ Eigen::VectorXd NEBPath::tangent(int i) const
         tau_minus = -segmentDisplacement(images_[i].positions,
                                          images_[i - 1].positions);
     } else {
-        tau_minus = segmentDisplacement(images_[i - 1].positions,
-                                         images_[i].positions);
+        tau_minus =
+            segmentDisplacement(images_[i - 1].positions, images_[i].positions);
     }
     removeNetTranslation(tau_plus);
     removeNetTranslation(tau_minus);
@@ -1272,7 +1273,8 @@ std::vector<Eigen::MatrixXd> NEBPath::inverseDistanceSegmentMetricFactors(
                        0.5 * segmentDisplacement(images_[seg].positions,
                                                  images_[seg + 1].positions);
         } else {
-            midpoint = 0.5 * (images_[seg].positions + images_[seg + 1].positions);
+            midpoint =
+                0.5 * (images_[seg].positions + images_[seg + 1].positions);
         }
         if (midpoint.size() != dof || !midpoint.allFinite()) {
             throw std::invalid_argument(
@@ -1601,7 +1603,8 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
                                  ? (s_target - s[k]) / denom
                                  : 0.0;
         images_[j].positions = alignMolecularGeometry(
-            orig[j], orig[k] + alpha * segmentDisplacement(orig[k], orig[k + 1]));
+            orig[j],
+            orig[k] + alpha * segmentDisplacement(orig[k], orig[k + 1]));
         pinFixedAtoms(images_[j].positions);
         invalidateResampledImage(j);
     }
