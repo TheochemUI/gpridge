@@ -2978,10 +2978,13 @@ static int runGprd(int argc, char** argv)
             execute_search(potential);
         } else {
 #ifdef USE_CAPNP
-            if (native_request.potential == "nwchem" && native_request.config.empty()) {
-                const NwchemNormalizedRecipe recipe = normalizeNwchemRecipe(cli);
+            if (native_request.potential == "nwchem" &&
+                native_request.config.empty()) {
+                const NwchemNormalizedRecipe recipe =
+                    normalizeNwchemRecipe(cli);
                 ::capnp::MallocMessageBuilder message;
-                auto params = message.initRoot<::PotentialConfig>().initNwchem();
+                auto params =
+                    message.initRoot<::PotentialConfig>().initNwchem();
                 params.setBasis(cli.nwchem_basis);
                 params.setTheory(recipe.theory);
                 params.setScfType(recipe.scf_type);
@@ -2995,12 +2998,15 @@ static int runGprd(int argc, char** argv)
             }
 #endif
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
-            if (native_request.potential == "uma" || native_request.potential == "omol" ||
+            if (native_request.potential == "uma" ||
+                native_request.potential == "omol" ||
                 native_request.potential == "metatomic")
                 pot::configureRgpotRuntime(native_request);
 #endif
-            std::shared_ptr<rgpot::PotentialBase> backend = pot::makeRgpotPotential(native_request);
-            auto potential = pot::PotentialWrapper::from_rgpot(std::move(backend));
+            std::shared_ptr<rgpot::PotentialBase> backend =
+                pot::makeRgpotPotential(native_request);
+            auto potential =
+                pot::PotentialWrapper::from_rgpot(std::move(backend));
             execute_search(potential);
         }
 #else
