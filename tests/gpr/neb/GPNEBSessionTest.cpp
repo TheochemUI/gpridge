@@ -224,6 +224,51 @@ void applyProductionNebGPDefaults(gpr::InputParameters& params, bool use_prune)
 #endif
 
 // Split from GPNEBTest.cpp for reviewability; behavior unchanged.
+TEST(GPNEBTest, FrozenEnvironmentUsesEveryImageAndInvalidatesLocalFactors)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](auto& params, auto& atoms) {
+        params = makeTwoAtomGPParams();
+        params.actdist_fro.value = 2;
+        params.nn_frozen.value = 1;
+        params.nn_auto.value = 0;
+        atoms.positions.resize(1, 9);
+        atoms.positions << 0, 0, 0, 1, 0, 0, 10, 0, 0;
+        atoms.is_frozen.resize(1, 3);
+        atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+        atoms.type.resize(1, 3);
+        atoms.type.setZero();
+        gpr::io::initializeAtomsConfiguration(atoms.positions, params,
+                                              {{"Pt", 0}}, atoms);
+    };
+    session.initialise();
+    session.initializePerImage(2);
+    session.training_obs = makeRows(2, 3);
+    const auto retained = session.training_obs;
+    const auto revision = session.globalModelSurrogateRevision();
+    const auto theta = session.gp.packInlaHyperparameters();
+    for (auto& model: session.image_models) {
+        model.recordMaterialized(theta, 0.0);
+        ASSERT_TRUE(model.materializedFor(theta, 0.0));
+    }
+    gpr::Coord band(2, 3);
+    band << 0, 0, 0, 9.9, 0, 0;
+    EXPECT_TRUE(session.updateFrozenEnvironment(band));
+    ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0), 10);
+    EXPECT_TRUE(session.hyperparametersNeedRefit());
+    EXPECT_GT(session.globalModelSurrogateRevision(), revision);
+    for (auto& model: session.image_models) {
+        EXPECT_FALSE(model.materializedFor(theta, 0.0));
+        EXPECT_DOUBLE_EQ(model.gp()->getAtomsConfig().atoms_froz_active.positions(0, 0), 10);
+    }
+    band.row(0).swap(band.row(1));
+    EXPECT_FALSE(session.updateFrozenEnvironment(band));
+    EXPECT_EQ(session.training_obs.R, retained.R);
+    EXPECT_EQ(session.training_obs.E, retained.E);
+    EXPECT_EQ(session.training_obs.G, retained.G);
+}
+
 TEST(GPNEBTest, ActiveLearningSessionRefitCadenceAndSurfaceEpoch)
 {
     gpr::neb::ActiveLearningSession session;
