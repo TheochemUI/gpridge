@@ -17568,7 +17568,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     result.reverse_barrier_energy = path.image(result.max_energy_image).energy -
                                     path.image(n_images - 1).energy;
     result.path = std::move(path_ptr);
-    return result;
+    return std::move(result);
 }
 
 }  // namespace
