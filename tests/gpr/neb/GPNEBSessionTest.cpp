@@ -1740,8 +1740,11 @@ TEST(GPNEBTest, AttachImageManifoldChartReusesMatchingAnchor)
     ASSERT_TRUE(gpr::neb::detail::attachImageManifoldChart(
         session, 1, periodic_internals, base));
     EXPECT_NE(session.image_models[1].internalCoordinateChart(), first);
-    EXPECT_EQ(session.image_models[1].internalCoordinateChart()
-                  ->internalCoordinates().cell(), periodic_internals->cell());
+    EXPECT_EQ(session.image_models[1]
+                  .internalCoordinateChart()
+                  ->internalCoordinates()
+                  .cell(),
+              periodic_internals->cell());
 
     Eigen::VectorXd moved = base;
     moved(5) += 0.2;
@@ -1767,8 +1770,8 @@ TEST(GPNEBTest, SessionImageDropsAChartUndefinedAtTheProbe)
         gpr::AtomsConfiguration cfg;
         const gpr::Index_t n_atoms = 4;
         cfg.positions.resize(1, 3 * n_atoms);
-        cfg.positions << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 1.5, 1.5, 0.0, 1.5,
-            1.5, 1.5;
+        cfg.positions << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 1.5, 1.5, 0.0, 1.5, 1.5,
+            1.5;
         cfg.is_frozen.resize(1, n_atoms);
         cfg.is_frozen.setConstant(MOVING_ATOM);
         cfg.id.resize(1, n_atoms);
@@ -1813,19 +1816,18 @@ TEST(GPNEBTest, SessionImageDropsAChartUndefinedAtTheProbe)
             PrimitiveInternal::bond(2, 3), PrimitiveInternal::angle(0, 1, 2),
             PrimitiveInternal::angle(1, 2, 3),
             PrimitiveInternal::dihedral(0, 1, 2, 3)});
-    const auto chart =
-        std::make_shared<gpr::geometry::InternalCoordinateChart>(internals,
-                                                                 base);
+    const auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, base);
     ASSERT_TRUE(chart->valid());
     ASSERT_TRUE(session.setImageInternalCoordinateChart(1, chart));
     ASSERT_TRUE(session.imageModelEligibleForPrediction(1));
 
     // Any other error is the caller's and leaves the chart in place.
-    EXPECT_THROW(session.withImageModel(
-                     1,
-                     [](gpr::GaussianProcessRegression&) {
-                         throw std::invalid_argument("not a chart domain error");
-                     }),
+    EXPECT_THROW(session.withImageModel(1,
+                                        [](gpr::GaussianProcessRegression&) {
+                                            throw std::invalid_argument(
+                                                "not a chart domain error");
+                                        }),
                  std::invalid_argument);
     EXPECT_EQ(session.image_models[1].internalCoordinateChart(), chart);
 
@@ -2344,7 +2346,8 @@ TEST(GPNEBTest, GpOieIneligibleImagesUseGlobalPredictionWithoutCharts)
     ASSERT_EQ(session.image_models.size(), 5U);
     for (int image = 1; image < 4; ++image) {
         EXPECT_FALSE(session.imageModelEligibleForPrediction(image));
-        EXPECT_EQ(session.image_models[image].internalCoordinateChart(), nullptr);
+        EXPECT_EQ(session.image_models[image].internalCoordinateChart(),
+                  nullptr);
         ASSERT_GT(session.image_models[image].observations().R.rows(), 0);
         gpr::Observation local, global;
         local.R = session.image_models[image].observations().R.topRows(1);
