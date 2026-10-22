@@ -271,6 +271,115 @@ TEST(GPNEBTest, FrozenEnvironmentUsesEveryImageAndInvalidatesLocalFactors)
     EXPECT_EQ(session.training_obs.G, retained.G);
 }
 
+TEST(GPNEBTest, FrozenEnvironmentGlobalLeaseRebuildsTheFittedPosterior)
+{
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](auto& params, auto& atoms) {
+            params = makeTwoAtomGPParams();
+            params.actdist_fro.value = 2;
+            params.nn_frozen.value = 1;
+            params.nn_auto.value = 0;
+            atoms.positions.resize(1, 9);
+            atoms.positions << 0, 0, 0, 1, 0, 0, 4, 0, 0;
+            atoms.is_frozen.resize(1, 3);
+            atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+            atoms.type.resize(1, 3);
+            atoms.type.setZero();
+            gpr::io::initializeAtomsConfiguration(atoms.positions, params,
+                                                  {{"Pt", 0}}, atoms);
+        };
+        session.initialise();
+        session.gp.setHssvdBackend(hssvd);
+        session.gp.setDisableOutputNormalization(true);
+        for (int row = 0; row < 4; ++row) {
+            Eigen::VectorXd position(3);
+            position << -0.4 + 0.3 * row, 0.2, 0.1;
+            Eigen::VectorXd gradient = position;
+            gradient(0) -= 1.0;
+            session.appendObservation(position, 0.5 * gradient.squaredNorm(),
+                                      gradient);
+        }
+        session.refitGP(true);
+        ASSERT_TRUE(session.gp.hasBeenOptimized());
+        ASSERT_TRUE(session.gp.activateMaterializedPosterior());
+        if (hssvd) {
+            ASSERT_TRUE(session.gp.hasReusableHssvdPosterior());
+        } else {
+            ASSERT_TRUE(session.gp.hasTrainingCholeskyFactor(16));
+        }
+        const auto retained = session.training_obs;
+        const auto multiplicity = session.training_multiplicity;
+        const auto training_revision = session.trainingRevision();
+        const auto theta = session.gp.packInlaHyperparameters();
+        const double physical_noise = session.gp.outputScale() *
+                                      session.gp.outputScale() *
+                                      session.gp.likelihoodNoiseVariance();
+        const double constant_variance =
+            session.gp.getConstantCovarianceFunction().getConstSigma2();
+        session.gp.resetFullDataRebuildCountersForTesting();
+
+        gpr::Coord band(2, 3);
+        band << 0, 0, 0, 3.8, 0, 0;
+        ASSERT_TRUE(session.updateFrozenEnvironment(band));
+        ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+        EXPECT_DOUBLE_EQ(
+            session.atoms_config.atoms_froz_active.positions(0, 0), 4.0);
+        EXPECT_FALSE(session.gp.activateMaterializedPosterior());
+        EXPECT_FALSE(session.gp.hasTrainingCholeskyFactor(16));
+        EXPECT_FALSE(session.gp.hasReusableHssvdPosterior());
+
+        gpr::Observation prediction;
+        prediction.R.resize(2, 3);
+        prediction.R << 0.15, 0.2, 0.1, 0.35, 0.3, 0.1;
+        gpr::Observation variance;
+        variance.R = prediction.R;
+        {
+            auto lease = session.acquireGlobalModel();
+            ASSERT_TRUE(lease.gp().activateMaterializedPosterior());
+            lease.gp().calculatePotentialDispatched(prediction);
+            lease.gp().calculateVarianceDispatched(variance);
+        }
+        EXPECT_EQ(session.gp.fullDataRebuildsForTesting(), 1U);
+        EXPECT_EQ(session.gp.packInlaHyperparameters(), theta);
+        EXPECT_TRUE(session.hyperparametersNeedRefit());
+        EXPECT_EQ(session.training_obs.R, retained.R);
+        EXPECT_EQ(session.training_obs.E, retained.E);
+        EXPECT_EQ(session.training_obs.G, retained.G);
+        EXPECT_EQ(session.training_multiplicity, multiplicity);
+        EXPECT_EQ(session.trainingRevision(), training_revision);
+        {
+            auto lease = session.acquireGlobalModel();
+            EXPECT_TRUE(lease.gp().activateMaterializedPosterior());
+        }
+        EXPECT_EQ(session.gp.fullDataRebuildsForTesting(), 1U);
+
+        gpr::GaussianProcessRegression reference;
+        reference.initialize(session.input_parameters, session.atoms_config);
+        reference.setHssvdBackend(hssvd);
+        reference.setDisableOutputNormalization(true);
+        reference.setHyperparameters(retained, session.atoms_config, true,
+                                     true, true);
+        reference.restoreLengthScaleFitState(session.gp.lengthScaleFitState());
+        reference.synchronizeOutputTransformFrom(session.gp);
+        reference.setParameters(theta);
+        reference.getConstantCovarianceFunction().setConstSigma2(
+            constant_variance);
+        (void)reference.setLikelihoodNoiseVariance(physical_noise);
+        reference.updateModelWithFullData(retained);
+        ASSERT_TRUE(reference.activateMaterializedPosterior());
+        gpr::Observation expected;
+        expected.R = prediction.R;
+        reference.calculatePotentialDispatched(expected);
+        EXPECT_TRUE(prediction.E.isApprox(expected.E, 1e-10));
+        EXPECT_TRUE(prediction.G.isApprox(expected.G, 1e-10));
+        reference.calculateVarianceDispatched(expected);
+        EXPECT_TRUE(variance.E.isApprox(expected.E, 1e-10));
+        EXPECT_TRUE(variance.G.isApprox(expected.G, 1e-10));
+    }
+}
+
 TEST(GPNEBTest, ActiveLearningSessionRefitCadenceAndSurfaceEpoch)
 {
     gpr::neb::ActiveLearningSession session;
