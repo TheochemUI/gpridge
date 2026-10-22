@@ -62,6 +62,8 @@ void configureRgpotRuntime(const RgpotRequest& request);
 
 #ifdef RGPOT_HAS_METATOMIC
 rgpot::MetatomicConfig makeRgpotMetatomicConfig(const RgpotRequest& request);
+std::unique_ptr<rgpot::PotentialBase> makeRgpotMetatomicPotential(
+    const rgpot::MetatomicConfig& config);
 #endif
 
 /// Creates one owned rgpot instance; unavailable names and mismatched

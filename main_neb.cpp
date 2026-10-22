@@ -83,46 +83,9 @@
 #endif
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
 #include "managers/io/SeedKernel.h"
-#if __has_include("rgpot/CuH2/CuH2Pot.hpp")
-#define GPRN_HAS_RGPOT_CUH2 1
-#include "rgpot/CuH2/CuH2Pot.hpp"
-#endif
-#if __has_include("rgpot/fortran/FortranPots.hpp")
-#define GPRN_HAS_RGPOT_FORTRAN 1
-#include "rgpot/fortran/FortranPots.hpp"
-#endif
 #include "gpr/AbiReport.h"
 #include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
-#include "rgpot/LennardJones/LJPot.hpp"
-#include "rgpot/Morse/MorsePot.hpp"
-
-#ifdef GPRN_HAS_RGPOT_NWCHEM
-#include "rgpot/NWChemPot/NWChemPot.hpp"
-#endif
-
-#ifdef RGPOT_HAS_XTB
-#include "rgpot/XTBPot/XTBPot.hpp"
-#endif
-
-#ifdef RGPOT_HAS_METATOMIC
-#include <ATen/Parallel.h>
-
-#include "rgpot/MetatomicPot/MetatomicPot.hpp"
-#endif
-#ifdef RGPOT_HAS_UMA
-#if !defined(RGPOT_HAS_METATOMIC)
-#include <ATen/Parallel.h>
-#endif
-#include "rgpot/UmaPot/UmaPot.hpp"
-#endif
-#ifdef RGPOT_HAS_SKALA
-#include "rgpot/SkalaPot/SkalaPot.hpp"
-#endif
-#ifdef GPRN_HAS_MOPAC
-#include "rgpot/MOPACPot/MOPACPot.hpp"
-#endif
-
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #endif
@@ -3985,9 +3948,10 @@ static int runGprn(int argc, char** argv)
             probe_cfg.so3_probe_scatter = true;
 
             const auto make_metatomic = [](const rgpot::MetatomicConfig& cfg) {
+                std::shared_ptr<rgpot::PotentialBase> backend =
+                    pot::makeRgpotMetatomicPotential(cfg);
                 return std::make_shared<pot::PotentialWrapper>(
-                    pot::PotentialWrapper::from_rgpot(
-                        std::make_shared<rgpot::MetatomicPot>(cfg)));
+                    pot::PotentialWrapper::from_rgpot(std::move(backend)));
             };
 
             return pot::PotentialWrapper::from_force_with_uncertainty(
