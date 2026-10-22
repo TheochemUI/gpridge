@@ -5,6 +5,7 @@
 #include "PotentialWrapper.h"
 
 #include <mutex>
+#include <unordered_map>
 
 #include "rgpot/Potential.hpp"
 
@@ -14,6 +15,24 @@ namespace {
 std::shared_ptr<std::mutex> processSerialMutex()
 {
     static auto mutex = std::make_shared<std::mutex>();
+    return mutex;
+}
+
+std::shared_ptr<std::mutex> instanceMutex(const rgpot::PotentialBase* potential)
+{
+    static std::mutex registry_mutex;
+    static std::unordered_map<const rgpot::PotentialBase*,
+                              std::weak_ptr<std::mutex>> mutexes;
+    std::lock_guard lock(registry_mutex);
+    for (auto entry = mutexes.begin(); entry != mutexes.end();) {
+        if (entry->second.expired()) entry = mutexes.erase(entry);
+        else ++entry;
+    }
+    auto mutex = mutexes[potential].lock();
+    if (!mutex) {
+        mutex = std::make_shared<std::mutex>();
+        mutexes[potential] = mutex;
+    }
     return mutex;
 }
 
@@ -28,7 +47,7 @@ struct OwnedRgpot {
         if (reentrancy == rgpot::Reentrancy::ProcessSerial)
             mutex = processSerialMutex();
         else if (reentrancy == rgpot::Reentrancy::PerInstance)
-            mutex = std::make_shared<std::mutex>();
+            mutex = instanceMutex(potential.get());
     }
 
     auto operator()(const rgpot::types::AtomMatrix& positions,
