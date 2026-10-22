@@ -433,6 +433,7 @@ add_library(gpr_optim
     gpr/ml/gp/Predict.cpp
     gpr/ml/gp/ActivePosterior.cpp
     gpr/ml/gp/RFF.cpp
+    gpr/ml/gp/AtomicEnvironment.cpp
     gpr/ml/gp/StableBasis.cpp
     gpr/ml/gp/LowRankSolve.cpp
     gpr/ml/gp/DerivativeSKI.cpp
@@ -452,6 +453,7 @@ add_library(gpr_optim
     gpr/ml/ObservationLikelihood.cpp
     gpr/ml/RandomFourierFeatures.cpp
     gpr/ml/RFFModel.cpp
+    gpr/ml/AtomicInducingPosterior.cpp
     gpr/ml/StudentTProcessRegression.cpp
     gpr/ml/ScaleFreeTrustRegion.cpp
     gpr/ml/TrustRadius.cpp
@@ -666,6 +668,8 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_managers_io tests/managers/io/FileManagerTest.cpp)
     gpr_add_test(test_readcon_loader tests/managers/io/ReadConLoaderTest.cpp)
     gpr_add_test(test_gprd_cli tests/gpr/GprdCliTest.cpp)
+    gpr_add_test(test_atomic_inducing tests/gpr/ml/AtomicInducingPosteriorTest.cpp)
+    gpr_add_test(test_atomic_environment_model tests/gpr/ml/AtomicEnvironmentModelTest.cpp)
     gpr_add_test(test_lbfgs tests/gpr/optimization/LBFGSTest.cpp)
     gpr_add_test(test_irc_driver tests/gpr/irc/IRCDriverTest.cpp)
     gpr_add_test(test_eigenbackend tests/gpr/linalg/EigenBackendTest.cpp)

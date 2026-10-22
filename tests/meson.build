@@ -406,6 +406,8 @@ test_array = [  #
         files('gpr/optimization/MeasuredCubicStencilTest.cpp'),
     ],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
+    ['test_atomic_inducing', files('gpr/ml/AtomicInducingPosteriorTest.cpp')],
+    ['test_atomic_environment_model', files('gpr/ml/AtomicEnvironmentModelTest.cpp')],
     [
         'test_constrained_chart_covariance',
         files('gpr/covariance_functions/ConstrainedChartCovarianceTest.cpp'),
@@ -1083,6 +1085,18 @@ foreach test : test_array
         depends: runtime_dependencies,
         timeout: test.get(0) in ['test_gpneb', 'test_atomic_dimer'] ? 300 : 30,
     )
+    if test.get(0) == 'test_atomic_inducing' and linalg_backend in ['scalapack', 'slate']
+        foreach ranks : ['2', '4']
+            test(
+                'test_atomic_inducing_np' + ranks,
+                mpiexec,
+                args: ['-np', ranks, '--oversubscribe', test_executable],
+                workdir: meson.project_source_root(),
+                env: test_env,
+                timeout: 120,
+            )
+        endforeach
+    endif
     # The training-product suite once per CPU Scheme II engine in process
     # and once through the v1 C ABI library.
     if test.get(0) == 'test_training_product'

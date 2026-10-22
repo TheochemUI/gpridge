@@ -29,6 +29,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--dimer-index-frequency-resolution` | `CM-1` | float | wavenumber below which the in-search index test treats a mode as flat; default 0, the stencil error alone |
 | `--gp-active-posterior` | `BOOL` | bool | fit active corrections to a retained full GP when minimum-mode predictions remain trusted |
 | `--gp-environment-residuals` | `BOOL` | bool | compare pair, SOAP and pair+SOAP active corrections using conditional NLML and whole-geometry LOO |
+| `--gp-atomic-environments` | `BOOL` | bool | fit the variational atomic-environment model, retaining all energies and forces; default false; requires featomic |
 | `--gp-additive-pair-residuals` | `BOOL` | bool | compare an additive two-body correction, one squared exponential per pair type on the inverse distance summed over pairs, alone and on top of the pair correction (default false) |
 | `--gp-ls-seed-chemical-floor` | `BOOL` | bool | seed each pair-type length scale no shorter than the descriptor scale of its covalent radii; a supplied-seed cluster of rows spans far less than one length scale and its spread seeds a collapsed kernel (default true) |
 | `--gp-prior-mean-statistic` | `mean\|max` | string | statistic of the residual training energies the GP reverts to away from its data (default mean) |
