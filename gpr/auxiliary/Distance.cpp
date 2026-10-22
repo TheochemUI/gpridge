@@ -557,7 +557,8 @@ double Distance::range_at(const gpr::Coord& positions,
 {
     const Eigen::Index dimensions = 3 * conf_info.atoms_mov.type.size();
     if (positions.cols() < dimensions)
-        throw std::invalid_argument("distance range requires all moving coordinates");
+        throw std::invalid_argument(
+            "distance range requires all moving coordinates");
     if (positions.rows() == 0) return 0.0;
     if (!positions.leftCols(dimensions).allFinite())
         return std::numeric_limits<double>::quiet_NaN();
