@@ -13,8 +13,10 @@ int main(){try{
     check(a.rows()==b.rows()&&a.cols()==b.cols()&&a.allFinite()&&b.allFinite()&&
       (a-b).cwiseAbs().maxCoeff()<=tolerance*std::max(1.,b.cwiseAbs().maxCoeff()));
   };
-  for(bool periodic:{false,true})for(int mode:{0,1,2,3}){
+  for(bool periodic:{false,true})for(double cutoff:{0.,2.8})for(int mode:{0,1,2,3}){
     gpr::AtomsConfiguration configuration;
+    configuration.pair_cutoff=cutoff;
+    configuration.pair_cutoff_width=cutoff>0.?1.:0.;
     configuration.atoms_mov.type.resize(1,2);configuration.atoms_mov.type<<0,1;
     configuration.atoms_froz_active.type.resize(1,2);configuration.atoms_froz_active.type<<2,2;
     configuration.atoms_froz_active.positions.resize(1,6);
