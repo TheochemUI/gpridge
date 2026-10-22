@@ -33,7 +33,8 @@ struct MolecularStationaryPoint {
 // Newton root refinement on the molecular vibrational space. Acceptance uses
 // the full native Cartesian gradient, and the final inertia is measured.
 inline MolecularStationaryPoint refineMolecularStationaryPoint(Vector x,const Vector& masses,
-    const PathPotential& potential,double tolerance=1e-7,std::size_t maximumIterations=80){
+    const PathPotential& potential,double tolerance=1e-7,std::size_t maximumIterations=80,
+    const std::function<void(const MolecularStationaryPoint&)>& retain={}){
     MassMetric metric(masses,Vector::Zero(x.size()));MolecularStationaryPoint out;
     for(std::size_t iteration=0;iteration<=maximumIterations;++iteration){
         const auto value=potential.evaluate(x);out.x=x;out.energy=value.energy;out.gradient=value.gradient;out.iterations=iteration;
@@ -42,7 +43,8 @@ inline MolecularStationaryPoint refineMolecularStationaryPoint(Vector x,const Ve
         Eigen::SelfAdjointEigenSolver<Matrix> eig(Matrix(basis.transpose()*h*basis));
         if(eig.info()!=Eigen::Success)throw std::runtime_error("Native stationary curvature eigensolve failed");
         out.massHessian=h;out.internalEigenvalues=eig.eigenvalues();out.internalModes=basis*eig.eigenvectors();
-        if(value.gradient.norm()<=tolerance){out.converged=true;return out;}
+        out.converged=value.gradient.norm()<=tolerance;if(retain)retain(out);
+        if(out.converged)return out;
         if(iteration==maximumIterations)break;
         Vector inv=eig.eigenvalues();for(Eigen::Index k=0;k<inv.size();++k){
             if(std::abs(inv[k])<1e-10)throw std::runtime_error("Unresolved internal stationary curvature");inv[k]=1/inv[k];
