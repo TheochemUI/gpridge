@@ -106,6 +106,15 @@ private:
     Eigen::Index n_basis_;
     double skin_ = 1.0;
     mutable std::vector<List> lists_;
+    // Orthorhombic cells take an inline minimum image in the list build.
+    bool orthorhombic_ = false;
+    std::array<double, 3> edge_{};
+    mutable int list_builds_ = 0;
+    mutable double list_seconds_ = 0.0;
+public:
+    int listBuilds() const noexcept { return list_builds_; }
+    double listSeconds() const noexcept { return list_seconds_; }
+private:
     double noise_energy_ = 1e-3;
     double noise_gradient_ = 1e-3;
     double prior_weight_ = 100.0;
