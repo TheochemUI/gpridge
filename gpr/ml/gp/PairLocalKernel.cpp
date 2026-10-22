@@ -10,6 +10,7 @@
 
 #include "../../../backend/Macros.h"
 #include "../../auxiliary/MinImage.h"
+#include "../../auxiliary/PairCutoff.h"
 #include "../../numerics/PortableMath.h"
 
 namespace gpr {
@@ -27,7 +28,6 @@ bool buildGeometry(const AtomsConfiguration& configuration,
                    const Eigen::MatrixXd& positions, Geometry& geometry)
 {
     geometry = Geometry{};
-    if (configuration.pair_cutoff > 0.0) return false;
     const Eigen::Index n_mov = configuration.atoms_mov.type.size();
     const Eigen::Index n_fro = configuration.atoms_froz_active.type.size();
     const Eigen::Index n_conf = positions.rows();
@@ -61,6 +61,8 @@ bool buildGeometry(const AtomsConfiguration& configuration,
     if (n_pairs == 0) return false;
 
     const geometry::PairBox box(configuration.cell);
+    const PairCutoff cutoff(configuration.pair_cutoff,
+                            configuration.pair_cutoff_width);
     geometry.q.resize(n_conf, n_pairs);
     geometry.grad.resize(n_conf, 3 * n_pairs);
     const auto& frozen = configuration.atoms_froz_active.positions;
@@ -82,10 +84,17 @@ bool buildGeometry(const AtomsConfiguration& configuration,
             const Eigen::Vector3d delta = box.displacement(xb, xa);
             const double r = delta.norm();
             if (!(r > 0.0) || !std::isfinite(r)) return false;
-            const double inv_r = 1.0 / r;
-            geometry.q(c, f) = inv_r;
-            geometry.grad.block(c, 3 * f, 1, 3) =
-                (-delta * (inv_r * inv_r * inv_r)).transpose();
+            if (configuration.pair_cutoff > 0.0) {
+                const auto radial = cutoff(r);
+                geometry.q(c, f) = radial.value;
+                geometry.grad.block(c, 3 * f, 1, 3) =
+                    (radial.first * (delta / r)).transpose();
+            } else {
+                const double inv_r = 1.0 / r;
+                geometry.q(c, f) = inv_r;
+                geometry.grad.block(c, 3 * f, 1, 3) =
+                    (-delta * (inv_r * inv_r * inv_r)).transpose();
+            }
         }
     }
     geometry.n_conf = n_conf;
