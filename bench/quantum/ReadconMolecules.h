@@ -4,6 +4,7 @@
 #include <Eigen/Core>
 #include <dlfcn.h>
 #include <cstdint>
+#include <algorithm>
 #include <filesystem>
 #include <stdexcept>
 #include <vector>
