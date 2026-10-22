@@ -17209,11 +17209,35 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         if (largest > max_move && largest > 0.0) step *= max_move / largest;
     };
 
-    LocalCartesianGP gp(d);
+    LocalCartesianGP gp(band_dof, local_dofs);
     gp.setWindow(config.gp_local_window);
-    gp.setNoise(1e-4, 1e-3);
+    gp.setNoise(config.gp_local_noise, config.gp_local_noise);
     gp.setLengthScaleBounds(0.05, 50.0);
     gp.setHyperparameters(1.0, 1.0);
+    bool gp_seeded = false;
+    // Hyperparameters come from the data spacing, then one likelihood fit
+    // while the model is small; later refits follow gp_local_refit_every.
+    auto condition_model = [&](int outer) {
+        if (gp.size() < 2) {
+            gp.condition();
+            return;
+        }
+        if (!gp_seeded) {
+            gp.setHyperparametersFromData(3.0);
+            (void)gp.fit(config.gp_local_refit_iters);
+            ++result.hyperparameter_refits;
+            gp_seeded = true;
+            return;
+        }
+        if (config.gp_local_refit_every > 0 &&
+            outer % config.gp_local_refit_every == 0) {
+            (void)gp.fit(config.gp_local_refit_iters);
+            ++result.hyperparameter_refits;
+            return;
+        }
+        gp.condition();
+        ++result.fixed_theta_refreshes;
+    };
 
     struct Measurement {
         bool have = false;
@@ -17237,7 +17261,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         m.gradient = image.gradient;
         m.far_pending = i > 0 && i < n_images - 1;
         m.count = 1;
-        gp.add(gather(image.positions, local_dofs), image.energy,
+        gp.add(image.positions, image.energy,
                gather(image.gradient, local_dofs));
     }
     const double max_move = config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move : 0.2;
@@ -17269,7 +17293,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             }
             double energy = 0.0;
             Eigen::VectorXd grad;
-            gp.predict(gather(image.positions, local_dofs), energy, grad);
+            gp.predict(image.positions, energy, grad);
             image.energy = energy;
             if (m.have) image.gradient = m.gradient;
             else image.gradient.setZero(band_dof);
@@ -17297,9 +17321,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     for (int outer = 0; outer < outer_budget; ++outer) {
         // 1. Condition the local model on every measurement.
         const auto t0 = std::chrono::steady_clock::now();
-        if (gp.ready() || gp.size() >= 2) (void)gp.fit(config.gp_local_refit_iters);
-        else gp.condition();
-        ++result.hyperparameter_refits;
+        condition_model(outer);
         const auto t1 = std::chrono::steady_clock::now();
         local_fit_seconds += std::chrono::duration<double>(t1 - t0).count();
 
@@ -17538,7 +17560,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         image.energy = res[0].energy;
         image.gradient = res[0].gradient;
         image.evaluated = true;
-        gp.add(gather(image.positions, local_dofs), image.energy,
+        gp.add(image.positions, image.energy,
                gather(image.gradient, local_dofs));
         restore();
         if (config.verbose) {
@@ -17954,10 +17976,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.image(0).positions, path.image(path.numImages() - 1).positions,
             config.gp_local_fraction, config.gp_local_radius);
         if (!local_dofs.empty()) {
-            local_gp = std::make_unique<LocalCartesianGP>(
-                static_cast<Eigen::Index>(local_dofs.size()));
+            local_gp = std::make_unique<LocalCartesianGP>(band_dof, local_dofs);
             local_gp->setWindow(config.gp_local_window);
-            local_gp->setNoise(1e-4, 1e-3);
+            local_gp->setNoise(config.gp_local_noise, config.gp_local_noise);
             local_gp->setLengthScaleBounds(0.05, 50.0);
             local_gp->setHyperparameters(1.0, 1.0);
         }
@@ -17982,7 +18003,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (!local_gp || !image.evaluated) return;
         if (image.gradient.size() != band_dof || !std::isfinite(image.energy))
             return;
-        local_gp->add(local_gather(image.positions), image.energy,
+        local_gp->add(image.positions, image.energy,
                       local_gather(image.gradient));
     };
     if (local_gp) {
@@ -17994,8 +18015,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     auto local_polish_band = [&](int outer) -> int {
         if (!local_gp) return 0;
         const auto t_fit = std::chrono::steady_clock::now();
-        (void)local_gp->fit(config.gp_local_refit_iters);
-        ++result.hyperparameter_refits;
+        if (local_gp->size() >= 2 && !local_gp->ready() &&
+            result.hyperparameter_refits == 0) {
+            local_gp->setHyperparametersFromData(3.0);
+            (void)local_gp->fit(config.gp_local_refit_iters);
+            ++result.hyperparameter_refits;
+        } else if (config.gp_local_refit_every > 0 &&
+                   outer % config.gp_local_refit_every == 0) {
+            (void)local_gp->fit(config.gp_local_refit_iters);
+            ++result.hyperparameter_refits;
+        } else {
+            local_gp->condition();
+            ++result.fixed_theta_refreshes;
+        }
         const auto t_polish = std::chrono::steady_clock::now();
         local_fit_seconds +=
             std::chrono::duration<double>(t_polish - t_fit).count();
@@ -18016,7 +18048,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 Image& image = path.image(i);
                 double energy = 0.0;
                 Eigen::VectorXd grad;
-                local_gp->predict(local_gather(image.positions), energy, grad);
+                local_gp->predict(image.positions, energy, grad);
                 image.energy = energy;
                 image.gradient.setZero(band_dof);
                 for (std::size_t k = 0; k < local_dofs.size(); ++k)

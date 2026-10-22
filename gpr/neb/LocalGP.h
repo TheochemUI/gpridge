@@ -13,40 +13,55 @@ namespace gpr {
 namespace neb {
 
 /**
- * @brief Squared-exponential Gaussian process over a Cartesian subset.
+ * @brief Squared-exponential Gaussian process with partial gradients.
  *
- * The inputs are the coordinates of the atoms that carry a band's motion;
- * every observation supplies the energy and the gradient on those
- * coordinates. The kernel is isotropic with one length scale, the mean is
- * a constant taken from the energies, and the noise is fixed per channel.
- * A bounded window of the most recent observations is retained so that
- * the covariance matrix stays small enough to refit every outer iteration.
+ * The input is the full Cartesian vector of a band image, so two images
+ * that differ only in their substrate are distinct inputs and the data
+ * stay consistent. Every observation supplies the energy and the
+ * gradient on a fixed subset of coordinates, the atoms that carry the
+ * band's motion, so an observation adds one row per local coordinate
+ * plus one. The kernel is isotropic with one length scale, the mean is
+ * the highest retained energy, and the noise is fixed per channel. The
+ * factorisation grows by appended rows between window evictions.
  */
 class LocalCartesianGP {
 public:
-    explicit LocalCartesianGP(Eigen::Index dim);
+    LocalCartesianGP(Eigen::Index input_dim,
+                     std::vector<Eigen::Index> gradient_dofs);
 
-    Eigen::Index dim() const noexcept { return dim_; }
+    Eigen::Index inputDim() const noexcept { return input_dim_; }
+    Eigen::Index gradientDim() const noexcept { return dim_; }
+    const std::vector<Eigen::Index>& gradientDofs() const noexcept
+    {
+        return dofs_;
+    }
     int size() const noexcept { return static_cast<int>(obs_.size()); }
 
     /// Standard deviation of the energy and gradient channels.
     void setNoise(double energy_sigma, double gradient_sigma);
-    /// Retain at most this many observations; older ones leave first.
+    /// Retain at most this many observations; the oldest quarter leaves
+    /// together once the window overflows.
     void setWindow(int max_observations);
     /// Admissible length scale range in input units.
     void setLengthScaleBounds(double lower, double upper);
     /// Seed hyperparameters before the first fit.
     void setHyperparameters(double signal_variance, double length_scale);
+    /// Length scale from the median nearest-neighbour spacing of the
+    /// retained inputs times `factor`, and the signal variance from the
+    /// spread of the retained energies.
+    void setHyperparametersFromData(double factor);
 
     /**
      * @brief Append an observation.
      *
-     * An input within `duplicate_distance` of a retained observation
-     * replaces that observation instead of adding a near-duplicate row.
-     * Nonfinite values are rejected and the model is unchanged.
+     * `x` is the full input and `local_gradient` the gradient on the
+     * gradient coordinates. An input within `duplicate_distance` of a
+     * retained observation replaces that observation. Nonfinite values
+     * are rejected and the model is unchanged.
      */
     bool add(const Eigen::VectorXd& x, double energy,
-             const Eigen::VectorXd& gradient, double duplicate_distance = 1e-6);
+             const Eigen::VectorXd& local_gradient,
+             double duplicate_distance = 1e-7);
 
     /// Maximise the marginal likelihood over (signal variance, length
     /// scale) with at most `max_iterations` quasi-Newton iterations, then
@@ -54,13 +69,14 @@ public:
     double fit(int max_iterations);
 
     /// Condition the posterior on the retained observations with the
-    /// current hyperparameters.
+    /// current hyperparameters, appending rows when the retained set only
+    /// grew since the last conditioning.
     void condition();
     bool ready() const noexcept { return conditioned_; }
 
-    /// Posterior mean energy and gradient at x.
+    /// Posterior mean energy and gradient on the gradient coordinates.
     void predict(const Eigen::VectorXd& x, double& energy,
-                 Eigen::VectorXd& gradient) const;
+                 Eigen::VectorXd& local_gradient) const;
     /// Posterior energy variance at x.
     double energyVariance(const Eigen::VectorXd& x) const;
 
@@ -78,32 +94,44 @@ public:
 private:
     struct Observation {
         Eigen::VectorXd x;
+        Eigen::VectorXd local;  // x restricted to the gradient coordinates
         double energy;
         Eigen::VectorXd gradient;
     };
 
+    Eigen::Index block() const noexcept { return dim_ + 1; }
     Eigen::Index rows() const noexcept
     {
-        return static_cast<Eigen::Index>(obs_.size()) * (dim_ + 1);
+        return static_cast<Eigen::Index>(obs_.size()) * block();
     }
+    void kernelBlock(const Observation& a, const Observation& b, double sf2,
+                     double ell, Eigen::Ref<Eigen::MatrixXd> out,
+                     Eigen::MatrixXd* dout) const;
     void assemble(double sf2, double ell, Eigen::MatrixXd& K,
                   Eigen::MatrixXd* dK_dlogell) const;
     void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx) const;
     Eigen::VectorXd targets() const;
     double meanStatistic() const;
+    void fullCondition();
+    bool appendCondition();
 
+    Eigen::Index input_dim_;
     Eigen::Index dim_;
+    std::vector<Eigen::Index> dofs_;
     std::deque<Observation> obs_;
-    int window_ = 48;
+    int window_ = 32;
     double sf2_ = 1.0;
     double ell_ = 1.0;
     double ell_lower_ = 0.05;
     double ell_upper_ = 50.0;
-    double noise_energy_ = 1e-4;
+    double noise_energy_ = 1e-3;
     double noise_gradient_ = 1e-3;
     double mean_ = 0.0;
     bool conditioned_ = false;
-    Eigen::LLT<Eigen::MatrixXd> llt_;
+    // Rows of the current factor and the observations they cover.
+    Eigen::Index factored_obs_ = 0;
+    bool structure_changed_ = true;
+    Eigen::MatrixXd L_;
     Eigen::VectorXd alpha_;
 };
 
