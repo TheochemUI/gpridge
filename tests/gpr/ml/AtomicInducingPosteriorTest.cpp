@@ -535,8 +535,7 @@ TEST(AtomicInducingPosteriorTest,
                 emphasize_forces ? 0.7 : 1.8,
                 {{29, emphasize_forces ? 0.4 : 1.5},
                  {78, emphasize_forces ? 1.4 : 0.35}},
-                emphasize_forces ? 0.8 : 0.013,
-                emphasize_forces ? 0.007 : 0.9);
+                emphasize_forces ? 0.8 : 0.013, emphasize_forces ? 0.007 : 0.9);
             const auto actual = model.evaluate(theta);
             const auto expected =
                 denseReference(data, theta, queryPositions(), 1e-5);
@@ -596,8 +595,8 @@ TEST(AtomicInducingPosteriorTest,
         EXPECT_EQ(model.observationCount(), 8);
         for (const double length: {0.003, 0.001})
             for (const double noise: {0.2, 1e-4}) {
-                const Vector theta = model.initialParameters(
-                    1.3, {{78, length}}, 0.1, noise);
+                const Vector theta =
+                    model.initialParameters(1.3, {{78, length}}, 0.1, noise);
                 const auto actual = model.evaluate(theta);
                 ASSERT_TRUE(std::isfinite(actual.value));
                 const double magnitude = std::exp(theta(0));
@@ -605,13 +604,14 @@ TEST(AtomicInducingPosteriorTest,
                 const double energy_noise = std::exp(theta(2));
                 const double gradient_noise = std::exp(theta(3));
                 const double energy_variance = 25.0 * magnitude;
-                const double trace = 0.5 * magnitude * residual * residual *
+                const double trace =
+                    0.5 * magnitude * residual * residual *
                     (0.125 * 0.125 + 0.25 * 0.25) /
                     (fitted_length * fitted_length * gradient_noise);
-                const double expected = trace + 0.5 *
-                    (std::log(energy_variance + energy_noise) +
-                     7.0 * std::log(gradient_noise) +
-                     8.0 * std::log(2.0 * std::numbers::pi));
+                const double expected =
+                    trace + 0.5 * (std::log(energy_variance + energy_noise) +
+                                   7.0 * std::log(gradient_noise) +
+                                   8.0 * std::log(2.0 * std::numbers::pi));
                 EXPECT_NEAR(actual.value, expected,
                             2e-10 * std::max(1.0, std::abs(expected)));
                 EXPECT_NEAR(actual.trace_penalty, trace,

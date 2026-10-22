@@ -297,8 +297,8 @@ struct AtomicInducingPosterior::Impl {
                 const Vector delta =
                     (environment.values.row(a) - environment.values.row(b))
                         .transpose();
-                PriorTracePair pair{delta.squaredNorm(), {}, {}, element,
-                                    a == b};
+                PriorTracePair pair{
+                    delta.squaredNorm(), {}, {}, element, a == b};
                 const auto& left = environment.support[a];
                 const auto& right = environment.support[b];
                 std::size_t ia = 0, ib = 0;
@@ -331,7 +331,7 @@ struct AtomicInducingPosterior::Impl {
         // Uniform energy and gradient noises weight separate prior traces.
         // Each pair retains both components of its compensated geometry sums.
         std::vector<PriorSum> energy(2 + species.size()),
-                              gradient(2 + species.size());
+            gradient(2 + species.size());
         for (const auto& pair: pairs) {
             const double length = params.lengths.at(pair.element);
             const double inverse = 1.0 / (length * length);
