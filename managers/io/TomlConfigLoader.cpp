@@ -566,6 +566,9 @@ void populateOracle(const toml::table& root,
     setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
         params.setPotential(value.c_str());
     });
+    if (const auto* parameters = tableAt(*oracle, "parameters"))
+        populatePotentialStruct(*parameters,
+                                capnp::toDynamic(params.initPotentialConfig()));
     const auto* table = tableAt(*oracle, "metatomic");
     if (!table) return;
     setIfPresent<std::string>(*table, "model", [&](const auto& value) {
@@ -574,9 +577,6 @@ void populateOracle(const toml::table& root,
     setIfPresent<std::string>(*table, "device", [&](const auto& value) {
         params.setDevice(value.c_str());
     });
-    if (const auto* parameters = tableAt(*table, "parameters"))
-        populatePotentialStruct(*parameters,
-                                capnp::toDynamic(params.initPotentialConfig()));
     auto options = params.getMetatomic();
     setIfPresent<int32_t>(*table, "rotations", [&](const auto& value) {
         options.setRotations(value);
