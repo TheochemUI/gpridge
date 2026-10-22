@@ -195,6 +195,131 @@ DenseReference denseReference(
     return result;
 }
 
+AtomicEnvironments valuesDescriptor(const Vector& x)
+{
+    AtomicEnvironments result;
+    result.atomic_numbers = {78, 78, 29, 78};
+    result.values.resize(4, 2);
+    result.values << x(0), 0.5 * x(1) * x(1), x(1) + 0.2 * x(2), std::sin(x(0)),
+        x(2), 0.2 * x(0) * x(1), -0.6, 0.9;
+    return result;
+}
+
+TEST(AtomicInducingPosteriorTest, EnergyMarginalUsesOnlyValuesAndKeepsAllRows)
+{
+    const auto data = observations();
+    int full_calls = 0, values_calls = 0;
+    const auto full = [&](const Vector& x) {
+        ++full_calls;
+        return descriptor(x);
+    };
+    const auto values = [&](const Vector& x) {
+        ++values_calls;
+        return valuesDescriptor(x);
+    };
+    AtomicInducingPosterior model;
+    model.prepare(data, full, basis(), 1e-5, std::nullopt, values);
+    const Vector theta = parameters(model);
+    ASSERT_TRUE(model.fit(theta));
+    EXPECT_EQ(model.observationCount(), data.R.rows() * (data.R.cols() + 1));
+    full_calls = values_calls = 0;
+    const Matrix positions = queryPositions();
+    Eigen::RowVectorXd energy;
+    model.calculateEnergyVariance(positions, energy);
+    EXPECT_EQ(full_calls, 0);
+    EXPECT_EQ(values_calls, positions.rows());
+    ASSERT_EQ(energy.size(), positions.rows());
+    Observation joint;
+    joint.R = positions;
+    model.calculateVariance(joint);
+    expectNear(energy, joint.E, 1e-11);
+    const auto dense = denseReference(data, theta, positions, 1e-5);
+    const Matrix expected = dense.covariance.diagonal()
+                                .head(positions.rows()).transpose();
+    expectNear(energy, expected);
+
+    // Preparing without a values descriptor clears the optional query route.
+    model.prepare(data, full, basis(), 1e-5);
+    ASSERT_TRUE(model.fit(theta));
+    full_calls = values_calls = 0;
+    Eigen::RowVectorXd fallback;
+    model.calculateEnergyVariance(positions, fallback);
+    EXPECT_EQ(full_calls, positions.rows());
+    EXPECT_EQ(values_calls, 0);
+    expectIdentical(energy, fallback);
+    model.invalidate();
+    EXPECT_THROW(model.calculateEnergyVariance(positions, fallback),
+                 std::logic_error);
+}
+
+TEST(AtomicInducingPosteriorTest, EnergyMarginalRetainsUnresolvedPriorVariance)
+{
+    const auto values = [](const Vector& x) {
+        AtomicEnvironments result;
+        result.atomic_numbers = {78};
+        result.values = x.transpose();
+        return result;
+    };
+    const auto full = [values](const Vector& x) {
+        auto result = values(x);
+        result.jacobians = {Matrix::Ones(1, 1)};
+        return result;
+    };
+    Observation data;
+    data.R = Matrix::Zero(1, 1);
+    data.E = Matrix::Zero(1, 1);
+    data.G = Matrix::Zero(1, 1);
+    AtomicInducingPosterior::Basis centers{{78}, Matrix::Zero(1, 1)};
+    AtomicInducingPosterior model;
+    model.prepare(data, full, centers, 0.0, std::nullopt, values);
+    const Vector theta = model.initialParameters(1.0, {{78, 0.7}}, 0.2, 0.3);
+    ASSERT_TRUE(model.fit(theta));
+    const Matrix positions = Matrix::Constant(1, 1, 2.0);
+    Eigen::RowVectorXd energy;
+    model.calculateEnergyVariance(positions, energy);
+    const double cross = std::exp(-0.5 * 4.0 / (0.7 * 0.7));
+    const double expected = 1.0 - (5.0 / 6.0) * cross * cross;
+    ASSERT_GT(expected, 0.99);
+    EXPECT_NEAR(energy(0), expected, 1e-14);
+    Observation joint;
+    joint.R = positions;
+    model.calculateVariance(joint);
+    EXPECT_NEAR(energy(0), joint.E(0, 0), 1e-14);
+}
+
+TEST(AtomicInducingPosteriorTest, EnergyMarginalRejectsInvalidValuesAndState)
+{
+    int invalid = 0;
+    const auto values = [&](const Vector& x) {
+        auto result = valuesDescriptor(x);
+        if (invalid == 1)
+            result.values(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        if (invalid == 2) result.values.conservativeResize(4, 1);
+        if (invalid == 3) result.atomic_numbers.clear();
+        if (invalid == 4) result.atomic_numbers[0] = 1;
+        return result;
+    };
+    AtomicInducingPosterior model;
+    model.prepare(observations(), descriptor, basis(), 0.0, std::nullopt, values);
+    Vector theta = parameters(model);
+    ASSERT_TRUE(model.fit(theta));
+    Eigen::RowVectorXd energy;
+    for (invalid = 1; invalid <= 4; ++invalid) {
+        SCOPED_TRACE(invalid);
+        EXPECT_THROW(model.calculateEnergyVariance(queryPositions(), energy),
+                     std::invalid_argument);
+    }
+    invalid = 0;
+    EXPECT_THROW(model.calculateEnergyVariance(Matrix::Zero(1, 2), energy),
+                 std::invalid_argument);
+    model.calculateEnergyVariance(Matrix::Zero(0, 3), energy);
+    EXPECT_EQ(energy.size(), 0);
+    theta(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(model.fit(theta));
+    EXPECT_THROW(model.calculateEnergyVariance(queryPositions(), energy),
+                 std::logic_error);
+}
+
 TEST(AtomicInducingPosteriorTest,
      VariationalObjectiveMatchesCompleteDenseReference)
 {

@@ -8,6 +8,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/Distance.h"
+#include "../AtomicInducingPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
@@ -507,8 +508,20 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     const Index_t n = query.R.rows();
     const Index_t D = query.R.cols();
     if (n <= 0 || D <= 0) return false;
-    if (!atomic_environment_model_ &&
-        (R_matrix.rows() <= 0 || R_indices.size() != R_matrix.rows()))
+    if (atomic_environment_model_) {
+        if (!atomicEnvironmentPosteriorBuilt())
+            throw std::logic_error(
+                "atomic environment posterior requires conditioning with the "
+                "selected state");
+        atomic_environment_posterior_->calculateEnergyVariance(query.R,
+                                                               energy_variance);
+        if (variance_convention_ == VarianceConvention::Predictive)
+            energy_variance.array() +=
+                trainingToPhysicalNoiseVariance(lik_gaussian->getSigma2());
+        energy_variance *= reportedVarianceCalibrationFactor();
+        return energy_variance.allFinite();
+    }
+    if (R_matrix.rows() <= 0 || R_indices.size() != R_matrix.rows())
         return false;
 
     const auto joint_marginal = [&]() {
@@ -522,7 +535,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     // A Cartesian MAP posterior needs only the query energy columns of its
     // joint training covariance. Descriptor charts and mixture posteriors
     // provide their marginal through their corresponding full operators.
-    if (atomic_environment_model_ || active_posterior_ ||
+    if (active_posterior_ ||
         (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
         (rff_replaces_exact_ && rff_model_.isBuilt()) ||
         uncertainty_mode_ != UncertaintyMode::MAP)
