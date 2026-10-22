@@ -17473,6 +17473,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                path.nebForceMagnitude(i) < config.conv_tol;
     };
 
+    // Band quasi-Newton memory kept across outer iterations; the surrogate
+    // changes slowly once the baseline has settled.
+    std::deque<Eigen::VectorXd> band_s_hist, band_y_hist;
+    std::deque<double> band_rho_hist;
+    Eigen::Index band_history_dof = -1;
+    double h0_local = 0.05;
     double initial_max_force = 0.0;
     double local_fit_seconds = 0.0, local_polish_seconds = 0.0;
     double measure_seconds = 0.0;
@@ -17577,7 +17583,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         path.image(active[static_cast<std::size_t>(a)]).positions;
                 return z;
             };
-            double h0_local = 0.05;
             auto apply_h0 = [&](const Eigen::VectorXd& q) {
                 Eigen::VectorXd out = h0_local * q;
                 if (!far_hessian_ready) return out;
@@ -17595,8 +17600,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             };
             const double inner_tol =
                 config.gp_local_inner_tol_factor * config.conv_tol;
-            std::deque<Eigen::VectorXd> s_hist, y_hist;
-            std::deque<double> rho_hist;
+            if (band_history_dof != n_active * band_dof) {
+                band_s_hist.clear();
+                band_y_hist.clear();
+                band_rho_hist.clear();
+                band_history_dof = n_active * band_dof;
+            }
+            auto& s_hist = band_s_hist;
+            auto& y_hist = band_y_hist;
+            auto& rho_hist = band_rho_hist;
             Eigen::VectorXd z_prev, f_prev;
             int inner = 0;
             for (; inner < config.gp_local_inner_max && n_active > 0; ++inner) {
@@ -17649,13 +17661,23 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     Image& image = path.image(i);
                     Eigen::VectorXd target = z.segment(a * band_dof, band_dof) +
                                              step.segment(a * band_dof, band_dof);
-                    // Trust sphere about the measurement in the local subspace.
+                    // Trust spheres about the measurement: the local subspace
+                    // by the adapted radius, the substrate by its own.
                     const auto& anc = anchor[static_cast<std::size_t>(i)];
                     const double trust = meas[static_cast<std::size_t>(i)].trust;
                     Eigen::VectorXd disp = gather(target, local_dofs) - anc;
                     const double dn = disp.norm();
                     if (dn > trust && dn > 0.0)
                         scatter(anc + disp * (trust / dn), local_dofs, target);
+                    const auto& m = meas[static_cast<std::size_t>(i)];
+                    if (df > 0 && m.have && config.gp_local_far_trust > 0.0) {
+                        const Eigen::VectorXd far_anchor = gather(m.positions, far_dofs);
+                        Eigen::VectorXd far_disp = gather(target, far_dofs) - far_anchor;
+                        const double fn = far_disp.norm();
+                        if (fn > config.gp_local_far_trust)
+                            scatter(far_anchor + far_disp * (config.gp_local_far_trust / fn),
+                                    far_dofs, target);
+                    }
                     image.positions = target;
                     path.pinFixedAtoms(image.positions);
                 }

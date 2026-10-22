@@ -108,8 +108,8 @@ private:
     mutable std::vector<List> lists_;
     double noise_energy_ = 1e-3;
     double noise_gradient_ = 1e-3;
-    double prior_weight_ = 1e3;
-    double prior_curvature_ = 1e3;
+    double prior_weight_ = 100.0;
+    double prior_curvature_ = 0.5;
     // Unweighted normal equations of the energy rows (constant first) and
     // of the gradient rows (spline weights only).
     Eigen::MatrixXd ete_;
@@ -117,6 +117,11 @@ private:
     Eigen::MatrixXd gtg_;
     Eigen::VectorXd gty_;
     Eigen::VectorXd weights_;  // constant first, then the spline weights
+    // Piecewise cubic of the fitted radial function per knot interval, in
+    // the fractional knot coordinate, for the evaluation paths.
+    std::vector<std::array<double, 4>> table_;
+    void tabulate();
+    inline bool lookup(double r, double& phi, double& dphi, double& d2phi) const;
     int n_obs_ = 0;
     bool ready_ = false;
     double gradient_residual_ = 0.0;
