@@ -10,6 +10,22 @@
 #include <capnp/serialize.h>
 #endif
 
+TEST(GprnCliTest, ExplicitForceNormIsParsedAndReported)
+{
+    std::array<char*, 8> argv = {
+        const_cast<char*>("gprn"), const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--convergence-force-norm"),
+        const_cast<char*>("l2"), nullptr,
+    };
+    EXPECT_EQ(parseCli(5, argv.data()).convergence_force_norm, "auto");
+    const auto cli = parseCli(7, argv.data());
+    EXPECT_EQ(cli.convergence_force_norm, "l2");
+    EXPECT_EQ(gpr::parseForceNorm(cli.convergence_force_norm),
+              ConvergenceNormType::L2_NORM);
+    EXPECT_THROW(gpr::parseForceNorm("invalid"), std::invalid_argument);
+}
+
 TEST(GprnCliTest, AllMovingBandHasNoFrozenContacts)
 {
     Eigen::VectorXd positions(6);

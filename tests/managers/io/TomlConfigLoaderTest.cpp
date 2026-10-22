@@ -44,6 +44,29 @@ std::string writeTempToml(const std::string& content)
     return path;
 }
 
+TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
+{
+    for (const std::string norm: {"auto", "l2", "linf", "max_force_on_atom"}) {
+        const auto path = writeTempToml(
+            "[band]\nconvergence_force_norm = \"" + norm + "\"\n");
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        auto words = capnp::messageToFlatArray(message);
+        capnp::FlatArrayMessageReader reader(words.asPtr());
+        gpr::neb::GPNEBConfig config;
+        gpr::io::applyNebConfigFromCapnp(
+            reader.getRoot<gpr::schema::InputParameters>(), config);
+        EXPECT_EQ(config.convergence_force_norm, gpr::parseForceNorm(norm));
+    }
+    const auto path = writeTempToml(
+        "[band]\nconvergence_force_norm = \"unrecognised\"\n");
+    capnp::MallocMessageBuilder message;
+    EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                 std::invalid_argument);
+    std::remove(path.c_str());
+}
+
 TEST(TomlConfigLoader, RoundTripRepresentativeFields)
 {
     const std::string toml = R"toml(

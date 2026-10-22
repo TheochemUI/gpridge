@@ -14,6 +14,32 @@
 
 namespace {
 
+TEST(NEBPathTest, ExplicitForceNormDistinguishesAccumulatedAtomicForces)
+{
+    const Eigen::VectorXd initial = Eigen::VectorXd::Zero(6);
+    Eigen::VectorXd endpoint = initial;
+    endpoint(0) = 2.0;
+    gpr::neb::NEBPath path(initial, endpoint, 1);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).energy = i == 1 ? 1.0 : 0.0;
+    }
+    path.image(1).gradient << 0.03, 0.04, 0.0, -0.03, -0.04, 0.0;
+    path.enableClimbingImage();
+    path.computeNEBForces();
+    EXPECT_NEAR(path.saddleForce(1), 0.05, 1e-15);
+    path.setConvergenceForceNorm(ConvergenceNormType::L2_NORM);
+    EXPECT_NEAR(path.saddleForce(1), std::sqrt(2.0) * 0.05, 1e-15);
+    EXPECT_GT(path.saddleForce(1), 0.06);
+    EXPECT_NEAR(path.nebForceMagnitude(1), path.saddleForce(1), 1e-15);
+    auto copied = path;
+    EXPECT_DOUBLE_EQ(copied.saddleForce(1), path.saddleForce(1));
+    path.setConvergenceForceNorm(ConvergenceNormType::LINF_NORM);
+    EXPECT_DOUBLE_EQ(path.saddleForce(1), 0.04);
+    path.setConvergenceForceNorm(std::nullopt);
+    EXPECT_NEAR(path.saddleForce(1), 0.05, 1e-15);
+}
+
 TEST(NEBPathTest, SaddleConvergenceUsesAtomicVectors)
 {
     Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
