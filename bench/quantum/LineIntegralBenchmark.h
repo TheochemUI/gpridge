@@ -57,12 +57,13 @@ inline RingGradientResidual nativeRingGradientResidual(
     const double h = duration / path.size();
     const Eigen::VectorXd roots = masses.array().sqrt();
     double squared = 0;
-    for (std::size_t j = 0; j < path.size(); ++j) {
-        const auto next = (j + 1) % path.size(), previous = (j + path.size() - 1) % path.size();
+    for (std::size_t j = 0; j < path.size(); ++j)
         if (path[j].size() != masses.size() || !path[j].allFinite() ||
             values[j].gradient.size() != masses.size() ||
             !values[j].gradient.allFinite() || !std::isfinite(values[j].energy))
             throw std::invalid_argument("Native full-ring dimensions and units must match");
+    for (std::size_t j = 0; j < path.size(); ++j) {
+        const auto next = (j + 1) % path.size(), previous = (j + path.size() - 1) % path.size();
         const Eigen::VectorXd curvature = 2 * path[j] - path[previous] - path[next];
         const Eigen::VectorXd gradient = values[j].gradient +
             (masses.array() * curvature.array() / (h * h)).matrix();

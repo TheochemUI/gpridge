@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: MIT
+#include "bench/quantum/LineIntegralBenchmark.h"
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <numbers>
+#include <stdexcept>
+#include <string>
+
+namespace {
+using namespace gpr::quantum;
+using V = Eigen::VectorXd;
+std::size_t checks{};
+void check(bool condition, const std::string& message)
+{
+    ++checks;
+    if (!condition) throw std::runtime_error(message);
+}
+template<class F> void rejects(F&& function, const std::string& message)
+{
+    bool rejected = false;
+    try { function(); } catch (const std::exception&) { rejected = true; }
+    check(rejected, message);
+}
+V point(double x, double y = 0, double z = 0) { return (V(3) << x, y, z).finished(); }
+
+void resampling()
+{
+    const std::vector<V> path{point(0), point(2), point(2, 2)};
+    const auto sampled = bench::massArcResample(path, 5);
+    const std::vector<V> expected{point(0), point(1), point(2), point(2, 1), point(2, 2)};
+    check(sampled.size() == expected.size(), "Mass arc resampling preserves requested node count");
+    for (std::size_t j = 0; j < expected.size(); ++j)
+        check((sampled[j] - expected[j]).norm() == 0,
+              "Resampling follows ordered arc segments including a corner");
+    const auto straight = bench::massArcResample({point(0), point(1), point(3)}, 4);
+    for (std::size_t j = 0; j < straight.size(); ++j)
+        check((straight[j] - point(double(j))).norm() == 0,
+              "Nonuniform input images are redistributed by mass arc length");
+    rejects([&] { (void)bench::massArcResample({point(0), point(0), point(1)}, 5); },
+            "Coincident adjacent points are not silently removed");
+    auto invalid = path; invalid[1][0] = std::numeric_limits<double>::quiet_NaN();
+    rejects([&] { (void)bench::massArcResample(invalid, 5); },
+            "Nonfinite spatial coordinates are rejected");
+}
+void ringResidual()
+{
+    const V masses = point(2, 5, 7);
+    const std::vector<V> path{point(1), point(0, 1), point(0, 1), point(1)};
+    std::vector<PotentialEvaluation> native;
+    for (std::size_t j = 0; j < path.size(); ++j) {
+        const V delta = 2 * path[j] - path[(j + 3) % 4] - path[(j + 1) % 4];
+        native.push_back({0., -(masses.array() * delta.array()).matrix()});
+    }
+    auto measured = bench::nativeRingGradientResidual(path, native, masses, 4.);
+    check(measured.cartesianNorm == 0 && measured.maximumMassNorm == 0,
+          "Physical gradient and full-ring mass spring cancel exactly");
+    check(measured.action == 7.,
+          "Full-ring action counts both traversals with the physical mass matrix");
+    native.front().gradient += point(.3, .4);
+    measured = bench::nativeRingGradientResidual(path, native, masses, 4.);
+    check(std::abs(measured.cartesianNorm - .5) < 1e-14,
+          "SI reference diagnostic is the Cartesian whole-ring gradient norm");
+    check(std::abs(measured.maximumMassNorm - std::sqrt(.3 * .3 / 2 + .4 * .4 / 5)) < 1e-14,
+          "Mass-coordinate bead diagnostic has its distinct mass scaling");
+    auto invalid = path; invalid[1] = V::Zero(2);
+    rejects([&] { (void)bench::nativeRingGradientResidual(invalid, native, masses, 4.); },
+            "Neighbour dimensions are validated before Eigen arithmetic");
+    auto badMass = masses; badMass[0] = 0;
+    rejects([&] { (void)bench::nativeRingGradientResidual(path, native, badMass, 4.); },
+            "Zero mass cannot qualify a molecular ring");
+}
+LineIntegralNEBResult triangular()
+{
+    LineIntegralNEBResult result;
+    result.path = {point(-1), point(0), point(1)};
+    result.native = {{0., point(1)}, {1., point(0)}, {0., point(-1)}};
+    result.state = evaluateLineIntegralNEB(result.path, result.native, 0.);
+    result.converged = true;
+    return result;
+}
+void quadrature()
+{
+    auto path = triangular();
+    std::size_t evaluations = 0;
+    auto native = [&](const V& q) { ++evaluations; return 1 - std::abs(q[0]); };
+    const auto coarse = bench::refineSpatialQuadrature(path, 0., 1, .5, native);
+    const double period = 4 * std::sqrt(2.);
+    const double action = 8 * std::sqrt(2.) / 3.;
+    check(std::abs(coarse.period - period) < 1e-14,
+          "Spatial period includes the outward and returning traversal");
+    check(std::abs(coarse.abbreviatedAction - action) < 1e-14,
+          "Round-trip abbreviated action uses the full orbit");
+    check(std::abs(coarse.temperature - 1 / (.5 * period)) < 1e-14,
+          "Temperature is measured from the period and Boltzmann constant");
+    check(evaluations == 0 && coarse.nativeEnergyCalls == 0,
+          "Native endpoint values are reused in coarse quadrature");
+    const auto fine = bench::refineSpatialQuadrature(path, 0., 4, .5, native);
+    check(std::abs(fine.period - period) < 1e-14 &&
+          std::abs(fine.abbreviatedAction - action) < 1e-14,
+          "Piecewise-linear native potentials are exactly integrated under subdivision");
+    check(evaluations == 6 && fine.nativeEnergyCalls == 6,
+          "Only newly inserted quadrature sites incur native energy calls");
+    path.native.front().gradient = point(2);
+    path.native.back().gradient = point(-2);
+    const auto parabola = [](const V& q) { return 1 - q[0] * q[0]; };
+    const auto parabolic = bench::refineSpatialQuadrature(path, 0., 16, 1., parabola);
+    const double exact = std::numbers::pi * std::sqrt(2.);
+    check(std::abs(parabolic.period - exact) < std::abs(coarse.period - exact),
+          "Native fixed-geometry refinement resolves the continuum period");
+    check(std::abs(parabolic.abbreviatedAction - exact) < std::abs(coarse.abbreviatedAction - exact),
+          "Native fixed-geometry refinement resolves the continuum action");
+    auto invalid = path; invalid.native.front().energy = 1e-5;
+    rejects([&] { (void)bench::refineSpatialQuadrature(invalid, 0., 2, 1., parabola); },
+            "Finite-ring endpoint energy cannot silently replace the turning contour");
+    rejects([&] { (void)bench::refineSpatialQuadrature(path, 0., 2, 1.,
+                        [](const V&) { return -1.; }); },
+            "A native interior leaving the forbidden region invalidates quadrature");
+}
+void stopping()
+{
+    auto exact = triangular();
+    check(bench::spatialResiduals(exact).satisfies(),
+          "Stationary spatial path satisfies every published force criterion");
+    LineIntegralNEBResult path;
+    for (std::size_t j = 0; j < 10; ++j) {
+        const double x = -1 + 2 * double(j) / 9;
+        path.path.push_back(point(x));
+        path.native.push_back({1 - x * x, point(-2 * x)});
+    }
+    path.state = evaluateLineIntegralNEB(path.path, path.native, 0.);
+    path.state.force.front().setZero(); path.state.force.back().setZero();
+    for (std::size_t j = 1; j + 1 < path.path.size(); ++j)
+        path.state.force[j] = point(0, .0007);
+    const auto residual = bench::spatialResiduals(path);
+    check(residual.interiorMaximum < 1e-3 && residual.endpointMaximum == 0 &&
+          residual.transverseSum > 5e-3 && !residual.satisfies(),
+          "Maximum bead force alone cannot pass the sum-of-transverse-forces criterion");
+}
+} // namespace
+
+int main()
+{
+    try {
+        resampling(); ringResidual(); quadrature(); stopping();
+        std::cout << checks << " spatial benchmark diagnostics checks\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
