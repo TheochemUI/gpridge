@@ -149,16 +149,16 @@ inline ArcTailForceGradientData prepareArcTailForceGradient(
 }
 
 // This bulk correction requires independent mesh and endpoint checks for an
-// open-cut arc. The corrected gradient uses physical Hessian actions. Optional curvature
-// blocks are search operators: H_R^2 retains a positive part of the correction,
-// while the physical third-derivative contraction T_R[grad R] is not supplied.
-// These blocks cannot establish a physical fluctuation prefactor.
+// open-cut arc. The corrected gradient uses physical Hessian actions. Optional
+// curvature blocks and third-derivative contractions belong to the search
+// model. They cannot establish a physical fluctuation prefactor.
 inline ArcTailEvaluation evaluateArcTailForceGradient(
     const ArcTailAction &action,
     const std::vector<Eigen::VectorXd> &points,
     const std::vector<PotentialEvaluation> &native, double duration,
     const ArcTailForceGradientData &data,
-    const std::vector<Eigen::MatrixXd> &searchHessians = {}) {
+    const std::vector<Eigen::MatrixXd> &searchHessians = {},
+    const std::vector<Eigen::MatrixXd> &searchThirdContractions = {}) {
   using namespace arc_force_gradient_detail;
   if (!data.enabled) {
     auto out = action.evaluate(points, native, duration, searchHessians);
@@ -172,7 +172,9 @@ inline ArcTailEvaluation evaluateArcTailForceGradient(
   if (data.coordinates.size() != n || data.residualGradients.size() != n ||
       data.residualResponses.size() != n || data.duration != duration ||
       n != action.arcWeights().size() + 1 ||
-      (!searchHessians.empty() && searchHessians.size() != n))
+      (!searchHessians.empty() && searchHessians.size() != n) ||
+      (!searchThirdContractions.empty() &&
+       (searchThirdContractions.size() != n || searchHessians.empty())))
     throw std::invalid_argument("Force-gradient data belongs to a different arc");
   auto dressed = native;
   auto curvature = searchHessians;
@@ -209,6 +211,15 @@ inline ArcTailEvaluation evaluateArcTailForceGradient(
         throw std::invalid_argument("Finite symmetric search curvature required");
       const M residual = curvature[j] - well;
       curvature[j].noalias() += h * h / 12. * residual * residual;
+      if (!searchThirdContractions.empty()) {
+        const auto &third = searchThirdContractions[j];
+        if (third.rows() != dimension || third.cols() != dimension ||
+            !third.allFinite() ||
+            (third - third.transpose()).norm() >
+                1e-12 * std::max(1., third.norm()))
+          throw std::invalid_argument("Finite symmetric search third contraction required");
+        curvature[j] += h * h / 12. * third;
+      }
     }
   }
   auto out = action.evaluate(points, dressed, duration, curvature);
