@@ -10,6 +10,15 @@ struct ArcTailSearchOptions {
   double maximumStep{.1},maximumDurationFraction{.25};
   std::size_t maximumIterations{64},maximumBacktracks{12};
   bool requireFullStationarity{true};
+  bool referenceForceGradient{true};
+  double physicalHessianStep{1e-4};
+  std::size_t maximumHessianRefinements{4};
+};
+struct ArcTailForceGradientData {
+  bool enabled{},usedFiniteDifferences{};
+  double duration{},maximumForceDifference{};
+  std::size_t physicalHessianActionRequests{};
+  std::vector<Eigen::VectorXd> coordinates,residualGradients,residualResponses;
 };
 struct ArcTailSearchResult {
   std::vector<Eigen::VectorXd> path;
@@ -19,6 +28,8 @@ struct ArcTailSearchResult {
   std::size_t evaluations{},batchEvaluations{},searchHessianEvaluations{},acceptedSteps{};
   bool converged{},fullStationarityQualified{},conditionalStationarityQualified{};
   std::string failure;
+  ArcTailForceGradientData forceGradient;
+  std::size_t physicalHessianActionEvaluations{};
 };
 struct ArcTailPotential {
   // Coordinates and gradients use the same mass metric as the positive well.
@@ -26,6 +37,11 @@ struct ArcTailPotential {
   std::function<std::vector<PotentialEvaluation>(const std::vector<Eigen::VectorXd>&)> evaluate;
   // Search curvature supplies Newton steps, never physical rate fluctuations.
   std::function<std::vector<Eigen::MatrixXd>(const std::vector<Eigen::VectorXd>&)> searchHessians;
+  // Physical Hessian(V) actions in mass coordinates. An absent callback uses
+  // owned native gradient differences; search curvature never certifies them.
+  std::function<std::vector<Eigen::VectorXd>(
+      const std::vector<Eigen::VectorXd>&,
+      const std::vector<Eigen::VectorXd>&)> physicalHessianActions;
 };
 
 // The cut and phase conditions are caller-supplied affine constraints.
