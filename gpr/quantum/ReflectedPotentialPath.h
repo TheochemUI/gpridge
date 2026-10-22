@@ -74,14 +74,17 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         }
         full.topRightCorner(nd,k)=normals;full.bottomLeftCorner(k,nd)=normals.transpose();return full;
     };
-    auto state=evaluate(path);
+    auto state=evaluate(path);M cachedSearch;bool refreshSearch=true;
     for(std::size_t iteration=0;iteration<=options.maximumIterations;++iteration){
         result.iterations=iteration;PathIteration history;history.iteration=iteration;history.fullForce=state.force;
         history.action=state.action;history.evaluations=result.evaluations;history.hessianEvaluations=result.hessianEvaluations;
         result.history.push_back(history);
         if(state.force<=options.forceTolerance&&state.constraint<=options.constraintTolerance){result.converged=true;break;}
         if(iteration==options.maximumIterations){result.failure="Reflected native path iteration limit";break;}
-        const M matrix=hessian(path);V rhs(nd+k);rhs.head(nd)=-state.gradient;rhs.tail(k)=gauge.target-normals.transpose()*path;
+        const bool rebuilt=!potential.searchHessian||!options.nativeJacobianRefinement||refreshSearch||cachedSearch.size()==0;
+        const M matrix=rebuilt?hessian(path):cachedSearch;
+        if(potential.searchHessian&&options.nativeJacobianRefinement){cachedSearch=matrix;refreshSearch=false;}
+        V rhs(nd+k);rhs.head(nd)=-state.gradient;rhs.tail(k)=gauge.target-normals.transpose()*path;
         const auto factor=matrix.partialPivLu();
         V step=factor.solve(rhs);
         if(!step.allFinite()||(matrix*step-rhs).norm()>options.linearTolerance*std::max(1.,rhs.norm())){
@@ -96,7 +99,14 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                 if(size==0)return V::Zero(nd);
                 const double delta=options.hessianStep/size;
                 const auto plus=evaluate(path+delta*direction),minus=evaluate(path-delta*direction);
-                return project(V((plus.gradient-minus.gradient)/(2*delta)));
+                V response(nd);
+                for(std::size_t j=0;j<m;++j){
+                    V value=(plus.values[j].gradient-minus.values[j].gradient)/(2*delta);
+                    if(j)value+=spring*(direction.segment(j*d,d)-direction.segment((j-1)*d,d));
+                    if(j+1<m)value+=spring*(direction.segment(j*d,d)-direction.segment((j+1)*d,d));
+                    response.segment(j*d,d)=value;
+                }
+                return project(response);
             };
             auto precondition=[&](const V& v)->V{
                 V right=V::Zero(nd+k);right.head(nd)=project(v);
@@ -105,6 +115,9 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
             const auto refined=refineNativeNewtonStep(nativeAction,precondition,-project(state.gradient),project(V(step.head(nd))));
             step.head(nd)=refined.step;
             result.history.back().linearResidual=refined.residualNorm;
+            // Reuse an owned search matrix while its native Krylov response
+            // remains effective. Native Jacobian actions follow every path.
+            refreshSearch=!refined.converged||refined.iterations>8;
         }
         double largest=0;for(std::size_t j=0;j<m;++j)largest=std::max(largest,step.segment(j*d,d).norm());
         double scale=largest>options.maximumStep?options.maximumStep/largest:1.;bool accepted=false;
@@ -156,6 +169,9 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                     }
                 }
             }
+        }
+        if(!accepted&&potential.searchHessian&&options.nativeJacobianRefinement&&!rebuilt){
+            state=evaluate(path);refreshSearch=true;continue;
         }
         if(!accepted){result.failure="Reflected native path force does not decrease";break;}
     }
