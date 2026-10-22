@@ -37,7 +37,9 @@ Even with every observed environment represented, derivative observations can re
 
 Select maximum a posteriori (MAP) uncertainty and the default evidence objective with this model.
 It requires positive likelihood noise and featomic support in the existing build.
-Unsupported uncertainty modes and geometry-specific noise settings report an error.
+The likelihood noise remains fixed during the fit.
+Unsupported uncertainty modes, noise fitting, and geometry-specific noise settings report an error.
+Band searches use one global atomic posterior containing every retained observation.
 The fit report records the number of configurations, Cartesian dimensions, observation channels, inducing variables, and spatial cutoff.
 
 Use the reproducer's normal campaign profiles to compare this model with the full GP.
