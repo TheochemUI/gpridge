@@ -107,6 +107,17 @@ struct AtomicInducingPosterior::Impl {
         // Jacobian rows map to Cartesian coordinates through support.
         std::vector<std::vector<Eigen::Index>> support;
     };
+    struct PriorTracePair {
+        double squared_distance;
+        PriorSum direct, projection_product;
+        int element;
+        bool diagonal;
+    };
+    struct TrainingEnvironment {
+        Eigen::Index index;
+        Environment environment;
+        std::vector<PriorTracePair> prior_trace;
+    };
     struct Statistics {
         Matrix gram;
         Vector rhs;
@@ -157,7 +168,7 @@ struct AtomicInducingPosterior::Impl {
     SpeciesEnvironmentKernel::Descriptor descriptor, values_descriptor;
     Basis basis;
     std::vector<int> species;
-    std::vector<std::pair<Eigen::Index, Environment>> local_environments;
+    std::vector<TrainingEnvironment> local_environments;
     double relative_jitter = 0.0, energy_reference = 0.0;
     bool prepared = false, fitted = false;
     Parameters fitted_parameters;
@@ -265,6 +276,93 @@ struct AtomicInducingPosterior::Impl {
                 compact.row(row) = jacobian.row(support[row]);
             result.jacobians.push_back(std::move(compact));
         }
+        return result;
+    }
+
+    std::vector<PriorTracePair> cachePriorTrace(
+        const Environment& environment) const
+    {
+        std::vector<PriorTracePair> result;
+        std::map<int, std::size_t> counts;
+        for (const int element: environment.atomic_numbers)
+            ++counts[element];
+        std::size_t pairs = 0;
+        for (const auto& [element, count]: counts)
+            pairs += count * (count + 1) / 2;
+        result.reserve(pairs);
+        for (Eigen::Index a = 0; a < environment.values.rows(); ++a)
+            for (Eigen::Index b = 0; b <= a; ++b) {
+                const int element = environment.atomic_numbers[a];
+                if (element != environment.atomic_numbers[b]) continue;
+                const Vector delta =
+                    (environment.values.row(a) - environment.values.row(b))
+                        .transpose();
+                PriorTracePair pair{delta.squaredNorm(), {}, {}, element,
+                                    a == b};
+                const auto& left = environment.support[a];
+                const auto& right = environment.support[b];
+                std::size_t ia = 0, ib = 0;
+                while (ia < left.size() && ib < right.size()) {
+                    if (left[ia] < right[ib]) {
+                        ++ia;
+                        continue;
+                    }
+                    if (right[ib] < left[ia]) {
+                        ++ib;
+                        continue;
+                    }
+                    const auto ja = environment.jacobians[a].row(ia);
+                    const auto jb = environment.jacobians[b].row(ib);
+                    addScaled(pair.direct, 1.0, compensatedDot(ja, jb));
+                    addScaledProduct(pair.projection_product, 1.0,
+                                     compensatedDot(ja, delta),
+                                     compensatedDot(jb, delta));
+                    ++ia;
+                    ++ib;
+                }
+                result.push_back(pair);
+            }
+        return result;
+    }
+
+    Vector priorTrace(const std::vector<PriorTracePair>& pairs,
+                      const Parameters& params) const
+    {
+        // Uniform energy and gradient noises weight separate prior traces.
+        // Each pair retains both components of its compensated geometry sums.
+        std::vector<PriorSum> energy(2 + species.size()),
+                              gradient(2 + species.size());
+        for (const auto& pair: pairs) {
+            const double length = params.lengths.at(pair.element);
+            const double inverse = 1.0 / (length * length);
+            const double distance = inverse * pair.squared_distance;
+            const double value = (pair.diagonal ? 1.0 : 2.0) *
+                                 params.magnitude * std::exp(-0.5 * distance);
+            const double direct_weight = value * inverse;
+            const double product_weight = -direct_weight * inverse;
+            energy[0].add(value);
+            addScaled(gradient[0], direct_weight, pair.direct);
+            addScaled(gradient[0], product_weight, pair.projection_product);
+            const auto derivative = 1 + params.species_index.at(pair.element);
+            energy[derivative].addProduct(value, distance);
+            addScaled(gradient[derivative], direct_weight * (distance - 2.0),
+                      pair.direct);
+            addScaled(gradient[derivative], product_weight * (distance - 4.0),
+                      pair.projection_product);
+        }
+        Vector result = Vector::Zero(parameters() + 1);
+        for (std::size_t index = 0; index < energy.size(); ++index) {
+            PriorSum weighted;
+            addScaled(weighted, 1.0 / params.energy_noise, energy[index]);
+            addScaled(weighted, 1.0 / params.gradient_noise, gradient[index]);
+            result(index) = weighted.value();
+        }
+        result(1) = result(0);
+        PriorSum energy_noise, gradient_noise;
+        addScaled(energy_noise, -1.0 / params.energy_noise, energy[0]);
+        addScaled(gradient_noise, -1.0 / params.gradient_noise, gradient[0]);
+        result(parameters() - 1) = energy_noise.value();
+        result(parameters()) = gradient_noise.value();
         return result;
     }
 
@@ -537,7 +635,8 @@ struct AtomicInducingPosterior::Impl {
             Vector precision =
                 Vector::Constant(d + 1, 1.0 / params.gradient_noise);
             precision(0) = 1.0 / params.energy_noise;
-            for (const auto& [index, environment]: local_environments) {
+            for (const auto& [index, environment, prior_trace]:
+                 local_environments) {
                 Statistics contribution{
                     Matrix::Zero(m, m),
                     Vector::Zero(m),
@@ -552,7 +651,7 @@ struct AtomicInducingPosterior::Impl {
                     cross[parameter + 1] =
                         whitenRows(cross[parameter + 1], transform.lower) -
                         cross[0] * transform.derivative[parameter].transpose();
-                const auto diagonal = priorDiagonal(environment, params, true);
+                contribution.prior_trace = priorTrace(prior_trace, params);
                 Vector target(d + 1);
                 target(0) = observations.E.data()[index] - energy_reference;
                 target.tail(d) = observations.G.row(index).transpose();
@@ -563,7 +662,6 @@ struct AtomicInducingPosterior::Impl {
                 contribution.rhs.noalias() +=
                     cross[0].transpose() * weighted_target;
                 contribution.target_norm(0) += target.dot(weighted_target);
-                contribution.prior_trace(0) += diagonal[0].dot(precision);
                 for (Eigen::Index parameter = 0;
                      parameter < static_cast<Eigen::Index>(species.size()) + 1;
                      ++parameter) {
@@ -572,8 +670,6 @@ struct AtomicInducingPosterior::Impl {
                     contribution.dgram[parameter] += term + term.transpose();
                     contribution.drhs[parameter].noalias() +=
                         cross[parameter + 1].transpose() * weighted_target;
-                    contribution.prior_trace(parameter + 1) +=
-                        diagonal[parameter + 1].dot(precision);
                 }
                 for (const bool gradient: {false, true}) {
                     const Eigen::Index parameter = p - (gradient ? 1 : 2);
@@ -589,10 +685,6 @@ struct AtomicInducingPosterior::Impl {
                     contribution.target_norm(parameter + 1) -=
                         target.segment(offset, count)
                             .dot(weighted_target.segment(offset, count));
-                    contribution.prior_trace(parameter + 1) -=
-                        diagonal[0]
-                            .segment(offset, count)
-                            .dot(precision.segment(offset, count));
                 }
                 // Each addend has a fixed configuration-sized evaluation;
                 // exact merging preserves it across every MPI partition.
@@ -756,7 +848,9 @@ void AtomicInducingPosterior::prepare(
              row += context.nprocs) {
             auto environment = impl_->cacheEnvironment(
                 impl_->descriptor(observations.R.row(row).transpose()));
-            impl_->local_environments.emplace_back(row, std::move(environment));
+            auto prior_trace = impl_->cachePriorTrace(environment);
+            impl_->local_environments.push_back(
+                {row, std::move(environment), std::move(prior_trace)});
         }
     } catch (...) {
         failure = std::current_exception();
@@ -863,8 +957,8 @@ Eigen::Index AtomicInducingPosterior::inducingCount() const noexcept
 std::size_t AtomicInducingPosterior::cachedJacobianElements() const noexcept
 {
     std::size_t elements = 0;
-    for (const auto& [index, environment]: impl_->local_environments)
-        for (const auto& jacobian: environment.jacobians)
+    for (const auto& cached: impl_->local_environments)
+        for (const auto& jacobian: cached.environment.jacobians)
             elements += static_cast<std::size_t>(jacobian.size());
     return elements;
 }
