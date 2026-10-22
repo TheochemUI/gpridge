@@ -1060,11 +1060,11 @@ void expectSameAcrossRanks(const Eigen::VectorXd& values, const char* what)
 TEST(PairCurvatureMPI, OwnedValuesKeepEveryBitAcrossPanels)
 {
     gpr::linalg::DistributedState::instance().initialize();
-    const auto context = gpr::linalg::MpiContext::fromCommunicator(MPI_COMM_WORLD);
+    const auto context =
+        gpr::linalg::MpiContext::fromCommunicator(MPI_COMM_WORLD);
     const std::uint64_t patterns[] = {
-        0x0000000000000000ULL, 0x8000000000000000ULL,
-        0x0000000000000001ULL, 0x8000000000000001ULL,
-        0xbff0000000000000ULL, 0x7fefffffffffffffULL,
+        0x0000000000000000ULL, 0x8000000000000000ULL, 0x0000000000000001ULL,
+        0x8000000000000001ULL, 0xbff0000000000000ULL, 0x7fefffffffffffffULL,
         0x7ff0000000000000ULL, 0x7ff8000000000042ULL};
     std::vector<double> values(131089, 0.0), expected(values.size());
     for (std::size_t i = 0; i < values.size(); ++i) {
@@ -1074,7 +1074,7 @@ TEST(PairCurvatureMPI, OwnedValuesKeepEveryBitAcrossPanels)
     }
     gpr::linalg::replicate_owned_values(values.data(), values.size(), context);
     EXPECT_EQ(0, std::memcmp(values.data(), expected.data(),
-                            values.size() * sizeof(double)));
+                             values.size() * sizeof(double)));
 }
 
 TEST(PairCurvatureMPI, DistributedTilesMatchSingleRankAndRejectInvalidGeometry)
@@ -1082,7 +1082,8 @@ TEST(PairCurvatureMPI, DistributedTilesMatchSingleRankAndRejectInvalidGeometry)
     gpr::linalg::DistributedState::instance().initialize();
     auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
     auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
-    const auto context = gpr::linalg::MpiContext::fromCommunicator(MPI_COMM_WORLD);
+    const auto context =
+        gpr::linalg::MpiContext::fromCommunicator(MPI_COMM_WORLD);
     const HarmonicLooFixture fixture;
     for (double cutoff: {0.0, 3.8}) {
         ProcessGroupModel dense(self), distributed(world);
@@ -1110,12 +1111,14 @@ TEST(PairCurvatureMPI, DistributedTilesMatchSingleRankAndRejectInvalidGeometry)
         ASSERT_TRUE(dense.assembleDirectionalCovarianceDerivativesFromGeometry(
             dense_geometry, fixture.x, fixture.x_ind, channels, direction,
             reference_first, reference_second, false));
-        ASSERT_TRUE(distributed.assembleDirectionalCovarianceDerivativesFromGeometry(
-            distributed_geometry, fixture.x, fixture.x_ind, channels, direction,
-            first, second, false));
+        ASSERT_TRUE(
+            distributed.assembleDirectionalCovarianceDerivativesFromGeometry(
+                distributed_geometry, fixture.x, fixture.x_ind, channels,
+                direction, first, second, false));
         expectBitwiseEqual(first, reference_first, "pair first derivative");
         expectBitwiseEqual(second, reference_second, "pair second derivative");
-        const std::uint64_t owned = distributed.pair_local_directional_tiles_for_testing_;
+        const std::uint64_t owned =
+            distributed.pair_local_directional_tiles_for_testing_;
         std::uint64_t total = 0;
         MPI_Allreduce(&owned, &total, 1, MPI_UINT64_T, MPI_SUM, MPI_COMM_WORLD);
         EXPECT_EQ(total, 6U);
@@ -1123,9 +1126,10 @@ TEST(PairCurvatureMPI, DistributedTilesMatchSingleRankAndRejectInvalidGeometry)
 
         if (context.rank == 0)
             distributed_geometry.blocks.front().geometry.valid = false;
-        EXPECT_FALSE(distributed.assembleDirectionalCovarianceDerivativesFromGeometry(
-            distributed_geometry, fixture.x, fixture.x_ind, channels, direction,
-            first, second, false));
+        EXPECT_FALSE(
+            distributed.assembleDirectionalCovarianceDerivativesFromGeometry(
+                distributed_geometry, fixture.x, fixture.x_ind, channels,
+                direction, first, second, false));
         EXPECT_EQ(first.size(), 0);
         EXPECT_EQ(second.size(), 0);
     }
