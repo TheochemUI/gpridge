@@ -186,10 +186,16 @@ int main(int argc, char** argv)
             throw std::invalid_argument(
                 "Expected CBE-library readcon-library initial-180K-fullring.con "
                 "new-output-directory [--target-ring=150K-fullring.con] "
-                "[--nodes=10,20,40] [--fit-sites=32] [--maximum-outer=64]");
+                "[--nodes=10,20,40] [--fit-sites=32] [--maximum-outer=64] "
+                "[--time-step-scale=1] [--seed-temperature=180|150] "
+                "[--methods=native|gpridge|both] [--maximum-native-iterations=20000] "
+                "[--geometric-forces=false|true]");
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
-        std::size_t fitSites = 32, maximumOuter = 64;
+        std::size_t fitSites = 32, maximumOuter = 64, maximumNative = 20000;
+        double timeStepScale = 1.;
+        std::string seedTemperature = "180", methodSelection = "both";
+        bool geometricForces = false;
         for (int argument = 5; argument < argc; ++argument) {
             const std::string option = argv[argument];
             const auto at = option.find('=');
@@ -198,11 +204,27 @@ int main(int argc, char** argv)
             if (key == "--target-ring") targetFile = value;
             else if (key == "--fit-sites") fitSites = std::stoul(value);
             else if (key == "--maximum-outer") maximumOuter = std::stoul(value);
+            else if (key == "--time-step-scale") timeStepScale = std::stod(value);
+            else if (key == "--seed-temperature") seedTemperature = value;
+            else if (key == "--methods") methodSelection = value;
+            else if (key == "--maximum-native-iterations") maximumNative = std::stoul(value);
+            else if (key == "--geometric-forces") {
+                if (value != "false" && value != "true")
+                    throw std::invalid_argument("Geometric search forces must be true or false");
+                geometricForces = value == "true";
+            }
             else if (key == "--nodes") {
                 spatialCounts.clear(); std::istringstream input(value); std::string count;
                 while (std::getline(input, count, ',')) spatialCounts.push_back(std::stoul(count));
             } else throw std::invalid_argument("Unknown spatial benchmark option: " + key);
         }
+        if (!(timeStepScale > 0) || !std::isfinite(timeStepScale) || !maximumNative ||
+            (seedTemperature != "180" && seedTemperature != "150") ||
+            (methodSelection != "both" && methodSelection != "native" && methodSelection != "gpridge"))
+            throw std::invalid_argument("Finite declared timestep and supported spatial diagnostic modes required");
+        std::vector<std::string> methods;
+        if (methodSelection == "both") methods = {"native", "gpridge"};
+        else methods = {methodSelection};
         if (spatialCounts.empty() || fitSites < 3 || !maximumOuter)
             throw std::invalid_argument("Positive spatial refinement and fitting budgets required");
         for (auto count : spatialCounts)
@@ -225,6 +247,10 @@ int main(int argc, char** argv)
             {"initial_temperature_K", startTemperature}, {"reference_temperature_K", targetTemperature},
             {"full_conventional_beads", fullBeads}, {"independent_conventional_beads", independentBeads},
             {"spatial_node_counts", spatialCounts}, {"mass_convention", "author-2025"},
+            {"time_step_scale", timeStepScale}, {"seed_temperature_K", std::stod(seedTemperature)},
+            {"spatial_methods", methods}, {"geometric_search_forces", geometricForces},
+            {"maximum_native_iterations", maximumNative},
+            {"matched_180_to_150_seed", seedTemperature == "180"},
             {"amu_in_electron_masses", amu}, {"boltzmann_Ha_per_K", kb},
             {"masses_electron", vectorJson(masses)}, {"gradient_difference_step_bohr", 1e-5},
             {"native_energy_calls_per_gradient", 37},
@@ -311,8 +337,9 @@ int main(int argc, char** argv)
             {"target_temperature_asserted_from_contour", false},
             {"phase", "bond-centred reflection; both end beads are half a discrete time step from the turning plane"}};
         std::vector<V> initialHalf;
+        const auto& seedReference = seedTemperature == "180" ? initial : target;
         for (std::size_t j = 0; j < independentBeads; ++j)
-            initialHalf.push_back(metric.weighted(initial.physical[j]));
+            initialHalf.push_back(metric.weighted(seedReference.physical[j]));
         const double endpointGradient = std::max(
             metric.gradient(initial.values.front().gradient).norm(),
             metric.gradient(initial.values[independentBeads - 1].gradient).norm());
@@ -331,17 +358,20 @@ int main(int argc, char** argv)
             double length = 0;
             for (std::size_t j = 1; j < seed.size(); ++j) length += (seed[j] - seed[j - 1]).norm();
             LineIntegralNEBOptions options;
-            options.energy = energy; options.timeStep = .05 / atomicTimeFs;
+            const double coefficientTimeStep = .05 / atomicTimeFs;
+            options.energy = energy; options.timeStep = timeStepScale * coefficientTimeStep;
             options.maximumTimeStep = 3 * options.timeStep;
-            options.spring = .1 / (options.timeStep * options.timeStep);
-            options.contour = .2 / (endpointGradient * options.timeStep * options.timeStep);
+            options.spring = .1 / (coefficientTimeStep * coefficientTimeStep);
+            options.contour = .2 / (endpointGradient * coefficientTimeStep * coefficientTimeStep);
             options.maximumStep = std::max(1., .5 * length / (nodes - 1));
             options.forceTolerance = std::min(1e-3, 5e-3 / double(nodes - 2));
             options.energyTolerance = contourTolerance;
-            options.maximumIterations = 20000;
-            Json comparison{{"nodes", nodes}, {"seed", "equal mass-arc interpolation of identical180K half ring"},
+            options.maximumIterations = maximumNative;
+            options.geometricPreconditioning = geometricForces;
+            Json comparison{{"nodes", nodes}, {"seed", "equal mass-arc interpolation of declared native half ring"},
                 {"energy_Ha", energy}, {"spring", options.spring}, {"contour_coefficient", options.contour},
                 {"contour_scaling", "0.2/(dt^2*larger initial endpoint mass-gradient norm)"},
+                {"coefficient_time_step_atomic_units", coefficientTimeStep},
                 {"time_step_atomic_units", options.timeStep},
                 {"maximum_time_step_atomic_units", options.maximumTimeStep},
                 {"maximum_step_mass_coordinates", options.maximumStep},
@@ -350,7 +380,7 @@ int main(int argc, char** argv)
                 {"action_quadrature", "paper momentum trapezoid"},
                 {"stopping_rule", "maximum force bound sufficient for all three SI criteria, plus native contour tolerance"},
                 {"FIRE_implementation", "shared C++ FIRE alpha0=0.1, delay5, increase1.1, decrease0.5, shrink0.99"}};
-            for (const std::string method : {"native", "gpridge"}) {
+            for (const auto& method : methods) {
                 const auto directory = caseDirectory / method;
                 std::filesystem::create_directory(directory);
                 const auto calls = oracle->gradientCalls(), energies = oracle->energyCalls();
@@ -366,14 +396,19 @@ int main(int argc, char** argv)
                 LineIntegralNEBResult result;
                 Json extra = Json::object();
                 if (method == "native") {
+                    Json history = Json::array();
                     result = optimizeLineIntegralNEB(seed, native, options,
                         [&](const LineIntegralNEBResult& state) {
-                            if (state.iterations % 100 == 0)
-                                save(directory / "progress.json",
-                                     {{"iterations", state.iterations}, {"native_gradient_calls", state.evaluations},
-                                      {"maximum_force", state.state.maximumForce},
-                                      {"endpoint_energy_error_Ha", state.state.endpointEnergyError}});
+                            if (state.iterations % 100 == 0) {
+                                Json point{{"iterations", state.iterations},
+                                           {"native_gradient_calls", state.evaluations},
+                                           {"maximum_force", state.state.maximumForce},
+                                           {"endpoint_energy_error_Ha", state.state.endpointEnergyError}};
+                                history.push_back(point);
+                                save(directory / "progress.json", point);
+                            }
                         });
+                    extra["native_progress"] = history;
                 } else {
                     gpr::InputParameters parameters;
                     parameters.sigma2.value = 1e-14; parameters.jitter_sigma2.value = 1e-14;
@@ -383,6 +418,7 @@ int main(int argc, char** argv)
                     GPLineIntegralNEBOptions gp;
                     gp.path = options; gp.maximumOuterIterations = maximumOuter;
                     gp.innerIterations = 500; gp.nativeRecoveryIterations = 8;
+                    gp.geometricSurrogateForces = geometricForces;
                     gp.maximumProposalDisplacement = options.maximumStep;
                     const auto optimized = optimizeGPLineIntegralNEB(seed, native, model, gp,
                         [&](const GPLineIntegralNEBResult& state) {
