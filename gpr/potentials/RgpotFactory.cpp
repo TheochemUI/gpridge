@@ -356,6 +356,7 @@ const std::vector<Entry>& entries()
              return std::make_unique<rgpot::ZBLPot>(c);
          },
          ""},
+#if defined(GPR_FACTORY_CUH2_CPP) || defined(RGPOT_HAS_FORTRAN_POTS)
         {"cuh2",
          {},
          [](const RgpotRequest&, Parameters&) {
@@ -363,13 +364,12 @@ const std::vector<Entry>& entries()
              return std::make_unique<rgpot::CuH2Pot>();
 #elif defined(RGPOT_HAS_FORTRAN_POTS)
              return std::make_unique<rgpot::fortranpots::CuH2Pot>();
-#else
-             throw std::invalid_argument(
-                 "CuH2 requires the rgpot Fortran kernels");
-             return Instance{};
 #endif
          },
          ""},
+#else
+        {"cuh2", {}, {}, "rgpot CuH2 or Fortran kernels"},
+#endif
 #ifdef RGPOT_HAS_FORTRAN_POTS
 #define FORTRAN_ENTRY(name, aliases, type)                    \
     {name, aliases,                                           \
