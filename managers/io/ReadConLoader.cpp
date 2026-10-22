@@ -215,19 +215,17 @@ void initializeAtomsConfiguration(
         static_cast<gpr::Index_t>(parameters.nn_frozen.value);
     atoms_config.nn_auto = parameters.nn_auto.value != 0;
 
+    // Selection and covariance features use the same periodic lattice.
+    std::fill(std::begin(atoms_config.cell), std::end(atoms_config.cell), 0.0);
+    if (!parameters.gp_nonperiodic.value)
+        geometry::copyMicLattice(atoms_config.cell,
+                                 parameters.cell_dimensions.value);
     problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
                                       atoms_config);
     // Default policy: hold the active set at the radius-seeded size with the
     // nearest-neighbour rule (no effect for molecular systems with no frozen
     // atoms, or when nn_frozen / eviction were set explicitly).
     atoms_config.seedNearestNeighbourFromActive();
-    if (parameters.gp_nonperiodic.value) {
-        std::fill(std::begin(atoms_config.cell), std::end(atoms_config.cell),
-                  0.0);
-    } else {
-        geometry::copyMicLattice(atoms_config.cell,
-                                 parameters.cell_dimensions.value);
-    }
 }
 
 std::array<double, 9> cellMatrixFromLengthsAndAngles(

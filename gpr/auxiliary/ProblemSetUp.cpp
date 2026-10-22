@@ -11,6 +11,7 @@
  */
 
 #include "ProblemSetUp.h"
+#include "MinImage.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -107,6 +108,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
                                        gpr::AtomsConfiguration& atoms_config)
 {
     const gpr::Coord R = movingColumns(R_given, atoms_config);
+    const gpr::geometry::PairBox box(atoms_config.cell);
     gpr::AtomsPositionAndType* inactive_atoms =
         &atoms_config.atoms_froz_inactive;
     gpr::AtomsPositionAndType* active_atoms = &atoms_config.atoms_froz_active;
@@ -134,14 +136,9 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
     // them.
     removeDuplicatedAtoms(*moving_atoms, *active_atoms, *inactive_atoms);
 
-    // Fixed-N nearest-frozen-neighbour active set (config: nn_frozen > 0). The
-    // active frozen set is the nn_frozen frozen atoms closest to any
-    // moving-atom image, rebuilt every step. The kernel dimension is then
-    // constant as the moving atom migrates (no descriptor-dimension change
-    // forcing a refresh), and membership turns over one atom at a time rather
-    // than whole shells, so the refit count stays well below the radius rule's
-    // boundary thrashing. Never a replacement for actdist_fro: the radius path
-    // below runs whenever nn_frozen is zero.
+    // Keep a fixed number of frozen atoms nearest to any moving atom in R.
+    // Membership changes require re-featuring the stored observations, even
+    // though the number of pair features stays constant.
     const gpr::Index_t nn_frozen = atoms_config.nn_frozen;
     if (nn_frozen > 0) {
         const gpr::Index_t n_act_old = static_cast<gpr::Index_t>(
@@ -172,7 +169,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
             double dmin = std::numeric_limits<double>::infinity();
             for (Eigen::Index i = 0; i < R.rows(); ++i)
                 for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m)
-                    dmin = std::min(dmin, (p - gpr::coord::at(R, i, m)).norm());
+                    dmin = std::min(dmin, box.dist2(p, gpr::coord::at(R, i, m)));
             mindist[k] = dmin;
         }
         std::vector<gpr::Index_t> order(pool);
@@ -240,8 +237,9 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
                     Eigen::Vector3d atom_fro_inactive =
                         gpr::coord::at(inactive_atoms->positions, n);
                     for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m) {
-                        if ((atom_fro_inactive - gpr::coord::at(R, i, m))
-                                .norm() < activation_distance)
+                        if (box.dist2(atom_fro_inactive,
+                                      gpr::coord::at(R, i, m)) <
+                            activation_distance * activation_distance)
                             activated_atoms[n] = n;
                     }
                 }
@@ -372,8 +370,8 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
             bool within = false;
             for (Eigen::Index i = 0; i < R.rows() && !within; ++i) {
                 for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m) {
-                    if ((pa - gpr::coord::at(R, i, m)).norm() <
-                        activation_distance) {
+                    if (box.dist2(pa, gpr::coord::at(R, i, m)) <
+                        activation_distance * activation_distance) {
                         within = true;
                         break;
                     }
