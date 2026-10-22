@@ -41,6 +41,7 @@
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
 #include <capnp/message.h>
+
 #include "rgpot/rpc/Potentials.capnp.h"
 #endif
 
@@ -82,11 +83,11 @@
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #endif
-#include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
-#include "managers/io/SeedKernel.h"
 #include "gpr/AbiReport.h"
 #include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
+#include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
+#include "managers/io/SeedKernel.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #endif
