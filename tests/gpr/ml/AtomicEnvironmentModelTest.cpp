@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Theochem
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -29,7 +31,7 @@ AtomsConfiguration configuration()
     cfg.positions.resize(1, 9);
     cfg.positions << 0, 0, 0, 1.3, 0, 0, 0.2, 1.4, 0;
     cfg.atomicNrs = FieldMatrixi::Constant(1, 3, 6);
-    cfg.type = FieldMatrixi::Zero(1, 3);
+    cfg.type.setZero(1, 3);
     cfg.atoms_mov.positions = cfg.positions;
     cfg.atoms_mov.type = cfg.type;
     cfg.pairtype = FieldMatrixi::Zero(1, 1);
@@ -202,6 +204,90 @@ TEST(AtomicEnvironmentModelTest, NoiseAndConfigurationChangesInvalidateTheFit)
     changed.atomicNrs(0, 2) = 8;
     gp->updateConfiguration(changed);
     EXPECT_FALSE(gp->atomicEnvironmentPosteriorBuilt());
+}
+
+TEST(AtomicEnvironmentModelTest, HessianUsesTheFittedAtomicMetric)
+{
+    auto gp = model();
+    const auto data = training();
+    gp->updateModelWithFullData(data);
+    const Coord position = 0.5 * (data.R.row(0) + data.R.row(1));
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.7);
+    Eigen::VectorXd action;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorDispatched(position, direction,
+                                                        action));
+    constexpr double step = 1e-6;
+    Observation plus, minus;
+    plus.R = position + step * direction.transpose();
+    minus.R = position - step * direction.transpose();
+    gp->calculatePotentialDispatched(plus);
+    gp->calculatePotentialDispatched(minus);
+    const Eigen::VectorXd expected =
+        ((plus.G - minus.G) / (2.0 * step)).transpose();
+    EXPECT_LE((action - expected).norm(),
+              2e-5 * std::max(1.0, expected.norm()));
+
+    gp->getSexpAtCovarianceFunction().setLengthScale(1e-12);
+    Eigen::VectorXd changed_pair_metric;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorDispatched(
+        position, direction, changed_pair_metric));
+    EXPECT_TRUE(changed_pair_metric.isApprox(action, 1e-12));
+    gp->setRobustNu(4.0);
+    EXPECT_FALSE(gp->calculateMeanHessianVectorDispatched(position, direction,
+                                                         action));
+}
+
+TEST(AtomicEnvironmentModelTest, RobustNoiseCannotReuseTheGaussianPosterior)
+{
+    auto gp = model();
+    const auto data = training();
+    gp->updateModelWithFullData(data);
+    Observation expected;
+    expected.R = data.R.row(1);
+    gp->calculatePotentialDispatched(expected);
+    gp->setRobustNu(4.0);
+    EXPECT_FALSE(gp->atomicEnvironmentPosteriorBuilt());
+    Observation query;
+    query.R = expected.R;
+    EXPECT_THROW(gp->calculatePotential(query), std::logic_error);
+    EXPECT_THROW(gp->calculateVarianceDispatched(query), std::logic_error);
+    EXPECT_THROW(gp->updateModelWithFullData(data), std::invalid_argument);
+    gp->setRobustNu(0.0);
+    gp->updateModelWithFullData(data);
+    ASSERT_TRUE(gp->atomicEnvironmentPosteriorBuilt());
+    gp->calculatePotentialDispatched(query);
+    EXPECT_TRUE(query.E.isApprox(expected.E, 1e-12));
+    EXPECT_TRUE(query.G.isApprox(expected.G, 1e-12));
+}
+
+TEST(AtomicEnvironmentModelTest, PriorMeanStatisticControlsAtomicExtrapolation)
+{
+    auto gp = model();
+    const auto data = training();
+    gp->updateModelWithFullData(data);
+    auto state = gp->atomicEnvironmentParameterState();
+    ASSERT_FALSE(state.species.empty());
+    for (Eigen::Index species = 0;
+         species < static_cast<Eigen::Index>(state.species.size()); ++species)
+        state.theta(1 + species) = std::log(1e-4);
+    gp->restoreAtomicEnvironmentParameterState(state);
+    gp->setPriorMeanStatistic(PriorMeanStatistic::Mean);
+    gp->updateModelWithFullData(data);
+    Observation query;
+    query.R.resize(1, 9);
+    query.R << 0.0, 0.0, 0.0, 8.0, 0.0, 0.0, 0.0, 8.0, 0.0;
+    gp->calculatePotentialDispatched(query);
+    EXPECT_NEAR(query.E(0, 0), data.E.mean(), 1e-10);
+    EXPECT_LE(query.G.norm(), 1e-10);
+
+    gp->setPriorMeanStatistic(PriorMeanStatistic::Maximum);
+    EXPECT_FALSE(gp->atomicEnvironmentPosteriorBuilt());
+    EXPECT_THROW(gp->calculatePotentialDispatched(query), std::logic_error);
+    gp->updateModelWithFullData(data);
+    ASSERT_TRUE(gp->atomicEnvironmentPosteriorBuilt());
+    gp->calculatePotentialDispatched(query);
+    EXPECT_NEAR(query.E(0, 0), data.E.maxCoeff(), 1e-10);
+    EXPECT_LE(query.G.norm(), 1e-10);
 }
 #endif
 }  // namespace gpr::tests

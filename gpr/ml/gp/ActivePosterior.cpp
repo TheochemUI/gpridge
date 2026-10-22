@@ -18,6 +18,7 @@
 #ifdef GPR_USE_FEATOMIC
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
 #endif
+#include "../AtomicInducingPosterior.h"
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
@@ -2546,7 +2547,9 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         return true;
     hessian_vector.resize(0);
     if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
-        !direction.allFinite() || !sexpat_cov_func)
+        !direction.allFinite() || (!atomic_environment_model_ && !sexpat_cov_func))
+        return false;
+    if (atomic_environment_model_ && !atomicEnvironmentPosteriorBuilt())
         return false;
     const double norm = direction.norm();
     if (!std::isfinite(norm)) return false;
@@ -2603,40 +2606,46 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         }
     }
     const Eigen::VectorXd unit = direction / norm;
-    Eigen::VectorXd features, rate, gradient_norms;
-    std::vector<int> types;
-    InverseDistanceDescriptor::computeDirectionalFeatures(
-        R, atoms_config, unit, features, rate, types, &gradient_norms);
-    const auto& lengths = sexpat_cov_func->getLengthScaleRef();
     double inverse_step_scale = 0.0;
-    // A tangent direction can have zero descriptor rate and finite curvature.
-    // Full Cartesian gradient norms keep its stencil on the molecular scale.
-    for (Eigen::Index i = 0; i < rate.size(); ++i) {
-        const Eigen::Index type = lengths.size() == 1 ? 0 : types[i];
-        if (type >= lengths.size() || !(lengths.data()[type] > 0.0))
-            return false;
-        inverse_step_scale = std::max(inverse_step_scale,
-                                      gradient_norms(i) / lengths.data()[type]);
-        if (features(i) > 0.0)
-            inverse_step_scale =
-                std::max(inverse_step_scale, gradient_norms(i) / features(i));
-        if (active_posterior_ &&
-            type < active_posterior_->fitted_lengths.size())
+    if (atomic_environment_model_) {
+        inverse_step_scale =
+            atomic_environment_posterior_->inverseCartesianLengthScale(
+                R.row(0).transpose());
+    } else {
+        Eigen::VectorXd features, rate, gradient_norms;
+        std::vector<int> types;
+        InverseDistanceDescriptor::computeDirectionalFeatures(
+            R, atoms_config, unit, features, rate, types, &gradient_norms);
+        const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+        // A tangent direction can have zero descriptor rate and finite curvature.
+        // Full Cartesian gradient norms keep its stencil on the molecular scale.
+        for (Eigen::Index i = 0; i < rate.size(); ++i) {
+            const Eigen::Index type = lengths.size() == 1 ? 0 : types[i];
+            if (type >= lengths.size() || !(lengths.data()[type] > 0.0))
+                return false;
+            inverse_step_scale = std::max(inverse_step_scale,
+                                          gradient_norms(i) / lengths.data()[type]);
+            if (features(i) > 0.0)
+                inverse_step_scale =
+                    std::max(inverse_step_scale, gradient_norms(i) / features(i));
+            if (active_posterior_ &&
+                type < active_posterior_->fitted_lengths.size())
+                inverse_step_scale = std::max(
+                    inverse_step_scale,
+                    gradient_norms(i) / active_posterior_->fitted_lengths(type));
+        }
+        if (active_posterior_ && active_posterior_->environment_kernel)
             inverse_step_scale = std::max(
                 inverse_step_scale,
-                gradient_norms(i) / active_posterior_->fitted_lengths(type));
-    }
-    if (active_posterior_ && active_posterior_->environment_kernel)
-        inverse_step_scale = std::max(
-            inverse_step_scale,
-            active_posterior_->environment_kernel->directionalInverseLength(
-                R.row(0).transpose(), unit));
-    if (active_posterior_ && active_posterior_->cartesian_kernel) {
-        const auto& kernel = *active_posterior_->cartesian_kernel;
-        inverse_step_scale = std::max(
-            inverse_step_scale,
-            (kernel.chart().jacobian(R.row(0).transpose()) * unit).norm() /
-                kernel.lengthScale());
+                active_posterior_->environment_kernel->directionalInverseLength(
+                    R.row(0).transpose(), unit));
+        if (active_posterior_ && active_posterior_->cartesian_kernel) {
+            const auto& kernel = *active_posterior_->cartesian_kernel;
+            inverse_step_scale = std::max(
+                inverse_step_scale,
+                (kernel.chart().jacobian(R.row(0).transpose()) * unit).norm() /
+                    kernel.lengthScale());
+        }
     }
     if (!std::isfinite(inverse_step_scale)) return false;
     const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2) /
