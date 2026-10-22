@@ -5,6 +5,7 @@
 #include "PairSplineModel.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <unordered_map>
@@ -55,6 +56,11 @@ PairSplineModel::PairSplineModel(Eigen::Index n_moving,
       h_(spacing > 0.0 ? spacing : 0.25)
 {
     if (!(r_cut_ > r_min_)) r_cut_ = r_min_ + 4.0 * h_;
+    // An orthorhombic periodic cell gets the inline minimum image.
+    const bool diagonal = cell[1] == 0.0 && cell[2] == 0.0 && cell[3] == 0.0 &&
+                          cell[5] == 0.0 && cell[6] == 0.0 && cell[7] == 0.0;
+    orthorhombic_ = diagonal && cell[0] > 0.0 && cell[4] > 0.0 && cell[8] > 0.0;
+    edge_ = {cell[0], cell[4], cell[8]};
     n_basis_ = static_cast<Eigen::Index>(std::floor((r_cut_ - r_min_) / h_)) + 4;
     const Eigen::Index m = n_basis_ + 1;
     ete_.setZero(m, m);
@@ -151,29 +157,48 @@ void PairSplineModel::radial(double r, double& phi, double& dphi,
 
 void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
 {
+    const auto t0 = std::chrono::steady_clock::now();
     auto& list_ = list.pairs;
     list_.clear();
     const double reach = r_cut_ + skin_;
     const double reach2 = reach * reach;
     const Eigen::Index n_frozen = frozen_.size() / 3;
+    const double* xp = x.data();
+    const double* fp = frozen_.data();
+    // Minimum-image separation xi - xj and the lattice shift that realises it.
+    auto separation = [&](const double* xi, const double* xj, Eigen::Vector3d& d,
+                          Eigen::Vector3d& shift) {
+        if (orthorhombic_) {
+            for (int a = 0; a < 3; ++a) {
+                const double raw = xi[a] - xj[a];
+                const double n = std::round(raw / edge_[a]);
+                shift[a] = -n * edge_[a];
+                d[a] = raw + shift[a];
+            }
+            return;
+        }
+        const Eigen::Vector3d pi(xi[0], xi[1], xi[2]), pj(xj[0], xj[1], xj[2]);
+        d = box_.displacement(pj, pi);
+        shift = d - (pi - pj);
+    };
+    Eigen::Vector3d d, shift;
     for (Eigen::Index i = 0; i < n_moving_; ++i) {
-        const Eigen::Vector3d xi = x.segment<3>(3 * i);
+        const double* xi = xp + 3 * i;
         for (Eigen::Index j = i + 1; j < n_moving_; ++j) {
-            const Eigen::Vector3d xj = x.segment<3>(3 * j);
-            const Eigen::Vector3d d = box_.displacement(xj, xi);
+            separation(xi, xp + 3 * j, d, shift);
             if (d.squaredNorm() > reach2) continue;
-            list_.push_back({static_cast<int>(i), static_cast<int>(j), false,
-                             d - (xi - xj)});
+            list_.push_back({static_cast<int>(i), static_cast<int>(j), false, shift});
         }
         for (Eigen::Index j = 0; j < n_frozen; ++j) {
-            const Eigen::Vector3d xj = frozen_.segment<3>(3 * j);
-            const Eigen::Vector3d d = box_.displacement(xj, xi);
+            separation(xi, fp + 3 * j, d, shift);
             if (d.squaredNorm() > reach2) continue;
-            list_.push_back({static_cast<int>(i), static_cast<int>(j), true,
-                             d - (xi - xj)});
+            list_.push_back({static_cast<int>(i), static_cast<int>(j), true, shift});
         }
     }
     list.positions = x;
+    ++list_builds_;
+    list_seconds_ +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
 
 PairSplineModel::List& PairSplineModel::ensureList(const Eigen::VectorXd& x,
@@ -247,7 +272,7 @@ void PairSplineModel::observe(const Eigen::VectorXd& x, double energy,
     ete_ += row * row.transpose();
     ety_ += energy * row;
     // Gradient rows: [0, dphi_i].
-    gtg_ += dphi.transpose() * dphi;
+    gtg_.selfadjointView<Eigen::Lower>().rankUpdate(dphi.transpose());
     gty_ += dphi.transpose() * gradient;
     sum_g2_ += gradient.squaredNorm();
     n_gradient_rows_ += gradient.size();
@@ -261,7 +286,8 @@ bool PairSplineModel::fit()
     const double we = 1.0 / (noise_energy_ * noise_energy_);
     const double wg = 1.0 / (noise_gradient_ * noise_gradient_);
     Eigen::MatrixXd A = we * ete_;
-    A.block(1, 1, n_basis_, n_basis_) += wg * gtg_;
+    const Eigen::MatrixXd gtg = gtg_.selfadjointView<Eigen::Lower>();
+    A.block(1, 1, n_basis_, n_basis_) += wg * gtg;
     Eigen::VectorXd rhs = we * ety_;
     rhs.tail(n_basis_) += wg * gty_;
     // Weight prior and a second-difference curvature prior along the knots.
@@ -280,7 +306,7 @@ bool PairSplineModel::fit()
     ready_ = true;
     tabulate();
     const Eigen::VectorXd w = weights_.tail(n_basis_);
-    const double ss = sum_g2_ - 2.0 * w.dot(gty_) + w.dot(gtg_ * w);
+    const double ss = sum_g2_ - 2.0 * w.dot(gty_) + w.dot(gtg * w);
     gradient_residual_ =
         n_gradient_rows_ > 0 && ss > 0.0
             ? std::sqrt(ss / static_cast<double>(n_gradient_rows_))
