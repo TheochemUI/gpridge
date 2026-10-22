@@ -971,19 +971,19 @@ struct ActiveLearningSession {
     bool updateFrozenEnvironment(const gpr::Coord& band)
     {
         if (!initialised) initialise();
-        if (!initialised ||
-            (atoms_config.atoms_froz_active.type.size() == 0 &&
-             atoms_config.atoms_froz_inactive.type.size() == 0))
+        if (!initialised || (atoms_config.atoms_froz_active.type.size() == 0 &&
+                             atoms_config.atoms_froz_inactive.type.size() == 0))
             return false;
         auto selected = atoms_config;
         aux::ProblemSetUp setup;
         if (!setup.activateFrozenAtoms(band, input_parameters.actdist_fro.value,
-                                        selected))
+                                       selected))
             return false;
         parkActiveModelBeforeSwitch(-1);
         atoms_config = std::move(selected);
         gp.updateConfiguration(atoms_config);
-        for (auto& model: image_models) model.updateConfiguration(atoms_config);
+        for (auto& model: image_models)
+            model.updateConfiguration(atoms_config);
         gp_model_ready_ = false;
         kernel_requires_refit_ = true;
         ++global_surrogate_revision_;

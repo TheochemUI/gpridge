@@ -255,12 +255,14 @@ TEST(GPNEBTest, FrozenEnvironmentUsesEveryImageAndInvalidatesLocalFactors)
     band << 0, 0, 0, 9.9, 0, 0;
     EXPECT_TRUE(session.updateFrozenEnvironment(band));
     ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
-    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0), 10);
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0),
+                     10);
     EXPECT_TRUE(session.hyperparametersNeedRefit());
     EXPECT_GT(session.globalModelSurrogateRevision(), revision);
     for (auto& model: session.image_models) {
         EXPECT_FALSE(model.materializedFor(theta, 0.0));
-        EXPECT_DOUBLE_EQ(model.gp()->getAtomsConfig().atoms_froz_active.positions(0, 0), 10);
+        EXPECT_DOUBLE_EQ(
+            model.gp()->getAtomsConfig().atoms_froz_active.positions(0, 0), 10);
     }
     band.row(0).swap(band.row(1));
     EXPECT_FALSE(session.updateFrozenEnvironment(band));
