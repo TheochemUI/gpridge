@@ -173,5 +173,43 @@ TEST_F(DimerProjectionTest, PeriodicTranslationKeepsRotationRelativeToTheCell)
     EXPECT_GT(output(0, 4), R(0, 4));
 }
 
+TEST_F(DimerProjectionTest, FirstTranslationDoesNotUseTheModeAsForceCurvature)
+{
+    // E = -x^2 + 25(y^2 + z^2). The mode curvature is -2, while
+    // the reflected force points predominantly along curvature 50.
+    gpr::Coord positions(1, 3), orientation(1, 3), force(1, 3);
+    positions << 0.01, 0.05, 0.05;
+    orientation << 1.0, 0.0, 0.0;
+    force << 0.02, -2.5, -2.5;
+    gpr::Coord expected(1, 3);
+    expected << 0.0098, 0.025, 0.025;
+    const gpr::TransitionParameters parameters{0.01, 10.0, 1.0};
+
+    const auto check = [&](dimer::Dimer& dimer) {
+        gpr::LBFGSInfo history;
+        history.clear();
+        gpr::Coord output;
+        dimer.translate(positions, orientation, force, -2.0, parameters,
+                        history, output);
+        ASSERT_EQ(output.rows(), positions.rows());
+        ASSERT_EQ(output.cols(), positions.cols());
+        EXPECT_LT((output - expected).norm(), 1e-12);
+        // A loose movement bound leaves the initialization scale observable.
+        // Scaling this force by 1/2 would displace it by about 1.77.
+        EXPECT_LT((output - positions).norm(), 0.04);
+    };
+
+    dimer::Dimer native(1e-3, true);
+    native.setUseRgminTranslation(false);
+    check(native);
+#ifdef USE_RGMIN
+    gpr::optim::RgminStep session;
+    dimer::Dimer external(1e-3, true);
+    external.setUseRgminTranslation(true);
+    external.bindRgminTranslation(&session);
+    check(external);
+#endif
+}
+
 }  // namespace tests
 }  // namespace gpr
