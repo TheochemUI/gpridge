@@ -17,8 +17,12 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
     using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
     const std::size_t m=initial.size();const Eigen::Index d=metric.dimension(),nd=m*d,k=gauge.target.size();
     if(m<2||(!potential.evaluate&&!potential.evaluateBatch)||!(options.duration>0)||!std::isfinite(options.duration)||
-       !(options.forceTolerance>0)||!(options.maximumStep>0)||!options.maximumBacktracks||
-       options.harmonicReferenceHessian.size()||!gauge.target.allFinite()||gauge.normals.size()!=m)
+       !(options.forceTolerance>0)||!std::isfinite(options.forceTolerance)||
+       !(options.maximumStep>0)||!std::isfinite(options.maximumStep)||!options.maximumBacktracks||
+       !(options.hbar>0)||!std::isfinite(options.hbar)||!(options.hessianStep>0)||!std::isfinite(options.hessianStep)||
+       !(options.linearTolerance>0)||!std::isfinite(options.linearTolerance)||
+       !(options.constraintTolerance>0)||!std::isfinite(options.constraintTolerance)||!std::isfinite(options.energyShift)||
+       options.retainQuadratic||options.harmonicReferenceHessian.size()||!gauge.target.allFinite()||gauge.normals.size()!=m)
         throw std::invalid_argument("Reflected primitive path, native forces and matching rigid gauge required");
     const double h=options.duration/(2*m),spring=1/(h*h);M normals(nd,k);
     V path(nd);for(std::size_t j=0;j<m;++j){
@@ -53,7 +57,12 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
             if(potential.searchHessian){physical=potential.searchHessian(x);++result.searchHessianEvaluations;}
             else if(potential.hessian){physical=potential.hessian(x);++result.hessianEvaluations;}
             else{physical.resize(d,d);for(Eigen::Index a=0;a<d;++a){V p=x,b=x;p[a]+=options.hessianStep;b[a]-=options.hessianStep;
-                const auto vp=potential.evaluate(p),vb=potential.evaluate(b);result.evaluations+=2;
+                auto point=[&](const V& x){if(potential.evaluate)return potential.evaluate(x);
+                    ++result.batchEvaluations;const auto values=potential.evaluateBatch({x});
+                    if(values.size()!=1)throw std::runtime_error("Reflected Hessian batch shape differs");return values.front();};
+                const auto vp=point(p),vb=point(b);result.evaluations+=2;
+                if(vp.gradient.size()!=d||vb.gradient.size()!=d||!vp.gradient.allFinite()||!vb.gradient.allFinite())
+                    throw std::runtime_error("Invalid reflected native Hessian gradient");
                 physical.col(a)=(vp.gradient-vb.gradient)/(2*options.hessianStep);}++result.hessianEvaluations;}
             if(physical.rows()!=d||physical.cols()!=d||!physical.allFinite())throw std::runtime_error("Invalid reflected physical curvature");
             result.maximumHessianAsymmetry=std::max(result.maximumHessianAsymmetry,(physical-physical.transpose()).norm());
