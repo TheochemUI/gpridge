@@ -17,10 +17,13 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>12)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge] [GP-fit-sites]");
+    if(argc<8||argc>13)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge] [GP-fit-sites] [readcon|author-2025]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
+    const std::string massConvention=argc>=13?argv[12]:"readcon";
+    if(massConvention!="readcon"&&massConvention!="author-2025")
+        throw std::invalid_argument("Explicit readcon or author-2025 mass convention required");
     if(searchMethod!="native"&&searchMethod!="gpridge")throw std::invalid_argument("Explicit native or gpridge search required");
     if(prefactorMethod!="compare"&&prefactorMethod!="block")throw std::invalid_argument("Explicit compare or block prefactor method required");
     const double temperature=std::stod(argv[4]),amplitude=std::stod(argv[7]);const std::size_t n=std::stoul(argv[5]);
@@ -28,21 +31,32 @@ int main(int argc,char** argv){try{
     const std::filesystem::path output=argv[6];if(!std::filesystem::create_directory(output))throw std::invalid_argument("New benchmark output directory required");
     auto frames=bench::readMolecules(argv[2],argv[3],1/.529177210903);const auto& molecule=frames.at(0);
     if(molecule.numbers!=std::vector<int>{1,6,1,1,1,1})throw std::invalid_argument("CBE requires the native H,C,H,H,H,H atom order");
-    const V masses=1822.888486209*molecule.masses;
+    const bool authorConstants=massConvention=="author-2025";
+    const double amu=authorConstants?1822.8885:1822.888486209;
+    const double kb=authorConstants?3.1668152e-6:3.166811563455557e-6;
+    V atomicMasses=molecule.masses;
+    if(authorConstants)for(std::size_t atom=0;atom<molecule.numbers.size();++atom)
+        atomicMasses.segment<3>(3*atom).setConstant(molecule.numbers[atom]==6?12.0107:1.00794);
+    const V masses=amu*atomicMasses;
+    const nlohmann::json constants{{"mass_convention",massConvention},{"amu_in_electron_masses",amu},
+        {"boltzmann_Ha_per_K",kb},{"masses_amu",std::vector<double>(atomicMasses.data(),atomicMasses.data()+atomicMasses.size())},
+        {"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())},
+        {"source",authorConstants?"Phyzch/i-pi-GPR-LINEBfd06dba5217d75942056fbd5af32f626098:i-pi/ipi/utils/units.py":"readcon input masses and benchmark atomic-unit constants"}};
     gpr::potentials::CbeMethaneOracle oracle(argv[1]);PathPotential native;
     native.evaluate=[&](const V& x){return oracle.evaluate(x);};
     native.hessian=[&](const V& x){return bench::nativeForceHessian(x,native);};
     const auto start=std::chrono::steady_clock::now();
     const auto saddle=bench::refineMolecularStationaryPoint(molecule.positions,masses,native);
     auto save=[&](const std::string& name,const nlohmann::json& data){std::ofstream file(output/name);file<<data.dump(2)<<'\n';if(!file)throw std::runtime_error("Cannot retain molecular benchmark record");};
-    save("saddle.json",{{"converged",saddle.converged},{"failure",saddle.failure},{"energy_Ha",saddle.energy},
+    save("constants.json",constants);
+    save("saddle.json",{{"constants",constants},{"converged",saddle.converged},{"failure",saddle.failure},{"energy_Ha",saddle.energy},
         {"gradient_norm_Ha_Bohr",saddle.gradient.norm()},{"iterations",saddle.iterations},
         {"positions_bohr",std::vector<double>(saddle.x.data(),saddle.x.data()+saddle.x.size())},
         {"mass_eigenvalues",std::vector<double>(saddle.internalEigenvalues.data(),saddle.internalEigenvalues.data()+saddle.internalEigenvalues.size())},
         {"gradient_calls",oracle.gradientCalls()},{"energy_calls",oracle.energyCalls()}});
     if(!saddle.converged)throw std::runtime_error(saddle.failure);
     if((saddle.internalEigenvalues.array()<0).count()!=1)throw std::runtime_error("Native molecular reference must have index one");
-    const double kb=3.166811563455557e-6,duration=1/(kb*temperature);
+    const double duration=1/(kb*temperature);
     const double crossover=std::sqrt(-saddle.internalEigenvalues[0])/(2*std::numbers::pi*kb);
     if(temperature>=crossover)throw std::invalid_argument("Native temperature must lie below the measured crossover");
     const auto referenceGradientCalls=oracle.gradientCalls(),referenceEnergyCalls=oracle.energyCalls();
@@ -113,7 +127,7 @@ int main(int argc,char** argv){try{
         {"action_over_hbar",sample.path.actionOverHbar},{"failure",sample.path.failure},
         {"evaluations",sample.path.evaluations},{"hessian_evaluations",sample.path.hessianEvaluations},
         {"normal_forces",std::vector<double>(sample.path.normalForces.data(),sample.path.normalForces.data()+sample.path.normalForces.size())}});
-    nlohmann::json report{{"temperature_K",temperature},{"nodes",n},{"crossover_K",crossover},
+    nlohmann::json report{{"constants",constants},{"temperature_K",temperature},{"nodes",n},{"crossover_K",crossover},
       {"actual_temperature_K",actualTemperature},{"cooling",cooling},
       {"mass_force_tolerance",options.path.forceTolerance},
       {"converged",result.converged},{"failure",result.failure},{"samples",samples},
@@ -125,7 +139,7 @@ int main(int argc,char** argv){try{
         const auto& solution=result.solution();report["full_force"]=solution.fullForce;
         report["action_relative_to_saddle"]=solution.action;report["selected"]=result.selected;
         nlohmann::json ring=nlohmann::json::array();for(const auto& x:solution.physicalPath)ring.push_back(std::vector<double>(x.data(),x.data()+x.size()));
-        save("ring.json",{{"positions_bohr",ring},{"atom_order",molecule.numbers},{"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())}});
+        save("ring.json",{{"constants",constants},{"positions_bohr",ring},{"atom_order",molecule.numbers},{"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())}});
     }
     report["native_tunneling_factor_computed"]=false;
     report["search_method"]=searchMethod;
