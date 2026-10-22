@@ -87,6 +87,40 @@ TEST(ReadConLoaderTest, RadiusSeedsNearestCountAcrossPeriodicBoundary)
     EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 0), 9.9);
 }
 
+TEST(ReadConLoaderTest, FrozenSelectionHonorsExplicitOpenAxesBeforeSeeding)
+{
+    for (const bool explicit_count: {false, true}) {
+        SCOPED_TRACE(explicit_count);
+        gpr::AtomsConfiguration atoms;
+        atoms.positions.resize(1, 9);
+        atoms.positions << 0, 0, 0.1, 0, 0, 9.9, 1, 0, 0.1;
+        atoms.is_frozen.resize(1, 3);
+        atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+        atoms.type.resize(1, 3);
+        atoms.type.setZero();
+        gpr::InputParameters parameters;
+        parameters.actdist_fro.value = 1.1;
+        parameters.nn_frozen.value = explicit_count ? 1 : 0;
+        parameters.nn_auto.value = !explicit_count;
+        for (const int diagonal: {0, 4, 8})
+            parameters.cell_dimensions.value[diagonal] = 10.0;
+        parameters.cell_periodic.value[2] = 0;
+
+        gpr::io::initializeAtomsConfiguration(atoms.positions, parameters,
+                                              {{"Pt", 0}}, atoms);
+
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        EXPECT_EQ(atoms.nn_frozen, 1);
+        EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 0), 1.0);
+        EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 2), 0.1);
+        EXPECT_DOUBLE_EQ(atoms.cell[0], 10.0);
+        EXPECT_DOUBLE_EQ(atoms.cell[4], 10.0);
+        for (int entry = 6; entry < 9; ++entry)
+            EXPECT_DOUBLE_EQ(atoms.cell[entry], 0.0);
+        EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[8], 10.0);
+    }
+}
+
 TEST(ReadConLoaderTest, InitializeAtomsConfigurationPreservesFrozenTypes)
 {
     gpr::AtomsConfiguration atoms_config;
