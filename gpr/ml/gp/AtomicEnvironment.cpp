@@ -365,17 +365,16 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
             "atomic fit iteration limit must be nonnegative");
 
     const auto context = backend().mpi();
-    SpeciesEnvironmentKernel::Descriptor descriptor;
+    SpeciesEnvironmentKernel::Descriptor descriptor, values_descriptor;
     AtomicBasisSelection selected;
     std::exception_ptr failure;
     try {
         descriptor = FeatomicEnvironmentDescriptor::forConfiguration(
             atoms_config, atomic_environment_cutoff_);
-        if (context.rank == 0) {
-            const auto values = FeatomicEnvironmentDescriptor::forConfiguration(
-                atoms_config, atomic_environment_cutoff_, false);
-            selected = selectAtomicBasis(observations, values);
-        }
+        values_descriptor = FeatomicEnvironmentDescriptor::forConfiguration(
+            atoms_config, atomic_environment_cutoff_, false);
+        if (context.rank == 0)
+            selected = selectAtomicBasis(observations, values_descriptor);
     } catch (...) {
         failure = std::current_exception();
     }
@@ -407,7 +406,8 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     constexpr double relative_jitter = 1e-10;
     atomic_environment_posterior_->prepare(residual, std::move(descriptor),
                                            std::move(selected.basis),
-                                           relative_jitter, energy_reference);
+                                           relative_jitter, energy_reference,
+                                           std::move(values_descriptor));
     const auto species = atomic_environment_posterior_->parameterSpecies();
     if (atomic_environment_parameter_species_ != species ||
         atomic_environment_parameters_.size() !=

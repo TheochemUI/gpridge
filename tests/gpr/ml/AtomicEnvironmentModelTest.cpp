@@ -187,6 +187,59 @@ TEST(AtomicEnvironmentModelTest, UncertaintyAgreesAcrossPublicQueries)
                 weights.dot(covariance * weights), 1e-9);
 }
 
+TEST(AtomicEnvironmentModelTest, EnergyGateMatchesJointMarginalAndNoise)
+{
+    auto gp = model();
+    const auto data = training();
+    gp->updateModelWithFullData(data);
+    Observation query;
+    query.R = data.R;
+    query.R(1, 3) += 0.025;
+    Eigen::RowVectorXd latent;
+    for (const auto convention: {
+             GaussianProcessRegression::VarianceConvention::Latent,
+             GaussianProcessRegression::VarianceConvention::Predictive}) {
+        gp->setVarianceConvention(convention);
+        Eigen::RowVectorXd energy;
+        ASSERT_TRUE(gp->tryGateEnergyVariance(query, energy));
+        Observation joint;
+        joint.R = query.R;
+        gp->calculateVarianceDispatched(joint);
+        ASSERT_EQ(energy.size(), query.R.rows());
+        for (Eigen::Index row = 0; row < energy.size(); ++row)
+            EXPECT_NEAR(energy(row), joint.E(0, row), 1e-10);
+        if (convention == GaussianProcessRegression::VarianceConvention::Latent)
+            latent = energy;
+        else
+            for (Eigen::Index row = 0; row < energy.size(); ++row)
+                EXPECT_NEAR(energy(row) - latent(row),
+                            gp->getSigma2() *
+                                gp->reportedVarianceCalibrationFactor(),
+                            1e-10);
+    }
+}
+
+TEST(AtomicEnvironmentModelTest, EnergyGateRejectsStalePosterior)
+{
+    auto gp = model();
+    const auto data = training();
+    Observation query;
+    query.R = data.R.row(0);
+    Eigen::RowVectorXd energy;
+    EXPECT_THROW(gp->tryGateEnergyVariance(query, energy), std::logic_error);
+    gp->updateModelWithFullData(data);
+    ASSERT_TRUE(gp->tryGateEnergyVariance(query, energy));
+    ASSERT_EQ(gp->setLikelihoodNoiseVariance(0.02),
+              GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    EXPECT_THROW(gp->tryGateEnergyVariance(query, energy), std::logic_error);
+    gp->updateModelWithFullData(data);
+    ASSERT_TRUE(gp->tryGateEnergyVariance(query, energy));
+    auto changed = configuration();
+    changed.atomicNrs(0, 2) = 8;
+    gp->updateConfiguration(changed);
+    EXPECT_THROW(gp->tryGateEnergyVariance(query, energy), std::logic_error);
+}
+
 TEST(AtomicEnvironmentModelTest, NoiseAndConfigurationChangesInvalidateTheFit)
 {
     auto gp = model();
