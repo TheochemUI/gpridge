@@ -90,6 +90,8 @@ int main(int argc,char** argv){try{
         }
         referenceObservationsAdded=gp->addObservations(weightedPositions,weightedValues);
         learned=std::make_unique<NativeGPPath<LineIntegralGPModel>>(*gp,metric,native,fitSites,fitSites/2);
+        learned->calibrateSearchCurvature(saddle.x,
+            metric.roots().asDiagonal()*saddle.massHessian*metric.roots().asDiagonal());
         searchPotential=learned->potential();
     }
     const M rigid=bench::molecularRigidModes(saddle.x,masses);const auto r=rigid.cols();
@@ -162,6 +164,8 @@ int main(int argc,char** argv){try{
     if(learned){report["gp_fit_sites_limit"]=fitSites;report["gp_reserved_history_sites"]=fitSites/2;
         report["gp_reference_observations_added"]=referenceObservationsAdded;report["gp_fits"]=learned->fits();
         report["gp_fit_seconds"]=learned->fitSeconds();report["gp_search_hessians"]=learned->searchHessians();
+        report["gp_reference_search_hessians"]=learned->referenceSearchHessians();
+        report["gp_native_curvature_reference"]=learned->hasSearchCurvatureReference();
         report["gp_owned_observations"]=gp->observations();report["gp_fit_observations"]=gp->fittedObservations();
         report["gp_hyperparameters_converged"]=gp->hyperparametersConverged();}
     report["native_block_tunneling_factor_computed"]=false;
