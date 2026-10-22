@@ -110,22 +110,43 @@ void PairSplineModel::basis(double r, int& first, double* b, double* db,
     }
 }
 
+void PairSplineModel::tabulate()
+{
+    // On knot interval k the four overlapping cardinal splines sum to one
+    // cubic in v = t - k: c0 + c1 v + c2 v^2 + c3 v^3.
+    const Eigen::Index intervals = std::max<Eigen::Index>(n_basis_ - 3, 0);
+    table_.assign(static_cast<std::size_t>(intervals), {0.0, 0.0, 0.0, 0.0});
+    for (Eigen::Index k = 0; k < intervals; ++k) {
+        const double w0 = weights_(1 + k), w1 = weights_(2 + k),
+                     w2 = weights_(3 + k), w3 = weights_(4 + k);
+        auto& c = table_[static_cast<std::size_t>(k)];
+        c[0] = (w0 + 4.0 * w1 + w2) / 6.0;
+        c[1] = (-3.0 * w0 + 3.0 * w2) / 6.0;
+        c[2] = (3.0 * w0 - 6.0 * w1 + 3.0 * w2) / 6.0;
+        c[3] = (-w0 + 3.0 * w1 - 3.0 * w2 + w3) / 6.0;
+    }
+}
+
+inline bool PairSplineModel::lookup(double r, double& phi, double& dphi,
+                                    double& d2phi) const
+{
+    const double t = (r - r_min_) / h_;
+    const int k = static_cast<int>(t);
+    if (t < 0.0 || k >= static_cast<int>(table_.size())) return false;
+    const double v = t - static_cast<double>(k);
+    const auto& c = table_[static_cast<std::size_t>(k)];
+    phi = c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+    dphi = (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) / h_;
+    d2phi = (2.0 * c[2] + 6.0 * c[3] * v) / (h_ * h_);
+    return true;
+}
+
 void PairSplineModel::radial(double r, double& phi, double& dphi,
                              double& d2phi) const
 {
     phi = dphi = d2phi = 0.0;
     if (!ready_ || r < r_min_ || r >= r_cut_) return;
-    int first;
-    double b[4], db[4], d2b[4];
-    basis(r, first, b, db, d2b);
-    for (int k = 0; k < 4; ++k) {
-        const int index = first + k;
-        if (index < 0 || index >= n_basis_) continue;
-        const double w = weights_(1 + index);
-        phi += w * b[k];
-        dphi += w * db[k];
-        d2phi += w * d2b[k];
-    }
+    (void)lookup(r, phi, dphi, d2phi);
 }
 
 void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
@@ -257,6 +278,7 @@ bool PairSplineModel::fit()
     weights_ = ldlt.solve(rhs);
     if (!weights_.allFinite()) return false;
     ready_ = true;
+    tabulate();
     const Eigen::VectorXd w = weights_.tail(n_basis_);
     const double ss = sum_g2_ - 2.0 * w.dot(gty_) + w.dot(gtg_ * w);
     gradient_residual_ =
@@ -273,25 +295,35 @@ double PairSplineModel::energy(const Eigen::VectorXd& x,
     if (!ready_ || x.size() != 3 * n_moving_) return 0.0;
     const auto& list_ = ensureList(x, slot).pairs;
     double e = weights_(0);
-    Eigen::Vector3d d;
-    double r;
-    int first;
-    double b[4], db[4], d2b[4];
+    const double* xp = x.data();
+    const double* fp = frozen_.data();
+    double* gp = gradient ? gradient->data() : nullptr;
+    const double rmin2 = r_min_ * r_min_, rcut2 = r_cut_ * r_cut_;
     for (const auto& p: list_) {
-        if (!separation(p, x, d, r)) continue;
-        basis(r, first, b, db, d2b);
-        double phi = 0.0, dphi = 0.0;
-        for (int k = 0; k < 4; ++k) {
-            const int index = first + k;
-            if (index < 0 || index >= n_basis_) continue;
-            phi += weights_(1 + index) * b[k];
-            dphi += weights_(1 + index) * db[k];
-        }
+        const double* xi = xp + 3 * p.i;
+        const double* xj = p.frozen ? fp + 3 * p.j : xp + 3 * p.j;
+        const double dx = xi[0] - xj[0] + p.shift[0];
+        const double dy = xi[1] - xj[1] + p.shift[1];
+        const double dz = xi[2] - xj[2] + p.shift[2];
+        const double r2 = dx * dx + dy * dy + dz * dz;
+        if (r2 < rmin2 || r2 >= rcut2) continue;
+        const double r = std::sqrt(r2);
+        double phi, dphi, d2phi;
+        if (!lookup(r, phi, dphi, d2phi)) continue;
         e += phi;
-        if (gradient) {
-            const Eigen::Vector3d g = (dphi / r) * d;
-            gradient->segment<3>(3 * p.i) += g;
-            if (!p.frozen) gradient->segment<3>(3 * p.j) -= g;
+        if (gp) {
+            const double s = dphi / r;
+            const double gx = s * dx, gy = s * dy, gz = s * dz;
+            double* gi = gp + 3 * p.i;
+            gi[0] += gx;
+            gi[1] += gy;
+            gi[2] += gz;
+            if (!p.frozen) {
+                double* gj = gp + 3 * p.j;
+                gj[0] -= gx;
+                gj[1] -= gy;
+                gj[2] -= gz;
+            }
         }
     }
     return e;
