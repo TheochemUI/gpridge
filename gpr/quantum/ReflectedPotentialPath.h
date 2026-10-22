@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 namespace gpr::quantum {
 // The cache owns only GP search algebra. Native forces and Jacobian actions
@@ -17,7 +18,7 @@ class ReflectedSearchCache {
     Eigen::PartialPivLU<M> factor_;
     V roots_,origin_,target_;
     const PathPotential* owner_{};
-    std::size_t nodes_{},factorizations_{},reuses_{};
+    std::size_t nodes_{},factorizations_{},reuses_{},probes_{},acceptedProbes_{},reusedProbes_{};
     Eigen::Index dimension_{};
     double duration_{},differenceStep_{};
     bool keyed_{},refresh_{true};
@@ -25,6 +26,12 @@ public:
     void invalidate(){matrix_.resize(0,0);refresh_=true;}
     std::size_t factorizations() const noexcept{return factorizations_;}
     std::size_t reuses() const noexcept{return reuses_;}
+    std::size_t probes() const noexcept{return probes_;}
+    std::size_t acceptedProbes() const noexcept{return acceptedProbes_;}
+    std::size_t reusedProbes() const noexcept{return reusedProbes_;}
+    void recordProbe() noexcept{++probes_;}
+    void recordProbeAcceptance() noexcept{++acceptedProbes_;}
+    void recordProbeReuse() noexcept{++reusedProbes_;}
     bool needsRefresh() const noexcept{return refresh_||matrix_.size()==0;}
     void requestRefresh(bool value=true) noexcept{refresh_=value;}
     void bind(std::size_t nodes,const MassMetric& metric,const M& normals,
@@ -66,6 +73,8 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
        !(options.hbar>0)||!std::isfinite(options.hbar)||!(options.hessianStep>0)||!std::isfinite(options.hessianStep)||
        !(options.linearTolerance>0)||!std::isfinite(options.linearTolerance)||
        !(options.constraintTolerance>0)||!std::isfinite(options.constraintTolerance)||!std::isfinite(options.energyShift)||
+       !(options.nativeJacobianProbeContraction>=0&&options.nativeJacobianProbeContraction<1)||
+       !std::isfinite(options.nativeJacobianProbeContraction)||
        options.retainQuadratic||options.harmonicReferenceHessian.size()||!gauge.target.allFinite()||gauge.normals.size()!=m)
         throw std::invalid_argument("Reflected primitive path, native forces and matching rigid gauge required");
     const double h=options.duration/(2*m),spring=1/(h*h);M normals(nd,k);
@@ -138,6 +147,31 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         if(!step.allFinite()||(matrix*step-rhs).norm()>options.linearTolerance*std::max(1.,rhs.norm())){
             result.failure="Reflected Newton solve fails its native residual check";break;
         }
+        std::optional<std::pair<V,State>> searchProbe;
+        if(reusableSearch&&options.nativeJacobianProbeContraction>0){
+            double largest=0;
+            for(std::size_t j=0;j<m;++j)
+                largest=std::max(largest,step.segment(j*d,d).norm());
+            const double scale=largest>options.maximumStep?options.maximumStep/largest:1.;
+            V candidate=path+scale*step.head(nd);
+            candidate-=normals*(normals.transpose()*candidate-gauge.target);
+            auto next=evaluate(candidate);searchCache.recordProbe();
+            const double target=options.nativeJacobianProbeContraction;
+            const bool decreases=next.gradient.squaredNorm()<state.gradient.squaredNorm();
+            const bool useful=next.gradient.squaredNorm()<=target*target*state.gradient.squaredNorm()||
+                next.force<=options.forceTolerance;
+            if(decreases&&useful&&next.constraint<=options.constraintTolerance){
+                path=std::move(candidate);state=std::move(next);++result.acceptedSteps;
+                searchCache.recordProbeAcceptance();continue;
+            }
+            searchProbe.emplace(std::move(candidate),std::move(next));
+        }
+        auto evaluateTrial=[&](const V& candidate){
+            if(searchProbe&&(candidate.array()==searchProbe->first.array()).all()){
+                searchCache.recordProbeReuse();return searchProbe->second;
+            }
+            return evaluate(candidate);
+        };
         if(potential.searchHessian&&options.nativeJacobianRefinement){
             auto project=[&](const V& v)->V{return v-normals*(normals.transpose()*v);};
             auto nativeAction=[&](const V& vector)->V{
@@ -170,7 +204,7 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         double largest=0;for(std::size_t j=0;j<m;++j)largest=std::max(largest,step.segment(j*d,d).norm());
         double scale=largest>options.maximumStep?options.maximumStep/largest:1.;bool accepted=false;
         for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){V candidate=path+scale*step.head(nd);
-            candidate-=normals*(normals.transpose()*candidate-gauge.target);auto next=evaluate(candidate);
+            candidate-=normals*(normals.transpose()*candidate-gauge.target);auto next=evaluateTrial(candidate);
             const bool decreases=potential.searchHessian?
                 next.gradient.squaredNorm()<state.gradient.squaredNorm():next.force<state.force;
             if(decreases&&next.constraint<=options.constraintTolerance){path=std::move(candidate);state=std::move(next);accepted=true;++result.acceptedSteps;break;}
@@ -210,7 +244,7 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                 for(std::size_t trial=0;slope<0&&trial<options.maximumBacktracks;++trial,scale*=.5){
                     V candidate=path+scale*descent;
                     candidate-=normals*(normals.transpose()*candidate-gauge.target);
-                    auto next=evaluate(candidate);
+                    auto next=evaluateTrial(candidate);
                     if(.5*next.gradient.squaredNorm()<=.5*state.gradient.squaredNorm()+1e-4*scale*slope&&
                        next.constraint<=options.constraintTolerance){
                         path=std::move(candidate);state=std::move(next);accepted=true;++result.acceptedSteps;break;
