@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "gpr/potentials/CbeMethaneOracle.h"
 #include "gpr/quantum/AmplitudeContinuation.h"
+#include "gpr/quantum/MolecularRingRate.h"
 #include "MolecularStationarity.h"
 #include "ReadconMolecules.h"
 #include <nlohmann/json.hpp>
@@ -68,5 +69,29 @@ int main(int argc,char** argv){try{
         nlohmann::json ring=nlohmann::json::array();for(const auto& x:solution.physicalPath)ring.push_back(std::vector<double>(x.data(),x.data()+x.size()));
         save("ring.json",{{"positions_bohr",ring},{"atom_order",molecule.numbers},{"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())}});
     }
-    save("native-path.json",report);std::cout<<report.dump(2)<<'\n';return result.converged?0:1;
+    report["native_tunneling_factor_computed"]=false;
+    if(result.converged){
+        const auto pathCalls=oracle.gradientCalls();const auto fluctuationStart=std::chrono::steady_clock::now();
+        try{
+            const auto& solution=result.solution();std::vector<M> hessians;
+            for(const auto& x:solution.physicalPath)hessians.push_back(native.hessian(x));
+            const auto fluctuations=molecularRingFluctuations(solution.physicalPath,masses,hessians,duration);
+            const double logKappa=molecularLogTunnelingFactor(fluctuations,saddle.internalEigenvalues,
+                molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
+            const double kappa=std::exp(logKappa);
+            if(!std::isfinite(kappa))throw std::runtime_error("Native tunneling factor is nonfinite");
+            report["native_tunneling_factor_computed"]=true;report["kappa"]=kappa;report["log_kappa"]=logKappa;
+            report["phase_overlap"]=fluctuations.phaseOverlap;report["phase_eigenvalue"]=fluctuations.phaseEigenvalue;
+            report["phase_relative_curvature"]=fluctuations.phaseRelativeCurvature;
+            report["nonphase_negative_modes"]=fluctuations.negativeModes;report["rigid_modes"]=fluctuations.rigidModes;
+            report["log_vibrational_partition"]=fluctuations.logVibrationalPartition;
+            report["ring_link_mass_displacement"]=fluctuations.linkMassDisplacement;
+            if(temperature==300.&&n==40){report["published_reference_kappa"]=11.80;report["relative_reference_error"]=std::abs(kappa/11.80-1);}
+        }catch(const std::exception& error){report["fluctuation_failure"]=error.what();}
+        report["native_fluctuation_gradient_calls"]=oracle.gradientCalls()-pathCalls;
+        report["fluctuation_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-fluctuationStart).count();
+    }
+    report["total_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+    save("native-path.json",report);std::cout<<report.dump(2)<<'\n';
+    return result.converged&&report["native_tunneling_factor_computed"].get<bool>()?0:1;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
