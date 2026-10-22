@@ -23,7 +23,7 @@
 #include <vector>
 
 #include "ReadconMolecules.h"
-#include "gpr/potentials/NwchemGradientOracle.h"
+#include "NwchemNativeStore.h"
 #include "gpr/quantum/GPLineIntegralNEB.h"
 #include "gpr/quantum/MolecularBlockRate.h"
 #include "gpr/quantum/NativeGPPath.h"
@@ -224,109 +224,8 @@ WarmStartGeometry validateWarmStartFrames(
 }
 
 
-struct NativeValue {
-    PotentialEvaluation value;
-    M hessian;
-};
-class NativeStore {
-    gpr::potentials::NwchemGradientOracle oracle_;
-    Path records_;
-    std::size_t workers_;
-    struct Entry {
-        V x;
-        NativeValue data;
-    };
-    std::vector<Entry> cache_;
-    std::mutex mutex_;
-    std::atomic<std::size_t> requests_{}, cacheHits_{};
-
-public:
-    NativeStore(const Path& executable, const Path& output,
-                const std::vector<std::string>& elements, bool dispersion,
-                std::size_t workers)
-        : oracle_(executable, output / "native", elements, dispersion),
-          records_(output / "native-returns"),
-          workers_(workers)
-    {
-        if (!std::filesystem::create_directory(records_))
-            throw std::runtime_error(
-                "A new native return directory is required");
-    }
-    NativeValue compute(const V& x, bool curvature)
-    {
-        {
-            std::lock_guard lock(mutex_);
-            for (const auto& entry: cache_)
-                if ((!curvature || entry.data.hessian.size()) &&
-                    entry.x.size() == x.size() &&
-                    (entry.x.array() == x.array()).all()) {
-                    ++cacheHits_;
-                    return entry.data;
-                }
-        }
-        const auto request = requests_++;
-        const auto path = records_ / ("return-" + number(request) + ".json");
-        Json record{{"request", request},
-                    {"positions_bohr", vectorJson(x)},
-                    {"analytic_hessian_requested", curvature},
-                    {"returned", false}};
-        try {
-            auto computed = oracle_.compute(x, curvature);
-            NativeValue result{std::move(computed.first),
-                               std::move(computed.second)};
-            record["returned"] = true;
-            record["energy_Ha"] = result.value.energy;
-            record["gradient_Ha_Bohr"] = vectorJson(result.value.gradient);
-            if (curvature)
-                record["physical_hessian_Ha_Bohr2"] =
-                    matrixJson(result.hessian);
-            writeJson(path, record);
-            std::lock_guard lock(mutex_);
-            cache_.push_back({x, result});
-            return result;
-        } catch (const std::exception& error) {
-            record["failure"] = error.what();
-            writeJson(path, record);
-            throw;
-        }
-    }
-    std::vector<NativeValue> batch(const std::vector<V>& points, bool curvature)
-    {
-        std::vector<NativeValue> result(points.size());
-        std::vector<std::exception_ptr> failures(points.size());
-        std::atomic<std::size_t> next{};
-        std::vector<std::jthread> threads;
-        for (std::size_t worker = 0; worker < std::min(workers_, points.size());
-             ++worker)
-            threads.emplace_back([&] {
-                while (true) {
-                    const auto index = next++;
-                    if (index >= points.size()) break;
-                    try {
-                        result[index] = compute(points[index], curvature);
-                    } catch (...) {
-                        failures[index] = std::current_exception();
-                    }
-                }
-            });
-        threads.clear();
-        for (const auto& failure: failures)
-            if (failure) std::rethrow_exception(failure);
-        return result;
-    }
-    std::size_t calls() const
-    {
-        return oracle_.calls();
-    }
-    std::size_t hessianCalls() const
-    {
-        return oracle_.hessianCalls();
-    }
-    std::size_t cacheHits() const
-    {
-        return cacheHits_.load();
-    }
-};
+using NativeValue = bench::NativeValue;
+using NativeStore = bench::NwchemNativeStore;
 
 gpr::AtomsConfiguration configurationFor(const std::vector<int>& numbers)
 {
@@ -402,27 +301,38 @@ int main(int argc, char** argv)
     const auto start = std::chrono::steady_clock::now();
     try {
         double probeContraction = 0.;
-        const std::string probePrefix = "--native-probe-contraction=";
-        if (argc > 1) {
-            const std::string trailing = argv[argc - 1];
-            if (trailing.rfind("--native-probe-contraction", 0) == 0) {
-                if (trailing.rfind(probePrefix, 0) != 0)
-                    throw std::invalid_argument(
-                        "Use --native-probe-contraction=<value>");
-                const auto value = trailing.substr(probePrefix.size());
+        Path cacheSource, cacheRuntime;
+        bool probeSpecified = false;
+        while (argc > 1 && std::string(argv[argc - 1]).rfind("--", 0) == 0) {
+            const std::string option = argv[--argc];
+            const auto separator = option.find('=');
+            if (separator == std::string::npos || separator + 1 == option.size())
+                throw std::invalid_argument("Trailing options require --name=value");
+            const auto name = option.substr(0, separator),
+                       value = option.substr(separator + 1);
+            if (name == "--native-probe-contraction") {
+                if (probeSpecified)
+                    throw std::invalid_argument("Supply the native probe contraction only once");
                 std::size_t consumed = 0;
                 probeContraction = std::stod(value, &consumed);
                 if (consumed != value.size())
-                    throw std::invalid_argument(
-                        "Native probe contraction must be one numeric value");
-                --argc;
-                if (argc > 1 &&
-                    std::string(argv[argc - 1]).rfind(
-                        "--native-probe-contraction", 0) == 0)
-                    throw std::invalid_argument(
-                        "Supply the native probe contraction only once");
+                    throw std::invalid_argument("Native probe contraction must be one numeric value");
+                probeSpecified = true;
+            } else if (name == "--native-cache") {
+                if (!cacheSource.empty())
+                    throw std::invalid_argument("Supply one native cache directory");
+                cacheSource = value;
+            } else if (name == "--native-cache-runtime") {
+                if (!cacheRuntime.empty())
+                    throw std::invalid_argument("Supply one native cache runtime manifest");
+                cacheRuntime = value;
+            } else {
+                throw std::invalid_argument("Unknown molecular benchmark option: " + name);
             }
         }
+        if (cacheSource.empty() != cacheRuntime.empty())
+            throw std::invalid_argument(
+                "Native cache import requires both --native-cache and --native-cache-runtime");
         if (argc < 10 || argc > 17)
             throw std::invalid_argument(
                 "Expected NWChem readcon minimum-reference-directory "
@@ -432,7 +342,9 @@ int main(int argc, char** argv)
                 "[native|gpridge] [maximum-iterations] [GP-fit-sites] "
                 "[reserved-history-sites] [amplitude-bohr] "
                 "[mass-force-tolerance] [fullring.con] "
-                "[--native-probe-contraction=<value>]");
+                "[--native-probe-contraction=<value>] "
+                "[--native-cache=<result-directory> "
+                "--native-cache-runtime=<runtime.sha256>]");
         const std::string dispersion = argv[5],
                           method = argc > 10 ? argv[10] : "gpridge";
         const double temperature = std::stod(argv[6]);
@@ -577,8 +489,16 @@ int main(int argc, char** argv)
                     "Cannot set one numerical thread per native worker");
         store = std::make_unique<NativeStore>(argv[1], output, elements,
                                               dispersion == "d3", workers);
+        if (!cacheSource.empty()) {
+            store->importClosedReturns(cacheSource, cacheRuntime);
+            report["native_cache"] = {
+                {"source", std::filesystem::canonical(cacheSource).string()},
+                {"retained_manifest", "native-import/manifest.json"},
+                {"reference_and_final_validation_exclude_imported_entries", true}};
+            report.update(store->accounting());
+        }
         const auto verified = store->batch(
-            {minimum.molecule.positions, saddle.molecule.positions}, false);
+            {minimum.molecule.positions, saddle.molecule.positions}, false, false);
         for (std::size_t j = 0; j < verified.size(); ++j) {
             const auto& reference = j == 0 ? minimum : saddle;
             report[j == 0 ? "minimum_native_verification"
@@ -702,6 +622,7 @@ int main(int argc, char** argv)
                     {"gp_curvature_preparation_seconds", learned->curvaturePreparationSeconds()},
                     {"gp_curvature_application_seconds", learned->curvatureApplicationSeconds()}});
             }
+            profile.update(store->accounting());
             return profile;
         };
         std::size_t acceptedTotal = 0, attemptedTotal = 0;
@@ -790,6 +711,7 @@ int main(int argc, char** argv)
             report["cooling"].push_back(cooling);
         }
         report.update(searchProfile());
+        report.update(store->accounting());
         report["converged"] = true;
         report["native_path_calls"] = store->calls() - referenceCalls;
         report["native_path_analytic_hessian_calls"] =
@@ -808,7 +730,7 @@ int main(int argc, char** argv)
         const auto prefactorStart = std::chrono::steady_clock::now();
         std::vector<V> halfPhysical(solution.physicalPath.begin(),
                                     solution.physicalPath.begin() + half);
-        const auto finalNative = store->batch(halfPhysical, true);
+        const auto finalNative = store->batch(halfPhysical, true, false);
         std::vector<M> hessians;
         std::vector<PotentialEvaluation> values;
         for (std::size_t node = 0; node < nodes; ++node) {
@@ -871,9 +793,7 @@ int main(int argc, char** argv)
               std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                             prefactorStart)
                   .count()}});
-        report["total_native_calls"] = store->calls();
-        report["total_analytic_hessian_calls"] = store->hessianCalls();
-        report["exact_geometry_cache_hits"] = store->cacheHits();
+        report.update(store->accounting());
         report["total_seconds"] = std::chrono::duration<double>(
                                       std::chrono::steady_clock::now() - start)
                                       .count();
@@ -884,9 +804,7 @@ int main(int argc, char** argv)
         report["failure"] = error.what();
         report["native_rate_computed"] = false;
         if (store) {
-            report["total_native_calls"] = store->calls();
-            report["total_analytic_hessian_calls"] = store->hessianCalls();
-            report["exact_geometry_cache_hits"] = store->cacheHits();
+            report.update(store->accounting());
         }
         report["total_seconds"] = std::chrono::duration<double>(
                                       std::chrono::steady_clock::now() - start)
