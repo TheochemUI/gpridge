@@ -487,6 +487,7 @@ test_array = [  #
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
+    ['test_rgpot_factory', files('gpr/potentials/RgpotFactoryTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
