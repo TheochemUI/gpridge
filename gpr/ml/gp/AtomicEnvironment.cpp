@@ -365,12 +365,14 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
             "atomic fit iteration limit must be nonnegative");
 
     const auto context = backend().mpi();
-    SpeciesEnvironmentKernel::Descriptor descriptor, values_descriptor;
+    SpeciesEnvironmentKernel::Descriptor values_descriptor;
+    SpeciesEnvironmentKernel::SupportedDescriptor supported_descriptor;
     AtomicBasisSelection selected;
     std::exception_ptr failure;
     try {
-        descriptor = FeatomicEnvironmentDescriptor::forConfiguration(
-            atoms_config, atomic_environment_cutoff_);
+        supported_descriptor =
+            FeatomicEnvironmentDescriptor::forConfigurationSupported(
+                atoms_config, atomic_environment_cutoff_);
         values_descriptor = FeatomicEnvironmentDescriptor::forConfiguration(
             atoms_config, atomic_environment_cutoff_, false);
         if (context.rank == 0)
@@ -404,10 +406,9 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
             : residual.E.mean();
     // Fixed relative jitter is differentiated with the magnitude variance.
     constexpr double relative_jitter = 1e-10;
-    atomic_environment_posterior_->prepare(residual, std::move(descriptor),
-                                           std::move(selected.basis),
-                                           relative_jitter, energy_reference,
-                                           std::move(values_descriptor));
+    atomic_environment_posterior_->prepare(
+        residual, {}, std::move(selected.basis), relative_jitter, energy_reference,
+        std::move(values_descriptor), std::move(supported_descriptor));
     const auto species = atomic_environment_posterior_->parameterSpecies();
     if (atomic_environment_parameter_species_ != species ||
         atomic_environment_parameters_.size() !=
