@@ -112,8 +112,8 @@ TEST(LocalCartesianGP, FitNeverWorsensTheWarmStartAndKeepsTheWindow)
         g << x(0), 2.0 * x(1);
         gp.add(x, 0.5 * x(0) * x(0) + x(1) * x(1), g);
     }
-    // Seven adds into a window of four leave three after the batch drop.
-    EXPECT_EQ(gp.size(), 3);
+    // A window of four evicts one row at a time, so seven adds leave four.
+    EXPECT_EQ(gp.size(), 4);
     gp.setHyperparameters(2.0, 0.5);
     gp.condition();
     const double before = gp.negativeLogMarginalLikelihood();
@@ -125,7 +125,7 @@ TEST(LocalCartesianGP, FitNeverWorsensTheWarmStartAndKeepsTheWindow)
     Eigen::VectorXd g(2);
     g << x(0), 2.0 * x(1);
     gp.add(x, 0.5 * x(0) * x(0) + x(1) * x(1), g);
-    EXPECT_EQ(gp.size(), 3);
+    EXPECT_EQ(gp.size(), 4);
     EXPECT_FALSE(gp.add(x, std::nan(""), g));
 }
 
