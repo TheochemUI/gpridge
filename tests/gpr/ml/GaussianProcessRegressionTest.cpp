@@ -13002,6 +13002,47 @@ TEST(ActivePosteriorTest, MinimumModeRefitRejectsStaleTrustReport)
     expect_remeasurement(measured, ConvergenceNormType::LINF_NORM);
     model.updateModelWithFullData(training);
     expect_remeasurement(measured, ConvergenceNormType::L2_NORM);
+
+    const auto refresh_report = [&]() {
+        ASSERT_NE(model.measuredRowsAgreeWithPosterior(
+                      measured, ConvergenceNormType::L2_NORM, nullptr, nullptr,
+                      nullptr, 1.0, &report),
+                  GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable);
+    };
+    refresh_report();
+    GaussianProcessRegression other;
+    configureActivePosteriorModel(other);
+    other.setActivePosteriorRefits(true);
+    other.updateModelWithFullData(training);
+    other.markHyperparametersFitted();
+    auto before = PhaseTimers::variance_count;
+    (void)other.configureMinimumModeRefit(
+        measured, 1e-12, ConvergenceNormType::L2_NORM, &report);
+    EXPECT_EQ(PhaseTimers::variance_count - before, 2);
+
+    model.updateModelWithFullData(training);
+    refresh_report();
+    const auto epoch = model.factorEpoch();
+    const Eigen::VectorXd theta =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd changed_theta = theta;
+    changed_theta(0) += 0.01;
+    model.setParameters(changed_theta);
+    EXPECT_EQ(model.factorEpoch(), epoch);
+    expect_remeasurement(measured, ConvergenceNormType::L2_NORM);
+    model.setParameters(theta);
+    model.updateModelWithFullData(training);
+
+    refresh_report();
+    model.setUsePrecisionMatrix(true);
+    expect_remeasurement(measured, ConvergenceNormType::L2_NORM);
+    model.setUsePrecisionMatrix(false);
+    refresh_report();
+    model.setUncertaintyMode(UncertaintyMode::BMA);
+    before = PhaseTimers::variance_count;
+    (void)model.configureMinimumModeRefit(
+        measured, 1e-12, ConvergenceNormType::L2_NORM, &report);
+    EXPECT_GE(PhaseTimers::variance_count - before, 2);
 }
 
 TEST(ActivePosteriorTest, MinimumModeRefitChecksEveryAcquiredForce)
