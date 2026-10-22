@@ -13,6 +13,7 @@
 
 #include "../../../gpr/Enums.h"
 #include "../../../gpr/auxiliary/MinImage.h"
+#include "../../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/ReadConLoader.h"
 
@@ -22,6 +23,66 @@
 #endif
 
 namespace {
+
+TEST(ReadConLoaderTest, FrozenSelectionUsesTheLatticeBeforeSeedingAndDuringMigration)
+{
+    for (const bool translated: {false, true}) {
+        for (const int policy: {0, 1, 2}) {
+            SCOPED_TRACE(::testing::Message() << translated << ':' << policy);
+            gpr::AtomsConfiguration atoms;
+            atoms.positions.resize(1, 12);
+            atoms.positions << 0.1, 0, 0, 9.9, 0, 0, 1, 0, 0, 5, 0, 0;
+            if (translated) {
+                atoms.positions(0, 0) += 3;
+                atoms.positions(0, 1) += 8;
+            }
+            atoms.is_frozen.resize(1, 4);
+            atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+            atoms.type.resize(1, 4);
+            atoms.type.setZero();
+            gpr::InputParameters parameters;
+            parameters.actdist_fro.value = 0.4;
+            parameters.nn_frozen.value = policy == 1 ? 1 : 0;
+            parameters.nn_auto.value = 0;
+            parameters.evict_frozen.value = policy == 2;
+            parameters.cell_dimensions.value[0] = 10;
+            parameters.cell_dimensions.value[3] = 3;
+            parameters.cell_dimensions.value[4] = 8;
+            gpr::io::initializeAtomsConfiguration(atoms.positions, parameters,
+                                                  {{"Pt", 0}}, atoms);
+            ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+            EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 0), 9.9);
+            gpr::Coord migrated = atoms.atoms_mov.positions;
+            migrated(0, 0) += 1;
+            aux::ProblemSetUp setup;
+            EXPECT_TRUE(setup.activateFrozenAtoms(migrated, 0.4, atoms));
+            const Eigen::Index expected = policy == 0 ? 2 : 1;
+            ASSERT_EQ(atoms.atoms_froz_active.type.size(), expected);
+            EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 3 * (expected - 1)), 1);
+            EXPECT_FALSE(setup.activateFrozenAtoms(migrated, 0.4, atoms));
+            EXPECT_EQ(atoms.atoms_mov.positions.cols(), 3);
+        }
+    }
+}
+
+TEST(ReadConLoaderTest, RadiusSeedsNearestCountAcrossPeriodicBoundary)
+{
+    gpr::AtomsConfiguration atoms;
+    atoms.positions.resize(1, 9);
+    atoms.positions << 0.1, 0, 0, 9.9, 0, 0, 1, 0, 0;
+    atoms.is_frozen.resize(1, 3);
+    atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+    atoms.type.resize(1, 3);
+    atoms.type.setZero();
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = 0.4;
+    parameters.cell_dimensions.value[0] = 10;
+    gpr::io::initializeAtomsConfiguration(atoms.positions, parameters,
+                                          {{"Pt", 0}}, atoms);
+    EXPECT_EQ(atoms.nn_frozen, 1);
+    ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+    EXPECT_DOUBLE_EQ(atoms.atoms_froz_active.positions(0, 0), 9.9);
+}
 
 TEST(ReadConLoaderTest, InitializeAtomsConfigurationPreservesFrozenTypes)
 {
