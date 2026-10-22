@@ -34,6 +34,17 @@ struct AtomicEnvironments {
     std::vector<Eigen::MatrixXd> jacobians;
 };
 
+/// Atomic descriptors with explicit Cartesian row support. Each Jacobian row
+/// maps through support to one of dimensions full moving coordinates. Missing
+/// rows are exactly zero; frozen centers remain rows of values.
+struct SupportedAtomicEnvironments {
+    std::vector<int> atomic_numbers;
+    Eigen::MatrixXd values;
+    std::vector<Eigen::MatrixXd> jacobians;
+    std::vector<std::vector<Eigen::Index>> support;
+    Eigen::Index dimensions = 0;
+};
+
 /// Sum of atomic squared-exponential covariances within each central element.
 /// Neighbor species belong to separate descriptor features. Energy-gradient
 /// and gradient-gradient blocks differentiate the same scalar energy kernel.
@@ -42,6 +53,8 @@ public:
     using LengthScales = std::map<int, double>;
     using Descriptor =
         std::function<AtomicEnvironments(const Eigen::VectorXd&)>;
+    using SupportedDescriptor =
+        std::function<SupportedAtomicEnvironments(const Eigen::VectorXd&)>;
 
     [[nodiscard]] CrossCovarianceFunction prepareCrossCovariance(
         const Eigen::MatrixXd& training) const override;
