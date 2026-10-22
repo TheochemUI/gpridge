@@ -2262,7 +2262,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 }
             }
             if (needs_alternative) {
-                scg_stalled_ = true;
+                // A requested iteration limit does not establish a solver
+                // stall or change the optimizer sequence of later fits.
+                if (!optimizer.exhaustedIterationBudget) scg_stalled_ = true;
                 if (report_level >= 2) {
                     log_man
                         << "MAP input parameters: "
