@@ -1675,6 +1675,46 @@ TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
     EXPECT_EQ(model.selectedIndices()[2], 2);
 }
 
+TEST(GPNEBTest, ImageModelMaterializationMatchesInfiniteLogParameters)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    const double infinity = std::numeric_limits<double>::infinity();
+    Eigen::VectorXd theta(3);
+    theta << -infinity, 0.0, infinity;
+
+    model.recordMaterialized(theta, 0.0);
+    EXPECT_TRUE(model.materializedFor(theta, 0.0));
+    const auto revision = model.surrogateRevision();
+    EXPECT_EQ(model.synchronizeSurrogateRevision(theta, 0.0), revision);
+
+    Eigen::VectorXd changed = theta;
+    changed(0) = infinity;
+    EXPECT_FALSE(model.materializedFor(changed, 0.0));
+    changed = theta;
+    changed(2) = -infinity;
+    EXPECT_FALSE(model.materializedFor(changed, 0.0));
+}
+
+TEST(GPNEBTest, ImageModelMaterializationRejectsTinyThetaChangesAndNaNs)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    Eigen::VectorXd theta(2);
+    theta << 1.0, 2.0;
+    model.recordMaterialized(theta, 0.0);
+    ASSERT_TRUE(model.materializedFor(theta, 0.0));
+    const auto revision = model.surrogateRevision();
+
+    Eigen::VectorXd changed = theta;
+    changed(1) = std::nextafter(theta(1), 3.0);
+    EXPECT_FALSE(model.materializedFor(changed, 0.0));
+    EXPECT_GT(model.synchronizeSurrogateRevision(changed, 0.0), revision);
+
+    changed(0) = std::numeric_limits<double>::quiet_NaN();
+    model.recordMaterialized(changed, 0.0);
+    EXPECT_FALSE(model.materializedFor(changed, 0.0));
+    EXPECT_FALSE(model.materializedFor(theta, 0.0));
+}
+
 TEST(GPNEBTest, ImageModelChartRevisionInvalidatesMaterialization)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
