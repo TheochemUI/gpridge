@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+#ifndef GPR_NEB_PAIRSPLINEMODEL_H_
+#define GPR_NEB_PAIRSPLINEMODEL_H_
+
+#include <Eigen/Dense>
+#include <array>
+#include <vector>
+
+#include "../auxiliary/MinImage.h"
+
+namespace gpr {
+namespace neb {
+
+/**
+ * @brief Pair-additive energy with a cubic B-spline radial function.
+ *
+ * E(x) = c + sum over pairs within the cutoff of phi(r), with phi a
+ * linear combination of cardinal cubic B-splines on a uniform knot grid.
+ * The weights are the posterior mean of a Bayesian linear model fitted
+ * to every measured energy and gradient, which makes the model the mean
+ * of a Gaussian process with a degenerate kernel. Pairs run over the
+ * moving atoms and between moving and frozen atoms under the minimum
+ * image convention of the cell; frozen-frozen pairs are a constant.
+ *
+ * A Verlet list with a skin keeps the per-call cost at the listed pairs
+ * between rebuilds.
+ */
+class PairSplineModel {
+public:
+    PairSplineModel(Eigen::Index n_moving, Eigen::VectorXd frozen_positions,
+                    const std::array<double, 9>& cell, double r_min,
+                    double r_cut, double spacing);
+
+    Eigen::Index nMoving() const noexcept { return n_moving_; }
+    Eigen::Index nBasis() const noexcept { return n_basis_; }
+    double cutoff() const noexcept { return r_cut_; }
+    bool ready() const noexcept { return ready_; }
+    int observations() const noexcept { return n_obs_; }
+
+    /// Noise standard deviations of the energy and gradient rows.
+    void setNoise(double energy_sigma, double gradient_sigma);
+    /// Prior standard deviation of the weights and of their second
+    /// differences along the knot grid.
+    void setPrior(double weight_sigma, double curvature_sigma);
+
+    /// Accumulate one measurement into the normal equations.
+    void observe(const Eigen::VectorXd& x, double energy,
+                 const Eigen::VectorXd& gradient);
+    /// Solve for the weights. Returns false without enough rows.
+    bool fit();
+    /// Root-mean-square gradient residual of the retained measurements
+    /// after the last fit (the fit quality on the force rows).
+    double gradientResidual() const noexcept { return gradient_residual_; }
+
+    /// Energy and, when requested, the gradient on every moving coordinate.
+    double energy(const Eigen::VectorXd& x, Eigen::VectorXd* gradient) const;
+    /// Energy restricted to the pairs that involve one of `atoms`, with the
+    /// gradient on those atoms' coordinates written into `gradient` at the
+    /// atoms' flat positions. The omitted pairs are constant while the
+    /// other atoms stay put.
+    double partialEnergy(const Eigen::VectorXd& x,
+                         const std::vector<char>& atom_mask,
+                         Eigen::VectorXd* gradient) const;
+    /// Hessian block over the listed coordinates at x.
+    Eigen::MatrixXd hessian(const Eigen::VectorXd& x,
+                            const std::vector<Eigen::Index>& dofs) const;
+
+    /// Radial function and its first two derivatives at r.
+    void radial(double r, double& phi, double& dphi, double& d2phi) const;
+    /// Smallest moving-moving or moving-frozen separation at x.
+    double minimumSeparation(const Eigen::VectorXd& x) const;
+
+private:
+    struct Pair {
+        int i;         // moving atom
+        int j;         // moving atom index, or frozen index when frozen
+        bool frozen;   // j indexes the frozen atoms
+        Eigen::Vector3d shift;  // lattice shift so that x_i - x_j + shift is the
+                                // minimum-image separation at list build
+    };
+    void rebuildList(const Eigen::VectorXd& x) const;
+    void ensureList(const Eigen::VectorXd& x) const;
+    bool separation(const Pair& p, const Eigen::VectorXd& x,
+                    Eigen::Vector3d& d, double& r) const;
+    void basis(double r, int& first, double* b, double* db, double* d2b) const;
+    void features(const Eigen::VectorXd& x, Eigen::VectorXd& phi,
+                  Eigen::MatrixXd& dphi) const;
+
+    Eigen::Index n_moving_;
+    Eigen::VectorXd frozen_;
+    gpr::geometry::PairBox box_;
+    double r_min_;
+    double r_cut_;
+    double h_;
+    Eigen::Index n_basis_;
+    double skin_ = 1.0;
+    mutable std::vector<Pair> list_;
+    mutable Eigen::VectorXd list_positions_;
+    double noise_energy_ = 1e-3;
+    double noise_gradient_ = 1e-3;
+    double prior_weight_ = 10.0;
+    double prior_curvature_ = 1.0;
+    // Unweighted normal equations of the energy rows (constant first) and
+    // of the gradient rows (spline weights only).
+    Eigen::MatrixXd ete_;
+    Eigen::VectorXd ety_;
+    Eigen::MatrixXd gtg_;
+    Eigen::VectorXd gty_;
+    Eigen::VectorXd weights_;  // constant first, then the spline weights
+    int n_obs_ = 0;
+    bool ready_ = false;
+    double gradient_residual_ = 0.0;
+    double sum_g2_ = 0.0;
+    Eigen::Index n_gradient_rows_ = 0;
+};
+
+}  // namespace neb
+}  // namespace gpr
+
+#endif  // GPR_NEB_PAIRSPLINEMODEL_H_

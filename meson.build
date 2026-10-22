@@ -516,6 +516,7 @@ gpr_optim_sources = files(
     'gpr/neb/oie/AcquisitionPolicy.cpp',
     'gpr/neb/GPNEB.cpp',
     'gpr/neb/LocalGP.cpp',
+    'gpr/neb/PairSplineModel.cpp',
     'gpr/neb/BandTrace.cpp',
     'gpr/neb/EonRelaxClient.cpp',
     'gpr/neb/DestRgsaddleClient.cpp',
