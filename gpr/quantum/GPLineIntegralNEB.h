@@ -44,6 +44,7 @@ public:
     std::vector<std::size_t> source;
     for(std::size_t j=0;j<q.size();++j) {
       const Eigen::VectorXd x=metric_.physical(q[j]);
+      if(!x.allFinite())throw std::invalid_argument("Finite physical native GP coordinates required");
       if(findPhysicalObservation(x,&pending)>=0) continue;
       if(observationRadii_.empty())observationAnchor_=x;
       const auto row=before+static_cast<Eigen::Index>(pending.size());
@@ -246,8 +247,9 @@ private:
     const double eps=std::numeric_limits<double>::epsilon();
     const double tolerance=std::max(1e-12,128*eps*scale);
     const double width=std::sqrt(static_cast<double>(x.size()))*(tolerance+512*eps*scale);
-    const auto begin=observationRadii_.lower_bound(std::nextafter(radius-width,-std::numeric_limits<double>::infinity()));
-    const auto end=observationRadii_.upper_bound(std::nextafter(radius+width,std::numeric_limits<double>::infinity()));
+    const bool bounded=std::isfinite(radius)&&std::isfinite(width);
+    const auto begin=bounded?observationRadii_.lower_bound(std::nextafter(radius-width,-std::numeric_limits<double>::infinity())):observationRadii_.begin();
+    const auto end=bounded?observationRadii_.upper_bound(std::nextafter(radius+width,std::numeric_limits<double>::infinity())):observationRadii_.end();
     Eigen::Index first=-1;
     for(auto entry=begin;entry!=end;++entry){const auto row=entry->second;
       if(first>=0&&row>=first)continue;
