@@ -440,6 +440,7 @@ struct CliArgs {
     std::string gp_environment_types;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
+    bool gp_atomic_environments = false;
     bool gp_additive_pair_residuals = false;
     bool gp_ls_seed_chemical_floor = true;
     std::string gp_prior_mean_statistic = "mean";
@@ -836,6 +837,18 @@ CliArgs parseCli(int argc, char** argv)
                                "--gp-active-posterior expects true or false");
                        args.gp_active_posterior = value == "true";
                    }));
+    parser.add(
+        Option("--gp-atomic-environments")
+            .argName("BOOL")
+            .help("fit a variational GP using representative atomic SOAP "
+                  "environments, retaining all energy and force observations "
+                  "(default false)")
+            .handler([&](std::string_view value) {
+                if (value != "true" && value != "false")
+                    throw std::invalid_argument(
+                        "--gp-atomic-environments expects true or false");
+                args.gp_atomic_environments = value == "true";
+            }));
     parser.add(
         Option("--gp-environment-residuals")
             .argName("BOOL")
@@ -1915,6 +1928,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
                                       objective_requires_hssvd);
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
     gp->setEnvironmentResiduals(cli.gp_environment_residuals);
+    gp->setAtomicEnvironmentModel(cli.gp_atomic_environments);
     gp->setAdditivePairResiduals(cli.gp_additive_pair_residuals);
     gp->setLengthScaleSeedChemicalFloor(cli.gp_ls_seed_chemical_floor);
     gp->setPriorMeanStatistic(cli.gp_prior_mean_statistic == "max"
