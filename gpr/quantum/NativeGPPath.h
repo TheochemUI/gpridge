@@ -16,7 +16,7 @@ template<class Model> class NativeGPPath {
     Model& model_;
     MassMetric metric_;
     PathPotential native_;
-    std::size_t budget_;
+    std::size_t budget_,reservedHistorySites_;
     std::vector<V> points_;
     std::vector<PotentialEvaluation> values_;
     bool dirty_{};
@@ -45,7 +45,7 @@ template<class Model> class NativeGPPath {
         if(points_.empty())throw std::logic_error("Native observations must precede GP search curvature");
         if(dirty_){
             const auto begin=std::chrono::steady_clock::now();
-            const auto count=std::min(budget_,points_.size());
+            const auto count=std::min(budget_-reservedHistorySites_,points_.size());
             std::vector<V> anchors;std::vector<PotentialEvaluation> values;
             for(std::size_t j=0;j<count;++j){
                 const auto index=count==1?0:j*(points_.size()-1)/(count-1);
@@ -66,10 +66,13 @@ template<class Model> class NativeGPPath {
         return metric_.roots().asDiagonal()*M(.5*(h+h.transpose()))*metric_.roots().asDiagonal();
     }
 public:
-    NativeGPPath(Model& model,MassMetric metric,PathPotential native,std::size_t fitSites=24)
-        :model_(model),metric_(std::move(metric)),native_(std::move(native)),budget_(fitSites){
-        if((!native_.evaluate&&!native_.evaluateBatch)||fitSites<2)
-            throw std::invalid_argument("Native forces and at least two GP fitting sites required");
+    // Reserved capacity limits mandatory current-batch anchors. The model
+    // selects the remaining archive sites; their age is not prescribed.
+    NativeGPPath(Model& model,MassMetric metric,PathPotential native,std::size_t fitSites=24,
+        std::size_t reservedHistorySites=0)
+        :model_(model),metric_(std::move(metric)),native_(std::move(native)),budget_(fitSites),reservedHistorySites_(reservedHistorySites){
+        if((!native_.evaluate&&!native_.evaluateBatch)||fitSites<2||reservedHistorySites>=fitSites)
+            throw std::invalid_argument("Native forces, at least two GP fitting sites and a history reserve smaller than the fitting budget required");
     }
     PathPotential potential(){auto result=native_;
         result.evaluate=[this](const V& x){return observe({x}).at(0);};
