@@ -576,6 +576,10 @@ struct NebParams {
   lbfgs @32 :NebLbfgs;                    # --neb-lbfgs-*
   trust @33 :NebTrust;                    # --trust-* / --use-adaptive-trust
   mmf @34 :NebMmf;                        # --use-mmf / --mmf-*
+  forceNorm :union {
+    automatic @38 :Void;
+    selected @39 :ConvergenceForceNorm;
+  }
 }
 
 # Presence for optional GP initialization overrides. The value fields remain

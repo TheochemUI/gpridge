@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "../auxiliary/MinImage.h"
+#include "../auxiliary/ForceNorm.h"
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
@@ -204,7 +205,32 @@ public:
     /** Physical force magnitude without the climbing-image reflection. */
     double saddleForce(int i) const
     {
-        return saddleForceMagnitude(images_[i].gradient);
+        return forceMagnitude(images_[i].gradient);
+    }
+
+    void setConvergenceForceNorm(std::optional<ConvergenceNormType> norm)
+    {
+        convergence_force_norm_ = norm;
+    }
+
+    ConvergenceNormType convergenceForceNorm(Eigen::Index dof) const
+    {
+        return convergence_force_norm_.value_or(
+            dof % 3 == 0 ? ConvergenceNormType::MAX_FORCE_ON_ATOM
+                         : ConvergenceNormType::L2_NORM);
+    }
+
+    /** Physical and prediction-error forces use the same stopping norm. */
+    double forceMagnitude(const Eigen::VectorXd& force) const
+    {
+        return gpr::forceNorm(force, convergenceForceNorm(force.size()));
+    }
+
+    /** The automatic whole-band measure is the Euclidean image norm. */
+    double nebForceMagnitude(int i) const
+    {
+        return gpr::forceNorm(neb_forces_[i], convergence_force_norm_.value_or(
+            ConvergenceNormType::L2_NORM));
     }
 
     /**
@@ -483,6 +509,7 @@ public:
     }
 
 private:
+    std::optional<ConvergenceNormType> convergence_force_norm_;
     std::vector<Image> images_;
     std::vector<Eigen::VectorXd> neb_forces_;
     /// Empty entries mean "no surrogate variance here", which is the
