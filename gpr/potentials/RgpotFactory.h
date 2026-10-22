@@ -9,6 +9,9 @@
 #include <vector>
 
 #include "rgpot/Potential.hpp"
+#ifdef RGPOT_HAS_METATOMIC
+#include "rgpot/MetatomicPot/MetatomicConfig.hpp"
+#endif
 
 namespace pot {
 
@@ -55,6 +58,10 @@ std::vector<unsigned char> potentialConfigArm(
     const std::vector<unsigned char>& config, const std::string& potential);
 /// Resolve shared model settings from the typed configuration for reporting.
 void applyRgpotConfig(RgpotRequest& request);
+
+#ifdef RGPOT_HAS_METATOMIC
+rgpot::MetatomicConfig makeRgpotMetatomicConfig(const RgpotRequest& request);
+#endif
 
 /// Creates one owned rgpot instance; unavailable names and mismatched
 /// configuration arms throw.

@@ -3795,54 +3795,8 @@ static int runGprn(int argc, char** argv)
         moving_file_index.clear();
     }
 
-    bool potential_available = cli.potential == "lj" || cli.potential == "morse";
-#ifdef GPRN_HAS_RGPOT_CUH2
-    potential_available = potential_available || cli.potential == "cuh2";
-#endif
-#ifdef GPRN_HAS_RGPOT_FORTRAN
-    potential_available = potential_available || cli.potential == "eam_al" ||
-                          cli.potential == "tersoff" ||
-                          cli.potential == "tersoff_si";
-#endif
-#ifdef RGPOT_HAS_XTB
-    potential_available = potential_available || cli.potential == "xtb" ||
-                          cli.potential == "gfn2" || cli.potential == "gfnff";
-#endif
-#ifdef RGPOT_HAS_METATOMIC
-    potential_available = potential_available || cli.potential == "metatomic";
-    if (cli.potential == "metatomic" && !cli.model_path) {
-        std::cerr << "--model required for metatomic\n";
-        std::exit(1);
-    }
-#endif
-#ifdef RGPOT_HAS_UMA
-    potential_available = potential_available || cli.potential == "uma" ||
-                          cli.potential == "omol";
-    if ((cli.potential == "uma" || cli.potential == "omol") &&
-        !cli.model_path) {
-        std::cerr << "--model required for uma/omol\n";
-        std::exit(1);
-    }
-#endif
-    // A UMA package compiled for CPU extensions this host lacks would stop
-    // at its first force call with SIGILL; refuse it before any work.
-    if ((cli.potential == "uma" || cli.potential == "omol") && cli.model_path) {
-        try {
-            pot::requireAotiPackageRunsOnHost(cli.model_path);
-        } catch (const std::exception& error) {
-            std::cerr << "Error: " << error.what() << "\n";
-            std::exit(1);
-        }
-    }
-#ifdef RGPOT_HAS_SKALA
-    potential_available = potential_available || cli.potential == "skala";
-#endif
-#ifdef GPRN_HAS_RGPOT_NWCHEM
-    potential_available = potential_available || cli.potential == "nwchem";
-#endif
-#ifdef GPRN_HAS_MOPAC
-    potential_available = potential_available || cli.potential == "mopac";
-#endif
+    auto native_request = gpr::cli::potentialRequest(cli);
+    bool potential_available = pot::rgpotBackendAvailable(cli.potential);
     const pot::OraclePathChoice oracle_choice =
         pot::selectOraclePath(cli.oracle_path, cli.potential);
     if (log_rank == 0) {
@@ -3854,14 +3808,15 @@ static int runGprn(int argc, char** argv)
         potential_available = pot::engineRegistryKnows(cli.potential);
     }
     if (!potential_available) {
-        std::cerr << "unknown potential: " << cli.potential << "\n";
+        std::cerr << "Potential unavailable: " << cli.potential << "\n"
+                  << pot::formatPotentialCatalog();
         std::exit(1);
     }
 
     int oracle_calls = 0;
     const std::string potential_name = cli.potential;
-    const char* model_path = cli.model_path;
-    const std::string device = cli.device;
+    const std::string model_path = native_request.model_path;
+    const std::string device = native_request.device;
     const std::string task_name = cli.task_name;
     const int uma_charge = cli.uma_charge;
     const int uma_spin = cli.uma_spin;
@@ -3877,11 +3832,12 @@ static int runGprn(int argc, char** argv)
     const bool oracle_engine = oracle_choice.engine;
     pot::EngineRequest engine_request;
     engine_request.potential = cli.potential;
-    engine_request.model_path = cli.model_path != nullptr ? cli.model_path : "";
-    engine_request.device = cli.device;
-    engine_request.task_name = cli.task_name;
-    engine_request.charge = cli.uma_charge;
-    engine_request.spin = cli.uma_spin;
+    engine_request.model_path = native_request.model_path;
+    engine_request.potential_config = native_request.config;
+    engine_request.device = native_request.device;
+    engine_request.task_name = native_request.task_name;
+    engine_request.charge = native_request.charge;
+    engine_request.spin = native_request.spin;
     engine_request.library = cli.potential_library;
     engine_request.engine_dir = cli.engine_dir;
     engine_request.cpmd_scf_max_iter = cli.cpmd_scf_max_iter;
@@ -3913,7 +3869,7 @@ static int runGprn(int argc, char** argv)
         potential_name == "metatomic" && metatomic_rotations > 0 &&
         metatomic_so3_policy == MetatomicSO3Policy::Adaptive &&
         !metatomic_so3_probe;
-    auto base_potential_factory = [potential_name, model_path, device,
+    auto base_potential_factory = [native_request, potential_name, model_path, device,
                                    task_name, uma_charge, uma_spin,
                                    mopac_charge, mopac_spin, mopac_model,
                                    metatomic_rotations, metatomic_so3_policy,
@@ -3958,94 +3914,10 @@ static int runGprn(int argc, char** argv)
 #endif
             return pot::EnginePotential::wrap(std::move(engine));
         }
-        if (potential_name == "lj") {
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::LJPot>());
-        }
-        if (potential_name == "morse") {
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::MorsePot>());
-        }
-#ifdef GPRN_HAS_RGPOT_CUH2
-        if (potential_name == "cuh2") {
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::CuH2Pot>());
-        }
-#endif
-#ifdef GPRN_HAS_RGPOT_FORTRAN
-        if (potential_name == "eam_al") {
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::fortranpots::EAMAlPot>());
-        }
-        if (potential_name == "tersoff" || potential_name == "tersoff_si") {
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::fortranpots::TersoffPot>());
-        }
-#endif
-#ifdef RGPOT_HAS_XTB
-        if (potential_name == "xtb" || potential_name == "gfn2") {
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::XTBPot>());
-        }
-        if (potential_name == "gfnff") {
-            rgpot::XTBConfig cfg;
-            cfg.method = rgpot::GFNMethod::GFNFF;
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::XTBPot>(cfg));
-        }
-#endif
-#ifdef RGPOT_HAS_SKALA
-        if (potential_name == "skala") {
-            rgpot::SkalaConfig scfg;
-            if (!nwchem_config.basis.empty()) scfg.basis = nwchem_config.basis;
-            if (!nwchem_config.dft_xc.empty()) scfg.xc = nwchem_config.dft_xc;
-            scfg.charge = nwchem_config.charge;
-            scfg.multiplicity = nwchem_config.multiplicity;
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::SkalaPot>(scfg));
-        }
-#endif
-#ifdef GPRN_HAS_RGPOT_NWCHEM
-        if (potential_name == "nwchem") {
-            ::capnp::MallocMessageBuilder msg;
-            auto params = msg.initRoot<::NWChemParams>();
-            populateNwchemParams(params, nwchem_config);
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::NWChemPot>(params.asReader()));
-        }
-#endif
-#ifdef GPRN_HAS_MOPAC
-        if (potential_name == "mopac") {
-            rgpot::MOPACPot::Config mcfg;
-            mcfg.charge = mopac_charge;
-            mcfg.spin = mopac_spin;
-            mcfg.model = mopac_model;
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::MOPACPot>(mcfg));
-        }
-#endif
-#ifdef RGPOT_HAS_UMA
-        if (potential_name == "uma" || potential_name == "omol") {
-            // An AOTInductor package built for wider vector units than this
-            // host has stops at its first force call with SIGILL.
-            pot::requireAotiPackageRunsOnHost(model_path);
-            configureMetatomicTorchThreads();
-            rgpot::UmaConfig ucfg;
-            ucfg.model_path = model_path;
-            ucfg.device = device;
-            ucfg.task_name = task_name;
-            ucfg.charge = uma_charge;
-            ucfg.spin = uma_spin;
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::UmaPot>(ucfg));
-        }
-#endif
 #ifdef RGPOT_HAS_METATOMIC
         if (potential_name == "metatomic") {
             configureMetatomicTorchThreads();
-            rgpot::MetatomicConfig raw_cfg;
-            raw_cfg.model_path = model_path;
-            raw_cfg.device = device;
+            rgpot::MetatomicConfig raw_cfg = pot::makeRgpotMetatomicConfig(native_request);
             raw_cfg.uncertainty_threshold = metatomic_uncertainty;
             raw_cfg.torch_determinism =
                 metatomic_deterministic ? rgpot::TorchDeterminismPolicy::Strict
@@ -4153,8 +4025,22 @@ static int runGprn(int argc, char** argv)
                 });
         }
 #endif
-        std::cerr << "unknown potential: " << potential_name << "\n";
-        std::exit(1);
+        auto selected = native_request;
+#ifdef GPRN_HAS_RGPOT_NWCHEM
+        if (potential_name == "nwchem" && selected.config.empty()) {
+            ::capnp::MallocMessageBuilder message;
+            populateNwchemParams(message.initRoot<::PotentialConfig>().initNwchem(), nwchem_config);
+            const auto words = capnp::messageToFlatArray(message);
+            const auto bytes = words.asBytes();
+            selected.config.assign(bytes.begin(), bytes.end());
+        }
+#endif
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+        if (potential_name == "uma" || potential_name == "omol")
+            configureMetatomicTorchThreads();
+#endif
+        std::shared_ptr<rgpot::PotentialBase> backend = pot::makeRgpotPotential(selected);
+        return pot::PotentialWrapper::from_rgpot(std::move(backend));
     };
 
     // Both switches default off. The unwrapped factory keeps the batch

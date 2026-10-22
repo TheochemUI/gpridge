@@ -16,6 +16,8 @@ namespace pot {
 
 /// What a driver knows when it asks for a potential by name.
 struct EngineRequest {
+    /// Optional canonical rgpot PotentialConfig shared with the direct path.
+    std::vector<unsigned char> potential_config;
     std::string potential;           ///< --potential: uma, omol, metatomic, ...
     std::string model_path;          ///< --model
     std::string device = "cpu";      ///< --device
