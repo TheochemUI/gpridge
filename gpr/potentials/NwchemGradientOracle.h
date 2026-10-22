@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "gpr/quantum/PotentialPath.h"
+#include <atomic>
+#include <cerrno>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <fcntl.h>
+
+namespace gpr::potentials {
+// File-backed native NWChem energy/gradient calls in atomic units. A unique
+// directory retains every input, output and failed call. No shell interprets
+// the executable or its arguments, and the coordinate frame is preserved.
+class NwchemGradientOracle {
+    std::filesystem::path executable_, root_;
+    std::vector<std::string> elements_;
+    bool dispersion_;
+    std::atomic<std::size_t> calls_{};
+public:
+    NwchemGradientOracle(std::filesystem::path executable, std::filesystem::path root,
+                        std::vector<std::string> elements, bool dispersion = false)
+        : executable_(std::filesystem::absolute(executable)), root_(std::filesystem::absolute(root)),
+          elements_(std::move(elements)), dispersion_(dispersion) {
+        if(elements_.empty()||!std::filesystem::is_regular_file(executable_)||
+           !std::filesystem::create_directory(root_))throw std::invalid_argument("Native NWChem executable and new oracle directory required");
+        for(const auto& element:elements_)
+            if(element!="H"&&element!="C"&&element!="N"&&element!="O")throw std::invalid_argument("Unsupported JCTC benchmark element");
+    }
+    quantum::PotentialEvaluation evaluate(const Eigen::VectorXd& positions) {
+        if(positions.size()!=static_cast<Eigen::Index>(3*elements_.size())||!positions.allFinite())
+            throw std::invalid_argument("Finite native NWChem molecular coordinates required");
+        const auto directory=root_/("point-"+std::to_string(calls_++));
+        if(!std::filesystem::create_directory(directory))throw std::runtime_error("NWChem point directory must be new");
+        {
+            std::ofstream input(directory/"point.nw");
+            input<<"start point\nmemory total 1500 mb\ncharge 0\ngeometry units bohr nocenter noautosym noautoz\n"<<std::setprecision(17);
+            for(std::size_t atom=0;atom<elements_.size();++atom)
+                input<<elements_[atom]<<' '<<positions[3*atom]<<' '<<positions[3*atom+1]<<' '<<positions[3*atom+2]<<'\n';
+            input<<"end\nbasis spherical\n * library 6-31g*\nend\ndft\n xc b3lyp\n mult 1\n iterations 500\n direct\n grid xfine\n convergence energy 1e-10 density 1e-8 gradient 1e-8\n";
+            if(dispersion_)input<<" disp vdw 3\n";
+            input<<"end\ntask dft gradient\n";
+            if(!input)throw std::runtime_error("Cannot write native NWChem input");
+        }
+        const pid_t child=fork();if(child<0)throw std::runtime_error("Cannot start native NWChem");
+        if(child==0){
+            if(chdir(directory.c_str())!=0)_exit(125);
+            const int output=open("point.out",O_CREAT|O_EXCL|O_WRONLY,0600);
+            if(output<0||dup2(output,STDOUT_FILENO)<0||dup2(output,STDERR_FILENO)<0)_exit(125);
+            close(output);execl(executable_.c_str(),executable_.c_str(),"point.nw",static_cast<char*>(nullptr));_exit(127);
+        }
+        int status=0;pid_t waited;
+        do{waited=waitpid(child,&status,0);}while(waited<0&&errno==EINTR);
+        if(waited!=child||!WIFEXITED(status)||WEXITSTATUS(status)!=0)
+            throw std::runtime_error("Native NWChem failed; retained point output identifies the calculation");
+        std::ifstream output(directory/"point.out");std::string line;
+        quantum::PotentialEvaluation result;result.gradient=Eigen::VectorXd::Zero(positions.size());
+        bool energy=false,gradient=false;
+        while(std::getline(output,line)){
+            const auto marker=line.find("Total DFT energy =");
+            if(marker!=std::string::npos){std::istringstream value(line.substr(marker+18));if(!(value>>result.energy))throw std::runtime_error("Invalid NWChem energy record");energy=true;}
+            if(line.find("DFT ENERGY GRADIENTS")!=std::string::npos){
+                std::size_t found=0;
+                while(found<elements_.size()&&std::getline(output,line)){
+                    std::istringstream row(line);int index;std::string element;double x,y,z,gx,gy,gz;
+                    if(!(row>>index>>element>>x>>y>>z>>gx>>gy>>gz))continue;
+                    if(index!=static_cast<int>(found+1)||element!=elements_[found])throw std::runtime_error("NWChem gradient atom identity differs");
+                    result.gradient.segment<3>(3*found)=Eigen::Vector3d(gx,gy,gz);++found;
+                }
+                if(found!=elements_.size())throw std::runtime_error("Incomplete NWChem gradient table");gradient=true;
+            }
+        }
+        if(!energy||!gradient||!std::isfinite(result.energy)||!result.gradient.allFinite())
+            throw std::runtime_error("Native NWChem energy/gradient result is incomplete");
+        return result;
+    }
+    std::size_t calls() const noexcept{return calls_.load();}
+};
+}
