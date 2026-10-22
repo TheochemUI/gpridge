@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "PotentialPath.h"
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
+
+namespace gpr::quantum {
+// Native energies and gradients certify every accepted path. The fitted
+// molecular GP supplies only the Newton search curvature; physical Hessians
+// remain owned by the native callback used for fluctuation measurements.
+// The model, metric and this owner must outlive its returned callbacks.
+template<class Model> class NativeGPPath {
+    using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
+    Model& model_;
+    MassMetric metric_;
+    PathPotential native_;
+    std::size_t budget_;
+    std::vector<V> points_;
+    std::vector<PotentialEvaluation> values_;
+    bool dirty_{};
+    std::size_t fits_{},curvatures_{};
+    double fitSeconds_{};
+    std::vector<PotentialEvaluation> observe(const std::vector<V>& physical){
+        std::vector<PotentialEvaluation> values;
+        if(native_.evaluateBatch)values=native_.evaluateBatch(physical);
+        else for(const auto& x:physical)values.push_back(native_.evaluate(x));
+        if(values.size()!=physical.size())throw std::runtime_error("Native GP path batch shape differs");
+        std::vector<V> q;std::vector<PotentialEvaluation> weighted;
+        for(std::size_t j=0;j<physical.size();++j){
+            if(physical[j].size()!=metric_.dimension()||!physical[j].allFinite()||
+               !std::isfinite(values[j].energy)||values[j].gradient.size()!=metric_.dimension()||!values[j].gradient.allFinite())
+                throw std::runtime_error("Finite matching native GP path observations required");
+            q.push_back(metric_.weighted(physical[j]));
+            weighted.push_back({values[j].energy,metric_.gradient(values[j].gradient)});
+        }
+        if(!physical.empty()){
+            model_.addObservations(q,weighted);
+            points_=std::move(q);values_=std::move(weighted);dirty_=true;
+        }
+        return values;
+    }
+    M curvature(const V& physical){
+        if(points_.empty())throw std::logic_error("Native observations must precede GP search curvature");
+        if(dirty_){
+            const auto begin=std::chrono::steady_clock::now();
+            const auto count=std::min(budget_,points_.size());
+            std::vector<V> anchors;std::vector<PotentialEvaluation> values;
+            for(std::size_t j=0;j<count;++j){
+                const auto index=count==1?0:j*(points_.size()-1)/(count-1);
+                anchors.push_back(points_[index]);values.push_back(values_[index]);
+            }
+            model_.refitLocal(anchors,values,budget_);++fits_;dirty_=false;
+            fitSeconds_+=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+        }
+        auto action=model_.prepareHessian(metric_.weighted(physical));
+        if(!action)throw std::runtime_error("The molecular GP supplies no search Hessian");
+        const auto d=metric_.dimension();M h(d,d);
+        for(Eigen::Index axis=0;axis<d;++axis){V column;
+            if(!action(V::Unit(d,axis),column)||column.size()!=d||!column.allFinite())
+                throw std::runtime_error("Invalid GP mass-curvature action");
+            h.col(axis)=column;
+        }
+        ++curvatures_;
+        return metric_.roots().asDiagonal()*M(.5*(h+h.transpose()))*metric_.roots().asDiagonal();
+    }
+public:
+    NativeGPPath(Model& model,MassMetric metric,PathPotential native,std::size_t fitSites=24)
+        :model_(model),metric_(std::move(metric)),native_(std::move(native)),budget_(fitSites){
+        if((!native_.evaluate&&!native_.evaluateBatch)||fitSites<2)
+            throw std::invalid_argument("Native forces and at least two GP fitting sites required");
+    }
+    PathPotential potential(){auto result=native_;
+        result.evaluate=[this](const V& x){return observe({x}).at(0);};
+        result.evaluateBatch=[this](const auto& x){return observe(x);};
+        result.searchHessian=[this](const V& x){return curvature(x);};
+        return result;
+    }
+    std::size_t fits() const noexcept{return fits_;}
+    std::size_t searchHessians() const noexcept{return curvatures_;}
+    double fitSeconds() const noexcept{return fitSeconds_;}
+};
+}
