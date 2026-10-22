@@ -88,7 +88,49 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         double scale=largest>options.maximumStep?options.maximumStep/largest:1.;bool accepted=false;
         for(std::size_t trial=0;trial<options.maximumBacktracks;++trial,scale*=.5){V candidate=path+scale*step.head(nd);
             candidate-=normals*(normals.transpose()*candidate-gauge.target);auto next=evaluate(candidate);
-            if(next.force<state.force&&next.constraint<=options.constraintTolerance){path=std::move(candidate);state=std::move(next);accepted=true;++result.acceptedSteps;break;}
+            const bool decreases=potential.searchHessian?
+                next.gradient.squaredNorm()<state.gradient.squaredNorm():next.force<state.force;
+            if(decreases&&next.constraint<=options.constraintTolerance){path=std::move(candidate);state=std::move(next);accepted=true;++result.acceptedSteps;break;}
+        }
+        if(!accepted&&potential.searchHessian){
+            // The native residual merit has feasible gradient P J F. Two
+            // native force batches supply J F without constructing the full
+            // physical Hessian. Search curvature only preconditions descent.
+            double physicalSize=0;
+            for(std::size_t j=0;j<m;++j)
+                physicalSize=std::max(physicalSize,(state.gradient.segment(j*d,d).array()/metric.roots().array()).abs().maxCoeff());
+            if(physicalSize>0){
+                const double delta=options.hessianStep/physicalSize;
+                const auto plus=evaluate(path+delta*state.gradient);
+                const auto minus=evaluate(path-delta*state.gradient);
+                V meritGradient=(plus.gradient-minus.gradient)/(2*delta);
+                meritGradient-=normals*(normals.transpose()*meritGradient);
+                const M jacobian=matrix.topLeftCorner(nd,nd);
+                const double regularizer=std::max(1e-12,1e-6*jacobian.norm()/std::sqrt(double(nd)));
+                M positive=M::Zero(nd+k,nd+k);
+                positive.topLeftCorner(nd,nd)=jacobian.transpose()*jacobian;
+                positive.topLeftCorner(nd,nd).diagonal().array()+=regularizer*regularizer;
+                positive.topRightCorner(nd,k)=normals;
+                positive.bottomLeftCorner(k,nd)=normals.transpose();
+                V descentRhs=V::Zero(nd+k);descentRhs.head(nd)=-meritGradient;
+                V descent=positive.partialPivLu().solve(descentRhs).head(nd);
+                descent-=normals*(normals.transpose()*descent);
+                double slope=meritGradient.dot(descent);
+                if(!descent.allFinite()||!(slope<0)){
+                    descent=-meritGradient;slope=-meritGradient.squaredNorm();
+                }
+                largest=0;for(std::size_t j=0;j<m;++j)largest=std::max(largest,descent.segment(j*d,d).norm());
+                scale=largest>options.maximumStep?options.maximumStep/largest:1.;
+                for(std::size_t trial=0;slope<0&&trial<options.maximumBacktracks;++trial,scale*=.5){
+                    V candidate=path+scale*descent;
+                    candidate-=normals*(normals.transpose()*candidate-gauge.target);
+                    auto next=evaluate(candidate);
+                    if(.5*next.gradient.squaredNorm()<=.5*state.gradient.squaredNorm()+1e-4*scale*slope&&
+                       next.constraint<=options.constraintTolerance){
+                        path=std::move(candidate);state=std::move(next);accepted=true;++result.acceptedSteps;break;
+                    }
+                }
+            }
         }
         if(!accepted){result.failure="Reflected native path force does not decrease";break;}
     }
