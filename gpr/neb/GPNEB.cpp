@@ -17233,16 +17233,19 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     }
     // Substrate Hessian of each image at its own geometry, refreshed when
     // the image moves past gp_local_far_refresh or the baseline is refitted.
-    std::vector<Eigen::MatrixXd> far_hessians(static_cast<std::size_t>(n_images));
+    std::vector<Eigen::LLT<Eigen::MatrixXd>> far_llts(static_cast<std::size_t>(n_images));
+    std::vector<char> far_llt_ok(static_cast<std::size_t>(n_images), 0);
     std::vector<Eigen::VectorXd> far_hessian_at(static_cast<std::size_t>(n_images));
     bool far_hessian_ready = false;
     double far_hessian_shift = 0.0;
+    int far_factorisations = 0;
     auto factor_far_hessian = [&]() {
         far_hessian_ready = pair && pair->ready() && df > 0;
         for (auto& at: far_hessian_at) at.resize(0);
     };
-    auto image_far_hessian = [&](int i) -> const Eigen::MatrixXd& {
-        auto& H = far_hessians[static_cast<std::size_t>(i)];
+    // Cholesky factor of the image's substrate Hessian, shifted when it is
+    // indefinite, refreshed once the image moves past gp_local_far_refresh.
+    auto image_far_factor = [&](int i) -> bool {
         auto& at = far_hessian_at[static_cast<std::size_t>(i)];
         const Eigen::VectorXd& x = path.image(i).positions;
         bool stale = at.size() != x.size();
@@ -17252,11 +17255,23 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 moved = std::max(moved, (x.segment(g, per) - at.segment(g, per)).norm());
             stale = moved > config.gp_local_far_refresh;
         }
-        if (stale) {
-            H = pair->hessian(x, far_dofs, i);
-            at = x;
+        if (!stale) return far_llt_ok[static_cast<std::size_t>(i)] != 0;
+        Eigen::MatrixXd H = pair->hessian(x, far_dofs, i);
+        at = x;
+        far_llt_ok[static_cast<std::size_t>(i)] = 0;
+        double shift = 0.0;
+        for (int attempt = 0; attempt < 10; ++attempt) {
+            if (shift > 0.0) H.diagonal().array() += shift;
+            far_llts[static_cast<std::size_t>(i)].compute(H);
+            ++far_factorisations;
+            if (far_llts[static_cast<std::size_t>(i)].info() == Eigen::Success) {
+                far_llt_ok[static_cast<std::size_t>(i)] = 1;
+                far_hessian_shift = shift;
+                break;
+            }
+            shift = shift > 0.0 ? shift : 0.5;
         }
-        return H;
+        return far_llt_ok[static_cast<std::size_t>(i)] != 0;
     };
     // Trust-region Newton step on the substrate Hessian by Steihaug-Toint
     // conjugate gradients: the step stops at the trust boundary or at the
@@ -17546,35 +17561,24 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 return z;
             };
             // Substrate preconditioner per active image.
-            std::vector<Eigen::LLT<Eigen::MatrixXd>> far_llt(static_cast<std::size_t>(n_active));
-            std::vector<char> far_llt_ok(static_cast<std::size_t>(n_active), 0);
+            std::vector<char> precondition(static_cast<std::size_t>(n_active), 0);
             if (far_hessian_ready && df > 0) {
-                for (Eigen::Index a = 0; a < n_active; ++a) {
-                    const int i = active[static_cast<std::size_t>(a)];
-                    Eigen::MatrixXd H = image_far_hessian(i);
-                    double shift = 0.0;
-                    for (int attempt = 0; attempt < 10; ++attempt) {
-                        if (shift > 0.0) H.diagonal().array() += shift;
-                        far_llt[static_cast<std::size_t>(a)].compute(H);
-                        if (far_llt[static_cast<std::size_t>(a)].info() == Eigen::Success) {
-                            far_llt_ok[static_cast<std::size_t>(a)] = 1;
-                            break;
-                        }
-                        shift = shift > 0.0 ? shift : 0.5;
-                    }
-                }
+                for (Eigen::Index a = 0; a < n_active; ++a)
+                    precondition[static_cast<std::size_t>(a)] =
+                        image_far_factor(active[static_cast<std::size_t>(a)]) ? 1 : 0;
             }
             double h0_local = 0.05;
             auto apply_h0 = [&](const Eigen::VectorXd& q) {
                 Eigen::VectorXd out = h0_local * q;
                 for (Eigen::Index a = 0; a < n_active; ++a) {
-                    if (!far_llt_ok[static_cast<std::size_t>(a)]) continue;
+                    if (!precondition[static_cast<std::size_t>(a)]) continue;
+                    const int i = active[static_cast<std::size_t>(a)];
                     Eigen::VectorXd q_far(df);
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         q_far(static_cast<Eigen::Index>(k)) =
                             q(a * band_dof + far_dofs[k]);
                     const Eigen::VectorXd sol =
-                        far_llt[static_cast<std::size_t>(a)].solve(q_far);
+                        far_llts[static_cast<std::size_t>(i)].solve(q_far);
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         out(a * band_dof + far_dofs[k]) =
                             sol(static_cast<Eigen::Index>(k));
@@ -17800,7 +17804,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         neb_log() << "[gp_local] summary dofs=" << d
                   << " polish_steps=" << polish_steps_total
                   << " fit_seconds=" << local_fit_seconds
-                  << " polish_seconds=" << local_polish_seconds << "\n";
+                  << " polish_seconds=" << local_polish_seconds
+                  << " far_factorisations=" << far_factorisations << "\n";
     }
     result.max_energy_image = path.highestEnergyImageIndex();
     result.barrier_energy =
