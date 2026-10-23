@@ -217,11 +217,11 @@ trust metric, and training-chain seeding.
 | `--gp-local-radius <angstrom>` | float | 0 | `gp_local`: moving atoms within this distance of a selected atom join that set. |
 | `--gp-local-window <N>` | int | 16 | `gp_local`: retained observations in the residual model. |
 | `--gp-local-trust <angstrom>` | float | 0.3 | `gp_local`: largest displacement of an image's local atoms from its last measurement during one relaxation; the measured energy error adapts it. |
-| `--gp-local-pair-split <angstrom>` | float | 6 | `gp_local`: baseline pairs beyond this distance are summed once per round and held as a linear model through its band steps; 0 sums every pair on every step. |
+| `--gp-local-pair-split <angstrom>` | float | 7 | `gp_local`: baseline pairs beyond this distance are summed once per round and held as a linear model through its band steps; 0 sums every pair on every step. |
 | `--gp-local-pair-tail-refresh <angstrom>` | float | 0 | `gp_local`: atom displacement that also resums the baseline tail inside a round; 0 resums only at round starts. |
 | `--gp-local-far-trust <angstrom>` | float | 0.5 | `gp_local`: the same bound on the remaining coordinates. |
 | `--gp-local-inner-max <N>` | int | 20 | `gp_local`: band quasi-Newton iterations per relaxation round. |
-| `--gp-local-inner-tol <factor>` | float | 0.3 | `gp_local`: surrogate band force, as a fraction of the convergence force, at which a relaxation round stops. |
+| `--gp-local-inner-tol <factor>` | float | 0.5 | `gp_local`: surrogate band force, as a fraction of the convergence force, at which a relaxation round stops. |
 | `--gp-local-refit-every <N>` | int | 4 | `gp_local`: rebuild the residual model on the refitted baseline every `N` outer iterations. |
 | `--gp-local-refit-iters <N>` | int | 0 | `gp_local`: marginal-likelihood iterations of the residual seed fit; 0 keeps the data-spacing seed. A band without a pair baseline always fits. |
 | `--gp-local-noise <sigma>` | float | 1e-3 | `gp_local`: standard deviation of the energy and gradient channels of both models. |
@@ -235,7 +235,8 @@ trust metric, and training-chain seeding.
 | `--gp-local-jacobi <bool>` | bool | false | `gp_local`: scale the local block of the band step by the inverse diagonal of the baseline Hessian. |
 | `--gp-local-grow-radius <angstrom>` | float | 3 | `gp_local`: neighbour radius that grows the local set after three stalled relaxation rounds; 0 never grows it. |
 | `--gp-local-safeguard <bool>` | bool | true | `gp_local`: halve a band step that raises the largest surrogate force by more than half. |
-| `--gp-local-keep-memory <bool>` | bool | false | `gp_local`: keep the band quasi-Newton memory across outer iterations. |
+| `--gp-local-keep-memory <bool>` | bool | true | `gp_local`: keep the band quasi-Newton memory across outer iterations until the models are refitted. |
+| `--gp-local-phase <bool>` | bool | true | `gp_local`: once the substrate force of a round is under the round tolerance, hold the far atoms still and finish the local atoms on the pairs that touch them alone. |
 | `--gp-local-residual <bool>` | bool | true | `gp_local`: add the local GP residual on top of the baseline. |
 | `--gp-local-sweep <bool>` | bool | false | `gp_local`: measure every image after each relaxation instead of the worst image only. |
 | `--gp-map-warm-start <bool>` | bool | false | Transplant the previous MAP fit's curvature record (its accepted steps as pairs) into the next fit, taken when the move it proposes for the new gradient stays within `--gp-initial-log-move` and the decrease it claims stays within one nat per parameter, and dropped when measured rows contradict the posterior (one nat of evidence). `false`, the default, opens each fit afresh at the previous optimum with the cold opening step. |
