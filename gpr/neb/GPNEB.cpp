@@ -17794,13 +17794,13 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             m.have ? (gather(image.positions, far_dofs) -
                       gather(m.positions, far_dofs)).norm()
                    : 0.0;
-        // An energy surprise of ten force tolerances over an Angstrom halves
-        // the trust sphere; one tolerance widens it.
+        // An energy surprise of a hundred force tolerances over an Angstrom
+        // halves the trust sphere; ten widen it.
         const double surprise = std::isfinite(predicted_energy)
                                     ? std::abs(res[0].energy - predicted_energy)
                                     : 0.0;
-        if (surprise > 10.0 * config.conv_tol) m.trust = std::max(0.5 * m.trust, 0.02);
-        else if (surprise < config.conv_tol)
+        if (surprise > 100.0 * config.conv_tol) m.trust = std::max(0.5 * m.trust, 0.02);
+        else if (surprise < 10.0 * config.conv_tol)
             m.trust = std::min(1.5 * m.trust, std::max(1.0, config.gp_local_trust));
         m.have = true;
         m.positions = image.positions;
