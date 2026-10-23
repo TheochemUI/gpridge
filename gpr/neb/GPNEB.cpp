@@ -17903,7 +17903,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 }
                 return worst;
             };
-            int local_steps = 0, phase_entries = 0;
+            int local_steps = 0, phase_entries = 0, full_steps_since_leave = 0;
             std::deque<Eigen::VectorXd> full_s_hist, full_y_hist;
             std::deque<double> full_rho_hist;
             auto enter_local_phase = [&]() {
@@ -17936,6 +17936,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             };
             auto leave_local_phase = [&]() {
                 local_phase = false;
+                full_steps_since_leave = 0;
                 phase_changed = true;
                 ++model_epoch;
                 std::swap(full_s_hist, s_hist);
@@ -17955,6 +17956,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 if (local_phase) zero_far(f);
                 double worst = worst_of(f);
                 if (local_phase) ++local_steps;
+                else ++full_steps_since_leave;
                 const bool local_stalled =
                     local_phase && worst_prev > 0.0 && worst > 0.97 * worst_prev;
                 if (local_phase &&
@@ -17964,6 +17966,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     f = band_force();
                     worst = worst_of(f);
                 } else if (!local_phase && phase_allowed && phase_entries < 5 &&
+                           (phase_entries == 0 || full_steps_since_leave >= 2) &&
                            worst > inner_tol && f.allFinite() &&
                            far_worst_of(f) <= std::max(inner_tol, 0.5 * worst)) {
                     enter_local_phase();
