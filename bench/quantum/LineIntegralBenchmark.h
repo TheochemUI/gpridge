@@ -139,16 +139,23 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
     };
     auto validateBand=[&](const std::vector<Eigen::VectorXd>& path) {
         auto values=evaluateNative(path);
-        auto state=nativeState(path,values);
+        ++result.fullBandValidations;
+        result.native.converged=false;
+        LineIntegralNEBState state;
+        try { state=nativeState(path,values); }
+        catch(const std::domain_error& error) {
+            result.native.failure=error.what();
+            return std::pair<bool,bool>{false,false};
+        }
         result.native.path=path;
         result.native.native=std::move(values);
         result.native.state=std::move(state);
-        ++result.fullBandValidations;
         const bool qualified=result.native.state.turningOrientationsQualified&&
             result.native.state.maximumForce<options.path.forceTolerance&&
             result.native.state.endpointEnergyError<options.path.energyTolerance;
         result.native.converged=qualified;
-        return qualified;
+        result.native.failure.clear();
+        return std::pair<bool,bool>{true,qualified};
     };
 
     std::vector<Eigen::VectorXd> path=initial;
@@ -162,6 +169,8 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
 
     for(std::size_t outer=0;outer<=options.maximumOuterIterations;++outer) {
         result.outerIterations=outer;
+        const auto sourcePath=path;
+        auto candidate=path;
         auto inner=options.path;
         inner.maximumIterations=options.innerIterations;
         inner.geometricPreconditioning=options.geometricSurrogateForces;
@@ -171,18 +180,18 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         };
         LineIntegralNEBResult predicted;
         try {
-            predicted=optimizeLineIntegralNEB(path,surrogate,inner);
-            path=predicted.path;
+            predicted=optimizeLineIntegralNEB(sourcePath,surrogate,inner);
+            candidate=predicted.path;
         } catch(const std::domain_error&) {
-            predicted.path=path;
+            predicted.path=sourcePath;
             predicted.converged=false;
         }
 
         bool modelQualified=false;
         try {
-            predicted.native=model.evaluate(path);
+            predicted.native=model.evaluate(candidate);
             result.surrogateEvaluations+=predicted.native.size();
-            predicted.state=nativeState(path,predicted.native);
+            predicted.state=nativeState(candidate,predicted.native);
             modelQualified=predicted.state.turningOrientationsQualified&&
                 predicted.state.maximumForce<options.path.forceTolerance&&
                 predicted.state.endpointEnergyError<options.path.energyTolerance;
@@ -190,40 +199,43 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             modelQualified=false;
         }
         if(modelQualified) {
-            if(validateBand(path)) {
+            path=candidate;
+            const auto validation=validateBand(path);
+            if(validation.second) {
                 result.native.converged=true;
                 result.native.failure.clear();
                 result.native.iterations=outer;
                 if(retain)retain(result);
                 return result;
             }
-            required=path;
-            model.fitArchivedBand(path,required,maximumFitSites);
+            if(!validation.first)path=sourcePath;
+            required=candidate;
+            model.fitArchivedBand(candidate,required,maximumFitSites);
             ++result.refits;
             if(retain)retain(result);
             continue;
         }
         if(outer==options.maximumOuterIterations)break;
 
-        if(predicted.native.size()!=path.size()) {
-            predicted.native=model.evaluate(path);
+        if(predicted.native.size()!=candidate.size()) {
+            predicted.native=model.evaluate(candidate);
             result.surrogateEvaluations+=predicted.native.size();
         }
-        const auto variance=model.posteriorPointVariance(path);
-        if(variance.size()!=path.size())
+        const auto variance=model.posteriorPointVariance(candidate);
+        if(variance.size()!=candidate.size())
             throw std::runtime_error("Selective GP uncertainty does not match the proposed band");
-        std::size_t selected=path.size();
+        std::size_t selected=candidate.size();
         double largestScore=-1.;
-        for(std::size_t node=0;node<path.size();++node) {
-            if(model.ownsNativeObservation(path[node]))continue;
+        for(std::size_t node=0;node<candidate.size();++node) {
+            if(model.ownsNativeObservation(candidate[node]))continue;
             const double gradientSigma=std::sqrt(std::max(0.,variance[node].massGradientTrace));
             double score=gradientSigma;
-            if(node>0&&node+1<path.size()) {
+            if(node>0&&node+1<candidate.size()) {
                 const double excess=predicted.native[node].energy-options.path.energy;
                 if(!(excess>0))score=std::numeric_limits<double>::infinity();
                 else {
-                    const double left=(path[node]-path[node-1]).norm();
-                    const double right=(path[node+1]-path[node]).norm();
+                    const double left=(candidate[node]-candidate[node-1]).norm();
+                    const double right=(candidate[node+1]-candidate[node]).norm();
                     const double xi=std::sqrt(2*excess)/options.path.hbar;
                     const double sensitivity=.5*(left+right)/
                         (options.path.hbar*options.path.hbar*xi);
@@ -236,35 +248,39 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             }
             if(score>largestScore){largestScore=score;selected=node;}
         }
-        if(selected==path.size()) {
-            if(validateBand(path)) {
+        if(selected==candidate.size()) {
+            const auto validation=validateBand(candidate);
+            if(validation.second) {
+                path=candidate;
                 result.native.converged=true;
                 result.native.failure.clear();
                 result.native.iterations=outer;
                 if(retain)retain(result);
                 return result;
             }
-            required=path;
-            model.fitArchivedBand(path,required,maximumFitSites);
+            if(validation.first)path=candidate;
+            required=candidate;
+            model.fitArchivedBand(candidate,required,maximumFitSites);
             ++result.refits;
             if(retain)retain(result);
             continue;
         }
-        const std::vector<Eigen::VectorXd> query{path[selected]};
+        const std::vector<Eigen::VectorXd> query{candidate[selected]};
         evaluateNative(query);
-        required={initial.front(),initial.back(),path[selected]};
+        required={initial.front(),initial.back(),candidate[selected]};
         ++result.selectiveNativeQueries;
-        model.fitArchivedBand(path,required,maximumFitSites);
+        model.fitArchivedBand(candidate,required,maximumFitSites);
         ++result.refits;
-        result.native.path=path;
         result.native.converged=false;
         if(retain)retain(result);
     }
 
     try {
-        if(!validateBand(path))
-            result.native.failure="Selective GP LI-NEB did not meet native full-band force and contour criteria";
-        else {
+        const auto validation=validateBand(path);
+        if(!validation.second) {
+            if(result.native.failure.empty())
+                result.native.failure="Selective GP LI-NEB did not meet native full-band force and contour criteria";
+        } else {
             result.native.converged=true;
             result.native.failure.clear();
         }
