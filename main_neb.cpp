@@ -280,6 +280,7 @@ struct CliArgs {
     double gp_local_far_trust = 0.5;     // --gp-local-far-trust
     bool gp_local_residual = true;       // --gp-local-residual
     bool gp_local_keep_memory = false;  // --gp-local-keep-memory
+    bool gp_local_jacobi = false;       // --gp-local-jacobi
     int gp_local_batch = 1;             // --gp-local-batch
     int gp_local_batch_growth = 8;      // --gp-local-batch-growth
     int gp_local_batch_max = 3;         // --gp-local-batch-max
@@ -1139,6 +1140,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-sweep-images <N>",
      "gp_local: bands with at most N interior images measure all of them "
      "each round. Default 0."},
+    {"GP model", "--gp-local-jacobi <bool>",
+     "gp_local: scale the local block of the band step by the inverse "
+     "diagonal of the baseline Hessian. Default false."},
     {"GP model", "--gp-local-keep-memory <bool>",
      "gp_local: keep the band quasi-Newton memory across outer iterations. "
      "Default false."},
@@ -2007,6 +2011,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-local-far-trust", a.gp_local_far_trust);
     boolOpt("--gp-local-residual", a.gp_local_residual);
     boolOpt("--gp-local-keep-memory", a.gp_local_keep_memory);
+    boolOpt("--gp-local-jacobi", a.gp_local_jacobi);
     intOpt("--gp-local-batch", a.gp_local_batch);
     intOpt("--gp-local-batch-growth", a.gp_local_batch_growth);
     intOpt("--gp-local-batch-max", a.gp_local_batch_max);
@@ -3423,6 +3428,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_far_trust = cli.gp_local_far_trust;
     config.gp_local_residual = cli.gp_local_residual;
     config.gp_local_keep_memory = cli.gp_local_keep_memory;
+    config.gp_local_jacobi = cli.gp_local_jacobi;
     config.gp_local_batch = cli.gp_local_batch;
     config.gp_local_batch_growth = cli.gp_local_batch_growth;
     config.gp_local_batch_max = cli.gp_local_batch_max;
