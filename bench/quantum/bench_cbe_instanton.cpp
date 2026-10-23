@@ -17,7 +17,7 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>16)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false]");
+    if(argc<8||argc>17)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
@@ -25,10 +25,13 @@ int main(int argc,char** argv){try{
     const double probeContraction=argc>=14?std::stod(argv[13]):0.;
     const std::string searchAlgebra=argc>=15?argv[14]:"dense";
     const std::string nativeJacobianRefinement=argc>=16?argv[15]:"true";
+    const std::string pathChart=argc>=17?argv[16]:"reflected";
     if(nativeJacobianRefinement!="true"&&nativeJacobianRefinement!="false")
         throw std::invalid_argument("Native Jacobian refinement must be explicitly true or false");
     if(searchMethod=="native"&&nativeJacobianRefinement=="false")
         throw std::invalid_argument("Native Jacobian refinement is a surrogate search option");
+    if(pathChart!="reflected"&&pathChart!="amplitude")
+        throw std::invalid_argument("Path chart must be explicitly reflected or amplitude");
     if(searchAlgebra!="dense"&&searchAlgebra!="sparse")
         throw std::invalid_argument("Explicit dense or sparse search algebra required");
     if(searchAlgebra=="sparse"&&searchMethod=="native")
@@ -178,7 +181,10 @@ int main(int argc,char** argv){try{
     for(const double current:temperatures){
         actualTemperature=current;options.path.duration=1/(kb*current);
         constraints.target.setZero();for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
-        {
+        if(pathChart=="amplitude"){
+            result=continuePotentialPathAmplitude(initial,metric,searchPotential,
+                AffinePathBoundary{},constraints,options);
+        }else{
             const std::size_t half=n/2;std::vector<V> folded;V stacked(half*18),stackMass(half*18);
             for(std::size_t j=0;j<half;++j){
                 folded.push_back(reflected?initial[j]:V(.5*(initial[j]+initial[j+1])));
@@ -191,7 +197,7 @@ int main(int argc,char** argv){try{
             AmplitudeSample sample;sample.path=std::move(path);result.samples.push_back(std::move(sample));reflected=true;
         }
         nlohmann::json point{{"temperature_K",current},{"converged",result.converged},{"failure",result.failure},
-            {"path_chart","time-reflected half ring"},
+            {"path_chart",pathChart=="amplitude"?"full-ring amplitude continuation":"time-reflected half ring"},
             {"native_gradient_calls",oracle.gradientCalls()-referenceGradientCalls}};
         if(!result.samples.empty()){
             const auto& solution=result.solution();point["full_force"]=solution.fullForce;
@@ -202,7 +208,8 @@ int main(int argc,char** argv){try{
         appendSearchProfile(point);
         cooling.push_back(point);save("cooling.json",cooling);
         if(!result.converged)break;
-        initial=result.solution().path;options.upperFactor=1.25;
+        initial=result.solution().path;
+        if(pathChart=="reflected")options.upperFactor=1.25;
     }
     nlohmann::json samples=nlohmann::json::array();
     for(const auto& sample:result.samples)samples.push_back({{"coordinate",sample.coordinate},
