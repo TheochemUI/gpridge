@@ -281,6 +281,8 @@ struct CliArgs {
     bool gp_local_residual = true;       // --gp-local-residual
     bool gp_local_keep_memory = false;  // --gp-local-keep-memory
     int gp_local_batch = 1;             // --gp-local-batch
+    int gp_local_batch_growth = 8;      // --gp-local-batch-growth
+    int gp_local_batch_max = 3;         // --gp-local-batch-max
     bool gp_local_initial_sweep = true;  // --gp-local-initial-sweep
     double gp_local_inner_tol = 0.3;     // --gp-local-inner-tol
     double gp_local_far_refresh = 0.05;  // --gp-local-far-refresh
@@ -1128,6 +1130,11 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-batch <N>",
      "gp_local: images measured per relaxation round, the worst unmeasured "
      "ones first. Default 1."},
+    {"GP model", "--gp-local-batch-growth <N>",
+     "gp_local: rounds per extra image in the batch; 0 keeps the batch "
+     "fixed. Default 8."},
+    {"GP model", "--gp-local-batch-max <N>",
+     "gp_local: largest batch. Default 3."},
     {"GP model", "--gp-local-keep-memory <bool>",
      "gp_local: keep the band quasi-Newton memory across outer iterations. "
      "Default false."},
@@ -1997,6 +2004,8 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-local-residual", a.gp_local_residual);
     boolOpt("--gp-local-keep-memory", a.gp_local_keep_memory);
     intOpt("--gp-local-batch", a.gp_local_batch);
+    intOpt("--gp-local-batch-growth", a.gp_local_batch_growth);
+    intOpt("--gp-local-batch-max", a.gp_local_batch_max);
     boolOpt("--gp-local-initial-sweep", a.gp_local_initial_sweep);
     doubleOpt("--gp-local-inner-tol", a.gp_local_inner_tol);
     doubleOpt("--gp-local-far-refresh", a.gp_local_far_refresh);
@@ -3410,6 +3419,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_residual = cli.gp_local_residual;
     config.gp_local_keep_memory = cli.gp_local_keep_memory;
     config.gp_local_batch = cli.gp_local_batch;
+    config.gp_local_batch_growth = cli.gp_local_batch_growth;
+    config.gp_local_batch_max = cli.gp_local_batch_max;
     config.gp_local_initial_sweep = cli.gp_local_initial_sweep;
     config.gp_local_inner_tol_factor = cli.gp_local_inner_tol;
     config.gp_local_far_refresh = cli.gp_local_far_refresh;

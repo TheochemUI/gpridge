@@ -227,6 +227,8 @@ trust metric, and training-chain seeding.
 | `--gp-local-pair-spacing <angstrom>` | float | 0 | `gp_local`: knot spacing of the baseline radial function; 0 derives it from the force tolerance (0.05 at 0.01 eV/A, scaling as the fourth root). |
 | `--gp-local-initial-sweep <bool>` | bool | true | `gp_local`: measure every interior image of the seeded band before the first relaxation. |
 | `--gp-local-batch <N>` | int | 1 | `gp_local`: images measured per relaxation round, the worst unmeasured ones first. |
+| `--gp-local-batch-growth <N>` | int | 8 | `gp_local`: rounds per extra image in the batch; 0 keeps the batch fixed. |
+| `--gp-local-batch-max <N>` | int | 3 | `gp_local`: largest batch. |
 | `--gp-local-keep-memory <bool>` | bool | false | `gp_local`: keep the band quasi-Newton memory across outer iterations. |
 | `--gp-local-residual <bool>` | bool | true | `gp_local`: add the local GP residual on top of the baseline. |
 | `--gp-local-sweep <bool>` | bool | false | `gp_local`: measure every image after each relaxation instead of the worst image only. |
