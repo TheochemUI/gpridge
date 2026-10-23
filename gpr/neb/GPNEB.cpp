@@ -17252,6 +17252,46 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     bool far_hessian_ready = false;
     double far_hessian_shift = 0.0;
     int far_factorisations = 0;
+    // Images whose substrate response the reactant factor misrepresents
+    // get their own factor at their own geometry, refreshed once they move
+    // past gp_local_far_refresh.
+    std::vector<char> own_far_factor(static_cast<std::size_t>(n_images), 0);
+    std::vector<Eigen::LLT<Eigen::MatrixXd>> image_far_llt(
+        static_cast<std::size_t>(n_images));
+    std::vector<Eigen::VectorXd> image_far_at(static_cast<std::size_t>(n_images));
+    std::vector<char> image_far_ok(static_cast<std::size_t>(n_images), 0);
+    auto shifted_llt = [&](Eigen::MatrixXd H, Eigen::LLT<Eigen::MatrixXd>& llt) {
+        double shift = 0.0;
+        for (int attempt = 0; attempt < 10; ++attempt) {
+            if (shift > 0.0) H.diagonal().array() += shift;
+            llt.compute(H);
+            ++far_factorisations;
+            if (llt.info() == Eigen::Success) return true;
+            shift = shift > 0.0 ? shift : 0.5;
+        }
+        return false;
+    };
+    auto image_far_ready = [&](int i) -> bool {
+        if (!pair || !pair->ready() || df <= 0) return false;
+        auto& at = image_far_at[static_cast<std::size_t>(i)];
+        const Eigen::VectorXd& x = path.image(i).positions;
+        bool stale = at.size() != x.size();
+        if (!stale) {
+            double moved = 0.0;
+            for (Eigen::Index g = 0; g + per <= x.size(); g += per)
+                moved = std::max(moved, (x.segment(g, per) - at.segment(g, per)).norm());
+            stale = moved > config.gp_local_far_refresh;
+        }
+        if (stale) {
+            image_far_ok[static_cast<std::size_t>(i)] =
+                shifted_llt(pair->hessian(x, far_dofs, i),
+                            image_far_llt[static_cast<std::size_t>(i)])
+                    ? 1
+                    : 0;
+            at = x;
+        }
+        return image_far_ok[static_cast<std::size_t>(i)] != 0;
+    };
     auto factor_far_hessian = [&]() {
         far_hessian_ready = false;
         if (!pair || !pair->ready() || df <= 0) return;
@@ -17638,6 +17678,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     local_scale[static_cast<std::size_t>(a)] = inv;
                 }
             }
+            std::vector<char> own(static_cast<std::size_t>(n_active), 0);
+            for (Eigen::Index a = 0; a < n_active; ++a) {
+                const int i = active[static_cast<std::size_t>(a)];
+                if (own_far_factor[static_cast<std::size_t>(i)] && image_far_ready(i))
+                    own[static_cast<std::size_t>(a)] = 1;
+            }
             auto apply_h0 = [&](const Eigen::VectorXd& q) {
                 Eigen::VectorXd out = h0_local * q;
                 for (Eigen::Index a = 0; a < n_active; ++a) {
@@ -17649,17 +17695,24 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             q(a * band_dof + local_dofs[k]);
                 }
                 if (!far_hessian_ready) return out;
-                // One triangular solve for the far blocks of every image.
+                // One triangular solve for the far blocks of every image on
+                // the shared factor; images with their own factor solve alone.
                 Eigen::MatrixXd q_far(df, n_active);
                 for (Eigen::Index a = 0; a < n_active; ++a)
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         q_far(static_cast<Eigen::Index>(k), a) =
                             q(a * band_dof + far_dofs[k]);
-                const Eigen::MatrixXd sol = far_llt.solve(q_far);
-                for (Eigen::Index a = 0; a < n_active; ++a)
+                Eigen::MatrixXd sol = far_llt.solve(q_far);
+                for (Eigen::Index a = 0; a < n_active; ++a) {
+                    if (own[static_cast<std::size_t>(a)]) {
+                        const int i = active[static_cast<std::size_t>(a)];
+                        sol.col(a) = image_far_llt[static_cast<std::size_t>(i)].solve(
+                            q_far.col(a));
+                    }
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         out(a * band_dof + far_dofs[k]) =
                             sol(static_cast<Eigen::Index>(k), a);
+                }
                 return out;
             };
             const double inner_tol =
@@ -17776,6 +17829,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 f_prev = f;
             }
             steps = inner;
+            // A round that fails to lower the worst image's force by a tenth
+            // moves that image onto its own substrate factor.
+            if (round_worst_image > 0 && round_first_worst > 0.0 &&
+                round_last_worst > 0.9 * round_first_worst && df > 0)
+                own_far_factor[static_cast<std::size_t>(round_worst_image)] = 1;
             if (config.verbose && n_active > 0) {
                 double worst_local = 0.0, worst_far = 0.0;
                 if (round_worst_image > 0) {
