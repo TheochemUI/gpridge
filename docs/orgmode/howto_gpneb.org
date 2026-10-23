@@ -215,12 +215,25 @@ radial function fitted as a Bayesian linear model to every measured
 energy and force, provides forces on every atom and an analytic
 substrate Hessian. A squared-exponential GP over the full Cartesian
 geometry, with gradient rows on the atoms that carry the endpoint
-motion, learns the residual. Each outer iteration refits the baseline,
-relaxes every unconverged image on the surrogate with a band
-quasi-Newton whose substrate block is seeded by the reactant's
-baseline Hessian, and measures the image with the largest surrogate
-band force. An image counts as converged once the oracle measured it
-at its current geometry below tolerance.
+motion, learns the residual. Each outer iteration relaxes every
+unconverged image on the surrogate with a band quasi-Newton whose
+substrate block is seeded by the reactant's baseline Hessian, and
+measures the image with the largest surrogate band force. An image
+counts as converged once the oracle measured it at its current
+geometry below tolerance.
+
+A relaxation round has two phases. While the force outside the local
+atoms and their shell (the neighbours within =--gp-local-grow-radius=)
+is the smaller part, those atoms move against a standing substrate on
+the pairs that touch them alone, the shell scaled by its own Hessian
+blocks; the full band takes over once the local force stops falling by
+three per cent a step, and the round ends only on the full band force.
+The baseline takes a new measurement into its fit while it still
+misses that measurement's forces by more than a fifth of the tolerance
+somewhere; afterwards new points feed the residual only, and the
+baseline, its substrate factor and the band memory stay put. Pairs
+beyond =--gp-local-pair-split= are summed once per round and held as a
+linear model through the round's band steps.
 
 #+begin_src bash
 ./build/gprn \
@@ -237,10 +250,13 @@ The knot spacing of the baseline follows the force tolerance (0.05 A at
 0.01 eV/A, scaling as the fourth root), because a cubic spline's force
 error scales as the fourth power of the spacing. On the OptBench Pt
 heptamer the band converges in 20 oracle calls against 442 for the
-true-force CI-NEB control, and the Pt island in 12 against 347, with
-the same barriers. The log line =[gp_local] summary= reports the time
-spent in the baseline fit, the band relaxation, the observations and
-the neighbour lists.
+true-force CI-NEB control, and the Pt island in 15 against 347, with
+the same barriers; on one core of a desktop the two searches take
+0.084 s and 0.075 s against 0.100 s and 0.079 s with the vectorised
+Morse oracle of rgpot. The log line =[gp_local] summary= reports the
+time spent in the baseline fit, the band relaxation, the observations
+and the neighbour lists, and each =[gp_local] round= line the steps
+the local phase took.
 
 ** Baker-24 classic GP-OIE production board
 
