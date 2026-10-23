@@ -1815,6 +1815,7 @@ if get_option('do_install')
             'GPLineIntegralNEB.h',
             'WellJetCorrection.h',
             'ReferenceForceGradient.h',
+            'ReducedGaussianGLE.h',
             'JacobiTurningPoint.h',
             'ZeroEnergyGeodesic.h',
             'ArcTailNewton.h',
