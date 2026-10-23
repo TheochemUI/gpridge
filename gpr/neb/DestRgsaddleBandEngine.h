@@ -25,7 +25,12 @@ namespace detail {
 /// not need dest rgmin.
 class DestRgsaddleBandEngine final : public BandRelaxationEngine {
 public:
-    enum class Method { Fire = 0, Lbfgs = 1, Rtr = 2 };
+    /// Dest band stepper. Ode12r is the adaptive Euler integrator of
+    /// Makri, Ortner and Kermode (2019) on the projected force, one
+    /// band evaluation per trial; Ode12rExp adds the per-image
+    /// exponential metric of Packwood et al. (2016) through
+    /// rgsaddle_band_set_exp_precon (ABI minor 22).
+    enum class Method { Fire = 0, Lbfgs = 1, Rtr = 2, Ode12r = 4, Ode12rExp = 5 };
 
     DestRgsaddleBandEngine() = default;
     ~DestRgsaddleBandEngine() override
@@ -53,8 +58,13 @@ public:
         cfg.tangent = 1;
         cfg.spring = 0;
         cfg.projection = 1;
-        cfg.method =
-            method == Method::Lbfgs ? 1 : (method == Method::Rtr ? 2 : 0);
+        switch (method) {
+        case Method::Lbfgs: cfg.method = 1; break;
+        case Method::Rtr: cfg.method = 2; break;
+        case Method::Ode12r:
+        case Method::Ode12rExp: cfg.method = 4; break;
+        case Method::Fire: cfg.method = 0; break;
+        }
         cfg.spring_k = 0.1;
         cfg.ci_trigger_factor = 0.0;
         cfg.force_tol = 1e-3;
@@ -64,6 +74,16 @@ public:
         if (band_ == nullptr) return false;
         if (client.bandSetForceGate(band_, RGSADDLE_FORCE_MAX_ATOM) !=
             RGSADDLE_OK) {
+            client.bandFree(band_);
+            band_ = nullptr;
+            return false;
+        }
+        // ODE12r-Exp: dest defaults (A = 3, C_stab = 0.1, r_cut = 2 r_nn)
+        // and the energy scale estimated from the band force on the
+        // first step. Refused on single-atom images and by a library
+        // older than ABI minor 22.
+        if (method == Method::Ode12rExp &&
+            client.bandSetExpPrecon(band_, 0.0, 0.0, 0.0, 0.0) != RGSADDLE_OK) {
             client.bandFree(band_);
             band_ = nullptr;
             return false;

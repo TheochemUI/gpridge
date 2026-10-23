@@ -571,6 +571,15 @@ TEST(DestFireEngineTest, ParseBandEngineKind)
     EXPECT_TRUE(
         gpr::neb::GPNEBConfig::parseBandEngineKind("dest-rgsaddle-rtr", kind));
     EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::DestRgsaddleRtr);
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind(
+        "dest-rgsaddle-ode12r", kind));
+    EXPECT_EQ(kind, Kind::DestRgsaddleOde12r);
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::isDestRgsaddleEngine(kind));
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind(
+        "dest-rgsaddle-ode12r-exp", kind));
+    EXPECT_EQ(kind, Kind::DestRgsaddleOde12rExp);
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::isDestRgsaddleEngine(kind));
+    EXPECT_FALSE(gpr::neb::GPNEBConfig::isDestRgsaddleEngine(Kind::DestFire));
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-lbfgs", kind));
     EXPECT_EQ(kind, Kind::DestLbfgs);
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-fire", kind));

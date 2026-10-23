@@ -919,7 +919,22 @@ struct GPNEBConfig {
         DestRgsaddle,
         /// rgsaddle's Riemannian trust region on the band (RTR-tCG).
         DestRgsaddleRtr,
+        /// rgsaddle's ODE12r adaptive Euler integrator on the band
+        /// (Makri, Ortner, Kermode 2019), Euclidean metric.
+        DestRgsaddleOde12r,
+        /// ODE12r with the per-image exponential metric of Packwood
+        /// et al. (2016), ODE12r-Exp.
+        DestRgsaddleOde12rExp,
     };
+
+    /// Whether a band engine kind runs on the dest rgsaddle library.
+    static constexpr bool isDestRgsaddleEngine(BandEngineKind kind) noexcept
+    {
+        return kind == BandEngineKind::DestRgsaddle ||
+               kind == BandEngineKind::DestRgsaddleRtr ||
+               kind == BandEngineKind::DestRgsaddleOde12r ||
+               kind == BandEngineKind::DestRgsaddleOde12rExp;
+    }
 #ifdef USE_RGMIN
     BandEngineKind band_engine = BandEngineKind::DestLbfgs;
 #else
@@ -963,6 +978,14 @@ struct GPNEBConfig {
         }
         if (name == "dest-rgsaddle-rtr") {
             out = BandEngineKind::DestRgsaddleRtr;
+            return true;
+        }
+        if (name == "dest-rgsaddle-ode12r") {
+            out = BandEngineKind::DestRgsaddleOde12r;
+            return true;
+        }
+        if (name == "dest-rgsaddle-ode12r-exp") {
+            out = BandEngineKind::DestRgsaddleOde12rExp;
             return true;
         }
         return false;

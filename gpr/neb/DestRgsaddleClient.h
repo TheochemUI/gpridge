@@ -47,6 +47,12 @@ public:
     int bandSetPositions(Band band, const double* positions);
     int bandReset(Band band);
     int bandSetForceGate(Band band, rgsaddle_force_gate_t gate);
+    /// rgsaddle_band_set_exp_precon (ABI minor 22) is in the library.
+    [[nodiscard]] bool hasBandExpPrecon() const noexcept;
+    /// Per-image exponential metric on the band solver. Nonpositive a,
+    /// c_stab, r_cut_factor take the dest defaults; mu <= 0 is estimated.
+    int bandSetExpPrecon(Band band, double a, double c_stab, double mu,
+                         double r_cut_factor);
     void bandFree(Band band);
 
     SellaMin sellaMinCreate(const rgsaddle_sella_min_config_t* cfg,
@@ -134,6 +140,7 @@ private:
     using band_set_fn = decltype(&rgsaddle_band_set_positions);
     using band_reset_fn = decltype(&rgsaddle_band_reset);
     using band_force_gate_fn = decltype(&rgsaddle_band_set_force_gate);
+    using band_exp_precon_fn = decltype(&rgsaddle_band_set_exp_precon);
     using band_free_fn = decltype(&rgsaddle_band_free);
     using smin_create_fn = decltype(&rgsaddle_sella_min_create);
     using smin_step_fn = decltype(&rgsaddle_sella_min_step);
@@ -160,6 +167,7 @@ private:
     band_set_fn band_set_ = nullptr;
     band_reset_fn band_reset_ = nullptr;
     band_force_gate_fn band_force_gate_ = nullptr;
+    band_exp_precon_fn band_exp_precon_ = nullptr;
     band_free_fn band_free_ = nullptr;
     smin_create_fn smin_create_ = nullptr;
     smin_step_fn smin_step_ = nullptr;
