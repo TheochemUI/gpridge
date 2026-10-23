@@ -17635,7 +17635,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             };
             const double inner_tol =
                 config.gp_local_inner_tol_factor * config.conv_tol;
-            if (band_history_dof != n_active * band_dof) {
+            if (band_history_dof != n_active * band_dof ||
+                !config.gp_local_keep_memory) {
                 band_s_hist.clear();
                 band_y_hist.clear();
                 band_rho_hist.clear();
@@ -17732,36 +17733,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         path.pinFixedAtoms(image.positions);
                     }
                 };
-                // A step that raises the largest surrogate band force by
-                // more than half is halved; one that still does after three
-                // halvings drops the quasi-Newton memory and takes a short
-                // descent. The accepted trial's surrogate values stay cached
-                // for the next iteration.
-                bool accepted = false;
-                for (int halving = 0; halving < 3; ++halving) {
-                    apply_step(step);
-                    refresh();
-                    const Eigen::VectorXd f_trial = band_force();
-                    double trial_worst = 0.0;
-                    for (Eigen::Index a = 0; a < n_active; ++a)
-                        trial_worst = std::max(
-                            trial_worst,
-                            f_trial.segment(a * band_dof, band_dof).norm());
-                    if (!std::isfinite(trial_worst)) break;
-                    if (trial_worst <= 1.5 * worst) {
-                        accepted = true;
-                        break;
-                    }
-                    step *= 0.5;
-                }
-                if (!accepted) {
-                    s_hist.clear();
-                    y_hist.clear();
-                    rho_hist.clear();
-                    step = apply_h0(f);
-                    clip_per_atom(step, 0.25 * max_move);
-                    apply_step(step);
-                }
+                apply_step(step);
                 z_prev = z;
                 f_prev = f;
             }

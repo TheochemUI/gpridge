@@ -847,6 +847,8 @@ struct GPNEBConfig {
     // Measure every interior image of the seeded band before the first
     // relaxation; false starts from the endpoints alone.
     bool gp_local_initial_sweep = true;
+    // Keep the band quasi-Newton memory across outer iterations.
+    bool gp_local_keep_memory = false;
     // Add the local GP residual on top of the baseline.
     bool gp_local_residual = true;
     // Substrate-step and local-polish cycles per outer iteration.
