@@ -12,7 +12,7 @@ index 021d2c0c..0596b455 100644
  
    [[nodiscard]] const UmaConfig &config() const noexcept { return m_config; }
 diff --git a/CppCore/rgpot/rpc/Potentials.capnp b/CppCore/rgpot/rpc/Potentials.capnp
-index cc629498..217bbcd8 100644
+index cc629498..169ab044 100644
 --- a/CppCore/rgpot/rpc/Potentials.capnp
 +++ b/CppCore/rgpot/rpc/Potentials.capnp
 @@ -1974,6 +1974,13 @@ struct MetatomicParams {
@@ -37,10 +37,21 @@ index cc629498..217bbcd8 100644
  }
  
  # @struct GprParams
-@@ -2534,6 +2542,93 @@ struct PotSpec {
+@@ -2534,17 +2542,74 @@ struct PotSpec {
    }
  }
  
+-# @struct PotentialConfig
+-# @brief **rgpot user parameters (extensible, in/out via Cap'n Proto only).**
+-#
+-# This is the single user-facing options carrier for rgpot: pass in to configure
+-# a live Potential (RPC `configure` or in-process apply), and/or round-trip out
+-# when a backend supports get. One schema for wire + embed - no parallel
+-# TOML/JSON/YAML option files for backends.
+-#
+-# Tagged union: exactly one backend's options (or none). Add new arms as new
+-# potentials gain runtime knobs (e.g. metatomic @2 :MetatomicParams).
+-# `calculate` geometry stays on ForceInput; this struct is method/backend setup only.
 +# Native constructor settings use the same defaults as rgpot's C++ configs.
 +# Geometry, species and units remain on ForceInput.
 +struct LennardJonesParams {
@@ -109,29 +120,10 @@ index cc629498..217bbcd8 100644
 +  nwchemRoot @5 :Text;
 +}
 +
-+# A named term may contain another expression or a configured leaf.
-+struct ExprTerm {
-+  name @0 :Text;
-+  pot @1 :PotSpec;
-+}
-+
-+struct ExprParams {
-+  expression @0 :Text;
-+  terms @1 :List(ExprTerm);
-+}
-+
-+struct PotSpec {
-+  union {
-+    expr @0 :ExprParams;
-+    none @1 :Void;
-+    potential @2 :PotentialSpec;
-+  }
-+}
-+
- # @struct PotentialConfig
- # @brief **rgpot user parameters (extensible, in/out via Cap'n Proto only).**
- #
-@@ -2552,8 +2647,17 @@ struct PotentialConfig {
+ struct PotentialConfig {
+   union {
+     none      @0 :Void;         # No backend-specific options (or no-op configure).
+@@ -2552,8 +2617,17 @@ struct PotentialConfig {
      cpmd      @2 :CPMDParams;   # CPMDPot / potserv ... OpenCPMD
      metatomic @4 :MetatomicParams; # MetatomicPot (torch ML models)
      lammps    @5 :LammpsParams;    # lammpc dynlib shim (LAMMPS library API)
@@ -152,7 +144,7 @@ index cc629498..217bbcd8 100644
    # Normalized overlay applied BEFORE the native arm; native settings win.
    common @3 :CommonMethodSpec;
 diff --git a/rgpot-core/schema/Potentials.capnp b/rgpot-core/schema/Potentials.capnp
-index cc629498..217bbcd8 100644
+index cc629498..169ab044 100644
 --- a/rgpot-core/schema/Potentials.capnp
 +++ b/rgpot-core/schema/Potentials.capnp
 @@ -1974,6 +1974,13 @@ struct MetatomicParams {
@@ -177,10 +169,21 @@ index cc629498..217bbcd8 100644
  }
  
  # @struct GprParams
-@@ -2534,6 +2542,93 @@ struct PotSpec {
+@@ -2534,17 +2542,74 @@ struct PotSpec {
    }
  }
  
+-# @struct PotentialConfig
+-# @brief **rgpot user parameters (extensible, in/out via Cap'n Proto only).**
+-#
+-# This is the single user-facing options carrier for rgpot: pass in to configure
+-# a live Potential (RPC `configure` or in-process apply), and/or round-trip out
+-# when a backend supports get. One schema for wire + embed - no parallel
+-# TOML/JSON/YAML option files for backends.
+-#
+-# Tagged union: exactly one backend's options (or none). Add new arms as new
+-# potentials gain runtime knobs (e.g. metatomic @2 :MetatomicParams).
+-# `calculate` geometry stays on ForceInput; this struct is method/backend setup only.
 +# Native constructor settings use the same defaults as rgpot's C++ configs.
 +# Geometry, species and units remain on ForceInput.
 +struct LennardJonesParams {
@@ -249,29 +252,10 @@ index cc629498..217bbcd8 100644
 +  nwchemRoot @5 :Text;
 +}
 +
-+# A named term may contain another expression or a configured leaf.
-+struct ExprTerm {
-+  name @0 :Text;
-+  pot @1 :PotSpec;
-+}
-+
-+struct ExprParams {
-+  expression @0 :Text;
-+  terms @1 :List(ExprTerm);
-+}
-+
-+struct PotSpec {
-+  union {
-+    expr @0 :ExprParams;
-+    none @1 :Void;
-+    potential @2 :PotentialSpec;
-+  }
-+}
-+
- # @struct PotentialConfig
- # @brief **rgpot user parameters (extensible, in/out via Cap'n Proto only).**
- #
-@@ -2552,8 +2647,17 @@ struct PotentialConfig {
+ struct PotentialConfig {
+   union {
+     none      @0 :Void;         # No backend-specific options (or no-op configure).
+@@ -2552,8 +2617,17 @@ struct PotentialConfig {
      cpmd      @2 :CPMDParams;   # CPMDPot / potserv ... OpenCPMD
      metatomic @4 :MetatomicParams; # MetatomicPot (torch ML models)
      lammps    @5 :LammpsParams;    # lammpc dynlib shim (LAMMPS library API)
