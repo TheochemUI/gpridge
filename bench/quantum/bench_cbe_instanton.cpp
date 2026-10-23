@@ -177,7 +177,8 @@ int main(int argc,char** argv){try{
     const double startTemperature=std::min(temperature>=300.?temperature:std::min(300.,.9*crossover),crossover);
     std::vector<double> temperatures{startTemperature};
     while(temperatures.back()>temperature){const double current=temperatures.back();
-        temperatures.push_back(std::max(temperature,current-(current>200.?25.:10.)));
+        const double coolingStep=pathChart=="amplitude"?10.:(current>200.?25.:10.);
+        temperatures.push_back(std::max(temperature,current-coolingStep));
     }
     AmplitudeContinuationResult result;nlohmann::json cooling=nlohmann::json::array();
     double actualTemperature=startTemperature;bool reflected=false;
