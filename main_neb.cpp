@@ -430,6 +430,7 @@ struct CliArgs {
         gpr::neb::GPNEBConfig{}.band_certificate_force_scale;
     bool gp_manifold_chart = false;  // --gp-manifold-chart
     bool gp_nonperiodic = false;
+    bool remove_molecular_rigid_motion = false;  // --molecular-rigid-motion
     double gp_frozen_activation_distance =
         0.0;  // --gp-frozen-activation-distance
     int nn_frozen = 0;
@@ -1086,6 +1087,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use an isolated molecular GP and band independently of the CON vacuum "
      "box. Exclude molecular rigid rotations in dimer searches. Default "
      "false."},
+    {"GP model", "--molecular-rigid-motion <bool>",
+     "Remove whole-molecule translation and rotation from the tangents, "
+     "spring lengths, forces and trial steps of an isolated, fully free "
+     "molecular band. Default false."},
     {"GP model", "--gp-frozen-activation-distance <angstrom>",
      "Radius around the moving atoms within which frozen atoms enter the "
      "kernel. Zero keeps the loader default of 5 A."},
@@ -2108,6 +2113,7 @@ CliArgs parseCli(int argc, char** argv)
     flagFalse("--no-seed-full-chain", a.seed_full_chain);
     strOpt("--gp-model-profile", a.model_profile);
     boolOpt("--gp-nonperiodic", a.gp_nonperiodic);
+    boolOpt("--molecular-rigid-motion", a.remove_molecular_rigid_motion);
     doubleOpt("--gp-frozen-activation-distance",
               a.gp_frozen_activation_distance);
     parser.add(Option("--nn-frozen")
@@ -2400,6 +2406,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("gp_environment_types", cstr(a.gp_environment_types));
     add("gp_population_prior", cstr(a.gp_population_prior));
     add("gp_nonperiodic", bstr(a.gp_nonperiodic));
+    add("molecular_rigid_motion", bstr(a.remove_molecular_rigid_motion));
     add("gp_frozen_activation_distance", dstr(a.gp_frozen_activation_distance));
     add("nn_frozen", std::to_string(a.nn_frozen));
     add("nn_auto", bstr(a.nn_auto));
@@ -3522,7 +3529,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         config.cell.fill(0.0);
     }
     config.remove_molecular_rigid_motion =
-        config.n_atoms >= 2 && !reactant.any_fixed && !product.any_fixed &&
+        cli.remove_molecular_rigid_motion && config.n_atoms >= 2 &&
+        !reactant.any_fixed && !product.any_fixed &&
         !gpr::geometry::cellIsMicLattice(config.cell.data());
     config.moving_atoms.assign(reactant.moving_atoms.size(), 1);
     for (std::size_t i = 0; i < config.moving_atoms.size(); ++i) {
