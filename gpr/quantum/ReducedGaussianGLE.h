@@ -3,11 +3,14 @@
 
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
+#include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
+#include "GaussianTwistedRestriction.h"
+#include "GaussianTwistedTrace.h"
 
 namespace gpr::quantum {
 struct ReducedGaussianGLEResult {
@@ -125,5 +128,82 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
   return {std::move(effective), bathLogAbs, effectiveLogAbs,
           bathLogAbs + effectiveLogAbs, bathNegative, effectiveNegative,
           fullNegative, bathUnresolved, effectiveUnresolved, fullUnresolved};
+}
+
+// Builds the active reactant trace used in a saddle-family rate ratio. The
+// eliminated-bath determinant is reported by the reduction result and cancels
+// only when the same E and C define the saddle and reactant integrations.
+inline gaussian::TwistedTraceResult reducedGaussianGLETrace(
+    const ReducedGaussianGLEResult& reduced, double duration,
+    double unresolvedTolerance = 1e-12) {
+  const Eigen::Index dimension = reduced.effectiveHessian.rows();
+  if (dimension <= 0 || reduced.effectiveHessian.cols() != dimension ||
+      !(duration > 0.) || !std::isfinite(duration) ||
+      !(unresolvedTolerance >= 0.) || !std::isfinite(unresolvedTolerance))
+    throw std::invalid_argument("Finite reduced Gaussian trace and duration required");
+  Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(
+      reduced.effectiveHessian, Eigen::EigenvaluesOnly);
+  if (eigen.info() != Eigen::Success || !eigen.eigenvalues().allFinite())
+    throw std::runtime_error("Reduced Gaussian trace eigensolve failed");
+  gaussian::TwistedTraceResult trace;
+  trace.dimension = dimension;
+  trace.duration = duration;
+  for (double value : eigen.eigenvalues()) {
+    if (std::abs(value) <= unresolvedTolerance *
+            std::max(1., eigen.eigenvalues().cwiseAbs().maxCoeff())) {
+      ++trace.unresolvedSchurEigenvalues;
+      ++trace.inertia.zero;
+    } else {
+      if (value > 0.) ++trace.inertia.positive;
+      else ++trace.inertia.negative;
+    }
+  }
+  if (!trace.unresolvedSchurEigenvalues && !trace.inertia.negative)
+    trace.logAbsNormalizedDet = reduced.effectiveLogAbsDeterminant;
+  return trace;
+}
+
+// Restricts the reduced active ring Hessian to the supplied unit phase plane.
+// The phase normal must lie entirely in the retained active coordinates so
+// its coarea Jacobian is unchanged by bath integration.
+inline gaussian::TwistedRestrictedResult reducedGaussianGLERestrictedTrace(
+    const ReducedGaussianGLEResult& reduced,
+    const Eigen::VectorXd& phaseNormal,
+    double duration,
+    double unresolvedTolerance = 1e-12) {
+  const Eigen::Index fullDimension = reduced.effectiveHessian.rows();
+  if (fullDimension < 2 || reduced.effectiveHessian.cols() != fullDimension ||
+      phaseNormal.size() != fullDimension || !phaseNormal.allFinite() ||
+      std::abs(phaseNormal.squaredNorm()-1.) > 1e-12 ||
+      !(duration > 0.) || !std::isfinite(duration) ||
+      !(unresolvedTolerance >= 0.) || !std::isfinite(unresolvedTolerance))
+    throw std::invalid_argument("Finite reduced Gaussian ring and unit phase normal required");
+  Eigen::HouseholderQR<Eigen::MatrixXd> qr(phaseNormal);
+  Eigen::MatrixXd orthogonal = qr.householderQ() *
+      Eigen::MatrixXd::Identity(fullDimension, fullDimension);
+  const Eigen::MatrixXd tangent = orthogonal.rightCols(fullDimension-1);
+  const Eigen::MatrixXd restricted = tangent.transpose() *
+      reduced.effectiveHessian * tangent;
+  Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(
+      restricted, Eigen::EigenvaluesOnly);
+  if (eigen.info() != Eigen::Success || !eigen.eigenvalues().allFinite())
+    throw std::runtime_error("Reduced restricted Gaussian eigensolve failed");
+  gaussian::TwistedRestrictedResult trace;
+  trace.dimension = fullDimension-1;
+  trace.codimension = 1;
+  trace.duration = duration;
+  double logAbs = 0.;
+  const double scale = std::max(1., eigen.eigenvalues().cwiseAbs().maxCoeff());
+  for (double value : eigen.eigenvalues()) {
+    if (std::abs(value) <= unresolvedTolerance*scale) {
+      ++trace.unresolvedBorderEigenvalues;
+    } else {
+      if (value > 0.) ++trace.inertia.positive;
+      else ++trace.inertia.negative;
+      logAbs += std::log(std::abs(value));
+    }
+  }
+  if (!trace.unresolvedBorderEigenvalues) trace.logAbsNormalizedDet = logAbs;
+  return trace;
 }
 } // namespace gpr::quantum
