@@ -207,12 +207,40 @@ as det(P_yy) det(P_eff). The bath factor cancels from a rate ratio only when
 the same positive E and C are used for reactant and saddle. Geometry-dependent
 bath changes require their determinant and action response in the rate.
 
-=gpr/quantum/ReducedGaussianGLE.h= builds the exact discrete Schur complement
-for a nonuniform active path. Its reduced trace results can be supplied to
-=logImFSaddleFamilyRate= when the phase normal lies in the retained subspace
-and the same bath model describes the reactant and saddle. The determinant
-identity is algebraic verification; it does not qualify a chosen active
-space, harmonic bath, or native material curvature.
+The frequency-diagonal formula assumes equal time steps and the same harmonic
+bath E and coupling C at every bead. For nonuniform Gaussian links, assemble
+the cyclic Hessian directly. Write link i between nodes i and i+1 as
+
+  S_i = 1/2 x_i^T A_i x_i + 1/2 x_(i+1)^T B_i x_(i+1)
+        - x_i^T L_i x_(i+1).
+
+The ring Hessian has diagonal blocks A_i+B_(i-1), upper cyclic blocks -L_i,
+and lower cyclic blocks -L_i^T. Let U be an orthonormal retained spatial basis
+and V its orthogonal complement; apply Q=I_N tensor [U,V] to the full Hessian:
+
+  Q^T K Q = [ K_aa  K_ab ]
+            [ K_ba  K_bb ].
+
+When K_bb is positive definite, exact Gaussian elimination gives
+
+  K_eff = K_aa - K_ab K_bb^(-1) K_ba,
+  det(K) = det(K_bb) det(K_eff),
+  inertia(K) = inertia(K_bb) + inertia(K_eff).
+
+For a phase normal wholly in the retained space, the same factorization holds
+after restricting K_eff to the transverse plane. The determinant normalization
+from the Gaussian links, sum_i log(det L_i), is subtracted from both full and
+restricted log determinants. Unlike the uniform formula above, this segment
+form allows unequal link durations and path-dependent harmonic bath blocks;
+the bath determinant is evaluated and retained separately at each path. It is
+exact for the supplied quadratic link Hessians, not for anharmonic fluctuations
+or unmeasured native curvatures.
+
+=reducePeriodicGaussianGLE= and =reduceGaussianSegmentsGLE= implement these two
+finite-dimensional Schur reductions. Their trace results can be supplied to
+=logImFSaddleFamilyRate= when the phase normal lies in the retained subspace.
+The determinant identity is algebraic verification; it does not qualify a
+chosen active space, Gaussian bath, or native material curvature.
 
 An extended periodic material has a different rigid-mode and volume
 convention from an isolated nonlinear molecule. The molecular six-mode
