@@ -17,7 +17,7 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>17)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude]");
+    if(argc<8||argc>17)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
@@ -30,8 +30,9 @@ int main(int argc,char** argv){try{
         throw std::invalid_argument("Native Jacobian refinement must be explicitly true or false");
     if(searchMethod=="native"&&nativeJacobianRefinement=="false")
         throw std::invalid_argument("Native Jacobian refinement is a surrogate search option");
-    if(pathChart!="reflected"&&pathChart!="amplitude")
-        throw std::invalid_argument("Path chart must be explicitly reflected or amplitude");
+    if(pathChart!="reflected"&&pathChart!="amplitude"&&pathChart!="amplitude-direct")
+        throw std::invalid_argument("Path chart must be explicitly reflected, amplitude, or amplitude-direct");
+    const bool amplitudeChart=pathChart!="reflected";
     if(searchAlgebra!="dense"&&searchAlgebra!="sparse")
         throw std::invalid_argument("Explicit dense or sparse search algebra required");
     if(searchAlgebra=="sparse"&&searchMethod=="native")
@@ -175,10 +176,11 @@ int main(int argc,char** argv){try{
         record["search_profile_scope"]="cumulative path search; excludes physical prefactor";
         record["search_timer_overlap"]="matrix assembly includes GP fits and curvature; preparation and application are components of GP curvature; search solve includes original-matrix residual checks and any solve-triggered dense fallback";
     };
-    const double startTemperature=std::min(temperature>=300.?temperature:std::min(300.,.9*crossover),crossover);
+    const double startTemperature=pathChart=="amplitude-direct"?temperature:
+        std::min(temperature>=300.?temperature:std::min(300.,.9*crossover),crossover);
     std::vector<double> temperatures{startTemperature};
     while(temperatures.back()>temperature){const double current=temperatures.back();
-        const double coolingStep=pathChart=="amplitude"?10.:(current>200.?25.:10.);
+        const double coolingStep=amplitudeChart?10.:(current>200.?25.:10.);
         temperatures.push_back(std::max(temperature,current-coolingStep));
     }
     AmplitudeContinuationResult result;nlohmann::json cooling=nlohmann::json::array();
@@ -189,7 +191,7 @@ int main(int argc,char** argv){try{
         const double current=temperatures[temperatureIndex];
         actualTemperature=current;options.path.duration=1/(kb*current);
         constraints.target.setZero();for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
-        if(pathChart=="amplitude"){
+        if(amplitudeChart){
             result=continuePotentialPathAmplitude(initial,metric,searchPotential,
                 cyclicBoundary,constraints,options);
             if(!result.converged&&hasConvergedAmplitudePath){
@@ -211,7 +213,7 @@ int main(int argc,char** argv){try{
             AmplitudeSample sample;sample.path=std::move(path);result.samples.push_back(std::move(sample));reflected=true;
         }
         nlohmann::json point{{"temperature_K",current},{"converged",result.converged},{"failure",result.failure},
-            {"path_chart",pathChart=="amplitude"?"full-ring amplitude continuation":"time-reflected half ring"},
+            {"path_chart",amplitudeChart?"full-ring amplitude continuation":"time-reflected half ring"},
             {"native_gradient_calls",oracle.gradientCalls()-referenceGradientCalls}};
         if(!result.samples.empty()){
             const auto& solution=result.solution();point["full_force"]=solution.fullForce;
@@ -222,7 +224,7 @@ int main(int argc,char** argv){try{
         appendSearchProfile(point);
         cooling.push_back(point);save("cooling.json",cooling);
         if(!result.converged){
-            if(pathChart=="amplitude"&&temperatureIndex>0){
+            if(amplitudeChart&&temperatureIndex>0){
                 const double previous=temperatures[temperatureIndex-1];
                 const double step=previous-current;
                 if(step>0.25){
@@ -234,7 +236,7 @@ int main(int argc,char** argv){try{
             break;
         }
         initial=result.solution().path;
-        if(pathChart=="amplitude")hasConvergedAmplitudePath=true;
+        if(amplitudeChart)hasConvergedAmplitudePath=true;
         if(pathChart=="reflected")options.upperFactor=1.25;
         ++temperatureIndex;
     }
