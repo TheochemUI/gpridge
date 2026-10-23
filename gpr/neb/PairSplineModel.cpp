@@ -394,6 +394,54 @@ void PairSplineModel::loadCoordinates(const Eigen::VectorXd& x) const
     std::copy(x.data(), x.data() + nm3, xall_.data());
 }
 
+void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
+                               double& e, double* gp) const
+{
+    if (begin >= end || table_.empty()) return;
+    const double* X = xall_.data();
+    const int* oi = list.oi.data();
+    const int* oj = list.oj.data();
+    const double* sx = list.sx.data();
+    const double* sy = list.sy.data();
+    const double* sz = list.sz.data();
+    const double* coef = table_.front().data();
+    const int n_intervals = static_cast<int>(table_.size());
+    const int nm3 = static_cast<int>(3 * n_moving_);
+    const double rmin2 = r_min_ * r_min_, rcut2 = r_cut_ * r_cut_;
+    const double r_min = r_min_, inv_h = 1.0 / h_;
+    double esum = 0.0;
+    for (std::size_t k = begin; k < end; ++k) {
+        const int a = oi[k];
+        const int b = oj[k];
+        const double dx = X[a] - X[b] + sx[k];
+        const double dy = X[a + 1] - X[b + 1] + sy[k];
+        const double dz = X[a + 2] - X[b + 2] + sz[k];
+        const double r2 = dx * dx + dy * dy + dz * dz;
+        if (r2 < rmin2 || r2 >= rcut2) continue;
+        const double r = std::sqrt(r2);
+        const double t = (r - r_min) * inv_h;
+        const int idx = static_cast<int>(t);
+        if (t < 0.0 || idx >= n_intervals) continue;
+        const double v = t - static_cast<double>(idx);
+        const double* c = coef + 4 * idx;
+        esum += c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+        if (!gp) continue;
+        const double s = (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h / r;
+        const double gx = s * dx, gy = s * dy, gz = s * dz;
+        double* gi = gp + a;
+        gi[0] += gx;
+        gi[1] += gy;
+        gi[2] += gz;
+        if (b < nm3) {
+            double* gj = gp + b;
+            gj[0] -= gx;
+            gj[1] -= gy;
+            gj[2] -= gz;
+        }
+    }
+    e += esum;
+}
+
 double PairSplineModel::energy(const Eigen::VectorXd& x,
                                Eigen::VectorXd* gradient, int slot) const
 {
