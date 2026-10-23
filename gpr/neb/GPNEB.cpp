@@ -17247,6 +17247,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             n_atoms, config.frozen_positions, config.cell, r_min,
             config.gp_local_pair_cutoff, pair_spacing);
         pair->setNoise(config.gp_local_noise, config.gp_local_noise);
+        if (config.gp_local_pair_split > 0.0)
+            pair->setTailSplit(config.gp_local_pair_split,
+                               config.gp_local_pair_tail_refresh);
     }
     // Substrate Hessian of each image at its own geometry, refreshed when
     // the image moves past gp_local_far_refresh or the baseline is refitted.
