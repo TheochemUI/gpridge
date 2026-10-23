@@ -279,6 +279,7 @@ struct CliArgs {
     int gp_local_cycles = 2;             // --gp-local-cycles
     double gp_local_far_trust = 0.5;     // --gp-local-far-trust
     bool gp_local_residual = true;       // --gp-local-residual
+    bool gp_local_keep_memory = false;  // --gp-local-keep-memory
     bool gp_local_initial_sweep = true;  // --gp-local-initial-sweep
     double gp_local_inner_tol = 0.3;     // --gp-local-inner-tol
     double gp_local_far_refresh = 0.05;  // --gp-local-far-refresh
