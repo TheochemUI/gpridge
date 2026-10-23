@@ -233,7 +233,7 @@ trust metric, and training-chain seeding.
 | `--gp-local-batch-max <N>` | int | 3 | `gp_local`: largest batch. |
 | `--gp-local-sweep-images <N>` | int | 0 | `gp_local`: bands with at most `N` interior images measure all of them each round. |
 | `--gp-local-jacobi <bool>` | bool | false | `gp_local`: scale the local block of the band step by the inverse diagonal of the baseline Hessian. |
-| `--gp-local-grow-radius <angstrom>` | float | 3 | `gp_local`: neighbour radius that grows the local set after three stalled relaxation rounds; 0 never grows it. |
+| `--gp-local-grow-radius <angstrom>` | float | 3 | `gp_local`: neighbour radius of the shell that moves with the local atoms in the local phase; three stalled relaxation rounds widen it by the same amount, twice at most. 0 keeps the phase set to the local atoms. |
 | `--gp-local-safeguard <bool>` | bool | true | `gp_local`: halve a band step that raises the largest surrogate force by more than half. |
 | `--gp-local-keep-memory <bool>` | bool | true | `gp_local`: keep the band quasi-Newton memory across outer iterations until the models are refitted. |
 | `--gp-local-phase <bool>` | bool | true | `gp_local`: once the substrate force of a round is under the round tolerance, hold the far atoms still and finish the local atoms on the pairs that touch them alone. |

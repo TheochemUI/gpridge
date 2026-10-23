@@ -17213,13 +17213,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     std::vector<Eigen::Index> phase_dofs, outside_dofs;
     std::vector<Eigen::Index> shell_atoms;
     std::vector<Eigen::Index> far_pos(static_cast<std::size_t>(band_dof), -1);
+    // Shell radius of the phase set; stalled rounds widen it.
+    double phase_radius = config.gp_local_grow_radius;
     auto build_phase_set = [&]() {
         phase_dofs = local_dofs;
-        if (atomic && config.gp_local_grow_radius > 0.0) {
+        if (atomic && phase_radius > 0.0) {
             const auto grown = detail::selectLocalPolishDofs(
                 path.image(0).positions, path.image(n_images - 1).positions,
                 config.gp_local_fraction,
-                std::max(config.gp_local_radius, config.gp_local_grow_radius));
+                std::max(config.gp_local_radius, phase_radius));
             phase_dofs.insert(phase_dofs.end(), grown.begin(), grown.end());
             std::sort(phase_dofs.begin(), phase_dofs.end());
             phase_dofs.erase(std::unique(phase_dofs.begin(), phase_dofs.end()),
@@ -17670,7 +17672,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     Eigen::Index band_history_dof = -1;
     double h0_local = 0.05;
     int stall_rounds = 0;
-    bool local_grown = false;
+    int grows = 0;
     double initial_max_force = 0.0;
     double local_fit_seconds = 0.0, local_polish_seconds = 0.0;
     double measure_seconds = 0.0;
@@ -18111,27 +18113,22 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             if (stalled && df > 0)
                 own_far_factor[static_cast<std::size_t>(round_worst_image)] = 1;
             stall_rounds = stalled ? stall_rounds + 1 : 0;
-            if (stalled && stall_rounds >= 3 && !local_grown && atomic &&
+            if (stalled && stall_rounds >= 3 && grows < 2 && atomic &&
                 config.gp_local_grow_radius > 0.0) {
-                local_dofs = detail::selectLocalPolishDofs(
-                    path.image(0).positions, path.image(n_images - 1).positions,
-                    config.gp_local_fraction,
-                    std::max(config.gp_local_radius, config.gp_local_grow_radius));
-                split_dofs();
+                // Atoms that respond anharmonically leave the quadratic
+                // substrate model by joining the phase set, whose shell
+                // widens by one grow radius; the residual model keeps its
+                // dofs, so the substrate factor keeps its shape.
+                phase_radius += config.gp_local_grow_radius;
                 build_phase_set();
-                local_grown = true;
-                // The substrate block changed shape: its factor is rebuilt
-                // with the baseline whether or not new data arrived.
-                pair_dirty = true;
-                far_hessian_ready = false;
-                for (auto& at: image_far_at) at.resize(0);
-                std::fill(own_far_factor.begin(), own_far_factor.end(), 0);
-                refit_models();
-                band_history_dof = -1;
+                ++grows;
+                stall_rounds = 0;
+                if (far_hessian_ready) factor_far_hessian();
                 ++model_epoch;
                 if (config.verbose)
                     neb_log() << "[gp_local] grow outer=" << outer
-                              << " dofs=" << d << " far=" << df << "\n";
+                              << " phase_radius=" << phase_radius
+                              << " phase_dofs=" << phase_dofs.size() << "\n";
             }
             if (config.verbose && n_active > 0) {
                 double worst_local = 0.0, worst_far = 0.0;
