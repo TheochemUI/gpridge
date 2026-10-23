@@ -112,6 +112,13 @@ void PairSplineModel::setPrior(double weight_sigma, double curvature_sigma)
     prior_curvature_ = std::max(curvature_sigma, 1e-8);
 }
 
+void PairSplineModel::setTailSplit(double split, double refresh)
+{
+    split_ = (split > r_min_ && split + skin_ < r_cut_) ? split : 0.0;
+    tail_refresh_ = std::max(refresh, 0.0);
+    for (auto& list: lists_) list.positions.resize(0);
+}
+
 void PairSplineModel::basis(double r, int& first, double* b, double* db,
                             double* d2b) const
 {
@@ -213,6 +220,22 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         }
     }
     list.positions = x;
+    list.near.clear();
+    list.tail.clear();
+    list.tail_fit = -1;
+    if (split_ > 0.0) {
+        const double near2 = (split_ + skin_) * (split_ + skin_);
+        for (int k = 0; k < static_cast<int>(list_.size()); ++k) {
+            const auto& p = list_[static_cast<std::size_t>(k)];
+            const double* xi = xp + 3 * p.i;
+            const double* xj = p.frozen ? fp + 3 * p.j : xp + 3 * p.j;
+            const double dx = xi[0] - xj[0] + p.shift[0];
+            const double dy = xi[1] - xj[1] + p.shift[1];
+            const double dz = xi[2] - xj[2] + p.shift[2];
+            if (dx * dx + dy * dy + dz * dz < near2) list.near.push_back(k);
+            else list.tail.push_back(k);
+        }
+    }
     ++list_builds_;
     list_seconds_ +=
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
@@ -324,6 +347,7 @@ bool PairSplineModel::fit()
     weights_ = ldlt.solve(rhs);
     if (!weights_.allFinite()) return false;
     ready_ = true;
+    ++fit_count_;
     tabulate();
     const Eigen::VectorXd w = weights_.tail(n_basis_);
     const double ss = sum_g2_ - 2.0 * w.dot(gty_) + w.dot(gtg * w);
@@ -339,12 +363,66 @@ double PairSplineModel::energy(const Eigen::VectorXd& x,
 {
     if (gradient) gradient->setZero(x.size());
     if (!ready_ || x.size() != 3 * n_moving_) return 0.0;
-    const auto& list_ = ensureList(x, slot).pairs;
-    double e = weights_(0);
+    List& list = ensureList(x, slot);
+    const auto& list_ = list.pairs;
     const double* xp = x.data();
     const double* fp = frozen_.data();
-    double* gp = gradient ? gradient->data() : nullptr;
     const double rmin2 = r_min_ * r_min_, rcut2 = r_cut_ * r_cut_;
+    auto accumulate = [&](const Pair& p, double& e, double* gp) {
+        const double* xi = xp + 3 * p.i;
+        const double* xj = p.frozen ? fp + 3 * p.j : xp + 3 * p.j;
+        const double dx = xi[0] - xj[0] + p.shift[0];
+        const double dy = xi[1] - xj[1] + p.shift[1];
+        const double dz = xi[2] - xj[2] + p.shift[2];
+        const double r2 = dx * dx + dy * dy + dz * dz;
+        if (r2 < rmin2 || r2 >= rcut2) return;
+        const double r = std::sqrt(r2);
+        double phi, dphi, d2phi;
+        if (!lookup(r, phi, dphi, d2phi)) return;
+        e += phi;
+        if (gp) {
+            const double s = dphi / r;
+            const double gx = s * dx, gy = s * dy, gz = s * dz;
+            double* gi = gp + 3 * p.i;
+            gi[0] += gx;
+            gi[1] += gy;
+            gi[2] += gz;
+            if (!p.frozen) {
+                double* gj = gp + 3 * p.j;
+                gj[0] -= gx;
+                gj[1] -= gy;
+                gj[2] -= gz;
+            }
+        }
+    };
+    if (split_ > 0.0) {
+        // Tail pairs change slowly: their sum is refreshed only after an atom
+        // moved past the refresh distance or the weights changed.
+        bool stale = list.tail_fit != fit_count_ ||
+                     list.tail_positions.size() != x.size() ||
+                     (gradient && list.tail_gradient.size() != x.size());
+        if (!stale) {
+            for (Eigen::Index i = 0; i < n_moving_ && !stale; ++i)
+                stale = (x.segment<3>(3 * i) - list.tail_positions.segment<3>(3 * i))
+                            .squaredNorm() > tail_refresh_ * tail_refresh_;
+        }
+        if (stale) {
+            list.tail_energy = 0.0;
+            list.tail_gradient.setZero(x.size());
+            for (const int k: list.tail)
+                accumulate(list_[static_cast<std::size_t>(k)], list.tail_energy,
+                           list.tail_gradient.data());
+            list.tail_positions = x;
+            list.tail_fit = fit_count_;
+        }
+        double e = weights_(0) + list.tail_energy;
+        if (gradient) *gradient = list.tail_gradient;
+        double* gp = gradient ? gradient->data() : nullptr;
+        for (const int k: list.near) accumulate(list_[static_cast<std::size_t>(k)], e, gp);
+        return e;
+    }
+    double e = weights_(0);
+    double* gp = gradient ? gradient->data() : nullptr;
     for (const auto& p: list_) {
         const double* xi = xp + 3 * p.i;
         const double* xj = p.frozen ? fp + 3 * p.j : xp + 3 * p.j;
