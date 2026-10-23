@@ -17429,13 +17429,32 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             gp.condition();
         }
     };
+    // A measurement joins the baseline fit while the baseline still misses
+    // its forces by more than a twentieth of the tolerance anywhere; once
+    // the pair function is pinned down, new points only feed the residual.
+    bool pair_dirty = true;
+    int pair_skipped = 0;
     auto record = [&](const Eigen::VectorXd& x, double energy,
                       const Eigen::VectorXd& gradient, int slot) {
         raw.push_back({x, energy, gradient, slot});
         while (static_cast<int>(raw.size()) > config.gp_local_window)
             raw.pop_front();
         const auto t0 = std::chrono::steady_clock::now();
-        if (pair) pair->observe(x, energy, gradient, slot);
+        if (pair) {
+            bool needed = true;
+            if (pair->ready() && pair->observations() >= 4) {
+                Eigen::VectorXd g;
+                (void)pair->energy(x, &g, slot);
+                const double miss = (gradient - g).lpNorm<Eigen::Infinity>();
+                needed = !(miss < 0.05 * config.conv_tol);
+            }
+            if (needed) {
+                pair->observe(x, energy, gradient, slot);
+                pair_dirty = true;
+            } else {
+                ++pair_skipped;
+            }
+        }
         observe_seconds +=
             std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
                 .count();
@@ -17444,15 +17463,22 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         residual_targets(raw.back(), e, g);
         gp.add(x, e, g);
     };
-    // Fit the baseline, refresh the substrate Hessian and rebuild the
-    // residual model on the new baseline.
+    // Fit the baseline when it has new data, refresh the substrate Hessian
+    // and rebuild the residual model on the new baseline. Returns whether
+    // the baseline changed.
     auto refit_models = [&]() {
-        if (pair && pair->fit()) factor_far_hessian();
+        bool changed = false;
+        if (pair && pair_dirty && pair->fit()) {
+            factor_far_hessian();
+            pair_dirty = false;
+            changed = true;
+        }
         const auto t0 = std::chrono::steady_clock::now();
         rebuild_gp();
         gp_seconds +=
             std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
                 .count();
+        return changed;
     };
 
     struct Measurement {
@@ -17616,11 +17642,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             const bool scheduled = config.gp_local_refit_every > 0 &&
                                    outer % config.gp_local_refit_every == 0;
             if (scheduled) {
-                refit_models();
-                // The surrogate changed; the band memory is stale.
-                band_s_hist.clear();
-                band_y_hist.clear();
-                band_rho_hist.clear();
+                if (refit_models()) {
+                    // The surrogate changed; the band memory is stale.
+                    band_s_hist.clear();
+                    band_y_hist.clear();
+                    band_rho_hist.clear();
+                }
             } else {
                 gp.condition();
                 ++result.fixed_theta_refreshes;
@@ -18237,6 +18264,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     if (config.verbose) {
         neb_log() << "[gp_local] summary dofs=" << d
                   << " polish_steps=" << polish_steps_total
+                  << " pair_skipped=" << pair_skipped
                   << " fit_seconds=" << local_fit_seconds
                   << " polish_seconds=" << local_polish_seconds
                   << " measure_seconds=" << measure_seconds
