@@ -6,5 +6,6 @@ and an adaptive step, one band evaluation per trial whether or not the
 trial is kept. The `-exp` variant installs the per-image exponential
 metric of Packwood et al. (J. Chem. Phys. 144, 164109, 2016) through
 `rgsaddle_band_set_exp_precon` (rgsaddle ABI minor 22), with the energy
-scale estimated from the band force on the first step. Both need
-`--rgsaddle-library`.
+scale estimated from the band force on the first step. Both need the
+library path, from `--rgsaddle-library` or, when the flag is absent,
+from the `RGSADDLE_LIBRARY` environment variable.
