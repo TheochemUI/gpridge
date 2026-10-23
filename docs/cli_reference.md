@@ -217,6 +217,8 @@ trust metric, and training-chain seeding.
 | `--gp-local-radius <angstrom>` | float | 0 | `gp_local`: moving atoms within this distance of a selected atom join that set. |
 | `--gp-local-window <N>` | int | 16 | `gp_local`: retained observations in the residual model. |
 | `--gp-local-trust <angstrom>` | float | 0.3 | `gp_local`: largest displacement of an image's local atoms from its last measurement during one relaxation; the measured energy error adapts it. |
+| `--gp-local-pair-split <angstrom>` | float | 7 | `gp_local`: baseline pairs beyond this distance are summed only after an atom moved past the tail refresh distance; 0 sums every pair on every call. |
+| `--gp-local-pair-tail-refresh <angstrom>` | float | 0.005 | `gp_local`: atom displacement that refreshes the baseline tail sum. |
 | `--gp-local-far-trust <angstrom>` | float | 0.5 | `gp_local`: the same bound on the remaining coordinates. |
 | `--gp-local-inner-max <N>` | int | 20 | `gp_local`: band quasi-Newton iterations per relaxation round. |
 | `--gp-local-inner-tol <factor>` | float | 0.3 | `gp_local`: surrogate band force, as a fraction of the convergence force, at which a relaxation round stops. |
