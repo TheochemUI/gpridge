@@ -851,7 +851,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "is linked), dest-fire (dest rgmin FIRE2), dest-rgsaddle (dest "
      "rgsaddle BandSession, needs --rgsaddle-library), dest-rgsaddle-rtr "
      "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
-     "library), or internal-lbfgs (parity harness)."},
+     "library), dest-rgsaddle-ode12r (rgsaddle ODE12r adaptive Euler on "
+     "the band force, one band evaluation per trial), "
+     "dest-rgsaddle-ode12r-exp (ODE12r with the per-image exponential "
+     "metric), or internal-lbfgs (parity harness)."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-max-move <A>",
      "Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted "
      "Matter displacement. Default 0.1."},
@@ -3481,7 +3484,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
                                                     config.band_engine)) {
         std::cerr
             << "unknown --neb-band-engine: " << cli.band_engine
-            << R"( (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-rgsaddle-rtr))"
+            << R"( (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-rgsaddle-rtr|dest-rgsaddle-ode12r|dest-rgsaddle-ode12r-exp))"
             << '\n';
         std::exit(1);
     }

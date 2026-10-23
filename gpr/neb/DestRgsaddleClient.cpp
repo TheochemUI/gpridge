@@ -32,6 +32,7 @@ void DestRgsaddleClient::unload() noexcept
     band_set_ = nullptr;
     band_reset_ = nullptr;
     band_force_gate_ = nullptr;
+    band_exp_precon_ = nullptr;
     band_free_ = nullptr;
     smin_create_ = nullptr;
     smin_step_ = nullptr;
@@ -93,6 +94,9 @@ bool DestRgsaddleClient::load(const std::string& path)
         reinterpret_cast<band_reset_fn>(dlsym(lib_, "rgsaddle_band_reset"));
     band_force_gate_ = reinterpret_cast<band_force_gate_fn>(
         dlsym(lib_, "rgsaddle_band_set_force_gate"));
+    // ABI minor 22; optional, older libraries lack it.
+    band_exp_precon_ = reinterpret_cast<band_exp_precon_fn>(
+        dlsym(lib_, "rgsaddle_band_set_exp_precon"));
     band_free_ =
         reinterpret_cast<band_free_fn>(dlsym(lib_, "rgsaddle_band_free"));
     smin_create_ = reinterpret_cast<smin_create_fn>(
@@ -197,6 +201,19 @@ int DestRgsaddleClient::bandSetForceGate(Band band, rgsaddle_force_gate_t gate)
 {
     if (!loaded() || band == nullptr) return RGSADDLE_NULL_BAND;
     return band_force_gate_(band, gate);
+}
+
+bool DestRgsaddleClient::hasBandExpPrecon() const noexcept
+{
+    return loaded() && band_exp_precon_ != nullptr;
+}
+
+int DestRgsaddleClient::bandSetExpPrecon(Band band, double a, double c_stab,
+                                         double mu, double r_cut_factor)
+{
+    if (!loaded() || band == nullptr) return RGSADDLE_NULL_BAND;
+    if (band_exp_precon_ == nullptr) return RGSADDLE_INVALID_PARAMETER;
+    return band_exp_precon_(band, a, c_stab, mu, r_cut_factor);
 }
 
 void DestRgsaddleClient::bandFree(Band band)

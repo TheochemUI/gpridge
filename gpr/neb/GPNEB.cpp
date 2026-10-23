@@ -9574,8 +9574,7 @@ GPNEBResult runGpOieNeb(
     detail::DestRgsaddleBandEngine dest_rgsaddle_engine;
     GprRgsaddleUser dest_rgsaddle_user;
     const bool use_dest_rgsaddle =
-        config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle ||
-        config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddleRtr;
+        GPNEBConfig::isDestRgsaddleEngine(config.band_engine);
     if (use_dest_rgsaddle) {
         if (config.rgsaddle_library.empty() ||
             !dest_rgsaddle_client.load(config.rgsaddle_library)) {
@@ -9600,12 +9599,22 @@ GPNEBResult runGpOieNeb(
             std::copy(p.data(), p.data() + dof,
                       packed.begin() + static_cast<std::ptrdiff_t>(i) * dof);
         }
-        if (!dest_rgsaddle_engine.bind(
-                dest_rgsaddle_client, n_im, dof / 3, packed.data(),
-                config.band_engine ==
-                        GPNEBConfig::BandEngineKind::DestRgsaddleRtr
-                    ? detail::DestRgsaddleBandEngine::Method::Rtr
-                    : detail::DestRgsaddleBandEngine::Method::Fire)) {
+        detail::DestRgsaddleBandEngine::Method dest_method =
+            detail::DestRgsaddleBandEngine::Method::Fire;
+        switch (config.band_engine) {
+        case GPNEBConfig::BandEngineKind::DestRgsaddleRtr:
+            dest_method = detail::DestRgsaddleBandEngine::Method::Rtr;
+            break;
+        case GPNEBConfig::BandEngineKind::DestRgsaddleOde12r:
+            dest_method = detail::DestRgsaddleBandEngine::Method::Ode12r;
+            break;
+        case GPNEBConfig::BandEngineKind::DestRgsaddleOde12rExp:
+            dest_method = detail::DestRgsaddleBandEngine::Method::Ode12rExp;
+            break;
+        default: break;
+        }
+        if (!dest_rgsaddle_engine.bind(dest_rgsaddle_client, n_im, dof / 3,
+                                       packed.data(), dest_method)) {
             neb_log() << "dest-rgsaddle bind refused\n";
             return std::move(result);
         }
@@ -9634,8 +9643,7 @@ GPNEBResult runGpOieNeb(
         return std::move(result);
     }
     detail::BandRelaxationEngine& band_stepper =
-        (config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddle ||
-         config.band_engine == GPNEBConfig::BandEngineKind::DestRgsaddleRtr)
+        use_dest_rgsaddle
             ? static_cast<detail::BandRelaxationEngine&>(dest_rgsaddle_engine)
             : static_cast<detail::BandRelaxationEngine&>(band_optimizer);
 #endif

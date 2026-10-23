@@ -1,8 +1,8 @@
 [wrap-git]
 directory = rgsaddle-headers
 url = https://github.com/OmniPotentRPC/rgsaddle.git
-# Main ABI layouts with additive geometry session declarations.
-revision = fd8fb3d13dcb75a35066222d2496ea0525b727d1
+# ABI minor 22: the ODE12r band stepper and rgsaddle_band_set_exp_precon.
+revision = 1c376a212616a2165ff8834cec3a16042b96b506
 depth = 1
 patch_directory = rgsaddle-headers
 
