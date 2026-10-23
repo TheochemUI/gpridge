@@ -18120,6 +18120,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 split_dofs();
                 build_phase_set();
                 local_grown = true;
+                // The substrate block changed shape: its factor is rebuilt
+                // with the baseline whether or not new data arrived.
+                pair_dirty = true;
+                far_hessian_ready = false;
                 for (auto& at: image_far_at) at.resize(0);
                 std::fill(own_far_factor.begin(), own_far_factor.end(), 0);
                 refit_models();
