@@ -1123,6 +1123,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-inner-tol <factor>",
      "gp_local: surrogate band force at which a relaxation round stops, as a "
      "fraction of the convergence force. Default 0.3."},
+    {"GP model", "--gp-local-keep-memory <bool>",
+     "gp_local: keep the band quasi-Newton memory across outer iterations. "
+     "Default false."},
     {"GP model", "--gp-local-residual <bool>",
      "gp_local: add the local GP residual on top of the pair baseline. "
      "Default true."},
@@ -1987,6 +1990,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--gp-local-cycles", a.gp_local_cycles);
     doubleOpt("--gp-local-far-trust", a.gp_local_far_trust);
     boolOpt("--gp-local-residual", a.gp_local_residual);
+    boolOpt("--gp-local-keep-memory", a.gp_local_keep_memory);
     boolOpt("--gp-local-initial-sweep", a.gp_local_initial_sweep);
     doubleOpt("--gp-local-inner-tol", a.gp_local_inner_tol);
     doubleOpt("--gp-local-far-refresh", a.gp_local_far_refresh);
@@ -3398,6 +3402,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_cycles = cli.gp_local_cycles;
     config.gp_local_far_trust = cli.gp_local_far_trust;
     config.gp_local_residual = cli.gp_local_residual;
+    config.gp_local_keep_memory = cli.gp_local_keep_memory;
     config.gp_local_initial_sweep = cli.gp_local_initial_sweep;
     config.gp_local_inner_tol_factor = cli.gp_local_inner_tol;
     config.gp_local_far_refresh = cli.gp_local_far_refresh;
