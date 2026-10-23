@@ -182,7 +182,8 @@ int main(int argc,char** argv){try{
     }
     AmplitudeContinuationResult result;nlohmann::json cooling=nlohmann::json::array();
     double actualTemperature=startTemperature;bool reflected=false;
-    for(const double current:temperatures){
+    for(std::size_t temperatureIndex=0;temperatureIndex<temperatures.size();++temperatureIndex){
+        const double current=temperatures[temperatureIndex];
         actualTemperature=current;options.path.duration=1/(kb*current);
         constraints.target.setZero();for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
         if(pathChart=="amplitude"){
@@ -211,7 +212,18 @@ int main(int argc,char** argv){try{
         }
         appendSearchProfile(point);
         cooling.push_back(point);save("cooling.json",cooling);
-        if(!result.converged)break;
+        if(!result.converged){
+            if(pathChart=="amplitude"&&temperatureIndex>0){
+                const double previous=temperatures[temperatureIndex-1];
+                const double step=previous-current;
+                if(step>0.25){
+                    temperatures.insert(temperatures.begin()+temperatureIndex,current);
+                    temperatures[temperatureIndex]=current+0.5*step;
+                    continue;
+                }
+            }
+            break;
+        }
         initial=result.solution().path;
         if(pathChart=="reflected")options.upperFactor=1.25;
     }
