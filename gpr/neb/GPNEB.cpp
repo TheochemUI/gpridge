@@ -17696,36 +17696,69 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     step = apply_h0(f);
                 }
                 clip_per_atom(step, max_move);
-                for (Eigen::Index a = 0; a < n_active; ++a) {
-                    const int i = active[static_cast<std::size_t>(a)];
-                    Image& image = path.image(i);
-                    Eigen::VectorXd target =
-                        z.segment(a * band_dof, band_dof) +
-                        step.segment(a * band_dof, band_dof);
-                    // Trust spheres about the measurement: the local subspace
-                    // by the adapted radius, the substrate by its own.
-                    const auto& anc = anchor[static_cast<std::size_t>(i)];
-                    const double trust =
-                        meas[static_cast<std::size_t>(i)].trust;
-                    Eigen::VectorXd disp = gather(target, local_dofs) - anc;
-                    const double dn = disp.norm();
-                    if (dn > trust && dn > 0.0)
-                        scatter(anc + disp * (trust / dn), local_dofs, target);
-                    const auto& m = meas[static_cast<std::size_t>(i)];
-                    if (df > 0 && m.have && config.gp_local_far_trust > 0.0) {
-                        const Eigen::VectorXd far_anchor =
-                            gather(m.positions, far_dofs);
-                        Eigen::VectorXd far_disp =
-                            gather(target, far_dofs) - far_anchor;
-                        const double fn = far_disp.norm();
-                        if (fn > config.gp_local_far_trust)
-                            scatter(
-                                far_anchor +
-                                    far_disp * (config.gp_local_far_trust / fn),
-                                far_dofs, target);
+                // Trust spheres about the measurement bound the move: the
+                // local subspace by the adapted radius, the substrate by
+                // its own.
+                auto apply_step = [&](const Eigen::VectorXd& delta) {
+                    for (Eigen::Index a = 0; a < n_active; ++a) {
+                        const int i = active[static_cast<std::size_t>(a)];
+                        Image& image = path.image(i);
+                        Eigen::VectorXd target =
+                            z.segment(a * band_dof, band_dof) +
+                            delta.segment(a * band_dof, band_dof);
+                        const auto& anc = anchor[static_cast<std::size_t>(i)];
+                        const double trust =
+                            meas[static_cast<std::size_t>(i)].trust;
+                        Eigen::VectorXd disp = gather(target, local_dofs) - anc;
+                        const double dn = disp.norm();
+                        if (dn > trust && dn > 0.0)
+                            scatter(anc + disp * (trust / dn), local_dofs,
+                                    target);
+                        const auto& m = meas[static_cast<std::size_t>(i)];
+                        if (df > 0 && m.have &&
+                            config.gp_local_far_trust > 0.0) {
+                            const Eigen::VectorXd far_anchor =
+                                gather(m.positions, far_dofs);
+                            Eigen::VectorXd far_disp =
+                                gather(target, far_dofs) - far_anchor;
+                            const double fn = far_disp.norm();
+                            if (fn > config.gp_local_far_trust)
+                                scatter(far_anchor +
+                                            far_disp *
+                                                (config.gp_local_far_trust / fn),
+                                        far_dofs, target);
+                        }
+                        image.positions = target;
+                        path.pinFixedAtoms(image.positions);
                     }
-                    image.positions = target;
-                    path.pinFixedAtoms(image.positions);
+                };
+                // A step that raises the largest surrogate band force is
+                // halved; one that still raises it after three halvings
+                // drops the quasi-Newton memory and takes a short descent.
+                bool accepted = false;
+                for (int halving = 0; halving < 3; ++halving) {
+                    apply_step(step);
+                    refresh();
+                    const Eigen::VectorXd f_trial = band_force();
+                    double trial_worst = 0.0;
+                    for (Eigen::Index a = 0; a < n_active; ++a)
+                        trial_worst = std::max(
+                            trial_worst,
+                            f_trial.segment(a * band_dof, band_dof).norm());
+                    if (!std::isfinite(trial_worst)) break;
+                    if (trial_worst <= worst) {
+                        accepted = true;
+                        break;
+                    }
+                    step *= 0.5;
+                }
+                if (!accepted) {
+                    s_hist.clear();
+                    y_hist.clear();
+                    rho_hist.clear();
+                    step = apply_h0(f);
+                    clip_per_atom(step, 0.25 * max_move);
+                    apply_step(step);
                 }
                 z_prev = z;
                 f_prev = f;
