@@ -277,6 +277,8 @@ struct CliArgs {
     double gp_local_pair_cutoff = 9.5;   // --gp-local-pair-cutoff
     double gp_local_pair_spacing = 0.0;  // --gp-local-pair-spacing
     int gp_local_cycles = 2;             // --gp-local-cycles
+    double gp_local_pair_split = 7.0;   // --gp-local-pair-split
+    double gp_local_pair_tail_refresh = 0.005;  // --gp-local-pair-tail-refresh
     double gp_local_far_trust = 0.5;     // --gp-local-far-trust
     bool gp_local_residual = true;       // --gp-local-residual
     bool gp_local_keep_memory = false;  // --gp-local-keep-memory
@@ -1119,6 +1121,13 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-cycles <N>",
      "gp_local: substrate-step and local-polish cycles per outer iteration. "
      "Default 2."},
+    {"GP model", "--gp-local-pair-split <angstrom>",
+     "gp_local: baseline pairs beyond this distance are summed only after an "
+     "atom moved past the tail refresh distance; 0 sums every pair on every "
+     "call. Default 7."},
+    {"GP model", "--gp-local-pair-tail-refresh <angstrom>",
+     "gp_local: atom displacement that refreshes the baseline tail sum. "
+     "Default 0.005."},
     {"GP model", "--gp-local-far-trust <angstrom>",
      "gp_local: trust radius of one substrate step in the far subspace. "
      "Default 0.5."},
@@ -2016,6 +2025,8 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-local-pair-cutoff", a.gp_local_pair_cutoff);
     doubleOpt("--gp-local-pair-spacing", a.gp_local_pair_spacing);
     intOpt("--gp-local-cycles", a.gp_local_cycles);
+    doubleOpt("--gp-local-pair-split", a.gp_local_pair_split);
+    doubleOpt("--gp-local-pair-tail-refresh", a.gp_local_pair_tail_refresh);
     doubleOpt("--gp-local-far-trust", a.gp_local_far_trust);
     boolOpt("--gp-local-residual", a.gp_local_residual);
     boolOpt("--gp-local-keep-memory", a.gp_local_keep_memory);
@@ -3435,6 +3446,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_pair_cutoff = cli.gp_local_pair_cutoff;
     config.gp_local_pair_spacing = cli.gp_local_pair_spacing;
     config.gp_local_cycles = cli.gp_local_cycles;
+    config.gp_local_pair_split = cli.gp_local_pair_split;
+    config.gp_local_pair_tail_refresh = cli.gp_local_pair_tail_refresh;
     config.gp_local_far_trust = cli.gp_local_far_trust;
     config.gp_local_residual = cli.gp_local_residual;
     config.gp_local_keep_memory = cli.gp_local_keep_memory;
