@@ -229,6 +229,7 @@ trust metric, and training-chain seeding.
 | `--gp-local-batch <N>` | int | 1 | `gp_local`: images measured per relaxation round, the worst unmeasured ones first. |
 | `--gp-local-batch-growth <N>` | int | 8 | `gp_local`: rounds per extra image in the batch; 0 keeps the batch fixed. |
 | `--gp-local-batch-max <N>` | int | 3 | `gp_local`: largest batch. |
+| `--gp-local-sweep-images <N>` | int | 4 | `gp_local`: bands with at most `N` interior images measure all of them each round. |
 | `--gp-local-keep-memory <bool>` | bool | false | `gp_local`: keep the band quasi-Newton memory across outer iterations. |
 | `--gp-local-residual <bool>` | bool | true | `gp_local`: add the local GP residual on top of the baseline. |
 | `--gp-local-sweep <bool>` | bool | false | `gp_local`: measure every image after each relaxation instead of the worst image only. |
