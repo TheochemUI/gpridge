@@ -17794,7 +17794,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         }
         std::sort(candidates.begin(), candidates.end(),
                   [](const auto& a, const auto& b) { return a.first > b.first; });
-        const int batch = std::max(1, config.gp_local_batch);
+        // Early rounds measure one image; a band that keeps needing rounds
+        // measures more per round, up to gp_local_batch_max.
+        int batch = std::max(1, config.gp_local_batch);
+        if (config.gp_local_batch_growth > 0)
+            batch = std::max(batch, 1 + outer / config.gp_local_batch_growth);
+        batch = std::min(batch, std::max(1, config.gp_local_batch_max));
         if (static_cast<int>(candidates.size()) > batch) candidates.resize(static_cast<std::size_t>(batch));
         const int target = candidates.front().second;
         const double worst = candidates.front().first;
