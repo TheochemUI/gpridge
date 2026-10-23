@@ -60,6 +60,9 @@ public:
     /// Prior standard deviation of the weights and of their second
     /// differences along the knot grid.
     void setPrior(double weight_sigma, double curvature_sigma);
+    /// Pairs beyond `split` are summed only when an atom moved more than
+    /// `refresh` since their last sum; 0 evaluates every pair every call.
+    void setTailSplit(double split, double refresh);
 
     /// Accumulate one measurement into the normal equations.
     void observe(const Eigen::VectorXd& x, double energy,
@@ -104,8 +107,16 @@ private:
                                 // the minimum-image separation at list build
     };
     struct List {
-        std::vector<Pair> pairs;
+        std::vector<Pair> pairs;  // every pair within the cutoff plus skin
+        std::vector<int> near;    // indices of pairs that can enter the split radius
+        std::vector<int> tail;    // pairs that stay beyond the split radius
         Eigen::VectorXd positions;
+        // Tail contributions evaluated at tail_positions with the weights of
+        // tail_fit; reused while no atom moved past the tail refresh.
+        Eigen::VectorXd tail_positions;
+        Eigen::VectorXd tail_gradient;
+        double tail_energy = 0.0;
+        long tail_fit = -1;
     };
     List& ensureList(const Eigen::VectorXd& x, int slot) const;
     void rebuildList(const Eigen::VectorXd& x, List& list) const;
@@ -123,6 +134,9 @@ private:
     double h_;
     Eigen::Index n_basis_;
     double skin_ = 1.0;
+    double split_ = 0.0;
+    double tail_refresh_ = 0.005;
+    long fit_count_ = 0;
     mutable std::vector<List> lists_;
     // Orthorhombic cells take an inline minimum image in the list build.
     bool orthorhombic_ = false;
