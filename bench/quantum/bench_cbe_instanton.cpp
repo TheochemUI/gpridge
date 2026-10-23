@@ -17,13 +17,18 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>15)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse]");
+    if(argc<8||argc>16)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
     const std::string massConvention=argc>=13?argv[12]:"readcon";
     const double probeContraction=argc>=14?std::stod(argv[13]):0.;
     const std::string searchAlgebra=argc>=15?argv[14]:"dense";
+    const std::string nativeJacobianRefinement=argc>=16?argv[15]:"true";
+    if(nativeJacobianRefinement!="true"&&nativeJacobianRefinement!="false")
+        throw std::invalid_argument("Native Jacobian refinement must be explicitly true or false");
+    if(searchMethod=="native"&&nativeJacobianRefinement=="false")
+        throw std::invalid_argument("Native Jacobian refinement is a surrogate search option");
     if(searchAlgebra!="dense"&&searchAlgebra!="sparse")
         throw std::invalid_argument("Explicit dense or sparse search algebra required");
     if(searchAlgebra=="sparse"&&searchMethod=="native")
@@ -124,7 +129,8 @@ int main(int argc,char** argv){try{
     AmplitudeContinuationOptions options;options.path.duration=duration;options.path.energyShift=saddle.energy;
     options.path.forceTolerance=argc>=9?std::stod(argv[8]):5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
     options.path.constraintTolerance=1e-9;options.path.linearTolerance=1e-7;
-    options.maximumSamples=20;options.path.nativeJacobianRefinement=searchMethod!="native";
+    options.maximumSamples=20;options.path.nativeJacobianRefinement=
+        searchMethod!="native"&&nativeJacobianRefinement=="true";
     options.path.nativeJacobianProbeContraction=probeContraction;
     ReflectedSearchCache searchCache;
     searchCache.useSparseSolver(searchAlgebra=="sparse");
@@ -227,6 +233,7 @@ int main(int argc,char** argv){try{
     report["native_tunneling_factor_computed"]=false;
     report["search_method"]=searchMethod;
     report["native_jacobian_refinement"]=options.path.nativeJacobianRefinement;
+    report["native_jacobian_refinement_mode"]=nativeJacobianRefinement;
     report["search_curvature_model"]=searchMethod=="native"?"native physical Hessian":
         searchMethod=="saddle-hessian"?"retained native saddle Hessian":
         "retained native saddle Hessian plus GP curvature difference";
