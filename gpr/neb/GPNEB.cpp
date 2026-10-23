@@ -17841,11 +17841,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             };
             // The local phase runs while the substrate force is the smaller
             // part and the local force keeps falling by a tenth per step;
-            // the full band takes over otherwise, and a step that the trust
-            // spheres clipped without lowering the worst force ends the
-            // round, since only a measurement can widen them.
+            // the full band takes over otherwise.
             double worst_prev = -1.0;
-            bool step_clamped = false, step_clamped_prev = false;
             for (; inner < config.gp_local_inner_max && n_active > 0; ++inner) {
                 refresh();
                 Eigen::VectorXd f = band_force();
@@ -17870,8 +17867,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 if (round_first_worst < 0.0) round_first_worst = worst;
                 round_last_worst = worst;
                 if (!(worst > inner_tol) || !f.allFinite()) break;
-                if (step_clamped_prev && worst_prev > 0.0 && worst > 0.95 * worst_prev)
-                    break;
                 const Eigen::VectorXd z = band_positions();
                 if (inner > 0 && !phase_changed) {
                     const Eigen::VectorXd sv = z - z_prev;
@@ -17930,11 +17925,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             meas[static_cast<std::size_t>(i)].trust;
                         Eigen::VectorXd disp = gather(target, local_dofs) - anc;
                         const double dn = disp.norm();
-                        if (dn > trust && dn > 0.0) {
+                        if (dn > trust && dn > 0.0)
                             scatter(anc + disp * (trust / dn), local_dofs,
                                     target);
-                            step_clamped = true;
-                        }
                         const auto& m = meas[static_cast<std::size_t>(i)];
                         if (df > 0 && m.have &&
                             config.gp_local_far_trust > 0.0) {
@@ -17943,13 +17936,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             Eigen::VectorXd far_disp =
                                 gather(target, far_dofs) - far_anchor;
                             const double fn = far_disp.norm();
-                            if (fn > config.gp_local_far_trust) {
+                            if (fn > config.gp_local_far_trust)
                                 scatter(far_anchor +
                                             far_disp *
                                                 (config.gp_local_far_trust / fn),
                                         far_dofs, target);
-                                step_clamped = true;
-                            }
                         }
                         image.positions = target;
                         path.pinFixedAtoms(image.positions);
@@ -17994,8 +17985,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 f_prev = f;
                 phase_changed = false;
                 worst_prev = worst;
-                step_clamped_prev = step_clamped;
-                step_clamped = false;
             }
             if (local_phase) {
                 leave_local_phase();
