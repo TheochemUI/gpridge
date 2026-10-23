@@ -283,7 +283,7 @@ struct CliArgs {
     int gp_local_batch = 1;             // --gp-local-batch
     int gp_local_batch_growth = 8;      // --gp-local-batch-growth
     int gp_local_batch_max = 3;         // --gp-local-batch-max
-    int gp_local_sweep_images = 4;      // --gp-local-sweep-images
+    int gp_local_sweep_images = 0;      // --gp-local-sweep-images
     bool gp_local_initial_sweep = true;  // --gp-local-initial-sweep
     double gp_local_inner_tol = 0.3;     // --gp-local-inner-tol
     double gp_local_far_refresh = 0.05;  // --gp-local-far-refresh
@@ -1138,7 +1138,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: largest batch. Default 3."},
     {"GP model", "--gp-local-sweep-images <N>",
      "gp_local: bands with at most N interior images measure all of them "
-     "each round. Default 4."},
+     "each round. Default 0."},
     {"GP model", "--gp-local-keep-memory <bool>",
      "gp_local: keep the band quasi-Newton memory across outer iterations. "
      "Default false."},
