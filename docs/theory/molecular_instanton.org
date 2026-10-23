@@ -190,6 +190,30 @@ native coupling measurements are physical inputs, not consequences of a
 successful GP fit. The identity is exact for the stated quadratic bath;
 anharmonic bath errors require separate native measurements.
 
+For a finite N-bead ring with step h, the discrete kinetic Laplacian has
+eigenvalues lambda_m = 4 sin^2(pi m/N)/h^2. In the static-relaxation
+convention V = V_ad(x) + 1/2 (y-E^(-1)C^T x)^T E (y-E^(-1)C^T x),
+the active mode curvature is
+
+  A + K_m,     K_m = C [E^(-1) - (E + lambda_m I)^(-1)] C^T.
+
+If E u_l = epsilon_l u_l and c_l = C u_l, then
+
+  K_m = sum_l lambda_m/[epsilon_l (epsilon_l + lambda_m)] c_l c_l^T.
+
+This gives K_0 = 0, avoiding a second static relaxation, and tends to
+C E^(-1) C^T at high frequency. The full finite-ring determinant factors
+as det(P_yy) det(P_eff). The bath factor cancels from a rate ratio only when
+the same positive E and C are used for reactant and saddle. Geometry-dependent
+bath changes require their determinant and action response in the rate.
+
+=gpr/quantum/ReducedGaussianGLE.h= builds the exact discrete Schur complement
+for a nonuniform active path. Its reduced trace results can be supplied to
+=logImFSaddleFamilyRate= when the phase normal lies in the retained subspace
+and the same bath model describes the reactant and saddle. The determinant
+identity is algebraic verification; it does not qualify a chosen active
+space, harmonic bath, or native material curvature.
+
 An extended periodic material has a different rigid-mode and volume
 convention from an isolated nonlinear molecule. The molecular six-mode
 prefactor is not the periodic material prefactor. A calculation with frozen
