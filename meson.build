@@ -620,7 +620,7 @@ pair_kernel_lib = static_library(
     'gpr_pair_kernel',
     files('gpr/neb/PairSplineKernel.cpp'),
     include_directories: gpr_optim_incdirs,
-    dependencies: [eigen_dep],
+    dependencies: [eigen_dep, minimage_dep],
     cpp_args: pair_kernel_args,
     install: false,
 )
