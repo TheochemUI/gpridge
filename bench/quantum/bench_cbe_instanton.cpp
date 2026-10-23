@@ -129,6 +129,7 @@ int main(int argc,char** argv){try{
         normals.col(r+1)=std::cos(angle)*direction/std::sqrt(n/2.);
         constraints.normals.push_back(normals);constraints.target+=normals.transpose()*initial.back();
     }
+    const std::vector<V> amplitudeSeed=initial;
     AmplitudeContinuationOptions options;options.path.duration=duration;options.path.energyShift=saddle.energy;
     options.path.forceTolerance=argc>=9?std::stod(argv[8]):5e-8;options.path.maximumIterations=100;options.path.maximumStep=10.;
     options.path.constraintTolerance=1e-9;options.path.linearTolerance=1e-7;
@@ -181,6 +182,7 @@ int main(int argc,char** argv){try{
         temperatures.push_back(std::max(temperature,current-coolingStep));
     }
     AmplitudeContinuationResult result;nlohmann::json cooling=nlohmann::json::array();
+    bool hasConvergedAmplitudePath=false;
     double actualTemperature=startTemperature;bool reflected=false;
     std::size_t temperatureIndex=0;
     while(temperatureIndex<temperatures.size()){
@@ -190,6 +192,12 @@ int main(int argc,char** argv){try{
         if(pathChart=="amplitude"){
             result=continuePotentialPathAmplitude(initial,metric,searchPotential,
                 cyclicBoundary,constraints,options);
+            if(!result.converged&&hasConvergedAmplitudePath){
+                initial=amplitudeSeed;constraints.target.setZero();
+                for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
+                result=continuePotentialPathAmplitude(initial,metric,searchPotential,
+                    cyclicBoundary,constraints,options);
+            }
         }else{
             const std::size_t half=n/2;std::vector<V> folded;V stacked(half*18),stackMass(half*18);
             for(std::size_t j=0;j<half;++j){
@@ -226,6 +234,7 @@ int main(int argc,char** argv){try{
             break;
         }
         initial=result.solution().path;
+        if(pathChart=="amplitude")hasConvergedAmplitudePath=true;
         if(pathChart=="reflected")options.upperFactor=1.25;
         ++temperatureIndex;
     }
