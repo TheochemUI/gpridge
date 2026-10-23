@@ -17601,16 +17601,17 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             auto apply_h0 = [&](const Eigen::VectorXd& q) {
                 Eigen::VectorXd out = h0_local * q;
                 if (!far_hessian_ready) return out;
-                for (Eigen::Index a = 0; a < n_active; ++a) {
-                    Eigen::VectorXd q_far(df);
+                // One triangular solve for the far blocks of every image.
+                Eigen::MatrixXd q_far(df, n_active);
+                for (Eigen::Index a = 0; a < n_active; ++a)
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
-                        q_far(static_cast<Eigen::Index>(k)) =
+                        q_far(static_cast<Eigen::Index>(k), a) =
                             q(a * band_dof + far_dofs[k]);
-                    const Eigen::VectorXd sol = far_llt.solve(q_far);
+                const Eigen::MatrixXd sol = far_llt.solve(q_far);
+                for (Eigen::Index a = 0; a < n_active; ++a)
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         out(a * band_dof + far_dofs[k]) =
-                            sol(static_cast<Eigen::Index>(k));
-                }
+                            sol(static_cast<Eigen::Index>(k), a);
                 return out;
             };
             const double inner_tol =

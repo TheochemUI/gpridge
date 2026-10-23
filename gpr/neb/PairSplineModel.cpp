@@ -75,12 +75,26 @@ double PairSplineModel::minimumSeparation(const Eigen::VectorXd& x) const
     double best = std::numeric_limits<double>::infinity();
     if (x.size() != 3 * n_moving_) return best;
     const Eigen::Index n_frozen = frozen_.size() / 3;
+    const double* xp = x.data();
+    const double* fp = frozen_.data();
+    auto dist2 = [&](const double* a, const double* b) {
+        if (orthorhombic_) {
+            double r2 = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                double raw = a[k] - b[k];
+                raw -= std::round(raw / edge_[k]) * edge_[k];
+                r2 += raw * raw;
+            }
+            return r2;
+        }
+        return box_.dist2(Eigen::Vector3d(a[0], a[1], a[2]),
+                          Eigen::Vector3d(b[0], b[1], b[2]));
+    };
     for (Eigen::Index i = 0; i < n_moving_; ++i) {
-        const Eigen::Vector3d xi = x.segment<3>(3 * i);
         for (Eigen::Index j = i + 1; j < n_moving_; ++j)
-            best = std::min(best, box_.dist2(xi, x.segment<3>(3 * j)));
+            best = std::min(best, dist2(xp + 3 * i, xp + 3 * j));
         for (Eigen::Index j = 0; j < n_frozen; ++j)
-            best = std::min(best, box_.dist2(xi, frozen_.segment<3>(3 * j)));
+            best = std::min(best, dist2(xp + 3 * i, fp + 3 * j));
     }
     return std::sqrt(best);
 }
