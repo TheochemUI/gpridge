@@ -218,7 +218,7 @@ trust metric, and training-chain seeding.
 | `--gp-local-window <N>` | int | 16 | `gp_local`: retained observations in the residual model. |
 | `--gp-local-trust <angstrom>` | float | 0.3 | `gp_local`: largest displacement of an image's local atoms from its last measurement during one relaxation; the measured energy error adapts it. |
 | `--gp-local-far-trust <angstrom>` | float | 0.5 | `gp_local`: the same bound on the remaining coordinates. |
-| `--gp-local-inner-max <N>` | int | 40 | `gp_local`: band quasi-Newton iterations per relaxation round. |
+| `--gp-local-inner-max <N>` | int | 20 | `gp_local`: band quasi-Newton iterations per relaxation round. |
 | `--gp-local-inner-tol <factor>` | float | 0.3 | `gp_local`: surrogate band force, as a fraction of the convergence force, at which a relaxation round stops. |
 | `--gp-local-refit-every <N>` | int | 4 | `gp_local`: rebuild the residual model on the refitted baseline every `N` outer iterations. |
 | `--gp-local-refit-iters <N>` | int | 0 | `gp_local`: marginal-likelihood iterations of the residual seed fit; 0 keeps the data-spacing seed. A band without a pair baseline always fits. |

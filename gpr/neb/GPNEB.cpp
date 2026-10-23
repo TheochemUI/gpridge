@@ -17732,9 +17732,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         path.pinFixedAtoms(image.positions);
                     }
                 };
-                // A step that raises the largest surrogate band force is
-                // halved; one that still raises it after three halvings
-                // drops the quasi-Newton memory and takes a short descent.
+                // A step that raises the largest surrogate band force by
+                // more than half is halved; one that still does after three
+                // halvings drops the quasi-Newton memory and takes a short
+                // descent. The accepted trial's surrogate values stay cached
+                // for the next iteration.
                 bool accepted = false;
                 for (int halving = 0; halving < 3; ++halving) {
                     apply_step(step);
@@ -17746,7 +17748,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             trial_worst,
                             f_trial.segment(a * band_dof, band_dof).norm());
                     if (!std::isfinite(trial_worst)) break;
-                    if (trial_worst <= worst) {
+                    if (trial_worst <= 1.5 * worst) {
                         accepted = true;
                         break;
                     }
