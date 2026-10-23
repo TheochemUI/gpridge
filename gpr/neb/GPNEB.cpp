@@ -17182,23 +17182,29 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     const int n_int = n_images - 2;
     const Eigen::Index band_dof =
         n_images > 0 ? path.image(0).positions.size() : Eigen::Index(0);
-    const std::vector<Eigen::Index> local_dofs = detail::selectLocalPolishDofs(
+    std::vector<Eigen::Index> local_dofs = detail::selectLocalPolishDofs(
         path.image(0).positions, path.image(n_images - 1).positions,
         config.gp_local_fraction, config.gp_local_radius);
     std::vector<char> is_local(static_cast<std::size_t>(band_dof), 0);
-    for (const auto k: local_dofs)
-        is_local[static_cast<std::size_t>(k)] = 1;
     std::vector<Eigen::Index> far_dofs;
-    for (Eigen::Index k = 0; k < band_dof; ++k)
-        if (!is_local[static_cast<std::size_t>(k)]) far_dofs.push_back(k);
-    const Eigen::Index d = static_cast<Eigen::Index>(local_dofs.size());
-    const Eigen::Index df = static_cast<Eigen::Index>(far_dofs.size());
+    Eigen::Index d = 0, df = 0;
     const bool atomic = band_dof % 3 == 0 && band_dof > 0;
     const Eigen::Index per = atomic ? 3 : 1;
     const Eigen::Index n_atoms = band_dof / per;
     std::vector<char> local_atoms(static_cast<std::size_t>(n_atoms), 0);
-    for (const auto k: local_dofs)
-        local_atoms[static_cast<std::size_t>(k / per)] = 1;
+    auto split_dofs = [&]() {
+        std::fill(is_local.begin(), is_local.end(), 0);
+        for (const auto k: local_dofs) is_local[static_cast<std::size_t>(k)] = 1;
+        far_dofs.clear();
+        for (Eigen::Index k = 0; k < band_dof; ++k)
+            if (!is_local[static_cast<std::size_t>(k)]) far_dofs.push_back(k);
+        d = static_cast<Eigen::Index>(local_dofs.size());
+        df = static_cast<Eigen::Index>(far_dofs.size());
+        std::fill(local_atoms.begin(), local_atoms.end(), 0);
+        for (const auto k: local_dofs)
+            local_atoms[static_cast<std::size_t>(k / per)] = 1;
+    };
+    split_dofs();
     auto gather = [](const Eigen::VectorXd& v,
                      const std::vector<Eigen::Index>& idx) {
         Eigen::VectorXd out(static_cast<Eigen::Index>(idx.size()));
@@ -17551,6 +17557,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     std::deque<double> band_rho_hist;
     Eigen::Index band_history_dof = -1;
     double h0_local = 0.05;
+    int stall_rounds = 0;
+    bool local_grown = false;
     double initial_max_force = 0.0;
     double local_fit_seconds = 0.0, local_polish_seconds = 0.0;
     double measure_seconds = 0.0;
@@ -17830,10 +17838,32 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             }
             steps = inner;
             // A round that fails to lower the worst image's force by a tenth
-            // moves that image onto its own substrate factor.
-            if (round_worst_image > 0 && round_first_worst > 0.0 &&
-                round_last_worst > 0.9 * round_first_worst && df > 0)
+            // moves that image onto its own substrate factor; a second such
+            // round in a row grows the local set by the neighbours of the
+            // atoms it holds, so atoms that respond anharmonically leave the
+            // quadratic substrate model.
+            const bool stalled = round_worst_image > 0 && round_first_worst > 0.0 &&
+                                 round_last_worst > 0.9 * round_first_worst;
+            if (stalled && df > 0)
                 own_far_factor[static_cast<std::size_t>(round_worst_image)] = 1;
+            stall_rounds = stalled ? stall_rounds + 1 : 0;
+            if (stalled && stall_rounds >= 2 && !local_grown && atomic &&
+                config.gp_local_grow_radius > 0.0) {
+                local_dofs = detail::selectLocalPolishDofs(
+                    path.image(0).positions, path.image(n_images - 1).positions,
+                    config.gp_local_fraction,
+                    std::max(config.gp_local_radius, config.gp_local_grow_radius));
+                split_dofs();
+                local_grown = true;
+                for (auto& at: image_far_at) at.resize(0);
+                std::fill(own_far_factor.begin(), own_far_factor.end(), 0);
+                refit_models();
+                band_history_dof = -1;
+                ++model_epoch;
+                if (config.verbose)
+                    neb_log() << "[gp_local] grow outer=" << outer
+                              << " dofs=" << d << " far=" << df << "\n";
+            }
             if (config.verbose && n_active > 0) {
                 double worst_local = 0.0, worst_far = 0.0;
                 if (round_worst_image > 0) {

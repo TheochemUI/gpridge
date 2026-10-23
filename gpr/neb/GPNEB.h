@@ -859,6 +859,9 @@ struct GPNEBConfig {
     // Scale the local block of the band step by the inverse diagonal of
     // the baseline Hessian.
     bool gp_local_jacobi = false;
+    // Neighbour radius that grows the local set after two stalled rounds
+    // (0 never grows it).
+    double gp_local_grow_radius = 3.0;
     // Keep the band quasi-Newton memory across outer iterations.
     bool gp_local_keep_memory = false;
     // Add the local GP residual on top of the baseline.
