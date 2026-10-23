@@ -119,6 +119,12 @@ void PairSplineModel::setTailSplit(double split, double refresh)
     for (auto& list: lists_) list.positions.resize(0);
 }
 
+void PairSplineModel::staleTail(int slot)
+{
+    if (slot >= 0 && static_cast<std::size_t>(slot) < lists_.size())
+        lists_[static_cast<std::size_t>(slot)].tail_fit = -1;
+}
+
 void PairSplineModel::basis(double r, int& first, double* b, double* db,
                             double* d2b) const
 {
@@ -396,12 +402,13 @@ double PairSplineModel::energy(const Eigen::VectorXd& x,
         }
     };
     if (split_ > 0.0) {
-        // Tail pairs change slowly: their sum is refreshed only after an atom
-        // moved past the refresh distance or the weights changed.
+        // Tail pairs change slowly: their sum is held as a linear model of
+        // the geometry it was taken at, so the surrogate stays one fixed
+        // function between refreshes.
         bool stale = list.tail_fit != fit_count_ ||
                      list.tail_positions.size() != x.size() ||
-                     (gradient && list.tail_gradient.size() != x.size());
-        if (!stale) {
+                     list.tail_gradient.size() != x.size();
+        if (!stale && tail_refresh_ > 0.0) {
             for (Eigen::Index i = 0; i < n_moving_ && !stale; ++i)
                 stale = (x.segment<3>(3 * i) - list.tail_positions.segment<3>(3 * i))
                             .squaredNorm() > tail_refresh_ * tail_refresh_;
@@ -415,7 +422,8 @@ double PairSplineModel::energy(const Eigen::VectorXd& x,
             list.tail_positions = x;
             list.tail_fit = fit_count_;
         }
-        double e = weights_(0) + list.tail_energy;
+        double e = weights_(0) + list.tail_energy +
+                   list.tail_gradient.dot(x - list.tail_positions);
         if (gradient) *gradient = list.tail_gradient;
         double* gp = gradient ? gradient->data() : nullptr;
         for (const int k: list.near) accumulate(list_[static_cast<std::size_t>(k)], e, gp);

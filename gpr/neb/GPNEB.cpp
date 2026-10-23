@@ -17743,6 +17743,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             double round_first_worst = -1.0, round_last_worst = -1.0;
             int round_worst_image = -1;
             const int ci_at_round_start = path.highestEnergyImageIndex();
+            // The baseline tail is summed afresh for every image at the
+            // start of the round and held fixed through its band steps.
+            if (pair && pair->ready()) {
+                for (int i = 0; i < n_images; ++i) pair->staleTail(i);
+                ++model_epoch;
+            }
             for (; inner < config.gp_local_inner_max && n_active > 0; ++inner) {
                 refresh();
                 const Eigen::VectorXd f = band_force();

@@ -869,10 +869,12 @@ struct GPNEBConfig {
     bool gp_local_keep_memory = false;
     // Add the local GP residual on top of the baseline.
     bool gp_local_residual = true;
-    // Baseline pairs beyond this distance are summed only after an atom
-    // moved past the refresh distance (0 evaluates every pair every call).
-    double gp_local_pair_split = 7.0;
-    double gp_local_pair_tail_refresh = 0.005;
+    // Baseline pairs beyond this distance are summed once per round and
+    // held as a linear model (0 evaluates every pair on every step); a
+    // positive refresh distance also resums them inside a round once an
+    // atom moved that far.
+    double gp_local_pair_split = 6.0;
+    double gp_local_pair_tail_refresh = 0.0;
     // Substrate-step and local-polish cycles per outer iteration.
     int gp_local_cycles = 2;
     // Measure every image after each polish instead of one image per
