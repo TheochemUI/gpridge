@@ -855,7 +855,7 @@ struct GPNEBConfig {
     int gp_local_batch_max = 3;
     // Bands with at most this many interior images measure all of them
     // each round.
-    int gp_local_sweep_images = 4;
+    int gp_local_sweep_images = 0;
     // Keep the band quasi-Newton memory across outer iterations.
     bool gp_local_keep_memory = false;
     // Add the local GP residual on top of the baseline.
