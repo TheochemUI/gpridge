@@ -159,6 +159,21 @@ struct LocalSpatialModel {
         model.refitLocal(current, values, maximumSites);
         fitSeconds += elapsed(start);
     }
+    void addNativeObservations(const std::vector<V>& measured,
+                               const std::vector<PotentialEvaluation>& returned)
+    { model.addObservations(measured,returned); }
+    void fitArchivedBand(const std::vector<V>& targets,
+                         const std::vector<V>& required,
+                         std::size_t maximumSites)
+    {
+        const auto start=Clock::now();
+        model.refitArchivedLocal(targets,required,maximumSites);
+        fitSeconds+=elapsed(start);
+    }
+    auto posteriorPointVariance(const std::vector<V>& points)
+    { return model.posteriorPointVariance(points); }
+    bool ownsNativeObservation(const V& point) const
+    { return model.ownsNativeObservation(point); }
     auto evaluate(const std::vector<V>& q) { return model.evaluate(q); }
 };
 
@@ -189,12 +204,13 @@ int main(int argc, char** argv)
                 "[--nodes=10,20,40] [--fit-sites=64] [--maximum-outer=64] "
                 "[--time-step-scale=1] [--seed-temperature=180|150] "
                 "[--methods=native|gpridge|both] [--maximum-native-iterations=20000] "
-                "[--geometric-forces=false|true]");
+                "[--geometric-forces=false|true] [--acquisition=all-images|one-point]");
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
         std::size_t fitSites = 64, maximumOuter = 64, maximumNative = 20000;
         double timeStepScale = 1.;
         std::string seedTemperature = "180", methodSelection = "both";
+        std::string acquisition = "all-images";
         bool geometricForces = false;
         for (int argument = 5; argument < argc; ++argument) {
             const std::string option = argv[argument];
@@ -207,6 +223,7 @@ int main(int argc, char** argv)
             else if (key == "--time-step-scale") timeStepScale = std::stod(value);
             else if (key == "--seed-temperature") seedTemperature = value;
             else if (key == "--methods") methodSelection = value;
+            else if (key == "--acquisition") acquisition = value;
             else if (key == "--maximum-native-iterations") maximumNative = std::stoul(value);
             else if (key == "--geometric-forces") {
                 if (value != "false" && value != "true")
@@ -219,6 +236,7 @@ int main(int argc, char** argv)
             } else throw std::invalid_argument("Unknown spatial benchmark option: " + key);
         }
         if (!(timeStepScale > 0) || !std::isfinite(timeStepScale) || !maximumNative ||
+            (acquisition!="all-images"&&acquisition!="one-point") ||
             (seedTemperature != "180" && seedTemperature != "150") ||
             (methodSelection != "both" && methodSelection != "native" && methodSelection != "gpridge"))
             throw std::invalid_argument("Finite declared timestep and supported spatial diagnostic modes required");
@@ -424,21 +442,35 @@ int main(int argc, char** argv)
                     gp.geometricSurrogateForces = geometricForces;
                     gp.maximumProposalDisplacement = options.maximumStep;
                     Json history = Json::array();
-                    const auto optimized = optimizeGPLineIntegralNEB(seed, native, model, gp,
-                        [&](const GPLineIntegralNEBResult& state) {
-                            model.current = state.native.path; model.values = state.native.native;
+                    auto retainProgress=[&](const GPLineIntegralNEBResult& state) {
+                            if(acquisition=="all-images") {
+                                model.current=state.native.path;
+                                model.values=state.native.native;
+                            }
                             Json point{{"outer_iterations", state.outerIterations},
-                                       {"native_gradient_calls", state.native.evaluations},
+                                       {"native_gradient_calls", oracle->gradientCalls()-calls},
                                        {"GP_refits", state.refits},
-                                       {"maximum_force", state.native.state.maximumForce},
-                                       {"endpoint_energy_error_Ha", state.native.state.endpointEnergyError}};
+                                       {"selective_native_queries",state.selectiveNativeQueries},
+                                       {"full_band_validations",state.fullBandValidations},
+                                       {"current_band_native_qualified",state.native.converged}};
+                            if(state.native.converged) {
+                                point["maximum_force"]=state.native.state.maximumForce;
+                                point["endpoint_energy_error_Ha"]=state.native.state.endpointEnergyError;
+                            }
                             history.push_back(point);
                             save(directory / "progress.json", point);
-                        });
+                        };
+                    const auto optimized = acquisition=="one-point"?
+                        optimizeSelectiveSpatialGP(seed,native,model,gp,
+                            std::max(2*nodes,fitSites),retainProgress):
+                        optimizeGPLineIntegralNEB(seed,native,model,gp,retainProgress);
                     result = optimized.native;
                     extra = {{"GP_outer_iterations", optimized.outerIterations},
                              {"GP_native_progress", history},
                              {"GP_refits", optimized.refits},
+                             {"GP_selective_native_queries",optimized.selectiveNativeQueries},
+                             {"GP_full_band_validations",optimized.fullBandValidations},
+                             {"GP_acquisition_policy",acquisition},
                              {"GP_surrogate_evaluations", optimized.surrogateEvaluations},
                              {"GP_fit_seconds", model.fitSeconds},
                              {"GP_owned_native_observations", model.model.observations()},
