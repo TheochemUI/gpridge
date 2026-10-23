@@ -269,7 +269,7 @@ struct CliArgs {
     double gp_local_radius = 0.0;        // --gp-local-radius
     int gp_local_window = 16;            // --gp-local-window
     double gp_local_trust = 0.3;         // --gp-local-trust
-    int gp_local_inner_max = 40;         // --gp-local-inner-max
+    int gp_local_inner_max = 20;         // --gp-local-inner-max
     int gp_local_refit_iters = 0;        // --gp-local-refit-iters
     bool gp_local_sweep = false;         // --gp-local-sweep
     int gp_local_refit_every = 4;        // --gp-local-refit-every
