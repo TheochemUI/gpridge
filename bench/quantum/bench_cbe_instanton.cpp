@@ -17,7 +17,7 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>17)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct]");
+    if(argc<8||argc>18)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
@@ -26,6 +26,7 @@ int main(int argc,char** argv){try{
     const std::string searchAlgebra=argc>=15?argv[14]:"dense";
     const std::string nativeJacobianRefinement=argc>=16?argv[15]:"true";
     const std::string pathChart=argc>=17?argv[16]:"reflected";
+    const std::string initialRingFile=argc>=18?argv[17]:"";
     if(nativeJacobianRefinement!="true"&&nativeJacobianRefinement!="false")
         throw std::invalid_argument("Native Jacobian refinement must be explicitly true or false");
     if(searchMethod=="native"&&nativeJacobianRefinement=="false")
@@ -129,6 +130,16 @@ int main(int argc,char** argv){try{
         normals.col(r)=std::sin(angle)*direction/std::sqrt(n/2.);
         normals.col(r+1)=std::cos(angle)*direction/std::sqrt(n/2.);
         constraints.normals.push_back(normals);constraints.target+=normals.transpose()*initial.back();
+    }
+    if(!initialRingFile.empty()){
+        std::ifstream input(initialRingFile);if(!input)throw std::runtime_error("Cannot open initial ring JSON");
+        nlohmann::json seed;input>>seed;const auto& positions=seed.at("positions_bohr");
+        if(positions.size()!=n)throw std::invalid_argument("Initial ring node count differs from the requested count");
+        for(std::size_t j=0;j<n;++j){const auto values=positions[j].get<std::vector<double>>();
+            if(values.size()!=static_cast<std::size_t>(metric.dimension()))throw std::invalid_argument("Initial ring coordinate count differs from the molecule");
+            initial[j]=metric.weighted(Eigen::Map<const V>(values.data(),values.size()));
+        }
+        constraints.target.setZero();for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
     }
     const std::vector<V> amplitudeSeed=initial;
     AmplitudeContinuationOptions options;options.path.duration=duration;options.path.energyShift=saddle.energy;
@@ -250,6 +261,7 @@ int main(int argc,char** argv){try{
         {"normal_forces",std::vector<double>(sample.path.normalForces.data(),sample.path.normalForces.data()+sample.path.normalForces.size())}});
     nlohmann::json report{{"constants",constants},{"temperature_K",temperature},{"nodes",n},{"crossover_K",crossover},
       {"actual_temperature_K",actualTemperature},{"cooling",cooling},
+      {"initial_ring_json",initialRingFile},
       {"mass_force_tolerance",options.path.forceTolerance},
       {"converged",result.converged},{"failure",result.failure},{"samples",samples},
       {"native_rate_computed",false},{"native_path_gradient_calls",oracle.gradientCalls()-referenceGradientCalls},
