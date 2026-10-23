@@ -64,12 +64,6 @@ AmplitudeContinuationResult continueAmplitude(
             result.failure="Conditional amplitude path misses its stationarity criterion: "+result.samples[index].path.failure;
         return index;
     };
-    const double scale=constraints.target[column];
-    auto lower=sample(scale*options.lowerFactor);
-    if(!result.failure.empty())return result;
-    auto upper=sample(scale*options.upperFactor);
-    if(!result.failure.empty())return result;
-    auto force=[&](std::size_t index) {return *result.samples[index].forceOverCoordinate;};
     auto qualified=[&](std::size_t index) {
         const auto& value=result.samples[index];
         return value.path.conditionalStationarityQualified&&(phaseColumn
@@ -82,6 +76,14 @@ AmplitudeContinuationResult continueAmplitude(
             result.samples[index].path.conditionalStationarityQualified;
         result.phasePlaneStationarityQualified=phaseColumn.has_value();
     };
+    const double scale=constraints.target[column];
+    auto lower=sample(scale*options.lowerFactor);
+    if(!result.failure.empty())return result;
+    if(qualified(lower)){accept(lower);return result;}
+    auto upper=sample(scale*options.upperFactor);
+    if(!result.failure.empty())return result;
+    if(qualified(upper)){accept(upper);return result;}
+    auto force=[&](std::size_t index) {return *result.samples[index].forceOverCoordinate;};
     while(!(force(lower)<=0&&force(upper)>=0)&&result.samples.size()<options.maximumSamples) {
         if(force(upper)<0||(force(upper)==0&&force(lower)>0)) {
             lower=upper;
