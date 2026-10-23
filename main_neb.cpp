@@ -1091,7 +1091,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: largest polish displacement per image from the stepped "
      "band, adapted by the measured energy error. Default 0.3."},
     {"GP model", "--gp-local-inner-max <N>",
-     "gp_local: quasi-Newton iterations per polish. Default 40."},
+     "gp_local: quasi-Newton iterations per polish. Default 20."},
     {"GP model", "--gp-local-refit-iters <N>",
      "gp_local: marginal-likelihood iterations of the seed fit; 0 keeps the "
      "data-spacing seed. Default 0."},

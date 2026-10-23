@@ -825,7 +825,7 @@ struct GPNEBConfig {
     // preceded the polish, per image, in the local subspace (Angstrom).
     double gp_local_trust = 0.3;
     // Inner quasi-Newton iterations of one polish.
-    int gp_local_inner_max = 40;
+    int gp_local_inner_max = 20;
     // Marginal-likelihood iterations per outer refit (0 keeps the seed).
     int gp_local_refit_iters = 0;
     // Polish exit: local band force below this multiple of conv_tol.
