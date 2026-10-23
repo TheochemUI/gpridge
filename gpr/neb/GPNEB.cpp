@@ -17808,6 +17808,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 return worst;
             };
             int local_steps = 0, phase_entries = 0;
+            std::deque<Eigen::VectorXd> full_s_hist, full_y_hist;
+            std::deque<double> full_rho_hist;
             auto enter_local_phase = [&]() {
                 for (Eigen::Index a = 0; a < n_active; ++a) {
                     const int i = active[static_cast<std::size_t>(a)];
@@ -17827,6 +17829,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 phase_changed = true;
                 ++phase_entries;
                 ++model_epoch;
+                // The full band's memory waits out the phase: the full
+                // surrogate is unchanged, so its secant pairs stay valid.
+                std::swap(full_s_hist, s_hist);
+                std::swap(full_y_hist, y_hist);
+                std::swap(full_rho_hist, rho_hist);
                 s_hist.clear();
                 y_hist.clear();
                 rho_hist.clear();
@@ -17835,9 +17842,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 local_phase = false;
                 phase_changed = true;
                 ++model_epoch;
-                s_hist.clear();
-                y_hist.clear();
-                rho_hist.clear();
+                std::swap(full_s_hist, s_hist);
+                std::swap(full_y_hist, y_hist);
+                std::swap(full_rho_hist, rho_hist);
+                full_s_hist.clear();
+                full_y_hist.clear();
+                full_rho_hist.clear();
             };
             // The local phase runs while the substrate force is the smaller
             // part and the local force keeps falling by a tenth per step;
