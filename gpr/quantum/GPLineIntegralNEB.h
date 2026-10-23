@@ -14,6 +14,7 @@ namespace gpr::quantum {
 // inverse-distance descriptor and periodic cell belong to AtomsConfiguration.
 class LineIntegralGPModel {
 public:
+  struct PointVariance { double energy{}, massGradientTrace{}; };
   LineIntegralGPModel(const InputParameters& parameters,
       AtomsConfiguration configuration, MassMetric metric,
       bool pairLocalDirectional=true)
@@ -93,6 +94,51 @@ public:
       double distance=std::numeric_limits<double>::infinity();
       const Eigen::VectorXd site=archive_.R.row(row).transpose();
       for(const auto& point:physical){
+        const auto delta=geometry::flatMinimumImageDisplacement(&box_,site,point);
+        distance=std::min(distance,(delta.array()*metric_.roots().array()).matrix().squaredNorm());
+      }
+      candidates.emplace_back(distance,row);
+    }
+    std::stable_sort(candidates.begin(),candidates.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+    for(const auto& candidate:candidates){if(selected.size()==maximumSites)break;selected.push_back(candidate.second);}
+    observations_.R.resize(selected.size(),archive_.R.cols());
+    observations_.G.resize(selected.size(),archive_.G.cols());
+    observations_.E.resize(selected.size(),archive_.E.cols());
+    for(std::size_t row=0;row<selected.size();++row){
+      observations_.R.row(row)=archive_.R.row(selected[row]);
+      observations_.G.row(row)=archive_.G.row(selected[row]);
+      observations_.E.row(row)=archive_.E.row(selected[row]);
+    }
+    fit();
+  }
+  // Fit a posterior around unevaluated band coordinates while requiring only
+  // selected archive owners. No predicted value can enter the native archive.
+  void refitArchivedLocal(const std::vector<Eigen::VectorXd>& targets,
+      const std::vector<Eigen::VectorXd>& required,std::size_t maximumSites) {
+    if(targets.empty()||maximumSites==0||archive_.R.rows()==0)
+      throw std::invalid_argument("Archived local GP fitting requires a native archive and positive budget");
+    std::vector<Eigen::VectorXd> physicalTargets;
+    for(const auto& point:targets) {
+      if(point.size()!=metric_.dimension()||!point.allFinite())
+        throw std::invalid_argument("Finite mass-coordinate GP targets required");
+      physicalTargets.push_back(metric_.physical(point));
+    }
+    std::vector<Eigen::Index> selected;
+    std::vector<bool> included(archive_.R.rows(),false);
+    for(const auto& point:required) {
+      if(point.size()!=metric_.dimension()||!point.allFinite())
+        throw std::invalid_argument("Finite required native GP archive sites required");
+      const auto row=findPhysicalObservation(metric_.physical(point));
+      if(row<0)throw std::invalid_argument("Required GP site has no native observation owner");
+      if(!included[row]){selected.push_back(row);included[row]=true;}
+    }
+    if(selected.size()>maximumSites)
+      throw std::invalid_argument("Local GP budget cannot exclude a required native observation");
+    std::vector<std::pair<double,Eigen::Index>> candidates;
+    for(Eigen::Index row=0;row<archive_.R.rows();++row)if(!included[row]){
+      const Eigen::VectorXd site=archive_.R.row(row).transpose();
+      double distance=std::numeric_limits<double>::infinity();
+      for(const auto& point:physicalTargets){
         const auto delta=geometry::flatMinimumImageDisplacement(&box_,site,point);
         distance=std::min(distance,(delta.array()*metric_.roots().array()).matrix().squaredNorm());
       }
@@ -191,6 +237,38 @@ public:
     }
     return values;
   }
+  // Marginal physical-gradient uncertainties transformed to the mass metric.
+  std::vector<PointVariance> posteriorPointVariance(const std::vector<Eigen::VectorXd>& q) {
+    std::vector<Observation> storage(q.size());
+    std::vector<Observation*> queries;queries.reserve(q.size());
+    for(std::size_t j=0;j<q.size();++j){
+      if(q[j].size()!=metric_.dimension()||!q[j].allFinite())
+        throw std::invalid_argument("Finite mass-coordinate GP uncertainty sites required");
+      auto& point=storage[j];point.R.resize(1,metric_.dimension());
+      point.R.row(0)=metric_.physical(q[j]).transpose();
+      point.E.resize(1,1);point.E.setZero();
+      point.G.resize(1,metric_.dimension());point.G.setZero();
+      queries.push_back(&point);
+    }
+    gp_.calculateVarianceBatch(queries);
+    std::vector<PointVariance> result(q.size());
+    for(std::size_t j=0;j<q.size();++j){
+      if(storage[j].E.rows()!=1||storage[j].E.cols()!=1||
+         storage[j].G.rows()!=1||storage[j].G.cols()!=metric_.dimension()||
+         !storage[j].E.allFinite()||
+         !storage[j].G.allFinite())
+        throw std::runtime_error("GP gradient-variance shape or values are invalid");
+      double trace=0.;
+      for(Eigen::Index k=0;k<metric_.dimension();++k){
+        const double variance=storage[j].G(0,k);
+        if(variance < -1e-12*std::max(1.,std::abs(variance)))
+          throw std::runtime_error("GP reports a negative marginal gradient variance");
+        trace+=std::max(0.,variance)/(metric_.roots()[k]*metric_.roots()[k]);
+      }
+      result[j]={std::max(0.,storage[j].E(0,0)),trace};
+    }
+    return result;
+  }
   // H_q v = M^(-1/2) H_x M^(-1/2) v. The prepared physical
   // posterior includes its mean and residual; consume it before refitting.
   GaussianProcessRegression::MeanHessianAction prepareHessian(const Eigen::VectorXd& q) {
@@ -227,6 +305,9 @@ public:
   // that selects the model's native observations.
   bool hasObservation(const Eigen::VectorXd& q) const {
     return hasPhysicalObservation(metric_.physical(q));
+  }
+  bool ownsNativeObservation(const Eigen::VectorXd& q) const {
+    return hasObservation(q);
   }
 private:
   bool hasPhysicalObservation(const Eigen::VectorXd& x) const {
@@ -319,6 +400,7 @@ struct GPLineIntegralNEBResult {
   LineIntegralNEBResult native;
   std::size_t outerIterations{}, surrogateEvaluations{}, refits{};
   std::size_t interiorCorrectionBatches{},interiorCorrectionPoints{};
+  std::size_t selectiveNativeQueries{},fullBandValidations{};
 };
 
 // AIE outer loop: the surrogate moves the contour endpoints and the interior
