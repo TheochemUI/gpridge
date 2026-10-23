@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = bac9eaf268773fb690a134b995dcf78964223744
-# The UMA potential reports batched evaluation and the shared potentials
-# schema pins the revision that carries the native potential settings.
-diff_files = rgpot/native-potential-config.patch
+revision = cada5ed377c6b4796ec82a1beddb40aac3933c9f
+# potserv compiles MetatomicPot.hpp and needs the torch, metatensor and
+# metatomic headers the engine targets already carry.
+diff_files = rgpot/potserv-metatomic-deps.patch, rgpot/native-potential-config.patch
