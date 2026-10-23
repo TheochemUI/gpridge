@@ -17620,8 +17620,34 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             .positions;
                 return z;
             };
+            // Per-coordinate scale of the local block from the diagonal of
+            // the baseline Hessian at each active image: a positive metric
+            // that cannot mix the climbing direction into the step.
+            std::vector<Eigen::VectorXd> local_scale(static_cast<std::size_t>(n_active));
+            if (config.gp_local_jacobi && pair && pair->ready() && d > 0) {
+                for (Eigen::Index a = 0; a < n_active; ++a) {
+                    const int i = active[static_cast<std::size_t>(a)];
+                    const Eigen::VectorXd diag =
+                        pair->hessian(path.image(i).positions, local_dofs, i)
+                            .diagonal()
+                            .cwiseAbs();
+                    const double floor = std::max(0.1 * diag.mean(), 1e-3);
+                    Eigen::VectorXd inv(d);
+                    for (Eigen::Index k = 0; k < d; ++k)
+                        inv(k) = 1.0 / std::max(diag(k), floor);
+                    local_scale[static_cast<std::size_t>(a)] = inv;
+                }
+            }
             auto apply_h0 = [&](const Eigen::VectorXd& q) {
                 Eigen::VectorXd out = h0_local * q;
+                for (Eigen::Index a = 0; a < n_active; ++a) {
+                    const auto& inv = local_scale[static_cast<std::size_t>(a)];
+                    if (inv.size() != d) continue;
+                    for (std::size_t k = 0; k < local_dofs.size(); ++k)
+                        out(a * band_dof + local_dofs[k]) =
+                            inv(static_cast<Eigen::Index>(k)) *
+                            q(a * band_dof + local_dofs[k]);
+                }
                 if (!far_hessian_ready) return out;
                 // One triangular solve for the far blocks of every image.
                 Eigen::MatrixXd q_far(df, n_active);
