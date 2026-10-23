@@ -17797,6 +17797,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         // Early rounds measure one image; a band that keeps needing rounds
         // measures more per round, up to gp_local_batch_max.
         int batch = std::max(1, config.gp_local_batch);
+        // A short band measures every interior image each round: its
+        // relaxation costs as much as a long band's and a sweep halves the
+        // rounds for a few extra calls.
+        if (n_int <= config.gp_local_sweep_images) batch = std::max(batch, n_int);
         if (config.gp_local_batch_growth > 0)
             batch = std::max(batch, 1 + outer / config.gp_local_batch_growth);
         batch = std::min(batch, std::max(1, config.gp_local_batch_max));
