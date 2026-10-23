@@ -2,7 +2,7 @@
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
 # Keep reconstructed optimizer trials inside their coordinate bounds.
-revision = 4f34104a6ec7f75b447afbcb779a5ff710e05fd6
+revision = d76539dbe40695c0032e0d96a56e7932f2cc49ab
 
 [provide]
 dependency_names = rgmin
