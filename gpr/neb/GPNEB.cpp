@@ -17730,7 +17730,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             inv(static_cast<Eigen::Index>(k)) *
                             q(a * band_dof + local_dofs[k]);
                 }
-                if (!far_hessian_ready) return out;
+                // The far block is zero while the far atoms stand still, so
+                // the substrate solve is skipped in the local phase.
+                if (!far_hessian_ready || local_phase) return out;
                 // One triangular solve for the far blocks of every image on
                 // the shared factor; images with their own factor solve alone.
                 Eigen::MatrixXd q_far(df, n_active);
@@ -17805,6 +17807,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 }
                 return worst;
             };
+            int local_steps = 0, phase_entries = 0;
             auto enter_local_phase = [&]() {
                 for (Eigen::Index a = 0; a < n_active; ++a) {
                     const int i = active[static_cast<std::size_t>(a)];
@@ -17822,6 +17825,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 }
                 local_phase = true;
                 phase_changed = true;
+                ++phase_entries;
                 ++model_epoch;
                 s_hist.clear();
                 y_hist.clear();
@@ -17835,11 +17839,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 y_hist.clear();
                 rho_hist.clear();
             };
+            // The local atoms move first against the standing substrate;
+            // the full band then takes over until the substrate settles.
+            if (phase_allowed && n_active > 0) enter_local_phase();
             for (; inner < config.gp_local_inner_max && n_active > 0; ++inner) {
                 refresh();
                 Eigen::VectorXd f = band_force();
                 if (local_phase) zero_far(f);
                 double worst = worst_of(f);
+                if (local_phase) ++local_steps;
                 if (local_phase && (!(worst > inner_tol) || !f.allFinite())) {
                     leave_local_phase();
                     refresh();
@@ -18019,7 +18027,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                           << " F_local=" << worst_local << " F_far=" << worst_far
                           << " ci_start=" << ci_at_round_start
                           << " ci_end=" << path.highestEnergyImageIndex()
-                          << " active=" << n_active << "\n";
+                          << " active=" << n_active
+                          << " local_steps=" << local_steps
+                          << " phase_entries=" << phase_entries << "\n";
             }
         }
         polish_steps_total += steps;
