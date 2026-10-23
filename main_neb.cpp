@@ -280,6 +280,7 @@ struct CliArgs {
     double gp_local_far_trust = 0.5;     // --gp-local-far-trust
     bool gp_local_residual = true;       // --gp-local-residual
     bool gp_local_keep_memory = false;  // --gp-local-keep-memory
+    bool gp_local_safeguard = true;     // --gp-local-safeguard
     double gp_local_grow_radius = 3.0;  // --gp-local-grow-radius
     bool gp_local_jacobi = false;       // --gp-local-jacobi
     int gp_local_batch = 1;             // --gp-local-batch
@@ -1147,6 +1148,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-grow-radius <angstrom>",
      "gp_local: neighbour radius that grows the local set after three "
      "stalled relaxation rounds; 0 never grows it. Default 3."},
+    {"GP model", "--gp-local-safeguard <bool>",
+     "gp_local: halve a band step that raises the largest surrogate force "
+     "by more than half. Default true."},
     {"GP model", "--gp-local-keep-memory <bool>",
      "gp_local: keep the band quasi-Newton memory across outer iterations. "
      "Default false."},
@@ -2015,6 +2019,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-local-far-trust", a.gp_local_far_trust);
     boolOpt("--gp-local-residual", a.gp_local_residual);
     boolOpt("--gp-local-keep-memory", a.gp_local_keep_memory);
+    boolOpt("--gp-local-safeguard", a.gp_local_safeguard);
     doubleOpt("--gp-local-grow-radius", a.gp_local_grow_radius);
     boolOpt("--gp-local-jacobi", a.gp_local_jacobi);
     intOpt("--gp-local-batch", a.gp_local_batch);
@@ -3433,6 +3438,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_far_trust = cli.gp_local_far_trust;
     config.gp_local_residual = cli.gp_local_residual;
     config.gp_local_keep_memory = cli.gp_local_keep_memory;
+    config.gp_local_safeguard = cli.gp_local_safeguard;
     config.gp_local_grow_radius = cli.gp_local_grow_radius;
     config.gp_local_jacobi = cli.gp_local_jacobi;
     config.gp_local_batch = cli.gp_local_batch;
