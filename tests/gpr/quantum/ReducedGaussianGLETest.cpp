@@ -99,6 +99,25 @@ int main() {
     check(reduced.effectiveNegative==1,
           "The full action retains its single physical unstable mode");
 
+    const auto saddleTrace = reducedGaussianGLERestrictedTrace(
+        reduced, Eigen::VectorXd::Unit(beads*active, 1), beads*step);
+    check(saddleTrace.dimension == beads*active-1 && saddleTrace.codimension == 1 &&
+          saddleTrace.inertia.negative == 1 && saddleTrace.inertia.zero == 0 &&
+          saddleTrace.inertia.positive == static_cast<std::size_t>(saddleTrace.dimension-1),
+          "Restricted reduced trace has one negative direction after phase removal");
+    check(saddleTrace.logAbsNormalizedDet.has_value(),
+          "Resolved reduced saddle determinant is available to ImF rate evaluation");
+
+    std::vector<M> positiveA = a;
+    for (auto& block : positiveA) block(0,0) += 1.;
+    const auto reactant = reducePeriodicGaussianGLE(positiveA, c, e, step);
+    const auto reactantTrace = reducedGaussianGLETrace(reactant, beads*step);
+    check(reactantTrace.inertia.negative == 0 && reactantTrace.inertia.zero == 0 &&
+          reactantTrace.inertia.positive == static_cast<std::size_t>(beads*active),
+          "Reduced reactant trace is positive and resolved");
+    check(std::abs(reactantTrace.logPositiveTrace()+.5*reactant.effectiveLogAbsDeterminant)<1e-12,
+          "Reduced reactant trace preserves the Gaussian determinant normalization");
+
     M zeroMode = M::Zero(active, active);
     for (Eigen::Index j = 0; j < beads; ++j) {
       M rowSum = M::Zero(active, active);
