@@ -461,7 +461,7 @@ int main(int argc, char** argv)
                             save(directory / "progress.json", point);
                         };
                     const auto optimized = acquisition=="one-point"?
-                        optimizeSelectiveSpatialGP(seed,native,model,gp,
+                        bench::optimizeSelectiveSpatialGP(seed,native,model,gp,
                             std::max(2*nodes,fitSites),retainProgress):
                         optimizeGPLineIntegralNEB(seed,native,model,gp,retainProgress);
                     result = optimized.native;
