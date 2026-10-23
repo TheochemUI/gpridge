@@ -239,6 +239,7 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
     list.fx.resize(n_pairs);
     list.fy.resize(n_pairs);
     list.fz.resize(n_pairs);
+    list.pe.resize(n_pairs);
     const double near2 = (split_ + skin_) * (split_ + skin_);
     const int nm3 = static_cast<int>(3 * n_moving_);
     std::size_t front = 0, back = n_pairs;
@@ -397,22 +398,24 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
                                double& e, double* gp) const
 {
     if (begin >= end || table_.empty()) return;
-    const double* X = xall_.data();
-    const int* oi = list.oi.data();
-    const int* oj = list.oj.data();
-    const double* sx = list.sx.data();
-    const double* sy = list.sy.data();
-    const double* sz = list.sz.data();
-    double* fx = list.fx.data();
-    double* fy = list.fy.data();
-    double* fz = list.fz.data();
-    const double* coef = table_.front().data();
+    const double* __restrict X = xall_.data();
+    const int* __restrict oi = list.oi.data();
+    const int* __restrict oj = list.oj.data();
+    const double* __restrict sx = list.sx.data();
+    const double* __restrict sy = list.sy.data();
+    const double* __restrict sz = list.sz.data();
+    double* __restrict fx = list.fx.data();
+    double* __restrict fy = list.fy.data();
+    double* __restrict fz = list.fz.data();
+    double* __restrict pe = list.pe.data();
+    const double* __restrict coef = table_.front().data();
     const int n_intervals = static_cast<int>(table_.size());
     const double rmin2 = r_min_ * r_min_, rcut2 = r_cut_ * r_cut_;
     const double r_min = r_min_, inv_h = 1.0 / h_;
     // Pass 1 has no dependence between pairs: an out-of-range pair keeps a
-    // valid table slot and a zero weight, so the loop vectorises.
-    double esum = 0.0;
+    // valid table slot and a zero weight, the square root sees a value the
+    // compiler can prove non-negative, and the energies land in scratch so
+    // no ordered reduction stops the loop from vectorising.
     for (std::size_t k = begin; k < end; ++k) {
         const double* xi = X + oi[k];
         const double* xj = X + oj[k];
@@ -420,7 +423,7 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
         const double dy = xi[1] - xj[1] + sy[k];
         const double dz = xi[2] - xj[2] + sz[k];
         const double r2 = dx * dx + dy * dy + dz * dz;
-        const double r = std::sqrt(r2);
+        const double r = std::sqrt(r2 < 0.0 ? 0.0 : r2);
         const double t = (r - r_min) * inv_h;
         int idx = static_cast<int>(t);
         const bool ok = (r2 >= rmin2) & (r2 < rcut2) & (t >= 0.0) &
@@ -433,15 +436,20 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
         const double phi = c[0] + v * (c[1] + v * (c[2] + v * c[3]));
         const double dphi = (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h;
         const double s = w * dphi / rs;
-        esum += w * phi;
+        pe[k] = w * phi;
         fx[k] = s * dx;
         fy[k] = s * dy;
         fz[k] = s * dz;
     }
-    e += esum;
-    if (!gp) return;
+    double esum = 0.0;
+    if (!gp) {
+        for (std::size_t k = begin; k < end; ++k) esum += pe[k];
+        e += esum;
+        return;
+    }
     const int nm3 = static_cast<int>(3 * n_moving_);
     for (std::size_t k = begin; k < end; ++k) {
+        esum += pe[k];
         double* gi = gp + oi[k];
         gi[0] += fx[k];
         gi[1] += fy[k];
@@ -453,6 +461,7 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
             gj[2] -= fz[k];
         }
     }
+    e += esum;
 }
 
 double PairSplineModel::energy(const Eigen::VectorXd& x,
