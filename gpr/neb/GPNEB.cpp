@@ -17676,13 +17676,22 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             auto& rho_hist = band_rho_hist;
             Eigen::VectorXd z_prev, f_prev;
             int inner = 0;
+            double round_first_worst = -1.0, round_last_worst = -1.0;
+            int round_worst_image = -1;
+            const int ci_at_round_start = path.highestEnergyImageIndex();
             for (; inner < config.gp_local_inner_max && n_active > 0; ++inner) {
                 refresh();
                 const Eigen::VectorXd f = band_force();
                 double worst = 0.0;
-                for (Eigen::Index a = 0; a < n_active; ++a)
-                    worst = std::max(worst,
-                                     f.segment(a * band_dof, band_dof).norm());
+                for (Eigen::Index a = 0; a < n_active; ++a) {
+                    const double fa = f.segment(a * band_dof, band_dof).norm();
+                    if (fa > worst) {
+                        worst = fa;
+                        round_worst_image = active[static_cast<std::size_t>(a)];
+                    }
+                }
+                if (round_first_worst < 0.0) round_first_worst = worst;
+                round_last_worst = worst;
                 if (!(worst > inner_tol) || !f.allFinite()) break;
                 const Eigen::VectorXd z = band_positions();
                 if (inner > 0) {
@@ -17767,6 +17776,22 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 f_prev = f;
             }
             steps = inner;
+            if (config.verbose && n_active > 0) {
+                double worst_local = 0.0, worst_far = 0.0;
+                if (round_worst_image > 0) {
+                    const Eigen::VectorXd fw = path.nebForce(round_worst_image);
+                    worst_local = gather(fw, local_dofs).norm();
+                    worst_far = df > 0 ? gather(fw, far_dofs).norm() : 0.0;
+                }
+                neb_log() << "[gp_local] round outer=" << outer << " steps=" << inner
+                          << " worst_image=" << round_worst_image
+                          << " F_first=" << round_first_worst
+                          << " F_last=" << round_last_worst
+                          << " F_local=" << worst_local << " F_far=" << worst_far
+                          << " ci_start=" << ci_at_round_start
+                          << " ci_end=" << path.highestEnergyImageIndex()
+                          << " active=" << n_active << "\n";
+            }
         }
         polish_steps_total += steps;
         local_polish_seconds +=
