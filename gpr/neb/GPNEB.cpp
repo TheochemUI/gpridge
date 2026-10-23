@@ -17204,7 +17204,48 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         for (const auto k: local_dofs)
             local_atoms[static_cast<std::size_t>(k / per)] = 1;
     };
+    // The phase set moves in the local phase of a round: the local atoms
+    // and their neighbours within the grow radius. Its shell atoms keep a
+    // block-Jacobi scale from the substrate Hessian; everything outside it
+    // stands still in that phase.
+    std::vector<char> phase_atoms(static_cast<std::size_t>(n_atoms), 0);
+    std::vector<char> is_phase(static_cast<std::size_t>(band_dof), 0);
+    std::vector<Eigen::Index> phase_dofs, outside_dofs;
+    std::vector<Eigen::Index> shell_atoms;
+    std::vector<Eigen::Index> far_pos(static_cast<std::size_t>(band_dof), -1);
+    auto build_phase_set = [&]() {
+        phase_dofs = local_dofs;
+        if (atomic && config.gp_local_grow_radius > 0.0) {
+            const auto grown = detail::selectLocalPolishDofs(
+                path.image(0).positions, path.image(n_images - 1).positions,
+                config.gp_local_fraction,
+                std::max(config.gp_local_radius, config.gp_local_grow_radius));
+            phase_dofs.insert(phase_dofs.end(), grown.begin(), grown.end());
+            std::sort(phase_dofs.begin(), phase_dofs.end());
+            phase_dofs.erase(std::unique(phase_dofs.begin(), phase_dofs.end()),
+                             phase_dofs.end());
+        }
+        std::fill(is_phase.begin(), is_phase.end(), 0);
+        std::fill(phase_atoms.begin(), phase_atoms.end(), 0);
+        for (const auto k: phase_dofs) {
+            is_phase[static_cast<std::size_t>(k)] = 1;
+            phase_atoms[static_cast<std::size_t>(k / per)] = 1;
+        }
+        outside_dofs.clear();
+        for (Eigen::Index k = 0; k < band_dof; ++k)
+            if (!is_phase[static_cast<std::size_t>(k)]) outside_dofs.push_back(k);
+        shell_atoms.clear();
+        for (Eigen::Index atom = 0; atom < n_atoms; ++atom)
+            if (phase_atoms[static_cast<std::size_t>(atom)] &&
+                !local_atoms[static_cast<std::size_t>(atom)])
+                shell_atoms.push_back(atom);
+        std::fill(far_pos.begin(), far_pos.end(), -1);
+        for (std::size_t p = 0; p < far_dofs.size(); ++p)
+            far_pos[static_cast<std::size_t>(far_dofs[p])] =
+                static_cast<Eigen::Index>(p);
+    };
     split_dofs();
+    build_phase_set();
     auto gather = [](const Eigen::VectorXd& v,
                      const std::vector<Eigen::Index>& idx) {
         Eigen::VectorXd out(static_cast<Eigen::Index>(idx.size()));
@@ -17303,10 +17344,25 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         }
         return image_far_ok[static_cast<std::size_t>(i)] != 0;
     };
+    std::vector<Eigen::Matrix3d> shell_block_inv(
+        static_cast<std::size_t>(n_atoms), Eigen::Matrix3d::Identity());
     auto factor_far_hessian = [&]() {
         far_hessian_ready = false;
         if (!pair || !pair->ready() || df <= 0) return;
         Eigen::MatrixXd H = pair->hessian(path.image(0).positions, far_dofs, 0);
+        // Diagonal blocks of the shell atoms for the local phase.
+        for (const auto atom: shell_atoms) {
+            const Eigen::Index p = far_pos[static_cast<std::size_t>(3 * atom)];
+            if (p < 0 || p + 2 >= df) continue;
+            const Eigen::Matrix3d block = H.block<3, 3>(p, p);
+            Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es(block);
+            Eigen::Vector3d inv = es.eigenvalues();
+            const double floor = std::max(1e-2 * inv.cwiseAbs().maxCoeff(), 1e-3);
+            for (int c = 0; c < 3; ++c) inv(c) = 1.0 / std::max(inv(c), floor);
+            shell_block_inv[static_cast<std::size_t>(atom)] =
+                es.eigenvectors() * inv.asDiagonal() *
+                es.eigenvectors().transpose();
+        }
         double shift = 0.0;
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (shift > 0.0) H.diagonal().array() += shift;
@@ -17537,8 +17593,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 gradient = pg;
                 Eigen::VectorXd g_part;
                 const double e_part =
-                    pair->maskedEnergy(x, local_atoms, &g_part, slot);
-                for (const auto k: local_dofs) gradient(k) = g_part(k);
+                    pair->maskedEnergy(x, phase_atoms, &g_part, slot);
+                for (const auto k: phase_dofs) gradient(k) = g_part(k);
                 energy = phase_energy[static_cast<std::size_t>(slot)] + e_part;
             } else {
                 energy = pair->energy(x, &gradient, slot);
@@ -17759,9 +17815,19 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             inv(static_cast<Eigen::Index>(k)) *
                             q(a * band_dof + local_dofs[k]);
                 }
-                // The far block is zero while the far atoms stand still, so
-                // the substrate solve is skipped in the local phase.
-                if (!far_hessian_ready || local_phase) return out;
+                // Outside the phase set the force is zero while those atoms
+                // stand still, so the local phase skips the substrate solve
+                // and scales the shell atoms by their own Hessian blocks.
+                if (local_phase) {
+                    if (far_hessian_ready)
+                        for (Eigen::Index a = 0; a < n_active; ++a)
+                            for (const auto atom: shell_atoms)
+                                out.segment<3>(a * band_dof + 3 * atom) =
+                                    shell_block_inv[static_cast<std::size_t>(atom)] *
+                                    q.segment<3>(a * band_dof + 3 * atom);
+                    return out;
+                }
+                if (!far_hessian_ready) return out;
                 // One triangular solve for the far blocks of every image on
                 // the shared factor; images with their own factor solve alone.
                 Eigen::MatrixXf q_far(df, n_active);
@@ -17815,14 +17881,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                                        df > 0 && d > 0 && pair && pair->ready();
             auto zero_far = [&](Eigen::VectorXd& v) {
                 for (Eigen::Index a = 0; a < n_active; ++a)
-                    for (const auto k: far_dofs) v(a * band_dof + k) = 0.0;
+                    for (const auto k: outside_dofs) v(a * band_dof + k) = 0.0;
             };
             auto far_worst_of = [&](const Eigen::VectorXd& v) {
                 double worst = 0.0;
                 for (Eigen::Index a = 0; a < n_active; ++a)
-                    worst = std::max(
-                        worst, gather(v.segment(a * band_dof, band_dof), far_dofs)
-                                   .norm());
+                    worst = std::max(worst,
+                                     gather(v.segment(a * band_dof, band_dof),
+                                            outside_dofs)
+                                         .norm());
                 return worst;
             };
             auto worst_of = [&](const Eigen::VectorXd& v) {
@@ -17852,7 +17919,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     phase_gradient[s] = pair_cache_g[s];
                     phase_energy[s] =
                         pair_cache_e[s] -
-                        pair->maskedEnergy(x, local_atoms, nullptr, i);
+                        pair->maskedEnergy(x, phase_atoms, nullptr, i);
                 }
                 local_phase = true;
                 phase_changed = true;
@@ -18048,6 +18115,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     config.gp_local_fraction,
                     std::max(config.gp_local_radius, config.gp_local_grow_radius));
                 split_dofs();
+                build_phase_set();
                 local_grown = true;
                 for (auto& at: image_far_at) at.resize(0);
                 std::fill(own_far_factor.begin(), own_far_factor.end(), 0);
