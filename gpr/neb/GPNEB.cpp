@@ -17256,8 +17256,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // One Cholesky factor of the reactant's substrate Hessian seeds the
     // quasi-Newton inverse on the far block of every image; the band
     // L-BFGS pairs supply the rest. The factor is shifted when indefinite
-    // and refreshed with the baseline.
-    Eigen::LLT<Eigen::MatrixXd> far_llt;
+    // and refreshed with the baseline; it is held in single precision,
+    // which halves the memory each solve streams and is ample for an
+    // initial inverse Hessian.
+    Eigen::LLT<Eigen::MatrixXf> far_llt;
     bool far_hessian_ready = false;
     double far_hessian_shift = 0.0;
     int far_factorisations = 0;
@@ -17265,15 +17267,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // get their own factor at their own geometry, refreshed once they move
     // past gp_local_far_refresh.
     std::vector<char> own_far_factor(static_cast<std::size_t>(n_images), 0);
-    std::vector<Eigen::LLT<Eigen::MatrixXd>> image_far_llt(
+    std::vector<Eigen::LLT<Eigen::MatrixXf>> image_far_llt(
         static_cast<std::size_t>(n_images));
     std::vector<Eigen::VectorXd> image_far_at(static_cast<std::size_t>(n_images));
     std::vector<char> image_far_ok(static_cast<std::size_t>(n_images), 0);
-    auto shifted_llt = [&](Eigen::MatrixXd H, Eigen::LLT<Eigen::MatrixXd>& llt) {
+    auto shifted_llt = [&](Eigen::MatrixXd H, Eigen::LLT<Eigen::MatrixXf>& llt) {
         double shift = 0.0;
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (shift > 0.0) H.diagonal().array() += shift;
-            llt.compute(H);
+            llt.compute(H.cast<float>());
             ++far_factorisations;
             if (llt.info() == Eigen::Success) return true;
             shift = shift > 0.0 ? shift : 0.5;
@@ -17308,7 +17310,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         double shift = 0.0;
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (shift > 0.0) H.diagonal().array() += shift;
-            far_llt.compute(H);
+            far_llt.compute(H.cast<float>());
             ++far_factorisations;
             if (far_llt.info() == Eigen::Success) {
                 far_hessian_ready = true;
@@ -17430,8 +17432,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         }
     };
     // A measurement joins the baseline fit while the baseline still misses
-    // its forces by more than a twentieth of the tolerance anywhere; once
-    // the pair function is pinned down, new points only feed the residual.
+    // its forces by more than a fifth of the tolerance anywhere; once the
+    // pair function is pinned down, new points only feed the residual.
     bool pair_dirty = true;
     int pair_skipped = 0;
     auto record = [&](const Eigen::VectorXd& x, double energy,
@@ -17446,7 +17448,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 Eigen::VectorXd g;
                 (void)pair->energy(x, &g, slot);
                 const double miss = (gradient - g).lpNorm<Eigen::Infinity>();
-                needed = !(miss < 0.05 * config.conv_tol);
+                needed = !(miss < 0.2 * config.conv_tol);
             }
             if (needed) {
                 pair->observe(x, energy, gradient, slot);
@@ -17762,12 +17764,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 if (!far_hessian_ready || local_phase) return out;
                 // One triangular solve for the far blocks of every image on
                 // the shared factor; images with their own factor solve alone.
-                Eigen::MatrixXd q_far(df, n_active);
+                Eigen::MatrixXf q_far(df, n_active);
                 for (Eigen::Index a = 0; a < n_active; ++a)
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         q_far(static_cast<Eigen::Index>(k), a) =
-                            q(a * band_dof + far_dofs[k]);
-                Eigen::MatrixXd sol = far_llt.solve(q_far);
+                            static_cast<float>(q(a * band_dof + far_dofs[k]));
+                Eigen::MatrixXf sol = far_llt.solve(q_far);
                 for (Eigen::Index a = 0; a < n_active; ++a) {
                     if (own[static_cast<std::size_t>(a)]) {
                         const int i = active[static_cast<std::size_t>(a)];
@@ -17877,8 +17879,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 full_rho_hist.clear();
             };
             // The local phase runs while the substrate force is the smaller
-            // part and the local force keeps falling by a tenth per step;
-            // the full band takes over otherwise.
+            // part and the local force keeps falling by three per cent a
+            // step; the full band takes over otherwise.
             double worst_prev = -1.0;
             for (; inner < config.gp_local_inner_max && n_active > 0; ++inner) {
                 refresh();
@@ -17887,14 +17889,14 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 double worst = worst_of(f);
                 if (local_phase) ++local_steps;
                 const bool local_stalled =
-                    local_phase && worst_prev > 0.0 && worst > 0.9 * worst_prev;
+                    local_phase && worst_prev > 0.0 && worst > 0.97 * worst_prev;
                 if (local_phase &&
                     (!(worst > inner_tol) || !f.allFinite() || local_stalled)) {
                     leave_local_phase();
                     refresh();
                     f = band_force();
                     worst = worst_of(f);
-                } else if (!local_phase && phase_allowed && phase_entries < 3 &&
+                } else if (!local_phase && phase_allowed && phase_entries < 5 &&
                            worst > inner_tol && f.allFinite() &&
                            far_worst_of(f) <= std::max(inner_tol, 0.5 * worst)) {
                     enter_local_phase();
