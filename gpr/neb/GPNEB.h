@@ -829,7 +829,11 @@ struct GPNEBConfig {
     // Marginal-likelihood iterations per outer refit (0 keeps the seed).
     int gp_local_refit_iters = 0;
     // Polish exit: local band force below this multiple of conv_tol.
-    double gp_local_inner_tol_factor = 0.3;
+    double gp_local_inner_tol_factor = 0.5;
+    // Once the substrate force of a round is under the round tolerance,
+    // hold the far atoms still and finish the local atoms on the pairs
+    // that touch them alone.
+    bool gp_local_phase = true;
     // Rebuild of the residual model on the refitted baseline, with the
     // substrate Hessian, every this many outers (0 never rebuilds).
     int gp_local_refit_every = 4;
@@ -865,15 +869,16 @@ struct GPNEBConfig {
     // Halve a band step that raises the largest surrogate force by more
     // than half.
     bool gp_local_safeguard = true;
-    // Keep the band quasi-Newton memory across outer iterations.
-    bool gp_local_keep_memory = false;
+    // Keep the band quasi-Newton memory across outer iterations until the
+    // models are refitted.
+    bool gp_local_keep_memory = true;
     // Add the local GP residual on top of the baseline.
     bool gp_local_residual = true;
     // Baseline pairs beyond this distance are summed once per round and
     // held as a linear model (0 evaluates every pair on every step); a
     // positive refresh distance also resums them inside a round once an
     // atom moved that far.
-    double gp_local_pair_split = 6.0;
+    double gp_local_pair_split = 7.0;
     double gp_local_pair_tail_refresh = 0.0;
     // Substrate-step and local-polish cycles per outer iteration.
     int gp_local_cycles = 2;

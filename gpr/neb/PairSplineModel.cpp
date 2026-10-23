@@ -236,10 +236,8 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
     list.sx.resize(n_pairs);
     list.sy.resize(n_pairs);
     list.sz.resize(n_pairs);
-    list.fx.resize(n_pairs);
-    list.fy.resize(n_pairs);
-    list.fz.resize(n_pairs);
-    list.pe.resize(n_pairs);
+    list.masked.clear();
+    list.masked_atoms.clear();
     const double near2 = (split_ + skin_) * (split_ + skin_);
     const int nm3 = static_cast<int>(3 * n_moving_);
     std::size_t front = 0, back = n_pairs;
@@ -440,6 +438,81 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
         }
     }
     e += esum;
+}
+
+void PairSplineModel::sumIndexed(const List& list, const std::vector<int>& index,
+                                 double& e, double* gp) const
+{
+    if (index.empty() || table_.empty()) return;
+    const double* X = xall_.data();
+    const int* oi = list.oi.data();
+    const int* oj = list.oj.data();
+    const double* sx = list.sx.data();
+    const double* sy = list.sy.data();
+    const double* sz = list.sz.data();
+    const double* coef = table_.front().data();
+    const int n_intervals = static_cast<int>(table_.size());
+    const int nm3 = static_cast<int>(3 * n_moving_);
+    const double rmin2 = r_min_ * r_min_, rcut2 = r_cut_ * r_cut_;
+    const double r_min = r_min_, inv_h = 1.0 / h_;
+    double esum = 0.0;
+    for (const int k: index) {
+        const int a = oi[k];
+        const int b = oj[k];
+        const double dx = X[a] - X[b] + sx[k];
+        const double dy = X[a + 1] - X[b + 1] + sy[k];
+        const double dz = X[a + 2] - X[b + 2] + sz[k];
+        const double r2 = dx * dx + dy * dy + dz * dz;
+        if (r2 < rmin2 || r2 >= rcut2) continue;
+        const double r = std::sqrt(r2);
+        const double t = (r - r_min) * inv_h;
+        const int idx = static_cast<int>(t);
+        if (t < 0.0 || idx >= n_intervals) continue;
+        const double v = t - static_cast<double>(idx);
+        const double* c = coef + 4 * idx;
+        esum += c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+        if (!gp) continue;
+        const double s = (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h / r;
+        const double gx = s * dx, gy = s * dy, gz = s * dz;
+        double* gi = gp + a;
+        gi[0] += gx;
+        gi[1] += gy;
+        gi[2] += gz;
+        if (b < nm3) {
+            double* gj = gp + b;
+            gj[0] -= gx;
+            gj[1] -= gy;
+            gj[2] -= gz;
+        }
+    }
+    e += esum;
+}
+
+double PairSplineModel::maskedEnergy(const Eigen::VectorXd& x,
+                                     const std::vector<char>& atom_mask,
+                                     Eigen::VectorXd* gradient, int slot) const
+{
+    if (gradient) gradient->setZero(x.size());
+    if (!ready_ || x.size() != 3 * n_moving_ ||
+        atom_mask.size() != static_cast<std::size_t>(n_moving_))
+        return 0.0;
+    List& list = ensureList(x, slot);
+    loadCoordinates(x);
+    if (list.masked_atoms != atom_mask) {
+        const int nm3 = static_cast<int>(3 * n_moving_);
+        list.masked.clear();
+        for (int k = 0; k < static_cast<int>(list.oi.size()); ++k) {
+            const int a = list.oi[static_cast<std::size_t>(k)] / 3;
+            const int b = list.oj[static_cast<std::size_t>(k)];
+            if (atom_mask[static_cast<std::size_t>(a)] ||
+                (b < nm3 && atom_mask[static_cast<std::size_t>(b / 3)]))
+                list.masked.push_back(k);
+        }
+        list.masked_atoms = atom_mask;
+    }
+    double e = 0.0;
+    sumIndexed(list, list.masked, e, gradient ? gradient->data() : nullptr);
+    return e;
 }
 
 double PairSplineModel::energy(const Eigen::VectorXd& x,
