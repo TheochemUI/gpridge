@@ -118,7 +118,7 @@ private:
         // first; the n_near count bounds them.
         std::vector<int> oi, oj;
         std::vector<double> sx, sy, sz;
-        std::vector<double> fx, fy, fz;
+        std::vector<double> fx, fy, fz, pe;
         std::size_t n_near = 0;
         Eigen::VectorXd positions;
         // Tail contributions evaluated at tail_positions with the weights of
