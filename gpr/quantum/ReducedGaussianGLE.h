@@ -2,10 +2,12 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -25,6 +27,198 @@ struct ReducedGaussianGLEResult {
   Eigen::Index effectiveUnresolved{};
   Eigen::Index fullUnresolved{};
 };
+
+// Exact finite-path Schur elimination for Gaussian links with nonuniform
+// durations and endpoint curvatures. The retained basis is shared at every
+// bead; the eliminated bath block may vary along the path.
+struct ReducedGaussianSegmentResult {
+  Eigen::MatrixXd effectiveHessian;
+  Eigen::MatrixXd activeBasis;
+  double bathLogAbsDeterminant{};
+  double effectiveLogAbsDeterminant{};
+  double linkNormalizationLogDeterminant{};
+  Eigen::Index bathDimension{};
+  Eigen::Index activeDimension{};
+  Eigen::Index fullDimension{};
+  Eigen::Index effectiveNegative{};
+  Eigen::Index effectiveUnresolved{};
+  Eigen::Index beads{};
+  Eigen::Index physicalDimension{};
+  double duration{};
+};
+
+inline ReducedGaussianSegmentResult reduceGaussianSegmentsGLE(
+    const std::vector<gaussian::Segment>& segments,
+    const Eigen::MatrixXd& activeBasis,
+    double unresolvedTolerance = 1e-12) {
+  using Matrix = Eigen::MatrixXd;
+  using Index = Eigen::Index;
+  const Index beads = static_cast<Index>(segments.size());
+  const Index physical = activeBasis.rows(), active = activeBasis.cols();
+  if (beads < 3 || physical <= 1 || active <= 0 || active >= physical ||
+      !activeBasis.allFinite() ||
+      (activeBasis.transpose()*activeBasis-Matrix::Identity(active,active)).norm()>1e-10 ||
+      !(unresolvedTolerance >= 0.) || !std::isfinite(unresolvedTolerance))
+    throw std::invalid_argument("Finite links and an orthonormal proper active subspace are required");
+  const Index bath = physical-active, activeTotal = beads*active, bathTotal = beads*bath;
+  if (beads > std::numeric_limits<Index>::max()/physical ||
+      beads*physical > 16384 || bathTotal > 8192)
+    throw std::length_error("Finite Gaussian segment reduction exceeds its dense factorization limit");
+  Eigen::HouseholderQR<Matrix> qr(activeBasis);
+  const Matrix orthogonal = qr.householderQ()*Matrix::Identity(physical,physical);
+  const Matrix bathBasis = orthogonal.rightCols(bath);
+  Matrix aa = Matrix::Zero(activeTotal,activeTotal);
+  Matrix ab = Matrix::Zero(activeTotal,bathTotal);
+  Matrix bb = Matrix::Zero(bathTotal,bathTotal);
+  double duration = 0., linkNormalization = 0.;
+  for (Index i=0; i<beads; ++i) {
+    const auto& link = segments[static_cast<std::size_t>(i)];
+    const Index j=(i+1)%beads;
+    const auto& right=link.rightEndpoint();
+    if (link.A.rows()!=physical || link.A.cols()!=physical ||
+        right.rows()!=physical || right.cols()!=physical ||
+        link.L.rows()!=physical || link.L.cols()!=physical ||
+        !link.A.allFinite() || !right.allFinite() || !link.L.allFinite() ||
+        !std::isfinite(link.logDetL) || !(link.duration>0.) || !std::isfinite(link.duration))
+      throw std::invalid_argument("Gaussian links must match the active-space physical dimension");
+    const Matrix aaLeft=activeBasis.transpose()*link.A*activeBasis;
+    const Matrix aaRight=activeBasis.transpose()*right*activeBasis;
+    const Matrix aaCross=activeBasis.transpose()*link.L*activeBasis;
+    const Matrix abLeft=activeBasis.transpose()*link.A*bathBasis;
+    const Matrix abRight=activeBasis.transpose()*right*bathBasis;
+    const Matrix abCross=activeBasis.transpose()*link.L*bathBasis;
+    const Matrix baCross=activeBasis.transpose()*link.L.transpose()*bathBasis;
+    const Matrix bbLeft=bathBasis.transpose()*link.A*bathBasis;
+    const Matrix bbRight=bathBasis.transpose()*right*bathBasis;
+    const Matrix bbCross=bathBasis.transpose()*link.L*bathBasis;
+    aa.block(i*active,i*active,active,active)+=aaLeft;
+    aa.block(j*active,j*active,active,active)+=aaRight;
+    aa.block(i*active,j*active,active,active)-=aaCross;
+    aa.block(j*active,i*active,active,active)-=aaCross.transpose();
+    ab.block(i*active,i*bath,active,bath)+=abLeft;
+    ab.block(j*active,j*bath,active,bath)+=abRight;
+    ab.block(i*active,j*bath,active,bath)-=abCross;
+    ab.block(j*active,i*bath,active,bath)-=baCross;
+    bb.block(i*bath,i*bath,bath,bath)+=bbLeft;
+    bb.block(j*bath,j*bath,bath,bath)+=bbRight;
+    bb.block(i*bath,j*bath,bath,bath)-=bbCross;
+    bb.block(j*bath,i*bath,bath,bath)-=bbCross.transpose();
+    duration+=link.duration;
+    linkNormalization+=link.logDetL;
+  }
+  const double symmetryTolerance=128*std::numeric_limits<double>::epsilon()*
+      std::max({1.,aa.norm(),bb.norm()});
+  if (!aa.allFinite() || !ab.allFinite() || !bb.allFinite() ||
+      (aa-aa.transpose()).norm()>symmetryTolerance ||
+      (bb-bb.transpose()).norm()>symmetryTolerance ||
+      !std::isfinite(duration) || !std::isfinite(linkNormalization))
+    throw std::runtime_error("Assembled Gaussian segment blocks are not finite and symmetric");
+  aa=(.5*aa+.5*aa.transpose()).eval();
+  bb=(.5*bb+.5*bb.transpose()).eval();
+  Eigen::LLT<Matrix> bathFactor(bb);
+  if (bathFactor.info()!=Eigen::Success)
+    throw std::domain_error("The finite-path eliminated Gaussian bath is not positive definite");
+  const Matrix diagonal=bathFactor.matrixL().toDenseMatrix().diagonal();
+  const double scale=std::max(1.,bb.cwiseAbs().maxCoeff());
+  if ((diagonal.array()<=std::sqrt(unresolvedTolerance*scale)).any())
+    throw std::domain_error("The finite-path eliminated Gaussian bath is unresolved");
+  const double bathLog=2.*diagonal.array().log().sum();
+  const Matrix response=bathFactor.solve(ab.transpose());
+  if (bathFactor.info()!=Eigen::Success || !response.allFinite())
+    throw std::runtime_error("Finite-path bath response solve failed");
+  Matrix effective=aa-ab*response;
+  if (!effective.allFinite() ||
+      (effective-effective.transpose()).norm()>symmetryTolerance)
+    throw std::runtime_error("Finite-path reduced Gaussian exceeds symmetry tolerance");
+  effective=(.5*effective+.5*effective.transpose()).eval();
+  Eigen::SelfAdjointEigenSolver<Matrix> eigen(effective,Eigen::EigenvaluesOnly);
+  if (eigen.info()!=Eigen::Success || !eigen.eigenvalues().allFinite())
+    throw std::runtime_error("Finite-path reduced Gaussian eigensolve failed");
+  const double effectiveScale=std::max(1.,eigen.eigenvalues().cwiseAbs().maxCoeff());
+  double effectiveLog=0.;Index negative=0,unresolved=0;
+  for (double value:eigen.eigenvalues()) {
+    if (std::abs(value)<=unresolvedTolerance*effectiveScale) ++unresolved;
+    else {negative+=value<0.;effectiveLog+=std::log(std::abs(value));}
+  }
+  return {std::move(effective),activeBasis,bathLog,effectiveLog,linkNormalization,
+      bathTotal,active,beads*physical,negative,unresolved,beads,physical,duration};
+}
+
+inline gaussian::TwistedTraceResult reducedGaussianSegmentGLETrace(
+    const ReducedGaussianSegmentResult& reduced) {
+  if (reduced.fullDimension<=0 || reduced.bathDimension<=0 ||
+      reduced.activeDimension<=0 || reduced.effectiveHessian.rows()<=0 ||
+      reduced.effectiveHessian.rows()!=reduced.effectiveHessian.cols() ||
+      !(reduced.duration>0.) || !std::isfinite(reduced.duration))
+    throw std::invalid_argument("A finite reduced Gaussian segment result is required");
+  gaussian::TwistedTraceResult trace;
+  trace.dimension=reduced.fullDimension;
+  trace.duration=reduced.duration;
+  trace.inertia.positive=static_cast<std::size_t>(reduced.bathDimension+
+      reduced.effectiveHessian.rows()-reduced.effectiveNegative-reduced.effectiveUnresolved);
+  trace.inertia.negative=static_cast<std::size_t>(reduced.effectiveNegative);
+  trace.inertia.zero=static_cast<std::size_t>(reduced.effectiveUnresolved);
+  if (!trace.inertia.zero)
+    trace.logAbsNormalizedDet=reduced.bathLogAbsDeterminant+
+        reduced.effectiveLogAbsDeterminant-reduced.linkNormalizationLogDeterminant;
+  return trace;
+}
+
+inline gaussian::TwistedRestrictedResult reducedGaussianSegmentGLERestrictedTrace(
+    const ReducedGaussianSegmentResult& reduced,
+    const Eigen::VectorXd& phaseNormal,
+    double unresolvedTolerance=1e-12) {
+  using Index=Eigen::Index;
+  const Index full = reduced.fullDimension;
+  const Index activeTotal=reduced.effectiveHessian.rows();
+  if (full<=1 || activeTotal<=1 || reduced.activeDimension<=0 ||
+      reduced.beads<3 || reduced.physicalDimension<=reduced.activeDimension ||
+      reduced.activeBasis.rows()!=reduced.physicalDimension ||
+      reduced.activeBasis.cols()!=reduced.activeDimension || phaseNormal.size()!=full ||
+      !phaseNormal.allFinite() || std::abs(phaseNormal.squaredNorm()-1.)>1e-12 ||
+      !(reduced.duration>0.) || !(unresolvedTolerance>=0.) ||
+      !std::isfinite(unresolvedTolerance))
+    throw std::invalid_argument("A unit full-path phase normal and finite reduced result are required");
+  if (reduced.beads*reduced.activeDimension!=activeTotal ||
+      reduced.beads*reduced.physicalDimension!=full ||
+      reduced.bathDimension!=reduced.beads*(reduced.physicalDimension-reduced.activeDimension))
+    throw std::invalid_argument("Reduced active and full-path dimensions differ");
+  Eigen::VectorXd activeNormal(activeTotal);
+  double discardedNorm=0.;
+  for (Index bead=0;bead<reduced.beads;++bead) {
+    const auto fullBlock=phaseNormal.segment(bead*reduced.physicalDimension,reduced.physicalDimension);
+    activeNormal.segment(bead*reduced.activeDimension,reduced.activeDimension)=
+        reduced.activeBasis.transpose()*fullBlock;
+    discardedNorm+=(fullBlock-reduced.activeBasis*activeNormal.segment(
+        bead*reduced.activeDimension,reduced.activeDimension)).squaredNorm();
+  }
+  if (discardedNorm>1e-20 || std::abs(activeNormal.squaredNorm()-1.)>1e-12)
+    throw std::invalid_argument("The phase normal must lie in the retained active subspace");
+  Eigen::HouseholderQR<Eigen::MatrixXd> qr(activeNormal);
+  const Eigen::MatrixXd q=qr.householderQ()*Eigen::MatrixXd::Identity(activeTotal,activeTotal);
+  const Eigen::MatrixXd tangent=q.rightCols(activeTotal-1);
+  const Eigen::MatrixXd restricted=tangent.transpose()*reduced.effectiveHessian*tangent;
+  Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(restricted,Eigen::EigenvaluesOnly);
+  if (eigen.info()!=Eigen::Success || !eigen.eigenvalues().allFinite())
+    throw std::runtime_error("Finite-path restricted Gaussian eigensolve failed");
+  gaussian::TwistedRestrictedResult trace;
+  trace.dimension=activeTotal-1+reduced.bathDimension;
+  trace.codimension=1;
+  trace.duration=reduced.duration;
+  const double scale=std::max(1.,eigen.eigenvalues().cwiseAbs().maxCoeff());
+  double logAbs=reduced.bathLogAbsDeterminant-reduced.linkNormalizationLogDeterminant;
+  trace.inertia.positive=static_cast<std::size_t>(reduced.bathDimension);
+  for (double value:eigen.eigenvalues()) {
+    if (std::abs(value)<=unresolvedTolerance*scale) ++trace.unresolvedBorderEigenvalues;
+    else {
+      if (value>0.) ++trace.inertia.positive;
+      else ++trace.inertia.negative;
+      logAbs+=std::log(std::abs(value));
+    }
+  }
+  if (!trace.unresolvedBorderEigenvalues) trace.logAbsNormalizedDet=logAbs;
+  return trace;
+}
 
 // Eliminates a positive harmonic environment from a periodic, mass-weighted
 // finite-bead action. activeHessians[j] is the statically relaxed active
