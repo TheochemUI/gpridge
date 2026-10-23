@@ -17488,12 +17488,37 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                (path.image(i).positions - m.positions)
                        .lpNorm<Eigen::Infinity>() < 1e-12;
     };
+    // Local phase of a round: the far atoms stand still, so the baseline
+    // pairs among them are constant and only the pairs touching a local
+    // atom are summed; the far gradient keeps the value of the full
+    // evaluation the phase started from.
+    bool local_phase = false;
+    std::vector<Eigen::VectorXd> phase_gradient(static_cast<std::size_t>(n_images));
+    std::vector<double> phase_energy(static_cast<std::size_t>(n_images), 0.0);
+    std::vector<Eigen::VectorXd> pair_cache_x(static_cast<std::size_t>(n_images));
+    std::vector<Eigen::VectorXd> pair_cache_g(static_cast<std::size_t>(n_images));
+    std::vector<double> pair_cache_e(static_cast<std::size_t>(n_images), 0.0);
     // Surrogate energy and gradient of an image: baseline plus residual.
     auto surrogate = [&](const Eigen::VectorXd& x, Eigen::VectorXd& gradient,
                          int slot = 0) {
         double energy = 0.0;
         gradient.setZero(band_dof);
-        if (pair && pair->ready()) energy = pair->energy(x, &gradient, slot);
+        if (pair && pair->ready()) {
+            auto& pg = phase_gradient[static_cast<std::size_t>(slot)];
+            if (local_phase && pg.size() == band_dof) {
+                gradient = pg;
+                Eigen::VectorXd g_part;
+                const double e_part =
+                    pair->maskedEnergy(x, local_atoms, &g_part, slot);
+                for (const auto k: local_dofs) gradient(k) = g_part(k);
+                energy = phase_energy[static_cast<std::size_t>(slot)] + e_part;
+            } else {
+                energy = pair->energy(x, &gradient, slot);
+                pair_cache_x[static_cast<std::size_t>(slot)] = x;
+                pair_cache_g[static_cast<std::size_t>(slot)] = gradient;
+                pair_cache_e[static_cast<std::size_t>(slot)] = energy;
+            }
+        }
         if (config.gp_local_residual) {
             double e_res = 0.0;
             Eigen::VectorXd g_res;
@@ -17749,22 +17774,88 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 for (int i = 0; i < n_images; ++i) pair->staleTail(i);
                 ++model_epoch;
             }
-            for (; inner < config.gp_local_inner_max && n_active > 0; ++inner) {
-                refresh();
-                const Eigen::VectorXd f = band_force();
+            // Once the substrate force is under the round tolerance the far
+            // atoms stand still and the local atoms finish against them on
+            // the pairs that touch them alone; the full band is checked
+            // again before the round ends.
+            local_phase = false;
+            bool phase_changed = false;
+            const bool phase_allowed = config.gp_local_phase && atomic &&
+                                       df > 0 && d > 0 && pair && pair->ready();
+            auto zero_far = [&](Eigen::VectorXd& v) {
+                for (Eigen::Index a = 0; a < n_active; ++a)
+                    for (const auto k: far_dofs) v(a * band_dof + k) = 0.0;
+            };
+            auto far_worst_of = [&](const Eigen::VectorXd& v) {
+                double worst = 0.0;
+                for (Eigen::Index a = 0; a < n_active; ++a)
+                    worst = std::max(
+                        worst, gather(v.segment(a * band_dof, band_dof), far_dofs)
+                                   .norm());
+                return worst;
+            };
+            auto worst_of = [&](const Eigen::VectorXd& v) {
                 double worst = 0.0;
                 for (Eigen::Index a = 0; a < n_active; ++a) {
-                    const double fa = f.segment(a * band_dof, band_dof).norm();
+                    const double fa = v.segment(a * band_dof, band_dof).norm();
                     if (fa > worst) {
                         worst = fa;
                         round_worst_image = active[static_cast<std::size_t>(a)];
                     }
                 }
+                return worst;
+            };
+            auto enter_local_phase = [&]() {
+                for (Eigen::Index a = 0; a < n_active; ++a) {
+                    const int i = active[static_cast<std::size_t>(a)];
+                    const auto s = static_cast<std::size_t>(i);
+                    const Eigen::VectorXd& x = path.image(i).positions;
+                    if (pair_cache_x[s].size() != band_dof ||
+                        (pair_cache_x[s] - x).lpNorm<Eigen::Infinity>() != 0.0) {
+                        pair_cache_e[s] = pair->energy(x, &pair_cache_g[s], i);
+                        pair_cache_x[s] = x;
+                    }
+                    phase_gradient[s] = pair_cache_g[s];
+                    phase_energy[s] =
+                        pair_cache_e[s] -
+                        pair->maskedEnergy(x, local_atoms, nullptr, i);
+                }
+                local_phase = true;
+                phase_changed = true;
+                ++model_epoch;
+                s_hist.clear();
+                y_hist.clear();
+                rho_hist.clear();
+            };
+            auto leave_local_phase = [&]() {
+                local_phase = false;
+                phase_changed = true;
+                ++model_epoch;
+                s_hist.clear();
+                y_hist.clear();
+                rho_hist.clear();
+            };
+            for (; inner < config.gp_local_inner_max && n_active > 0; ++inner) {
+                refresh();
+                Eigen::VectorXd f = band_force();
+                if (local_phase) zero_far(f);
+                double worst = worst_of(f);
+                if (local_phase && (!(worst > inner_tol) || !f.allFinite())) {
+                    leave_local_phase();
+                    refresh();
+                    f = band_force();
+                    worst = worst_of(f);
+                } else if (!local_phase && phase_allowed && worst > inner_tol &&
+                           f.allFinite() && far_worst_of(f) <= inner_tol) {
+                    enter_local_phase();
+                    zero_far(f);
+                    worst = worst_of(f);
+                }
                 if (round_first_worst < 0.0) round_first_worst = worst;
                 round_last_worst = worst;
                 if (!(worst > inner_tol) || !f.allFinite()) break;
                 const Eigen::VectorXd z = band_positions();
-                if (inner > 0) {
+                if (inner > 0 && !phase_changed) {
                     const Eigen::VectorXd sv = z - z_prev;
                     const Eigen::VectorXd yv = f_prev - f;
                     const double sy = sv.dot(yv);
@@ -17805,6 +17896,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     step = apply_h0(f);
                 }
                 clip_per_atom(step, max_move);
+                if (local_phase) zero_far(step);
                 // Trust spheres about the measurement bound the move: the
                 // local subspace by the adapted radius, the substrate by
                 // its own.
@@ -17851,7 +17943,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     for (int halving = 0; halving < 3; ++halving) {
                         apply_step(step);
                         refresh();
-                        const Eigen::VectorXd f_trial = band_force();
+                        Eigen::VectorXd f_trial = band_force();
+                        if (local_phase) zero_far(f_trial);
                         double trial_worst = 0.0;
                         for (Eigen::Index a = 0; a < n_active; ++a)
                             trial_worst = std::max(
@@ -17877,6 +17970,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 }
                 z_prev = z;
                 f_prev = f;
+                phase_changed = false;
+            }
+            if (local_phase) {
+                leave_local_phase();
+                refresh();
             }
             steps = inner;
             // A round that fails to lower the worst image's force by a tenth

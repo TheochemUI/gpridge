@@ -92,6 +92,12 @@ public:
     double partialEnergy(const Eigen::VectorXd& x,
                          const std::vector<char>& atom_mask,
                          Eigen::VectorXd* gradient, int slot = 0) const;
+    /// The same sum over the slot's flat arrays, from an index list of the
+    /// pairs that touch a masked atom kept with the slot while the mask and
+    /// the list stand; the gradient lands on every atom those pairs touch.
+    double maskedEnergy(const Eigen::VectorXd& x,
+                        const std::vector<char>& atom_mask,
+                        Eigen::VectorXd* gradient, int slot = 0) const;
     /// Hessian block over the listed coordinates at x.
     Eigen::MatrixXd hessian(const Eigen::VectorXd& x,
                             const std::vector<Eigen::Index>& dofs,
@@ -112,14 +118,15 @@ private:
     };
     struct List {
         std::vector<Pair> pairs;  // every pair within the cutoff plus skin
-        // The same pairs as flat arrays for the vectorised sum: coordinate
-        // offsets into the moving-then-frozen buffer, the lattice shift and
-        // per-pair force scratch. Pairs that can enter the split radius come
-        // first; the n_near count bounds them.
+        // The same pairs as flat arrays for the sum: coordinate offsets into
+        // the moving-then-frozen buffer and the lattice shift. Pairs that can
+        // enter the split radius come first; the n_near count bounds them.
         std::vector<int> oi, oj;
         std::vector<double> sx, sy, sz;
-        std::vector<double> fx, fy, fz, pe;
         std::size_t n_near = 0;
+        // Pairs that touch an atom of masked_atoms, for maskedEnergy().
+        std::vector<int> masked;
+        std::vector<char> masked_atoms;
         Eigen::VectorXd positions;
         // Tail contributions evaluated at tail_positions with the weights of
         // tail_fit; reused while no atom moved past the tail refresh.
@@ -134,6 +141,9 @@ private:
     /// held in the moving-then-frozen buffer into e and, when given, gp.
     void sumRange(List& list, std::size_t begin, std::size_t end, double& e,
                   double* gp) const;
+    /// Sums the listed pairs of the flat arrays the same way.
+    void sumIndexed(const List& list, const std::vector<int>& index, double& e,
+                    double* gp) const;
     /// Copies x in front of the frozen coordinates of the shared buffer.
     void loadCoordinates(const Eigen::VectorXd& x) const;
     bool separation(const Pair& p, const Eigen::VectorXd& x, Eigen::Vector3d& d,

@@ -277,11 +277,12 @@ struct CliArgs {
     double gp_local_pair_cutoff = 9.5;   // --gp-local-pair-cutoff
     double gp_local_pair_spacing = 0.0;  // --gp-local-pair-spacing
     int gp_local_cycles = 2;             // --gp-local-cycles
-    double gp_local_pair_split = 6.0;   // --gp-local-pair-split
+    double gp_local_pair_split = 7.0;   // --gp-local-pair-split
     double gp_local_pair_tail_refresh = 0.0;  // --gp-local-pair-tail-refresh
     double gp_local_far_trust = 0.5;     // --gp-local-far-trust
     bool gp_local_residual = true;       // --gp-local-residual
-    bool gp_local_keep_memory = false;  // --gp-local-keep-memory
+    bool gp_local_keep_memory = true;   // --gp-local-keep-memory
+    bool gp_local_phase = true;         // --gp-local-phase
     bool gp_local_safeguard = true;     // --gp-local-safeguard
     double gp_local_grow_radius = 3.0;  // --gp-local-grow-radius
     bool gp_local_jacobi = false;       // --gp-local-jacobi
@@ -290,7 +291,7 @@ struct CliArgs {
     int gp_local_batch_max = 3;         // --gp-local-batch-max
     int gp_local_sweep_images = 0;      // --gp-local-sweep-images
     bool gp_local_initial_sweep = true;  // --gp-local-initial-sweep
-    double gp_local_inner_tol = 0.3;     // --gp-local-inner-tol
+    double gp_local_inner_tol = 0.5;     // --gp-local-inner-tol
     double gp_local_far_refresh = 0.05;  // --gp-local-far-refresh
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
@@ -1124,7 +1125,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-pair-split <angstrom>",
      "gp_local: baseline pairs beyond this distance are summed once per "
      "round and held as a linear model through its band steps; 0 sums every "
-     "pair on every step. Default 6."},
+     "pair on every step. Default 7."},
     {"GP model", "--gp-local-pair-tail-refresh <angstrom>",
      "gp_local: atom displacement that also resums the baseline tail inside "
      "a round; 0 resums only at round starts. Default 0."},
@@ -1139,7 +1140,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "first relaxation. Default true."},
     {"GP model", "--gp-local-inner-tol <factor>",
      "gp_local: surrogate band force at which a relaxation round stops, as a "
-     "fraction of the convergence force. Default 0.3."},
+     "fraction of the convergence force. Default 0.5."},
     {"GP model", "--gp-local-batch <N>",
      "gp_local: images measured per relaxation round, the worst unmeasured "
      "ones first. Default 1."},
@@ -1161,8 +1162,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: halve a band step that raises the largest surrogate force "
      "by more than half. Default true."},
     {"GP model", "--gp-local-keep-memory <bool>",
-     "gp_local: keep the band quasi-Newton memory across outer iterations. "
-     "Default false."},
+     "gp_local: keep the band quasi-Newton memory across outer iterations "
+     "until the models are refitted. Default true."},
+    {"GP model", "--gp-local-phase <bool>",
+     "gp_local: once the substrate force of a round is under the round "
+     "tolerance, hold the far atoms still and finish the local atoms on the "
+     "pairs that touch them alone. Default true."},
     {"GP model", "--gp-local-residual <bool>",
      "gp_local: add the local GP residual on top of the pair baseline. "
      "Default true."},
@@ -2030,6 +2035,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-local-far-trust", a.gp_local_far_trust);
     boolOpt("--gp-local-residual", a.gp_local_residual);
     boolOpt("--gp-local-keep-memory", a.gp_local_keep_memory);
+    boolOpt("--gp-local-phase", a.gp_local_phase);
     boolOpt("--gp-local-safeguard", a.gp_local_safeguard);
     doubleOpt("--gp-local-grow-radius", a.gp_local_grow_radius);
     boolOpt("--gp-local-jacobi", a.gp_local_jacobi);
@@ -3451,6 +3457,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_far_trust = cli.gp_local_far_trust;
     config.gp_local_residual = cli.gp_local_residual;
     config.gp_local_keep_memory = cli.gp_local_keep_memory;
+    config.gp_local_phase = cli.gp_local_phase;
     config.gp_local_safeguard = cli.gp_local_safeguard;
     config.gp_local_grow_radius = cli.gp_local_grow_radius;
     config.gp_local_jacobi = cli.gp_local_jacobi;
