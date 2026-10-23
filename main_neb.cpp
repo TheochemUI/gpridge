@@ -280,6 +280,7 @@ struct CliArgs {
     double gp_local_far_trust = 0.5;     // --gp-local-far-trust
     bool gp_local_residual = true;       // --gp-local-residual
     bool gp_local_keep_memory = false;  // --gp-local-keep-memory
+    int gp_local_batch = 1;             // --gp-local-batch
     bool gp_local_initial_sweep = true;  // --gp-local-initial-sweep
     double gp_local_inner_tol = 0.3;     // --gp-local-inner-tol
     double gp_local_far_refresh = 0.05;  // --gp-local-far-refresh
@@ -1124,6 +1125,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-local-inner-tol <factor>",
      "gp_local: surrogate band force at which a relaxation round stops, as a "
      "fraction of the convergence force. Default 0.3."},
+    {"GP model", "--gp-local-batch <N>",
+     "gp_local: images measured per relaxation round, the worst unmeasured "
+     "ones first. Default 1."},
     {"GP model", "--gp-local-keep-memory <bool>",
      "gp_local: keep the band quasi-Newton memory across outer iterations. "
      "Default false."},
@@ -1992,6 +1996,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-local-far-trust", a.gp_local_far_trust);
     boolOpt("--gp-local-residual", a.gp_local_residual);
     boolOpt("--gp-local-keep-memory", a.gp_local_keep_memory);
+    intOpt("--gp-local-batch", a.gp_local_batch);
     boolOpt("--gp-local-initial-sweep", a.gp_local_initial_sweep);
     doubleOpt("--gp-local-inner-tol", a.gp_local_inner_tol);
     doubleOpt("--gp-local-far-refresh", a.gp_local_far_refresh);
@@ -3404,6 +3409,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_far_trust = cli.gp_local_far_trust;
     config.gp_local_residual = cli.gp_local_residual;
     config.gp_local_keep_memory = cli.gp_local_keep_memory;
+    config.gp_local_batch = cli.gp_local_batch;
     config.gp_local_initial_sweep = cli.gp_local_initial_sweep;
     config.gp_local_inner_tol_factor = cli.gp_local_inner_tol;
     config.gp_local_far_refresh = cli.gp_local_far_refresh;

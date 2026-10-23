@@ -17774,11 +17774,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             break;
         }
 
-        // 5. Measure the worst image whose geometry has no oracle data. An
-        //    image measured at its current geometry above tolerance needs
-        //    another relaxation round, not a repeated call.
-        int target = -1;
-        double worst = -1.0;
+        // 5. Measure the worst images whose geometry has no oracle data, up
+        //    to gp_local_batch per round. An image measured at its current
+        //    geometry above tolerance needs another relaxation round, not a
+        //    repeated call.
+        std::vector<std::pair<double, int>> candidates;
         bool pending_relaxation = false;
         for (int i = 1; i < n_images - 1; ++i) {
             if (image_converged(i)) continue;
@@ -17786,71 +17786,75 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 pending_relaxation = true;
                 continue;
             }
-            const double f = path.nebForceMagnitude(i);
-            if (f > worst) {
-                worst = f;
-                target = i;
-            }
+            candidates.emplace_back(path.nebForceMagnitude(i), i);
         }
-        if (target < 0) {
+        if (candidates.empty()) {
             if (pending_relaxation && steps > 0) continue;
-            if (pending_relaxation) {
-                // Nothing moved on the surrogate and a measured image still
-                // exceeds tolerance: the surrogate is converged where the
-                // oracle is not, so the trust spheres cannot help; measure
-                // the worst measured image's neighbours by moving on.
-                break;
-            }
             break;
         }
-        const double predicted_energy = path.image(target).energy;
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const auto& a, const auto& b) { return a.first > b.first; });
+        const int batch = std::max(1, config.gp_local_batch);
+        if (static_cast<int>(candidates.size()) > batch) candidates.resize(static_cast<std::size_t>(batch));
+        const int target = candidates.front().second;
+        const double worst = candidates.front().first;
+        std::vector<Eigen::VectorXd> points;
+        std::vector<double> predicted;
+        for (const auto& c: candidates) {
+            points.push_back(path.image(c.second).positions);
+            predicted.push_back(path.image(c.second).energy);
+        }
         const auto t_measure = std::chrono::steady_clock::now();
         std::vector<char> measured;
         std::string failure;
         auto res = evaluateTrialPoints(
-            {path.image(target).positions}, oracle, nullptr, {},
-            config.oracle_session_restart_requested, &config.batch_oracle,
-            config.oracle_batch_chunk, measured, failure);
-        ++result.oracle_calls;
-        ++result.oracle_calls_outer;
+            points, oracle, nullptr, {}, config.oracle_session_restart_requested,
+            &config.batch_oracle, config.oracle_batch_chunk, measured, failure);
+        result.oracle_calls += static_cast<int>(points.size());
+        result.oracle_calls_outer += static_cast<int>(points.size());
         measure_seconds += std::chrono::duration<double>(
                                std::chrono::steady_clock::now() - t_measure)
                                .count();
+        double surprise = 0.0;
+        for (std::size_t k = 0; k < candidates.size(); ++k) {
+            const int i = candidates[k].second;
+            auto& mk = meas[static_cast<std::size_t>(i)];
+            if (measured.size() <= k || !measured[k]) {
+                // A refused geometry returns the image to its measurement.
+                if (mk.have) path.image(i).positions = mk.positions;
+                mk.trust = std::max(0.5 * mk.trust, 0.02);
+                if (config.verbose)
+                    neb_log() << "[gp_local] outer=" << outer << " image=" << i
+                              << " refused what=" << failure << "\n";
+                continue;
+            }
+            Image& img = path.image(i);
+            const double s_k = std::isfinite(predicted[k])
+                                   ? std::abs(res[k].energy - predicted[k])
+                                   : 0.0;
+            surprise = std::max(surprise, s_k);
+            // An energy surprise of a hundred force tolerances over an Angstrom
+            // halves the trust sphere; ten widen it.
+            if (s_k > 100.0 * config.conv_tol) mk.trust = std::max(0.5 * mk.trust, 0.02);
+            else if (s_k < 10.0 * config.conv_tol)
+                mk.trust = std::min(1.5 * mk.trust, std::max(1.0, config.gp_local_trust));
+            mk.have = true;
+            mk.positions = img.positions;
+            mk.energy = res[k].energy;
+            mk.gradient = res[k].gradient;
+            ++mk.count;
+            img.energy = res[k].energy;
+            img.gradient = res[k].gradient;
+            img.evaluated = true;
+            record(img.positions, img.energy, img.gradient, i);
+        }
         auto& m = meas[static_cast<std::size_t>(target)];
-        if (measured.empty() || !measured[0]) {
-            // A refused geometry returns the image to its measurement.
-            if (m.have) path.image(target).positions = m.positions;
-            m.trust = std::max(0.5 * m.trust, 0.02);
-            if (config.verbose)
-                neb_log() << "[gp_local] outer=" << outer << " image=" << target
-                          << " refused what=" << failure << "\n";
+        Image& image = path.image(target);
+        if (!m.have || (image.positions - m.positions).lpNorm<Eigen::Infinity>() > 0.0) {
             continue;
         }
-        Image& image = path.image(target);
-        const double far_moved_last = m.have
-                                          ? (gather(image.positions, far_dofs) -
-                                             gather(m.positions, far_dofs))
-                                                .norm()
-                                          : 0.0;
-        // An energy surprise of a hundred force tolerances over an Angstrom
-        // halves the trust sphere; ten widen it.
-        const double surprise = std::isfinite(predicted_energy)
-                                    ? std::abs(res[0].energy - predicted_energy)
-                                    : 0.0;
-        if (surprise > 100.0 * config.conv_tol)
-            m.trust = std::max(0.5 * m.trust, 0.02);
-        else if (surprise < 10.0 * config.conv_tol)
-            m.trust =
-                std::min(1.5 * m.trust, std::max(1.0, config.gp_local_trust));
-        m.have = true;
-        m.positions = image.positions;
-        m.energy = res[0].energy;
-        m.gradient = res[0].gradient;
-        ++m.count;
-        image.energy = res[0].energy;
-        image.gradient = res[0].gradient;
-        image.evaluated = true;
-        record(image.positions, image.energy, image.gradient, target);
+        const double far_moved_last = 0.0;
+        (void)far_moved_last;
         restore();
         if (config.verbose) {
             // Largest per-atom true force of the measured image and whether
