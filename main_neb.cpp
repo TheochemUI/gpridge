@@ -3681,8 +3681,14 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     if (cli.gp_population_prior != nullptr && *cli.gp_population_prior != 0)
         config.gp_population_prior = cli.gp_population_prior;
     config.ls_seed_chemical_floor = cli.ls_seed_chemical_floor;
-    if (cli.rgsaddle_library != nullptr)
+    if (cli.rgsaddle_library != nullptr) {
         config.rgsaddle_library = cli.rgsaddle_library;
+    } else if (const char* env = std::getenv("RGSADDLE_LIBRARY");
+               env != nullptr && *env != 0) {
+        // The reproducer exports the packaged library here; the band
+        // engines and the index test read it without the flag.
+        config.rgsaddle_library = env;
+    }
     config.rgsaddle_refine = cli.rgsaddle_refine;
     config.principled_nugget = cli.principled_nugget;
     config.subset_failure_escalation = cli.subset_failure_escalation;
