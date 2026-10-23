@@ -17541,8 +17541,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                                    outer % config.gp_local_refit_every == 0;
             if (scheduled) {
                 refit_models();
+                // The surrogate changed; the band memory is stale.
+                band_s_hist.clear();
+                band_y_hist.clear();
+                band_rho_hist.clear();
             } else {
-                if (pair) (void)pair->fit();
                 gp.condition();
                 ++result.fixed_theta_refreshes;
             }
