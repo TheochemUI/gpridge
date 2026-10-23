@@ -5,7 +5,7 @@ if(TARGET gpr_optim)
     return()
 endif()
 
-project(gpr_optim VERSION 0.4.0 LANGUAGES C CXX Fortran)
+project(gpr_optim VERSION 0.5.0 LANGUAGES C CXX Fortran)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
