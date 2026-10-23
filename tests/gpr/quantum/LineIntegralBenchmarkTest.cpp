@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "bench/quantum/LineIntegralBenchmark.h"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -137,12 +138,62 @@ void stopping()
           residual.transverseSum > 5e-3 && !residual.satisfies(),
           "Maximum bead force alone cannot pass the sum-of-transverse-forces criterion");
 }
+struct ExactSelectiveModel {
+    using Variance = LineIntegralGPModel::PointVariance;
+    std::vector<V> owned;
+    static PotentialEvaluation value(const V& q)
+    {
+        V gradient=V::Zero(q.size());
+        gradient[0]=-2*q[0];
+        return {1-q[0]*q[0],gradient};
+    }
+    void addNativeObservations(const std::vector<V>& points,
+                               const std::vector<PotentialEvaluation>&)
+    { owned.insert(owned.end(),points.begin(),points.end()); }
+    void fitArchivedBand(const std::vector<V>&,const std::vector<V>&,std::size_t) {}
+    std::vector<PotentialEvaluation> evaluate(const std::vector<V>& points)
+    {
+        std::vector<PotentialEvaluation> result;
+        for(const auto& q:points)result.push_back(value(q));
+        return result;
+    }
+    std::vector<Variance> posteriorPointVariance(const std::vector<V>& points)
+    { return std::vector<Variance>(points.size()); }
+    bool ownsNativeObservation(const V& point) const
+    {
+        return std::any_of(owned.begin(),owned.end(),[&](const V& q){return (q-point).norm()<1e-12;});
+    }
+};
+void selectiveEndpointProjection()
+{
+    std::vector<V> initial{point(-.8),point(0),point(.8)};
+    ExactSelectiveModel model;
+    std::size_t nativeGradientCalls=0;
+    LineIntegralNEBOptions path;path.energy=0.;path.forceTolerance=1e-7;path.energyTolerance=1e-9;
+    GPLineIntegralNEBOptions options;options.path=path;options.maximumOuterIterations=2;
+    options.innerIterations=100;options.maximumProposalDisplacement=.1;
+    const auto result=bench::optimizeSelectiveSpatialGP(initial,
+        [&](const std::vector<V>& points){
+            nativeGradientCalls+=points.size();std::vector<PotentialEvaluation> values;
+            for(const auto& q:points)values.push_back(ExactSelectiveModel::value(q));
+            return values;
+        },model,options,3);
+    check(result.native.converged,"Selective optimization natively qualifies a projected turning contour");
+    check(std::abs(result.native.native.front().energy-path.energy)<path.energyTolerance&&
+          std::abs(result.native.native.back().energy-path.energy)<path.energyTolerance,
+          "Both selective endpoint energies satisfy the requested contour");
+    check(std::abs(result.native.path.front()[0]+1)<1e-10&&
+          std::abs(result.native.path.back()[0]-1)<1e-10,
+          "Native endpoint gradients project both trial endpoints to the turning surface");
+    check(nativeGradientCalls==8&&result.fullBandValidations==1,
+          "Endpoint projection is measured before one full-band native acceptance");
+}
 } // namespace
 
 int main()
 {
     try {
-        resampling(); ringResidual(); quadrature(); stopping();
+        resampling(); ringResidual(); quadrature(); stopping(); selectiveEndpointProjection();
         std::cout << checks << " spatial benchmark diagnostics checks\n";
         return 0;
     } catch (const std::exception& error) {
