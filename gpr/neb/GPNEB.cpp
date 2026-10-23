@@ -17620,8 +17620,42 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             .positions;
                 return z;
             };
+            // Local-block Newton seed from the baseline Hessian of each
+            // active image, with absolute curvature so a climbing image's
+            // negative mode still scales its step.
+            std::vector<Eigen::MatrixXd> local_inverse(static_cast<std::size_t>(n_active));
+            std::vector<char> local_seed(static_cast<std::size_t>(n_active), 0);
+            if (pair && pair->ready() && d > 0 && d <= 512) {
+                for (Eigen::Index a = 0; a < n_active; ++a) {
+                    const int i = active[static_cast<std::size_t>(a)];
+                    const Eigen::MatrixXd H =
+                        pair->hessian(path.image(i).positions, local_dofs, i);
+                    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(H);
+                    if (es.info() != Eigen::Success) continue;
+                    Eigen::VectorXd lambda = es.eigenvalues().cwiseAbs();
+                    const double floor = std::max(1e-3 * lambda.maxCoeff(), 1e-6);
+                    for (Eigen::Index k = 0; k < lambda.size(); ++k)
+                        lambda(k) = 1.0 / std::max(lambda(k), floor);
+                    local_inverse[static_cast<std::size_t>(a)] =
+                        es.eigenvectors() * lambda.asDiagonal() *
+                        es.eigenvectors().transpose();
+                    local_seed[static_cast<std::size_t>(a)] = 1;
+                }
+            }
             auto apply_h0 = [&](const Eigen::VectorXd& q) {
                 Eigen::VectorXd out = h0_local * q;
+                for (Eigen::Index a = 0; a < n_active; ++a) {
+                    if (!local_seed[static_cast<std::size_t>(a)]) continue;
+                    Eigen::VectorXd q_loc(d);
+                    for (std::size_t k = 0; k < local_dofs.size(); ++k)
+                        q_loc(static_cast<Eigen::Index>(k)) =
+                            q(a * band_dof + local_dofs[k]);
+                    const Eigen::VectorXd sol =
+                        local_inverse[static_cast<std::size_t>(a)] * q_loc;
+                    for (std::size_t k = 0; k < local_dofs.size(); ++k)
+                        out(a * band_dof + local_dofs[k]) =
+                            sol(static_cast<Eigen::Index>(k));
+                }
                 if (!far_hessian_ready) return out;
                 // One triangular solve for the far blocks of every image.
                 Eigen::MatrixXd q_far(df, n_active);
