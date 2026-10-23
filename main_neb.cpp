@@ -221,7 +221,8 @@ struct CliArgs {
     std::set<std::string> potential_overrides;
     std::string potential = "lj";      // --potential
     const char* model_path = nullptr;  // --model
-    std::string nebmode = "gp_oie";    // --nebmode standard|aie|oie|gp_oie|gp_local
+    std::string nebmode =
+        "gp_oie";  // --nebmode standard|aie|oie|gp_oie|gp_local
     bool climbing_image = true;        // --climbing-image
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
@@ -264,23 +265,23 @@ struct CliArgs {
                                    // not an eOn mass-weighted Matter
                                    // displacement. Numeric default 0.1.
     int lbfgs_memory = 20;         // --neb-lbfgs-memory
-    double gp_local_fraction = 0.1;     // --gp-local-fraction
-    double gp_local_radius = 0.0;       // --gp-local-radius
-    int gp_local_window = 16;           // --gp-local-window
-    double gp_local_trust = 0.3;        // --gp-local-trust
-    int gp_local_inner_max = 40;        // --gp-local-inner-max
-    int gp_local_refit_iters = 0;       // --gp-local-refit-iters
-    bool gp_local_sweep = false;        // --gp-local-sweep
-    int gp_local_refit_every = 4;       // --gp-local-refit-every
-    double gp_local_noise = 1e-3;       // --gp-local-noise
-    double gp_local_pair_cutoff = 9.5;  // --gp-local-pair-cutoff
+    double gp_local_fraction = 0.1;      // --gp-local-fraction
+    double gp_local_radius = 0.0;        // --gp-local-radius
+    int gp_local_window = 16;            // --gp-local-window
+    double gp_local_trust = 0.3;         // --gp-local-trust
+    int gp_local_inner_max = 40;         // --gp-local-inner-max
+    int gp_local_refit_iters = 0;        // --gp-local-refit-iters
+    bool gp_local_sweep = false;         // --gp-local-sweep
+    int gp_local_refit_every = 4;        // --gp-local-refit-every
+    double gp_local_noise = 1e-3;        // --gp-local-noise
+    double gp_local_pair_cutoff = 9.5;   // --gp-local-pair-cutoff
     double gp_local_pair_spacing = 0.0;  // --gp-local-pair-spacing
-    int gp_local_cycles = 2;            // --gp-local-cycles
-    double gp_local_far_trust = 0.5;    // --gp-local-far-trust
-    bool gp_local_residual = true;      // --gp-local-residual
-    bool gp_local_initial_sweep = true; // --gp-local-initial-sweep
-    double gp_local_inner_tol = 0.3;    // --gp-local-inner-tol
-    double gp_local_far_refresh = 0.05; // --gp-local-far-refresh
+    int gp_local_cycles = 2;             // --gp-local-cycles
+    double gp_local_far_trust = 0.5;     // --gp-local-far-trust
+    bool gp_local_residual = true;       // --gp-local-residual
+    bool gp_local_initial_sweep = true;  // --gp-local-initial-sweep
+    double gp_local_inner_tol = 0.3;     // --gp-local-inner-tol
+    double gp_local_far_refresh = 0.05;  // --gp-local-far-refresh
 #ifdef USE_RGMIN
     std::string band_engine = "dest-lbfgs";  // --neb-band-engine
 #else
@@ -2285,7 +2286,8 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
                "[--nimages N] --potential <name> [--model path.pt2] "
-               "[--nebmode standard|aie|oie|gp_oie|gp_local] [--converged-force eV/A] "
+               "[--nebmode standard|aie|oie|gp_oie|gp_local] "
+               "[--converged-force eV/A] "
                "[--max-iterations N] [--neb-max-inner-iter N] "
                "[--oie-fixed-point-measured-step true|false] "
                "[--oie-fixed-point-reparam true|false] "

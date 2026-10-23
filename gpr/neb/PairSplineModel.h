@@ -34,11 +34,26 @@ public:
                     const std::array<double, 9>& cell, double r_min,
                     double r_cut, double spacing);
 
-    Eigen::Index nMoving() const noexcept { return n_moving_; }
-    Eigen::Index nBasis() const noexcept { return n_basis_; }
-    double cutoff() const noexcept { return r_cut_; }
-    bool ready() const noexcept { return ready_; }
-    int observations() const noexcept { return n_obs_; }
+    Eigen::Index nMoving() const noexcept
+    {
+        return n_moving_;
+    }
+    Eigen::Index nBasis() const noexcept
+    {
+        return n_basis_;
+    }
+    double cutoff() const noexcept
+    {
+        return r_cut_;
+    }
+    bool ready() const noexcept
+    {
+        return ready_;
+    }
+    int observations() const noexcept
+    {
+        return n_obs_;
+    }
 
     /// Noise standard deviations of the energy and gradient rows.
     void setNoise(double energy_sigma, double gradient_sigma);
@@ -53,7 +68,10 @@ public:
     bool fit();
     /// Root-mean-square gradient residual of the retained measurements
     /// after the last fit (the fit quality on the force rows).
-    double gradientResidual() const noexcept { return gradient_residual_; }
+    double gradientResidual() const noexcept
+    {
+        return gradient_residual_;
+    }
 
     /// Energy and, when requested, the gradient on every moving coordinate.
     /// `slot` names the neighbour list to reuse: callers that evaluate
@@ -79,11 +97,11 @@ public:
 
 private:
     struct Pair {
-        int i;         // moving atom
-        int j;         // moving atom index, or frozen index when frozen
-        bool frozen;   // j indexes the frozen atoms
-        Eigen::Vector3d shift;  // lattice shift so that x_i - x_j + shift is the
-                                // minimum-image separation at list build
+        int i;        // moving atom
+        int j;        // moving atom index, or frozen index when frozen
+        bool frozen;  // j indexes the frozen atoms
+        Eigen::Vector3d shift;  // lattice shift so that x_i - x_j + shift is
+                                // the minimum-image separation at list build
     };
     struct List {
         std::vector<Pair> pairs;
@@ -91,8 +109,8 @@ private:
     };
     List& ensureList(const Eigen::VectorXd& x, int slot) const;
     void rebuildList(const Eigen::VectorXd& x, List& list) const;
-    bool separation(const Pair& p, const Eigen::VectorXd& x,
-                    Eigen::Vector3d& d, double& r) const;
+    bool separation(const Pair& p, const Eigen::VectorXd& x, Eigen::Vector3d& d,
+                    double& r) const;
     void basis(double r, int& first, double* b, double* db, double* d2b) const;
     void features(const Eigen::VectorXd& x, Eigen::VectorXd& phi,
                   Eigen::MatrixXd& dphi, int slot) const;
@@ -111,9 +129,17 @@ private:
     std::array<double, 3> edge_{};
     mutable int list_builds_ = 0;
     mutable double list_seconds_ = 0.0;
+
 public:
-    int listBuilds() const noexcept { return list_builds_; }
-    double listSeconds() const noexcept { return list_seconds_; }
+    int listBuilds() const noexcept
+    {
+        return list_builds_;
+    }
+    double listSeconds() const noexcept
+    {
+        return list_seconds_;
+    }
+
 private:
     double noise_energy_ = 1e-3;
     double noise_gradient_ = 1e-3;
@@ -130,7 +156,8 @@ private:
     // the fractional knot coordinate, for the evaluation paths.
     std::vector<std::array<double, 4>> table_;
     void tabulate();
-    inline bool lookup(double r, double& phi, double& dphi, double& d2phi) const;
+    inline bool lookup(double r, double& phi, double& dphi,
+                       double& d2phi) const;
     int n_obs_ = 0;
     bool ready_ = false;
     double gradient_residual_ = 0.0;

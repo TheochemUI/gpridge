@@ -2,12 +2,12 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
-#include "../../../gpr/neb/PairSplineModel.h"
-
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <random>
+
+#include "../../../gpr/neb/PairSplineModel.h"
 
 namespace {
 
@@ -66,7 +66,8 @@ struct Cluster {
         for (Eigen::Index i = 0; i < n_moving; ++i) {
             const Eigen::Vector3d xi = x.segment<3>(3 * i);
             for (Eigen::Index j = i + 1; j < n_moving; ++j) {
-                const Eigen::Vector3d d = box.displacement(x.segment<3>(3 * j), xi);
+                const Eigen::Vector3d d =
+                    box.displacement(x.segment<3>(3 * j), xi);
                 const double r = d.norm();
                 if (r >= kCut) continue;
                 double pe, dpe, d2;
@@ -101,7 +102,8 @@ TEST(PairSplineModel, LearnsAMorsePairPotentialFromForces)
     std::mt19937 rng(4);
     std::vector<Eigen::VectorXd> configs;
     for (int n = 0; n < 24; ++n) {
-        Eigen::VectorXd x = cluster.sample(rng, cluster.n_moving, cluster.frozen);
+        Eigen::VectorXd x =
+            cluster.sample(rng, cluster.n_moving, cluster.frozen);
         Eigen::VectorXd g;
         const double e = cluster.energy(x, g);
         model.observe(x, e, g);
@@ -132,7 +134,8 @@ TEST(PairSplineModel, HessianAndPartialEnergyMatchTheFullModel)
                                     cluster.cell, 2.0, kCut, 0.2);
     std::mt19937 rng(8);
     for (int n = 0; n < 24; ++n) {
-        Eigen::VectorXd x = cluster.sample(rng, cluster.n_moving, cluster.frozen);
+        Eigen::VectorXd x =
+            cluster.sample(rng, cluster.n_moving, cluster.frozen);
         Eigen::VectorXd g;
         const double e = cluster.energy(x, g);
         model.observe(x, e, g);
@@ -140,7 +143,8 @@ TEST(PairSplineModel, HessianAndPartialEnergyMatchTheFullModel)
     ASSERT_TRUE(model.fit());
     Eigen::VectorXd x = cluster.sample(rng, cluster.n_moving, cluster.frozen);
     std::vector<Eigen::Index> dofs;
-    for (Eigen::Index k = 0; k < 9; ++k) dofs.push_back(k);  // atoms 0..2
+    for (Eigen::Index k = 0; k < 9; ++k)
+        dofs.push_back(k);  // atoms 0..2
     const Eigen::MatrixXd H = model.hessian(x, dofs);
     const double h = 1e-5;
     for (Eigen::Index c = 0; c < 9; ++c) {
@@ -159,7 +163,8 @@ TEST(PairSplineModel, HessianAndPartialEnergyMatchTheFullModel)
     Eigen::VectorXd moved = x;
     moved(1) += 0.07;
     Eigen::VectorXd gp_full, gp_part;
-    const double de_full = model.energy(moved, &gp_full) - model.energy(x, nullptr);
+    const double de_full =
+        model.energy(moved, &gp_full) - model.energy(x, nullptr);
     const double de_part = model.partialEnergy(moved, mask, &gp_part) -
                            model.partialEnergy(x, mask, nullptr);
     EXPECT_NEAR(de_full, de_part, 1e-10);
