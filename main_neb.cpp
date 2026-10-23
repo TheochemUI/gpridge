@@ -1156,8 +1156,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: scale the local block of the band step by the inverse "
      "diagonal of the baseline Hessian. Default false."},
     {"GP model", "--gp-local-grow-radius <angstrom>",
-     "gp_local: neighbour radius that grows the local set after three "
-     "stalled relaxation rounds; 0 never grows it. Default 3."},
+     "gp_local: neighbour radius of the shell that moves with the local "
+     "atoms in the local phase; three stalled relaxation rounds widen it by "
+     "the same amount, twice at most. 0 keeps the phase set to the local "
+     "atoms. Default 3."},
     {"GP model", "--gp-local-safeguard <bool>",
      "gp_local: halve a band step that raises the largest surrogate force "
      "by more than half. Default true."},
