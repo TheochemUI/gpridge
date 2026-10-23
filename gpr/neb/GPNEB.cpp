@@ -17351,12 +17351,16 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             gp.condition();
             return;
         }
-        // The likelihood fit runs once while the model is small; later
-        // rebuilds keep those hyperparameters.
-        if (!gp_seeded) {
+        // With a pair baseline the residual is small and the data-spacing
+        // seed suffices; without one the model carries the whole surface
+        // and fits its hyperparameters on every rebuild.
+        const int fit_iterations =
+            pair ? config.gp_local_refit_iters
+                 : std::max(config.gp_local_refit_iters, 20);
+        if (!gp_seeded || !pair) {
             gp.setHyperparametersFromData(3.0);
-            if (config.gp_local_refit_iters > 0) {
-                (void)gp.fit(config.gp_local_refit_iters);
+            if (fit_iterations > 0) {
+                (void)gp.fit(fit_iterations);
                 ++result.hyperparameter_refits;
             } else {
                 gp.condition();
@@ -17790,11 +17794,13 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             m.have ? (gather(image.positions, far_dofs) -
                       gather(m.positions, far_dofs)).norm()
                    : 0.0;
+        // An energy surprise of ten force tolerances over an Angstrom halves
+        // the trust sphere; one tolerance widens it.
         const double surprise = std::isfinite(predicted_energy)
                                     ? std::abs(res[0].energy - predicted_energy)
                                     : 0.0;
-        if (surprise > 0.1) m.trust = std::max(0.5 * m.trust, 0.02);
-        else if (surprise < 0.01)
+        if (surprise > 10.0 * config.conv_tol) m.trust = std::max(0.5 * m.trust, 0.02);
+        else if (surprise < config.conv_tol)
             m.trust = std::min(1.5 * m.trust, std::max(1.0, config.gp_local_trust));
         m.have = true;
         m.positions = image.positions;
