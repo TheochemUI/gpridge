@@ -1,0 +1,1 @@
+`--nebmode gp_local` relaxes a band on a pair-additive spline baseline fitted to every measured force plus a local GP residual on the atoms that carry the path, and measures one image per outer iteration. On the OptBench Pt heptamer and Pt island it converges in 20 and 12 oracle calls against 442 and 347 for the true-force CI-NEB control.

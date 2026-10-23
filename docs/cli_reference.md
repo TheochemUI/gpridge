@@ -45,7 +45,7 @@ example, precedence rules, and the exact binary field list.
 | `--product <p.con>` | path | required unless supplied in TOML | Product endpoint geometry. |
 | `--config <run.toml\|params.bin>` | path | none | TOML defaults or binary NEB/MMF overrides; requires a build with `use_capnp=true`. |
 | `--nimages N` | int | 8 | Number of intermediate NEB images (excluding endpoints). `--nimages 8` builds 10 images (8 interior + 2 endpoints). |
-| `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`. Unknown values exit with an error. |
+| `--nebmode <mode>` | string | `gp_oie` | One of `standard`, `oie`, `aie`, `gp_aie`, `gp_oie`, `gp_local`. `gp_local` relaxes the band on a pair-additive spline baseline plus a local GP residual and measures one image per outer iteration. Unknown values exit with an error. |
 | `--climbing-image <bool>` | bool | true | Enable the climbing-image variant. |
 | `--climbing-image-converged-only <bool>` | bool | true | Require force convergence only at the active climbing image; false requires the whole band to converge. |
 | `--ci-activation-tol <eV/A>` | double | 0.5 | Absolute force tolerance that arms CI activation (eOn `ci_after`). |
@@ -213,6 +213,21 @@ trust metric, and training-chain seeding.
 | `--gp-pair-cutoff <angstrom>` | float | 0 | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances for a molecule and, in a periodic cell, cuts at half the shortest lattice-row spacing, past which the minimum image changes. Default 0. |
 | `--gp-pair-cutoff-width <angstrom>` | float | 0 | C2 switching-shell width. Zero selects min(1 A, cutoff / 5). Default 0. |
 | `--gp-frozen-activation-distance <angstrom>` | float | 0 | Radius around the moving atoms within which frozen atoms enter the kernel. Zero keeps the loader default of 5 A. Default 0. |
+| `--gp-local-fraction <f>` | float | 0.1 | `gp_local`: atoms whose endpoint displacement reaches `f` times the largest endpoint displacement carry the GP residual's gradient rows. |
+| `--gp-local-radius <angstrom>` | float | 0 | `gp_local`: moving atoms within this distance of a selected atom join that set. |
+| `--gp-local-window <N>` | int | 16 | `gp_local`: retained observations in the residual model. |
+| `--gp-local-trust <angstrom>` | float | 0.3 | `gp_local`: largest displacement of an image's local atoms from its last measurement during one relaxation; the measured energy error adapts it. |
+| `--gp-local-far-trust <angstrom>` | float | 0.5 | `gp_local`: the same bound on the remaining coordinates. |
+| `--gp-local-inner-max <N>` | int | 40 | `gp_local`: band quasi-Newton iterations per relaxation round. |
+| `--gp-local-inner-tol <factor>` | float | 0.3 | `gp_local`: surrogate band force, as a fraction of the convergence force, at which a relaxation round stops. |
+| `--gp-local-refit-every <N>` | int | 4 | `gp_local`: rebuild the residual model on the refitted baseline every `N` outer iterations. |
+| `--gp-local-refit-iters <N>` | int | 0 | `gp_local`: marginal-likelihood iterations of the residual seed fit; 0 keeps the data-spacing seed. A band without a pair baseline always fits. |
+| `--gp-local-noise <sigma>` | float | 1e-3 | `gp_local`: standard deviation of the energy and gradient channels of both models. |
+| `--gp-local-pair-cutoff <angstrom>` | float | 9.5 | `gp_local`: cutoff of the pair-additive spline baseline fitted to every measured force; 0 disables the baseline. |
+| `--gp-local-pair-spacing <angstrom>` | float | 0 | `gp_local`: knot spacing of the baseline radial function; 0 derives it from the force tolerance (0.05 at 0.01 eV/A, scaling as the fourth root). |
+| `--gp-local-initial-sweep <bool>` | bool | true | `gp_local`: measure every interior image of the seeded band before the first relaxation. |
+| `--gp-local-residual <bool>` | bool | true | `gp_local`: add the local GP residual on top of the baseline. |
+| `--gp-local-sweep <bool>` | bool | false | `gp_local`: measure every image after each relaxation instead of the worst image only. |
 | `--gp-map-warm-start <bool>` | bool | false | Transplant the previous MAP fit's curvature record (its accepted steps as pairs) into the next fit, taken when the move it proposes for the new gradient stays within `--gp-initial-log-move` and the decrease it claims stays within one nat per parameter, and dropped when measured rows contradict the posterior (one nat of evidence). `false`, the default, opens each fit afresh at the previous optimum with the cold opening step. |
 | `--gp-anneal-stage <bool>` | bool | see description | Anneal box-ensemble stage before the local hyperparameter fit. A build without the anneal subproject refuses `true`; the startup line `[startup] anneal stage=...` says which build this is. |
 | `--gp-anneal-budget N` | int | see description | Work units of the stage (0 = what the last local fit spent) |
