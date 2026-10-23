@@ -29,13 +29,22 @@ public:
     LocalCartesianGP(Eigen::Index input_dim,
                      std::vector<Eigen::Index> gradient_dofs);
 
-    Eigen::Index inputDim() const noexcept { return input_dim_; }
-    Eigen::Index gradientDim() const noexcept { return dim_; }
+    Eigen::Index inputDim() const noexcept
+    {
+        return input_dim_;
+    }
+    Eigen::Index gradientDim() const noexcept
+    {
+        return dim_;
+    }
     const std::vector<Eigen::Index>& gradientDofs() const noexcept
     {
         return dofs_;
     }
-    int size() const noexcept { return static_cast<int>(obs_.size()); }
+    int size() const noexcept
+    {
+        return static_cast<int>(obs_.size());
+    }
 
     /// Standard deviation of the energy and gradient channels.
     void setNoise(double energy_sigma, double gradient_sigma);
@@ -72,7 +81,10 @@ public:
     /// current hyperparameters, appending rows when the retained set only
     /// grew since the last conditioning.
     void condition();
-    bool ready() const noexcept { return conditioned_; }
+    bool ready() const noexcept
+    {
+        return conditioned_;
+    }
 
     /// Posterior mean energy and gradient on the gradient coordinates.
     void predict(const Eigen::VectorXd& x, double& energy,
@@ -80,9 +92,18 @@ public:
     /// Posterior energy variance at x.
     double energyVariance(const Eigen::VectorXd& x) const;
 
-    double signalVariance() const noexcept { return sf2_; }
-    double lengthScale() const noexcept { return ell_; }
-    double mean() const noexcept { return mean_; }
+    double signalVariance() const noexcept
+    {
+        return sf2_;
+    }
+    double lengthScale() const noexcept
+    {
+        return ell_;
+    }
+    double mean() const noexcept
+    {
+        return mean_;
+    }
     /// Negative log marginal likelihood at the current hyperparameters.
     double negativeLogMarginalLikelihood() const;
 
@@ -99,7 +120,10 @@ private:
         Eigen::VectorXd gradient;
     };
 
-    Eigen::Index block() const noexcept { return dim_ + 1; }
+    Eigen::Index block() const noexcept
+    {
+        return dim_ + 1;
+    }
     Eigen::Index rows() const noexcept
     {
         return static_cast<Eigen::Index>(obs_.size()) * block();

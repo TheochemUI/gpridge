@@ -1139,9 +1139,9 @@ namespace detail {
 /// of the largest endpoint displacement, grown by every atom within
 /// `radius` of a selected one. Inputs of a length not divisible by three
 /// select single coordinates. No endpoint motion selects every coordinate.
-std::vector<Eigen::Index> selectLocalPolishDofs(const Eigen::VectorXd& initial,
-                                                const Eigen::VectorXd& final_state,
-                                                double fraction, double radius);
+std::vector<Eigen::Index> selectLocalPolishDofs(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    double fraction, double radius);
 
 class BandRelaxationEngine;
 

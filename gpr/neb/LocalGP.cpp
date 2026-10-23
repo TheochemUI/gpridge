@@ -35,7 +35,8 @@ void LocalCartesianGP::setWindow(int max_observations)
 {
     window_ = std::max(2, max_observations);
     if (static_cast<int>(obs_.size()) > window_) {
-        while (static_cast<int>(obs_.size()) > window_) obs_.pop_front();
+        while (static_cast<int>(obs_.size()) > window_)
+            obs_.pop_front();
         structure_changed_ = true;
         conditioned_ = false;
     }
@@ -96,11 +97,11 @@ bool LocalCartesianGP::add(const Eigen::VectorXd& x, double energy,
                            double duplicate_distance)
 {
     if (x.size() != input_dim_ || local_gradient.size() != dim_) return false;
-    if (!std::isfinite(energy) || !x.allFinite() ||
-        !local_gradient.allFinite())
+    if (!std::isfinite(energy) || !x.allFinite() || !local_gradient.allFinite())
         return false;
     Eigen::VectorXd local(dim_);
-    for (Eigen::Index k = 0; k < dim_; ++k) local(k) = x(dofs_[static_cast<std::size_t>(k)]);
+    for (Eigen::Index k = 0; k < dim_; ++k)
+        local(k) = x(dofs_[static_cast<std::size_t>(k)]);
     for (auto& o: obs_) {
         if ((o.x - x).norm() <= duplicate_distance) {
             o.x = x;
@@ -115,7 +116,8 @@ bool LocalCartesianGP::add(const Eigen::VectorXd& x, double energy,
     obs_.push_back({x, local, energy, local_gradient});
     if (static_cast<int>(obs_.size()) > window_) {
         const int drop = std::max(1, window_ / 4);
-        for (int k = 0; k < drop && obs_.size() > 1; ++k) obs_.pop_front();
+        for (int k = 0; k < drop && obs_.size() > 1; ++k)
+            obs_.pop_front();
         structure_changed_ = true;
     }
     conditioned_ = false;
@@ -129,7 +131,8 @@ double LocalCartesianGP::meanStatistic() const
     // height away from the data keeps a polish step from drifting into
     // unobserved low-energy regions.
     double m = -std::numeric_limits<double>::infinity();
-    for (const auto& o: obs_) m = std::max(m, o.energy);
+    for (const auto& o: obs_)
+        m = std::max(m, o.energy);
     return std::isfinite(m) ? m : 0.0;
 }
 
@@ -167,7 +170,8 @@ void LocalCartesianGP::kernelBlock(const Observation& a, const Observation& b,
         d(0, 0) = k * q;
         d.row(0).segment(1, dim_) = (k * (q - 2.0) * inv2) * r.transpose();
         d.col(0).segment(1, dim_) = (-k * (q - 2.0) * inv2) * r;
-        d.block(1, 1, dim_, dim_) = (-k * (q - 4.0) * inv4) * (r * r.transpose());
+        d.block(1, 1, dim_, dim_) =
+            (-k * (q - 4.0) * inv4) * (r * r.transpose());
         d.block(1, 1, dim_, dim_).diagonal().array() += k * (q - 2.0) * inv2;
     }
 }
@@ -220,7 +224,8 @@ double LocalCartesianGP::objective(const Eigen::Vector2d& theta,
     const Eigen::VectorXd alpha = llt.solve(y);
     const Eigen::MatrixXd L = llt.matrixL();
     double logdet = 0.0;
-    for (Eigen::Index i = 0; i < n; ++i) logdet += 2.0 * std::log(L(i, i));
+    for (Eigen::Index i = 0; i < n; ++i)
+        logdet += 2.0 * std::log(L(i, i));
     const double nlml = 0.5 * y.dot(alpha) + 0.5 * logdet +
                         0.5 * static_cast<double>(n) * std::log(2.0 * M_PI);
     const Eigen::MatrixXd Kinv = llt.solve(Eigen::MatrixXd::Identity(n, n));

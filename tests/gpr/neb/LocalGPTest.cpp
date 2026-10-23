@@ -2,14 +2,13 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
-#include "../../../gpr/neb/LocalGP.h"
-
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <random>
 
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/LocalGP.h"
 
 namespace {
 
@@ -26,8 +25,7 @@ double bowl(const Eigen::VectorXd& x, Eigen::VectorXd& grad)
     return e;
 }
 
-gpr::neb::LocalCartesianGP trainedBowl(int n_points, unsigned seed,
-                                       int refit)
+gpr::neb::LocalCartesianGP trainedBowl(int n_points, unsigned seed, int refit)
 {
     gpr::neb::LocalCartesianGP gp(3, {0, 1, 2});
     gp.setNoise(1e-4, 1e-3);
@@ -196,11 +194,14 @@ TEST(LocalCartesianGP, AppendedConditioningMatchesAFullFactorisation)
         xs.push_back(x);
         gs.push_back(g);
     }
-    for (int n = 0; n < 6; ++n) grown.add(xs[n], es[n], gs[n]);
+    for (int n = 0; n < 6; ++n)
+        grown.add(xs[n], es[n], gs[n]);
     grown.condition();
-    for (int n = 6; n < 12; ++n) grown.add(xs[n], es[n], gs[n]);
+    for (int n = 6; n < 12; ++n)
+        grown.add(xs[n], es[n], gs[n]);
     grown.condition();  // appends six observations to the factor
-    for (int n = 0; n < 12; ++n) fresh.add(xs[n], es[n], gs[n]);
+    for (int n = 0; n < 12; ++n)
+        fresh.add(xs[n], es[n], gs[n]);
     fresh.condition();
     Eigen::VectorXd x(3);
     x << 0.05, -0.15, 0.25;
@@ -216,9 +217,9 @@ TEST(LocalCartesianGP, AppendedConditioningMatchesAFullFactorisation)
 TEST(LocalPolishDofs, SelectsTheAtomsThatCarryTheEndpointMotion)
 {
     Eigen::VectorXd a = Eigen::VectorXd::Zero(9), b = Eigen::VectorXd::Zero(9);
-    b(0) = 1.0;      // atom 0 moves 1 A
-    b(4) = 0.05;     // atom 1 moves 0.05 A
-    b(8) = 0.2;      // atom 2 moves 0.2 A
+    b(0) = 1.0;   // atom 0 moves 1 A
+    b(4) = 0.05;  // atom 1 moves 0.05 A
+    b(8) = 0.2;   // atom 2 moves 0.2 A
     const auto dofs = gpr::neb::detail::selectLocalPolishDofs(a, b, 0.1, 0.0);
     const std::vector<Eigen::Index> expected = {0, 1, 2, 6, 7, 8};
     EXPECT_EQ(dofs, expected);

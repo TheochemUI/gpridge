@@ -61,7 +61,8 @@ PairSplineModel::PairSplineModel(Eigen::Index n_moving,
                           cell[5] == 0.0 && cell[6] == 0.0 && cell[7] == 0.0;
     orthorhombic_ = diagonal && cell[0] > 0.0 && cell[4] > 0.0 && cell[8] > 0.0;
     edge_ = {cell[0], cell[4], cell[8]};
-    n_basis_ = static_cast<Eigen::Index>(std::floor((r_cut_ - r_min_) / h_)) + 4;
+    n_basis_ =
+        static_cast<Eigen::Index>(std::floor((r_cut_ - r_min_) / h_)) + 4;
     const Eigen::Index m = n_basis_ + 1;
     ete_.setZero(m, m);
     ety_.setZero(m);
@@ -180,8 +181,8 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
     const double* xp = x.data();
     const double* fp = frozen_.data();
     // Minimum-image separation xi - xj and the lattice shift that realises it.
-    auto separation = [&](const double* xi, const double* xj, Eigen::Vector3d& d,
-                          Eigen::Vector3d& shift) {
+    auto separation = [&](const double* xi, const double* xj,
+                          Eigen::Vector3d& d, Eigen::Vector3d& shift) {
         if (orthorhombic_) {
             for (int a = 0; a < 3; ++a) {
                 const double raw = xi[a] - xj[a];
@@ -201,18 +202,21 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         for (Eigen::Index j = i + 1; j < n_moving_; ++j) {
             separation(xi, xp + 3 * j, d, shift);
             if (d.squaredNorm() > reach2) continue;
-            list_.push_back({static_cast<int>(i), static_cast<int>(j), false, shift});
+            list_.push_back(
+                {static_cast<int>(i), static_cast<int>(j), false, shift});
         }
         for (Eigen::Index j = 0; j < n_frozen; ++j) {
             separation(xi, fp + 3 * j, d, shift);
             if (d.squaredNorm() > reach2) continue;
-            list_.push_back({static_cast<int>(i), static_cast<int>(j), true, shift});
+            list_.push_back(
+                {static_cast<int>(i), static_cast<int>(j), true, shift});
         }
     }
     list.positions = x;
     ++list_builds_;
     list_seconds_ +=
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count();
 }
 
 PairSplineModel::List& PairSplineModel::ensureList(const Eigen::VectorXd& x,
@@ -225,9 +229,9 @@ PairSplineModel::List& PairSplineModel::ensureList(const Eigen::VectorXd& x,
     if (list.positions.size() == x.size()) {
         double moved = 0.0;
         for (Eigen::Index i = 0; i < n_moving_; ++i)
-            moved = std::max(moved, (x.segment<3>(3 * i) -
-                                     list.positions.segment<3>(3 * i))
-                                        .norm());
+            moved = std::max(
+                moved, (x.segment<3>(3 * i) - list.positions.segment<3>(3 * i))
+                           .norm());
         if (moved < 0.5 * skin_) return list;
     }
     rebuildList(x, list);
@@ -237,8 +241,9 @@ PairSplineModel::List& PairSplineModel::ensureList(const Eigen::VectorXd& x,
 bool PairSplineModel::separation(const Pair& p, const Eigen::VectorXd& x,
                                  Eigen::Vector3d& d, double& r) const
 {
-    const Eigen::Vector3d xj = p.frozen ? Eigen::Vector3d(frozen_.segment<3>(3 * p.j))
-                                        : Eigen::Vector3d(x.segment<3>(3 * p.j));
+    const Eigen::Vector3d xj =
+        p.frozen ? Eigen::Vector3d(frozen_.segment<3>(3 * p.j))
+                 : Eigen::Vector3d(x.segment<3>(3 * p.j));
     d = x.segment<3>(3 * p.i) - xj + p.shift;
     r = d.norm();
     return r >= r_min_ && r < r_cut_;
@@ -307,7 +312,8 @@ bool PairSplineModel::fit()
     // Weight prior and a second-difference curvature prior along the knots.
     const double pw = 1.0 / (prior_weight_ * prior_weight_);
     const double pc = 1.0 / (prior_curvature_ * prior_curvature_);
-    for (Eigen::Index k = 1; k < m; ++k) A(k, k) += pw;
+    for (Eigen::Index k = 1; k < m; ++k)
+        A(k, k) += pw;
     for (Eigen::Index k = 1; k + 2 < m; ++k) {
         Eigen::Vector3d d(1.0, -2.0, 1.0);
         A.block<3, 3>(k, k) += pc * (d * d.transpose());
@@ -385,7 +391,8 @@ double PairSplineModel::partialEnergy(const Eigen::VectorXd& x,
     double b[4], db[4], d2b[4];
     for (const auto& p: list_) {
         const bool mi = atom_mask[static_cast<std::size_t>(p.i)] != 0;
-        const bool mj = !p.frozen && atom_mask[static_cast<std::size_t>(p.j)] != 0;
+        const bool mj =
+            !p.frozen && atom_mask[static_cast<std::size_t>(p.j)] != 0;
         if (!mi && !mj) continue;
         if (!separation(p, x, d, r)) continue;
         basis(r, first, b, db, d2b);
@@ -417,7 +424,8 @@ Eigen::MatrixXd PairSplineModel::hessian(const Eigen::VectorXd& x,
     // Atom -> first row of its block in H, or -1 when absent. Only whole
     // atoms are supported; a partial atom contributes its present rows.
     std::vector<Eigen::Index> row_of(static_cast<std::size_t>(x.size()), -1);
-    for (Eigen::Index k = 0; k < n; ++k) row_of[static_cast<std::size_t>(dofs[k])] = k;
+    for (Eigen::Index k = 0; k < n; ++k)
+        row_of[static_cast<std::size_t>(dofs[k])] = k;
     Eigen::Vector3d d;
     double r;
     for (const auto& p: list_) {
@@ -427,10 +435,12 @@ Eigen::MatrixXd PairSplineModel::hessian(const Eigen::VectorXd& x,
         const Eigen::Vector3d nvec = d / r;
         const Eigen::Matrix3d block =
             d2phi * (nvec * nvec.transpose()) +
-            (dphi / r) * (Eigen::Matrix3d::Identity() - nvec * nvec.transpose());
+            (dphi / r) *
+                (Eigen::Matrix3d::Identity() - nvec * nvec.transpose());
         const auto add = [&](int ai, int aj, double sign) {
             for (int a = 0; a < 3; ++a) {
-                const Eigen::Index ra = row_of[static_cast<std::size_t>(3 * ai + a)];
+                const Eigen::Index ra =
+                    row_of[static_cast<std::size_t>(3 * ai + a)];
                 if (ra < 0) continue;
                 for (int c = 0; c < 3; ++c) {
                     const Eigen::Index rc =
