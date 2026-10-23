@@ -17843,11 +17843,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             // atoms it holds, so atoms that respond anharmonically leave the
             // quadratic substrate model.
             const bool stalled = round_worst_image > 0 && round_first_worst > 0.0 &&
-                                 round_last_worst > 0.9 * round_first_worst;
+                                 round_last_worst > 0.9 * round_first_worst &&
+                                 round_last_worst > 10.0 * config.conv_tol;
             if (stalled && df > 0)
                 own_far_factor[static_cast<std::size_t>(round_worst_image)] = 1;
             stall_rounds = stalled ? stall_rounds + 1 : 0;
-            if (stalled && stall_rounds >= 2 && !local_grown && atomic &&
+            if (stalled && stall_rounds >= 3 && !local_grown && atomic &&
                 config.gp_local_grow_radius > 0.0) {
                 local_dofs = detail::selectLocalPolishDofs(
                     path.image(0).positions, path.image(n_images - 1).positions,

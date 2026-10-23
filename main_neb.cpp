@@ -1145,7 +1145,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: scale the local block of the band step by the inverse "
      "diagonal of the baseline Hessian. Default false."},
     {"GP model", "--gp-local-grow-radius <angstrom>",
-     "gp_local: neighbour radius that grows the local set after two "
+     "gp_local: neighbour radius that grows the local set after three "
      "stalled relaxation rounds; 0 never grows it. Default 3."},
     {"GP model", "--gp-local-keep-memory <bool>",
      "gp_local: keep the band quasi-Newton memory across outer iterations. "
