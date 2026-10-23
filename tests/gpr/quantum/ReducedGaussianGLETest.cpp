@@ -16,6 +16,40 @@ int main() {
       ++checks;
       if (!condition) throw std::runtime_error(message);
     };
+    {
+      constexpr Eigen::Index segmentCount=4;
+      M activeBasis(2,1);activeBasis<<1.,0.;
+      std::vector<gaussian::Segment> links;
+      for(Eigen::Index j=0;j<segmentCount;++j) {
+        M hessian(2,2);
+        hessian<<1.1+.12*j,.18-.01*j,.18-.01*j,2.2+.08*j;
+        links.push_back(gaussian::exactSegment(hessian,.21+.025*j));
+      }
+      const auto reducedPath=reduceGaussianSegmentsGLE(links,activeBasis);
+      const auto fullPath=gaussian::traceDeterminant(links,M::Identity(2,2));
+      const auto reducedTrace=reducedGaussianSegmentGLETrace(reducedPath);
+      check(std::abs(fullPath.logPositiveTrace()-reducedTrace.logPositiveTrace())<2e-10,
+            "Nonuniform segment Schur elimination preserves the full Gaussian trace");
+      Eigen::VectorXd phaseNormal=Eigen::VectorXd::Zero(segmentCount*2);
+      phaseNormal.segment(0,2)<<.5,0.;
+      phaseNormal.segment(2,2)<<.5,0.;
+      phaseNormal.segment(4,2)<<.5,0.;
+      phaseNormal.segment(6,2)<<.5,0.;
+      const auto directRestricted=gaussian::restrictedTraceDeterminant(
+          links,M::Identity(2,2),phaseNormal);
+      const auto reducedRestricted=reducedGaussianSegmentGLERestrictedTrace(
+          reducedPath,phaseNormal);
+      check(directRestricted.logAbsNormalizedDet.has_value()&&
+            reducedRestricted.logAbsNormalizedDet.has_value()&&
+            std::abs(*directRestricted.logAbsNormalizedDet-
+                     *reducedRestricted.logAbsNormalizedDet)<2e-10,
+            "Nonuniform segment Schur elimination preserves a retained phase-plane determinant");
+      check(directRestricted.inertia.negative==reducedRestricted.inertia.negative&&
+            directRestricted.inertia.zero==reducedRestricted.inertia.zero&&
+            directRestricted.inertia.positive==reducedRestricted.inertia.positive,
+            "Nonuniform segment Schur elimination preserves restricted inertia");
+      ++checks;
+    }
     constexpr Eigen::Index beads = 5, active = 2, bath = 2;
     constexpr double step = .37;
     M e(bath, bath), c(active, bath);
