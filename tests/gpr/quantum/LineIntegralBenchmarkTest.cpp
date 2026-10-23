@@ -185,8 +185,8 @@ void selectiveEndpointProjection()
     check(std::abs(result.native.path.front()[0]+1)<1e-10&&
           std::abs(result.native.path.back()[0]-1)<1e-10,
           "Native endpoint gradients project both trial endpoints to the turning surface");
-    check(nativeGradientCalls==8&&result.fullBandValidations==1,
-          "Endpoint projection is measured before one full-band native acceptance");
+    check(nativeGradientCalls==10&&result.fullBandValidations==1,
+          "Two capped endpoint updates precede one full-band native acceptance");
 }
 } // namespace
 

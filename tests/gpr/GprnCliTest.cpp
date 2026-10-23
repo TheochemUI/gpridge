@@ -654,6 +654,10 @@ TEST(GprnCliTest, MolecularRigidMotionPolicyRespectsThePhysicalFrame)
     molecule.moving_atoms = {1, 1, 1};
     gpr::neb::GPNEBConfig config;
     EXPECT_FALSE(config.remove_molecular_rigid_motion);
+    // The policy is opt-in: the physical frame alone does not enable it.
+    applyCliToNebConfig(cli, molecule, molecule, config);
+    EXPECT_FALSE(config.remove_molecular_rigid_motion);
+    cli.remove_molecular_rigid_motion = true;
     applyCliToNebConfig(cli, molecule, molecule, config);
     EXPECT_TRUE(config.remove_molecular_rigid_motion);
 
