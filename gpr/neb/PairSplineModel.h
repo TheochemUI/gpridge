@@ -112,8 +112,14 @@ private:
     };
     struct List {
         std::vector<Pair> pairs;  // every pair within the cutoff plus skin
-        std::vector<int> near;    // indices of pairs that can enter the split radius
-        std::vector<int> tail;    // pairs that stay beyond the split radius
+        // The same pairs as flat arrays for the vectorised sum: coordinate
+        // offsets into the moving-then-frozen buffer, the lattice shift and
+        // per-pair force scratch. Pairs that can enter the split radius come
+        // first; the n_near count bounds them.
+        std::vector<int> oi, oj;
+        std::vector<double> sx, sy, sz;
+        std::vector<double> fx, fy, fz;
+        std::size_t n_near = 0;
         Eigen::VectorXd positions;
         // Tail contributions evaluated at tail_positions with the weights of
         // tail_fit; reused while no atom moved past the tail refresh.
@@ -124,6 +130,12 @@ private:
     };
     List& ensureList(const Eigen::VectorXd& x, int slot) const;
     void rebuildList(const Eigen::VectorXd& x, List& list) const;
+    /// Sums pairs [begin, end) of the list's flat arrays at the coordinates
+    /// held in the moving-then-frozen buffer into e and, when given, gp.
+    void sumRange(List& list, std::size_t begin, std::size_t end, double& e,
+                  double* gp) const;
+    /// Copies x in front of the frozen coordinates of the shared buffer.
+    void loadCoordinates(const Eigen::VectorXd& x) const;
     bool separation(const Pair& p, const Eigen::VectorXd& x, Eigen::Vector3d& d,
                     double& r) const;
     void basis(double r, int& first, double* b, double* db, double* d2b) const;
@@ -142,6 +154,9 @@ private:
     double tail_refresh_ = 0.0;
     long fit_count_ = 0;
     mutable std::vector<List> lists_;
+    // Moving coordinates followed by the frozen ones, so a pair's partner
+    // is one offset whichever kind it is.
+    mutable std::vector<double> xall_;
     // Orthorhombic cells take an inline minimum image in the list build.
     bool orthorhombic_ = false;
     std::array<double, 3> edge_{};
