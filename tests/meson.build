@@ -118,6 +118,7 @@ quantum_standalone = [
     ['well_jet_correction', 'WellJetCorrectionTest.cpp'],
     ['reference_force_gradient', 'ReferenceForceGradientTest.cpp'],
     ['reference_force_gradient_gle', 'ReferenceForceGradientGLETest.cpp'],
+    ['reduced_gaussian_gle', 'ReducedGaussianGLETest.cpp'],
     ['zero_energy_proposal', 'ZeroEnergyProposalTest.cpp'],
     ['zero_energy_residual_metric', 'ZeroEnergyResidualMetricTest.cpp'],
     ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
