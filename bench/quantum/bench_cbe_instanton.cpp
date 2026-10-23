@@ -137,6 +137,9 @@ int main(int argc,char** argv){try{
     options.path.nativeJacobianProbeContraction=probeContraction;
     ReflectedSearchCache searchCache;
     searchCache.useSparseSolver(searchAlgebra=="sparse");
+    AffinePathBoundary cyclicBoundary;
+    cyclicBoundary.twist=M::Identity(metric.dimension(),metric.dimension());
+    cyclicBoundary.offset=V::Zero(metric.dimension());
     auto appendSearchProfile=[&](nlohmann::json& record){
         record["native_probe_contraction"]=probeContraction;
         record["search_algebra"]=searchAlgebra;
@@ -183,7 +186,7 @@ int main(int argc,char** argv){try{
         constraints.target.setZero();for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
         if(pathChart=="amplitude"){
             result=continuePotentialPathAmplitude(initial,metric,searchPotential,
-                AffinePathBoundary{},constraints,options);
+                cyclicBoundary,constraints,options);
         }else{
             const std::size_t half=n/2;std::vector<V> folded;V stacked(half*18),stackMass(half*18);
             for(std::size_t j=0;j<half;++j){
