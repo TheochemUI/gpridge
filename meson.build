@@ -607,25 +607,6 @@ if linalg_backend == 'slate'
     gpr_optim_link_with += slate_kernels_lib
 endif
 
-# The baseline pair sum of the local band: its square root keeps a branch
-# per pair under errno and trapping semantics, which stops the pass from
-# vectorising, so this unit alone drops them.
-pair_kernel_args = gpr_optim_args
-foreach arg: ['-fno-math-errno', '-fno-trapping-math']
-    if cpp_compiler.has_argument(arg)
-        pair_kernel_args += [arg]
-    endif
-endforeach
-pair_kernel_lib = static_library(
-    'gpr_pair_kernel',
-    files('gpr/neb/PairSplineKernel.cpp'),
-    include_directories: gpr_optim_incdirs,
-    dependencies: [eigen_dep, minimage_dep],
-    cpp_args: pair_kernel_args,
-    install: false,
-)
-gpr_optim_link_with += pair_kernel_lib
-
 hwy_feature = get_option('use_highway')
 hwy_dep = dependency('libhwy', method: 'pkg-config', required: hwy_feature)
 if hwy_dep.found()
