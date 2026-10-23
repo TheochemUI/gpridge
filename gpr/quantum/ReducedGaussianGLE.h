@@ -9,8 +9,8 @@
 #include <stdexcept>
 #include <tuple>
 #include <vector>
-#include "GaussianTwistedRestriction.h"
-#include "GaussianTwistedTrace.h"
+#include "gpr/quantum/GaussianTwistedRestriction.h"
+#include "gpr/quantum/GaussianTwistedTrace.h"
 
 namespace gpr::quantum {
 struct ReducedGaussianGLEResult {
