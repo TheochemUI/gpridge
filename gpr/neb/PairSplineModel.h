@@ -60,9 +60,13 @@ public:
     /// Prior standard deviation of the weights and of their second
     /// differences along the knot grid.
     void setPrior(double weight_sigma, double curvature_sigma);
-    /// Pairs beyond `split` are summed only when an atom moved more than
-    /// `refresh` since their last sum; 0 evaluates every pair every call.
+    /// Pairs beyond `split` are summed once per slot and held as a linear
+    /// model until staleTail(), a list rebuild, a refit, or (when `refresh`
+    /// is positive) an atom moving farther than `refresh` from that sum.
+    /// A split of 0 evaluates every pair on every call.
     void setTailSplit(double split, double refresh);
+    /// Marks the slot's tail sum for recomputation at the next evaluation.
+    void staleTail(int slot);
 
     /// Accumulate one measurement into the normal equations.
     void observe(const Eigen::VectorXd& x, double energy,
@@ -135,7 +139,7 @@ private:
     Eigen::Index n_basis_;
     double skin_ = 1.0;
     double split_ = 0.0;
-    double tail_refresh_ = 0.005;
+    double tail_refresh_ = 0.0;
     long fit_count_ = 0;
     mutable std::vector<List> lists_;
     // Orthorhombic cells take an inline minimum image in the list build.

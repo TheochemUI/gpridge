@@ -277,8 +277,8 @@ struct CliArgs {
     double gp_local_pair_cutoff = 9.5;   // --gp-local-pair-cutoff
     double gp_local_pair_spacing = 0.0;  // --gp-local-pair-spacing
     int gp_local_cycles = 2;             // --gp-local-cycles
-    double gp_local_pair_split = 7.0;   // --gp-local-pair-split
-    double gp_local_pair_tail_refresh = 0.005;  // --gp-local-pair-tail-refresh
+    double gp_local_pair_split = 6.0;   // --gp-local-pair-split
+    double gp_local_pair_tail_refresh = 0.0;  // --gp-local-pair-tail-refresh
     double gp_local_far_trust = 0.5;     // --gp-local-far-trust
     bool gp_local_residual = true;       // --gp-local-residual
     bool gp_local_keep_memory = false;  // --gp-local-keep-memory
@@ -1122,12 +1122,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "gp_local: substrate-step and local-polish cycles per outer iteration. "
      "Default 2."},
     {"GP model", "--gp-local-pair-split <angstrom>",
-     "gp_local: baseline pairs beyond this distance are summed only after an "
-     "atom moved past the tail refresh distance; 0 sums every pair on every "
-     "call. Default 7."},
+     "gp_local: baseline pairs beyond this distance are summed once per "
+     "round and held as a linear model through its band steps; 0 sums every "
+     "pair on every step. Default 6."},
     {"GP model", "--gp-local-pair-tail-refresh <angstrom>",
-     "gp_local: atom displacement that refreshes the baseline tail sum. "
-     "Default 0.005."},
+     "gp_local: atom displacement that also resums the baseline tail inside "
+     "a round; 0 resums only at round starts. Default 0."},
     {"GP model", "--gp-local-far-trust <angstrom>",
      "gp_local: trust radius of one substrate step in the far subspace. "
      "Default 0.5."},
