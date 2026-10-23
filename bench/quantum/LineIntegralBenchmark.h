@@ -120,6 +120,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
     const std::function<void(const GPLineIntegralNEBResult&)>& retain={})
 {
     if(initial.size()<3||!native||maximumFitSites<initial.size()||
+       !(options.maximumProposalDisplacement>0)||
        !options.maximumOuterIterations||!options.innerIterations)
         throw std::invalid_argument("Selective GP LI-NEB requires a feasible band and a history-sized model");
     GPLineIntegralNEBResult result;
@@ -137,8 +138,37 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         return evaluateLineIntegralNEB(path,values,options.path.energy,
             options.path.spring,options.path.contour,options.path.hbar,options.path.action);
     };
-    auto validateBand=[&](const std::vector<Eigen::VectorXd>& path) {
+    auto correctEndpoints=[&](std::vector<Eigen::VectorXd>& path,
+                              std::vector<PotentialEvaluation>& values) {
+        if(values.size()!=path.size())
+            throw std::runtime_error("Selective endpoint values do not match the band");
+        for(int correction=0;correction<12;++correction) {
+            std::vector<Eigen::VectorXd> probes;
+            std::vector<std::size_t> indices;
+            for(const auto j:{std::size_t{0},path.size()-1}) {
+                const auto& value=values[j];
+                const double residual=value.energy-options.path.energy;
+                if(std::abs(residual)<.2*options.path.energyTolerance)continue;
+                const double norm2=value.gradient.squaredNorm();
+                if(!(norm2>0)||!std::isfinite(norm2))
+                    throw std::domain_error("Native turning contour has no finite normal");
+                Eigen::VectorXd step=-residual/norm2*value.gradient;
+                if(step.norm()>options.maximumProposalDisplacement)
+                    step*=options.maximumProposalDisplacement/step.norm();
+                probes.push_back(path[j]+step);
+                indices.push_back(j);
+            }
+            if(indices.empty())break;
+            const auto returned=evaluateNative(probes);
+            for(std::size_t k=0;k<indices.size();++k) {
+                path[indices[k]]=probes[k];
+                values[indices[k]]=returned[k];
+            }
+        }
+    };
+    auto validateBand=[&](std::vector<Eigen::VectorXd>& path) {
         auto values=evaluateNative(path);
+        correctEndpoints(path,values);
         ++result.fullBandValidations;
         result.native.converged=false;
         LineIntegralNEBState state;
@@ -160,10 +190,11 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
 
     std::vector<Eigen::VectorXd> path=initial;
     auto values=evaluateNative(path);
+    correctEndpoints(path,values);
     result.native.path=path;
     result.native.native=values;
     result.native.state=nativeState(path,values);
-    std::vector<Eigen::VectorXd> required{initial.front(),initial.back()};
+    std::vector<Eigen::VectorXd> required{path.front(),path.back()};
     model.fitArchivedBand(path,required,maximumFitSites);
     ++result.refits;
 
@@ -267,7 +298,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         }
         const std::vector<Eigen::VectorXd> query{candidate[selected]};
         evaluateNative(query);
-        required={initial.front(),initial.back(),candidate[selected]};
+        required={path.front(),path.back(),candidate[selected]};
         ++result.selectiveNativeQueries;
         model.fitArchivedBand(candidate,required,maximumFitSites);
         ++result.refits;
