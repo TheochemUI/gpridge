@@ -83,6 +83,7 @@ quantum_standalone = [
     ['native_gp_path', 'NativeGPPathTest.cpp'],
     ['native_gp_path_history', 'NativeGPPathHistoryTest.cpp'],
     ['native_gp_reference', 'NativeGPReferenceTest.cpp'],
+    ['derivative_observation_kernel', 'DerivativeObservationKernelTest.cpp'],
     ['nwchem_native_cache', 'NwchemNativeCacheTest.cpp'],
     ['native_newton_krylov', 'NativeNewtonKrylovTest.cpp'],
     ['reflected_search_cache', 'ReflectedSearchCacheTest.cpp'],
