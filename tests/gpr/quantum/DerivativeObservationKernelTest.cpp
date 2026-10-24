@@ -7,6 +7,7 @@
 
 using gpr::quantum::DerivativeObservation;
 using gpr::quantum::DenseDerivativeGaussianProcess;
+using gpr::quantum::DerivativeJetPrediction;
 using gpr::quantum::squaredExponentialDerivativeCovariance;
 
 namespace {
@@ -118,6 +119,11 @@ int main()
             check(prediction.variance < 1e-8,
                   "Direct derivative GP variance must contract at a conditioned observation");
         }
+        const DerivativeJetPrediction jet = model.predictJet(Eigen::VectorXd::Zero(1));
+        check(std::abs(jet.energy) < 1e-6 && jet.gradient.size() == 1 &&
+                  std::abs(jet.gradient[0]) < 1e-6 && jet.hessian.rows() == 1 &&
+                  std::abs(jet.hessian(0, 0) - 2.0) < 1e-6,
+              "Derivative GP jet must return consistent energy, gradient and Hessian predictions");
         std::cout << "Derivative-observation squared-exponential covariance checks pass\n";
         return 0;
     } catch (const std::exception& error) {
