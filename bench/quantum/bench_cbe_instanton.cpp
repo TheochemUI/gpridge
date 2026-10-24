@@ -59,7 +59,7 @@ static std::vector<M> molecularLogRateHessianGradients(
 }
 
 int main(int argc,char** argv){try{
-    if(argc<8||argc>21)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json] [first|highest-energy-frame] [gp-prefactor=true|false] [Hessian-fit-sites]");
+    if(argc<8||argc>23)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json] [first|highest-energy-frame] [gp-prefactor=true|false] [Hessian-fit-sites] [full|online Hessian acquisition] [full-native reference kappa]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
@@ -72,7 +72,15 @@ int main(int argc,char** argv){try{
     const std::string saddleGuess=argc>=19?argv[18]:"first";
     const std::string gpPrefactorOption=argc>=20?argv[19]:"false";
     const std::size_t residualHessianSites=argc>=21?std::stoul(argv[20]):20;
+    const std::string hessianAcquisition=argc>=22?argv[21]:"full";
+    const double nativeReferenceKappa=argc>=23?std::stod(argv[22]):0.;
     const bool gpPrefactor=gpPrefactorOption=="true";
+    const bool onlineHessianAcquisition=hessianAcquisition=="online";
+    if(hessianAcquisition!="full"&&!onlineHessianAcquisition)
+        throw std::invalid_argument("Hessian acquisition mode must be full or online");
+    if(onlineHessianAcquisition&&(!gpPrefactor||searchMethod!="gpridge"||
+       !(nativeReferenceKappa>0)||!std::isfinite(nativeReferenceKappa)))
+        throw std::invalid_argument("Online Hessian acquisition requires a GPridge fit and a positive full-native reference kappa");
     if(gpPrefactorOption!="true"&&gpPrefactorOption!="false")
         throw std::invalid_argument("GP Hessian prefactor must be explicitly true or false");
     if(gpPrefactor&&searchMethod!="gpridge")
@@ -381,13 +389,18 @@ int main(int argc,char** argv){try{
         const auto pathCalls=oracle.gradientCalls();const auto fluctuationStart=std::chrono::steady_clock::now();
         try{
             const auto& solution=result.solution();std::vector<M> hessians;double nativeHessianSeconds=0.;
-            for(const auto& x:solution.physicalPath){
+            if(onlineHessianAcquisition)
+                hessians.assign(solution.physicalPath.size(),M::Zero(metric.dimension(),metric.dimension()));
+            else for(const auto& x:solution.physicalPath){
                 const auto hessianStart=std::chrono::steady_clock::now();hessians.push_back(native.hessian(x));
                 nativeHessianSeconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-hessianStart).count();
             }
-            report["native_physical_hessian_evaluations"]=hessians.size();
+            report["native_physical_hessian_evaluations"]=onlineHessianAcquisition?0:hessians.size();
             report["native_physical_hessian_seconds"]=nativeHessianSeconds;
+            report["hessian_acquisition_mode"]=hessianAcquisition;
+            if(onlineHessianAcquisition)report["full_native_reference_kappa"]=nativeReferenceKappa;
             std::optional<double> denseLogKappa;
+            if(!onlineHessianAcquisition){
             if(prefactorMethod=="compare"){
             const auto denseStart=std::chrono::steady_clock::now();
             const auto fluctuations=molecularRingFluctuations(solution.physicalPath,masses,hessians,duration);
@@ -433,6 +446,7 @@ int main(int argc,char** argv){try{
             if(temperature==300.){if(n==40)reference=11.80;if(n==160)reference=10.01;if(n==320)reference=9.93;}
             if(temperature==150.){if(n==40)reference=4.63e5;if(n==160)reference=9.54e4;if(n==320)reference=8.82e4;}
             if(reference){report["published_reference_kappa"]=*reference;report["relative_reference_error"]=std::abs(report["kappa"].get<double>()/(*reference)-1);}
+            }
             if(gpPrefactor){
                 if(!learned||!searchPotential.searchHessian)
                     throw std::runtime_error("A fitted GPridge search model is required for the GP Hessian prefactor");
@@ -477,11 +491,12 @@ int main(int argc,char** argv){try{
                         molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
                     if(!std::isfinite(gpBlockLogKappa))throw std::runtime_error("GPridge block Hessian prefactor is nonfinite");
                     const double gpKappa=std::exp(gpBlockLogKappa);
+                    const double comparisonLogKappa=onlineHessianAcquisition?std::log(nativeReferenceKappa):report.at("log_kappa").get<double>();
                     report["gp_hessian_prefactor"]={{"training_energy_gradient_observations",gp->fittedObservations()},
                         {"training_hessian_observations",0},{"training_hyperparameters_converged",gp->hyperparametersConverged()},
                         {"predicted_bead_hessians",predictedHessians.size()},{"new_native_calls",0},
                         {"block_kappa",gpKappa},
-                        {"native_kappa_relative_difference",std::abs(std::expm1(gpBlockLogKappa-report.at("log_kappa").get<double>()))},
+                        {"native_kappa_relative_difference",std::abs(std::expm1(gpBlockLogKappa-comparisonLogKappa))},
                         {"action_over_hbar",solution.actionOverHbar},
                         {"nonphase_negative_modes",gpBlocks.determinant.inertia.negative},
                         {"phase_equation_residual",gpBlocks.phaseEquationResidual}};
@@ -491,7 +506,7 @@ int main(int argc,char** argv){try{
                     if(gpReference)report["gp_hessian_prefactor"]["published_reference_kappa"]=*gpReference,
                         report["gp_hessian_prefactor"]["relative_published_error"]=std::abs(gpKappa/(*gpReference)-1.);
                 }catch(const std::exception& error){report["gp_hessian_prefactor_failure"]=error.what();}
-                {
+                if(!onlineHessianAcquisition){
                     const auto sensitivity=molecularLogRateHessianGradients(
                         solution.physicalPath,masses,hessians,duration);
                     std::size_t bead=0;Eigen::Index axis=0;double largest=0.,scale=1.;
@@ -520,6 +535,7 @@ int main(int argc,char** argv){try{
                         {"bead",bead},{"cartesian_axis",axis},{"analytic",sensitivity[bead](axis,axis)},
                         {"finite_differences",finiteDifferences}};
                 }
+                if(!onlineHessianAcquisition){
                 const auto residualFitStart=std::chrono::steady_clock::now();
                 const auto calibrated=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
                     hessians,predictedHessians,std::min<std::size_t>(residualHessianSites,solution.physicalPath.size()));
@@ -567,13 +583,22 @@ int main(int argc,char** argv){try{
                         std::abs(std::expm1(calibratedBlockLogKappa-*calibratedLogKappa));}
                 if(gpReference)report["gp_residual_calibrated_hessian_prefactor"]["published_reference_kappa"]=*gpReference,
                     report["gp_residual_calibrated_hessian_prefactor"]["relative_published_error"]=std::abs(calibratedKappa/(*gpReference)-1.);
+                }
 
                 try{
                     const auto activeStart=std::chrono::steady_clock::now();
                     const std::size_t budget=std::min<std::size_t>(residualHessianSites,solution.physicalPath.size());
                     const std::size_t initialBudget=std::min<std::size_t>(10,budget);
-                    auto activeFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
+                    auto initialFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
                         hessians,predictedHessians,initialBudget);
+                    const auto nativeCallsBeforeHessianAcquisition=oracle.gradientCalls();
+                    if(onlineHessianAcquisition)for(const auto index:initialFit.trainingIndices){
+                        const auto hessianStart=std::chrono::steady_clock::now();
+                        hessians[index]=native.hessian(solution.physicalPath[index]);
+                        nativeHessianSeconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-hessianStart).count();
+                    }
+                    auto activeFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
+                        hessians,predictedHessians,budget,1e-8,initialFit.trainingIndices);
                     std::vector<bench::PathHessianMatrix> observedResiduals;
                     observedResiduals.reserve(hessians.size());
                     for(std::size_t j=0;j<hessians.size();++j)
@@ -594,6 +619,11 @@ int main(int argc,char** argv){try{
                         const auto next=bench::selectNextRateWeightedHessianSite(phases,gradients,
                             observedResiduals,activeFit.trainingIndices,activeFit.lengthScale,1.5/double(budget));
                         auto selected=activeFit.trainingIndices;selected.push_back(next);
+                        if(onlineHessianAcquisition){
+                            const auto hessianStart=std::chrono::steady_clock::now();
+                            hessians[next]=native.hessian(solution.physicalPath[next]);
+                            nativeHessianSeconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-hessianStart).count();
+                        }
                         observedResiduals[next]=hessians[next]-predictedHessians[next];
                         activeFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
                             hessians,predictedHessians,budget,1e-8,selected);
@@ -606,12 +636,21 @@ int main(int argc,char** argv){try{
                     if(!std::isfinite(activeLogKappa)||activeBlocks.determinant.inertia.negative!=1||
                        activeBlocks.determinant.inertia.zero)
                         throw std::domain_error("Rate-aware Hessian fit did not produce a resolved one-index rate");
-                    double activeHessianError=0.;
-                    for(std::size_t j=0;j<hessians.size();++j)
+                    double activeHessianError=0.,activeHessianReference=0.;
+                    if(!onlineHessianAcquisition)for(std::size_t j=0;j<hessians.size();++j){
                         activeHessianError+=(activeFit.prediction[j]-hessians[j]).squaredNorm();
+                        activeHessianReference+=hessians[j].squaredNorm();
+                    }
                     nlohmann::json activeIndices=nlohmann::json::array();
                     for(const auto index:activeFit.trainingIndices)activeIndices.push_back(index);
                     const double activeKappa=std::exp(activeLogKappa);
+                    report["native_physical_hessian_evaluations"]=onlineHessianAcquisition?
+                        activeFit.trainingIndices.size():hessians.size();
+                    report["native_physical_hessian_seconds"]=nativeHessianSeconds;
+                    if(onlineHessianAcquisition){
+                        report["native_tunneling_factor_computed"]=false;
+                        report["native_block_tunneling_factor_computed"]=false;
+                    }
                     report["gp_rate_weighted_hessian_prefactor"]={
                         {"selection_policy","greedy reduction of component-scaled linearized log-rate posterior variance"},
                         {"residual_scale_model","selected Hessian-component mean square with one pooled pseudo-observation"},
@@ -619,16 +658,24 @@ int main(int argc,char** argv){try{
                         {"initial_uniform_hessian_labels",initialBudget},
                         {"training_hessian_observations",activeFit.trainingIndices.size()},
                         {"training_hessian_indices",activeIndices},
+                        {"acquisition_mode",hessianAcquisition},
+                        {"native_hessian_calls_for_training_sites",onlineHessianAcquisition?activeFit.trainingIndices.size():0},
+                        {"full_reference_hessian_calls",onlineHessianAcquisition?0:hessians.size()},
                         {"training_energy_gradient_observations",gp->fittedObservations()},
-                        {"new_native_calls_beyond_full_native_reference",0},
+                        {"native_gradient_calls_during_hessian_acquisition",onlineHessianAcquisition?
+                            oracle.gradientCalls()-nativeCallsBeforeHessianAcquisition:0},
+                        {"full_ring_hessian_sites",solution.physicalPath.size()},
+                        {"potential_native_hessian_calls_avoided_if_run_online",solution.physicalPath.size()-activeFit.trainingIndices.size()},
+                        {"training_hessian_site_fraction",double(activeFit.trainingIndices.size())/double(solution.physicalPath.size())},
                         {"kernel_length_scale",activeFit.lengthScale},
                         {"leave_one_out_relative_rms",activeFit.leaveOneOutRelativeRms},
-                        {"all_bead_relative_hessian_frobenius_error",std::sqrt(activeHessianError/std::max(hessianReference,1e-300))},
+                        {"all_bead_relative_hessian_frobenius_error",onlineHessianAcquisition?
+                            nlohmann::json(nullptr):nlohmann::json(std::sqrt(activeHessianError/std::max(activeHessianReference,1e-300)))},
                         {"rate_influence_seconds",influenceSeconds},
                         {"adaptive_selection_seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-activeStart).count()},
-                        {"estimated_native_hessian_seconds_for_training_sites",nativeHessianSeconds*double(activeFit.trainingIndices.size())/double(hessians.size())},
+                        {"native_hessian_seconds",nativeHessianSeconds},
                         {"block_kappa",activeKappa},
-                        {"native_kappa_relative_difference",std::abs(std::expm1(activeLogKappa-report.at("log_kappa").get<double>()))},
+                        {"native_kappa_relative_difference",std::abs(std::expm1(activeLogKappa-(onlineHessianAcquisition?std::log(nativeReferenceKappa):report.at("log_kappa").get<double>())))},
                         {"nonphase_negative_modes",activeBlocks.determinant.inertia.negative},
                         {"phase_equation_residual",activeBlocks.phaseEquationResidual}};
                     if(gpReference){report["gp_rate_weighted_hessian_prefactor"]["published_reference_kappa"]=*gpReference;
