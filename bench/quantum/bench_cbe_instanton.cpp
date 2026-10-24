@@ -570,7 +570,7 @@ int main(int argc,char** argv){try{
 
                 try{
                     const auto activeStart=std::chrono::steady_clock::now();
-                    const std::size_t budget=std::min<std::size_t>(20,solution.physicalPath.size());
+                    const std::size_t budget=std::min<std::size_t>(residualHessianSites,solution.physicalPath.size());
                     const std::size_t initialBudget=std::min<std::size_t>(10,budget);
                     auto activeFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
                         hessians,predictedHessians,initialBudget);
