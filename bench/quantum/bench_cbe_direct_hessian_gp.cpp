@@ -308,13 +308,21 @@ int main(int argc, char** argv)
         std::vector<DerivativeObservation> observations;
         std::vector<double> targets;
         std::vector<double> baseLengthScales(static_cast<std::size_t>(d), 0.0);
+        std::vector<double> coordinateStandardDeviations(static_cast<std::size_t>(d), 0.0);
+        double coordinateVarianceSum = 0.0;
         for (Eigen::Index coordinate = 0; coordinate < d; ++coordinate) {
             double mean = 0.0;
             for (const auto& sample : internal) mean += sample.q[coordinate] / static_cast<double>(n);
             double variance = 0.0;
             for (const auto& sample : internal) variance += std::pow(sample.q[coordinate] - mean, 2) / static_cast<double>(n);
-            baseLengthScales[static_cast<std::size_t>(coordinate)] = std::max(std::sqrt(variance), 1e-5);
+            coordinateStandardDeviations[static_cast<std::size_t>(coordinate)] = std::sqrt(variance);
+            coordinateVarianceSum += variance;
         }
+        const double isotropicLengthScale =
+            std::sqrt(coordinateVarianceSum / static_cast<double>(d));
+        require(isotropicLengthScale > 1e-8 && std::isfinite(isotropicLengthScale),
+                "Internal-coordinate path has no resolved variation");
+        std::fill(baseLengthScales.begin(), baseLengthScales.end(), isotropicLengthScale);
         double energyMinimum = values.front().energy, energyMaximum = values.front().energy;
         for (const auto& value : values) {
             energyMinimum = std::min(energyMinimum, value.energy);
@@ -355,7 +363,7 @@ int main(int argc, char** argv)
         double bestLengthMultiplier = 0.0;
         double bestNoiseFraction = 0.0;
         std::unique_ptr<DenseDerivativeGaussianProcess> model;
-        constexpr double lengthMultipliers[] = {3.2, 5.0, 8.0};
+        constexpr double lengthMultipliers[] = {0.25, 0.5, 1.0, 2.0, 4.0};
         constexpr double noiseFractions[] = {1e-3, 1e-2, 1e-1};
         for (const double noiseFraction : noiseFractions) {
             for (const double multiplier : lengthMultipliers) {
@@ -443,6 +451,8 @@ int main(int argc, char** argv)
             {"energy_gradient_training_sites", energyGradientSelection},
             {"hessian_training_sites", hessianSelection},
             {"direct_observation_rows", observations.size()},
+            {"base_length_scales", baseLengthScales},
+            {"ring_coordinate_standard_deviations", coordinateStandardDeviations},
             {"log_marginal_likelihood", bestLikelihood},
             {"length_scale_multiplier", bestLengthMultiplier},
             {"noise_fraction", bestNoiseFraction},
