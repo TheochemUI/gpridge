@@ -61,15 +61,19 @@ inline std::size_t selectNextRateWeightedHessianSite(
             throw std::invalid_argument("Rate sensitivity matrices must have matching finite dimensions");
     Eigen::VectorXd residualScale=Eigen::VectorXd::Zero(d*d);
     double pooledScale=0.;
+    const Eigen::Index symmetricComponents=d*(d+1)/2;
     for(const auto index:selected){
         if(index>=n||observedResiduals[index].rows()!=d||observedResiduals[index].cols()!=d||
            !observedResiduals[index].allFinite())
             throw std::invalid_argument("Observed Hessian residuals must align with selected path sites");
-        const Eigen::Map<const Eigen::VectorXd> residual(observedResiduals[index].data(),d*d);
-        residualScale.array()+=residual.array().square();
-        pooledScale+=residual.squaredNorm();
+        const auto& residual=observedResiduals[index];
+        for(Eigen::Index a=0;a<d;++a)for(Eigen::Index b=a;b<d;++b){
+            const double value=.5*(residual(a,b)+residual(b,a));
+            residualScale[a*d+b]+=value*value;
+            pooledScale+=value*value;
+        }
     }
-    pooledScale/=double(m*d*d);
+    pooledScale/=double(m*symmetricComponents);
     residualScale.array()=(residualScale.array()+pooledScale)/double(m+1);
     Eigen::MatrixXd covariance(m,m);
     for(std::size_t i=0;i<m;++i){
@@ -127,9 +131,12 @@ inline std::size_t selectNextRateWeightedHessianSite(
         PathHessianMatrix response=PathHessianMatrix::Zero(d,d);
         for(std::size_t j=0;j<n;++j)response.noalias()+=posteriorSymmetric(j,candidate)*logRateGradients[j];
         const double variance=std::max(0.0,posteriorSymmetric(candidate,candidate));
-        const Eigen::Map<const Eigen::VectorXd> flattened(response.data(),d*d);
-        const double score=residualScale.dot(flattened.array().square().matrix())/
-            std::max(variance+diagonalNoise,std::numeric_limits<double>::min());
+        double score=0.;
+        for(Eigen::Index a=0;a<d;++a)for(Eigen::Index b=a;b<d;++b){
+            const double derivative=a==b?response(a,b):response(a,b)+response(b,a);
+            score+=residualScale[a*d+b]*derivative*derivative;
+        }
+        score/=std::max(variance+diagonalNoise,std::numeric_limits<double>::min());
         if(score>bestScore){bestScore=score;best=candidate;}
     }
     if(best==n)throw std::runtime_error("No unmeasured periodic Hessian site remains");
