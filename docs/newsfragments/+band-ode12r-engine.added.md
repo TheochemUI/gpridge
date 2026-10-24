@@ -1,4 +1,4 @@
-`--neb-band-engine dest-rgsaddle-ode12r` and `dest-rgsaddle-ode12r-exp`
+`--neb-band-engine rg-saddle-ode12r` and `rg-saddle-ode12r-exp`
 run rgsaddle's ODE12r band stepper (Makri, Ortner and Kermode, J. Chem.
 Phys. 150, 094109, 2019): forward Euler on the projected band force with
 an embedded second-order error estimate, residual-controlled acceptance

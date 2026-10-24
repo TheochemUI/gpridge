@@ -900,43 +900,43 @@ struct GPNEBConfig {
                                   // angle-reset cascades.
                                   // Values >0.2 trigger a one-shot
                                   // warning on the first band step
-                                  // (DestLbfgs or InternalLbfgs)
+                                  // (RgLbfgs or InternalLbfgs)
                                   // because the L-BFGS quadratic-model
                                   // trust region rarely holds past that.
     int lbfgs_memory = 20;        // GP-OIE band L-BFGS memory.
 
-    /// Inner-band stepper. When USE_RGMIN, production is DestLbfgs
+    /// Inner-band stepper. When USE_RGMIN, production is RgLbfgs
     /// (dest search_direction + host stepPositions). InternalLbfgs
-    /// stays the parity harness. DestFire is dest rgmin FIRE2 (dest
+    /// stays the parity harness. RgFire is rgmin FIRE2 (dest
     /// FIRE search + host stepPositions), eOn's band default, opt-in
-    /// on the dest-rgmin seam. DestRgsaddle is dest rgsaddle
+    /// on the rgmin seam. Rgsaddle is rgsaddle
     /// BandSession when rgsaddle_library loads; it does not need
-    /// dest rgmin.
+    /// rgmin.
     enum class BandEngineKind {
         InternalLbfgs,
-        DestLbfgs,
-        DestFire,
-        DestRgsaddle,
+        RgLbfgs,
+        RgFire,
+        Rgsaddle,
         /// rgsaddle's Riemannian trust region on the band (RTR-tCG).
-        DestRgsaddleRtr,
+        RgsaddleRtr,
         /// rgsaddle's ODE12r adaptive Euler integrator on the band
         /// (Makri, Ortner, Kermode 2019), Euclidean metric.
-        DestRgsaddleOde12r,
+        RgsaddleOde12r,
         /// ODE12r with the per-image exponential metric of Packwood
         /// et al. (2016), ODE12r-Exp.
-        DestRgsaddleOde12rExp,
+        RgsaddleOde12rExp,
     };
 
-    /// Whether a band engine kind runs on the dest rgsaddle library.
-    static constexpr bool isDestRgsaddleEngine(BandEngineKind kind) noexcept
+    /// Whether a band engine kind runs on the rgsaddle library.
+    static constexpr bool isRgsaddleEngine(BandEngineKind kind) noexcept
     {
-        return kind == BandEngineKind::DestRgsaddle ||
-               kind == BandEngineKind::DestRgsaddleRtr ||
-               kind == BandEngineKind::DestRgsaddleOde12r ||
-               kind == BandEngineKind::DestRgsaddleOde12rExp;
+        return kind == BandEngineKind::Rgsaddle ||
+               kind == BandEngineKind::RgsaddleRtr ||
+               kind == BandEngineKind::RgsaddleOde12r ||
+               kind == BandEngineKind::RgsaddleOde12rExp;
     }
 #ifdef USE_RGMIN
-    BandEngineKind band_engine = BandEngineKind::DestLbfgs;
+    BandEngineKind band_engine = BandEngineKind::RgLbfgs;
 #else
     BandEngineKind band_engine = BandEngineKind::InternalLbfgs;
 #endif
@@ -947,14 +947,14 @@ struct GPNEBConfig {
     bool lbfgs_distance_reset = true;
 
     /// Parse --neb-band-engine. Empty selects the production default
-    /// (DestLbfgs when USE_RGMIN, else InternalLbfgs). Unknown names
+    /// (RgLbfgs when USE_RGMIN, else InternalLbfgs). Unknown names
     /// return false.
     static bool parseBandEngineKind(const std::string& name,
                                     BandEngineKind& out) noexcept
     {
         if (name.empty()) {
 #ifdef USE_RGMIN
-            out = BandEngineKind::DestLbfgs;
+            out = BandEngineKind::RgLbfgs;
 #else
             out = BandEngineKind::InternalLbfgs;
 #endif
@@ -964,28 +964,28 @@ struct GPNEBConfig {
             out = BandEngineKind::InternalLbfgs;
             return true;
         }
-        if (name == "dest-lbfgs") {
-            out = BandEngineKind::DestLbfgs;
+        if (name == "rg-lbfgs") {
+            out = BandEngineKind::RgLbfgs;
             return true;
         }
-        if (name == "dest-fire") {
-            out = BandEngineKind::DestFire;
+        if (name == "rg-fire") {
+            out = BandEngineKind::RgFire;
             return true;
         }
-        if (name == "dest-rgsaddle") {
-            out = BandEngineKind::DestRgsaddle;
+        if (name == "rg-saddle") {
+            out = BandEngineKind::Rgsaddle;
             return true;
         }
-        if (name == "dest-rgsaddle-rtr") {
-            out = BandEngineKind::DestRgsaddleRtr;
+        if (name == "rg-saddle-rtr") {
+            out = BandEngineKind::RgsaddleRtr;
             return true;
         }
-        if (name == "dest-rgsaddle-ode12r") {
-            out = BandEngineKind::DestRgsaddleOde12r;
+        if (name == "rg-saddle-ode12r") {
+            out = BandEngineKind::RgsaddleOde12r;
             return true;
         }
-        if (name == "dest-rgsaddle-ode12r-exp") {
-            out = BandEngineKind::DestRgsaddleOde12rExp;
+        if (name == "rg-saddle-ode12r-exp") {
+            out = BandEngineKind::RgsaddleOde12rExp;
             return true;
         }
         return false;
@@ -2909,7 +2909,7 @@ struct GlobalLBFGSOptions {
 
 /// One-shot stderr warning when max_move exceeds the 0.2 A L-BFGS
 /// quadratic-model trust region (eOn default). Shared by
-/// InternalLbfgsEngine and DestLbfgsEngine.
+/// InternalLbfgsEngine and RgLbfgsEngine.
 void emitMaxMoveTrustRegionWarning(double max_move, bool& warned);
 
 [[nodiscard]] double maxBandMotion(const Eigen::VectorXd& step,

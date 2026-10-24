@@ -170,7 +170,7 @@ TEST(RgminAbiTest, MismatchedStampsAreRefusedWithBothNamed)
         << rejected;
 }
 #else
-TEST(RgminLbfgsTest, RequiresDestAbi)
+TEST(RgminLbfgsTest, RequiresRgAbi)
 {
     SUCCEED();
 }

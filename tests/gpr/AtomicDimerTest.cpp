@@ -714,7 +714,7 @@ void AtomicDimerTest::verifyKappaSaddleRefinement()
             // unloaded client makes an accidental backend call an error.
             dimer.kappa_dimer_beta_ = 5.0;
             dimer.kappa_dimer_client_ =
-                std::make_unique<gpr::neb::DestRgsaddleClient>();
+                std::make_unique<gpr::neb::RgsaddleClient>();
             midpoint.R = origin;
             midpoint.G = 0.03 * mode + 2.0 * translation;
             ASSERT_NO_THROW(dimer.translateDimer(midpoint, mode, midpoint, -2.0,
@@ -7602,7 +7602,7 @@ void AtomicDimerTest::verifyPreliminaryIndexProbeTracksCoupledMode()
     dimer.setRejectHigherIndexSurrogateConvergence(true);
     dimer.transition_param.max_step_length = 0.01;
     dimer.kappa_dimer_client_ =
-        std::make_unique<gpr::neb::DestRgsaddleClient>();
+        std::make_unique<gpr::neb::RgsaddleClient>();
     gpr::Coord seed = gpr::Coord::Zero(1, 9);
     seed(0, 3) = 1.0;
     seed(0, 6) = -1.0;
@@ -8192,7 +8192,7 @@ void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
     midpoint.R = reference + 0.02 * orientation;
     dimer.kappa_dimer_beta_ = 5.0;
     dimer.kappa_dimer_client_ =
-        std::make_unique<gpr::neb::DestRgsaddleClient>();
+        std::make_unique<gpr::neb::RgsaddleClient>();
     atmd::DimerSurrogateActionCertificate preview;
     ASSERT_NO_THROW(
         preview = dimer.previewFirstSurrogateAction(midpoint, orientation));
@@ -9755,7 +9755,7 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
     ASSERT_FALSE(
         dimer.isInterAtomicDistanceTooBig(expected, training.R, outside));
     dimer.kappa_dimer_client_ =
-        std::make_unique<gpr::neb::DestRgsaddleClient>();
+        std::make_unique<gpr::neb::RgsaddleClient>();
     ASSERT_TRUE(dimer.kappa_dimer_client_->load(runtime_path))
         << dimer.kappa_dimer_client_->lastMessage();
     ASSERT_TRUE(dimer.kappa_dimer_client_->hasSellaSaddle());
@@ -9889,7 +9889,7 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
     dimer.setExternalTerminalCertificate(external);
     ASSERT_EQ(dimer.measuredIndexRecoveryEnabled(), !external);
     dimer.kappa_dimer_client_ =
-        std::make_unique<gpr::neb::DestRgsaddleClient>();
+        std::make_unique<gpr::neb::RgsaddleClient>();
     if (runtime_available) {
         ASSERT_TRUE(dimer.kappa_dimer_client_->load(runtime_path))
             << dimer.kappa_dimer_client_->lastMessage();

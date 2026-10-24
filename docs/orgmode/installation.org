@@ -135,7 +135,7 @@ The other native libraries gpr_optim calls through a C interface:
 | readcon-core | =static_assert= (major 1, minor >= 0)             | =rkr_abi_version_*= and =rkr_abi_layout_revision()= once  |
 | rgpot-core   | Meson, CMake, =static_assert= (major 1, minor >= 0) | =rgpot_abi_compatible= and =rgpot_abi_stamp()= once, before the first potential is built |
 | rgpot engine | none; the header is vendored                      | =rgpot_engine_abi_version()= against the vendored header  |
-| rgsaddle     | =RGSADDLE_ABI_MAJOR/MINOR= check in =rgsaddle_c_abi.h= | =rgsaddle_abi_stamp= in =DestRgsaddleClient=         |
+| rgsaddle     | =RGSADDLE_ABI_MAJOR/MINOR= check in =rgsaddle_c_abi.h= | =rgsaddle_abi_stamp= in =RgsaddleClient=         |
 | readcon-db   | =static_assert= (major 1, minor >= 0)             | =rkrdb_abi_compatible= and =rkrdb_abi_version_*= once, before the archive or trace corpus opens |
 
 The rgpot-core stamp covers the C interface that librgpot carries. gpr_optim

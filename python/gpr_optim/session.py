@@ -150,7 +150,7 @@ class GPNEBSession:
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,
         use_mmf: bool = False,
-        dest_minmode_dimer: bool = False,
+        rg_minmode_dimer: bool = False,
         rgsaddle_library: str = "",
         dimer_max_rot_iter: int = 0,
         dimer_eval_image1: bool = True,
@@ -184,7 +184,7 @@ class GPNEBSession:
         self.use_sidpp = bool(use_sidpp)
         self.sidpp_alpha = float(sidpp_alpha)
         self.use_mmf = bool(use_mmf)
-        self.dest_minmode_dimer = bool(dest_minmode_dimer)
+        self.rg_minmode_dimer = bool(rg_minmode_dimer)
         self.rgsaddle_library = str(rgsaddle_library)
         self.dimer_max_rot_iter = int(dimer_max_rot_iter)
         self.dimer_eval_image1 = bool(dimer_eval_image1)
@@ -375,7 +375,7 @@ class GPNEBSession:
 
         oci_cfg = OCINEBConfig()
         oci_cfg.use_mmf = bool(self.use_mmf)
-        oci_cfg.dest_minmode_dimer = bool(self.dest_minmode_dimer)
+        oci_cfg.rg_minmode_dimer = bool(self.rg_minmode_dimer)
         oci_cfg.force_tolerance = float(fmax)
         oci_cfg.dimer_max_rot_iter = self.dimer_max_rot_iter
         oci_cfg.dimer_eval_image1 = self.dimer_eval_image1
@@ -514,7 +514,7 @@ class GPNEBSession:
             use_sidpp=self.use_sidpp,
             sidpp_alpha=self.sidpp_alpha,
             use_mmf=self.use_mmf,
-            dest_minmode_dimer=self.dest_minmode_dimer,
+            rg_minmode_dimer=self.rg_minmode_dimer,
             rgsaddle_library=self.rgsaddle_library,
             dimer_max_rot_iter=self.dimer_max_rot_iter,
             dimer_eval_image1=self.dimer_eval_image1,

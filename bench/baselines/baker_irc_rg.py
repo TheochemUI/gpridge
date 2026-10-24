@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Drive dest rgsaddle IrcSession on Baker cells with uma-s-1p1 omol.
+"""Drive rgsaddle IrcSession on Baker cells with uma-s-1p1 omol.
 
 The surface is the same calculator the Baker endpoint relaxer uses.
-The stepper is dest: librgsaddle IrcSession (GS2 and Morokuma) through
+The stepper is rgsaddle: librgsaddle IrcSession (GS2 and Morokuma) through
 the C ABI. Each branch is Kabsch-RMSD'd against endpoints-uma.
 
 Charge and spin come from BAKER_CHARGE_SPIN. fmax is the Baker
@@ -10,14 +10,14 @@ production value 0.0514221 eV/A.
 
 Usage (pixi scalapack: torch + vesin + ase; AOTI .pt2, no fairchem)::
 
-  pixi run -e scalapack python bench/baselines/baker_irc_dest.py \\
+  pixi run -e scalapack python bench/baselines/baker_irc_rg.py \\
       --saddle-dir bench_data/baker/reference_saddles \\
       --endpoints-dir bench_data/baker/endpoints-uma \\
       --pt2-dir bench_data/uma \\
       --lib /path/to/librgsaddle.so \\
       --labels 01_hcn 03_h2co --kind both
 
-  pixi run -e scalapack python bench/baselines/baker_irc_dest.py \\
+  pixi run -e scalapack python bench/baselines/baker_irc_rg.py \\
       --lib /path/to/librgsaddle.so --self-test
 """
 
@@ -47,8 +47,8 @@ import numpy as np
 try:
     from rgsaddle import ForceGate
 except ImportError:
-    # dest C ordinals (rgsaddle_force_gate_t). Used when pixi scalapack
-    # has torch+vesin but not the dest extension.
+    # rgsaddle C ordinals (rgsaddle_force_gate_t). Used when pixi scalapack
+    # has torch+vesin but not the rgsaddle extension.
     class ForceGate(enum.IntEnum):
         L2_NORM = 0
         LINF_NORM = 1
@@ -534,7 +534,7 @@ def aoti_eval_fn(pt2: Path, numbers, charge: int, spin: int):
 
 
 def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
-    """Dest MinMode Lanczos+LBFGS from the Baker XYZ onto the UMA TS."""
+    """RgMinMode Lanczos+LBFGS from the Baker XYZ onto the UMA TS."""
     x = np.ascontiguousarray(np.asarray(saddle, dtype=np.float64).reshape(-1))
     mode = np.zeros_like(x)
     mode[0] = 1.0
@@ -788,13 +788,13 @@ def main(argv=None) -> int:
         type=int,
         default=0,
         metavar="N",
-        help="Dest MinMode Lanczos+LBFGS steps from the Baker XYZ before IRC",
+        help="RgMinMode Lanczos+LBFGS steps from the Baker XYZ before IRC",
     )
     ap.add_argument(
         "--seed",
         choices=["lanczos", "baker"],
         default="lanczos",
-        help="lanczos = dest from_surface imag mode; baker = Kabsch prod-reac",
+        help="lanczos = rgsaddle from_surface imag mode; baker = Kabsch prod-reac",
     )
     ap.add_argument("--model", default="uma-s-1p1")
     ap.add_argument("--task", default="omol")

@@ -268,8 +268,8 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             options.setUseMmf(value);
         });
         setIfPresent<bool>(
-            *table, "dest_minmode_dimer",
-            [&](const auto& value) { options.setDestMinmodeDimer(value); });
+            *table, "rg_minmode_dimer",
+            [&](const auto& value) { options.setRgMinmodeDimer(value); });
         setIfPresent<double>(*table, "trigger_force", [&](const auto& value) {
             options.setTriggerForce(value);
         });

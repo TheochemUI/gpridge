@@ -13,7 +13,7 @@
 #include <vector>
 
 #ifdef USE_RGMIN
-#include "../../../gpr/neb/DestFireEngine.h"
+#include "../../../gpr/neb/RgFireEngine.h"
 #endif
 #include "../../../gpr/neb/GPNEB.h"
 #include "BandObjectiveHelpers.h"
@@ -54,24 +54,24 @@ private:
 }  // namespace
 
 #ifdef USE_RGMIN
-TEST(DestFireEngineTest, OneStepDecreasesBowlNorm)
+TEST(RgFireEngineTest, OneStepDecreasesBowlNorm)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     BowlBand bowl(x);
     const double n0 = bowl.positions().norm();
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
     EXPECT_EQ(engine.iteration(), 1);
     EXPECT_LT(bowl.positions().norm(), n0);
 }
 
-TEST(DestFireEngineTest, ResetForgetsVelocity)
+TEST(RgFireEngineTest, ResetForgetsVelocity)
 {
     Eigen::VectorXd x(2);
     x << 1.0, 1.0;
     BowlBand warm(x);
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     ASSERT_TRUE(engine.step(warm, 1.0));
     engine.reset();
     EXPECT_EQ(engine.iteration(), 0);
@@ -80,17 +80,17 @@ TEST(DestFireEngineTest, ResetForgetsVelocity)
 // A reset is a new objective, so the opening step returns with it: from the
 // same geometry, the first step after any number of reset-and-step cycles is
 // the first step a fresh engine takes.
-TEST(DestFireEngineTest, ResetRestoresTheOpeningStep)
+TEST(RgFireEngineTest, ResetRestoresTheOpeningStep)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     BowlBand first(x);
-    gpr::neb::detail::DestFireEngine fresh;
+    gpr::neb::detail::RgFireEngine fresh;
     ASSERT_TRUE(fresh.step(first, 1.0));
     const Eigen::VectorXd opening = first.positions() - x;
     ASSERT_GT(opening.norm(), 0.0);
 
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     for (int cycle = 0; cycle < 12; ++cycle) {
         BowlBand band(x);
         engine.reset();
@@ -101,22 +101,22 @@ TEST(DestFireEngineTest, ResetRestoresTheOpeningStep)
     }
 }
 
-TEST(DestFireEngineTest, EmptyIterateFailsClosed)
+TEST(RgFireEngineTest, EmptyIterateFailsClosed)
 {
     BowlBand bowl(Eigen::VectorXd(0));
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     EXPECT_FALSE(engine.step(bowl, 1.0));
 }
 
-TEST(DestFireEngineTest, IsBandRelaxationEngine)
+TEST(RgFireEngineTest, IsBandRelaxationEngine)
 {
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     gpr::neb::detail::BandRelaxationEngine* base = &engine;
     EXPECT_EQ(base->historySize(), 0);
     EXPECT_EQ(base->iteration(), 0);
 }
 
-TEST(DestFireEngineTest, HostRetractsDestTrial)
+TEST(RgFireEngineTest, HostRetractsRgTrial)
 {
     class Retract : public BowlBand {
     public:
@@ -156,15 +156,15 @@ TEST(DestFireEngineTest, HostRetractsDestTrial)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     Retract bowl(x);
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
     EXPECT_FALSE(bowl.wrote_raw_dest_trial)
-        << "dest planted unretracted dest trial x";
+        << "dest planted unretracted rgmin trial x";
     EXPECT_GE(bowl.step_calls, 1);
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
-TEST(DestFireEngineTest, AppliesThroughStepPositions)
+TEST(RgFireEngineTest, AppliesThroughStepPositions)
 {
     class CountedStep : public BowlBand {
     public:
@@ -181,14 +181,14 @@ TEST(DestFireEngineTest, AppliesThroughStepPositions)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     CountedStep bowl(x);
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
     EXPECT_GE(bowl.step_calls, 1)
-        << "dest FIRE search applies through host stepPositions";
+        << "rgmin FIRE search applies through host stepPositions";
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
-TEST(DestFireEngineTest, NonPositiveMaxMoveAppliesHostZeroStep)
+TEST(RgFireEngineTest, NonPositiveMaxMoveAppliesHostZeroStep)
 {
     class CountedStep : public BowlBand {
     public:
@@ -209,11 +209,11 @@ TEST(DestFireEngineTest, NonPositiveMaxMoveAppliesHostZeroStep)
                            -std::numeric_limits<double>::infinity()};
     for (const double cap: caps) {
         CountedStep bowl(x);
-        gpr::neb::detail::DestFireEngine engine;
+        gpr::neb::detail::RgFireEngine engine;
         ASSERT_TRUE(engine.step(bowl, cap)) << "cap=" << cap;
         ASSERT_EQ(bowl.last_step.size(), 2) << "cap=" << cap;
         EXPECT_TRUE(bowl.last_step.isZero(0.0))
-            << "non-positive/non-finite max_move took unclipped dest FIRE; "
+            << "non-positive/non-finite max_move took unclipped rgmin FIRE; "
                "cap="
             << cap << " step=" << bowl.last_step.transpose();
         EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
@@ -222,19 +222,19 @@ TEST(DestFireEngineTest, NonPositiveMaxMoveAppliesHostZeroStep)
     }
 }
 
-TEST(DestFireEngineTest, NonPositiveMaxMoveThenPositiveStillSteps)
+TEST(RgFireEngineTest, NonPositiveMaxMoveThenPositiveStillSteps)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     BowlBand bowl(x);
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     ASSERT_TRUE(engine.step(bowl, 0.0));
     EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15));
     ASSERT_TRUE(engine.step(bowl, 1.0));
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
-TEST(DestFireEngineTest, StepPositionsRejectsNonFinite)
+TEST(RgFireEngineTest, StepPositionsRejectsNonFinite)
 {
     class NanStep : public BowlBand {
     public:
@@ -257,15 +257,15 @@ TEST(DestFireEngineTest, StepPositionsRejectsNonFinite)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     NanStep bowl(x);
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     EXPECT_FALSE(engine.step(bowl, 1.0));
     EXPECT_FALSE(bowl.planted_nonfinite)
-        << "dest FIRE planted non-finite stepPositions";
+        << "rgmin FIRE planted non-finite stepPositions";
     EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
         << "non-finite stepPositions moved the band";
 }
 
-TEST(DestFireEngineTest, StepPositionsRejectsSizeMismatched)
+TEST(RgFireEngineTest, StepPositionsRejectsSizeMismatched)
 {
     class ResizeStep : public BowlBand {
     public:
@@ -287,15 +287,15 @@ TEST(DestFireEngineTest, StepPositionsRejectsSizeMismatched)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     ResizeStep bowl(x);
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     EXPECT_FALSE(engine.step(bowl, 1.0));
     EXPECT_FALSE(bowl.planted_resized)
-        << "dest FIRE planted size-mismatched stepPositions";
+        << "rgmin FIRE planted size-mismatched stepPositions";
     EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
         << "size-mismatched stepPositions moved the band";
 }
 
-TEST(DestFireEngineTest, RefreshFalseRestoresSnapshot)
+TEST(RgFireEngineTest, RefreshFalseRestoresSnapshot)
 {
     class FailAfterPlant : public BowlBand {
     public:
@@ -327,19 +327,19 @@ TEST(DestFireEngineTest, RefreshFalseRestoresSnapshot)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     FailAfterPlant bowl(x);
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     EXPECT_FALSE(engine.step(bowl, 1.0));
-    EXPECT_GT(bowl.plants, 0) << "dest-fire never planted a dest trial";
+    EXPECT_GT(bowl.plants, 0) << "rg-fire never planted a rgmin trial";
     EXPECT_GT(bowl.restore_refresh, 0)
-        << "failed refresh left dest FIRE on the planted trial";
+        << "failed refresh left rgmin FIRE on the planted trial";
     EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
-        << "failed refresh adopted the dest trial";
+        << "failed refresh adopted the rgmin trial";
 }
 
-TEST(DestFireEngineTest, VelocityLivesAtHostRetractedGeometry)
+TEST(RgFireEngineTest, VelocityLivesAtHostRetractedGeometry)
 {
-    // dest FIRE 2.0 (dest src/fire.rs FireKind::V2, dest istep=1.0).
-    struct DestFire2 {
+    // rgmin FIRE 2.0 (dest src/fire.rs FireKind::V2, dest istep=1.0).
+    struct RgFire2 {
         Eigen::VectorXd vel;
         double dt = 1.0;
         double dt_max = 2.5;
@@ -389,36 +389,36 @@ TEST(DestFireEngineTest, VelocityLivesAtHostRetractedGeometry)
     Eigen::VectorXd x0(2);
     x0 << 3.0, -4.0;
     Retract bowl(x0);
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     ASSERT_TRUE(engine.step(bowl, 100.0));
     const Eigen::VectorXd x1 = bowl.positions();
     ASSERT_TRUE(engine.step(bowl, 100.0));
     ASSERT_EQ(bowl.steps.size(), 2u);
-    DestFire2 host;
+    RgFire2 host;
     host.vel = Eigen::VectorXd::Zero(2);
-    const Eigen::VectorXd dest_dx0 = host.displacement(-2.0 * x0);
-    const Eigen::VectorXd host_dx0 = 0.25 * dest_dx0;
+    const Eigen::VectorXd rg_dx0 = host.displacement(-2.0 * x0);
+    const Eigen::VectorXd host_dx0 = 0.25 * rg_dx0;
     host.vel = host_dx0 / host.dt;
     const Eigen::VectorXd host_dir = host.displacement(-2.0 * x1);
-    DestFire2 trial;
+    RgFire2 trial;
     trial.vel = Eigen::VectorXd::Zero(2);
     const Eigen::VectorXd trial_dx0 = trial.displacement(-2.0 * x0);
     const Eigen::VectorXd trial_dir = trial.displacement(-2.0 * x1);
-    EXPECT_TRUE(bowl.steps[0].isApprox(dest_dx0, 1e-12));
+    EXPECT_TRUE(bowl.steps[0].isApprox(rg_dx0, 1e-12));
     EXPECT_TRUE(bowl.steps[0].isApprox(trial_dx0, 1e-12));
     EXPECT_TRUE(bowl.steps[1].isApprox(host_dir, 1e-12))
-        << "dest FIRE second dir " << bowl.steps[1].transpose()
+        << "rgmin FIRE second dir " << bowl.steps[1].transpose()
         << " host-vel dir " << host_dir.transpose();
     EXPECT_FALSE(bowl.steps[1].isApprox(trial_dir, 1e-8))
-        << "dest FIRE second dir still matches dest-trial velocity";
+        << "rgmin FIRE second dir still matches rg-trial velocity";
     EXPECT_TRUE(x1.isApprox(x0 + host_dx0, 1e-12));
 }
 
-TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
+TEST(RgFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
 {
     // Two atoms stay ~1 A apart so NEBBandObjective::stepPositions
-    // (GPNEB.cpp:5181) min-distance-caps dest-fire's 0.2 A clip. A raw
-    // setPositions of the dest trial would plant the unretracted
+    // (GPNEB.cpp:5181) min-distance-caps rg-fire's 0.2 A clip. A raw
+    // setPositions of the rgmin trial would plant the unretracted
     // Cartesian; this fixture is inert unless dest apply goes through
     // that host retract.
     class CountedNebBand : public gpr::neb::detail::GlobalLBFGSObjective {
@@ -505,43 +505,43 @@ TEST(DestFireEngineTest, StepsNebBandObjectiveThroughHostRefresh)
     CountedNebBand obj(path, refresh);
     const Eigen::VectorXd p0 = obj.positions();
     ASSERT_GT(obj.force().norm(), 1e-8) << "band is already a MEP";
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     ASSERT_TRUE(engine.step(obj, 0.2));
     ASSERT_TRUE(obj.refresh(false));
     ASSERT_GE(obj.step_calls, 1)
-        << "dest FIRE search applied without NEBBandObjective::"
+        << "rgmin FIRE search applied without NEBBandObjective::"
            "stepPositions";
     ASSERT_FALSE(obj.retracted.empty());
     ASSERT_EQ(obj.last_step.size(), p0.size());
     const Eigen::VectorXd raw_trial = p0 + obj.last_step;
     EXPECT_GT((obj.retracted.back() - raw_trial).norm(), 1e-8)
         << "fixture must separate NEBBandObjective::stepPositions from "
-           "the dest trial";
+           "the rgmin trial";
     EXPECT_FALSE(obj.wrote_raw_dest_trial)
-        << "dest planted unretracted dest trial on NEBBandObjective";
+        << "dest planted unretracted rgmin trial on NEBBandObjective";
     EXPECT_TRUE(obj.positions().isApprox(obj.retracted.back(), 1e-12));
     EXPECT_FALSE(obj.positions().isApprox(raw_trial, 1e-8))
-        << "dest setPositions wrote dest trial without host retract";
+        << "dest setPositions wrote rgmin trial without host retract";
     EXPECT_GT((obj.positions() - p0).norm(), 1e-12);
 }
 
-TEST(DestFireEngineTest, NebBandRefreshFalseFailsClosed)
+TEST(RgFireEngineTest, NebBandRefreshFalseFailsClosed)
 {
     gpr::neb::NEBPath path = makeHarmonicBand(3, 3);
     const Eigen::VectorXd p0 = path.image(1).positions;
     auto refresh = []() { return false; };
     gpr::neb::detail::NEBBandObjective obj(path, refresh);
-    gpr::neb::detail::DestFireEngine engine;
+    gpr::neb::detail::RgFireEngine engine;
     EXPECT_FALSE(engine.step(obj, 0.2));
     EXPECT_TRUE(path.image(1).positions.isApprox(p0, 1e-15))
-        << "failed dest refresh adopted the dest trial";
+        << "failed dest refresh adopted the rgmin trial";
 }
 #endif
 
-TEST(DestFireEngineTest, ProductionGpnebConstructsDestLbfgsAndParityInternal)
+TEST(RgFireEngineTest, ProductionGpnebConstructsRgLbfgsAndParityInternal)
 {
-    // Dest FIRE stays opt-in. InternalLbfgs remains the parity
-    // construction; dest L-BFGS is the production default when
+    // rgmin FIRE stays opt-in. InternalLbfgs remains the parity
+    // construction; rgmin L-BFGS is the production default when
     // USE_RGMIN.
     std::ifstream in("gpr/neb/GPNEB.cpp");
     if (!in.good()) GTEST_SKIP() << "GPNEB.cpp not at project_source_root";
@@ -549,19 +549,19 @@ TEST(DestFireEngineTest, ProductionGpnebConstructsDestLbfgsAndParityInternal)
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"),
               std::string::npos);
-    EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
-    EXPECT_NE(src.find("DestFireEngine dest_fire_engine"), std::string::npos);
-    EXPECT_NE(src.find("BandEngineKind::DestFire"), std::string::npos);
-    EXPECT_EQ(src.find("DestEonNebEngine"), std::string::npos);
+    EXPECT_NE(src.find("RgLbfgsEngine rg_lbfgs_engine"), std::string::npos);
+    EXPECT_NE(src.find("RgFireEngine rg_fire_engine"), std::string::npos);
+    EXPECT_NE(src.find("BandEngineKind::RgFire"), std::string::npos);
+    EXPECT_EQ(src.find("RgEonNebEngine"), std::string::npos);
 }
 
-TEST(DestFireEngineTest, ParseBandEngineKind)
+TEST(RgFireEngineTest, ParseBandEngineKind)
 {
     using Kind = gpr::neb::GPNEBConfig::BandEngineKind;
-    Kind kind = Kind::DestFire;
+    Kind kind = Kind::RgFire;
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("", kind));
 #ifdef USE_RGMIN
-    EXPECT_EQ(kind, Kind::DestLbfgs);
+    EXPECT_EQ(kind, Kind::RgLbfgs);
 #else
     EXPECT_EQ(kind, Kind::InternalLbfgs);
 #endif
@@ -569,35 +569,35 @@ TEST(DestFireEngineTest, ParseBandEngineKind)
         gpr::neb::GPNEBConfig::parseBandEngineKind("internal-lbfgs", kind));
     EXPECT_EQ(kind, Kind::InternalLbfgs);
     EXPECT_TRUE(
-        gpr::neb::GPNEBConfig::parseBandEngineKind("dest-rgsaddle-rtr", kind));
-    EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::DestRgsaddleRtr);
+        gpr::neb::GPNEBConfig::parseBandEngineKind("rg-saddle-rtr", kind));
+    EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::RgsaddleRtr);
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind(
-        "dest-rgsaddle-ode12r", kind));
-    EXPECT_EQ(kind, Kind::DestRgsaddleOde12r);
-    EXPECT_TRUE(gpr::neb::GPNEBConfig::isDestRgsaddleEngine(kind));
+        "rg-saddle-ode12r", kind));
+    EXPECT_EQ(kind, Kind::RgsaddleOde12r);
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::isRgsaddleEngine(kind));
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind(
-        "dest-rgsaddle-ode12r-exp", kind));
-    EXPECT_EQ(kind, Kind::DestRgsaddleOde12rExp);
-    EXPECT_TRUE(gpr::neb::GPNEBConfig::isDestRgsaddleEngine(kind));
-    EXPECT_FALSE(gpr::neb::GPNEBConfig::isDestRgsaddleEngine(Kind::DestFire));
-    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-lbfgs", kind));
-    EXPECT_EQ(kind, Kind::DestLbfgs);
-    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("dest-fire", kind));
-    EXPECT_EQ(kind, Kind::DestFire);
+        "rg-saddle-ode12r-exp", kind));
+    EXPECT_EQ(kind, Kind::RgsaddleOde12rExp);
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::isRgsaddleEngine(kind));
+    EXPECT_FALSE(gpr::neb::GPNEBConfig::isRgsaddleEngine(Kind::RgFire));
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("rg-lbfgs", kind));
+    EXPECT_EQ(kind, Kind::RgLbfgs);
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("rg-fire", kind));
+    EXPECT_EQ(kind, Kind::RgFire);
     EXPECT_TRUE(
-        gpr::neb::GPNEBConfig::parseBandEngineKind("dest-rgsaddle", kind));
-    EXPECT_EQ(kind, Kind::DestRgsaddle);
+        gpr::neb::GPNEBConfig::parseBandEngineKind("rg-saddle", kind));
+    EXPECT_EQ(kind, Kind::Rgsaddle);
     // An unknown name is rejected and leaves the output untouched.
     EXPECT_FALSE(gpr::neb::GPNEBConfig::parseBandEngineKind("petsc", kind));
-    EXPECT_EQ(kind, Kind::DestRgsaddle);
+    EXPECT_EQ(kind, Kind::Rgsaddle);
 }
 
-TEST(DestFireEngineTest, DefaultConfigIsProductionDestWhenRgmin)
+TEST(RgFireEngineTest, DefaultConfigIsProductionRgWhenRgmin)
 {
     const gpr::neb::GPNEBConfig cfg;
 #ifdef USE_RGMIN
     EXPECT_EQ(cfg.band_engine,
-              gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs);
+              gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
 #else
     EXPECT_EQ(cfg.band_engine,
               gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs);

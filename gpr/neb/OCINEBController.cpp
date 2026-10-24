@@ -24,8 +24,8 @@
 #endif
 
 #include "../ml/PhaseTimers.h"
-#include "DestMinMode.h"
-#include "DestRgsaddleClient.h"
+#include "RgMinMode.h"
+#include "RgsaddleClient.h"
 #include "NEBOraclePotential.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/ParameterDefaults.h"
@@ -3137,43 +3137,43 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
     const Eigen::VectorXd initialMode = *initial_mode;
 
-    if (cfg_.dest_minmode_dimer && !neb_config.rgsaddle_library.empty()) {
-        DestRgsaddleClient dest;
+    if (cfg_.rg_minmode_dimer && !neb_config.rgsaddle_library.empty()) {
+        RgsaddleClient dest;
         if (dest.load(neb_config.rgsaddle_library)) {
             const Eigen::Index dof = savedPositions.size();
             const int64_t n_atoms = dof / 3;
-            DestMinMode minmode;
+            RgMinMode minmode;
             if (n_atoms >= 1 && dof == 3 * n_atoms &&
                 minmode.bind(dest, n_atoms, savedPositions.data(),
                              initialMode.data(), cfg_.force_tolerance,
-                             DestMinMode::kOciBurstKind, 2,
+                             RgMinMode::kOciBurstKind, 2,
                              std::max(1, cfg_.dimer_max_rot_iter), 1e-3)) {
                 GprRgsaddleUser surface_user;
                 surface_user.gp = &session.gp;
-                gpr_rgsaddle_report_t dest_report{};
-                const long dest_cap = cfg_.max_steps > 0 ? cfg_.max_steps : 16;
-                bool dest_ok = false;
-                for (long s = 0; s < dest_cap; ++s) {
+                gpr_rgsaddle_report_t rg_report{};
+                const long rg_cap = cfg_.max_steps > 0 ? cfg_.max_steps : 16;
+                bool rg_ok = false;
+                for (long s = 0; s < rg_cap; ++s) {
                     if (!minmode.step(&gprRgsaddleSurface, &surface_user,
-                                      dest_report)) {
+                                      rg_report)) {
                         break;
                     }
-                    dest_ok = true;
-                    if (dest_report.max_force <= cfg_.force_tolerance) {
+                    rg_ok = true;
+                    if (rg_report.max_force <= cfg_.force_tolerance) {
                         break;
                     }
                 }
-                Eigen::VectorXd dest_pos(dof);
-                if (dest_ok && minmode.position(dest_pos.data()) &&
-                    dest_pos.allFinite() && dest_report.curvature < 0.0) {
-                    path.image(ci_image_idx).positions = dest_pos;
+                Eigen::VectorXd rg_pos(dof);
+                if (rg_ok && minmode.position(rg_pos.data()) &&
+                    rg_pos.allFinite() && rg_report.curvature < 0.0) {
+                    path.image(ci_image_idx).positions = rg_pos;
                     result.status = MMFStatus::Helped;
-                    result.newForce = dest_report.max_force;
-                    result.final_mode_curvature = dest_report.curvature;
+                    result.newForce = rg_report.max_force;
+                    result.final_mode_curvature = rg_report.curvature;
                     result.alignment = std::abs(initialMode.dot(
                         path.tangentAt(ci_image_idx).normalized()));
                     result.oracle_calls =
-                        static_cast<int>(dest_report.rotations);
+                        static_cast<int>(rg_report.rotations);
                     result.shouldResetOptimizer = true;
                     return result;
                 }

@@ -61,10 +61,10 @@
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/PhaseTimers.h"
-#include "gpr/neb/DestMinMode.h"
-#include "gpr/neb/DestRgsaddleClient.h"
-#include "gpr/neb/DestSellaMin.h"
-#include "gpr/neb/DestSellaSaddle.h"
+#include "gpr/neb/RgMinMode.h"
+#include "gpr/neb/RgsaddleClient.h"
+#include "gpr/neb/RgSellaMin.h"
+#include "gpr/neb/RgSellaSaddle.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/MetatomicSO3Policy.h"
@@ -294,7 +294,7 @@ struct CliArgs {
     double gp_local_inner_tol = 0.5;     // --gp-local-inner-tol
     double gp_local_far_refresh = 0.05;  // --gp-local-far-refresh
 #ifdef USE_RGMIN
-    std::string band_engine = "dest-lbfgs";  // --neb-band-engine
+    std::string band_engine = "rg-lbfgs";  // --neb-band-engine
 #else
     std::string band_engine = "internal-lbfgs";  // --neb-band-engine
 #endif
@@ -317,7 +317,7 @@ struct CliArgs {
     bool use_mmf = false;  // --use-mmf
     gpr::neb::MmfHandoffPolicy mmf_handoff_policy =
         gpr::neb::MmfHandoffPolicy::Auto;
-    bool dest_minmode_dimer = false;   // --dest-minmode-dimer
+    bool rg_minmode_dimer = false;   // --rg-minmode-dimer
     double mmf_trigger_force = 0.0;    // --mmf-trigger-force (0 = off)
     double mmf_trigger_factor = 0.31;  // --mmf-trigger-factor (lambda_rel)
     long mmf_max_steps = 0;            // --mmf-max-steps (0 = condition)
@@ -847,13 +847,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "Require the measured chord-discretization leak to meet the force "
      "tolerance. Default false."},
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
-     "Inner-band stepper: dest-lbfgs (production default when dest rgmin "
-     "is linked), dest-fire (dest rgmin FIRE2), dest-rgsaddle (dest "
-     "rgsaddle BandSession, needs --rgsaddle-library), dest-rgsaddle-rtr "
+     "Inner-band stepper: rg-lbfgs (production default when rgmin "
+     "is linked), rg-fire (rgmin FIRE2), rg-saddle (dest "
+     "rgsaddle BandSession, needs --rgsaddle-library), rg-saddle-rtr "
      "(rgsaddle Riemannian trust region RTR-tCG on the band, same "
-     "library), dest-rgsaddle-ode12r (rgsaddle ODE12r adaptive Euler on "
+     "library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on "
      "the band force, one band evaluation per trial), "
-     "dest-rgsaddle-ode12r-exp (ODE12r with the per-image exponential "
+     "rg-saddle-ode12r-exp (ODE12r with the per-image exponential "
      "metric), or internal-lbfgs (parity harness)."},
     {"L-BFGS inner relaxation", "--neb-lbfgs-max-move <A>",
      "Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted "
@@ -888,8 +888,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "the force and posterior certificates; gp-band-fallback also requires "
      "a trap or information exhaustion for the first refinement. Default "
      "auto selects gp-band-fallback for GP bands and adaptive otherwise."},
-    {"OCINEB / MMF burst", "--dest-minmode-dimer <bool>",
-     "Dest MinMode Dimer (Jónsson/Heyden) for the climbing-image burst. "
+    {"OCINEB / MMF burst", "--rg-minmode-dimer <bool>",
+     "RgMinMode Dimer (Jónsson/Heyden) for the climbing-image burst. "
      "Default false keeps AtomicDimer."},
     {"OCINEB / MMF burst", "--mmf-trigger-force <eV/A>",
      "Force threshold that triggers a burst; 0 disables the trigger. "
@@ -975,11 +975,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "curvature is reported. Unset leaves the test off."},
     {"GP model", "--index-test <kind>",
      "Lowest-mode kind for the rgsaddle index test: lanczos or dimer. "
-     "dimer is DestMinMode Jónsson/Heyden plane rotation. Default "
+     "dimer is RgMinMode Jónsson/Heyden plane rotation. Default "
      "lanczos."},
     {"GP model", "--rgsaddle-refine <bool>",
      "After the band converges, refine its maximum with a partitioned "
-     "rational function optimisation on the true surface (dest rgsaddle "
+     "rational function optimisation on the true surface (rgsaddle "
      "SellaSaddle, order 1). Needs --rgsaddle-library. Its oracle cost "
      "is reported apart from the search. Default false."},
     {"GP model", "--sella-min <bool>",
@@ -1798,7 +1798,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
 
     // ---- OCINEB / MMF (OCINEBConfig) -------------------------------------
     a.use_mmf = oci_cfg.use_mmf;
-    a.dest_minmode_dimer = oci_cfg.dest_minmode_dimer;
+    a.rg_minmode_dimer = oci_cfg.rg_minmode_dimer;
     a.mmf_trigger_force = oci_cfg.trigger_force;
     a.mmf_trigger_factor = oci_cfg.trigger_factor;
     a.mmf_max_steps = oci_cfg.max_steps;
@@ -2073,7 +2073,7 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&a](std::string_view value) {
                        a.mmf_handoff_policy = parseMmfHandoffPolicy(value);
                    }));
-    boolOpt("--dest-minmode-dimer", a.dest_minmode_dimer);
+    boolOpt("--rg-minmode-dimer", a.rg_minmode_dimer);
     doubleOpt("--mmf-trigger-force", a.mmf_trigger_force);
     doubleOpt("--mmf-trigger-factor", a.mmf_trigger_factor);
     longOpt("--mmf-max-steps", a.mmf_max_steps);
@@ -2454,7 +2454,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("eon_inner_mode", bstr(a.eon_inner_mode));
     add("use_mmf", bstr(a.use_mmf));
     add("mmf_handoff_policy", mmfHandoffPolicyName(a.mmf_handoff_policy));
-    add("dest_minmode_dimer", bstr(a.dest_minmode_dimer));
+    add("rg_minmode_dimer", bstr(a.rg_minmode_dimer));
     add("mmf_trigger_force", dstr(a.mmf_trigger_force));
     add("mmf_trigger_factor", dstr(a.mmf_trigger_factor));
     add("mmf_max_steps", std::to_string(a.mmf_max_steps));
@@ -3484,7 +3484,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
                                                     config.band_engine)) {
         std::cerr
             << "unknown --neb-band-engine: " << cli.band_engine
-            << R"( (internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|dest-rgsaddle-rtr|dest-rgsaddle-ode12r|dest-rgsaddle-ode12r-exp))"
+            << R"( (internal-lbfgs|rg-lbfgs|rg-fire|rg-saddle|rg-saddle-rtr|rg-saddle-ode12r|rg-saddle-ode12r-exp))"
             << '\n';
         std::exit(1);
     }
@@ -3714,7 +3714,7 @@ namespace {
 /// The library default of 16 rotations did not converge the lowest mode
 /// at a known index-1 saddle, and an unconverged rotation reports the
 /// seed's curvature rather than the geometry's. Lanczos uses this
-/// budget. Dest Dimer (Jónsson/Heyden) uses dest's default 16.
+/// budget. rgsaddle dimer (Jónsson/Heyden) uses rgsaddle's default 16.
 constexpr int kIndexTestRotations = 400;
 constexpr int kIndexTestDimerRotations = 16;
 /// P-RFO refinement budget after the band has converged.
@@ -4617,7 +4617,7 @@ static int runGprn(int argc, char** argv)
     gpr::neb::OCINEBConfig oci_config;
     oci_config.use_mmf = cli.use_mmf;
     oci_config.handoff_policy = cli.mmf_handoff_policy;
-    oci_config.dest_minmode_dimer = cli.dest_minmode_dimer;
+    oci_config.rg_minmode_dimer = cli.rg_minmode_dimer;
     oci_config.trigger_force = cli.mmf_trigger_force;
     oci_config.trigger_factor = cli.mmf_trigger_factor;
     oci_config.max_steps = cli.mmf_max_steps;
@@ -5046,7 +5046,7 @@ static int runGprn(int argc, char** argv)
         // count would charge the search for a measurement made after
         // it finished.
         if (!config.rgsaddle_library.empty()) {
-            gpr::neb::DestRgsaddleClient rgsaddle;
+            gpr::neb::RgsaddleClient rgsaddle;
             if (!rgsaddle.load(config.rgsaddle_library)) {
                 std::cout << "Index test: rgsaddle not loaded ("
                           << rgsaddle.lastMessage() << ")\n";
@@ -5063,14 +5063,14 @@ static int runGprn(int argc, char** argv)
                                        result.path->image(k - 1).positions;
                 const double mode_norm = mode.norm();
                 const int64_t n_atoms = static_cast<int64_t>(x.size() / 3);
-                gpr::neb::DestMinMode minmode;
+                gpr::neb::RgMinMode minmode;
                 OracleSurfaceUser surface_user;
                 surface_user.oracle = &oracle;
                 gpr_rgsaddle_report_t report{};
                 const auto index_kind =
-                    gpr::neb::DestMinMode::indexTestKind(cli.index_test);
+                    gpr::neb::RgMinMode::indexTestKind(cli.index_test);
                 const int index_rotations =
-                    index_kind == gpr::neb::DestMinMode::Kind::Dimer
+                    index_kind == gpr::neb::RgMinMode::Kind::Dimer
                         ? kIndexTestDimerRotations
                         : kIndexTestRotations;
                 if (!(mode_norm > 0.0) || !std::isfinite(mode_norm)) {
@@ -5091,7 +5091,7 @@ static int runGprn(int argc, char** argv)
                     // point rather than a better estimate of this one.
                     std::cout
                         << "Index test kind: "
-                        << (index_kind == gpr::neb::DestMinMode::Kind::Dimer
+                        << (index_kind == gpr::neb::RgMinMode::Kind::Dimer
                                 ? "dimer"
                                 : "lanczos")
                         << "\n";
@@ -5103,7 +5103,7 @@ static int runGprn(int argc, char** argv)
                     // the rotation used its whole budget: a curvature
                     // read from an unconverged rotation carries the
                     // seed's sign, not the geometry's. Compare against
-                    // the selected budget so dest Dimer unresolved at
+                    // the selected budget so rgsaddle dimer unresolved at
                     // 16 and Lanczos unresolved at 400.
                     if (report.rotations >= index_rotations) {
                         std::cout << "Index-1: unresolved  (rotation did "
@@ -5131,7 +5131,7 @@ static int runGprn(int argc, char** argv)
                     // not a mass-weighted rate calculation, and the
                     // library carries no mass table to make it one.
                     if (config.rgsaddle_refine) {
-                        gpr::neb::DestSellaSaddle prfo;
+                        gpr::neb::RgSellaSaddle prfo;
                         const std::vector<double> masses(
                             static_cast<std::size_t>(n_atoms), 1.0);
                         OracleSurfaceUser refine_user;
@@ -5168,7 +5168,7 @@ static int runGprn(int argc, char** argv)
                         }
                     }
                     if (cli.sella_min) {
-                        gpr::neb::DestSellaMin settle;
+                        gpr::neb::RgSellaMin settle;
                         const std::vector<double> masses(
                             static_cast<std::size_t>(n_atoms), 1.0);
                         OracleSurfaceUser min_user;

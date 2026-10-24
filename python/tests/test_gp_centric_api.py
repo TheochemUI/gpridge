@@ -824,7 +824,7 @@ def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
     ):
         del initial, final_state, n_images, cfg, gp_params, atoms_config
         assert oci_cfg.use_mmf is False
-        assert oci_cfg.dest_minmode_dimer is False
+        assert oci_cfg.rg_minmode_dimer is False
         positions = np.array([0.0, 0.1, 0.2, 2.0, 2.1, 2.2])
         energy, gradient = oracle(positions)
         assert energy == pytest.approx(3.25)
@@ -964,7 +964,7 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     assert captured["cfg"].reparam_tol == pytest.approx(0.4)
     assert captured["cfg"].use_psis_laplace is False
     assert captured["oci_cfg"].use_mmf is False
-    assert captured["oci_cfg"].dest_minmode_dimer is False
+    assert captured["oci_cfg"].rg_minmode_dimer is False
     assert captured["atoms_config"].positions.shape == (1, 6)
     assert neb.elapsed_s >= 0.0
     assert neb.oracle_calls == 0
@@ -1035,11 +1035,11 @@ def test_gpneb_prepare_threads_dest_minmode_dimer(monkeypatch):
         oracle=None,
         gp=gp,
         verbose=False,
-        dest_minmode_dimer=True,
+        rg_minmode_dimer=True,
         rgsaddle_library="librgsaddle.so",
     )
     neb.run(fmax=0.1, steps=1)
-    assert captured["oci_cfg"].dest_minmode_dimer is True
+    assert captured["oci_cfg"].rg_minmode_dimer is True
     assert captured["cfg"].rgsaddle_library == "librgsaddle.so"
 
 

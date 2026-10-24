@@ -38,8 +38,8 @@
 #include "ml/GaussianProcessRegression.h"
 #include "ml/ScaleFreeTrustRegion.h"
 #include "ml/TrustRadius.h"
-#include "neb/DestRgsaddleClient.h"
-#include "neb/DestSellaSaddle.h"
+#include "neb/RgsaddleClient.h"
+#include "neb/RgSellaSaddle.h"
 #include "neb/ObservationArchive.h"
 #include "optimization/CoordinateResolution.h"
 #ifdef USE_RGMIN
@@ -1656,7 +1656,7 @@ private:
 #endif
     double kappa_dimer_beta_ = 0.0;
     bool kappa_dimer_refining_ = false;
-    std::unique_ptr<gpr::neb::DestRgsaddleClient> kappa_dimer_client_;
+    std::unique_ptr<gpr::neb::RgsaddleClient> kappa_dimer_client_;
 #ifdef USE_RGMIN
     gpr::optim::RgminStep rgmin_trans_;
 #endif

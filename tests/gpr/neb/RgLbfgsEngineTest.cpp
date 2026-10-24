@@ -14,8 +14,8 @@
 #include <vector>
 
 #ifdef USE_RGMIN
-#define GPR_DEST_LBFGS_ENGINE_TEST
-#include "../../../gpr/neb/DestLbfgsEngine.h"
+#define GPR_RG_LBFGS_ENGINE_TEST
+#include "../../../gpr/neb/RgLbfgsEngine.h"
 #endif
 #include <fstream>
 #include <iterator>
@@ -79,7 +79,7 @@ private:
 
 // Hessian diag(2, 0.5): dest empty d = -g is not a scalar multiple of
 // dest two-loop with the first (s, y), so clipAtomMaxmove cannot map
-// dest-kept-pair and dest-forgotten-pair onto the same step.
+// rg-kept-pair and rg-forgotten-pair onto the same step.
 Eigen::VectorXd anisoForce(const Eigen::VectorXd& x)
 {
     Eigen::VectorXd f = Eigen::VectorXd::Zero(x.size());
@@ -119,7 +119,7 @@ private:
 
 // dest empty search_direction is d = -g = force. dest with the host
 // pair from x0 -> x1 uses the same two-loop PairLives checks.
-Eigen::VectorXd destKeptPairDir(const Eigen::VectorXd& x0,
+Eigen::VectorXd rgKeptPairDir(const Eigen::VectorXd& x0,
                                 const Eigen::VectorXd& x1)
 {
     const Eigen::VectorXd s = x1 - x0;
@@ -139,24 +139,24 @@ constexpr double kUnclippedMove = 100.0;
 }  // namespace
 
 #ifdef USE_RGMIN
-TEST(DestLbfgsEngineTest, OneStepDecreasesBowlNorm)
+TEST(RgLbfgsEngineTest, OneStepDecreasesBowlNorm)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     BowlBand bowl(x);
     const double n0 = bowl.positions().norm();
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::RgLbfgsEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
     EXPECT_EQ(engine.iteration(), 1);
     EXPECT_LT(bowl.positions().norm(), n0);
 }
 
-TEST(DestLbfgsEngineTest, ResetForgetsSession)
+TEST(RgLbfgsEngineTest, ResetForgetsSession)
 {
     Eigen::VectorXd x(2);
     x << 1.0, 1.0;
     BowlBand warm(x);
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::RgLbfgsEngine engine;
     ASSERT_TRUE(engine.step(warm, 1.0));
     ASSERT_TRUE(engine.step(warm, 1.0));
     engine.reset();
@@ -164,7 +164,7 @@ TEST(DestLbfgsEngineTest, ResetForgetsSession)
     const Eigen::VectorXd at = warm.positions();
     BowlBand after_forget(at);
     BowlBand fresh(at);
-    gpr::neb::detail::DestLbfgsEngine cold;
+    gpr::neb::detail::RgLbfgsEngine cold;
     ASSERT_TRUE(engine.step(after_forget, 1.0));
     ASSERT_TRUE(cold.step(fresh, 1.0));
     EXPECT_TRUE(after_forget.positions().isApprox(fresh.positions(), 1e-12))
@@ -176,7 +176,7 @@ TEST(DestLbfgsEngineTest, ResetForgetsSession)
 // genuine iteration 0 so the next call re-seeds curvature.
 class ResettingBowl : public BowlBand {
 public:
-    ResettingBowl(Eigen::VectorXd x, gpr::neb::detail::DestLbfgsEngine& e)
+    ResettingBowl(Eigen::VectorXd x, gpr::neb::detail::RgLbfgsEngine& e)
         : BowlBand(std::move(x)), engine_(e)
     {
     }
@@ -199,15 +199,15 @@ public:
     bool arm_reset = false;
 
 private:
-    gpr::neb::detail::DestLbfgsEngine& engine_;
+    gpr::neb::detail::RgLbfgsEngine& engine_;
     bool moved_ = false;
 };
 
-TEST(DestLbfgsEngineTest, HostResetInsideStepLeavesIterationZero)
+TEST(RgLbfgsEngineTest, HostResetInsideStepLeavesIterationZero)
 {
     Eigen::VectorXd x(2);
     x << 1.0, 1.0;
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::RgLbfgsEngine engine;
     ResettingBowl band(x, engine);
     ASSERT_TRUE(engine.step(band, 1.0));
     ASSERT_EQ(engine.iteration(), 1);
@@ -217,7 +217,7 @@ TEST(DestLbfgsEngineTest, HostResetInsideStepLeavesIterationZero)
         << "reset re-entered from refresh must not be followed by ++iteration";
     const Eigen::VectorXd at = band.positions();
     BowlBand fresh(at);
-    gpr::neb::detail::DestLbfgsEngine cold;
+    gpr::neb::detail::RgLbfgsEngine cold;
     ASSERT_TRUE(engine.step(band, 1.0));
     ASSERT_TRUE(cold.step(fresh, 1.0));
     EXPECT_TRUE(band.positions().isApprox(fresh.positions(), 1e-12))
@@ -225,19 +225,19 @@ TEST(DestLbfgsEngineTest, HostResetInsideStepLeavesIterationZero)
     EXPECT_EQ(engine.iteration(), 1);
 }
 
-TEST(DestLbfgsEngineTest, EmptyIterateFailsClosed)
+TEST(RgLbfgsEngineTest, EmptyIterateFailsClosed)
 {
     BowlBand bowl(Eigen::VectorXd(0));
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::RgLbfgsEngine engine;
     EXPECT_FALSE(engine.step(bowl, 1.0));
 }
 
-TEST(DestLbfgsEngineTest, ReachesOriginWithinBudget)
+TEST(RgLbfgsEngineTest, ReachesOriginWithinBudget)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     BowlBand bowl(x);
-    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine dest(twoLoopOnlyOptions());
     double prev = bowl.positions().norm();
     for (int i = 0; i < 20; ++i) {
         ASSERT_TRUE(dest.step(bowl, 1.0));
@@ -250,223 +250,223 @@ TEST(DestLbfgsEngineTest, ReachesOriginWithinBudget)
     EXPECT_LE(dest.iteration(), 20);
 }
 
-TEST(DestLbfgsEngineTest, MatchesOrBeatsInternalResidualAndCalls)
+TEST(RgLbfgsEngineTest, MatchesOrBeatsInternalResidualAndCalls)
 {
     Eigen::VectorXd start(2);
     start << 3.0, -4.0;
     BowlBand tree(start);
-    BowlBand dest_band(start);
+    BowlBand rg_band(start);
     gpr::neb::detail::InternalLbfgsEngine tree_eng;
-    gpr::neb::detail::DestLbfgsEngine dest_eng(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine rg_eng(twoLoopOnlyOptions());
     constexpr int kBudget = 20;
     constexpr double kMove = 1.0;
     for (int i = 0; i < kBudget; ++i) {
         ASSERT_TRUE(tree_eng.step(tree, kMove));
-        ASSERT_TRUE(dest_eng.step(dest_band, kMove));
+        ASSERT_TRUE(rg_eng.step(rg_band, kMove));
     }
     const double tree_n = tree.positions().norm();
-    const double dest_n = dest_band.positions().norm();
-    EXPECT_LT(dest_n, 1e-3) << "dest residual " << dest_n;
-    EXPECT_LE(dest_n, tree_n + 1e-8)
-        << "dest residual " << dest_n << " worse than in-tree " << tree_n;
-    EXPECT_LE(dest_band.refreshes, 3 * tree.refreshes + 5)
-        << "dest refreshes " << dest_band.refreshes << " vs in-tree "
+    const double rg_n = rg_band.positions().norm();
+    EXPECT_LT(rg_n, 1e-3) << "dest residual " << rg_n;
+    EXPECT_LE(rg_n, tree_n + 1e-8)
+        << "dest residual " << rg_n << " worse than in-tree " << tree_n;
+    EXPECT_LE(rg_band.refreshes, 3 * tree.refreshes + 5)
+        << "dest refreshes " << rg_band.refreshes << " vs in-tree "
         << tree.refreshes;
 }
 
-TEST(DestLbfgsEngineTest, FirstStepMatchesGpminTwoLoopEmptyHistory)
+TEST(RgLbfgsEngineTest, FirstStepMatchesGpminTwoLoopEmptyHistory)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
-    BowlBand dest_band(x);
-    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
-    ASSERT_TRUE(dest.step(dest_band, 100.0));
+    BowlBand rg_band(x);
+    gpr::neb::detail::RgLbfgsEngine dest(twoLoopOnlyOptions());
+    ASSERT_TRUE(dest.step(rg_band, 100.0));
     const Eigen::VectorXd force = -2.0 * x;
     const Eigen::VectorXd z =
         gpr::optim::twoLoopRecursion({}, {}, {}, force, /*H0=*/1.0);
     const Eigen::VectorXd expect = x - z;
-    EXPECT_TRUE(dest_band.positions().isApprox(expect, 1e-10))
-        << "dest " << dest_band.positions().transpose() << " gpmin two-loop "
+    EXPECT_TRUE(rg_band.positions().isApprox(expect, 1e-10))
+        << "dest " << rg_band.positions().transpose() << " gpmin two-loop "
         << expect.transpose();
 }
 
-TEST(DestLbfgsEngineTest, FirstStepUsesHostMeasuredInverseCurvature)
+TEST(RgLbfgsEngineTest, FirstStepUsesHostMeasuredInverseCurvature)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     constexpr double kH0 = 0.25;
-    BowlBand dest_band(x);
+    BowlBand rg_band(x);
     BowlBand internal_band(x);
-    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine dest(twoLoopOnlyOptions());
     gpr::neb::detail::InternalLbfgsEngine internal(twoLoopOnlyOptions());
-    ASSERT_TRUE(dest.step(dest_band, kUnclippedMove, kH0));
+    ASSERT_TRUE(dest.step(rg_band, kUnclippedMove, kH0));
     ASSERT_TRUE(internal.step(internal_band, kUnclippedMove, kH0));
     const Eigen::VectorXd force = -2.0 * x;
     const Eigen::VectorXd z =
         gpr::optim::twoLoopRecursion({}, {}, {}, force, kH0);
     const Eigen::VectorXd expect = x - z;
-    EXPECT_TRUE(dest_band.positions().isApprox(expect, 1e-12))
+    EXPECT_TRUE(rg_band.positions().isApprox(expect, 1e-12))
         << "dest first step must apply host measured H0; dest "
-        << dest_band.positions().transpose() << " expect "
+        << rg_band.positions().transpose() << " expect "
         << expect.transpose();
     EXPECT_TRUE(
-        dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+        rg_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest first step must match InternalLbfgsEngine measured H0; dest "
-        << dest_band.positions().transpose() << " internal "
+        << rg_band.positions().transpose() << " internal "
         << internal_band.positions().transpose();
-    EXPECT_FALSE(dest_band.positions().isApprox(x - force, 1e-8))
+    EXPECT_FALSE(rg_band.positions().isApprox(x - force, 1e-8))
         << "dest first step still used dest istep=1.0";
 }
 
-TEST(DestLbfgsEngineTest, FirstStepIgnoresNonPositiveMeasuredInverseCurvature)
+TEST(RgLbfgsEngineTest, FirstStepIgnoresNonPositiveMeasuredInverseCurvature)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     const Eigen::VectorXd force = -2.0 * x;
-    const Eigen::VectorXd dest_first = x + force;
+    const Eigen::VectorXd rg_first = x + force;
     BowlBand none(x);
     BowlBand zero(x);
     BowlBand neg(x);
     BowlBand nan_h0(x);
     BowlBand inf_h0(x);
-    gpr::neb::detail::DestLbfgsEngine dest_none(twoLoopOnlyOptions());
-    gpr::neb::detail::DestLbfgsEngine dest_zero(twoLoopOnlyOptions());
-    gpr::neb::detail::DestLbfgsEngine dest_neg(twoLoopOnlyOptions());
-    gpr::neb::detail::DestLbfgsEngine dest_nan(twoLoopOnlyOptions());
-    gpr::neb::detail::DestLbfgsEngine dest_inf(twoLoopOnlyOptions());
-    ASSERT_TRUE(dest_none.step(none, kUnclippedMove));
-    ASSERT_TRUE(dest_zero.step(zero, kUnclippedMove, 0.0));
-    ASSERT_TRUE(dest_neg.step(neg, kUnclippedMove, -0.25));
-    ASSERT_TRUE(dest_nan.step(nan_h0, kUnclippedMove,
+    gpr::neb::detail::RgLbfgsEngine rg_none(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine rg_zero(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine rg_neg(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine rg_nan(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine rg_inf(twoLoopOnlyOptions());
+    ASSERT_TRUE(rg_none.step(none, kUnclippedMove));
+    ASSERT_TRUE(rg_zero.step(zero, kUnclippedMove, 0.0));
+    ASSERT_TRUE(rg_neg.step(neg, kUnclippedMove, -0.25));
+    ASSERT_TRUE(rg_nan.step(nan_h0, kUnclippedMove,
                               std::numeric_limits<double>::quiet_NaN()));
-    ASSERT_TRUE(dest_inf.step(inf_h0, kUnclippedMove,
+    ASSERT_TRUE(rg_inf.step(inf_h0, kUnclippedMove,
                               std::numeric_limits<double>::infinity()));
-    EXPECT_TRUE(none.positions().isApprox(dest_first, 1e-12));
-    EXPECT_TRUE(zero.positions().isApprox(dest_first, 1e-12))
+    EXPECT_TRUE(none.positions().isApprox(rg_first, 1e-12));
+    EXPECT_TRUE(zero.positions().isApprox(rg_first, 1e-12))
         << "non-positive measured H0 must keep dest istep=1.0";
-    EXPECT_TRUE(neg.positions().isApprox(dest_first, 1e-12))
+    EXPECT_TRUE(neg.positions().isApprox(rg_first, 1e-12))
         << "negative measured H0 must keep dest istep=1.0";
-    EXPECT_TRUE(nan_h0.positions().isApprox(dest_first, 1e-12))
+    EXPECT_TRUE(nan_h0.positions().isApprox(rg_first, 1e-12))
         << "non-finite measured H0 must keep dest istep=1.0";
-    EXPECT_TRUE(inf_h0.positions().isApprox(dest_first, 1e-12))
+    EXPECT_TRUE(inf_h0.positions().isApprox(rg_first, 1e-12))
         << "non-finite measured H0 must keep dest istep=1.0";
 }
 
-TEST(DestLbfgsEngineTest, FirstStepAutoScaleUsesFiniteDifferenceCurvature)
+TEST(RgLbfgsEngineTest, FirstStepAutoScaleUsesFiniteDifferenceCurvature)
 {
     Eigen::VectorXd r(1), k(1);
     r << 1.0;
     k << 2.0;
-    QuadraticBandObjective dest_band(r, k, 1);
+    QuadraticBandObjective rg_band(r, k, 1);
     QuadraticBandObjective internal_band(r, k, 1);
-    gpr::neb::detail::DestLbfgsEngine dest(autoScaleOptions());
+    gpr::neb::detail::RgLbfgsEngine dest(autoScaleOptions());
     gpr::neb::detail::InternalLbfgsEngine internal(autoScaleOptions());
-    ASSERT_TRUE(dest.step(dest_band, 10.0));
+    ASSERT_TRUE(dest.step(rg_band, 10.0));
     ASSERT_TRUE(internal.step(internal_band, 10.0));
-    EXPECT_NEAR(dest_band.positions()(0), 0.0, 1e-9)
+    EXPECT_NEAR(rg_band.positions()(0), 0.0, 1e-9)
         << "dest auto-scale FD first step must use 1/C H0";
     EXPECT_TRUE(
-        dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+        rg_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest FD first step must match InternalLbfgsEngine; dest "
-        << dest_band.positions().transpose() << " internal "
+        << rg_band.positions().transpose() << " internal "
         << internal_band.positions().transpose();
-    EXPECT_EQ(dest_band.fd_refresh_count, 1);
+    EXPECT_EQ(rg_band.fd_refresh_count, 1);
     EXPECT_EQ(internal_band.fd_refresh_count, 1);
 }
 
-TEST(DestLbfgsEngineTest, FirstStepMeasuredSeedReplacesFiniteDifferenceScale)
+TEST(RgLbfgsEngineTest, FirstStepMeasuredSeedReplacesFiniteDifferenceScale)
 {
     Eigen::VectorXd r(1), k(1);
     r << 1.0;
     k << 2.0;
-    QuadraticBandObjective dest_band(r, k, 1);
+    QuadraticBandObjective rg_band(r, k, 1);
     QuadraticBandObjective internal_band(r, k, 1);
-    gpr::neb::detail::DestLbfgsEngine dest(autoScaleOptions());
+    gpr::neb::detail::RgLbfgsEngine dest(autoScaleOptions());
     gpr::neb::detail::InternalLbfgsEngine internal(autoScaleOptions());
-    ASSERT_TRUE(dest.step(dest_band, 10.0, /*initial_inverse_curvature=*/0.25));
+    ASSERT_TRUE(dest.step(rg_band, 10.0, /*initial_inverse_curvature=*/0.25));
     ASSERT_TRUE(
         internal.step(internal_band, 10.0, /*initial_inverse_curvature=*/0.25));
-    EXPECT_NEAR(dest_band.positions()(0), 0.5, 1e-12);
+    EXPECT_NEAR(rg_band.positions()(0), 0.5, 1e-12);
     EXPECT_TRUE(
-        dest_band.positions().isApprox(internal_band.positions(), 1e-12));
-    EXPECT_EQ(dest_band.fd_refresh_count, 0)
+        rg_band.positions().isApprox(internal_band.positions(), 1e-12));
+    EXPECT_EQ(rg_band.fd_refresh_count, 0)
         << "measured H0 must skip dest FD probe";
     EXPECT_EQ(internal_band.fd_refresh_count, 0);
 }
 
-TEST(DestLbfgsEngineTest, FirstStepAutoScaleNegativeCurvatureTakesForceStep)
+TEST(RgLbfgsEngineTest, FirstStepAutoScaleNegativeCurvatureTakesForceStep)
 {
     Eigen::VectorXd r(1), k(1);
     r << 1.0;
     k << -1.0;
-    QuadraticBandObjective dest_band(r, k, 1);
+    QuadraticBandObjective rg_band(r, k, 1);
     QuadraticBandObjective internal_band(r, k, 1);
-    gpr::neb::detail::DestLbfgsEngine dest(autoScaleOptions());
+    gpr::neb::detail::RgLbfgsEngine dest(autoScaleOptions());
     gpr::neb::detail::InternalLbfgsEngine internal(autoScaleOptions());
-    ASSERT_TRUE(dest.step(dest_band, 0.2));
+    ASSERT_TRUE(dest.step(rg_band, 0.2));
     ASSERT_TRUE(internal.step(internal_band, 0.2));
-    EXPECT_NEAR((dest_band.positions() - r).norm(), 0.2, 1e-12);
+    EXPECT_NEAR((rg_band.positions() - r).norm(), 0.2, 1e-12);
     EXPECT_TRUE(
-        dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+        rg_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest FD non-positive C must take host 1000*force";
-    EXPECT_EQ(dest_band.fd_refresh_count, 1);
+    EXPECT_EQ(rg_band.fd_refresh_count, 1);
 }
 
-TEST(DestLbfgsEngineTest, LaterStepIgnoresHostMeasuredInverseCurvature)
+TEST(RgLbfgsEngineTest, LaterStepIgnoresHostMeasuredInverseCurvature)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     BowlBand measured(x);
-    BowlBand dest_first(x);
-    gpr::neb::detail::DestLbfgsEngine dest_m(twoLoopOnlyOptions());
-    gpr::neb::detail::DestLbfgsEngine dest_c(twoLoopOnlyOptions());
-    ASSERT_TRUE(dest_m.step(measured, kUnclippedMove));
-    ASSERT_TRUE(dest_c.step(dest_first, kUnclippedMove));
-    ASSERT_TRUE(measured.positions().isApprox(dest_first.positions(), 1e-12));
-    ASSERT_TRUE(dest_m.step(measured, kUnclippedMove, 0.25));
-    ASSERT_TRUE(dest_c.step(dest_first, kUnclippedMove));
-    EXPECT_TRUE(measured.positions().isApprox(dest_first.positions(), 1e-12))
+    BowlBand rg_first(x);
+    gpr::neb::detail::RgLbfgsEngine rg_m(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine rg_c(twoLoopOnlyOptions());
+    ASSERT_TRUE(rg_m.step(measured, kUnclippedMove));
+    ASSERT_TRUE(rg_c.step(rg_first, kUnclippedMove));
+    ASSERT_TRUE(measured.positions().isApprox(rg_first.positions(), 1e-12));
+    ASSERT_TRUE(rg_m.step(measured, kUnclippedMove, 0.25));
+    ASSERT_TRUE(rg_c.step(rg_first, kUnclippedMove));
+    EXPECT_TRUE(measured.positions().isApprox(rg_first.positions(), 1e-12))
         << "measured H0 applies only on dest iteration 0";
 }
 
-TEST(DestLbfgsEngineTest, DistanceResetUsesHostMeasuredInverseCurvature)
+TEST(RgLbfgsEngineTest, DistanceResetUsesHostMeasuredInverseCurvature)
 {
     Eigen::VectorXd x(2);
     x << 3.0, 0.0;
     constexpr double kH0 = 0.25;
     constexpr double kMove = 0.2;
-    BowlBand dest_band(x);
+    BowlBand rg_band(x);
     BowlBand internal_band(x);
     gpr::neb::detail::GlobalLBFGSOptions options = twoLoopOnlyOptions();
     options.distance_reset = true;
     options.inverse_curvature = 0.01;
-    gpr::neb::detail::DestLbfgsEngine dest(options);
+    gpr::neb::detail::RgLbfgsEngine dest(options);
     gpr::neb::detail::InternalLbfgsEngine internal(options);
-    ASSERT_TRUE(dest.step(dest_band, kMove, kH0));
+    ASSERT_TRUE(dest.step(rg_band, kMove, kH0));
     ASSERT_TRUE(internal.step(internal_band, kMove, kH0));
     const Eigen::VectorXd force = -2.0 * x;
     ASSERT_GE((kH0 * force).norm(), kMove);
     const Eigen::VectorXd reset_step =
-        dest_band.limitMotion(kH0 * force, kMove);
-    EXPECT_TRUE(dest_band.positions().isApprox(x + reset_step, 1e-12))
+        rg_band.limitMotion(kH0 * force, kMove);
+    EXPECT_TRUE(rg_band.positions().isApprox(x + reset_step, 1e-12))
         << "distance reset must take measured H0 * force; dest "
-        << dest_band.positions().transpose();
+        << rg_band.positions().transpose();
     EXPECT_TRUE(
-        dest_band.positions().isApprox(internal_band.positions(), 1e-12))
+        rg_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest distance-reset first step must match InternalLbfgsEngine";
     const Eigen::VectorXd options_step = 0.01 * force;
-    EXPECT_GT((dest_band.positions() - (x + options_step)).norm(), 1e-6)
+    EXPECT_GT((rg_band.positions() - (x + options_step)).norm(), 1e-6)
         << "distance reset still used options inverse_curvature, not measured "
            "H0";
 }
 
-TEST(DestLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
+TEST(RgLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
 {
     Eigen::VectorXd start(2);
     start << 3.0, -4.0;
-    BowlBand dest_band(start);
+    BowlBand rg_band(start);
     BowlBand eon_band(start);
-    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine dest(twoLoopOnlyOptions());
     std::deque<Eigen::VectorXd> s_hist, y_hist;
     std::deque<double> rho_hist;
     Eigen::VectorXd r_prev = start;
@@ -474,7 +474,7 @@ TEST(DestLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
     constexpr double kMove = 1.0;
     constexpr double kEonH0 = 0.01;
     for (int i = 0; i < 20; ++i) {
-        ASSERT_TRUE(dest.step(dest_band, kMove));
+        ASSERT_TRUE(dest.step(rg_band, kMove));
         const Eigen::VectorXd r = eon_band.positions();
         const Eigen::VectorXd f = eon_band.force();
         double H0 = kEonH0;
@@ -498,14 +498,14 @@ TEST(DestLbfgsEngineTest, BeatsEonLikeFirstScaleOnBowl)
         eon_band.setPositions(r - z);
         eon_band.refresh(false);
     }
-    const double dest_n = dest_band.positions().norm();
+    const double rg_n = rg_band.positions().norm();
     const double eon_n = eon_band.positions().norm();
-    EXPECT_LT(dest_n, 1e-3) << "dest residual " << dest_n;
-    EXPECT_LE(dest_n, eon_n + 1e-8)
-        << "dest residual " << dest_n << " worse than eOn-like " << eon_n;
+    EXPECT_LT(rg_n, 1e-3) << "dest residual " << rg_n;
+    EXPECT_LE(rg_n, eon_n + 1e-8)
+        << "dest residual " << rg_n << " worse than eOn-like " << eon_n;
 }
 
-TEST(DestLbfgsEngineTest, RefreshFalseFailsClosed)
+TEST(RgLbfgsEngineTest, RefreshFalseFailsClosed)
 {
     class FailRefresh : public BowlBand {
     public:
@@ -518,13 +518,13 @@ TEST(DestLbfgsEngineTest, RefreshFalseFailsClosed)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     FailRefresh bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::RgLbfgsEngine engine;
     EXPECT_FALSE(engine.step(bowl, 1.0));
     EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
         << "failed refresh adopted the trial";
 }
 
-TEST(DestLbfgsEngineTest, RefreshFailAfterPairForgetsDest)
+TEST(RgLbfgsEngineTest, RefreshFailAfterPairForgetsDest)
 {
     class FailSecondPlant : public AnisoBowl {
     public:
@@ -559,18 +559,18 @@ TEST(DestLbfgsEngineTest, RefreshFailAfterPairForgetsDest)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     FailSecondPlant bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     const Eigen::VectorXd after_first = bowl.positions();
-    const Eigen::VectorXd kept_dir = destKeptPairDir(x, after_first);
+    const Eigen::VectorXd kept_dir = rgKeptPairDir(x, after_first);
     ASSERT_EQ(kept_dir.size(), x.size());
     EXPECT_GT((kept_dir - anisoForce(after_first)).norm(), 1e-6)
-        << "aniso fixture must separate dest-kept-pair from dest-empty";
+        << "aniso fixture must separate rg-kept-pair from rg-empty";
     EXPECT_FALSE(engine.step(bowl, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(after_first, 1e-15))
-        << "failed refresh adopted the dest trial";
+        << "failed refresh adopted the rgmin trial";
     AnisoBowl cold_band(after_first);
-    gpr::neb::detail::DestLbfgsEngine cold(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine cold(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
@@ -584,7 +584,7 @@ TEST(DestLbfgsEngineTest, RefreshFailAfterPairForgetsDest)
         << bowl.last_step.transpose();
 }
 
-TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
+TEST(RgLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
 {
     class NanSecondStep : public AnisoBowl {
     public:
@@ -607,18 +607,18 @@ TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     NanSecondStep bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     const Eigen::VectorXd after_first = bowl.positions();
-    const Eigen::VectorXd kept_dir = destKeptPairDir(x, after_first);
+    const Eigen::VectorXd kept_dir = rgKeptPairDir(x, after_first);
     ASSERT_EQ(kept_dir.size(), x.size());
     EXPECT_GT((kept_dir - anisoForce(after_first)).norm(), 1e-6)
-        << "aniso fixture must separate dest-kept-pair from dest-empty";
+        << "aniso fixture must separate rg-kept-pair from rg-empty";
     EXPECT_FALSE(engine.step(bowl, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(after_first, 1e-15))
         << "non-finite stepPositions moved the band";
     AnisoBowl cold_band(after_first);
-    gpr::neb::detail::DestLbfgsEngine cold(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine cold(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
@@ -632,7 +632,7 @@ TEST(DestLbfgsEngineTest, NonFiniteStepPositionsAfterPairForgetsDest)
         << bowl.last_step.transpose();
 }
 
-TEST(DestLbfgsEngineTest, SearchDirectionFailAfterPairForgetsDest)
+TEST(RgLbfgsEngineTest, SearchDirectionFailAfterPairForgetsDest)
 {
     // dest search_direction is fail-closed on a non-finite gradient.
     {
@@ -672,22 +672,22 @@ TEST(DestLbfgsEngineTest, SearchDirectionFailAfterPairForgetsDest)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     CountedAniso bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     const Eigen::VectorXd after_first = bowl.positions();
-    const Eigen::VectorXd kept_dir = destKeptPairDir(x, after_first);
+    const Eigen::VectorXd kept_dir = rgKeptPairDir(x, after_first);
     ASSERT_EQ(kept_dir.size(), x.size());
     EXPECT_GT((kept_dir - anisoForce(after_first)).norm(), 1e-6)
-        << "aniso fixture must separate dest-kept-pair from dest-empty";
+        << "aniso fixture must separate rg-kept-pair from rg-empty";
     const int steps_before_fail = bowl.step_calls;
-    gpr::neb::detail::DestLbfgsEngineTestAccess::poisonNextSearchGrad();
+    gpr::neb::detail::RgLbfgsEngineTestAccess::poisonNextSearchGrad();
     EXPECT_FALSE(engine.step(bowl, kUnclippedMove));
     EXPECT_EQ(bowl.step_calls, steps_before_fail)
         << "failed dest search_direction reached stepPositions";
     EXPECT_TRUE(bowl.positions().isApprox(after_first, 1e-15))
         << "failed dest search_direction moved the band";
     AnisoBowl cold_band(after_first);
-    gpr::neb::detail::DestLbfgsEngine cold(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine cold(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
@@ -701,7 +701,7 @@ TEST(DestLbfgsEngineTest, SearchDirectionFailAfterPairForgetsDest)
         << bowl.last_step.transpose();
 }
 
-TEST(DestLbfgsEngineTest, NanClipAfterPairForgetsDest)
+TEST(RgLbfgsEngineTest, NanClipAfterPairForgetsDest)
 {
     class NanLimitOnSecond : public AnisoBowl {
     public:
@@ -734,13 +734,13 @@ TEST(DestLbfgsEngineTest, NanClipAfterPairForgetsDest)
     gpr::neb::detail::GlobalLBFGSOptions options = twoLoopOnlyOptions();
     options.distance_reset = true;
     options.inverse_curvature = 0.01;
-    gpr::neb::detail::DestLbfgsEngine engine(options);
+    gpr::neb::detail::RgLbfgsEngine engine(options);
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     const Eigen::VectorXd after_first = bowl.positions();
-    const Eigen::VectorXd kept_dir = destKeptPairDir(x, after_first);
+    const Eigen::VectorXd kept_dir = rgKeptPairDir(x, after_first);
     ASSERT_EQ(kept_dir.size(), x.size());
     EXPECT_GT((kept_dir - anisoForce(after_first)).norm(), 1e-6)
-        << "aniso fixture must separate dest-kept-pair from dest-empty";
+        << "aniso fixture must separate rg-kept-pair from rg-empty";
     EXPECT_GE(gpr::neb::detail::maxBandMotion(kept_dir, bowl.imageDof()), 0.2)
         << "second dest dir must trip distance reset so clip is limitMotion";
     bowl.poison_limit = true;
@@ -749,7 +749,7 @@ TEST(DestLbfgsEngineTest, NanClipAfterPairForgetsDest)
         << "non-finite clip moved the band";
     bowl.poison_limit = false;
     AnisoBowl cold_band(after_first);
-    gpr::neb::detail::DestLbfgsEngine cold(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine cold(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, kUnclippedMove));
     ASSERT_TRUE(cold.step(cold_band, kUnclippedMove));
     EXPECT_TRUE(bowl.positions().isApprox(cold_band.positions(), 1e-12))
@@ -764,12 +764,12 @@ TEST(DestLbfgsEngineTest, NanClipAfterPairForgetsDest)
         << bowl.last_step.transpose();
 }
 
-TEST(DestLbfgsEngineTest, WarnsOnceWhenMaxMoveExceedsTrustRegion)
+TEST(RgLbfgsEngineTest, WarnsOnceWhenMaxMoveExceedsTrustRegion)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     BowlBand bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::RgLbfgsEngine engine;
     testing::internal::CaptureStderr();
     ASSERT_TRUE(engine.step(bowl, 1.0));
     const std::string first = testing::internal::GetCapturedStderr();
@@ -786,7 +786,7 @@ TEST(DestLbfgsEngineTest, WarnsOnceWhenMaxMoveExceedsTrustRegion)
     Eigen::VectorXd y(2);
     y << 3.0, -4.0;
     BowlBand at_cap(y);
-    gpr::neb::detail::DestLbfgsEngine cold;
+    gpr::neb::detail::RgLbfgsEngine cold;
     testing::internal::CaptureStderr();
     ASSERT_TRUE(cold.step(at_cap, 0.2));
     const std::string none = testing::internal::GetCapturedStderr();
@@ -794,12 +794,12 @@ TEST(DestLbfgsEngineTest, WarnsOnceWhenMaxMoveExceedsTrustRegion)
         << "max_move == 0.2 is inside the trust region";
 }
 
-TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
+TEST(RgLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
 {
     Eigen::VectorXd x(6);
     x << 10.0, 0.0, 0.0, 10.0, 0.0, 0.0;
     BowlBand bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, 0.2));
     const Eigen::VectorXd d = x - bowl.positions();
     EXPECT_LE(d.head(3).norm(), 0.2 + 1e-9);
@@ -808,55 +808,55 @@ TEST(DestLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
                                        "0.2; dest per-atom clip does not";
 }
 
-TEST(DestLbfgsEngineTest, ProductionDefaultIsDestLbfgs)
+TEST(RgLbfgsEngineTest, ProductionDefaultIsRgLbfgs)
 {
     const gpr::neb::GPNEBConfig cfg;
     EXPECT_EQ(cfg.band_engine,
-              gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs);
+              gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
     gpr::neb::GPNEBConfig::BandEngineKind kind =
         gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs;
     ASSERT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("", kind));
-    EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs);
+    EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
     std::ifstream in("gpr/neb/GPNEB.cpp");
     ASSERT_TRUE(in.good()) << "cannot read gpr/neb/GPNEB.cpp from meson "
                               "project_source_root workdir";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
-    EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine(band_options)"),
+    EXPECT_NE(src.find("RgLbfgsEngine rg_lbfgs_engine(band_options)"),
               std::string::npos)
         << "production dest must receive GlobalLBFGSOptions";
-    std::ifstream dest_in("gpr/neb/DestLbfgsEngine.h");
-    ASSERT_TRUE(dest_in.good()) << "cannot read gpr/neb/DestLbfgsEngine.h";
-    const std::string dest_src((std::istreambuf_iterator<char>(dest_in)),
+    std::ifstream rg_in("gpr/neb/RgLbfgsEngine.h");
+    ASSERT_TRUE(rg_in.good()) << "cannot read gpr/neb/RgLbfgsEngine.h";
+    const std::string rg_src((std::istreambuf_iterator<char>(rg_in)),
                                std::istreambuf_iterator<char>());
-    EXPECT_NE(dest_src.find("options_.auto_scale"), std::string::npos)
+    EXPECT_NE(rg_src.find("options_.auto_scale"), std::string::npos)
         << "dest must apply GlobalLBFGSOptions::auto_scale";
-    EXPECT_NE(dest_src.find("options_.finite_difference"), std::string::npos)
+    EXPECT_NE(rg_src.find("options_.finite_difference"), std::string::npos)
         << "dest must apply GlobalLBFGSOptions::finite_difference";
-    EXPECT_NE(dest_src.find("restoreThroughStepPositions"), std::string::npos)
+    EXPECT_NE(rg_src.find("restoreThroughStepPositions"), std::string::npos)
         << "dest reject restore must retract through host stepPositions";
-    EXPECT_EQ(dest_src.find("objective.setPositions(pos);"), std::string::npos)
+    EXPECT_EQ(rg_src.find("objective.setPositions(pos);"), std::string::npos)
         << "dest reject restore must not slam setPositions of the snapshot";
-    EXPECT_NE(dest_src.find("destRhoDefined"), std::string::npos)
+    EXPECT_NE(rg_src.find("rgRhoDefined"), std::string::npos)
         << "dest must skip push_pair when host s.y makes dest rho undefined";
-    EXPECT_NE(dest_src.find("std::abs(sy) >= 1e-30"), std::string::npos)
+    EXPECT_NE(rg_src.find("std::abs(sy) >= 1e-30"), std::string::npos)
         << "dest rho backstop must match GlobalLBFGSOptimizer::update 1e-30";
-    EXPECT_NE(dest_src.find("applyCurvatureExclusion"), std::string::npos)
+    EXPECT_NE(rg_src.find("applyCurvatureExclusion"), std::string::npos)
         << "dest setCurvatureExclusion must drop CI dof from dest (s, y)";
     EXPECT_EQ(
-        dest_src.find("void setCurvatureExclusion(Eigen::Index, Eigen::Index) "
+        rg_src.find("void setCurvatureExclusion(Eigen::Index, Eigen::Index) "
                       "noexcept override {}"),
         std::string::npos)
         << "dest setCurvatureExclusion must not stay an empty override";
-    EXPECT_NE(dest_src.find("options_.sketch_history"), std::string::npos)
+    EXPECT_NE(rg_src.find("options_.sketch_history"), std::string::npos)
         << "dest must apply GlobalLBFGSOptions::sketch_history";
-    EXPECT_NE(dest_src.find("options_.sketch_seed"), std::string::npos)
+    EXPECT_NE(rg_src.find("options_.sketch_seed"), std::string::npos)
         << "dest must apply GlobalLBFGSOptions::sketch_seed";
-    EXPECT_NE(dest_src.find("fillSketchIndices"), std::string::npos)
+    EXPECT_NE(rg_src.find("fillSketchIndices"), std::string::npos)
         << "dest two-loop must sub-sample dest/host pairs";
 }
 
-TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
+TEST(RgLbfgsEngineTest, AppliesThroughStepPositions)
 {
     class CountedStep : public BowlBand {
     public:
@@ -873,14 +873,14 @@ TEST(DestLbfgsEngineTest, AppliesThroughStepPositions)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     CountedStep bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::RgLbfgsEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
     EXPECT_GE(bowl.step_calls, 1)
         << "dest search_direction applies through host stepPositions";
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
-TEST(DestLbfgsEngineTest, StepPositionsRejectsSizeMismatched)
+TEST(RgLbfgsEngineTest, StepPositionsRejectsSizeMismatched)
 {
     class ResizeStep : public BowlBand {
     public:
@@ -903,26 +903,26 @@ TEST(DestLbfgsEngineTest, StepPositionsRejectsSizeMismatched)
     x << 3.0, -4.0;
     {
         ResizeStep bowl(x);
-        gpr::neb::detail::DestLbfgsEngine engine;
+        gpr::neb::detail::RgLbfgsEngine engine;
         EXPECT_FALSE(engine.step(bowl, 1.0));
         EXPECT_FALSE(bowl.planted_resized)
-            << "dest L-BFGS planted size-mismatched stepPositions";
+            << "rgmin L-BFGS planted size-mismatched stepPositions";
         EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
             << "size-mismatched stepPositions moved the band";
     }
     {
         ResizeStep bowl(x);
-        gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+        gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
         EXPECT_FALSE(engine.step(bowl, 1.0));
         EXPECT_FALSE(bowl.planted_resized)
-            << "dest L-BFGS planted size-mismatched stepPositions "
+            << "rgmin L-BFGS planted size-mismatched stepPositions "
                "on apply-path two-loop-only";
         EXPECT_TRUE(bowl.positions().isApprox(x, 1e-15))
             << "size-mismatched stepPositions moved the band";
     }
 }
 
-TEST(DestLbfgsEngineTest, HostRetractsDestTrial)
+TEST(RgLbfgsEngineTest, HostRetractsRgTrial)
 {
     class Retract : public BowlBand {
     public:
@@ -962,15 +962,15 @@ TEST(DestLbfgsEngineTest, HostRetractsDestTrial)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     Retract bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine;
+    gpr::neb::detail::RgLbfgsEngine engine;
     ASSERT_TRUE(engine.step(bowl, 1.0));
     EXPECT_FALSE(bowl.wrote_raw_dest_trial)
-        << "dest planted unretracted dest trial x";
+        << "dest planted unretracted rgmin trial x";
     EXPECT_GE(bowl.step_calls, 1);
     EXPECT_LT(bowl.positions().norm(), x.norm());
 }
 
-TEST(DestLbfgsEngineTest, PairLivesAtHostRetractedGeometry)
+TEST(RgLbfgsEngineTest, PairLivesAtHostRetractedGeometry)
 {
     class Retract : public BowlBand {
     public:
@@ -987,7 +987,7 @@ TEST(DestLbfgsEngineTest, PairLivesAtHostRetractedGeometry)
     Eigen::VectorXd x0(2);
     x0 << 3.0, -4.0;
     Retract bowl(x0);
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(bowl, 100.0));
     const Eigen::VectorXd x1 = bowl.positions();
     ASSERT_TRUE(engine.step(bowl, 100.0));
@@ -1017,14 +1017,14 @@ TEST(DestLbfgsEngineTest, PairLivesAtHostRetractedGeometry)
         << "dest second dir " << bowl.steps[1].transpose() << " host-pair dir "
         << host_dir.transpose();
     EXPECT_FALSE(bowl.steps[1].isApprox(trial_dir, 1e-8))
-        << "dest second dir still matches dest-trial s against retracted y";
+        << "dest second dir still matches rg-trial s against retracted y";
 }
 
-TEST(DestLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
+TEST(RgLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
 {
     // Two atoms stay ~1 A apart so NEBBandObjective::stepPositions
     // (GPNEB.cpp:5181) min-distance-caps dest's 0.2 A clip. A raw
-    // setPositions of the dest trial would plant the unretracted
+    // setPositions of the rgmin trial would plant the unretracted
     // Cartesian; this fixture is inert unless dest apply goes through
     // that host retract.
     class CountedNebBand : public gpr::neb::detail::GlobalLBFGSObjective {
@@ -1111,7 +1111,7 @@ TEST(DestLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
     CountedNebBand obj(path, refresh);
     const Eigen::VectorXd p0 = obj.positions();
     ASSERT_GT(obj.force().norm(), 1e-8) << "band is already a MEP";
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(obj, 0.2));
     ASSERT_TRUE(obj.refresh(false));
     ASSERT_GE(obj.step_calls, 1)
@@ -1122,16 +1122,16 @@ TEST(DestLbfgsEngineTest, StepsNebBandObjectiveThroughHostRefresh)
     const Eigen::VectorXd raw_trial = p0 + obj.last_step;
     EXPECT_GT((obj.retracted.back() - raw_trial).norm(), 1e-8)
         << "fixture must separate NEBBandObjective::stepPositions from "
-           "the dest trial";
+           "the rgmin trial";
     EXPECT_FALSE(obj.wrote_raw_dest_trial)
-        << "dest planted unretracted dest trial on NEBBandObjective";
+        << "dest planted unretracted rgmin trial on NEBBandObjective";
     EXPECT_TRUE(obj.positions().isApprox(obj.retracted.back(), 1e-12));
     EXPECT_FALSE(obj.positions().isApprox(raw_trial, 1e-8))
-        << "dest setPositions wrote dest trial without host retract";
+        << "dest setPositions wrote rgmin trial without host retract";
     EXPECT_GT((obj.positions() - p0).norm(), 1e-12);
 }
 
-TEST(DestLbfgsEngineTest, RefreshFailRestoresThroughStepPositions)
+TEST(RgLbfgsEngineTest, RefreshFailRestoresThroughStepPositions)
 {
     // Half-scale retract separates a raw setPositions(start) slam
     // from restoreThroughStepPositions(current, start - current).
@@ -1176,7 +1176,7 @@ TEST(DestLbfgsEngineTest, RefreshFailRestoresThroughStepPositions)
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
     HalfRetractFailAfterPlant bowl(x);
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     EXPECT_FALSE(engine.step(bowl, 1.0));
     EXPECT_GE(bowl.step_calls, 2)
         << "refresh-fail restore skipped host stepPositions";
@@ -1188,10 +1188,10 @@ TEST(DestLbfgsEngineTest, RefreshFailRestoresThroughStepPositions)
         << "refresh-fail slam setPositions of the pre-step snapshot";
 }
 
-TEST(DestLbfgsEngineTest, NebBandRefreshFalseFailsClosed)
+TEST(RgLbfgsEngineTest, NebBandRefreshFalseFailsClosed)
 {
     // Prefatory always-false refresh never reaches dest
-    // search_direction or the post-apply restore. Plant a dest trial
+    // search_direction or the post-apply restore. Plant a rgmin trial
     // first, then fail the planted refresh so a deleted restore fails
     // this test.
     class FailAfterPlant : public gpr::neb::detail::GlobalLBFGSObjective {
@@ -1261,18 +1261,18 @@ TEST(DestLbfgsEngineTest, NebBandRefreshFalseFailsClosed)
     const Eigen::VectorXd p0 = path.image(1).positions;
     FailAfterPlant obj(path, refresh);
     ASSERT_GT(obj.force().norm(), 1e-8) << "band is already a MEP";
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     EXPECT_FALSE(engine.step(obj, 0.2));
     EXPECT_GE(obj.step_calls, 1)
         << "dest never reached search_direction / stepPositions";
-    EXPECT_GT(obj.plants, 0) << "dest never planted a dest trial";
+    EXPECT_GT(obj.plants, 0) << "dest never planted a rgmin trial";
     EXPECT_GT(obj.restore_refresh, 0)
-        << "failed refresh left dest L-BFGS on the planted trial";
+        << "failed refresh left rgmin L-BFGS on the planted trial";
     EXPECT_TRUE(path.image(1).positions.isApprox(p0, 1e-15))
-        << "failed dest refresh adopted the dest trial";
+        << "failed dest refresh adopted the rgmin trial";
 }
 
-TEST(DestLbfgsEngineTest, DistanceResetTakesHostH0ForceStep)
+TEST(RgLbfgsEngineTest, DistanceResetTakesHostH0ForceStep)
 {
     Eigen::VectorXd x(2);
     x << 3.0, 0.0;
@@ -1282,10 +1282,10 @@ TEST(DestLbfgsEngineTest, DistanceResetTakesHostH0ForceStep)
     on.distance_reset = true;
     on.inverse_curvature = 0.01;
     gpr::neb::detail::GlobalLBFGSOptions off = twoLoopOnlyOptions();
-    gpr::neb::detail::DestLbfgsEngine dest_on(on);
-    gpr::neb::detail::DestLbfgsEngine dest_off(off);
-    ASSERT_TRUE(dest_on.step(on_band, 0.2));
-    ASSERT_TRUE(dest_off.step(off_band, 0.2));
+    gpr::neb::detail::RgLbfgsEngine rg_on(on);
+    gpr::neb::detail::RgLbfgsEngine rg_off(off);
+    ASSERT_TRUE(rg_on.step(on_band, 0.2));
+    ASSERT_TRUE(rg_off.step(off_band, 0.2));
     const Eigen::VectorXd force = -2.0 * x;
     const Eigen::VectorXd reset_step = 0.01 * force;
     EXPECT_TRUE(on_band.positions().isApprox(x + reset_step, 1e-12))
@@ -1299,7 +1299,7 @@ TEST(DestLbfgsEngineTest, DistanceResetTakesHostH0ForceStep)
         << "reset and clip steps must differ on this bowl";
 }
 
-TEST(DestLbfgsEngineTest, PairScaleAutoScaleUpdatesHostH0)
+TEST(RgLbfgsEngineTest, PairScaleAutoScaleUpdatesHostH0)
 {
     Eigen::VectorXd x(2);
     x << 3.0, 0.0;
@@ -1312,10 +1312,10 @@ TEST(DestLbfgsEngineTest, PairScaleAutoScaleUpdatesHostH0)
     on.inverse_curvature = 0.01;
     gpr::neb::detail::GlobalLBFGSOptions off = on;
     off.auto_scale = false;
-    gpr::neb::detail::DestLbfgsEngine dest_on(on);
-    gpr::neb::detail::DestLbfgsEngine dest_off(off);
-    ASSERT_TRUE(dest_on.step(on_band, kUnclippedMove));
-    ASSERT_TRUE(dest_off.step(off_band, kUnclippedMove));
+    gpr::neb::detail::RgLbfgsEngine rg_on(on);
+    gpr::neb::detail::RgLbfgsEngine rg_off(off);
+    ASSERT_TRUE(rg_on.step(on_band, kUnclippedMove));
+    ASSERT_TRUE(rg_off.step(off_band, kUnclippedMove));
     ASSERT_TRUE(on_band.positions().isApprox(off_band.positions(), 1e-12));
     const Eigen::VectorXd x1 = on_band.positions();
     const Eigen::VectorXd s = x1 - x;
@@ -1324,8 +1324,8 @@ TEST(DestLbfgsEngineTest, PairScaleAutoScaleUpdatesHostH0)
     const double bb = gpr::optim::barzilaiBorweinInverseScale(s, y, 0.01);
     ASSERT_NEAR(bb, 0.5, 1e-12);
     const Eigen::VectorXd force1 = -2.0 * x1;
-    ASSERT_TRUE(dest_on.step(on_band, 0.2));
-    ASSERT_TRUE(dest_off.step(off_band, 0.2));
+    ASSERT_TRUE(rg_on.step(on_band, 0.2));
+    ASSERT_TRUE(rg_off.step(off_band, 0.2));
     const Eigen::VectorXd on_expect = on_band.limitMotion(bb * force1, 0.2);
     const Eigen::VectorXd off_expect = off_band.limitMotion(0.01 * force1, 0.2);
     EXPECT_TRUE(on_band.positions().isApprox(x1 + on_expect, 1e-12))
@@ -1338,7 +1338,7 @@ TEST(DestLbfgsEngineTest, PairScaleAutoScaleUpdatesHostH0)
         << "BB H0 reset and options H0 reset must differ";
 }
 
-TEST(DestLbfgsEngineTest, AngleResetDoesNotOverrideNonPositiveSyForceStep)
+TEST(RgLbfgsEngineTest, AngleResetDoesNotOverrideNonPositiveSyForceStep)
 {
     // dest refresh()s at the start of the step and again after
     // setPositions, so a refresh-indexed script would skip entries.
@@ -1397,12 +1397,12 @@ TEST(DestLbfgsEngineTest, AngleResetDoesNotOverrideNonPositiveSyForceStep)
     on.inverse_curvature = 0.01;
     gpr::neb::detail::GlobalLBFGSOptions off = on;
     off.angle_reset = false;
-    gpr::neb::detail::DestLbfgsEngine dest_on(on);
-    gpr::neb::detail::DestLbfgsEngine dest_off(off);
-    ASSERT_TRUE(dest_on.step(on_obj, 10.0));
-    ASSERT_TRUE(dest_off.step(off_obj, 10.0));
-    ASSERT_TRUE(dest_on.step(on_obj, 10.0));
-    ASSERT_TRUE(dest_off.step(off_obj, 10.0));
+    gpr::neb::detail::RgLbfgsEngine rg_on(on);
+    gpr::neb::detail::RgLbfgsEngine rg_off(off);
+    ASSERT_TRUE(rg_on.step(on_obj, 10.0));
+    ASSERT_TRUE(rg_off.step(off_obj, 10.0));
+    ASSERT_TRUE(rg_on.step(on_obj, 10.0));
+    ASSERT_TRUE(rg_off.step(off_obj, 10.0));
     const Eigen::VectorXd before = on_obj.positions();
     ASSERT_TRUE(before.isApprox(off_obj.positions(), 1e-12));
     const Eigen::VectorXd x1 = forces[0];
@@ -1415,8 +1415,8 @@ TEST(DestLbfgsEngineTest, AngleResetDoesNotOverrideNonPositiveSyForceStep)
     ASSERT_LE(s12.dot(y12), 0.0);
     const Eigen::VectorXd expected =
         on_obj.limitMotion(1000.0 * forces[2], 10.0);
-    ASSERT_TRUE(dest_on.step(on_obj, 10.0));
-    ASSERT_TRUE(dest_off.step(off_obj, 10.0));
+    ASSERT_TRUE(rg_on.step(on_obj, 10.0));
+    ASSERT_TRUE(rg_off.step(off_obj, 10.0));
     EXPECT_TRUE(on_obj.positions().isApprox(before + expected, 1e-12))
         << "non-positive s.y must take host 1000*force, dest "
         << on_obj.positions().transpose();
@@ -1424,7 +1424,7 @@ TEST(DestLbfgsEngineTest, AngleResetDoesNotOverrideNonPositiveSyForceStep)
         << "curvature reject is independent of angle_reset";
 }
 
-TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStep)
+TEST(RgLbfgsEngineTest, NonPositiveSyTakesHostForceStep)
 {
     class MoveScripted : public gpr::neb::detail::GlobalLBFGSObjective {
     public:
@@ -1478,25 +1478,25 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStep)
     std::vector<Eigen::VectorXd> forces(2, Eigen::VectorXd::Zero(2));
     forces[0] << 1.0, 0.0;
     forces[1] << 2.0, 0.0;
-    MoveScripted dest_obj(r0, forces);
-    gpr::neb::detail::DestLbfgsEngine dest(twoLoopOnlyOptions());
-    ASSERT_TRUE(dest.step(dest_obj, kUnclippedMove));
-    const Eigen::VectorXd before = dest_obj.positions();
+    MoveScripted rg_obj(r0, forces);
+    gpr::neb::detail::RgLbfgsEngine dest(twoLoopOnlyOptions());
+    ASSERT_TRUE(dest.step(rg_obj, kUnclippedMove));
+    const Eigen::VectorXd before = rg_obj.positions();
     const Eigen::VectorXd s = before - r0;
     const Eigen::VectorXd y = forces[0] - forces[1];
     ASSERT_LE(s.dot(y), 0.0);
     const Eigen::VectorXd expected =
-        dest_obj.limitMotion(1000.0 * forces[1], kUnclippedMove);
+        rg_obj.limitMotion(1000.0 * forces[1], kUnclippedMove);
     ASSERT_GT(expected.norm(), 1.0)
         << "max_move must leave the 1000*force fallback unclipped vs dest -g";
-    ASSERT_TRUE(dest.step(dest_obj, kUnclippedMove));
-    EXPECT_TRUE(dest_obj.last_step.isApprox(expected, 1e-12))
+    ASSERT_TRUE(dest.step(rg_obj, kUnclippedMove));
+    EXPECT_TRUE(rg_obj.last_step.isApprox(expected, 1e-12))
         << "non-positive s.y must take host limitMotion(1000*force); dest "
-        << dest_obj.last_step.transpose() << " expect " << expected.transpose();
-    EXPECT_TRUE(dest_obj.positions().isApprox(before + expected, 1e-12));
+        << rg_obj.last_step.transpose() << " expect " << expected.transpose();
+    EXPECT_TRUE(rg_obj.positions().isApprox(before + expected, 1e-12));
 }
 
-TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
+TEST(RgLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
 {
     class AnisoThenFlip : public AnisoBowl {
     public:
@@ -1518,8 +1518,8 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
                     override_ = true;
                 } else if (moves_ == 3) {
                     // After the force-step: positive secant with a
-                    // transverse piece so dest-forgotten (new pair)
-                    // and dest-stale (old + new) two-loops differ.
+                    // transverse piece so rg-forgotten (new pair)
+                    // and rg-stale (old + new) two-loops differ.
                     Eigen::VectorXd t(2);
                     t << -s[1], s[0];
                     if (!(t.squaredNorm() > 0.0)) t << 0.0, 1.0;
@@ -1544,7 +1544,7 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
         int moves_ = 0;
     };
 
-    auto destDir = [](const std::deque<Eigen::VectorXd>& s_hist,
+    auto rgDir = [](const std::deque<Eigen::VectorXd>& s_hist,
                       const std::deque<Eigen::VectorXd>& y_hist,
                       const Eigen::VectorXd& force) -> Eigen::VectorXd {
         std::deque<double> rho;
@@ -1561,13 +1561,13 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
     x0 << 3.0, -4.0;
     AnisoThenFlip obj(x0);
     const Eigen::VectorXd f0 = obj.force();
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(obj, kUnclippedMove));
     const Eigen::VectorXd x1 = obj.positions();
     const Eigen::VectorXd f1 = obj.force();
     const Eigen::VectorXd s0 = x1 - x0;
     const Eigen::VectorXd y0 = f0 - f1;
-    ASSERT_GT(s0.dot(y0), 0.0) << "first dest pair must be dest-admissible";
+    ASSERT_GT(s0.dot(y0), 0.0) << "first dest pair must be rg-admissible";
     ASSERT_TRUE(engine.step(obj, kUnclippedMove));
     const Eigen::VectorXd x2 = obj.positions();
     const Eigen::VectorXd f2 = obj.force();
@@ -1586,11 +1586,11 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
     const Eigen::VectorXd f3 = obj.force();
     const Eigen::VectorXd s2 = x3 - x2;
     const Eigen::VectorXd y2 = f2 - f3;
-    ASSERT_GT(s2.dot(y2), 0.0) << "post-forget pair must be dest-admissible";
-    const Eigen::VectorXd forgotten = destDir({s2}, {y2}, f3);
-    const Eigen::VectorXd stale = destDir({s0, s2}, {y0, y2}, f3);
+    ASSERT_GT(s2.dot(y2), 0.0) << "post-forget pair must be rg-admissible";
+    const Eigen::VectorXd forgotten = rgDir({s2}, {y2}, f3);
+    const Eigen::VectorXd stale = rgDir({s0, s2}, {y0, y2}, f3);
     ASSERT_GT((forgotten - stale).norm(), 1e-6)
-        << "fixture must separate dest-forgotten from dest-stale two-loop";
+        << "fixture must separate rg-forgotten from rg-stale two-loop";
     ASSERT_TRUE(engine.step(obj, kUnclippedMove));
     EXPECT_TRUE(obj.last_step.isApprox(forgotten, 1e-12))
         << "dest kept stale pairs after the force-step; dest "
@@ -1599,10 +1599,10 @@ TEST(DestLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
         << "dest two-loop reused dest history dest refused";
 }
 
-TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
+TEST(RgLbfgsEngineTest, DegenerateSySkipsRgPushPair)
 {
     // Host |s.y| < 1e-30 is not a representable force secant on an
-    // O(1) band. Script the first dest-admissible pair, then a second
+    // O(1) band. Script the first rg-admissible pair, then a second
     // pair whose s comes from difference() so dest would still accept
     // it (sy > 1e-8 ||s|| ||y||) while host rho is undefined.
     class ScriptedDegenerateSy : public gpr::neb::detail::GlobalLBFGSObjective {
@@ -1625,8 +1625,8 @@ TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
             if (!positions.isApprox(positions_, 1e-15)) {
                 ++moves_;
                 if (moves_ == 1) {
-                    // Non-zero so dest step 2 plants. y0 = (1,-0.5)
-                    // stays dest-admissible on s0 ≈ (1,0).
+                    // Non-zero so rgmin step 2 plants. y0 = (1,-0.5)
+                    // stays rg-admissible on s0 ≈ (1,0).
                     force_ << 0.0, 0.5;
                 } else if (moves_ >= 2) {
                     force_ << -5e-8, -1.0;
@@ -1669,7 +1669,7 @@ TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
         int moves_ = 0;
     };
 
-    auto destDir = [](const std::deque<Eigen::VectorXd>& s_hist,
+    auto rgDir = [](const std::deque<Eigen::VectorXd>& s_hist,
                       const std::deque<Eigen::VectorXd>& y_hist,
                       const Eigen::VectorXd& force) -> Eigen::VectorXd {
         std::deque<double> rho;
@@ -1685,7 +1685,7 @@ TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
     ScriptedDegenerateSy obj;
     const Eigen::VectorXd x0 = obj.positions();
     const Eigen::VectorXd f0 = obj.force();
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     ASSERT_TRUE(engine.step(obj, kUnclippedMove));
     const Eigen::VectorXd x1 = obj.positions();
     const Eigen::VectorXd f1 = obj.force();
@@ -1702,15 +1702,15 @@ TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
     ASSERT_GT(sy1, 0.0);
     ASSERT_LT(std::abs(sy1), 1e-30)
         << "fixture must be the host degenerate-rho skip, sy=" << sy1;
-    const double dest_curv = 1e-8 * s1.norm() * y1.norm();
-    ASSERT_GT(sy1, dest_curv)
+    const double rg_curv = 1e-8 * s1.norm() * y1.norm();
+    ASSERT_GT(sy1, rg_curv)
         << "dest must accept the pair so ingest vs skip is observable";
-    const Eigen::VectorXd leftover = destDir({s0}, {y0}, f2);
-    const Eigen::VectorXd poisoned = destDir({s0, s1}, {y0, y1}, f2);
+    const Eigen::VectorXd leftover = rgDir({s0}, {y0}, f2);
+    const Eigen::VectorXd poisoned = rgDir({s0, s1}, {y0, y1}, f2);
     const Eigen::VectorXd force_step =
         obj.limitMotion(1000.0 * f2, kUnclippedMove);
     ASSERT_GT((leftover - poisoned).norm(), 1e-6)
-        << "fixture must separate dest-skip from dest-ingested rho";
+        << "fixture must separate rg-skip from rg-ingested rho";
     ASSERT_GT((leftover - force_step).norm(), 1e-6)
         << "fixture must not collapse onto the non-positive force-step";
     {
@@ -1738,7 +1738,7 @@ TEST(DestLbfgsEngineTest, DegenerateSySkipsDestPushPair)
         << "tiny positive s.y must skip dest push, not the force-step reject";
 }
 
-TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
+TEST(RgLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromRgPair)
 {
     // Interior band: dof 0-1 conservative bowl, dof 2-3 climbing
     // (inverted tangent force). After the first dest empty step the
@@ -1785,7 +1785,7 @@ TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
         Eigen::VectorXd x_;
     };
 
-    auto destDir = [](const Eigen::VectorXd& s, const Eigen::VectorXd& y,
+    auto rgDir = [](const Eigen::VectorXd& s, const Eigen::VectorXd& y,
                       const Eigen::VectorXd& force) -> Eigen::VectorXd {
         const double sy = s.dot(y);
         const double yy = y.squaredNorm();
@@ -1802,16 +1802,16 @@ TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
     }();
     ClimbingBowl excluded(x0);
     ClimbingBowl included(x0);
-    gpr::neb::detail::DestLbfgsEngine dest_ex(twoLoopOnlyOptions());
-    gpr::neb::detail::DestLbfgsEngine dest_in(twoLoopOnlyOptions());
-    dest_ex.setCurvatureExclusion(2, 2);
-    dest_in.setCurvatureExclusion(-1, 0);
+    gpr::neb::detail::RgLbfgsEngine rg_ex(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine rg_in(twoLoopOnlyOptions());
+    rg_ex.setCurvatureExclusion(2, 2);
+    rg_in.setCurvatureExclusion(-1, 0);
 
-    gpr::neb::detail::DestLbfgsEngineTestAccess::clearPushedPair();
-    ASSERT_TRUE(dest_ex.step(excluded, kUnclippedMove));
-    ASSERT_TRUE(dest_in.step(included, kUnclippedMove));
-    EXPECT_FALSE(gpr::neb::detail::DestLbfgsEngineTestAccess::havePushedPair())
-        << "first dest step must not push a pair";
+    gpr::neb::detail::RgLbfgsEngineTestAccess::clearPushedPair();
+    ASSERT_TRUE(rg_ex.step(excluded, kUnclippedMove));
+    ASSERT_TRUE(rg_in.step(included, kUnclippedMove));
+    EXPECT_FALSE(gpr::neb::detail::RgLbfgsEngineTestAccess::havePushedPair())
+        << "first rgmin step must not push a pair";
     const Eigen::VectorXd x1 = excluded.positions();
     ASSERT_TRUE(x1.isApprox(included.positions(), 1e-15));
     const Eigen::VectorXd f1 = excluded.force();
@@ -1828,24 +1828,24 @@ TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
 
     const Eigen::VectorXd force_step =
         included.limitMotion(1000.0 * f1, kUnclippedMove);
-    const Eigen::VectorXd masked_dir = destDir(s_masked, y_masked, f1);
+    const Eigen::VectorXd masked_dir = rgDir(s_masked, y_masked, f1);
     ASSERT_GT((masked_dir - force_step).norm(), 1e-6)
-        << "fixture must separate dest-masked two-loop from force-step";
+        << "fixture must separate rg-masked two-loop from force-step";
 
-    ASSERT_TRUE(dest_in.step(included, kUnclippedMove));
+    ASSERT_TRUE(rg_in.step(included, kUnclippedMove));
     EXPECT_TRUE(included.last_step.isApprox(force_step, 1e-12))
         << "unmasked dest must empty history on CI-poisoned s.y; dest "
         << included.last_step.transpose() << " force "
         << force_step.transpose();
 
-    gpr::neb::detail::DestLbfgsEngineTestAccess::clearPushedPair();
-    ASSERT_TRUE(dest_ex.step(excluded, kUnclippedMove));
-    ASSERT_TRUE(gpr::neb::detail::DestLbfgsEngineTestAccess::havePushedPair())
+    gpr::neb::detail::RgLbfgsEngineTestAccess::clearPushedPair();
+    ASSERT_TRUE(rg_ex.step(excluded, kUnclippedMove));
+    ASSERT_TRUE(gpr::neb::detail::RgLbfgsEngineTestAccess::havePushedPair())
         << "dest setCurvatureExclusion must still admit the conservative pair";
     const Eigen::VectorXd& pushed_s =
-        gpr::neb::detail::DestLbfgsEngineTestAccess::lastPushedS();
+        gpr::neb::detail::RgLbfgsEngineTestAccess::lastPushedS();
     const Eigen::VectorXd& pushed_y =
-        gpr::neb::detail::DestLbfgsEngineTestAccess::lastPushedY();
+        gpr::neb::detail::RgLbfgsEngineTestAccess::lastPushedY();
     ASSERT_EQ(pushed_s.size(), 4);
     ASSERT_EQ(pushed_y.size(), 4);
     EXPECT_TRUE(pushed_s.tail(2).isZero(0.0))
@@ -1862,7 +1862,7 @@ TEST(DestLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromDestPair)
         << "CI exclusion must not empty dest history";
 }
 
-TEST(DestLbfgsEngineTest, ClimbingImageRetainsPositiveReflectedSecant)
+TEST(RgLbfgsEngineTest, ClimbingImageRetainsPositiveReflectedSecant)
 {
     for (bool use_dest: {false, true}) {
         SCOPED_TRACE(use_dest ? "dest" : "internal");
@@ -1890,7 +1890,7 @@ TEST(DestLbfgsEngineTest, ClimbingImageRetainsPositiveReflectedSecant)
         options.inverse_curvature = 1.0;
         if (use_dest)
             engine =
-                std::make_unique<gpr::neb::detail::DestLbfgsEngine>(options);
+                std::make_unique<gpr::neb::detail::RgLbfgsEngine>(options);
         else
             engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(
                 options);
@@ -1912,10 +1912,10 @@ TEST(DestLbfgsEngineTest, ClimbingImageRetainsPositiveReflectedSecant)
     }
 }
 
-TEST(DestLbfgsEngineTest, ReportsAcceptedCurvatureAndClearsItOnReset)
+TEST(RgLbfgsEngineTest, ReportsAcceptedCurvatureAndClearsItOnReset)
 {
     BowlBand objective(Eigen::Vector3d(0.125, 0.25, -0.125));
-    gpr::neb::detail::DestLbfgsEngine engine(twoLoopOnlyOptions());
+    gpr::neb::detail::RgLbfgsEngine engine(twoLoopOnlyOptions());
     const Eigen::VectorXd x0 = objective.positions();
     const Eigen::VectorXd f0 = objective.force();
     ASSERT_TRUE(engine.step(objective, kUnclippedMove));
@@ -1931,7 +1931,7 @@ TEST(DestLbfgsEngineTest, ReportsAcceptedCurvatureAndClearsItOnReset)
     EXPECT_DOUBLE_EQ(engine.lastCurvatureScale(), 0.0);
 }
 
-TEST(DestLbfgsEngineTest, BothEnginesUseTheAdmittedCurvatureForStepScaling)
+TEST(RgLbfgsEngineTest, BothEnginesUseTheAdmittedCurvatureForStepScaling)
 {
     for (bool use_dest: {false, true}) {
         SCOPED_TRACE(use_dest ? "dest" : "internal");
@@ -1942,7 +1942,7 @@ TEST(DestLbfgsEngineTest, BothEnginesUseTheAdmittedCurvatureForStepScaling)
         std::unique_ptr<gpr::neb::detail::BandRelaxationEngine> engine;
         if (use_dest)
             engine =
-                std::make_unique<gpr::neb::detail::DestLbfgsEngine>(options);
+                std::make_unique<gpr::neb::detail::RgLbfgsEngine>(options);
         else
             engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(
                 options);
@@ -1988,7 +1988,7 @@ public:
     }
 };
 
-TEST(DestLbfgsEngineTest, SketchHistoryNoopWhenAtLeastPairCount)
+TEST(RgLbfgsEngineTest, SketchHistoryNoopWhenAtLeastPairCount)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
@@ -1998,11 +1998,11 @@ TEST(DestLbfgsEngineTest, SketchHistoryNoopWhenAtLeastPairCount)
     gpr::neb::detail::GlobalLBFGSOptions on = off;
     on.sketch_history = 20;
     on.sketch_seed = 1;
-    gpr::neb::detail::DestLbfgsEngine dest_off(off);
-    gpr::neb::detail::DestLbfgsEngine dest_on(on);
+    gpr::neb::detail::RgLbfgsEngine rg_off(off);
+    gpr::neb::detail::RgLbfgsEngine rg_on(on);
     for (int i = 0; i < 6; ++i) {
-        ASSERT_TRUE(dest_off.step(full, kUnclippedMove));
-        ASSERT_TRUE(dest_on.step(capped, kUnclippedMove));
+        ASSERT_TRUE(rg_off.step(full, kUnclippedMove));
+        ASSERT_TRUE(rg_on.step(capped, kUnclippedMove));
         EXPECT_TRUE(capped.positions().isApprox(full.positions(), 1e-12))
             << "sketch_history >= dest memory must keep every dest pair; step "
             << i << " dest " << capped.positions().transpose() << " full "
@@ -2010,7 +2010,7 @@ TEST(DestLbfgsEngineTest, SketchHistoryNoopWhenAtLeastPairCount)
     }
 }
 
-TEST(DestLbfgsEngineTest, SketchHistoryChangesDestSearch)
+TEST(RgLbfgsEngineTest, SketchHistoryChangesRgSearch)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
@@ -2020,16 +2020,16 @@ TEST(DestLbfgsEngineTest, SketchHistoryChangesDestSearch)
     gpr::neb::detail::GlobalLBFGSOptions on = off;
     on.sketch_history = 1;
     on.sketch_seed = 1;
-    gpr::neb::detail::DestLbfgsEngine dest_off(off);
-    gpr::neb::detail::DestLbfgsEngine dest_on(on);
+    gpr::neb::detail::RgLbfgsEngine rg_off(off);
+    gpr::neb::detail::RgLbfgsEngine rg_on(on);
     for (int i = 0; i < 2; ++i) {
-        ASSERT_TRUE(dest_off.step(full, kUnclippedMove));
-        ASSERT_TRUE(dest_on.step(sketched, kUnclippedMove));
+        ASSERT_TRUE(rg_off.step(full, kUnclippedMove));
+        ASSERT_TRUE(rg_on.step(sketched, kUnclippedMove));
         ASSERT_TRUE(sketched.positions().isApprox(full.positions(), 1e-12))
             << "sketch is a no-op until dest pair count exceeds k; step " << i;
     }
-    ASSERT_TRUE(dest_off.step(full, kUnclippedMove));
-    ASSERT_TRUE(dest_on.step(sketched, kUnclippedMove));
+    ASSERT_TRUE(rg_off.step(full, kUnclippedMove));
+    ASSERT_TRUE(rg_on.step(sketched, kUnclippedMove));
     EXPECT_GT((sketched.positions() - full.positions()).norm(), 1e-8)
         << "dest production search must change when sketch_history < dest "
            "pair count; dest "
@@ -2037,7 +2037,7 @@ TEST(DestLbfgsEngineTest, SketchHistoryChangesDestSearch)
         << full.positions().transpose();
 }
 
-TEST(DestLbfgsEngineTest, SketchHistorySameSeedIsDeterministic)
+TEST(RgLbfgsEngineTest, SketchHistorySameSeedIsDeterministic)
 {
     Eigen::VectorXd x(2);
     x << 3.0, -4.0;
@@ -2046,17 +2046,17 @@ TEST(DestLbfgsEngineTest, SketchHistorySameSeedIsDeterministic)
     gpr::neb::detail::GlobalLBFGSOptions options = twoLoopOnlyOptions();
     options.sketch_history = 1;
     options.sketch_seed = 7;
-    gpr::neb::detail::DestLbfgsEngine dest_a(options);
-    gpr::neb::detail::DestLbfgsEngine dest_b(options);
+    gpr::neb::detail::RgLbfgsEngine rg_a(options);
+    gpr::neb::detail::RgLbfgsEngine rg_b(options);
     for (int i = 0; i < 8; ++i) {
-        ASSERT_TRUE(dest_a.step(a, kUnclippedMove));
-        ASSERT_TRUE(dest_b.step(b, kUnclippedMove));
+        ASSERT_TRUE(rg_a.step(a, kUnclippedMove));
+        ASSERT_TRUE(rg_b.step(b, kUnclippedMove));
         EXPECT_TRUE(a.positions().isApprox(b.positions(), 1e-12))
             << "dest sketch_seed must be deterministic; step " << i;
     }
 }
 
-TEST(DestLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
+TEST(RgLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
 {
     Eigen::VectorXd x0(2);
     x0 << 3.0, -4.0;
@@ -2064,7 +2064,7 @@ TEST(DestLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
     gpr::neb::detail::GlobalLBFGSOptions options = twoLoopOnlyOptions();
     options.sketch_history = 1;
     options.sketch_seed = 1;
-    gpr::neb::detail::DestLbfgsEngine dest(options);
+    gpr::neb::detail::RgLbfgsEngine dest(options);
     ASSERT_TRUE(dest.step(band, kUnclippedMove));
     const Eigen::VectorXd x1 = band.positions();
     ASSERT_TRUE(dest.step(band, kUnclippedMove));
@@ -2100,14 +2100,14 @@ TEST(DestLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
         << "sketched dest two-loop still used every dest pair";
 }
 
-TEST(DestLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
+TEST(RgLbfgsEngineTest, PetscTaoLmvmNotTheAseOracle)
 {
     GTEST_SKIP()
-        << "PETSc TAOLMVM is not linked into test_dest_lbfgs_engine; "
+        << "PETSc TAOLMVM is not linked into test_rg_lbfgs_engine; "
            "oracles are gpmin twoLoopRecursion and InternalLbfgsEngine";
 }
 #else
-TEST(DestLbfgsEngineTest, RequiresDestAbi)
+TEST(RgLbfgsEngineTest, RequiresRgAbi)
 {
     SUCCEED();
 }

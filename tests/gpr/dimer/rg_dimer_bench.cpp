@@ -157,7 +157,7 @@ void benchCase(const char* name, int n)
 
 int main()
 {
-    std::printf("# dest dimer vs in-tree Fourier. median of %d timed calls\n",
+    std::printf("# rgsaddle dimer vs in-tree Fourier. median of %d timed calls\n",
                 41);
     std::printf(
         "# name     path    n  evals     ns_med         C    |C-C*|  1-|n0|\n");
