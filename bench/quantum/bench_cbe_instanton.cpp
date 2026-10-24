@@ -18,7 +18,7 @@
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>19)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json] [first|highest-energy-frame]");
+    if(argc<8||argc>20)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json] [first|highest-energy-frame] [gp-prefactor=true|false]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
@@ -29,6 +29,12 @@ int main(int argc,char** argv){try{
     const std::string pathChart=argc>=17?argv[16]:"reflected";
     const std::string initialRingFile=argc>=18?argv[17]:"";
     const std::string saddleGuess=argc>=19?argv[18]:"first";
+    const std::string gpPrefactorOption=argc>=20?argv[19]:"false";
+    const bool gpPrefactor=gpPrefactorOption=="true";
+    if(gpPrefactorOption!="true"&&gpPrefactorOption!="false")
+        throw std::invalid_argument("GP Hessian prefactor must be explicitly true or false");
+    if(gpPrefactor&&searchMethod!="gpridge")
+        throw std::invalid_argument("GP Hessian prefactors require the fitted GPridge search model");
     if(saddleGuess!="first"&&saddleGuess!="highest-energy-frame")
         throw std::invalid_argument("Saddle guess must be first or highest-energy-frame");
     if(nativeJacobianRefinement!="true"&&nativeJacobianRefinement!="false")
@@ -364,6 +370,46 @@ int main(int argc,char** argv){try{
             if(temperature==300.){if(n==40)reference=11.80;if(n==160)reference=10.01;if(n==320)reference=9.93;}
             if(temperature==150.){if(n==40)reference=4.63e5;if(n==160)reference=9.54e4;if(n==320)reference=8.82e4;}
             if(reference){report["published_reference_kappa"]=*reference;report["relative_reference_error"]=std::abs(report["kappa"].get<double>()/(*reference)-1);}
+            if(gpPrefactor){
+                std::vector<M> predictedHessians;predictedHessians.reserve(solution.physicalPath.size());
+                for(const auto& x:solution.physicalPath){
+                    auto action=gp->prepareHessian(metric.weighted(x));
+                    if(!action)throw std::runtime_error("Fitted GPridge model cannot prepare a Hessian prediction");
+                    M massHessian(metric.dimension(),metric.dimension());
+                    for(Eigen::Index axis=0;axis<metric.dimension();++axis){
+                        V column;
+                        if(!action(V::Unit(metric.dimension(),axis),column)||column.size()!=metric.dimension()||!column.allFinite())
+                            throw std::runtime_error("GPridge Hessian prediction returned an invalid action");
+                        massHessian.col(axis)=column;
+                    }
+                    const M cartesian=metric.roots().asDiagonal()*M(.5*(massHessian+massHessian.transpose()))*metric.roots().asDiagonal();
+                    if(!cartesian.allFinite())throw std::runtime_error("GPridge Cartesian Hessian prediction is nonfinite");
+                    predictedHessians.push_back(cartesian);
+                }
+                const auto gpFluctuations=molecularRingFluctuations(solution.physicalPath,masses,predictedHessians,duration);
+                const double gpLogKappa=molecularLogTunnelingFactor(gpFluctuations,saddle.internalEigenvalues,
+                    molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
+                if(!std::isfinite(gpLogKappa))throw std::runtime_error("GPridge Hessian prefactor is nonfinite");
+                const auto gpBlocks=molecularBlockFluctuations(solution.physicalPath,masses,predictedHessians,duration);
+                const double gpBlockLogKappa=molecularBlockLogTunnelingFactor(gpBlocks,saddle.internalEigenvalues,
+                    molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
+                if(!std::isfinite(gpBlockLogKappa))throw std::runtime_error("GPridge block Hessian prefactor is nonfinite");
+                const double gpKappa=std::exp(gpBlockLogKappa);
+                report["gp_hessian_prefactor"]={{"training_energy_gradient_observations",gp->fittedObservations()},
+                    {"training_hessian_observations",0},{"training_hyperparameters_converged",gp->hyperparametersConverged()},
+                    {"predicted_bead_hessians",predictedHessians.size()},{"new_native_calls",0},
+                    {"dense_kappa",std::exp(gpLogKappa)},{"block_kappa",gpKappa},
+                    {"dense_block_relative_difference",std::abs(std::expm1(gpBlockLogKappa-gpLogKappa))},
+                    {"native_kappa_relative_difference",std::abs(std::expm1(gpBlockLogKappa-report.at("log_kappa").get<double>()))},
+                    {"action_over_hbar",solution.actionOverHbar},
+                    {"nonphase_negative_modes",gpBlocks.determinant.inertia.negative},
+                    {"phase_equation_residual",gpBlocks.phaseEquationResidual}};
+                std::optional<double> gpReference;
+                if(temperature==300.){if(n==40)gpReference=11.80;if(n==160)gpReference=10.01;if(n==320)gpReference=9.93;}
+                if(temperature==150.){if(n==40)gpReference=4.63e5;if(n==160)gpReference=9.54e4;if(n==320)gpReference=8.82e4;}
+                if(gpReference)report["gp_hessian_prefactor"]["published_reference_kappa"]=*gpReference,
+                    report["gp_hessian_prefactor"]["relative_published_error"]=std::abs(gpKappa/(*gpReference)-1.);
+            }
         }catch(const std::exception& error){report["fluctuation_failure"]=error.what();}
         report["native_fluctuation_gradient_calls"]=oracle.gradientCalls()-pathCalls;
         report["fluctuation_seconds"]=std::chrono::duration<double>(std::chrono::steady_clock::now()-fluctuationStart).count();
