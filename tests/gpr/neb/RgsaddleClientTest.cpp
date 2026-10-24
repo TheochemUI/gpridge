@@ -446,7 +446,7 @@ TEST(RgsaddleClientTest, CliReferenceNamesRgRgsaddle)
               std::string::npos);
     EXPECT_NE(src.find("`--rgsaddle-refine <bool>`"), std::string::npos);
     EXPECT_NE(src.find("`--sella-min <bool>`"), std::string::npos);
-    EXPECT_NE(src.find("settle with dest SellaMin"), std::string::npos);
+    EXPECT_NE(src.find("settle with rgsaddle SellaMin"), std::string::npos);
     EXPECT_EQ(src.find("`rg-fire` is rgmin FIRE2 (eOn's band default; "
                        "the NEB force is non-conservative). `internal-lbfgs` "
                        "is the parity harness."),
