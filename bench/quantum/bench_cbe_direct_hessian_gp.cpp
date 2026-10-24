@@ -253,11 +253,14 @@ double cyclicAction(const std::vector<V>& positions,
 int main(int argc, char** argv)
 {
     try {
-        require(argc == 8 || argc == 9,
-                "Expected CBE-library ring.json native-path.json T V/G-count H-count output.json [optimize-gp-path=true|false]");
-        const bool optimizeGpPath = argc == 9 && std::string(argv[8]) == "true";
-        require(argc != 9 || std::string(argv[8]) == "true" || std::string(argv[8]) == "false",
+        require(argc >= 8 && argc <= 10,
+                "Expected CBE-library ring.json native-path.json T V/G-count H-count output.json [optimize-gp-path=true|false] [initial-path-perturbation-bohr]");
+        const bool optimizeRequested = argc >= 9 && std::string(argv[8]) == "true";
+        require(argc < 9 || std::string(argv[8]) == "true" || std::string(argv[8]) == "false",
                 "GP path optimization must be explicitly true or false");
+        const double initialPathPerturbation = argc == 10 ? std::stod(argv[9]) : 0.0;
+        require(initialPathPerturbation >= 0.0 && std::isfinite(initialPathPerturbation),
+                "Initial path perturbation must be finite and nonnegative");
         std::ifstream ringFile(argv[2]);
         std::ifstream referenceFile(argv[3]);
         require(static_cast<bool>(ringFile) && static_cast<bool>(referenceFile),
@@ -432,8 +435,9 @@ int main(int argc, char** argv)
         const auto nativeRate = molecularRingFluctuations(
             positions, masses, cartesianHessians, beta, 1.0);
 
-        Json gpPathResult{{"attempted", optimizeGpPath}};
-        if (optimizeGpPath) {
+        Json gpPathResult{{"attempted", optimizeRequested},
+                          {"initial_path_perturbation_bohr", initialPathPerturbation}};
+        if (optimizeRequested) {
             std::size_t gpEvaluations = 0;
             std::size_t gpHessianEvaluations = 0;
             const V referenceGradient = meanReference.gradient;
@@ -462,10 +466,29 @@ int main(int argc, char** argv)
             MassMetric pathMetric(masses, positions.front());
             std::vector<V> initialPath;
             initialPath.reserve(n);
+            std::vector<V> seedPositions = positions;
+            if (initialPathPerturbation > 0.0) {
+                const M internalBasis = molecularInternalBasis(positions[referenceIndex], masses);
+                const V roots = masses.array().sqrt();
+                const M massHessian = roots.cwiseInverse().asDiagonal() *
+                    cartesianHessians[referenceIndex] * roots.cwiseInverse().asDiagonal();
+                const Eigen::SelfAdjointEigenSolver<M> eig(
+                    M(internalBasis.transpose() * massHessian * internalBasis));
+                require(eig.info() == Eigen::Success && eig.eigenvectors().cols() == 12,
+                        "Cannot resolve the CBE saddle's internal vibration modes");
+                const V mode = internalBasis * eig.eigenvectors().col(11);
+                V displacement = mode.cwiseQuotient(roots);
+                displacement /= displacement.cwiseAbs().maxCoeff();
+                for (std::size_t bead = 0; bead < n; ++bead) {
+                    const double phase = 2.0 * std::numbers::pi *
+                        static_cast<double>(bead) / static_cast<double>(n);
+                    seedPositions[bead] += initialPathPerturbation * std::cos(phase) * displacement;
+                }
+            }
             V stackedPositions(18 * static_cast<Eigen::Index>(n));
             V stackedMasses(18 * static_cast<Eigen::Index>(n));
             for (std::size_t bead = 0; bead < n; ++bead) {
-                initialPath.push_back(pathMetric.weighted(positions[bead]));
+                initialPath.push_back(pathMetric.weighted(seedPositions[bead]));
                 stackedPositions.segment(18 * static_cast<Eigen::Index>(bead), 18) = positions[bead];
                 stackedMasses.segment(18 * static_cast<Eigen::Index>(bead), 18) = masses;
             }
