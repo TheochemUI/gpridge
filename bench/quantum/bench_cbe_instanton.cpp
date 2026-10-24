@@ -606,6 +606,7 @@ int main(int argc,char** argv){try{
                     for(const auto index:activeFit.trainingIndices)
                         observedResiduals[index]=hessians[index]-predictedHessians[index];
                     const auto phases=bench::periodicMassArclengthPhase(solution.physicalPath,masses);
+                    nlohmann::json acquisitionTrace=nlohmann::json::array();
                     double influenceSeconds=0.;
                     while(activeFit.trainingIndices.size()<budget){
                         const auto influenceStart=std::chrono::steady_clock::now();
@@ -616,8 +617,15 @@ int main(int argc,char** argv){try{
                         const auto gradients=molecularLogRateHessianGradients(solution.physicalPath,masses,
                             activeFit.prediction,duration);
                         influenceSeconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-influenceStart).count();
+                        double predictedLogRateVariance=0.,predictedVarianceReduction=0.;
                         const auto next=bench::selectNextRateWeightedHessianSite(phases,gradients,
-                            observedResiduals,activeFit.trainingIndices,activeFit.lengthScale,1.5/double(budget));
+                            observedResiduals,activeFit.trainingIndices,activeFit.lengthScale,1.5/double(budget),
+                            1e-8,&predictedLogRateVariance,&predictedVarianceReduction);
+                        acquisitionTrace.push_back({
+                            {"measured_hessian_sites",activeFit.trainingIndices.size()},
+                            {"selected_ring_index",next},
+                            {"linearized_hessian_log_kappa_std",std::sqrt(predictedLogRateVariance)},
+                            {"maximum_predicted_variance_reduction",predictedVarianceReduction}});
                         auto selected=activeFit.trainingIndices;selected.push_back(next);
                         if(onlineHessianAcquisition){
                             const auto hessianStart=std::chrono::steady_clock::now();
@@ -636,6 +644,21 @@ int main(int argc,char** argv){try{
                     if(!std::isfinite(activeLogKappa)||activeBlocks.determinant.inertia.negative!=1||
                        activeBlocks.determinant.inertia.zero)
                         throw std::domain_error("Rate-aware Hessian fit did not produce a resolved one-index rate");
+                    double finalPredictedLogRateVariance=0.,nextPredictedVarianceReduction=0.;
+                    const auto finalSensitivityStart=std::chrono::steady_clock::now();
+                    const auto finalGradients=molecularLogRateHessianGradients(
+                        solution.physicalPath,masses,activeFit.prediction,duration);
+                    influenceSeconds+=std::chrono::duration<double>(
+                        std::chrono::steady_clock::now()-finalSensitivityStart).count();
+                    if(activeFit.trainingIndices.size()<solution.physicalPath.size()){
+                        const auto varianceStart=std::chrono::steady_clock::now();
+                        (void)bench::selectNextRateWeightedHessianSite(phases,finalGradients,
+                            observedResiduals,activeFit.trainingIndices,activeFit.lengthScale,
+                            1.5/double(budget),1e-8,&finalPredictedLogRateVariance,
+                            &nextPredictedVarianceReduction);
+                        influenceSeconds+=std::chrono::duration<double>(
+                            std::chrono::steady_clock::now()-varianceStart).count();
+                    }
                     double activeHessianError=0.,activeHessianReference=0.;
                     if(!onlineHessianAcquisition)for(std::size_t j=0;j<hessians.size();++j){
                         activeHessianError+=(activeFit.prediction[j]-hessians[j]).squaredNorm();
@@ -672,6 +695,12 @@ int main(int argc,char** argv){try{
                         {"all_bead_relative_hessian_frobenius_error",onlineHessianAcquisition?
                             nlohmann::json(nullptr):nlohmann::json(std::sqrt(activeHessianError/std::max(activeHessianReference,1e-300)))},
                         {"rate_influence_seconds",influenceSeconds},
+                        {"linearized_hessian_log_kappa_std",std::sqrt(finalPredictedLogRateVariance)},
+                        {"linearized_hessian_log_kappa_variance",finalPredictedLogRateVariance},
+                        {"next_site_predicted_variance_reduction",nextPredictedVarianceReduction},
+                        {"uncertainty_scope","Fixed native path and action; Hessian residual model only"},
+                        {"uncertainty_calibration","Component scales are estimated from selected residuals; the standard deviation is diagnostic, not a validated bound"},
+                        {"acquisition_trace",acquisitionTrace},
                         {"adaptive_selection_seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-activeStart).count()},
                         {"native_hessian_seconds",nativeHessianSeconds},
                         {"block_kappa",activeKappa},
