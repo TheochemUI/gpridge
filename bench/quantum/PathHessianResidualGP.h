@@ -67,6 +67,7 @@ inline std::size_t selectNextRateWeightedHessianSite(
            !observedResiduals[index].allFinite())
             throw std::invalid_argument("Observed Hessian residuals must align with selected path sites");
         const auto& residual=observedResiduals[index];
+        // A symmetric Hessian contributes each independent residual component once.
         for(Eigen::Index a=0;a<d;++a)for(Eigen::Index b=a;b<d;++b){
             const double value=.5*(residual(a,b)+residual(b,a));
             residualScale[a*d+b]+=value*value;
@@ -132,6 +133,7 @@ inline std::size_t selectNextRateWeightedHessianSite(
         for(std::size_t j=0;j<n;++j)response.noalias()+=posteriorSymmetric(j,candidate)*logRateGradients[j];
         const double variance=std::max(0.0,posteriorSymmetric(candidate,candidate));
         double score=0.;
+        // A mirrored Hessian perturbation contracts with both off-diagonal derivatives.
         for(Eigen::Index a=0;a<d;++a)for(Eigen::Index b=a;b<d;++b){
             const double derivative=a==b?response(a,b):response(a,b)+response(b,a);
             score+=residualScale[a*d+b]*derivative*derivative;
