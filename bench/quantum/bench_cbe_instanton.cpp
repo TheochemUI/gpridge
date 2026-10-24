@@ -574,6 +574,12 @@ int main(int argc,char** argv){try{
                     const std::size_t initialBudget=std::min<std::size_t>(10,budget);
                     auto activeFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
                         hessians,predictedHessians,initialBudget);
+                    std::vector<bench::PathHessianMatrix> observedResiduals;
+                    observedResiduals.reserve(hessians.size());
+                    for(std::size_t j=0;j<hessians.size();++j)
+                        observedResiduals.push_back(bench::PathHessianMatrix::Zero(masses.size(),masses.size()));
+                    for(const auto index:activeFit.trainingIndices)
+                        observedResiduals[index]=hessians[index]-predictedHessians[index];
                     const auto phases=bench::periodicMassArclengthPhase(solution.physicalPath,masses);
                     double influenceSeconds=0.;
                     while(activeFit.trainingIndices.size()<budget){
@@ -586,8 +592,9 @@ int main(int argc,char** argv){try{
                             activeFit.prediction,duration);
                         influenceSeconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-influenceStart).count();
                         const auto next=bench::selectNextRateWeightedHessianSite(phases,gradients,
-                            activeFit.trainingIndices,activeFit.lengthScale);
+                            observedResiduals,activeFit.trainingIndices,activeFit.lengthScale);
                         auto selected=activeFit.trainingIndices;selected.push_back(next);
+                        observedResiduals[next]=hessians[next]-predictedHessians[next];
                         activeFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
                             hessians,predictedHessians,budget,1e-8,selected);
                     }
@@ -606,7 +613,8 @@ int main(int argc,char** argv){try{
                     for(const auto index:activeFit.trainingIndices)activeIndices.push_back(index);
                     const double activeKappa=std::exp(activeLogKappa);
                     report["gp_rate_weighted_hessian_prefactor"]={
-                        {"selection_policy","greedy reduction of linearized log-rate posterior variance"},
+                        {"selection_policy","greedy reduction of component-scaled linearized log-rate posterior variance"},
+                        {"residual_scale_model","selected Hessian-component mean square with one pooled pseudo-observation"},
                         {"initial_uniform_hessian_labels",initialBudget},
                         {"training_hessian_observations",activeFit.trainingIndices.size()},
                         {"training_hessian_indices",activeIndices},

@@ -46,9 +46,11 @@ inline double periodicHessianKernel(double a,double b,double length) {
 
 inline std::size_t selectNextRateWeightedHessianSite(
     const std::vector<double>& phase,const std::vector<PathHessianMatrix>& logRateGradients,
+    const std::vector<PathHessianMatrix>& observedResiduals,
     const std::vector<std::size_t>& selected,double lengthScale,double diagonalNoise=1e-8) {
     const std::size_t n=phase.size(),m=selected.size();
-    if(n<2||logRateGradients.size()!=n||!m||!(diagonalNoise>0)||!std::isfinite(diagonalNoise))
+    if(n<2||logRateGradients.size()!=n||observedResiduals.size()!=n||!m||
+       !(diagonalNoise>0)||!std::isfinite(diagonalNoise))
         throw std::invalid_argument("Rate-weighted Hessian selection requires aligned phases, gradients, and labels");
     const Eigen::Index d=logRateGradients.front().rows();
     if(d<1||logRateGradients.front().cols()!=d)
@@ -56,6 +58,18 @@ inline std::size_t selectNextRateWeightedHessianSite(
     for(const auto& gradient:logRateGradients)
         if(gradient.rows()!=d||gradient.cols()!=d||!gradient.allFinite())
             throw std::invalid_argument("Rate sensitivity matrices must have matching finite dimensions");
+    Eigen::VectorXd residualScale=Eigen::VectorXd::Zero(d*d);
+    double pooledScale=0.;
+    for(const auto index:selected){
+        if(index>=n||observedResiduals[index].rows()!=d||observedResiduals[index].cols()!=d||
+           !observedResiduals[index].allFinite())
+            throw std::invalid_argument("Observed Hessian residuals must align with selected path sites");
+        const Eigen::Map<const Eigen::VectorXd> residual(observedResiduals[index].data(),d*d);
+        residualScale.array()+=residual.array().square();
+        pooledScale+=residual.squaredNorm();
+    }
+    pooledScale/=double(m*d*d);
+    residualScale.array()=(residualScale.array()+pooledScale)/double(m+1);
     Eigen::MatrixXd covariance(m,m);
     for(std::size_t i=0;i<m;++i){
         if(selected[i]>=n)throw std::out_of_range("Selected Hessian site is outside the periodic path");
@@ -81,8 +95,9 @@ inline std::size_t selectNextRateWeightedHessianSite(
         PathHessianMatrix response=PathHessianMatrix::Zero(d,d);
         for(std::size_t j=0;j<n;++j)response.noalias()+=posteriorSymmetric(j,candidate)*logRateGradients[j];
         const double variance=std::max(0.0,posteriorSymmetric(candidate,candidate));
-        const double score=response.squaredNorm()/std::max(variance+diagonalNoise,
-            std::numeric_limits<double>::min());
+        const Eigen::Map<const Eigen::VectorXd> flattened(response.data(),d*d);
+        const double score=residualScale.dot(flattened.array().square().matrix())/
+            std::max(variance+diagonalNoise,std::numeric_limits<double>::min());
         if(score>bestScore){bestScore=score;best=candidate;}
     }
     if(best==n)throw std::runtime_error("No unmeasured periodic Hessian site remains");
