@@ -18,6 +18,46 @@
 #include <optional>
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
+
+static std::vector<M> molecularLogRateHessianGradients(
+    const std::vector<V>& positions,const V& masses,const std::vector<M>& physicalHessians,
+    double beta) {
+    const std::size_t n=positions.size();const Eigen::Index d=masses.size(),nd=n*d;
+    if(n<4||n%2||physicalHessians.size()!=n||d<9||d%3||!(beta>0)||!std::isfinite(beta))
+        throw std::invalid_argument("Rate sensitivity requires a finite even molecular ring and Hessians");
+    const double h=beta/n;const V roots=masses.array().sqrt(),inverse=roots.cwiseInverse();
+    V stacked(nd),stackMass(nd),phase(nd);std::vector<M> curvatures;curvatures.reserve(n);
+    std::vector<gaussian::Segment> links;links.reserve(n);
+    for(std::size_t j=0;j<n;++j){
+        if(positions[j].size()!=d||physicalHessians[j].rows()!=d||physicalHessians[j].cols()!=d||
+           !positions[j].allFinite()||!physicalHessians[j].allFinite())
+            throw std::invalid_argument("Rate sensitivity received inconsistent molecular ring data");
+        const M curvature=inverse.asDiagonal()*(.5*(physicalHessians[j]+physicalHessians[j].transpose()))*inverse.asDiagonal();
+        curvatures.push_back(curvature);stacked.segment(j*d,d)=positions[j];stackMass.segment(j*d,d)=masses;
+    }
+    for(std::size_t j=0;j<n;++j){const std::size_t next=(j+1)%n;gaussian::Segment link;
+        link.A=M::Identity(d,d)/h+.5*h*curvatures[j];
+        link.rightA=M::Identity(d,d)/h+.5*h*curvatures[next];link.L=M::Identity(d,d)/h;
+        link.logDetL=-d*std::log(h);link.duration=h;link.minimumCausticDistance=std::numeric_limits<double>::infinity();
+        links.push_back(std::move(link));
+    }
+    for(std::size_t j=0;j<n;++j){const std::size_t next=(j+1)%n,previous=(j+n-1)%n;
+        phase.segment(j*d,d)=roots.cwiseProduct(positions[next]-positions[previous]);}
+    const M rigid=molecularRigidModes(stacked,stackMass);
+    if(rigid.cols()!=6)throw std::domain_error("Rate sensitivity requires six molecular rigid modes");
+    for(int repeat=0;repeat<2;++repeat)phase-=rigid*(rigid.transpose()*phase);
+    if(!(phase.norm()>0))throw std::domain_error("Rate sensitivity requires a resolved ring phase");
+    phase.normalize();M normals(nd,7);normals.leftCols(6)=rigid;normals.col(6)=phase;
+    const auto projected=gaussian::restrictedTraceInverseDiagonalBlocks(links,normals,M::Identity(d,d));
+    if(projected.blocks.size()!=n)throw std::runtime_error("Restricted inverse returned the wrong bead count");
+    std::vector<M> gradients;gradients.reserve(n);
+    for(const M& block:projected.blocks){
+        M gradient=-.5*h*inverse.asDiagonal()*block*inverse.asDiagonal();
+        gradients.push_back(.5*(gradient+gradient.transpose()));
+    }
+    return gradients;
+}
+
 int main(int argc,char** argv){try{
     if(argc<8||argc>20)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json] [first|highest-energy-frame] [gp-prefactor=true|false]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
@@ -497,6 +537,64 @@ int main(int argc,char** argv){try{
                         std::abs(std::expm1(calibratedBlockLogKappa-*calibratedLogKappa));}
                 if(gpReference)report["gp_residual_calibrated_hessian_prefactor"]["published_reference_kappa"]=*gpReference,
                     report["gp_residual_calibrated_hessian_prefactor"]["relative_published_error"]=std::abs(calibratedKappa/(*gpReference)-1.);
+
+                try{
+                    const auto activeStart=std::chrono::steady_clock::now();
+                    const std::size_t budget=std::min<std::size_t>(20,solution.physicalPath.size());
+                    const std::size_t initialBudget=std::min<std::size_t>(10,budget);
+                    auto activeFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
+                        hessians,predictedHessians,initialBudget);
+                    const auto phases=bench::periodicMassArclengthPhase(solution.physicalPath,masses);
+                    double influenceSeconds=0.;
+                    while(activeFit.trainingIndices.size()<budget){
+                        const auto influenceStart=std::chrono::steady_clock::now();
+                        const auto qualification=molecularBlockFluctuations(solution.physicalPath,masses,
+                            activeFit.prediction,duration);
+                        if(qualification.determinant.inertia.negative!=1||qualification.determinant.inertia.zero)
+                            throw std::domain_error("Rate-aware Hessian design requires an index-one fitted ring");
+                        const auto gradients=molecularLogRateHessianGradients(solution.physicalPath,masses,
+                            activeFit.prediction,duration);
+                        influenceSeconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-influenceStart).count();
+                        const auto next=bench::selectNextRateWeightedHessianSite(phases,gradients,
+                            activeFit.trainingIndices,activeFit.lengthScale);
+                        auto selected=activeFit.trainingIndices;selected.push_back(next);
+                        activeFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
+                            hessians,predictedHessians,budget,1e-8,selected);
+                    }
+                    const auto activeBlocks=molecularBlockFluctuations(solution.physicalPath,masses,
+                        activeFit.prediction,duration);
+                    const double activeLogKappa=molecularBlockLogTunnelingFactor(activeBlocks,
+                        saddle.internalEigenvalues,molecularLogInertiaDeterminant(saddle.x,masses),
+                        solution.actionOverHbar,duration);
+                    if(!std::isfinite(activeLogKappa)||activeBlocks.determinant.inertia.negative!=1||
+                       activeBlocks.determinant.inertia.zero)
+                        throw std::domain_error("Rate-aware Hessian fit did not produce a resolved one-index rate");
+                    double activeHessianError=0.;
+                    for(std::size_t j=0;j<hessians.size();++j)
+                        activeHessianError+=(activeFit.prediction[j]-hessians[j]).squaredNorm();
+                    nlohmann::json activeIndices=nlohmann::json::array();
+                    for(const auto index:activeFit.trainingIndices)activeIndices.push_back(index);
+                    const double activeKappa=std::exp(activeLogKappa);
+                    report["gp_rate_weighted_hessian_prefactor"]={
+                        {"selection_policy","greedy reduction of linearized log-rate posterior variance"},
+                        {"initial_uniform_hessian_labels",initialBudget},
+                        {"training_hessian_observations",activeFit.trainingIndices.size()},
+                        {"training_hessian_indices",activeIndices},
+                        {"training_energy_gradient_observations",gp->fittedObservations()},
+                        {"new_native_calls_beyond_full_native_reference",0},
+                        {"kernel_length_scale",activeFit.lengthScale},
+                        {"leave_one_out_relative_rms",activeFit.leaveOneOutRelativeRms},
+                        {"all_bead_relative_hessian_frobenius_error",std::sqrt(activeHessianError/std::max(hessianReference,1e-300))},
+                        {"rate_influence_seconds",influenceSeconds},
+                        {"adaptive_selection_seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-activeStart).count()},
+                        {"estimated_native_hessian_seconds_for_training_sites",nativeHessianSeconds*double(activeFit.trainingIndices.size())/double(hessians.size())},
+                        {"block_kappa",activeKappa},
+                        {"native_kappa_relative_difference",std::abs(std::expm1(activeLogKappa-report.at("log_kappa").get<double>()))},
+                        {"nonphase_negative_modes",activeBlocks.determinant.inertia.negative},
+                        {"phase_equation_residual",activeBlocks.phaseEquationResidual}};
+                    if(gpReference){report["gp_rate_weighted_hessian_prefactor"]["published_reference_kappa"]=*gpReference;
+                        report["gp_rate_weighted_hessian_prefactor"]["relative_published_error"]=std::abs(activeKappa/(*gpReference)-1.);}
+                }catch(const std::exception& error){report["gp_rate_weighted_hessian_prefactor_failure"]=error.what();}
             }
         }catch(const std::exception& error){report["fluctuation_failure"]=error.what();}
         report["native_fluctuation_gradient_calls"]=oracle.gradientCalls()-pathCalls;
