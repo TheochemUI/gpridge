@@ -527,7 +527,7 @@ int main(int argc, char** argv)
                     if (!bench::spatialResiduals(result).satisfies())
                         throw std::runtime_error("Spatial solver success fails the explicit published force criteria");
                     measured["fixed_geometry_native_quadrature"] = Json::array();
-                    for (const auto subdivisions : {1u, 2u, 4u, 8u}) {
+                    for (const auto subdivisions : {1u, 2u, 4u, 8u, 16u, 32u}) {
                         try {
                             const auto quadrature = bench::refineSpatialQuadrature(
                                 result, energy, subdivisions, kb,
