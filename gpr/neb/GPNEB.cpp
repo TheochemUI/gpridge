@@ -10675,6 +10675,16 @@ GPNEBResult runGpOieNeb(
                 detail::measureOieRelaxableForces(path, ci_inner_idx,
                                                   fixed_image);
             max_inner = force_measure.max_force;
+            // The exponential-metric band converges on the metric
+            // residual its library reports (DestRgsaddleBandEngine::
+            // metricResidual), not on the Euclidean perpendicular force,
+            // which does not vanish on the metric's minimum energy path.
+            if (use_dest_rgsaddle) {
+                if (const auto residual = dest_rgsaddle_engine.metricResidual();
+                    residual.has_value()) {
+                    max_inner = *residual;
+                }
+            }
             relaxation_inner = detail::oieGpRelaxationForce(
                 config, ci_active, max_inner, force_measure.climbing_force,
                 ci_saddle_energy_certified);

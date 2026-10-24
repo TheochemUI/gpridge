@@ -5,7 +5,9 @@
 #ifndef GPR_NEB_DEST_RGSADDLE_BAND_ENGINE_H_
 #define GPR_NEB_DEST_RGSADDLE_BAND_ENGINE_H_
 
+#include <cmath>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "DestRgsaddleClient.h"
@@ -89,6 +91,8 @@ public:
             return false;
         }
         client_ = &client;
+        method_ = method;
+        report_at_positions_ = false;
         n_images_ = n_images;
         n_atoms_ = n_atoms;
         interior_dof_ = (n_images - 2) * 3 * n_atoms;
@@ -108,6 +112,7 @@ public:
     void reset() override
     {
         iteration_ = 0;
+        report_at_positions_ = false;
         if (client_ != nullptr && band_ != nullptr) client_->bandReset(band_);
     }
 
@@ -118,6 +123,7 @@ public:
             return false;
         const Eigen::VectorXd before = objective.positions();
         if (before.size() != interior_dof_) return false;
+        report_at_positions_ = false;
         packInteriors(before);
         if (client_->bandSetPositions(band_, full_.data()) != 0) return false;
         rgsaddle_report_t report{};
@@ -169,7 +175,28 @@ public:
         }
         ++iteration_;
         last_max_force_ = report.max_force;
+        // The report measures the band where the library left it; a
+        // clipped or retracted move holds other positions.
+        report_at_positions_ =
+            !clipped && (next - after).cwiseAbs().maxCoeff() == 0.0;
         return true;
+    }
+
+    /// Under the exponential metric the band relaxes to the minimum
+    /// energy path of the metric's geometry, where the gradient lies
+    /// along P t_P and the Euclidean perpendicular force does not
+    /// vanish; the band force the library reports is then the residual
+    /// of Makri, Ortner and Kermode, Eq. (11), -(g - P t_P (t_P . g)),
+    /// zero on that path. This is that residual at the positions the
+    /// last step left, or nullopt without the metric, before the first
+    /// step, and when the host moved the band since.
+    [[nodiscard]] std::optional<double> metricResidual() const noexcept
+    {
+        if (method_ != Method::Ode12rExp || !report_at_positions_ ||
+            !std::isfinite(last_max_force_)) {
+            return std::nullopt;
+        }
+        return last_max_force_;
     }
 
     void rebuildSketchedH0(
@@ -231,6 +258,8 @@ private:
     std::vector<double> full_;
     int iteration_ = 0;
     double last_max_force_ = 0.0;
+    Method method_ = Method::Fire;
+    bool report_at_positions_ = false;
 };
 
 }  // namespace detail
