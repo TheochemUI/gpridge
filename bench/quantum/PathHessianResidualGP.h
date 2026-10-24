@@ -47,10 +47,11 @@ inline double periodicHessianKernel(double a,double b,double length) {
 inline std::size_t selectNextRateWeightedHessianSite(
     const std::vector<double>& phase,const std::vector<PathHessianMatrix>& logRateGradients,
     const std::vector<PathHessianMatrix>& observedResiduals,
-    const std::vector<std::size_t>& selected,double lengthScale,double diagonalNoise=1e-8) {
+    const std::vector<std::size_t>& selected,double lengthScale,double maximumArcGap=0.0,
+    double diagonalNoise=1e-8) {
     const std::size_t n=phase.size(),m=selected.size();
     if(n<2||logRateGradients.size()!=n||observedResiduals.size()!=n||!m||
-       !(diagonalNoise>0)||!std::isfinite(diagonalNoise))
+       maximumArcGap<0||!std::isfinite(maximumArcGap)||!(diagonalNoise>0)||!std::isfinite(diagonalNoise))
         throw std::invalid_argument("Rate-weighted Hessian selection requires aligned phases, gradients, and labels");
     const Eigen::Index d=logRateGradients.front().rows();
     if(d<1||logRateGradients.front().cols()!=d)
@@ -89,9 +90,32 @@ inline std::size_t selectNextRateWeightedHessianSite(
         allToSelected*factor.solve(allToSelected.transpose());
     const Eigen::MatrixXd posteriorSymmetric=(.5*posterior+.5*posterior.transpose()).eval();
     std::vector<bool> used(n,false);for(const auto i:selected)used.at(i)=true;
+    std::vector<std::size_t> ordered=selected;
+    std::sort(ordered.begin(),ordered.end(),[&](std::size_t a,std::size_t b){return phase[a]<phase[b];});
+    double largestGap=0.;
+    for(std::size_t i=0;i<m;++i){
+        const double next=i+1<m?phase[ordered[i+1]]:phase[ordered.front()]+1.0;
+        largestGap=std::max(largestGap,next-phase[ordered[i]]);
+    }
+    const bool enforceCoverage=maximumArcGap>0&&largestGap>maximumArcGap;
+    std::vector<bool> coverageAllowed(n,!enforceCoverage);
+    if(enforceCoverage){
+        for(std::size_t i=0;i<m;++i){
+            const double left=phase[ordered[i]];
+            const double right=i+1<m?phase[ordered[i+1]]:phase[ordered.front()]+1.0;
+            if(right-left<largestGap-1e-12)continue;
+            for(std::size_t candidate=0;candidate<n;++candidate){
+                if(used[candidate])continue;
+                double point=phase[candidate];if(i+1==m&&point<left)point+=1.0;
+                if(point>left&&point<right)coverageAllowed[candidate]=true;
+            }
+        }
+        if(std::none_of(coverageAllowed.begin(),coverageAllowed.end(),[](bool allowed){return allowed;}))
+            std::fill(coverageAllowed.begin(),coverageAllowed.end(),true);
+    }
     std::size_t best=n;double bestScore=-1;
     for(std::size_t candidate=0;candidate<n;++candidate){
-        if(used[candidate])continue;
+        if(used[candidate]||!coverageAllowed[candidate])continue;
         PathHessianMatrix response=PathHessianMatrix::Zero(d,d);
         for(std::size_t j=0;j<n;++j)response.noalias()+=posteriorSymmetric(j,candidate)*logRateGradients[j];
         const double variance=std::max(0.0,posteriorSymmetric(candidate,candidate));

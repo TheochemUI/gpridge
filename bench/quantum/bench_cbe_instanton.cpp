@@ -592,7 +592,7 @@ int main(int argc,char** argv){try{
                             activeFit.prediction,duration);
                         influenceSeconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-influenceStart).count();
                         const auto next=bench::selectNextRateWeightedHessianSite(phases,gradients,
-                            observedResiduals,activeFit.trainingIndices,activeFit.lengthScale);
+                            observedResiduals,activeFit.trainingIndices,activeFit.lengthScale,1.5/double(budget));
                         auto selected=activeFit.trainingIndices;selected.push_back(next);
                         observedResiduals[next]=hessians[next]-predictedHessians[next];
                         activeFit=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
@@ -615,6 +615,7 @@ int main(int argc,char** argv){try{
                     report["gp_rate_weighted_hessian_prefactor"]={
                         {"selection_policy","greedy reduction of component-scaled linearized log-rate posterior variance"},
                         {"residual_scale_model","selected Hessian-component mean square with one pooled pseudo-observation"},
+                        {"coverage_max_mass_arclength_gap",1.5/double(budget)},
                         {"initial_uniform_hessian_labels",initialBudget},
                         {"training_hessian_observations",activeFit.trainingIndices.size()},
                         {"training_hessian_indices",activeIndices},
