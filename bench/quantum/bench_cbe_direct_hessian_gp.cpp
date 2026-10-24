@@ -119,6 +119,14 @@ public:
         return 0.5 * (result + result.transpose());
     }
 
+    [[nodiscard]] V cartesianGradient(const V& x, const V& internalGradient) const
+    {
+        if (internalGradient.size() != 12 || !internalGradient.allFinite()) {
+            throw std::invalid_argument("Inverse-distance gradient requires twelve finite internal values");
+        }
+        return primitiveJacobian(x).transpose() * basis_ * internalGradient;
+    }
+
 private:
     static std::vector<PairFeature> pairs()
     {
@@ -213,13 +221,43 @@ std::vector<std::size_t> spaced(std::size_t count, std::size_t total)
     for (std::size_t k = 0; k < count; ++k) result.push_back(k * total / count);
     return result;
 }
+
+double cyclicAction(const std::vector<V>& positions,
+                    const std::vector<double>& energies,
+                    const V& masses, double beta, double energyShift)
+{
+    if (positions.size() < 2 || energies.size() != positions.size() ||
+        masses.size() == 0 || !(beta > 0.0) || !std::isfinite(beta)) {
+        throw std::invalid_argument("Cyclic action requires matching path, energy and mass data");
+    }
+    const double step = beta / static_cast<double>(positions.size());
+    const V roots = masses.array().sqrt();
+    double action = 0.0;
+    for (std::size_t bead = 0; bead < positions.size(); ++bead) {
+        const std::size_t next = (bead + 1) % positions.size();
+        if (positions[bead].size() != masses.size() ||
+            positions[next].size() != masses.size() ||
+            !positions[bead].allFinite() || !positions[next].allFinite() ||
+            !std::isfinite(energies[bead])) {
+            throw std::invalid_argument("Cyclic action received invalid path data");
+        }
+        const V displacement = roots.cwiseProduct(positions[next] - positions[bead]);
+        action += step * (energies[bead] - energyShift) +
+                  displacement.squaredNorm() / (2.0 * step);
+    }
+    if (!std::isfinite(action)) throw std::runtime_error("Cyclic action is nonfinite");
+    return action;
+}
 }  // namespace
 
 int main(int argc, char** argv)
 {
     try {
-        require(argc == 8,
-                "Expected CBE-library ring.json native-path.json T V/G-count H-count output.json");
+        require(argc == 8 || argc == 9,
+                "Expected CBE-library ring.json native-path.json T V/G-count H-count output.json [optimize-gp-path=true|false]");
+        const bool optimizeGpPath = argc == 9 && std::string(argv[8]) == "true";
+        require(argc != 9 || std::string(argv[8]) == "true" || std::string(argv[8]) == "false",
+                "GP path optimization must be explicitly true or false");
         std::ifstream ringFile(argv[2]);
         std::ifstream referenceFile(argv[3]);
         require(static_cast<bool>(ringFile) && static_cast<bool>(referenceFile),
@@ -391,6 +429,147 @@ int main(int argc, char** argv)
             }
         }
         require(static_cast<bool>(model), "Derivative GP hyperparameter selection failed");
+        const auto nativeRate = molecularRingFluctuations(
+            positions, masses, cartesianHessians, beta, 1.0);
+
+        Json gpPathResult{{"attempted", optimizeGpPath}};
+        if (optimizeGpPath) {
+            std::size_t gpEvaluations = 0;
+            std::size_t gpHessianEvaluations = 0;
+            const V referenceGradient = meanReference.gradient;
+            const M referenceHessian = meanReference.hessian;
+            const double referenceEnergy = values[referenceIndex].energy;
+            PathPotential gpPotential;
+            gpPotential.evaluate = [&](const V& x) {
+                const V q = chart.coordinates(x);
+                const V delta = q - meanReference.q;
+                const auto jet = model->predictJet(q);
+                const V gradient = referenceGradient + referenceHessian * delta + jet.gradient;
+                ++gpEvaluations;
+                return PotentialEvaluation{
+                    referenceEnergy + referenceGradient.dot(delta) +
+                        0.5 * delta.dot(referenceHessian * delta) + jet.energy,
+                    chart.cartesianGradient(x, gradient)};
+            };
+            gpPotential.hessian = [&](const V& x) {
+                const V q = chart.coordinates(x);
+                const V delta = q - meanReference.q;
+                const auto jet = model->predictJet(q);
+                const V gradient = referenceGradient + referenceHessian * delta + jet.gradient;
+                ++gpHessianEvaluations;
+                return chart.cartesianHessian(x, gradient, referenceHessian + jet.hessian);
+            };
+            MassMetric pathMetric(masses, positions.front());
+            std::vector<V> initialPath;
+            initialPath.reserve(n);
+            V stackedPositions(18 * static_cast<Eigen::Index>(n));
+            V stackedMasses(18 * static_cast<Eigen::Index>(n));
+            for (std::size_t bead = 0; bead < n; ++bead) {
+                initialPath.push_back(pathMetric.weighted(positions[bead]));
+                stackedPositions.segment(18 * static_cast<Eigen::Index>(bead), 18) = positions[bead];
+                stackedMasses.segment(18 * static_cast<Eigen::Index>(bead), 18) = masses;
+            }
+            const M rigid = molecularRigidModes(stackedPositions, stackedMasses);
+            PathConstraints constraints;
+            constraints.target = V::Zero(rigid.cols());
+            for (std::size_t bead = 0; bead < n; ++bead) {
+                constraints.normals.push_back(
+                    rigid.middleRows(18 * static_cast<Eigen::Index>(bead), 18));
+                constraints.target += constraints.normals.back().transpose() * initialPath[bead];
+            }
+            AffinePathBoundary boundary;
+            boundary.twist = M::Identity(18, 18);
+            boundary.offset = V::Zero(18);
+            PotentialPathOptions pathOptions;
+            pathOptions.duration = beta;
+            pathOptions.energyShift = energyMinimum;
+            pathOptions.forceTolerance = 1e-5;
+            pathOptions.constraintTolerance = 1e-9;
+            pathOptions.linearTolerance = 1e-7;
+            pathOptions.maximumStep = 0.1;
+            pathOptions.maximumIterations = 120;
+            const auto gpPath = optimizePotentialPath(
+                initialPath, pathMetric, gpPotential, boundary, constraints, pathOptions);
+            std::vector<double> optimizedEnergies;
+            std::vector<V> optimizedGradients;
+            std::vector<M> optimizedHessians;
+            double maximumNativePathForce = 0.0;
+            optimizedEnergies.reserve(n);
+            optimizedGradients.reserve(n);
+            optimizedHessians.reserve(n);
+            const std::size_t callsBeforeValidation = oracle.gradientCalls();
+            const std::size_t energyCallsBeforeValidation = oracle.energyCalls();
+            if (gpPath.converged) {
+                for (const V& x : gpPath.physicalPath) {
+                    const auto nativeValue = oracle.evaluate(x);
+                    optimizedEnergies.push_back(nativeValue.energy);
+                    optimizedGradients.push_back(nativeValue.gradient);
+                    optimizedHessians.push_back(
+                        gpr::quantum::bench::nativeForceHessian(x, potential, 1e-3));
+                }
+                const double timeStep = beta / static_cast<double>(n);
+                const V roots = masses.array().sqrt();
+                for (std::size_t bead = 0; bead < n; ++bead) {
+                    const std::size_t previous = (bead + n - 1) % n;
+                    const std::size_t next = (bead + 1) % n;
+                    const V q = roots.cwiseProduct(gpPath.physicalPath[bead] - positions.front());
+                    const V qPrevious = roots.cwiseProduct(gpPath.physicalPath[previous] - positions.front());
+                    const V qNext = roots.cwiseProduct(gpPath.physicalPath[next] - positions.front());
+                    const V gradient = optimizedGradients[bead].cwiseQuotient(roots) +
+                        (2.0 * q - qPrevious - qNext) / (timeStep * timeStep);
+                    maximumNativePathForce = std::max(maximumNativePathForce, gradient.norm());
+                }
+            }
+            gpPathResult["converged"] = gpPath.converged;
+            gpPathResult["failure"] = gpPath.failure;
+            gpPathResult["iterations"] = gpPath.iterations;
+            gpPathResult["gp_evaluations"] = gpEvaluations;
+            gpPathResult["gp_hessian_evaluations"] = gpHessianEvaluations;
+            gpPathResult["training_energy_gradient_sites"] = energyGradientSelection.size();
+            gpPathResult["training_hessian_sites"] = hessianSelection.size();
+            gpPathResult["gp_action_Ha"] = gpPath.action;
+            gpPathResult["gp_full_force"] = gpPath.fullForce;
+            gpPathResult["native_validation_maximum_path_force"] = maximumNativePathForce;
+            gpPathResult["native_validation_gradient_calls"] = oracle.gradientCalls() - callsBeforeValidation;
+            gpPathResult["native_validation_energy_calls"] = oracle.energyCalls() - energyCallsBeforeValidation;
+            if (gpPath.converged) {
+                std::vector<double> originalEnergies;
+                originalEnergies.reserve(values.size());
+                for (const auto& value : values) originalEnergies.push_back(value.energy);
+                const double originalAction = cyclicAction(positions,
+                    originalEnergies, masses, beta, energyMinimum);
+                const double optimizedAction = cyclicAction(gpPath.physicalPath,
+                    optimizedEnergies, masses, beta, energyMinimum);
+                gpPathResult["native_action_Ha"] = optimizedAction;
+                gpPathResult["native_action_change_Ha"] = optimizedAction - originalAction;
+                try {
+                    const auto optimizedRate = molecularRingFluctuations(
+                        gpPath.physicalPath, masses, optimizedHessians, beta, 1.0);
+                    gpPathResult["native_negative_modes"] = optimizedRate.negativeModes;
+                    gpPathResult["native_phase_overlap"] = optimizedRate.phaseOverlap;
+                    if (maximumNativePathForce <= pathOptions.forceTolerance &&
+                        optimizedRate.negativeModes == 1 && nativeRate.negativeModes == 1) {
+                        const double logRateRatio = -(optimizedAction - originalAction) +
+                            optimizedRate.logVibrationalPartition - nativeRate.logVibrationalPartition +
+                            0.5 * (optimizedRate.logRotationalInertiaDeterminant -
+                                   nativeRate.logRotationalInertiaDeterminant);
+                        const double optimizedKappa = nativeKappa * std::exp(logRateRatio);
+                        gpPathResult["native_rate_computed"] = true;
+                        gpPathResult["native_kappa"] = optimizedKappa;
+                        gpPathResult["relative_error_to_published"] = optimizedKappa / publishedKappa - 1.0;
+                        gpPathResult["rate_ratio_to_input_native_ring"] = std::exp(logRateRatio);
+                    } else {
+                        gpPathResult["native_rate_computed"] = false;
+                        gpPathResult["rate_failure"] = maximumNativePathForce > pathOptions.forceTolerance
+                            ? "The native action gradient does not meet the path force tolerance"
+                            : "Optimized or reference ring does not have one negative mode";
+                    }
+                } catch (const std::exception& error) {
+                    gpPathResult["native_rate_computed"] = false;
+                    gpPathResult["rate_failure"] = error.what();
+                }
+            }
+        }
 
         std::vector<M> predictedHessians;
         std::vector<M> posteriorInternalHessians;
@@ -440,8 +619,6 @@ int main(int argc, char** argv)
             maximumNativeHessianNorm = std::max(maximumNativeHessianNorm, hessian.norm());
         }
 
-        const auto nativeRate = molecularRingFluctuations(
-            positions, masses, cartesianHessians, beta, 1.0);
         std::vector<double> sortedHessianErrors = hessianErrors;
         std::sort(sortedHessianErrors.begin(), sortedHessianErrors.end());
         const double medianHessianError = sortedHessianErrors[sortedHessianErrors.size() / 2];
@@ -470,6 +647,7 @@ int main(int argc, char** argv)
             {"native_energy_calls", oracle.energyCalls()},
             {"predicted_rate_computed", false},
             {"rate_scope", "The action, path and reactant partition are held at the native calculation; only the ring Hessian prefactor is replaced."}};
+        result["gpridge_path_optimization"] = gpPathResult;
         try {
             const auto gpRate = molecularRingFluctuations(
                 positions, masses, predictedHessians, beta, 1.0);
