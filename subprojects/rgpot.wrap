@@ -4,4 +4,4 @@ revision = bac9eaf268773fb690a134b995dcf78964223744
 # The vendored schema copies carry the native potential settings of the
 # shared potentials-schema revision the wrap pins, and the UMA potential
 # reports batched evaluation.
-diff_files = rgpot/native-potential-config.patch
+diff_files = rgpot/native-potential-config.patch, rgpot/meson-eigen-fallback.patch
