@@ -104,11 +104,19 @@ inline std::size_t selectNextRateWeightedHessianSite(
             const double left=phase[ordered[i]];
             const double right=i+1<m?phase[ordered[i+1]]:phase[ordered.front()]+1.0;
             if(right-left<largestGap-1e-12)continue;
+            double nearestMidpoint=std::numeric_limits<double>::infinity();
+            std::vector<std::pair<std::size_t,double>> candidates;
             for(std::size_t candidate=0;candidate<n;++candidate){
                 if(used[candidate])continue;
                 double point=phase[candidate];if(i+1==m&&point<left)point+=1.0;
-                if(point>left&&point<right)coverageAllowed[candidate]=true;
+                if(point>left&&point<right){
+                    const double distance=std::abs(point-.5*(left+right))/(right-left);
+                    candidates.push_back({candidate,distance});
+                    nearestMidpoint=std::min(nearestMidpoint,distance);
+                }
             }
+            for(const auto& [candidate,distance]:candidates)
+                if(distance<=nearestMidpoint+1e-12)coverageAllowed[candidate]=true;
         }
         if(std::none_of(coverageAllowed.begin(),coverageAllowed.end(),[](bool allowed){return allowed;}))
             std::fill(coverageAllowed.begin(),coverageAllowed.end(),true);
