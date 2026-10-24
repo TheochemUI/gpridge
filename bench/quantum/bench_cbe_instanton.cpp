@@ -156,15 +156,27 @@ int main(int argc,char** argv){try{
         normals.col(r+1)=std::cos(angle)*direction/std::sqrt(n/2.);
         constraints.normals.push_back(normals);constraints.target+=normals.transpose()*initial.back();
     }
+    std::optional<std::size_t> initialRingSourceNodes;
+    bool initialRingResampled=false;
     if(!initialRingFile.empty()){
         std::ifstream input(initialRingFile);if(!input)throw std::runtime_error("Cannot open initial ring JSON");
         nlohmann::json seed;input>>seed;const auto& positions=seed.at("positions_bohr");
-        if(positions.size()!=n)throw std::invalid_argument("Initial ring node count differs from the requested count");
-        for(std::size_t j=0;j<n;++j){const auto values=positions[j].get<std::vector<double>>();
+        if(positions.size()<2)throw std::invalid_argument("Initial ring seed needs at least two positions");
+        std::vector<V> seedPositions;seedPositions.reserve(positions.size());
+        for(const auto& row:positions){const auto values=row.get<std::vector<double>>();
             if(values.size()!=static_cast<std::size_t>(metric.dimension()))throw std::invalid_argument("Initial ring coordinate count differs from the molecule");
-            initial[j]=metric.weighted(Eigen::Map<const V>(values.data(),values.size()));
+            seedPositions.emplace_back(Eigen::Map<const V>(values.data(),values.size()));
+        }
+        for(std::size_t j=0;j<n;++j){
+            const double sourceCoordinate=double(j)*double(seedPositions.size())/double(n);
+            const auto left=static_cast<std::size_t>(std::floor(sourceCoordinate));
+            const auto right=(left+1)%seedPositions.size();
+            const double fraction=sourceCoordinate-double(left);
+            initial[j]=metric.weighted((1.-fraction)*seedPositions[left]+fraction*seedPositions[right]);
         }
         constraints.target.setZero();for(std::size_t j=0;j<n;++j)constraints.target+=constraints.normals[j].transpose()*initial[j];
+        initialRingSourceNodes=seedPositions.size();
+        initialRingResampled=seedPositions.size()!=n;
     }
     const std::vector<V> amplitudeSeed=initial;
     AmplitudeContinuationOptions options;options.path.duration=duration;options.path.energyShift=saddle.energy;
@@ -296,6 +308,10 @@ int main(int argc,char** argv){try{
       {"reference_seconds",referenceSeconds},
       {"path_seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-pathStart).count()},
       {"seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()}};
+    if(initialRingSourceNodes){
+        report["initial_ring_source_nodes"]=*initialRingSourceNodes;
+        report["initial_ring_resampled"]=initialRingResampled;
+    }
     if(!result.samples.empty()){
         const auto& solution=result.solution();report["full_force"]=solution.fullForce;
         report["action_relative_to_saddle"]=solution.action;report["selected"]=result.selected;
