@@ -676,7 +676,7 @@ int main(int argc,char** argv){try{
                     }
                     report["gp_rate_weighted_hessian_prefactor"]={
                         {"selection_policy","greedy reduction of component-scaled linearized log-rate posterior variance"},
-                        {"residual_scale_model","selected Hessian-component mean square with one pooled pseudo-observation"},
+                        {"residual_scale_model","separable empirical covariance across symmetric Hessian components with one pooled pseudo-observation"},
                         {"coverage_max_mass_arclength_gap",1.5/double(budget)},
                         {"initial_uniform_hessian_labels",initialBudget},
                         {"training_hessian_observations",activeFit.trainingIndices.size()},
