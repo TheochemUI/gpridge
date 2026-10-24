@@ -20,11 +20,80 @@ struct PeriodicHessianResidualFit {
     double leaveOneOutRelativeRms{};
 };
 
+inline std::vector<double> periodicMassArclengthPhase(
+    const std::vector<PathHessianVector>& path,const PathHessianVector& masses) {
+    if(path.size()<2||masses.size()==0||!masses.allFinite()||(masses.array()<=0).any())
+        throw std::invalid_argument("Periodic phase requires a finite path and positive masses");
+    const PathHessianVector roots=masses.array().sqrt();
+    std::vector<double> arclength(path.size(),0.0);
+    for(std::size_t i=1;i<path.size();++i){
+        if(path[i].size()!=masses.size()||!path[i].allFinite())
+            throw std::invalid_argument("Periodic phase received an invalid path point");
+        arclength[i]=arclength[i-1]+(roots.array()*(path[i]-path[i-1]).array()).matrix().norm();
+    }
+    const double period=arclength.back()+
+        (roots.array()*(path.front()-path.back()).array()).matrix().norm();
+    if(!(period>0)||!std::isfinite(period))throw std::invalid_argument("Periodic path must have positive finite mass arclength");
+    for(double& value:arclength)value/=period;
+    return arclength;
+}
+
+inline double periodicHessianKernel(double a,double b,double length) {
+    if(!(length>0)||!std::isfinite(length))throw std::invalid_argument("Positive periodic kernel length required");
+    const double sine=std::sin(std::numbers::pi*(a-b));
+    return std::exp(-2.0*sine*sine/(length*length));
+}
+
+inline std::size_t selectNextRateWeightedHessianSite(
+    const std::vector<double>& phase,const std::vector<PathHessianMatrix>& logRateGradients,
+    const std::vector<std::size_t>& selected,double lengthScale,double diagonalNoise=1e-8) {
+    const std::size_t n=phase.size(),m=selected.size();
+    if(n<2||logRateGradients.size()!=n||!m||!(diagonalNoise>0)||!std::isfinite(diagonalNoise))
+        throw std::invalid_argument("Rate-weighted Hessian selection requires aligned phases, gradients, and labels");
+    const Eigen::Index d=logRateGradients.front().rows();
+    if(d<1||logRateGradients.front().cols()!=d)
+        throw std::invalid_argument("Rate sensitivity matrices must be nonempty and square");
+    for(const auto& gradient:logRateGradients)
+        if(gradient.rows()!=d||gradient.cols()!=d||!gradient.allFinite())
+            throw std::invalid_argument("Rate sensitivity matrices must have matching finite dimensions");
+    Eigen::MatrixXd covariance(m,m);
+    for(std::size_t i=0;i<m;++i){
+        if(selected[i]>=n)throw std::out_of_range("Selected Hessian site is outside the periodic path");
+        for(std::size_t j=0;j<m;++j)
+            covariance(i,j)=periodicHessianKernel(phase[selected[i]],phase[selected[j]],lengthScale);
+    }
+    covariance.diagonal().array()+=diagonalNoise;
+    Eigen::LLT<Eigen::MatrixXd> factor(covariance);
+    if(factor.info()!=Eigen::Success)throw std::runtime_error("Rate-weighted kernel factorization failed");
+    Eigen::MatrixXd allToSelected(n,m);
+    for(std::size_t i=0;i<n;++i)for(std::size_t j=0;j<m;++j)
+        allToSelected(i,j)=periodicHessianKernel(phase[i],phase[selected[j]],lengthScale);
+    Eigen::MatrixXd prior(n,n);
+    for(std::size_t i=0;i<n;++i)for(std::size_t j=0;j<n;++j)
+        prior(i,j)=periodicHessianKernel(phase[i],phase[j],lengthScale);
+    const Eigen::MatrixXd posterior=prior-
+        allToSelected*factor.solve(allToSelected.transpose());
+    const Eigen::MatrixXd posteriorSymmetric=(.5*posterior+.5*posterior.transpose()).eval();
+    std::vector<bool> used(n,false);for(const auto i:selected)used.at(i)=true;
+    std::size_t best=n;double bestScore=-1;
+    for(std::size_t candidate=0;candidate<n;++candidate){
+        if(used[candidate])continue;
+        PathHessianMatrix response=PathHessianMatrix::Zero(d,d);
+        for(std::size_t j=0;j<n;++j)response.noalias()+=posteriorSymmetric(j,candidate)*logRateGradients[j];
+        const double variance=std::max(0.0,posteriorSymmetric(candidate,candidate));
+        const double score=response.squaredNorm()/std::max(variance+diagonalNoise,
+            std::numeric_limits<double>::min());
+        if(score>bestScore){bestScore=score;best=candidate;}
+    }
+    if(best==n)throw std::runtime_error("No unmeasured periodic Hessian site remains");
+    return best;
+}
+
 inline PeriodicHessianResidualFit fitPeriodicHessianResiduals(
     const std::vector<PathHessianVector>& path,const PathHessianVector& masses,
     const std::vector<PathHessianMatrix>& nativeHessians,
     const std::vector<PathHessianMatrix>& gpHessians,std::size_t maximumTrainingSites,
-    double diagonalNoise=1e-8) {
+    double diagonalNoise=1e-8,const std::vector<std::size_t>& requestedTrainingIndices={}) {
     const std::size_t n=path.size();
     const Eigen::Index d=masses.size();
     if(n<2||n!=nativeHessians.size()||n!=gpHessians.size()||d==0||
@@ -37,34 +106,35 @@ inline PeriodicHessianResidualFit fitPeriodicHessianResiduals(
            gpHessians[i].rows()!=d||gpHessians[i].cols()!=d||!gpHessians[i].allFinite())
             throw std::invalid_argument("Periodic Hessian regression received inconsistent coordinates or matrices");
 
-    const PathHessianVector roots=masses.array().sqrt();
-    std::vector<double> arclength(n,0.0);
-    for(std::size_t i=1;i<n;++i)
-        arclength[i]=arclength[i-1]+(roots.array()*(path[i]-path[i-1]).array()).matrix().norm();
-    const double period=arclength.back()+
-        (roots.array()*(path.front()-path.back()).array()).matrix().norm();
-    if(!(period>0)||!std::isfinite(period))throw std::invalid_argument("Periodic path must have positive finite mass arclength");
-    std::vector<double> phase(n);
-    for(std::size_t i=0;i<n;++i)phase[i]=arclength[i]/period;
+    const std::vector<double> phase=periodicMassArclengthPhase(path,masses);
 
     const std::size_t count=std::min(maximumTrainingSites,n);
     std::vector<std::size_t> anchors;
     anchors.reserve(count);
-    for(std::size_t k=0;k<count;++k){
-        const double target=double(k)/double(count);
-        std::size_t best=0;double distance=std::numeric_limits<double>::infinity();
-        for(std::size_t i=0;i<n;++i){
-            double delta=std::abs(phase[i]-target);
-            delta=std::min(delta,1.0-delta);
-            if(delta<distance&&std::find(anchors.begin(),anchors.end(),i)==anchors.end()){
-                best=i;distance=delta;
+    if(!requestedTrainingIndices.empty()){
+        if(requestedTrainingIndices.size()>count)throw std::invalid_argument("Requested Hessian sites exceed the training budget");
+        anchors=requestedTrainingIndices;
+        std::sort(anchors.begin(),anchors.end());
+        if(std::adjacent_find(anchors.begin(),anchors.end())!=anchors.end()||anchors.back()>=n)
+            throw std::invalid_argument("Requested Hessian sites must be distinct valid ring indices");
+    }else{
+        for(std::size_t k=0;k<count;++k){
+            const double target=double(k)/double(count);
+            std::size_t best=0;double distance=std::numeric_limits<double>::infinity();
+            for(std::size_t i=0;i<n;++i){
+                double delta=std::abs(phase[i]-target);
+                delta=std::min(delta,1.0-delta);
+                if(delta<distance&&std::find(anchors.begin(),anchors.end(),i)==anchors.end()){
+                    best=i;distance=delta;
+                }
             }
+            if(!anchors.empty()&&distance>=1.0)throw std::runtime_error("Could not select distinct periodic Hessian sites");
+            anchors.push_back(best);
         }
-        if(!anchors.empty()&&distance>=1.0)throw std::runtime_error("Could not select distinct periodic Hessian sites");
-        anchors.push_back(best);
     }
+    if(anchors.size()<2)throw std::invalid_argument("Periodic Hessian regression requires at least two labels");
 
-    const Eigen::Index m=static_cast<Eigen::Index>(count),outputs=d*d;
+    const Eigen::Index m=static_cast<Eigen::Index>(anchors.size()),outputs=d*d;
     Eigen::MatrixXd residuals(m,outputs),reference(m,outputs);
     for(Eigen::Index row=0;row<m;++row){
         const auto i=anchors[static_cast<std::size_t>(row)];
@@ -73,10 +143,7 @@ inline PeriodicHessianResidualFit fitPeriodicHessianResiduals(
         residuals.row(row)=Eigen::Map<const Eigen::RowVectorXd>(residual.data(),outputs);
         reference.row(row)=Eigen::Map<const Eigen::RowVectorXd>(nativeHessians[i].data(),outputs);
     }
-    auto kernel=[&](double a,double b,double length){
-        const double sine=std::sin(std::numbers::pi*(a-b));
-        return std::exp(-2.0*sine*sine/(length*length));
-    };
+    auto kernel=periodicHessianKernel;
     constexpr double candidates[]={.04,.055,.075,.10,.14,.20,.28,.40,.58};
     double bestScore=std::numeric_limits<double>::infinity(),bestLength=candidates[0];
     Eigen::MatrixXd bestAlpha;
