@@ -12,12 +12,13 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <numbers>
 #include <optional>
 using namespace gpr::quantum;
 using V=Eigen::VectorXd;using M=Eigen::MatrixXd;
 int main(int argc,char** argv){try{
-    if(argc<8||argc>18)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json]");
+    if(argc<8||argc>19)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json] [first|highest-energy-frame]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
@@ -27,6 +28,9 @@ int main(int argc,char** argv){try{
     const std::string nativeJacobianRefinement=argc>=16?argv[15]:"true";
     const std::string pathChart=argc>=17?argv[16]:"reflected";
     const std::string initialRingFile=argc>=18?argv[17]:"";
+    const std::string saddleGuess=argc>=19?argv[18]:"first";
+    if(saddleGuess!="first"&&saddleGuess!="highest-energy-frame")
+        throw std::invalid_argument("Saddle guess must be first or highest-energy-frame");
     if(nativeJacobianRefinement!="true"&&nativeJacobianRefinement!="false")
         throw std::invalid_argument("Native Jacobian refinement must be explicitly true or false");
     if(searchMethod=="native"&&nativeJacobianRefinement=="false")
@@ -49,8 +53,20 @@ int main(int argc,char** argv){try{
     const double temperature=std::stod(argv[4]),amplitude=std::stod(argv[7]);const std::size_t n=std::stoul(argv[5]);
     if(!(temperature>0)||n<8||n%2||!(amplitude>0))throw std::invalid_argument("Positive temperature/amplitude and even node count at least eight required");
     const std::filesystem::path output=argv[6];if(!std::filesystem::create_directory(output))throw std::invalid_argument("New benchmark output directory required");
-    auto frames=bench::readMolecules(argv[2],argv[3],1/.529177210903);const auto& molecule=frames.at(0);
-    if(molecule.numbers!=std::vector<int>{1,6,1,1,1,1})throw std::invalid_argument("CBE requires the native H,C,H,H,H,H atom order");
+    auto frames=bench::readMolecules(argv[2],argv[3],1/.529177210903);
+    for(const auto& frame:frames)
+        if(frame.numbers!=std::vector<int>{1,6,1,1,1,1}||frame.positions.size()!=18||!frame.positions.allFinite())
+            throw std::invalid_argument("CBE requires finite native H,C,H,H,H,H molecular frames");
+    gpr::potentials::CbeMethaneOracle oracle(argv[1]);
+    std::size_t saddleGuessFrame=0;
+    if(saddleGuess=="highest-energy-frame"){
+        double highestEnergy=-std::numeric_limits<double>::infinity();
+        for(std::size_t j=0;j<frames.size();++j){
+            const double energy=oracle.energy(frames[j].positions);
+            if(energy>highestEnergy){highestEnergy=energy;saddleGuessFrame=j;}
+        }
+    }
+    const auto& molecule=frames.at(saddleGuessFrame);
     const bool authorConstants=massConvention=="author-2025";
     const double amu=authorConstants?1822.8885:1822.888486209;
     const double kb=authorConstants?3.1668152e-6:3.166811563455557e-6;
@@ -62,7 +78,7 @@ int main(int argc,char** argv){try{
         {"boltzmann_Ha_per_K",kb},{"masses_amu",std::vector<double>(atomicMasses.data(),atomicMasses.data()+atomicMasses.size())},
         {"masses_electron",std::vector<double>(masses.data(),masses.data()+masses.size())},
         {"source",authorConstants?"https://github.com/Phyzch/i-pi-GPR-LINEB/blob/22125fd06dba5217d75942056fbd5af32f626098/i-pi/ipi/utils/units.py":"readcon input masses and benchmark atomic-unit constants"}};
-    gpr::potentials::CbeMethaneOracle oracle(argv[1]);PathPotential native;
+    PathPotential native;
     std::vector<V> referencePositions;std::vector<PotentialEvaluation> referenceValues;
     bool retainReference=true;
     native.evaluate=[&](const V& x){auto value=oracle.evaluate(x);
@@ -78,7 +94,9 @@ int main(int argc,char** argv){try{
         referenceSamples.push_back({{"positions_bohr",std::vector<double>(referencePositions[j].data(),referencePositions[j].data()+referencePositions[j].size())},
             {"energy_Ha",referenceValues[j].energy},{"gradient_Ha_Bohr",std::vector<double>(referenceValues[j].gradient.data(),referenceValues[j].gradient.data()+referenceValues[j].gradient.size())}});
     save("reference-observations.json",{{"constants",constants},{"native_samples",referenceSamples}});
-    save("saddle.json",{{"constants",constants},{"converged",saddle.converged},{"failure",saddle.failure},{"energy_Ha",saddle.energy},
+    save("saddle.json",{{"constants",constants},{"initial_geometry_file",argv[3]},
+        {"initial_geometry_frame",saddleGuessFrame},{"saddle_guess_selection",saddleGuess},
+        {"converged",saddle.converged},{"failure",saddle.failure},{"energy_Ha",saddle.energy},
         {"gradient_norm_Ha_Bohr",saddle.gradient.norm()},{"iterations",saddle.iterations},
         {"positions_bohr",std::vector<double>(saddle.x.data(),saddle.x.data()+saddle.x.size())},
         {"mass_eigenvalues",std::vector<double>(saddle.internalEigenvalues.data(),saddle.internalEigenvalues.data()+saddle.internalEigenvalues.size())},

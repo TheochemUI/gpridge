@@ -10,6 +10,9 @@ The benchmark executable is =bench/quantum/bench_cbe_instanton.cpp=.
 It refines the native CBE saddle, follows a nonzero canonical ring through
 temperature continuation in =optimizeReflectedPotentialPath= and measures
 its physical Hessians.
+For a multi-frame CON trajectory, =highest-energy-frame= selects the native
+maximum-energy frame as the saddle-refinement guess; the refined structure
+must still pass the index-one stationarity checks before a rate is evaluated.
 Reference preparation, path gradients, fluctuation gradients and wall times
 have separate counters. A native CBE force request uses 37 potential calls,
 matching the original finite-difference driver.
