@@ -1,8 +1,10 @@
 [wrap-git]
 directory = rgsaddle-headers
 url = https://github.com/OmniPotentRPC/rgsaddle.git
-# ABI minor 22: the ODE12r band stepper and rgsaddle_band_set_exp_precon.
-revision = 1c376a212616a2165ff8834cec3a16042b96b506
+# ABI minor 22: the ODE12r band stepper and rgsaddle_band_set_exp_precon,
+# the metric applied inside the band projection with the Eq. (11)
+# residual of Makri, Ortner and Kermode as the reported band force.
+revision = a13df7dce11f2735628261d1374d37543dfde8ca
 depth = 1
 patch_directory = rgsaddle-headers
 
