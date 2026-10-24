@@ -3,7 +3,9 @@
 #include "gpr/quantum/GPLineIntegralNEB.h"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -369,6 +371,97 @@ inline FixedSpatialQuadrature refineSpatialQuadrature(
     result.period = 2 * action.traversalTime;
     result.temperature = 1 / (boltzmann * result.period);
     result.canonicalAction = result.abbreviatedAction + result.period * energy;
+    return result;
+}
+
+struct JacobiRingSeed {
+    std::vector<Eigen::VectorXd> positions;
+    double halfPeriod{}, period{}, temperature{};
+    std::size_t nativeEnergyCalls{};
+};
+
+// Inverts the Euclidean-time integral of each linear-potential chord. The
+// square-root formula remains finite at both turning endpoints and samples
+// bead centers in the bond-centered reflection phase.
+template<class NativeEnergy>
+inline JacobiRingSeed sampleBondCenteredJacobiRing(
+    const LineIntegralNEBResult& spatial, double energy, double boltzmann,
+    std::size_t beads, std::size_t subdivisions, NativeEnergy&& nativeEnergy,
+    double endpointTolerance = 1e-9)
+{
+    if (!spatial.converged || spatial.path.size() < 3 ||
+        spatial.native.size() != spatial.path.size() || beads < 4 || beads % 2 ||
+        !subdivisions || !(boltzmann > 0) ||
+        !std::isfinite(boltzmann) || !std::isfinite(energy) ||
+        !(endpointTolerance > 0) || !std::isfinite(endpointTolerance))
+        throw std::invalid_argument("A qualified Jacobi path and finite even-ring controls required");
+
+    JacobiRingSeed result;
+    std::vector<Eigen::VectorXd> path{spatial.path.front()};
+    std::vector<double> potential{spatial.native.front().energy};
+    for (std::size_t link = 0; link + 1 < spatial.path.size(); ++link) {
+        const auto displacement = spatial.path[link + 1] - spatial.path[link];
+        for (std::size_t sub = 1; sub <= subdivisions; ++sub) {
+            const double fraction = double(sub) / double(subdivisions);
+            path.push_back(spatial.path[link] + fraction * displacement);
+            if (sub == subdivisions) potential.push_back(spatial.native[link + 1].energy);
+            else {
+                const double value = nativeEnergy(path.back());
+                if (!std::isfinite(value))
+                    throw std::runtime_error("Jacobi ring interpolation returned a nonfinite energy");
+                potential.push_back(value);
+                ++result.nativeEnergyCalls;
+            }
+        }
+    }
+    if (std::abs(potential.front() - energy) > endpointTolerance ||
+        std::abs(potential.back() - energy) > endpointTolerance)
+        throw std::invalid_argument("Jacobi ring seed endpoints do not meet the contour energy");
+    potential.front() = energy;
+    potential.back() = energy;
+
+    const std::size_t links = path.size() - 1;
+    std::vector<double> durations(links);
+    for (std::size_t link = 0; link < links; ++link) {
+        const double length = (path[link + 1] - path[link]).norm();
+        const double y0 = potential[link] - energy;
+        const double y1 = potential[link + 1] - energy;
+        if (!(length > 0) || !std::isfinite(length) || y0 < 0 || y1 < 0 ||
+            !(std::sqrt(y0) + std::sqrt(y1) > 0))
+            throw std::domain_error("Jacobi ring seed leaves the forbidden path or has a collapsed chord");
+        durations[link] = std::sqrt(2.) * length / (std::sqrt(y0) + std::sqrt(y1));
+    }
+
+    result.halfPeriod = std::accumulate(durations.begin(), durations.end(), 0.);
+    result.period = 2 * result.halfPeriod;
+    result.temperature = 1 / (boltzmann * result.period);
+    const std::size_t halfBeads = beads / 2;
+    result.positions.resize(beads);
+    std::size_t link = 0;
+    double linkStartTime = 0;
+    for (std::size_t bead = 0; bead < halfBeads; ++bead) {
+        const double targetTime = result.halfPeriod * (double(bead) + .5) / double(halfBeads);
+        while (link + 1 < links && targetTime > linkStartTime + durations[link]) {
+            linkStartTime += durations[link];
+            ++link;
+        }
+        const double localTime = targetTime - linkStartTime;
+        const double length = (path[link + 1] - path[link]).norm();
+        const double y0 = potential[link] - energy;
+        const double y1 = potential[link + 1] - energy;
+        const double difference = y1 - y0;
+        double fraction;
+        if (std::abs(difference) <= 1e-14 * std::max({1., y0, y1})) {
+            if (!(y0 > 0)) throw std::domain_error("A zero-slope turning chord has no time coordinate");
+            fraction = localTime * std::sqrt(2 * y0) / length;
+        } else {
+            const double root = std::sqrt(y0) + difference * localTime / (std::sqrt(2.) * length);
+            fraction = (root * root - y0) / difference;
+        }
+        fraction = std::clamp(fraction, 0., 1.);
+        result.positions[bead] = path[link] + fraction * (path[link + 1] - path[link]);
+        result.positions[beads - 1 - bead] = result.positions[bead];
+    }
     return result;
 }
 } // namespace gpr::quantum::bench
