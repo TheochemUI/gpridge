@@ -23,6 +23,12 @@ struct DerivativePrediction {
     double variance{};
 };
 
+struct DerivativeJetPrediction {
+    double energy{};
+    Eigen::VectorXd gradient;
+    Eigen::MatrixXd hessian;
+};
+
 inline double squaredExponentialDerivativeCovariance(
     const DerivativeObservation& left, const DerivativeObservation& right,
     const Eigen::VectorXd& lengthScales, double signalVariance)
@@ -161,6 +167,69 @@ public:
             throw std::runtime_error("Derivative GP posterior variance is negative");
         }
         return {cross.dot(alpha_), std::max(0.0, posteriorVariance)};
+    }
+
+    [[nodiscard]] DerivativeJetPrediction predictJet(
+        const Eigen::VectorXd& point) const
+    {
+        if (observations_.empty() || point.size() != lengthScales_.size() ||
+            !point.allFinite()) {
+            throw std::invalid_argument("Fitted derivative GP and finite compatible query required");
+        }
+        const Eigen::Index dimensions = point.size();
+        std::vector<DerivativeObservation> queries;
+        queries.reserve(static_cast<std::size_t>(1 + dimensions +
+            dimensions * (dimensions + 1) / 2));
+        const std::vector<unsigned char> energyOrders(
+            static_cast<std::size_t>(dimensions), 0);
+        queries.push_back({point, energyOrders});
+        for (Eigen::Index axis = 0; axis < dimensions; ++axis) {
+            auto orders = energyOrders;
+            orders[static_cast<std::size_t>(axis)] = 1;
+            queries.push_back({point, std::move(orders)});
+        }
+        std::vector<std::pair<Eigen::Index, Eigen::Index>> hessianAxes;
+        hessianAxes.reserve(static_cast<std::size_t>(dimensions * (dimensions + 1) / 2));
+        for (Eigen::Index row = 0; row < dimensions; ++row) {
+            for (Eigen::Index column = row; column < dimensions; ++column) {
+                auto orders = energyOrders;
+                ++orders[static_cast<std::size_t>(row)];
+                ++orders[static_cast<std::size_t>(column)];
+                queries.push_back({point, std::move(orders)});
+                hessianAxes.emplace_back(row, column);
+            }
+        }
+
+        Eigen::MatrixXd cross(static_cast<Eigen::Index>(observations_.size()),
+                              static_cast<Eigen::Index>(queries.size()));
+        for (Eigen::Index row = 0; row < cross.rows(); ++row) {
+            for (Eigen::Index column = 0; column < cross.cols(); ++column) {
+                cross(row, column) = squaredExponentialDerivativeCovariance(
+                    queries[static_cast<std::size_t>(column)],
+                    observations_[static_cast<std::size_t>(row)],
+                    lengthScales_, signalVariance_);
+            }
+        }
+        const Eigen::MatrixXd solved = factor_.solve(cross);
+        if (factor_.info() != Eigen::Success || !solved.allFinite()) {
+            throw std::runtime_error("Derivative GP jet posterior solve failed");
+        }
+        const Eigen::VectorXd means = cross.transpose() * alpha_;
+        if (!means.allFinite()) {
+            throw std::runtime_error("Derivative GP jet posterior is nonfinite");
+        }
+        DerivativeJetPrediction result;
+        result.energy = means[0];
+        result.gradient = means.segment(1, dimensions);
+        result.hessian = Eigen::MatrixXd::Zero(dimensions, dimensions);
+        const Eigen::Index hessianStart = 1 + dimensions;
+        for (std::size_t index = 0; index < hessianAxes.size(); ++index) {
+            const auto [row, column] = hessianAxes[index];
+            const double value = means[hessianStart + static_cast<Eigen::Index>(index)];
+            result.hessian(row, column) = value;
+            result.hessian(column, row) = value;
+        }
+        return result;
     }
 
     [[nodiscard]] std::size_t observationCount() const noexcept
