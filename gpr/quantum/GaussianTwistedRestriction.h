@@ -44,6 +44,17 @@ struct RestrictedInverseProjection {
   double symmetryRoundoffTolerance{};
 };
 
+struct RestrictedInverseDiagonalBlocks {
+  std::vector<Matrix> blocks;
+};
+
+// Diagonal blocks of the signed inverse on the complement of the supplied
+// orthonormal cyclic constraints. The block recursion avoids forming the
+// full nodal inverse.
+RestrictedInverseDiagonalBlocks restrictedTraceInverseDiagonalBlocks(
+    const std::vector<Segment> &segments, const Matrix &orthonormalNormals,
+    const Matrix &twist);
+
 // Project the inverse of a resolved restricted kernel, retaining its sign.
 // An indefinite inverse is a determinant response, not a probability covariance.
 RestrictedInverseProjection restrictedTraceInverseProjection(

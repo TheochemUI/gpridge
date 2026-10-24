@@ -77,6 +77,8 @@ public:
   int determinantSign() const { return inertia_.negative % 2 ? -1 : 1; }
   const Inertia &inertia() const { return inertia_; }
   Vector solve(const Vector &rhs) const;
+  Matrix solve(const Matrix &rhs) const;
+  std::vector<Matrix> inverseDiagonalBlocks() const;
   // The caller supplies a Euclidean-unit vector in the full nodal measure.
   // A singular Schur pivot is a representation failure, not a phase decision.
   RestrictedDeterminant restrictUnitNormal(const Vector &normal) const;
