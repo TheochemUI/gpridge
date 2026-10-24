@@ -60,23 +60,25 @@ inline std::size_t selectNextRateWeightedHessianSite(
     for(const auto& gradient:logRateGradients)
         if(gradient.rows()!=d||gradient.cols()!=d||!gradient.allFinite())
             throw std::invalid_argument("Rate sensitivity matrices must have matching finite dimensions");
-    Eigen::VectorXd residualScale=Eigen::VectorXd::Zero(d*d);
-    double pooledScale=0.;
     const Eigen::Index symmetricComponents=d*(d+1)/2;
+    Eigen::MatrixXd residualData(m,symmetricComponents);
+    Eigen::Index row=0;
     for(const auto index:selected){
         if(index>=n||observedResiduals[index].rows()!=d||observedResiduals[index].cols()!=d||
            !observedResiduals[index].allFinite())
             throw std::invalid_argument("Observed Hessian residuals must align with selected path sites");
         const auto& residual=observedResiduals[index];
-        // A symmetric Hessian contributes each independent residual component once.
+        Eigen::Index component=0;
         for(Eigen::Index a=0;a<d;++a)for(Eigen::Index b=a;b<d;++b){
             const double value=.5*(residual(a,b)+residual(b,a));
-            residualScale[a*d+b]+=value*value;
-            pooledScale+=value*value;
+            residualData(row,component++)=value;
         }
+        ++row;
     }
-    pooledScale/=double(m*symmetricComponents);
-    residualScale.array()=(residualScale.array()+pooledScale)/double(m+1);
+    const double pooledScale=residualData.squaredNorm()/double(m*symmetricComponents);
+    Eigen::MatrixXd componentCovariance=residualData.transpose()*residualData;
+    componentCovariance.diagonal().array()+=pooledScale;
+    componentCovariance/=double(m+1);
     Eigen::MatrixXd covariance(m,m);
     for(std::size_t i=0;i<m;++i){
         if(selected[i]>=n)throw std::out_of_range("Selected Hessian site is outside the periodic path");
@@ -95,18 +97,20 @@ inline std::size_t selectNextRateWeightedHessianSite(
     const Eigen::MatrixXd posterior=prior-
         allToSelected*factor.solve(allToSelected.transpose());
     const Eigen::MatrixXd posteriorSymmetric=(.5*posterior+.5*posterior.transpose()).eval();
-    // Linearizing log(kappa) gives independent component influences g_ab and
-    // posterior path covariance P; its variance is sum_ab sigma_ab^2 g_ab^T P g_ab.
-    // Off-diagonal Hessian entries contribute both symmetric rate derivatives.
-    double posteriorLogRateVariance=0.;
+    // A separable output covariance retains correlations between symmetric
+    // Hessian components when contracting the linearized log-rate gradient.
+    Eigen::MatrixXd influences(n,symmetricComponents);
+    Eigen::Index component=0;
     for(Eigen::Index a=0;a<d;++a)for(Eigen::Index b=a;b<d;++b){
-        Eigen::VectorXd influence(n);
         for(std::size_t j=0;j<n;++j)
-            influence[j]=a==b?logRateGradients[j](a,b):
+            influences(static_cast<Eigen::Index>(j),component)=a==b?logRateGradients[j](a,b):
                 logRateGradients[j](a,b)+logRateGradients[j](b,a);
-        const double componentVariance=influence.dot(posteriorSymmetric*influence);
-        posteriorLogRateVariance+=residualScale[a*d+b]*std::max(0.,componentVariance);
+        ++component;
     }
+    const Eigen::MatrixXd posteriorInfluences=posteriorSymmetric*influences;
+    const Eigen::MatrixXd influenceCovariance=influences.transpose()*posteriorInfluences;
+    const double posteriorLogRateVariance=std::max(0.,
+        (componentCovariance.array()*influenceCovariance.array()).sum());
     if(posteriorLogRateVarianceOut)*posteriorLogRateVarianceOut=posteriorLogRateVariance;
     std::vector<bool> used(n,false);for(const auto i:selected)used.at(i)=true;
     std::vector<std::size_t> ordered=selected;
@@ -143,16 +147,10 @@ inline std::size_t selectNextRateWeightedHessianSite(
     std::size_t best=n;double bestScore=-1;
     for(std::size_t candidate=0;candidate<n;++candidate){
         if(used[candidate]||!coverageAllowed[candidate])continue;
-        PathHessianMatrix response=PathHessianMatrix::Zero(d,d);
-        for(std::size_t j=0;j<n;++j)response.noalias()+=posteriorSymmetric(j,candidate)*logRateGradients[j];
         const double variance=std::max(0.0,posteriorSymmetric(candidate,candidate));
-        double score=0.;
-        // A mirrored Hessian perturbation contracts with both off-diagonal derivatives.
-        for(Eigen::Index a=0;a<d;++a)for(Eigen::Index b=a;b<d;++b){
-            const double derivative=a==b?response(a,b):response(a,b)+response(b,a);
-            score+=residualScale[a*d+b]*derivative*derivative;
-        }
-        score/=std::max(variance+diagonalNoise,std::numeric_limits<double>::min());
+        const Eigen::VectorXd response=posteriorInfluences.row(static_cast<Eigen::Index>(candidate)).transpose();
+        const double score=response.dot(componentCovariance*response)/
+            std::max(variance+diagonalNoise,std::numeric_limits<double>::min());
         if(score>bestScore){bestScore=score;best=candidate;}
     }
     if(best==n)throw std::runtime_error("No unmeasured periodic Hessian site remains");
