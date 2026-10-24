@@ -48,7 +48,7 @@ class GPNEB:
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,
         use_mmf: bool = False,
-        dest_minmode_dimer: bool = False,
+        rg_minmode_dimer: bool = False,
         rgsaddle_library: str = "",
         dimer_max_rot_iter: int = 0,
         dimer_eval_image1: bool = True,
@@ -75,7 +75,7 @@ class GPNEB:
             use_sidpp=use_sidpp,
             sidpp_alpha=sidpp_alpha,
             use_mmf=use_mmf,
-            dest_minmode_dimer=dest_minmode_dimer,
+            rg_minmode_dimer=rg_minmode_dimer,
             rgsaddle_library=rgsaddle_library,
             dimer_max_rot_iter=dimer_max_rot_iter,
             dimer_eval_image1=dimer_eval_image1,
@@ -100,7 +100,7 @@ class GPNEB:
         self.use_sidpp = self._session.use_sidpp
         self.sidpp_alpha = self._session.sidpp_alpha
         self.use_mmf = self._session.use_mmf
-        self.dest_minmode_dimer = self._session.dest_minmode_dimer
+        self.rg_minmode_dimer = self._session.rg_minmode_dimer
         self.rgsaddle_library = self._session.rgsaddle_library
         self.dimer_max_rot_iter = self._session.dimer_max_rot_iter
         self.dimer_eval_image1 = self._session.dimer_eval_image1
@@ -146,7 +146,7 @@ class GPNEB:
             use_sidpp=sess.use_sidpp,
             sidpp_alpha=sess.sidpp_alpha,
             use_mmf=sess.use_mmf,
-            dest_minmode_dimer=sess.dest_minmode_dimer,
+            rg_minmode_dimer=sess.rg_minmode_dimer,
             rgsaddle_library=sess.rgsaddle_library,
             dimer_max_rot_iter=sess.dimer_max_rot_iter,
             dimer_eval_image1=sess.dimer_eval_image1,
@@ -178,7 +178,7 @@ class GPNEB:
             use_sidpp=sess.use_sidpp,
             sidpp_alpha=sess.sidpp_alpha,
             use_mmf=sess.use_mmf,
-            dest_minmode_dimer=sess.dest_minmode_dimer,
+            rg_minmode_dimer=sess.rg_minmode_dimer,
             rgsaddle_library=sess.rgsaddle_library,
             dimer_max_rot_iter=sess.dimer_max_rot_iter,
             dimer_eval_image1=sess.dimer_eval_image1,

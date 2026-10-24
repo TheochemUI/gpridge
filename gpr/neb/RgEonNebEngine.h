@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#ifndef GPR_NEB_DEST_EON_NEB_ENGINE_H_
-#define GPR_NEB_DEST_EON_NEB_ENGINE_H_
+#ifndef GPR_NEB_RG_EON_NEB_ENGINE_H_
+#define GPR_NEB_RG_EON_NEB_ENGINE_H_
 
 #include <cstdint>
 #include <vector>
@@ -15,21 +15,21 @@ namespace gpr {
 namespace neb {
 namespace detail {
 
-/// BandRelaxationEngine over dest eon_relax_step. The dest plugin
+/// BandRelaxationEngine over dest eon_relax_step. The eOn plugin
 /// owns NEB force assembly and one LBFGS step; the host owns the
-/// band buffers and the surface. Dest trial interiors go through
+/// band buffers and the surface. rgmin trial interiors go through
 /// GlobalLBFGSObjective::stepPositions so geodesic / inactive-image
 /// / min-distance retraction stay on the host. Production gpNEB is
-/// DestLbfgsEngine when USE_RGMIN; this engine is opt-in.
-class DestEonNebEngine final : public BandRelaxationEngine {
+/// RgLbfgsEngine when USE_RGMIN; this engine is opt-in.
+class RgEonNebEngine final : public BandRelaxationEngine {
 public:
-    DestEonNebEngine() = default;
-    ~DestEonNebEngine() override = default;
+    RgEonNebEngine() = default;
+    ~RgEonNebEngine() override = default;
 
-    DestEonNebEngine(const DestEonNebEngine&) = delete;
-    DestEonNebEngine& operator=(const DestEonNebEngine&) = delete;
+    RgEonNebEngine(const RgEonNebEngine&) = delete;
+    RgEonNebEngine& operator=(const RgEonNebEngine&) = delete;
 
-    /// Bind a created dest client and a caller-owned band. n_images
+    /// Bind a created eOn client and a caller-owned band. n_images
     /// must be dest NSDMI 7 (image_count + 2). Returns false if the
     /// client is not created or the band is too short.
     bool bind(EonRelaxClient& client, eon_relax_band_t band,

@@ -165,7 +165,7 @@ void Dimer::translateWithForce(const gpr::Coord& positions,
     if (use_rgmin_translation_ && rgmin_trans_ != nullptr) {
         // Persistent session on AtomicDimer, one gradient per outer.
         // empty_scale 0.01 is the in-tree two-loop H0. A full -g first
-        // step (dest empty memory) overshoots max_step_length every
+        // step (rgmin empty memory) overshoots max_step_length every
         // outer and the search cycles for hundreds of phases.
         const Eigen::Index n = F_trans.size();
         Eigen::VectorXd x = Eigen::Map<const Eigen::VectorXd>(R.data(), n);

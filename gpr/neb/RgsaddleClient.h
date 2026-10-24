@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#ifndef GPR_NEB_DEST_RGSADDLE_CLIENT_H_
-#define GPR_NEB_DEST_RGSADDLE_CLIENT_H_
+#ifndef GPR_NEB_RGSADDLE_CLIENT_H_
+#define GPR_NEB_RGSADDLE_CLIENT_H_
 
 #include <cstdint>
 #include <string>
@@ -20,13 +20,13 @@ namespace neb {
 
 /// dlopen client for dest librgsaddle. Path from the argument or
 /// RGSADDLE_LIBRARY. Requires the main ABI layouts from version 1.15.
-class DestRgsaddleClient {
+class RgsaddleClient {
 public:
     static constexpr uint32_t kMinimumAbiMinor = 15;
-    DestRgsaddleClient() = default;
-    ~DestRgsaddleClient();
-    DestRgsaddleClient(const DestRgsaddleClient&) = delete;
-    DestRgsaddleClient& operator=(const DestRgsaddleClient&) = delete;
+    RgsaddleClient() = default;
+    ~RgsaddleClient();
+    RgsaddleClient(const RgsaddleClient&) = delete;
+    RgsaddleClient& operator=(const RgsaddleClient&) = delete;
 
     bool load(const std::string& path = {});
     [[nodiscard]] bool loaded() const noexcept

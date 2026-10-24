@@ -1398,15 +1398,15 @@ NB_MODULE(_core, m) {
 
   nb::enum_<gpr::neb::GPNEBConfig::BandEngineKind>(
       m, "BandEngineKind", nb::is_arithmetic(),
-      "Inner-band stepper. Production default is DestLbfgs when dest rgmin "
-      "is linked, else InternalLbfgs. DestFire is dest rgmin FIRE2. "
-      "DestRgsaddle is dest rgsaddle when rgsaddle_library loads.")
+      "Inner-band stepper. Production default is RgLbfgs when rgmin "
+      "is linked, else InternalLbfgs. RgFire is rgmin FIRE2. "
+      "Rgsaddle is rgsaddle when rgsaddle_library loads.")
       .value("InternalLbfgs",
              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs)
-      .value("DestLbfgs", gpr::neb::GPNEBConfig::BandEngineKind::DestLbfgs)
-      .value("DestFire", gpr::neb::GPNEBConfig::BandEngineKind::DestFire)
-      .value("DestRgsaddle",
-             gpr::neb::GPNEBConfig::BandEngineKind::DestRgsaddle);
+      .value("RgLbfgs", gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs)
+      .value("RgFire", gpr::neb::GPNEBConfig::BandEngineKind::RgFire)
+      .value("Rgsaddle",
+             gpr::neb::GPNEBConfig::BandEngineKind::Rgsaddle);
 
   nb::enum_<gpr::neb::AcquisitionType>(m, "AcquisitionType",
                                        nb::is_arithmetic(),
@@ -1533,12 +1533,12 @@ NB_MODULE(_core, m) {
       .def_rw("lbfgs_max_move", &gpr::neb::GPNEBConfig::lbfgs_max_move)
       .def_rw("lbfgs_memory", &gpr::neb::GPNEBConfig::lbfgs_memory)
       .def_rw("band_engine", &gpr::neb::GPNEBConfig::band_engine,
-              "Inner-band stepper. Default DestLbfgs when dest rgmin is "
-              "linked, else InternalLbfgs. DestFire is dest rgmin FIRE2. "
-              "DestRgsaddle is dest rgsaddle when rgsaddle_library loads.")
+              "Inner-band stepper. Default RgLbfgs when rgmin is "
+              "linked, else InternalLbfgs. RgFire is rgmin FIRE2. "
+              "Rgsaddle is rgsaddle when rgsaddle_library loads.")
       .def_rw("rgsaddle_library", &gpr::neb::GPNEBConfig::rgsaddle_library,
-              "Path to librgsaddle.so. Dest-first dest_minmode_dimer and "
-              "DestRgsaddle need a non-empty path.")
+              "Path to librgsaddle.so. Rg-first rg_minmode_dimer and "
+              "Rgsaddle need a non-empty path.")
       .def_rw("lbfgs_inverse_curvature",
               &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
       .def_rw("lbfgs_finite_difference",
@@ -1987,10 +1987,10 @@ NB_MODULE(_core, m) {
       m, "OCINEBConfig", "Configuration for the OCINEB MMF dimer-burst phase.")
       .def(nb::init<>())
       .def_rw("use_mmf", &gpr::neb::OCINEBConfig::use_mmf)
-      .def_rw("dest_minmode_dimer", &gpr::neb::OCINEBConfig::dest_minmode_dimer,
-              "Dest MinMode dimer for the climbing-image burst. Default "
+      .def_rw("rg_minmode_dimer", &gpr::neb::OCINEBConfig::rg_minmode_dimer,
+              "RgMinMode dimer for the climbing-image burst. Default "
               "false keeps AtomicDimer. When true the burst binds "
-              "DestMinMode::kOciBurstKind (Dimer, not Lanczos).")
+              "RgMinMode::kOciBurstKind (Dimer, not Lanczos).")
       .def_rw("trigger_force", &gpr::neb::OCINEBConfig::trigger_force)
       .def_rw("trigger_factor", &gpr::neb::OCINEBConfig::trigger_factor)
       .def_rw("max_steps", &gpr::neb::OCINEBConfig::max_steps)

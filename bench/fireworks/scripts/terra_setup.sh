@@ -30,7 +30,7 @@ fi
 # Prefer GPU-linked build tree for PET-MAD on RTX 5070.
 BUILD_DIR="${BUILD_DIR:-build-terra-gpu}"
 
-dest_rgmin_enabled() {
+rgmin_enabled() {
   local build="$1"
   python3 - "$REPO/$build" <<'PY'
 import json, sys
@@ -43,16 +43,16 @@ sys.exit(0 if opts.get("use_rgmin") == "enabled" else 2)
 PY
 }
 
-# An existing gprn without dest is the in-tree INLA BFGS arm (w486).
-# Prefer a dest-linked fallback; otherwise build dest into BUILD_DIR.
-if [[ -x $BUILD_DIR/gprn ]] && dest_rgmin_enabled "$BUILD_DIR"; then
+# An existing gprn without rgmin is the in-tree INLA BFGS arm (w486).
+# Prefer a rg-linked fallback; otherwise build rgmin into BUILD_DIR.
+if [[ -x $BUILD_DIR/gprn ]] && rgmin_enabled "$BUILD_DIR"; then
   :
-elif [[ -x build-slate-real/gprn ]] && dest_rgmin_enabled build-slate-real; then
+elif [[ -x build-slate-real/gprn ]] && rgmin_enabled build-slate-real; then
   BUILD_DIR=build-slate-real
-elif [[ -x build-local-readcon-release/gprn ]] && dest_rgmin_enabled build-local-readcon-release; then
+elif [[ -x build-local-readcon-release/gprn ]] && rgmin_enabled build-local-readcon-release; then
   BUILD_DIR=build-local-readcon-release
 else
-  echo "No dest-linked gprn; meson setup $BUILD_DIR with -Duse_rgmin=enabled" >&2
+  echo "No rg-linked gprn; meson setup $BUILD_DIR with -Duse_rgmin=enabled" >&2
   if [[ -d subprojects/rgmin/.git ]]; then
     rev=$(grep -oE 'revision = [0-9a-f]{40}' subprojects/rgmin.wrap | awk '{print $3}')
     url=$(grep -oE 'url = [^ ]+' subprojects/rgmin.wrap | awk '{print $3}')

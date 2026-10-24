@@ -137,7 +137,7 @@ typedef enum {
  * order (eOn Matrix3d is RowMajor). is_fixed may be NULL (all free) or
  * n_atoms (1 = fixed atom). mode may be NULL; required for
  * kind=saddle (3*n_atoms). image_ids may be NULL; dest run/step
- * emits dest path[] slots on the surface request (pointer identity)
+ * emits eOn path[] slots on the surface request (pointer identity)
  * and does not read this field. masses may be NULL (each atom mass
  * 1.0) or n_atoms (amu); readers honor masses only when
  * version.minor >= 1. For kind=NEB, n_images must equal
@@ -232,7 +232,7 @@ EON_RELAX_API int eon_relax_last_error(const EonRelaxEngine *eng);
  * the caller frame. Endpoint minimization stays with the host
  * (NudgedElasticBand::compute does not minimize endpoints).
  * surface may not be NULL. Kind is bound at create (NULL config =>
- * NEB). Returns eon_relax_rc_t; on 0, out->status is the dest NEB
+ * NEB). Returns eon_relax_rc_t; on 0, out->status is the eOn NEB
  * or saddle table.
  */
 EON_RELAX_API int eon_relax_run(EonRelaxEngine *eng, eon_relax_band_t *band,

@@ -24,7 +24,7 @@
 #endif
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ml/TrustRadius.h"
-#include "../../../gpr/neb/DestMinMode.h"
+#include "../../../gpr/neb/RgMinMode.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -220,20 +220,20 @@ void applyProductionNebGPDefaults(gpr::InputParameters& params, bool use_prune)
 #endif
 
 // Split from GPNEBTest.cpp for reviewability; behavior unchanged.
-TEST(OCINEBControllerTest, DestMinModeDimerDefaultsOffAndIsDimerKind)
+TEST(OCINEBControllerTest, RgMinModeDimerDefaultsOffAndIsDimerKind)
 {
     gpr::neb::OCINEBConfig cfg;
-    EXPECT_FALSE(cfg.dest_minmode_dimer);
-    EXPECT_EQ(gpr::neb::DestMinMode::kOciBurstKind,
-              gpr::neb::DestMinMode::Kind::Dimer);
-    EXPECT_NE(gpr::neb::DestMinMode::kOciBurstKind,
-              gpr::neb::DestMinMode::Kind::Lanczos);
+    EXPECT_FALSE(cfg.rg_minmode_dimer);
+    EXPECT_EQ(gpr::neb::RgMinMode::kOciBurstKind,
+              gpr::neb::RgMinMode::Kind::Dimer);
+    EXPECT_NE(gpr::neb::RgMinMode::kOciBurstKind,
+              gpr::neb::RgMinMode::Kind::Lanczos);
     std::ifstream in("gpr/neb/OCINEBController.cpp");
     if (!in.good()) GTEST_SKIP() << "OCINEBController.cpp not at source root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
-    EXPECT_NE(src.find("DestMinMode::kOciBurstKind"), std::string::npos);
-    EXPECT_NE(src.find("dest_minmode_dimer"), std::string::npos);
+    EXPECT_NE(src.find("RgMinMode::kOciBurstKind"), std::string::npos);
+    EXPECT_NE(src.find("rg_minmode_dimer"), std::string::npos);
 }
 
 TEST(OCINEBControllerTest, HandoffRequiresSeededThresholdAndPosteriorConfidence)

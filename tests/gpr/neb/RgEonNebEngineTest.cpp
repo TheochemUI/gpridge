@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "../../../gpr/neb/DestEonNebEngine.h"
+#include "../../../gpr/neb/RgEonNebEngine.h"
 #include "../../../gpr/neb/EonRelaxClient.h"
 #include "../../../gpr/neb/GPNEB.h"
 
@@ -180,46 +180,46 @@ bool tryLoadDest(gpr::neb::EonRelaxClient*& out, std::string& why)
 
 }  // namespace
 
-TEST(DestEonNebEngineTest, ProductionGpnebIsDestLbfgsForbidsDestEon)
+TEST(RgEonNebEngineTest, ProductionGpnebIsRgLbfgsForbidsRgEon)
 {
-    // Dest eOn NEB stays opt-in. dest L-BFGS is the USE_RGMIN
+    // eOn NEB stays opt-in. rgmin L-BFGS is the USE_RGMIN
     // production default; InternalLbfgs remains the parity harness.
     std::ifstream in("gpr/neb/GPNEB.cpp");
     ASSERT_TRUE(in.good()) << "cannot read gpr/neb/GPNEB.cpp from meson "
                               "project_source_root workdir";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
-    EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
+    EXPECT_NE(src.find("RgLbfgsEngine rg_lbfgs_engine"), std::string::npos);
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"),
               std::string::npos);
-    EXPECT_EQ(src.find("DestEonNebEngine"), std::string::npos);
+    EXPECT_EQ(src.find("RgEonNebEngine"), std::string::npos);
 }
 
-TEST(DestEonNebEngineTest, AppliesTrialThroughStepPositions)
+TEST(RgEonNebEngineTest, AppliesTrialThroughStepPositions)
 {
-    std::ifstream in("gpr/neb/DestEonNebEngine.h");
-    ASSERT_TRUE(in.good()) << "cannot read gpr/neb/DestEonNebEngine.h from "
+    std::ifstream in("gpr/neb/RgEonNebEngine.h");
+    ASSERT_TRUE(in.good()) << "cannot read gpr/neb/RgEonNebEngine.h from "
                               "meson project_source_root workdir";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("objective.stepPositions(before"), std::string::npos)
-        << "dest eOn trial x must go through host stepPositions";
+        << "eOn trial x must go through host stepPositions";
     EXPECT_EQ(src.find("setPositions(after)"), std::string::npos)
-        << "dest eOn must not plant raw dest trial x";
+        << "eOn must not plant raw rgmin trial x";
 }
 
-TEST(DestEonNebEngineTest, IsBandRelaxationEngine)
+TEST(RgEonNebEngineTest, IsBandRelaxationEngine)
 {
-    gpr::neb::detail::DestEonNebEngine engine;
+    gpr::neb::detail::RgEonNebEngine engine;
     gpr::neb::detail::BandRelaxationEngine* base = &engine;
     EXPECT_EQ(base->iteration(), 0);
     base->reset();
     EXPECT_EQ(base->historySize(), 0);
 }
 
-TEST(DestEonNebEngineTest, BindRefusesAShortBand)
+TEST(RgEonNebEngineTest, BindRefusesAShortBand)
 {
-    gpr::neb::detail::DestEonNebEngine engine;
+    gpr::neb::detail::RgEonNebEngine engine;
     gpr::neb::EonRelaxClient client;
     eon_relax_band_t band{};
     band.n_images = 2;
@@ -227,7 +227,7 @@ TEST(DestEonNebEngineTest, BindRefusesAShortBand)
     EXPECT_FALSE(engine.bind(client, band, harmonicSurface, nullptr));
 }
 
-TEST(DestEonNebEngineTest, OneStepMovesInteriorsAndKeepsEndpoints)
+TEST(RgEonNebEngineTest, OneStepMovesInteriorsAndKeepsEndpoints)
 {
     gpr::neb::EonRelaxClient* client = nullptr;
     std::string why;
@@ -249,7 +249,7 @@ TEST(DestEonNebEngineTest, OneStepMovesInteriorsAndKeepsEndpoints)
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
-    gpr::neb::detail::DestEonNebEngine engine;
+    gpr::neb::detail::RgEonNebEngine engine;
     ASSERT_TRUE(engine.bind(*client, band, twoAtomPerpWellSurface, &ctx));
     InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 6, 30));
     ASSERT_TRUE(engine.step(interiors, 0.2));
@@ -262,7 +262,7 @@ TEST(DestEonNebEngineTest, OneStepMovesInteriorsAndKeepsEndpoints)
     EXPECT_FALSE(ctx.image_ids.empty());
 }
 
-TEST(DestEonNebEngineTest, ResetReinitializesTheDestStepper)
+TEST(RgEonNebEngineTest, ResetReinitializesTheRgStepper)
 {
     gpr::neb::EonRelaxClient* client = nullptr;
     std::string why;
@@ -281,7 +281,7 @@ TEST(DestEonNebEngineTest, ResetReinitializesTheDestStepper)
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
-    gpr::neb::detail::DestEonNebEngine engine;
+    gpr::neb::detail::RgEonNebEngine engine;
     ASSERT_TRUE(engine.bind(*client, band, harmonicSurface, &ctx));
     InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 3, 15));
     ASSERT_TRUE(engine.step(interiors, 0.2));
@@ -355,7 +355,7 @@ void copyBandIntoPath(gpr::neb::NEBPath& path, const std::vector<double>& pos,
     }
 }
 
-TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
+TEST(RgEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
 {
     gpr::neb::EonRelaxClient* client = nullptr;
     std::string why;
@@ -408,25 +408,25 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
-    gpr::neb::detail::DestEonNebEngine dest;
+    gpr::neb::detail::RgEonNebEngine dest;
     ASSERT_TRUE(dest.bind(*client, band, twoAtomPerpWellSurface, &ctx));
     InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(
         pos.data() + 6, (n_images - 2) * 3 * n_atoms));
-    gpr::neb::NEBPath dest_view(init, fin, n_interiors, spring);
-    std::vector<AcquireRec> dest_seq;
+    gpr::neb::NEBPath rg_view(init, fin, n_interiors, spring);
+    std::vector<AcquireRec> rg_seq;
     std::vector<std::string> band_e;
     for (int k = 0; k < 3; ++k) {
         ASSERT_TRUE(dest.step(interiors, 0.2));
-        copyBandIntoPath(dest_view, pos, n_images);
-        applyTwoAtomPerpWell(dest_view);
-        dest_view.enableClimbingImage();
-        dest_seq.push_back(recordAcquire(dest_view));
+        copyBandIntoPath(rg_view, pos, n_images);
+        applyTwoAtomPerpWell(rg_view);
+        rg_view.enableClimbingImage();
+        rg_seq.push_back(recordAcquire(rg_view));
         std::string snap;
-        for (int im = 0; im < dest_view.numImages(); ++im) {
+        for (int im = 0; im < rg_view.numImages(); ++im) {
             snap += " h" + std::to_string(im) + "=" +
                     std::to_string(host_path.image(im).energy);
             snap += " d" + std::to_string(im) + "=" +
-                    std::to_string(dest_view.image(im).energy);
+                    std::to_string(rg_view.image(im).energy);
         }
         band_e.push_back(std::move(snap));
     }
@@ -436,16 +436,16 @@ TEST(DestEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
     EXPECT_GT(moved, 1e-6) << "dest last_status=" << dest.lastStatus()
                            << " dest max_force=" << dest.lastMaxForce()
                            << " surface_calls=" << ctx.calls;
-    ASSERT_EQ(host_seq.size(), dest_seq.size());
+    ASSERT_EQ(host_seq.size(), rg_seq.size());
     for (std::size_t i = 0; i < host_seq.size(); ++i) {
-        EXPECT_EQ(host_seq[i].arm, dest_seq[i].arm)
+        EXPECT_EQ(host_seq[i].arm, rg_seq[i].arm)
             << "step " << i << band_e[i];
-        EXPECT_EQ(host_seq[i].image, dest_seq[i].image)
+        EXPECT_EQ(host_seq[i].image, rg_seq[i].image)
             << "step " << i << band_e[i];
     }
 }
 
-TEST(DestEonNebEngineTest, HostRetractsDestTrial)
+TEST(RgEonNebEngineTest, HostRetractsRgTrial)
 {
     class Retract : public InteriorBand {
     public:
@@ -501,16 +501,16 @@ TEST(DestEonNebEngineTest, HostRetractsDestTrial)
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
-    gpr::neb::detail::DestEonNebEngine engine;
+    gpr::neb::detail::RgEonNebEngine engine;
     ASSERT_TRUE(engine.bind(*client, band, twoAtomPerpWellSurface, &ctx));
     Retract interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 6, 30));
     ASSERT_TRUE(engine.step(interiors, 0.2));
     EXPECT_FALSE(interiors.wrote_raw_dest_trial)
-        << "dest eOn planted unretracted dest trial x";
+        << "eOn planted unretracted rgmin trial x";
     EXPECT_GE(interiors.step_calls, 1);
 }
 
-TEST(DestEonNebEngineTest, FailedRefreshRestoresPreStepInteriors)
+TEST(RgEonNebEngineTest, FailedRefreshRestoresPreStepInteriors)
 {
     gpr::neb::EonRelaxClient* client = nullptr;
     std::string why;
@@ -529,7 +529,7 @@ TEST(DestEonNebEngineTest, FailedRefreshRestoresPreStepInteriors)
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
-    gpr::neb::detail::DestEonNebEngine engine;
+    gpr::neb::detail::RgEonNebEngine engine;
     ASSERT_TRUE(engine.bind(*client, band, twoAtomPerpWellSurface, &ctx));
     FailRefreshBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 6, 30));
     const Eigen::VectorXd before = interiors.positions();
@@ -542,7 +542,7 @@ TEST(DestEonNebEngineTest, FailedRefreshRestoresPreStepInteriors)
         EXPECT_DOUBLE_EQ(pos[i], band_before[i]);
 }
 
-TEST(DestEonNebEngineTest, StepAppliesHostAtomMaxmove)
+TEST(RgEonNebEngineTest, StepAppliesHostAtomMaxmove)
 {
     gpr::neb::EonRelaxClient* client = nullptr;
     std::string why;
@@ -561,7 +561,7 @@ TEST(DestEonNebEngineTest, StepAppliesHostAtomMaxmove)
     band.atomic_nrs = z.data();
     band.boxes = boxes.data();
     HarmonicCtx ctx;
-    gpr::neb::detail::DestEonNebEngine engine;
+    gpr::neb::detail::RgEonNebEngine engine;
     ASSERT_TRUE(engine.bind(*client, band, twoAtomPerpWellSurface, &ctx));
     InteriorBand interiors(Eigen::Map<Eigen::VectorXd>(pos.data() + 6, 30));
     const Eigen::VectorXd before = interiors.positions();
@@ -576,7 +576,7 @@ TEST(DestEonNebEngineTest, StepAppliesHostAtomMaxmove)
     }
 }
 
-TEST(DestEonNebEngineTest, ClientStepRefusesAChangedSurface)
+TEST(RgEonNebEngineTest, ClientStepRefusesAChangedSurface)
 {
     gpr::neb::EonRelaxClient* client = nullptr;
     std::string why;

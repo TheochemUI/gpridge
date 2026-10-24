@@ -9,7 +9,7 @@
 
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires dest rgmin include/rgmin.h"
+#error "USE_RGMIN requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
@@ -29,7 +29,7 @@
 
 namespace funcmin {
 
-/// Gradient-only dest rgmin session on the same MAP objective the
+/// Gradient-only rgmin session on the same MAP objective the
 /// in-tree SCG minimises. The solver axis is rgmin::optimize::Method.
 /// The C ABI is the hourglass; this class drives the RAII wrap.
 /// RgminScg stays separate: rgmin_minimize_scg takes SCG parameters

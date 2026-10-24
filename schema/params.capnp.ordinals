@@ -176,7 +176,7 @@ NebLbfgs.sketchHistory @7 Int32
 NebLbfgs.sketchSeed @8 UInt64
 NebMmf.angleTol @5 Float64
 NebMmf.ciStabilityCount @4 Int64
-NebMmf.destMinmodeDimer @13 Bool
+NebMmf.rgMinmodeDimer @13 Bool
 NebMmf.evalImage1 @9 Bool
 NebMmf.imspeSoftThreshold @12 Float64
 NebMmf.keepImproving @11 Bool

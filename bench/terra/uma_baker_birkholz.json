@@ -1,7 +1,7 @@
 {
   "force_tolerance": 0.0514221,
   "identity_energy_tolerance": 0.05,
-  "band_engine": "dest-lbfgs",
+  "band_engine": "rg-lbfgs",
   "band_hyper_mode": "scg",
   "band_images": 18,
   "band_max_iterations": 1000,

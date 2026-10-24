@@ -85,15 +85,15 @@ class AcquisitionType(IntEnum):
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
 
-    Production default is DestLbfgs when dest rgmin is linked, else
-    InternalLbfgs. DestFire is dest rgmin FIRE2. DestRgsaddle is dest
+    Production default is RgLbfgs when rgmin is linked, else
+    InternalLbfgs. RgFire is rgmin FIRE2. Rgsaddle is dest
     rgsaddle when rgsaddle_library loads.
     """
 
     InternalLbfgs: BandEngineKind
-    DestLbfgs: BandEngineKind
-    DestFire: BandEngineKind
-    DestRgsaddle: BandEngineKind
+    RgLbfgs: BandEngineKind
+    RgFire: BandEngineKind
+    Rgsaddle: BandEngineKind
 
 # ---------- NEB path steps (nanobind; pyeonclient-style) ------------
 
@@ -501,7 +501,7 @@ class OCINEBConfig:
     """Configuration for the low-level OCINEB dimer-burst phase."""
 
     use_mmf: bool
-    dest_minmode_dimer: bool
+    rg_minmode_dimer: bool
     trigger_force: float
     trigger_factor: float
     max_steps: int

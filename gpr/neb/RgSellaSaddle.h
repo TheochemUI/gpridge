@@ -2,34 +2,34 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#ifndef GPR_NEB_DEST_SELLA_MIN_H_
-#define GPR_NEB_DEST_SELLA_MIN_H_
+#ifndef GPR_NEB_RG_SELLA_SADDLE_H_
+#define GPR_NEB_RG_SELLA_SADDLE_H_
 
 #include <cstdint>
 #include <vector>
 
-#include "DestRgsaddleClient.h"
+#include "RgsaddleClient.h"
 
 namespace gpr {
 namespace neb {
 
-/// Dest SellaMin settle on a host surface (ActiveGP via
-/// activeGpRgsaddleSurface). Product-side roll-down after IRC.
-class DestSellaMin {
+/// Dest SellaSaddle (P-RFO) on a host surface (ActiveGP via
+/// activeGpRgsaddleSurface). Opt-in order-1 search.
+class RgSellaSaddle {
 public:
-    DestSellaMin() = default;
-    ~DestSellaMin()
+    RgSellaSaddle() = default;
+    ~RgSellaSaddle()
     {
         release();
     }
-    DestSellaMin(const DestSellaMin&) = delete;
-    DestSellaMin& operator=(const DestSellaMin&) = delete;
+    RgSellaSaddle(const RgSellaSaddle&) = delete;
+    RgSellaSaddle& operator=(const RgSellaSaddle&) = delete;
 
-    bool bind(DestRgsaddleClient& client, int64_t n_atoms,
+    bool bind(RgsaddleClient& client, int64_t n_atoms,
               const double* position, const double* masses, double force_tol,
-              int32_t force_gate = 2)
+              int32_t force_gate = 2, int64_t order = 1)
     {
-        if (!client.loaded() || n_atoms < 1 || position == nullptr ||
+        if (!client.hasSellaSaddle() || n_atoms < 1 || position == nullptr ||
             masses == nullptr) {
             return false;
         }
@@ -38,17 +38,17 @@ public:
             force_gate > RGSADDLE_FORCE_MAX_ATOM) {
             return false;
         }
-        rgsaddle_sella_min_config_t cfg{};
+        rgsaddle_sella_saddle_config_t cfg{};
         cfg.version.major = RGSADDLE_ABI_MAJOR;
         cfg.version.minor = 0;
         cfg.delta = 0.1;
         cfg.force_tol = force_tol > 0.0 ? force_tol : 1e-3;
         cfg.force_gate = static_cast<rgsaddle_force_gate_t>(force_gate);
-        sess_ = client.sellaMinCreate(&cfg, n_atoms, position, masses);
+        cfg.order = order > 0 ? order : 1;
+        sess_ = client.sellaSaddleCreate(&cfg, n_atoms, position, masses);
         if (sess_ == nullptr) return false;
         client_ = &client;
         n_atoms_ = n_atoms;
-        pos_.assign(static_cast<std::size_t>(3 * n_atoms), 0.0);
         return true;
     }
 
@@ -57,14 +57,14 @@ public:
     {
         if (client_ == nullptr || sess_ == nullptr || surface == nullptr)
             return false;
-        return client_->sellaMinStep(sess_, surface, user, &report) == 0;
+        return client_->sellaSaddleStep(sess_, surface, user, &report) == 0;
     }
 
     bool position(double* out)
     {
         if (client_ == nullptr || sess_ == nullptr || out == nullptr)
             return false;
-        return client_->sellaMinPosition(sess_, out) == 0;
+        return client_->sellaSaddlePosition(sess_, out) == 0;
     }
 
     [[nodiscard]] int64_t nAtoms() const noexcept
@@ -76,15 +76,14 @@ private:
     void release()
     {
         if (client_ != nullptr && sess_ != nullptr)
-            client_->sellaMinFree(sess_);
+            client_->sellaSaddleFree(sess_);
         sess_ = nullptr;
         client_ = nullptr;
     }
 
-    DestRgsaddleClient* client_ = nullptr;
-    DestRgsaddleClient::SellaMin sess_ = nullptr;
+    RgsaddleClient* client_ = nullptr;
+    RgsaddleClient::SellaSaddle sess_ = nullptr;
     int64_t n_atoms_ = 0;
-    std::vector<double> pos_;
 };
 
 }  // namespace neb

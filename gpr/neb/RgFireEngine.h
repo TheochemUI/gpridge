@@ -2,14 +2,14 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#ifndef GPR_NEB_DEST_FIRE_ENGINE_H_
-#define GPR_NEB_DEST_FIRE_ENGINE_H_
+#ifndef GPR_NEB_RG_FIRE_ENGINE_H_
+#define GPR_NEB_RG_FIRE_ENGINE_H_
 
 #ifdef USE_RGMIN
 
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires dest rgmin include/rgmin.h"
+#error "USE_RGMIN requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
@@ -26,24 +26,24 @@ namespace gpr {
 namespace neb {
 namespace detail {
 
-/// BandRelaxationEngine over dest rgmin FIRE 2.0.
+/// BandRelaxationEngine over rgmin FIRE 2.0.
 ///
-/// dest FIRE search produces the dest FIRE2 displacement (Guénolé
+/// rgmin FIRE search produces the dest FIRE2 displacement (Guénolé
 /// 2020: mix, adapt, then semi-implicit Euler). Host stepPositions
-/// applies that dest-atom-clipped displacement so geodesic /
+/// applies that rg-atom-clipped displacement so geodesic /
 /// inactive-image / min-distance retraction stay on the host. dest
 /// FIRE velocity is then the host-retracted plant / dest dt, so dest
 /// FIRE velocity and host x live on the same geometry. dest never
-/// records dest_trial - origin against a retracted host plant.
-/// Production gpNEB constructs DestLbfgsEngine when USE_RGMIN;
+/// records rg_trial - origin against a retracted host plant.
+/// Production gpNEB constructs RgLbfgsEngine when USE_RGMIN;
 /// select this engine at the BandRelaxationEngine seam.
-class DestFireEngine final : public BandRelaxationEngine {
+class RgFireEngine final : public BandRelaxationEngine {
 public:
-    DestFireEngine() = default;
-    ~DestFireEngine() override = default;
+    RgFireEngine() = default;
+    ~RgFireEngine() override = default;
 
-    DestFireEngine(const DestFireEngine&) = delete;
-    DestFireEngine& operator=(const DestFireEngine&) = delete;
+    RgFireEngine(const RgFireEngine&) = delete;
+    RgFireEngine& operator=(const RgFireEngine&) = delete;
 
     void reset() override
     {
@@ -78,7 +78,7 @@ public:
         Eigen::VectorXd dir;
         if (!(max_move > 0.0) || !std::isfinite(max_move)) {
             // Host Internal L-BFGS limitBandMotion returns Zero
-            // (GPNEB.cpp). dest FIRE has no dest-maxmove no-clip
+            // (GPNEB.cpp). rgmin FIRE has no rg-maxmove no-clip
             // sentinel: a non-positive or non-finite cap must not
             // take the unclipped dest FIRE2 displacement.
             dir = Eigen::VectorXd::Zero(pos.size());
@@ -107,7 +107,7 @@ public:
             restore(snap);
             return false;
         }
-        // dest FIRE velocity lives on the host-retracted plant.
+        // rgmin FIRE velocity lives on the host-retracted plant.
         const Eigen::VectorXd host_dx = objective.difference(next, pos);
         if (host_dx.size() != pos.size() || !host_dx.allFinite() ||
             !(dt_ > 0.0) || !std::isfinite(dt_)) {
@@ -248,4 +248,4 @@ private:
 }  // namespace gpr
 
 #endif /* USE_RGMIN */
-#endif /* GPR_NEB_DEST_FIRE_ENGINE_H_ */
+#endif /* GPR_NEB_RG_FIRE_ENGINE_H_ */

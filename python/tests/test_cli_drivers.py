@@ -247,7 +247,7 @@ def test_gprn_production_baker_board_cli_args():
     assert "acquisition=maxvariance" in lowered or "maxvariance" in lowered
     assert "model_profile=gprd_zbl" in lowered
     assert "use_mmf=false" in lowered
-    assert "dest_minmode_dimer=false" in lowered
+    assert "rg_minmode_dimer=false" in lowered
     assert "n_images=8" in lowered or "nimages=8" in lowered
     assert "quiet=true" in lowered
     assert "verbose=false" in lowered

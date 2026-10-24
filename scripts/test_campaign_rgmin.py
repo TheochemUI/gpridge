@@ -50,7 +50,7 @@ def main() -> int:
         for line in missing:
             print(f"  {line}", file=sys.stderr)
         return 1
-    print("test_campaign_dest_rgmin: ok")
+    print("test_campaign_rgmin: ok")
     return 0
 
 
