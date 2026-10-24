@@ -145,10 +145,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
   feasibleInitial.front()*=radius/initialRadius;
   auto state=measure(feasibleInitial);if(retain)retain(state);
   const double frequency=omega.trace()/state.path.front().size();
-  // Multiplication by a fixed well frequency converts the cut momentum
-  // residual to the mass-weighted force units of every other node.
-  auto forceNorm=[&](const auto& e){double norm=frequency*e.residual.front().norm();
-    for(std::size_t j=1;j<e.residual.size();++j)norm=std::hypot(norm,e.residual[j].norm());return norm;};
+  // The merit scales each independent boundary, transverse-force, mesh and
+  // turning-energy equation by its own physical tolerance.
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
     // Momentum and radius have separate physical tolerances. Their merit
     // uses each trial's tangent frame so a rotated angular residual cannot
@@ -170,7 +168,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
       norm=std::hypot(norm,(e.residual.back()-along*tangent).norm()/options.forceTolerance);
       return std::hypot(norm,along*chord.norm()/options.energyTolerance);
     };
-    const double initialFrameNorm=frameNorm(state),initialForceNorm=forceNorm(state.evaluation);
+    const double initialFrameNorm=frameNorm(state);
     auto attempt=[&](const std::vector<V>& step,std::size_t maximumBacktracks){
       double maximum=0;for(const auto& value:step)maximum=std::max(maximum,value.norm());
       double scale=maximum>options.maximumStep?options.maximumStep/maximum:1.;
@@ -183,7 +181,7 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
         for(std::size_t j=0;j<q.size();++j)displacement=std::max(displacement,(q[j]-state.path[j]).norm());
         if(displacement>options.maximumStep*(1+1e-12))continue;
         try{auto next=measure(q);if((state.evaluation.tailPointsOutward&&!next.evaluation.tailPointsOutward)||(state.evaluation.turningPointsInward&&!next.evaluation.turningPointsInward))continue;
-          if(next.converged||(frameNorm(next)<initialFrameNorm&&forceNorm(next.evaluation)<initialForceNorm)){
+          if(next.converged||frameNorm(next)<initialFrameNorm){
             next.acceptedSteps=state.acceptedSteps+1;state=std::move(next);if(retain)retain(state);return true;}}
         catch(const std::domain_error&){continue;}
       }
