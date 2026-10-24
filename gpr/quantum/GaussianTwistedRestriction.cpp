@@ -4,8 +4,10 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <limits>
 #include <numbers>
+#include <sstream>
 
 namespace gpr::quantum::gaussian {
 namespace {
@@ -70,9 +72,14 @@ TwistedRestrictedResult restrictedTraceDeterminant(
   Matrix schur = endpoint-correction;
   const double reductionDimension = static_cast<double>(open.interiorDimension()+d+k);
   const double tolerance = 64 * eps * reductionDimension * (magnitude(endpoint)+magnitude(correction));
-  if (!schur.allFinite() || !std::isfinite(tolerance) ||
-      magnitude(schur-schur.transpose()) > tolerance)
-    throw std::runtime_error("Restricted twisted border exceeds arithmetic roundoff");
+  const double asymmetry = magnitude(schur-schur.transpose());
+  if (!schur.allFinite() || !std::isfinite(tolerance) || asymmetry > tolerance) {
+    std::ostringstream message;
+    message << "Restricted twisted border exceeds arithmetic roundoff (asymmetry="
+            << std::scientific << std::setprecision(17) << asymmetry << ", tolerance="
+            << tolerance << ", reduction_dimension=" << reductionDimension << ')';
+    throw std::runtime_error(message.str());
+  }
   schur = (.5*schur+.5*schur.transpose()).eval();
   Eigen::SelfAdjointEigenSolver<Matrix> eig(schur);
   if (eig.info() != Eigen::Success || !eig.eigenvalues().allFinite())
