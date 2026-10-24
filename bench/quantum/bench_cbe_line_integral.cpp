@@ -204,11 +204,14 @@ int main(int argc, char** argv)
                 "[--nodes=10,20,40] [--fit-sites=64] [--maximum-outer=64] "
                 "[--time-step-scale=1] [--seed-temperature=180|150] "
                 "[--methods=native|gpridge|both] [--maximum-native-iterations=20000] "
-                "[--geometric-forces=false|true] [--acquisition=all-images|one-point]");
+                "[--geometric-forces=false|true] [--acquisition=all-images|one-point] "
+                "[--contour-energy-Ha=E]");
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
         std::size_t fitSites = 64, maximumOuter = 64, maximumNative = 20000;
         double timeStepScale = 1.;
+        double contourEnergyOverride = 0.;
+        bool hasContourEnergyOverride = false;
         std::string seedTemperature = "180", methodSelection = "both";
         std::string acquisition = "all-images";
         bool geometricForces = false;
@@ -221,6 +224,10 @@ int main(int argc, char** argv)
             else if (key == "--fit-sites") fitSites = std::stoul(value);
             else if (key == "--maximum-outer") maximumOuter = std::stoul(value);
             else if (key == "--time-step-scale") timeStepScale = std::stod(value);
+            else if (key == "--contour-energy-Ha") {
+                contourEnergyOverride = std::stod(value);
+                hasContourEnergyOverride = true;
+            }
             else if (key == "--seed-temperature") seedTemperature = value;
             else if (key == "--methods") methodSelection = value;
             else if (key == "--acquisition") acquisition = value;
@@ -235,7 +242,8 @@ int main(int argc, char** argv)
                 while (std::getline(input, count, ',')) spatialCounts.push_back(std::stoul(count));
             } else throw std::invalid_argument("Unknown spatial benchmark option: " + key);
         }
-        if (!(timeStepScale > 0) || !std::isfinite(timeStepScale) || !maximumNative ||
+        if (!(timeStepScale > 0) || !std::isfinite(timeStepScale) ||
+            (hasContourEnergyOverride && !std::isfinite(contourEnergyOverride)) || !maximumNative ||
             (acquisition!="all-images"&&acquisition!="one-point") ||
             (seedTemperature != "180" && seedTemperature != "150") ||
             (methodSelection != "both" && methodSelection != "native" && methodSelection != "gpridge"))
@@ -345,12 +353,18 @@ int main(int argc, char** argv)
         report["target_preparation_energy_calls"] = oracle->energyCalls() - targetEnergies;
         if (!report["target_reference"]["qualified"].get<bool>())
             throw std::runtime_error("The150 K reference fails native stationarity or collapse checks");
-        const double energy = target.values.front().energy;
+        const double finiteRingEndBeadEnergy = target.values.front().energy;
+        const double energy = hasContourEnergyOverride ? contourEnergyOverride :
+                                                         finiteRingEndBeadEnergy;
         const double otherEnergy = target.values[independentBeads - 1].energy;
         report["contour"] = {
-            {"construction", "native V at target full-ring frame0; explicit finite-ring end-bead convention"},
-            {"energy_Ha", energy}, {"opposite_end_bead_energy_Ha", otherEnergy},
-            {"end_bead_energy_difference_Ha", energy - otherEnergy},
+            {"construction", hasContourEnergyOverride ? "explicit contour-energy override" :
+                "native V at target full-ring frame0; explicit finite-ring end-bead convention"},
+            {"energy_Ha", energy}, {"finite_ring_end_bead_energy_Ha", finiteRingEndBeadEnergy},
+            {"explicit_contour_energy_override", hasContourEnergyOverride},
+            {"opposite_end_bead_energy_Ha", otherEnergy},
+            {"finite_ring_end_bead_energy_difference_Ha", finiteRingEndBeadEnergy - otherEnergy},
+            {"contour_energy_minus_opposite_end_bead_energy_Ha", energy - otherEnergy},
             {"continuum_turning_energy_asserted", false},
             {"target_temperature_asserted_from_contour", false},
             {"phase", "bond-centred reflection; both end beads are half a discrete time step from the turning plane"}};
