@@ -48,7 +48,8 @@ inline std::size_t selectNextRateWeightedHessianSite(
     const std::vector<double>& phase,const std::vector<PathHessianMatrix>& logRateGradients,
     const std::vector<PathHessianMatrix>& observedResiduals,
     const std::vector<std::size_t>& selected,double lengthScale,double maximumArcGap=0.0,
-    double diagonalNoise=1e-8) {
+    double diagonalNoise=1e-8,double* posteriorLogRateVarianceOut=nullptr,
+    double* maximumVarianceReductionOut=nullptr) {
     const std::size_t n=phase.size(),m=selected.size();
     if(n<2||logRateGradients.size()!=n||observedResiduals.size()!=n||!m||
        maximumArcGap<0||!std::isfinite(maximumArcGap)||!(diagonalNoise>0)||!std::isfinite(diagonalNoise))
@@ -94,6 +95,19 @@ inline std::size_t selectNextRateWeightedHessianSite(
     const Eigen::MatrixXd posterior=prior-
         allToSelected*factor.solve(allToSelected.transpose());
     const Eigen::MatrixXd posteriorSymmetric=(.5*posterior+.5*posterior.transpose()).eval();
+    // Linearizing log(kappa) gives independent component influences g_ab and
+    // posterior path covariance P; its variance is sum_ab sigma_ab^2 g_ab^T P g_ab.
+    // Off-diagonal Hessian entries contribute both symmetric rate derivatives.
+    double posteriorLogRateVariance=0.;
+    for(Eigen::Index a=0;a<d;++a)for(Eigen::Index b=a;b<d;++b){
+        Eigen::VectorXd influence(n);
+        for(std::size_t j=0;j<n;++j)
+            influence[j]=a==b?logRateGradients[j](a,b):
+                logRateGradients[j](a,b)+logRateGradients[j](b,a);
+        const double componentVariance=influence.dot(posteriorSymmetric*influence);
+        posteriorLogRateVariance+=residualScale[a*d+b]*std::max(0.,componentVariance);
+    }
+    if(posteriorLogRateVarianceOut)*posteriorLogRateVarianceOut=posteriorLogRateVariance;
     std::vector<bool> used(n,false);for(const auto i:selected)used.at(i)=true;
     std::vector<std::size_t> ordered=selected;
     std::sort(ordered.begin(),ordered.end(),[&](std::size_t a,std::size_t b){return phase[a]<phase[b];});
@@ -142,6 +156,7 @@ inline std::size_t selectNextRateWeightedHessianSite(
         if(score>bestScore){bestScore=score;best=candidate;}
     }
     if(best==n)throw std::runtime_error("No unmeasured periodic Hessian site remains");
+    if(maximumVarianceReductionOut)*maximumVarianceReductionOut=bestScore;
     return best;
 }
 
