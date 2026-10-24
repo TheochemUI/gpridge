@@ -147,6 +147,39 @@ Vector Factorization::solve(const Vector &rhs) const {
   return result;
 }
 
+Matrix Factorization::solve(const Matrix &rhs) const {
+  if (rhs.rows() != interiorDimension() || !rhs.cols() || !rhs.allFinite())
+    throw std::invalid_argument("Invalid block-nodal right-hand side");
+  Matrix result = rhs;
+  for (std::size_t i = 1; i < pivots_.size(); ++i)
+    result.middleRows(i * dimension_, dimension_) -= offDiagonal_[i - 1].transpose() *
+      pivots_[i - 1].solve(result.middleRows((i - 1) * dimension_, dimension_));
+  for (std::size_t k = pivots_.size(); k > 0; --k) {
+    const std::size_t i = k - 1;
+    Matrix block = result.middleRows(i * dimension_, dimension_);
+    if (i + 1 < pivots_.size())
+      block -= offDiagonal_[i] * result.middleRows((i + 1) * dimension_, dimension_);
+    result.middleRows(i * dimension_, dimension_) = pivots_[i].solve(block);
+  }
+  if (!result.allFinite()) throw std::overflow_error("Nonfinite block Schur solve");
+  return result;
+}
+
+std::vector<Matrix> Factorization::inverseDiagonalBlocks() const {
+  if (pivots_.empty()) return {};
+  const Matrix identity = Matrix::Identity(dimension_, dimension_);
+  std::vector<Matrix> diagonal(pivots_.size());
+  diagonal.back() = pivots_.back().solve(identity);
+  for (std::size_t k = pivots_.size() - 1; k > 0; --k) {
+    const std::size_t i = k - 1;
+    const Matrix inversePivot = pivots_[i].solve(identity);
+    const Matrix response = inversePivot * offDiagonal_[i];
+    diagonal[i] = inversePivot + response * diagonal[i + 1] * response.transpose();
+    diagonal[i] = (.5 * diagonal[i] + .5 * diagonal[i].transpose()).eval();
+  }
+  return diagonal;
+}
+
 RestrictedDeterminant Factorization::restrictUnitNormal(const Vector &normal) const {
   if (!normal.size() || normal.size() != interiorDimension() || !normal.allFinite() ||
       std::abs(normal.squaredNorm() - 1) > 128 * eps * normal.size())

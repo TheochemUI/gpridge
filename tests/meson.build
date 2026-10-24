@@ -135,6 +135,8 @@ quantum_standalone = [
     ['twisted_restriction', 'GaussianTwistedRestrictionTest.cpp'],
     ['twisted_covariance', 'GaussianTwistedMultiTest.cpp'],
     ['curvature_rate_influence', 'CurvatureRateInfluenceTest.cpp'],
+    ['restricted_inverse_diagonal_blocks', 'RestrictedInverseDiagonalBlocksTest.cpp'],
+    ['restricted_inverse_diagonal_blocks', 'RestrictedInverseDiagonalBlocksTest.cpp'],
     ['twisted_constraints', 'TwistedConstraintNewtonTest.cpp'],
     ['midpoint_action', 'MidpointTaylorActionTest.cpp'],
 ]

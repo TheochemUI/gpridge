@@ -188,6 +188,55 @@ RestrictedKernelSolution solveRestrictedTraceKernel(
   return result;
 }
 
+RestrictedInverseDiagonalBlocks restrictedTraceInverseDiagonalBlocks(
+    const std::vector<Segment> &segments, const Matrix &orthonormalNormals,
+    const Matrix &twist) {
+  const Factorization open(segments);
+  const Eigen::Index d = open.blockDimension();
+  const Eigen::Index k = orthonormalNormals.cols();
+  const Eigen::Index total = d * static_cast<Eigen::Index>(segments.size());
+  if (segments.size() < 2 || orthonormalNormals.rows() != total || k < 1 || k > total ||
+      !orthonormalNormals.allFinite() ||
+      (orthonormalNormals.transpose() * orthonormalNormals - Matrix::Identity(k, k)).norm() > 1e-10 ||
+      twist.rows() != d || twist.cols() != d || !twist.allFinite())
+    throw std::invalid_argument("Invalid cyclic inverse diagonal-block inputs");
+  const Matrix gram = twist.transpose() * twist;
+  if ((gram - Matrix::Identity(d, d)).norm() >
+      64 * std::numeric_limits<double>::epsilon() * d * std::max(1.0, gram.norm()))
+    throw std::invalid_argument("Twist must be mass-metric orthogonal");
+
+  Matrix border = Matrix::Zero(d + k, d + k);
+  border.topLeftCorner(d, d) = segments.front().A +
+      twist.transpose() * segments.back().rightEndpoint() * twist;
+  border.topRightCorner(d, k) = orthonormalNormals.topRows(d);
+  border.bottomLeftCorner(k, d) = orthonormalNormals.topRows(d).transpose();
+  Matrix coupling = Matrix::Zero(open.interiorDimension(), d + k);
+  coupling.topLeftCorner(d, d) = -segments.front().L.transpose();
+  coupling.bottomLeftCorner(d, d) = -segments.back().L * twist;
+  coupling.rightCols(k) = orthonormalNormals.bottomRows(open.interiorDimension());
+  const Matrix response = open.solve(coupling);
+  border.noalias() -= coupling.transpose() * response;
+  border = (.5 * border + .5 * border.transpose()).eval();
+  Eigen::FullPivLU<Matrix> factor(border);
+  if (!factor.isInvertible()) throw std::runtime_error("Restricted inverse diagonal border is unresolved");
+  const Matrix borderInverse = factor.solve(Matrix::Identity(d + k, d + k));
+  const auto openDiagonal = open.inverseDiagonalBlocks();
+
+  RestrictedInverseDiagonalBlocks result;
+  result.blocks.reserve(segments.size());
+  result.blocks.push_back((.5 * borderInverse.topLeftCorner(d, d) +
+                           .5 * borderInverse.topLeftCorner(d, d).transpose()).eval());
+  for (std::size_t j = 0; j < openDiagonal.size(); ++j) {
+    const Matrix localResponse = response.middleRows(j * d, d);
+    Matrix block = openDiagonal[j] + localResponse * borderInverse * localResponse.transpose();
+    result.blocks.push_back((.5 * block + .5 * block.transpose()).eval());
+  }
+
+  for (const auto &block : result.blocks)
+    if (!block.allFinite()) throw std::runtime_error("Restricted inverse diagonal blocks are nonfinite");
+  return result;
+}
+
 
 RestrictedInverseProjection restrictedTraceInverseProjection(
     const std::vector<Segment> &segments, const Matrix &twist,
