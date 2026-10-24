@@ -59,7 +59,7 @@ static std::vector<M> molecularLogRateHessianGradients(
 }
 
 int main(int argc,char** argv){try{
-    if(argc<8||argc>20)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json] [first|highest-energy-frame] [gp-prefactor=true|false]");
+    if(argc<8||argc>21)throw std::invalid_argument("Expected CBE-library readcon-library geometry temperature nodes new-output-directory amplitude-bohr [mass-force-tolerance] [compare|block] [native|gpridge|saddle-hessian] [GP-fit-sites] [readcon|author-2025] [native-probe-contraction] [dense|sparse] [native-jacobian-refinement=true|false] [reflected|amplitude|amplitude-direct] [initial-ring.json] [first|highest-energy-frame] [gp-prefactor=true|false] [Hessian-fit-sites]");
     const std::string prefactorMethod=argc>=10?argv[9]:"compare";
     const std::string searchMethod=argc>=11?argv[10]:"native";
     const std::size_t fitSites=argc>=12?std::stoul(argv[11]):24;
@@ -71,6 +71,7 @@ int main(int argc,char** argv){try{
     const std::string initialRingFile=argc>=18?argv[17]:"";
     const std::string saddleGuess=argc>=19?argv[18]:"first";
     const std::string gpPrefactorOption=argc>=20?argv[19]:"false";
+    const std::size_t residualHessianSites=argc>=21?std::stoul(argv[20]):20;
     const bool gpPrefactor=gpPrefactorOption=="true";
     if(gpPrefactorOption!="true"&&gpPrefactorOption!="false")
         throw std::invalid_argument("GP Hessian prefactor must be explicitly true or false");
@@ -521,7 +522,7 @@ int main(int argc,char** argv){try{
                 }
                 const auto residualFitStart=std::chrono::steady_clock::now();
                 const auto calibrated=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
-                    hessians,predictedHessians,std::min<std::size_t>(20,solution.physicalPath.size()));
+                    hessians,predictedHessians,std::min<std::size_t>(residualHessianSites,solution.physicalPath.size()));
                 std::optional<double> calibratedLogKappa;
                 if(prefactorMethod=="compare"){
                     const auto calibratedFluctuations=molecularRingFluctuations(
