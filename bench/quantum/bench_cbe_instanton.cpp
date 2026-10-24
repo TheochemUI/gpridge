@@ -501,18 +501,23 @@ int main(int argc,char** argv){try{
                                 largest=std::abs(sensitivity[j](a,a));bead=j;axis=a;
                             }
                     }
-                    const double step=1e-5*scale;
+                    nlohmann::json finiteDifferences=nlohmann::json::array();
                     auto shiftedLogKappa=[&](double displacement){
                         auto shifted=hessians;shifted[bead](axis,axis)+=displacement;
                         const auto ring=molecularBlockFluctuations(solution.physicalPath,masses,shifted,duration);
                         return molecularBlockLogTunnelingFactor(ring,saddle.internalEigenvalues,
                             molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
                     };
-                    const double finiteDifference=(shiftedLogKappa(step)-shiftedLogKappa(-step))/(2*step);
+                    for(const double relativeStep:{1e-3,1e-4,1e-5,1e-6}){
+                        const double step=relativeStep*scale;
+                        const double finiteDifference=(shiftedLogKappa(step)-shiftedLogKappa(-step))/(2*step);
+                        finiteDifferences.push_back({{"relative_step",relativeStep},{"derivative",finiteDifference},
+                            {"relative_error",std::abs(finiteDifference-sensitivity[bead](axis,axis))/
+                                std::max({1e-12,std::abs(finiteDifference),std::abs(sensitivity[bead](axis,axis))})}});
+                    }
                     report["native_log_rate_hessian_gradient_check"]={
                         {"bead",bead},{"cartesian_axis",axis},{"analytic",sensitivity[bead](axis,axis)},
-                        {"central_difference",finiteDifference},{"relative_error",std::abs(finiteDifference-sensitivity[bead](axis,axis))/
-                            std::max({1e-12,std::abs(finiteDifference),std::abs(sensitivity[bead](axis,axis))})}};
+                        {"finite_differences",finiteDifferences}};
                 }
                 const auto residualFitStart=std::chrono::steady_clock::now();
                 const auto calibrated=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
