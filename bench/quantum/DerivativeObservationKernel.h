@@ -210,10 +210,6 @@ public:
                     lengthScales_, signalVariance_);
             }
         }
-        const Eigen::MatrixXd solved = factor_.solve(cross);
-        if (factor_.info() != Eigen::Success || !solved.allFinite()) {
-            throw std::runtime_error("Derivative GP jet posterior solve failed");
-        }
         const Eigen::VectorXd means = cross.transpose() * alpha_;
         if (!means.allFinite()) {
             throw std::runtime_error("Derivative GP jet posterior is nonfinite");
