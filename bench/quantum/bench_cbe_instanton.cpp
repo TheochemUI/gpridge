@@ -7,6 +7,7 @@
 #include "gpr/quantum/GPLineIntegralNEB.h"
 #include "gpr/quantum/NativeGPPath.h"
 #include "MolecularStationarity.h"
+#include "PathHessianResidualGP.h"
 #include "ReadconMolecules.h"
 #include <nlohmann/json.hpp>
 #include <chrono>
@@ -322,8 +323,13 @@ int main(int argc,char** argv){try{
     if(result.converged){
         const auto pathCalls=oracle.gradientCalls();const auto fluctuationStart=std::chrono::steady_clock::now();
         try{
-            const auto& solution=result.solution();std::vector<M> hessians;
-            for(const auto& x:solution.physicalPath)hessians.push_back(native.hessian(x));
+            const auto& solution=result.solution();std::vector<M> hessians;double nativeHessianSeconds=0.;
+            for(const auto& x:solution.physicalPath){
+                const auto hessianStart=std::chrono::steady_clock::now();hessians.push_back(native.hessian(x));
+                nativeHessianSeconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-hessianStart).count();
+            }
+            report["native_physical_hessian_evaluations"]=hessians.size();
+            report["native_physical_hessian_seconds"]=nativeHessianSeconds;
             std::optional<double> denseLogKappa;
             if(prefactorMethod=="compare"){
             const auto denseStart=std::chrono::steady_clock::now();
@@ -380,6 +386,7 @@ int main(int argc,char** argv){try{
                     throw std::runtime_error("GPridge did not retain a fitted model for the instanton Hessian prediction");
                 report["gp_hessian_prefactor_fit_seconds"]=
                     std::chrono::duration<double>(std::chrono::steady_clock::now()-fitStart).count();
+                const auto predictionStart=std::chrono::steady_clock::now();
                 std::vector<M> predictedHessians;predictedHessians.reserve(solution.physicalPath.size());
                 for(const auto& x:solution.physicalPath){
                     auto action=gp->prepareHessian(metric.weighted(x));
@@ -395,6 +402,8 @@ int main(int argc,char** argv){try{
                     if(!cartesian.allFinite())throw std::runtime_error("GPridge Cartesian Hessian prediction is nonfinite");
                     predictedHessians.push_back(cartesian);
                 }
+                report["gp_hessian_prediction_seconds"]=
+                    std::chrono::duration<double>(std::chrono::steady_clock::now()-predictionStart).count();
                 const auto gpFluctuations=molecularRingFluctuations(solution.physicalPath,masses,predictedHessians,duration);
                 const double gpLogKappa=molecularLogTunnelingFactor(gpFluctuations,saddle.internalEigenvalues,
                     molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
@@ -418,6 +427,48 @@ int main(int argc,char** argv){try{
                 if(temperature==150.){if(n==40)gpReference=4.63e5;if(n==160)gpReference=9.54e4;if(n==320)gpReference=8.82e4;}
                 if(gpReference)report["gp_hessian_prefactor"]["published_reference_kappa"]=*gpReference,
                     report["gp_hessian_prefactor"]["relative_published_error"]=std::abs(gpKappa/(*gpReference)-1.);
+                const auto residualFitStart=std::chrono::steady_clock::now();
+                const auto calibrated=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
+                    hessians,predictedHessians,std::min<std::size_t>(20,solution.physicalPath.size()));
+                const auto calibratedFluctuations=molecularRingFluctuations(
+                    solution.physicalPath,masses,calibrated.prediction,duration);
+                const double calibratedLogKappa=molecularLogTunnelingFactor(calibratedFluctuations,
+                    saddle.internalEigenvalues,molecularLogInertiaDeterminant(saddle.x,masses),
+                    solution.actionOverHbar,duration);
+                const auto calibratedBlocks=molecularBlockFluctuations(
+                    solution.physicalPath,masses,calibrated.prediction,duration);
+                const double calibratedBlockLogKappa=molecularBlockLogTunnelingFactor(calibratedBlocks,
+                    saddle.internalEigenvalues,molecularLogInertiaDeterminant(saddle.x,masses),
+                    solution.actionOverHbar,duration);
+                if(!std::isfinite(calibratedLogKappa)||!std::isfinite(calibratedBlockLogKappa))
+                    throw std::runtime_error("Residual-calibrated GPridge Hessian prefactor is nonfinite");
+                double hessianError=0.,hessianReference=0.;
+                for(std::size_t j=0;j<hessians.size();++j){
+                    hessianError+=(calibrated.prediction[j]-hessians[j]).squaredNorm();
+                    hessianReference+=hessians[j].squaredNorm();
+                }
+                nlohmann::json anchors=nlohmann::json::array();
+                for(const auto index:calibrated.trainingIndices)anchors.push_back(index);
+                const double calibratedKappa=std::exp(calibratedBlockLogKappa);
+                report["gp_residual_calibrated_hessian_prefactor"]={
+                    {"training_hessian_observations",calibrated.trainingIndices.size()},
+                    {"training_hessian_indices",anchors},{"training_energy_gradient_observations",gp->fittedObservations()},
+                    {"new_native_calls_beyond_full_native_reference",0},
+                    {"periodic_kernel","squared exponential in normalized mass arclength"},
+                    {"kernel_length_scale",calibrated.lengthScale},
+                    {"leave_one_out_relative_rms",calibrated.leaveOneOutRelativeRms},
+                    {"all_bead_relative_hessian_frobenius_error",std::sqrt(hessianError/std::max(hessianReference,1e-300))},
+                    {"native_hessian_seconds_for_full_ring",nativeHessianSeconds},
+                    {"estimated_native_hessian_seconds_for_training_sites",nativeHessianSeconds*double(calibrated.trainingIndices.size())/double(hessians.size())},
+                    {"gp_prediction_seconds",report["gp_hessian_prediction_seconds"]},
+                    {"residual_fit_seconds",std::chrono::duration<double>(std::chrono::steady_clock::now()-residualFitStart).count()},
+                    {"dense_kappa",std::exp(calibratedLogKappa)},{"block_kappa",calibratedKappa},
+                    {"dense_block_relative_difference",std::abs(std::expm1(calibratedBlockLogKappa-calibratedLogKappa))},
+                    {"native_kappa_relative_difference",std::abs(std::expm1(calibratedBlockLogKappa-report.at("log_kappa").get<double>()))},
+                    {"nonphase_negative_modes",calibratedBlocks.determinant.inertia.negative},
+                    {"phase_equation_residual",calibratedBlocks.phaseEquationResidual}};
+                if(gpReference)report["gp_residual_calibrated_hessian_prefactor"]["published_reference_kappa"]=*gpReference,
+                    report["gp_residual_calibrated_hessian_prefactor"]["relative_published_error"]=std::abs(calibratedKappa/(*gpReference)-1.);
             }
         }catch(const std::exception& error){report["fluctuation_failure"]=error.what();}
         report["native_fluctuation_gradient_calls"]=oracle.gradientCalls()-pathCalls;
