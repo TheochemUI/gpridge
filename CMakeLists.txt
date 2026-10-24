@@ -409,7 +409,7 @@ add_library(gpr_optim
     gpr/neb/PairSplineModel.cpp
     gpr/neb/BandTrace.cpp
     gpr/neb/EonRelaxClient.cpp
-    gpr/neb/DestRgsaddleClient.cpp
+    gpr/neb/RgsaddleClient.cpp
     gpr/neb/IDPP.cpp
     gpr/neb/NEBPath.cpp
     gpr/neb/OCINEBController.cpp
@@ -654,7 +654,7 @@ if(GPR_OPTIM_BUILD_TESTS)
         ENVIRONMENT "GPR_FAKE_ENGINE_LIBRARY=$<TARGET_FILE:fake_engine>")
     gpr_add_test(test_dimer_integration tests/gpr/DimerIntegrationTest.cpp)
     gpr_add_test(test_ci_index_certificate tests/gpr/neb/ClimbingImageIndexCertificateTest.cpp)
-    gpr_add_test(test_dest_rgsaddle_client tests/gpr/neb/DestRgsaddleClientTest.cpp)
+    gpr_add_test(test_rgsaddle_client tests/gpr/neb/RgsaddleClientTest.cpp)
     foreach(_abi_minor IN ITEMS 13 14)
         add_library(rgsaddle_abi_${_abi_minor}_fixture SHARED
             tests/gpr/neb/RgsaddleAbiFixture.cpp)
@@ -662,9 +662,9 @@ if(GPR_OPTIM_BUILD_TESTS)
             ${CMAKE_CURRENT_SOURCE_DIR} ${_gpr_rgsaddle_include})
         target_compile_definitions(rgsaddle_abi_${_abi_minor}_fixture PRIVATE
             GPR_TEST_RGSADDLE_ABI_MINOR=${_abi_minor})
-        add_dependencies(test_dest_rgsaddle_client
+        add_dependencies(test_rgsaddle_client
             rgsaddle_abi_${_abi_minor}_fixture)
-        set_property(TEST test_dest_rgsaddle_client APPEND PROPERTY ENVIRONMENT
+        set_property(TEST test_rgsaddle_client APPEND PROPERTY ENVIRONMENT
             "GPR_TEST_RGSADDLE_ABI_${_abi_minor}=$<TARGET_FILE:rgsaddle_abi_${_abi_minor}_fixture>")
     endforeach()
     gpr_add_test(test_distfuncs tests/backend/DistributionFunctionsTest.cpp)

@@ -47,7 +47,7 @@ def test_build_scalapack_real_task_skips_slate_and_owns_cargo():
     assert "find_library('vesin'" not in meson
 
 
-def test_campaign_meson_setups_enable_dest_rgmin():
+def test_campaign_meson_setups_enable_rgmin():
     repo = Path(__file__).resolve().parents[2]
     needle = "-Duse_rgmin=enabled"
     scripts = [

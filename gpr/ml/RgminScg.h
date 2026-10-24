@@ -9,7 +9,7 @@
 
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires dest rgmin include/rgmin.h"
+#error "USE_RGMIN requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>

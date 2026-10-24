@@ -3101,7 +3101,7 @@ TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
 }
 
 #ifdef USE_RGMIN
-TEST_F(SCGTest, inlaDestRfoUsesFiniteUnsquashedLogBox)
+TEST_F(SCGTest, inlaRgRfoUsesFiniteUnsquashedLogBox)
 {
     ScgFixtureData data;
     setupScgFixture(data);
@@ -3532,7 +3532,7 @@ TEST_F(SCGTest, RgminScgQuadraticBowlMatchesInTreeExactCurvature)
     EXPECT_NEAR(ffi_w(1), 0.0, 1e-4);
 }
 #else
-TEST_F(SCGTest, RgminScgParityRequiresDestAbi)
+TEST_F(SCGTest, RgminScgParityRequiresRgAbi)
 {
     // Fail-closed: the d016 NLML identity gate is the dest ABI. A
     // test_scg build that claims USE_RGMIN without dest xts.h does not

@@ -835,7 +835,7 @@ spring_constant = 7.25
 [band.mmf]
 use_mmf = true
 max_steps = 19
-dest_minmode_dimer = true
+rg_minmode_dimer = true
 [gp]
 hyperparameter_objective = "local-loo"
 max_iter = 27
@@ -851,7 +851,7 @@ tol_sol = 0.007
     EXPECT_DOUBLE_EQ(baseline.converged_force, 0.125);
     EXPECT_DOUBLE_EQ(baseline.spring_constant, 7.25);
     EXPECT_EQ(baseline.mmf_max_steps, 19);
-    EXPECT_TRUE(baseline.dest_minmode_dimer);
+    EXPECT_TRUE(baseline.rg_minmode_dimer);
     EXPECT_STREQ(baseline.hyperparameter_objective, "local_loo");
 
     const std::vector<std::string> flags = {

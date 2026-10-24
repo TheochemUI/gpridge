@@ -2258,7 +2258,7 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     gpr::Observation& recovery)
 {
     if (!kappa_dimer_client_) {
-        auto client = std::make_unique<gpr::neb::DestRgsaddleClient>();
+        auto client = std::make_unique<gpr::neb::RgsaddleClient>();
         if (!client->load()) return false;
         kappa_dimer_client_ = std::move(client);
     }
@@ -2284,8 +2284,8 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     const bool measured_hessian =
         client.hasIndex1() && escape_hessian_.rows() == dof &&
         escape_hessian_.cols() == dof && escape_hessian_.allFinite();
-    gpr::neb::DestSellaSaddle fallback;
-    gpr::neb::DestRgsaddleClient::Index1 index1 = nullptr;
+    gpr::neb::RgSellaSaddle fallback;
+    gpr::neb::RgsaddleClient::Index1 index1 = nullptr;
     if (measured_hessian) {
         Eigen::VectorXd coordinate_masses(dof);
         for (Eigen::Index k = 0; k < dof; ++k)
@@ -3378,7 +3378,7 @@ void AtomicDimer::setKappaDimer(double beta)
         return;
     }
     if (!kappa_dimer_client_) {
-        auto client = std::make_unique<gpr::neb::DestRgsaddleClient>();
+        auto client = std::make_unique<gpr::neb::RgsaddleClient>();
         if (!client->load() || !client->hasKappaDimer())
             throw std::runtime_error(
                 "kappa dimer requires RGSADDLE_LIBRARY with the kappa force "
@@ -3487,7 +3487,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
     // The loaded client accepts ABI minor 15 or later. Pass its minor.
     const std::uint32_t kappa_abi_minor =
         std::max(kappa_dimer_client_->abiMinor(),
-                 gpr::neb::DestRgsaddleClient::kMinimumAbiMinor);
+                 gpr::neb::RgsaddleClient::kMinimumAbiMinor);
     gpr_rgsaddle_kappa_config_t config{
         {GPR_RGSADDLE_ABI_MAJOR, kappa_abi_minor},
         kappa_dimer_beta_,

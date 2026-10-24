@@ -22,7 +22,7 @@ constexpr double kSep = 0.01;
 constexpr double kInTreeFRotX = 1.0159498314695494;
 constexpr double kInTreeFRotY = -0.29027138041987055;
 // Fourier one-step on this well already lands on the downhill axis.
-// Measured on the dest-enabled terra binary via optimizeRotationAngle.
+// Measured on the rg-enabled terra binary via optimizeRotationAngle.
 constexpr double kInTreeOrientX = 1.0;
 constexpr double kInTreeOrientY = 0.0;
 constexpr double kInTreeCurv = -1.0;
@@ -112,7 +112,7 @@ void runQuadraticRotate(dimer::Dimer& dimer, bool dest, gpr::Coord& orient_new,
 
 }  // namespace
 
-TEST(DestDimerRotationTest, ParallelRotationStepHasNoOrientedForce)
+TEST(RgDimerRotationTest, ParallelRotationStepHasNoOrientedForce)
 {
     dimer::Dimer dimer(kSep, true);
     gpr::Coord orient(1, 3);
@@ -142,7 +142,7 @@ TEST(DestDimerRotationTest, ParallelRotationStepHasNoOrientedForce)
     EXPECT_NEAR(oriented(0, 2), 0.0, 1e-15);
 }
 
-TEST(DestDimerRotationTest, InTreeGoldenRotateForceMatlab)
+TEST(RgDimerRotationTest, InTreeGoldenRotateForceMatlab)
 {
     dimer::Dimer dimer(kSep, true);
     gpr::Coord G01(2, 6);
@@ -162,7 +162,7 @@ TEST(DestDimerRotationTest, InTreeGoldenRotateForceMatlab)
     }
 }
 
-TEST(DestDimerRotationTest, InTreeGoldenQuadraticOneStep)
+TEST(RgDimerRotationTest, InTreeGoldenQuadraticOneStep)
 {
     dimer::Dimer dimer(kSep, true);
 #ifdef USE_RGMIN
@@ -196,7 +196,7 @@ TEST(DestDimerRotationTest, InTreeGoldenQuadraticOneStep)
 
 #ifdef USE_RGMIN
 
-TEST(DestDimerRotationTest, DestGoldenQuadraticEigenpair)
+TEST(RgDimerRotationTest, RgGoldenQuadraticEigenpair)
 {
     dimer::Dimer dimer(kSep, true);
     gpr::Coord orient_new;
@@ -209,7 +209,7 @@ TEST(DestDimerRotationTest, DestGoldenQuadraticEigenpair)
     EXPECT_NEAR(curv, -1.0, 1e-10);
 }
 
-TEST(DestDimerRotationTest, RotatedImageUsesTheQueriedSurfaceEnergyAndGradient)
+TEST(RgDimerRotationTest, RotatedImageUsesTheQueriedSurfaceEnergyAndGradient)
 {
     dimer::Dimer dimer(kSep, true);
     dimer.setUseRgminRotation(true);
@@ -250,7 +250,7 @@ TEST(DestDimerRotationTest, RotatedImageUsesTheQueriedSurfaceEnergyAndGradient)
                 1e-12);
 }
 
-TEST(DestDimerRotationTest, AnalyticHessianRotationQueriesOnlyItsEndpoint)
+TEST(RgDimerRotationTest, AnalyticHessianRotationQueriesOnlyItsEndpoint)
 {
     dimer::Dimer dimer(kSep, true);
     gpr::Coord R, orient, G01;
@@ -294,7 +294,7 @@ TEST(DestDimerRotationTest, AnalyticHessianRotationQueriesOnlyItsEndpoint)
                 1e-12);
 }
 
-TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
+TEST(RgDimerRotationTest, RgGoldenGapped3dEigenpair)
 {
     dimer::Dimer dimer(kSep, true);
     dimer.setUseRgminRotation(true);
@@ -333,7 +333,7 @@ TEST(DestDimerRotationTest, DestGoldenGapped3dEigenpair)
     EXPECT_NEAR(curv, -2.0, 1e-6);
 }
 
-TEST(DestDimerRotationTest, RetainedHistoryResolvesStiffModesWithFewerQueries)
+TEST(RgDimerRotationTest, RetainedHistoryResolvesStiffModesWithFewerQueries)
 {
     const Eigen::VectorXd diagonal =
         (Eigen::VectorXd(6) << -0.02, 0.03, 0.4, 3.0, 30.0, 100.0).finished();
@@ -392,7 +392,7 @@ TEST(DestDimerRotationTest, RetainedHistoryResolvesStiffModesWithFewerQueries)
         << "warm " << warm.queries << " cold " << cold.queries;
 }
 
-TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
+TEST(RgDimerRotationTest, AfterRgInTreeGoldenStillHolds)
 {
     dimer::Dimer dimer(kSep, true);
     gpr::Coord in_tree;
@@ -411,7 +411,7 @@ TEST(DestDimerRotationTest, AfterDestInTreeGoldenStillHolds)
     EXPECT_NEAR(std::abs(in_tree(0, 0) * dest(0, 0)), 1.0, 1e-12);
 }
 
-TEST(DestDimerRotationTest, SphereRotationHonorsThePhysicalSubspace)
+TEST(RgDimerRotationTest, SphereRotationHonorsThePhysicalSubspace)
 {
     dimer::Dimer dimer(kSep, true);
     const Eigen::MatrixXd basis = Eigen::Matrix3d::Identity().rightCols(2);
@@ -455,7 +455,7 @@ TEST(DestDimerRotationTest, SphereRotationHonorsThePhysicalSubspace)
     EXPECT_NEAR(curvature, 0.5, 1e-6);
 }
 
-TEST(DestDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
+TEST(RgDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
 {
     gpr::Coord center(1, 9);
     center << 0, 0, 0, 1, 0, 0, 0, 1, 0;
@@ -523,7 +523,7 @@ TEST(DestDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
 
 #else
 
-TEST(DestDimerRotationTest, DestRequiresRgmin)
+TEST(RgDimerRotationTest, RgRequiresRgmin)
 {
     GTEST_SKIP();
 }

@@ -273,7 +273,7 @@ void applyCoreOciConfig(gpr::schema::InputParameters::Reader params,
 {
     auto mmf = requireNeb(params, "loadOciMmfConfigFromCapnp").getMmf();
     config.use_mmf = mmf.getUseMmf();
-    config.dest_minmode_dimer = mmf.getDestMinmodeDimer();
+    config.rg_minmode_dimer = mmf.getRgMinmodeDimer();
     config.trigger_force = mmf.getTriggerForce();
     config.trigger_factor = mmf.getTriggerFactor();
     config.max_steps = mmf.getMaxSteps();

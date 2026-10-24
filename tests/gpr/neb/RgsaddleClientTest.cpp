@@ -13,11 +13,11 @@
 #include <type_traits>
 #include <vector>
 
-#include "../../../gpr/neb/DestMinMode.h"
-#include "../../../gpr/neb/DestRgsaddleBandEngine.h"
-#include "../../../gpr/neb/DestRgsaddleClient.h"
-#include "../../../gpr/neb/DestSellaMin.h"
-#include "../../../gpr/neb/DestSellaSaddle.h"
+#include "../../../gpr/neb/RgMinMode.h"
+#include "../../../gpr/neb/RgsaddleBandEngine.h"
+#include "../../../gpr/neb/RgsaddleClient.h"
+#include "../../../gpr/neb/RgSellaMin.h"
+#include "../../../gpr/neb/RgSellaSaddle.h"
 #include "../../../gpr/neb/Session.h"
 #include "../../../gpr/potentials/ActiveGP.h"
 
@@ -45,15 +45,15 @@ static_assert(
 static_assert(std::is_same_v<gpr_rgsaddle_hessian_fn, rgsaddle_hessian_fn>);
 static_assert(sizeof(rgsaddle_force_gate_t) == sizeof(int32_t));
 static_assert(
-    std::is_same_v<gpr::neb::DestRgsaddleClient::Band, RgsaddleBand*>);
+    std::is_same_v<gpr::neb::RgsaddleClient::Band, RgsaddleBand*>);
 static_assert(
-    std::is_same_v<gpr::neb::DestRgsaddleClient::SellaMin, RgsaddleSellaMin*>);
-static_assert(std::is_same_v<gpr::neb::DestRgsaddleClient::SellaSaddle,
+    std::is_same_v<gpr::neb::RgsaddleClient::SellaMin, RgsaddleSellaMin*>);
+static_assert(std::is_same_v<gpr::neb::RgsaddleClient::SellaSaddle,
                              RgsaddleSellaSaddle*>);
 static_assert(
-    std::is_same_v<gpr::neb::DestRgsaddleClient::Index1, RgsaddleIndex1*>);
+    std::is_same_v<gpr::neb::RgsaddleClient::Index1, RgsaddleIndex1*>);
 static_assert(
-    std::is_same_v<gpr::neb::DestRgsaddleClient::MinMode, RgsaddleMinMode*>);
+    std::is_same_v<gpr::neb::RgsaddleClient::MinMode, RgsaddleMinMode*>);
 static_assert(std::is_same_v<decltype(&gpr::neb::activeGpRgsaddleSurface),
                              rgsaddle_surface_fn>);
 static_assert(std::is_same_v<decltype(&gpr::neb::gprRgsaddleSurface),
@@ -130,17 +130,17 @@ const double kBox[9] = {25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0};
 
 }  // namespace
 
-TEST(DestRgsaddleClientTest, LoadRefusesWithoutPath)
+TEST(RgsaddleClientTest, LoadRefusesWithoutPath)
 {
-    gpr::neb::DestRgsaddleClient client;
+    gpr::neb::RgsaddleClient client;
     EXPECT_FALSE(client.load("/nonexistent/librgsaddle.so"));
     EXPECT_FALSE(client.lastMessage().empty());
     EXPECT_FALSE(client.loaded());
 }
 
-TEST(DestRgsaddleClientTest, LoadRefusesANonPlugin)
+TEST(RgsaddleClientTest, LoadRefusesANonPlugin)
 {
-    gpr::neb::DestRgsaddleClient client;
+    gpr::neb::RgsaddleClient client;
     const char* libc = "/lib64/libc.so.6";
     if (!std::ifstream(libc).good()) libc = "/lib/x86_64-linux-gnu/libc.so.6";
     if (!std::ifstream(libc).good()) GTEST_SKIP() << "no libc.so to open";
@@ -149,13 +149,13 @@ TEST(DestRgsaddleClientTest, LoadRefusesANonPlugin)
     EXPECT_FALSE(client.loaded());
 }
 
-TEST(DestRgsaddleClientTest, RejectsIncompatibleConfigLayoutsBeforeSymbols)
+TEST(RgsaddleClientTest, RejectsIncompatibleConfigLayoutsBeforeSymbols)
 {
     for (const char* variable:
          {"GPR_TEST_RGSADDLE_ABI_13", "GPR_TEST_RGSADDLE_ABI_14"}) {
         const char* library = std::getenv(variable);
         ASSERT_NE(library, nullptr) << variable;
-        gpr::neb::DestRgsaddleClient client;
+        gpr::neb::RgsaddleClient client;
         EXPECT_FALSE(client.load(library));
         EXPECT_FALSE(client.loaded());
         EXPECT_FALSE(client.hasIndex1());
@@ -169,52 +169,52 @@ TEST(DestRgsaddleClientTest, RejectsIncompatibleConfigLayoutsBeforeSymbols)
     }
 }
 
-TEST(DestRgsaddleClientTest, BandBindRefusesUnloadedClient)
+TEST(RgsaddleClientTest, BandBindRefusesUnloadedClient)
 {
-    gpr::neb::DestRgsaddleClient client;
-    gpr::neb::detail::DestRgsaddleBandEngine engine;
+    gpr::neb::RgsaddleClient client;
+    gpr::neb::detail::RgsaddleBandEngine engine;
     const double pos[18] = {};
     EXPECT_FALSE(engine.bind(client, 3, 2, pos));
 }
 
-TEST(DestRgsaddleClientTest, SellaMinBindRefusesUnloadedClient)
+TEST(RgsaddleClientTest, SellaMinBindRefusesUnloadedClient)
 {
-    gpr::neb::DestRgsaddleClient client;
-    gpr::neb::DestSellaMin sess;
+    gpr::neb::RgsaddleClient client;
+    gpr::neb::RgSellaMin sess;
     const double pos[6] = {};
     const double masses[2] = {1.0, 1.0};
     EXPECT_FALSE(sess.bind(client, 2, pos, masses, 1e-3));
 }
 
-TEST(DestRgsaddleClientTest, SellaSaddleBindRefusesUnloadedClient)
+TEST(RgsaddleClientTest, SellaSaddleBindRefusesUnloadedClient)
 {
-    gpr::neb::DestRgsaddleClient client;
-    gpr::neb::DestSellaSaddle sess;
+    gpr::neb::RgsaddleClient client;
+    gpr::neb::RgSellaSaddle sess;
     const double pos[6] = {};
     const double masses[2] = {1.0, 1.0};
     EXPECT_FALSE(sess.bind(client, 2, pos, masses, 1e-3));
 }
 
-TEST(DestMinMode, OciBurstKindIsDimerNotLanczos)
+TEST(RgMinMode, OciBurstKindIsDimerNotLanczos)
 {
-    using Kind = gpr::neb::DestMinMode::Kind;
-    EXPECT_EQ(gpr::neb::DestMinMode::kOciBurstKind, Kind::Dimer);
-    EXPECT_NE(gpr::neb::DestMinMode::kOciBurstKind, Kind::Lanczos);
+    using Kind = gpr::neb::RgMinMode::Kind;
+    EXPECT_EQ(gpr::neb::RgMinMode::kOciBurstKind, Kind::Dimer);
+    EXPECT_NE(gpr::neb::RgMinMode::kOciBurstKind, Kind::Lanczos);
     EXPECT_EQ(static_cast<int>(Kind::Dimer), 0);
     EXPECT_EQ(static_cast<int>(Kind::Lanczos), 1);
 }
 
-TEST(DestMinMode, IndexTestKindDefaultIsLanczosAndDimerIsSelectable)
+TEST(RgMinMode, IndexTestKindDefaultIsLanczosAndDimerIsSelectable)
 {
-    using Kind = gpr::neb::DestMinMode::Kind;
-    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind(nullptr), Kind::Lanczos);
-    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind(""), Kind::Lanczos);
-    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind("lanczos"), Kind::Lanczos);
-    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind("dimer"), Kind::Dimer);
-    EXPECT_EQ(gpr::neb::DestMinMode::indexTestKind("DIMER"), Kind::Lanczos);
+    using Kind = gpr::neb::RgMinMode::Kind;
+    EXPECT_EQ(gpr::neb::RgMinMode::indexTestKind(nullptr), Kind::Lanczos);
+    EXPECT_EQ(gpr::neb::RgMinMode::indexTestKind(""), Kind::Lanczos);
+    EXPECT_EQ(gpr::neb::RgMinMode::indexTestKind("lanczos"), Kind::Lanczos);
+    EXPECT_EQ(gpr::neb::RgMinMode::indexTestKind("dimer"), Kind::Dimer);
+    EXPECT_EQ(gpr::neb::RgMinMode::indexTestKind("DIMER"), Kind::Lanczos);
 }
 
-TEST(DestMinMode, IndexTestUnresolvedUsesSelectedBudget)
+TEST(RgMinMode, IndexTestUnresolvedUsesSelectedBudget)
 {
     // --index-test dimer binds dest's 16-rotation budget;
     // lanczos binds 400. The Index-1 withhold must compare
@@ -239,16 +239,16 @@ TEST(DestMinMode, IndexTestUnresolvedUsesSelectedBudget)
         << "unresolved check must not hard-code the Lanczos 400 budget";
 }
 
-TEST(DestRgsaddleClientTest, MinModeBindRefusesUnloadedClient)
+TEST(RgsaddleClientTest, MinModeBindRefusesUnloadedClient)
 {
-    gpr::neb::DestRgsaddleClient client;
-    gpr::neb::DestMinMode sess;
+    gpr::neb::RgsaddleClient client;
+    gpr::neb::RgMinMode sess;
     const double pos[6] = {};
     const double mode[6] = {1.0, 0.0, 0.0, -1.0, 0.0, 0.0};
     EXPECT_FALSE(sess.bind(client, 2, pos, mode, 1e-3));
 }
 
-TEST(DestRgsaddleClientTest, SurfaceRefusesNullUser)
+TEST(RgsaddleClientTest, SurfaceRefusesNullUser)
 {
     rgsaddle_surface_request_t req{};
     req.version.major = RGSADDLE_ABI_MAJOR;
@@ -265,7 +265,7 @@ TEST(DestRgsaddleClientTest, SurfaceRefusesNullUser)
     EXPECT_EQ(gpr::neb::activeGpRgsaddleSurface(&user, &req), -1);
 }
 
-TEST(DestRgsaddleClientTest, ActiveGpSurfaceServesMorseForce)
+TEST(RgsaddleClientTest, ActiveGpSurfaceServesMorseForce)
 {
     auto session = makeSession();
     MorseOracle oracle;
@@ -298,16 +298,16 @@ TEST(DestRgsaddleClientTest, ActiveGpSurfaceServesMorseForce)
         EXPECT_NEAR(g[k], -F[k], 1e-12);
 }
 
-TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
+TEST(RgsaddleClientTest, LoadsWhenLibrarySet)
 {
     const char* dest = std::getenv("RGSADDLE_LIBRARY");
     if (dest == nullptr) GTEST_SKIP() << "RGSADDLE_LIBRARY not set";
-    gpr::neb::DestRgsaddleClient client;
+    gpr::neb::RgsaddleClient client;
     ASSERT_TRUE(client.load(dest)) << client.lastMessage();
     EXPECT_TRUE(client.loaded());
     EXPECT_EQ(client.abiMajor(), RGSADDLE_ABI_MAJOR);
     EXPECT_GE(client.abiMinor(),
-              gpr::neb::DestRgsaddleClient::kMinimumAbiMinor);
+              gpr::neb::RgsaddleClient::kMinimumAbiMinor);
     ASSERT_TRUE(client.hasKappaDimer());
     const double gradient[3] = {3.0, 0.0, 0.0};
     const double mode[3] = {1.0, 0.0, 0.0};
@@ -375,66 +375,66 @@ TEST(DestRgsaddleClientTest, LoadsWhenLibrarySet)
     EXPECT_EQ(calls, 3);
 }
 
-TEST(DestRgsaddleClientTest, ProductionGpnebConstructsDestRgsaddle)
+TEST(RgsaddleClientTest, ProductionGpnebConstructsRgRgsaddle)
 {
-    // dest-rgsaddle is opt-in. dest L-BFGS stays the production default
+    // rg-saddle is opt-in. rgmin L-BFGS stays the production default
     // when USE_RGMIN; InternalLbfgs remains the parity construction.
     std::ifstream in("gpr/neb/GPNEB.cpp");
     if (!in.good()) GTEST_SKIP() << "GPNEB.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
-    EXPECT_NE(src.find("DestRgsaddleBandEngine dest_rgsaddle_engine"),
+    EXPECT_NE(src.find("RgsaddleBandEngine rgsaddle_engine"),
               std::string::npos);
-    EXPECT_NE(src.find("BandEngineKind::DestRgsaddle"), std::string::npos);
-    EXPECT_NE(src.find("DestLbfgsEngine dest_lbfgs_engine"), std::string::npos);
+    EXPECT_NE(src.find("BandEngineKind::Rgsaddle"), std::string::npos);
+    EXPECT_NE(src.find("RgLbfgsEngine rg_lbfgs_engine"), std::string::npos);
     EXPECT_NE(src.find("InternalLbfgsEngine band_optimizer"),
               std::string::npos);
 }
 
-TEST(DestRgsaddleClientTest, DestRgsaddleConstructsWithoutUseRgmin)
+TEST(RgsaddleClientTest, RgsaddleConstructsWithoutUseRgmin)
 {
-    // dest-rgsaddle needs librgsaddle, not dest rgmin. The no-rgmin
-    // refusal is dest-lbfgs / dest-fire only.
+    // rg-saddle needs librgsaddle, not rgmin. The no-rgmin
+    // refusal is rg-lbfgs / rg-fire only.
     std::ifstream in("gpr/neb/GPNEB.cpp");
     if (!in.good()) GTEST_SKIP() << "GPNEB.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
-    const auto dest_rgs =
-        src.find("DestRgsaddleBandEngine dest_rgsaddle_engine");
-    const auto dest_fire = src.find("DestFireEngine dest_fire_engine");
-    ASSERT_NE(dest_rgs, std::string::npos);
-    ASSERT_NE(dest_fire, std::string::npos);
-    EXPECT_LT(dest_rgs, dest_fire)
-        << "dest-rgsaddle must be constructed outside the dest-rgmin "
+    const auto rg_rgs =
+        src.find("RgsaddleBandEngine rgsaddle_engine");
+    const auto rg_fire = src.find("RgFireEngine rg_fire_engine");
+    ASSERT_NE(rg_rgs, std::string::npos);
+    ASSERT_NE(rg_fire, std::string::npos);
+    EXPECT_LT(rg_rgs, rg_fire)
+        << "rg-saddle must be constructed outside the rgmin "
            "USE_RGMIN block";
     EXPECT_EQ(src.find("band_engine != GPNEBConfig::BandEngineKind::"
                        "InternalLbfgs"),
               std::string::npos)
-        << "no-rgmin refusal must not treat dest-rgsaddle as dest rgmin";
-    EXPECT_NE(src.find("band_engine == GPNEBConfig::BandEngineKind::DestLbfgs"),
+        << "no-rgmin refusal must not treat rg-saddle as rgmin";
+    EXPECT_NE(src.find("band_engine == GPNEBConfig::BandEngineKind::RgLbfgs"),
               std::string::npos);
-    EXPECT_NE(src.find("band_engine == GPNEBConfig::BandEngineKind::DestFire"),
+    EXPECT_NE(src.find("band_engine == GPNEBConfig::BandEngineKind::RgFire"),
               std::string::npos);
-    EXPECT_EQ(src.find("#include \"DestRgsaddleBandEngine.h\"\n"
-                       "#include \"DestRgsaddleClient.h\"\n#endif"),
+    EXPECT_EQ(src.find("#include \"RgsaddleBandEngine.h\"\n"
+                       "#include \"RgsaddleClient.h\"\n#endif"),
               std::string::npos)
-        << "DestRgsaddle headers must not sit inside #ifdef USE_RGMIN";
+        << "Rgsaddle headers must not sit inside #ifdef USE_RGMIN";
 }
 
-TEST(DestRgsaddleClientTest, UnknownBandEngineErrorListsDestRgsaddle)
+TEST(RgsaddleClientTest, UnknownBandEngineErrorListsRgRgsaddle)
 {
     std::ifstream in("main_neb.cpp");
     if (!in.good()) GTEST_SKIP() << "main_neb.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("unknown --neb-band-engine: "), std::string::npos);
-    EXPECT_NE(src.find("(internal-lbfgs|dest-lbfgs|dest-fire|dest-rgsaddle|"
-                       "dest-rgsaddle-rtr|dest-rgsaddle-ode12r|"
-                       "dest-rgsaddle-ode12r-exp)"),
+    EXPECT_NE(src.find("(internal-lbfgs|rg-lbfgs|rg-fire|rg-saddle|"
+                       "rg-saddle-rtr|rg-saddle-ode12r|"
+                       "rg-saddle-ode12r-exp)"),
               std::string::npos);
 }
 
-TEST(DestRgsaddleClientTest, CliReferenceNamesDestRgsaddle)
+TEST(RgsaddleClientTest, CliReferenceNamesRgRgsaddle)
 {
     std::ifstream in("docs/cli_reference.md");
     if (!in.good())
@@ -442,19 +442,19 @@ TEST(DestRgsaddleClientTest, CliReferenceNamesDestRgsaddle)
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("`--neb-band-engine <kind>`"), std::string::npos);
-    EXPECT_NE(src.find("`dest-rgsaddle` is dest rgsaddle BandSession"),
+    EXPECT_NE(src.find("`rg-saddle` is rgsaddle BandSession"),
               std::string::npos);
     EXPECT_NE(src.find("`--rgsaddle-refine <bool>`"), std::string::npos);
     EXPECT_NE(src.find("`--sella-min <bool>`"), std::string::npos);
     EXPECT_NE(src.find("settle with dest SellaMin"), std::string::npos);
-    EXPECT_EQ(src.find("`dest-fire` is dest rgmin FIRE2 (eOn's band default; "
+    EXPECT_EQ(src.find("`rg-fire` is rgmin FIRE2 (eOn's band default; "
                        "the NEB force is non-conservative). `internal-lbfgs` "
                        "is the parity harness."),
               std::string::npos)
-        << "--neb-band-engine row must name dest-rgsaddle";
+        << "--neb-band-engine row must name rg-saddle";
 }
 
-TEST(DestRgsaddleClientTest, BandEngineKindDocstringNamesDestRgsaddle)
+TEST(RgsaddleClientTest, BandEngineKindDocstringNamesRgRgsaddle)
 {
     std::ifstream in("python/gpr_optim/_core.cpp");
     if (!in.good()) GTEST_SKIP() << "_core.cpp not at project_source_root";
@@ -462,27 +462,27 @@ TEST(DestRgsaddleClientTest, BandEngineKindDocstringNamesDestRgsaddle)
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("BandEngineKind"), std::string::npos);
     EXPECT_NE(src.find(".def_rw(\"band_engine\""), std::string::npos);
-    EXPECT_NE(src.find("DestRgsaddle is dest rgsaddle when rgsaddle_library "
+    EXPECT_NE(src.find("Rgsaddle is rgsaddle when rgsaddle_library "
                        "loads."),
               std::string::npos);
-    EXPECT_EQ(src.find("DestFire is dest rgmin FIRE2.\")"), std::string::npos)
-        << "band_engine field help must name DestRgsaddle";
+    EXPECT_EQ(src.find("RgFire is rgmin FIRE2.\")"), std::string::npos)
+        << "band_engine field help must name Rgsaddle";
 }
 
-TEST(DestRgsaddleClientTest, AppliesTrialThroughStepPositions)
+TEST(RgsaddleClientTest, AppliesTrialThroughStepPositions)
 {
-    std::ifstream in("gpr/neb/DestRgsaddleBandEngine.h");
-    ASSERT_TRUE(in.good()) << "cannot read gpr/neb/DestRgsaddleBandEngine.h "
+    std::ifstream in("gpr/neb/RgsaddleBandEngine.h");
+    ASSERT_TRUE(in.good()) << "cannot read gpr/neb/RgsaddleBandEngine.h "
                               "from meson project_source_root workdir";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("objective.stepPositions(before"), std::string::npos)
-        << "dest rgsaddle trial x must go through host stepPositions";
+        << "rgsaddle trial x must go through host stepPositions";
     EXPECT_EQ(src.find("setPositions(after)"), std::string::npos)
-        << "dest rgsaddle must not plant raw dest trial x";
+        << "rgsaddle must not plant raw rgmin trial x";
 }
 
-TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
+TEST(RgsaddleClientTest, HostRetractsRgTrial)
 {
     class Retract : public gpr::neb::detail::GlobalLBFGSObjective {
     public:
@@ -537,12 +537,12 @@ TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
 
     const char* dest = std::getenv("RGSADDLE_LIBRARY");
     if (dest == nullptr) GTEST_SKIP() << "RGSADDLE_LIBRARY not set";
-    gpr::neb::DestRgsaddleClient client;
+    gpr::neb::RgsaddleClient client;
     if (!client.load(dest)) GTEST_SKIP() << client.lastMessage();
     const int64_t n_images = 3;
     const int64_t n_atoms = 1;
     double pos[9] = {0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.6, 0.0, 0.0};
-    gpr::neb::detail::DestRgsaddleBandEngine engine;
+    gpr::neb::detail::RgsaddleBandEngine engine;
     ASSERT_TRUE(engine.bind(client, n_images, n_atoms, pos));
     auto surface = [](void*,
                       rgsaddle_surface_request_t* req) -> rgsaddle_status_t {
@@ -573,6 +573,6 @@ TEST(DestRgsaddleClientTest, HostRetractsDestTrial)
     Retract interiors(Eigen::Map<Eigen::VectorXd>(pos + 3, 3));
     ASSERT_TRUE(engine.step(interiors, 0.2));
     EXPECT_FALSE(interiors.wrote_raw_dest_trial)
-        << "dest rgsaddle planted unretracted dest trial x";
+        << "rgsaddle planted unretracted rgmin trial x";
     EXPECT_GE(interiors.step_calls, 1);
 }

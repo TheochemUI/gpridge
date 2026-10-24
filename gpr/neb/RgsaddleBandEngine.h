@@ -2,51 +2,51 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#ifndef GPR_NEB_DEST_RGSADDLE_BAND_ENGINE_H_
-#define GPR_NEB_DEST_RGSADDLE_BAND_ENGINE_H_
+#ifndef GPR_NEB_RGSADDLE_BAND_ENGINE_H_
+#define GPR_NEB_RGSADDLE_BAND_ENGINE_H_
 
 #include <cmath>
 #include <cstdint>
 #include <optional>
 #include <vector>
 
-#include "DestRgsaddleClient.h"
+#include "RgsaddleClient.h"
 #include "GPNEB.h"
 
 namespace gpr {
 namespace neb {
 namespace detail {
 
-/// BandRelaxationEngine over dest rgsaddle BandSession.
+/// BandRelaxationEngine over rgsaddle BandSession.
 /// Dest owns NEB force assembly and FIRE or L-BFGS. The host owns
 /// the band buffers and the surface (ActiveGP via
-/// activeGpRgsaddleSurface). Dest trial interiors go through
+/// activeGpRgsaddleSurface). rgmin trial interiors go through
 /// GlobalLBFGSObjective::stepPositions so geodesic / inactive-image
 /// / min-distance retraction stay on the host. Production gpNEB is
-/// DestLbfgsEngine when USE_RGMIN; this engine is opt-in and does
-/// not need dest rgmin.
-class DestRgsaddleBandEngine final : public BandRelaxationEngine {
+/// RgLbfgsEngine when USE_RGMIN; this engine is opt-in and does
+/// not need rgmin.
+class RgsaddleBandEngine final : public BandRelaxationEngine {
 public:
-    /// Dest band stepper. Ode12r is the adaptive Euler integrator of
+    /// rgsaddle band stepper. Ode12r is the adaptive Euler integrator of
     /// Makri, Ortner and Kermode (2019) on the projected force, one
     /// band evaluation per trial; Ode12rExp adds the per-image
     /// exponential metric of Packwood et al. (2016) through
     /// rgsaddle_band_set_exp_precon (ABI minor 22).
     enum class Method { Fire = 0, Lbfgs = 1, Rtr = 2, Ode12r = 4, Ode12rExp = 5 };
 
-    DestRgsaddleBandEngine() = default;
-    ~DestRgsaddleBandEngine() override
+    RgsaddleBandEngine() = default;
+    ~RgsaddleBandEngine() override
     {
         release();
     }
 
-    DestRgsaddleBandEngine(const DestRgsaddleBandEngine&) = delete;
-    DestRgsaddleBandEngine& operator=(const DestRgsaddleBandEngine&) = delete;
+    RgsaddleBandEngine(const RgsaddleBandEngine&) = delete;
+    RgsaddleBandEngine& operator=(const RgsaddleBandEngine&) = delete;
 
-    /// Bind a loaded dest client and a full band (endpoints included).
-    /// n_images >= 3. method is dest FIRE (0), L-BFGS (1) or the band
+    /// Bind a loaded rgsaddle client and a full band (endpoints included).
+    /// n_images >= 3. method is rgmin FIRE (0), L-BFGS (1) or the band
     /// Riemannian trust region RTR-tCG (2).
-    bool bind(DestRgsaddleClient& client, int64_t n_images, int64_t n_atoms,
+    bool bind(RgsaddleClient& client, int64_t n_images, int64_t n_atoms,
               const double* positions, Method method = Method::Fire)
     {
         if (!client.loaded() || n_images < 3 || n_atoms < 1 ||
@@ -248,8 +248,8 @@ private:
                                                  interior_dof_);
     }
 
-    DestRgsaddleClient* client_ = nullptr;
-    DestRgsaddleClient::Band band_ = nullptr;
+    RgsaddleClient* client_ = nullptr;
+    RgsaddleClient::Band band_ = nullptr;
     rgsaddle_surface_fn surface_ = nullptr;
     void* user_ = nullptr;
     int64_t n_images_ = 0;

@@ -13,11 +13,11 @@
 #include "gpr/potentials/OracleBatch.h"
 #include "oie/AcquisitionPolicy.h"
 #ifdef USE_RGMIN
-#include "DestFireEngine.h"
-#include "DestLbfgsEngine.h"
+#include "RgFireEngine.h"
+#include "RgLbfgsEngine.h"
 #endif
-#include "DestRgsaddleBandEngine.h"
-#include "DestRgsaddleClient.h"
+#include "RgsaddleBandEngine.h"
+#include "RgsaddleClient.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -9566,26 +9566,26 @@ GPNEBResult runGpOieNeb(
                                                    energy_noise);
     }
     detail::InternalLbfgsEngine band_optimizer(band_options);
-    // dest-rgsaddle is librgsaddle (config.rgsaddle_library), not dest
+    // rg-saddle is librgsaddle (config.rgsaddle_library), not
     // rgmin. Construct it on every build so a no-rgmin request loads
-    // the plugin instead of falling into the dest-lbfgs/dest-fire
+    // the plugin instead of falling into the rg-lbfgs/rg-fire
     // refusal.
-    DestRgsaddleClient dest_rgsaddle_client;
-    detail::DestRgsaddleBandEngine dest_rgsaddle_engine;
-    GprRgsaddleUser dest_rgsaddle_user;
-    const bool use_dest_rgsaddle =
-        GPNEBConfig::isDestRgsaddleEngine(config.band_engine);
-    if (use_dest_rgsaddle) {
+    RgsaddleClient rgsaddle_client;
+    detail::RgsaddleBandEngine rgsaddle_engine;
+    GprRgsaddleUser rgsaddle_user;
+    const bool use_rgsaddle =
+        GPNEBConfig::isRgsaddleEngine(config.band_engine);
+    if (use_rgsaddle) {
         if (config.rgsaddle_library.empty() ||
-            !dest_rgsaddle_client.load(config.rgsaddle_library)) {
-            neb_log() << "dest-rgsaddle requested but rgsaddle library "
+            !rgsaddle_client.load(config.rgsaddle_library)) {
+            neb_log() << "rg-saddle requested but rgsaddle library "
                          "did not load\n";
             return std::move(result);
         }
         const int n_im = path.numImages();
         const Eigen::Index dof = n_im > 0 ? path.image(0).positions.size() : 0;
         if (n_im < 3 || dof < 3 || dof % 3 != 0) {
-            neb_log() << "dest-rgsaddle refused: band too small\n";
+            neb_log() << "rg-saddle refused: band too small\n";
             return std::move(result);
         }
         std::vector<double> packed(static_cast<std::size_t>(n_im) *
@@ -9593,58 +9593,58 @@ GPNEBResult runGpOieNeb(
         for (int i = 0; i < n_im; ++i) {
             const Eigen::VectorXd& p = path.image(i).positions;
             if (p.size() != dof) {
-                neb_log() << "dest-rgsaddle refused: image size mismatch\n";
+                neb_log() << "rg-saddle refused: image size mismatch\n";
                 return std::move(result);
             }
             std::copy(p.data(), p.data() + dof,
                       packed.begin() + static_cast<std::ptrdiff_t>(i) * dof);
         }
-        detail::DestRgsaddleBandEngine::Method dest_method =
-            detail::DestRgsaddleBandEngine::Method::Fire;
+        detail::RgsaddleBandEngine::Method rg_method =
+            detail::RgsaddleBandEngine::Method::Fire;
         switch (config.band_engine) {
-        case GPNEBConfig::BandEngineKind::DestRgsaddleRtr:
-            dest_method = detail::DestRgsaddleBandEngine::Method::Rtr;
+        case GPNEBConfig::BandEngineKind::RgsaddleRtr:
+            rg_method = detail::RgsaddleBandEngine::Method::Rtr;
             break;
-        case GPNEBConfig::BandEngineKind::DestRgsaddleOde12r:
-            dest_method = detail::DestRgsaddleBandEngine::Method::Ode12r;
+        case GPNEBConfig::BandEngineKind::RgsaddleOde12r:
+            rg_method = detail::RgsaddleBandEngine::Method::Ode12r;
             break;
-        case GPNEBConfig::BandEngineKind::DestRgsaddleOde12rExp:
-            dest_method = detail::DestRgsaddleBandEngine::Method::Ode12rExp;
+        case GPNEBConfig::BandEngineKind::RgsaddleOde12rExp:
+            rg_method = detail::RgsaddleBandEngine::Method::Ode12rExp;
             break;
         default: break;
         }
-        if (!dest_rgsaddle_engine.bind(dest_rgsaddle_client, n_im, dof / 3,
-                                       packed.data(), dest_method)) {
-            neb_log() << "dest-rgsaddle bind refused\n";
+        if (!rgsaddle_engine.bind(rgsaddle_client, n_im, dof / 3,
+                                       packed.data(), rg_method)) {
+            neb_log() << "rg-saddle bind refused\n";
             return std::move(result);
         }
-        dest_rgsaddle_user.gp = &gp;
-        dest_rgsaddle_engine.setSurface(&gprRgsaddleSurface,
-                                        &dest_rgsaddle_user);
+        rgsaddle_user.gp = &gp;
+        rgsaddle_engine.setSurface(&gprRgsaddleSurface,
+                                        &rgsaddle_user);
     }
 #ifdef USE_RGMIN
-    detail::DestFireEngine dest_fire_engine;
-    detail::DestLbfgsEngine dest_lbfgs_engine(band_options);
+    detail::RgFireEngine rg_fire_engine;
+    detail::RgLbfgsEngine rg_lbfgs_engine(band_options);
     detail::BandRelaxationEngine& band_stepper =
-        use_dest_rgsaddle
-            ? static_cast<detail::BandRelaxationEngine&>(dest_rgsaddle_engine)
-        : (config.band_engine == GPNEBConfig::BandEngineKind::DestFire)
-            ? static_cast<detail::BandRelaxationEngine&>(dest_fire_engine)
-        : (config.band_engine == GPNEBConfig::BandEngineKind::DestLbfgs)
-            ? static_cast<detail::BandRelaxationEngine&>(dest_lbfgs_engine)
+        use_rgsaddle
+            ? static_cast<detail::BandRelaxationEngine&>(rgsaddle_engine)
+        : (config.band_engine == GPNEBConfig::BandEngineKind::RgFire)
+            ? static_cast<detail::BandRelaxationEngine&>(rg_fire_engine)
+        : (config.band_engine == GPNEBConfig::BandEngineKind::RgLbfgs)
+            ? static_cast<detail::BandRelaxationEngine&>(rg_lbfgs_engine)
             : static_cast<detail::BandRelaxationEngine&>(band_optimizer);
 #else
-    if (config.band_engine == GPNEBConfig::BandEngineKind::DestLbfgs ||
-        config.band_engine == GPNEBConfig::BandEngineKind::DestFire) {
-        neb_log() << "dest band engine requested without dest rgmin\n";
+    if (config.band_engine == GPNEBConfig::BandEngineKind::RgLbfgs ||
+        config.band_engine == GPNEBConfig::BandEngineKind::RgFire) {
+        neb_log() << "rgmin band engine requested without rgmin\n";
         // GPNEBResult owns a unique_ptr<NEBPath>, so it moves rather than
-        // copies. Only dest-lbfgs / dest-fire without rgmin reach this
-        // line. dest-rgsaddle is selected below.
+        // copies. Only rg-lbfgs / rg-fire without rgmin reach this
+        // line. rg-saddle is selected below.
         return std::move(result);
     }
     detail::BandRelaxationEngine& band_stepper =
-        use_dest_rgsaddle
-            ? static_cast<detail::BandRelaxationEngine&>(dest_rgsaddle_engine)
+        use_rgsaddle
+            ? static_cast<detail::BandRelaxationEngine&>(rgsaddle_engine)
             : static_cast<detail::BandRelaxationEngine&>(band_optimizer);
 #endif
     int active_oie_fixed_image = -1;
@@ -10676,11 +10676,11 @@ GPNEBResult runGpOieNeb(
                                                   fixed_image);
             max_inner = force_measure.max_force;
             // The exponential-metric band converges on the metric
-            // residual its library reports (DestRgsaddleBandEngine::
+            // residual its library reports (RgsaddleBandEngine::
             // metricResidual), not on the Euclidean perpendicular force,
             // which does not vanish on the metric's minimum energy path.
-            if (use_dest_rgsaddle) {
-                if (const auto residual = dest_rgsaddle_engine.metricResidual();
+            if (use_rgsaddle) {
+                if (const auto residual = rgsaddle_engine.metricResidual();
                     residual.has_value()) {
                     max_inner = *residual;
                 }

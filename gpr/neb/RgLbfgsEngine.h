@@ -2,14 +2,14 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
-#ifndef GPR_NEB_DEST_LBFGS_ENGINE_H_
-#define GPR_NEB_DEST_LBFGS_ENGINE_H_
+#ifndef GPR_NEB_RG_LBFGS_ENGINE_H_
+#define GPR_NEB_RG_LBFGS_ENGINE_H_
 
 #ifdef USE_RGMIN
 
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires dest rgmin include/rgmin.h"
+#error "USE_RGMIN requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "../ml/RgminAbi.h"
-#ifdef GPR_DEST_LBFGS_ENGINE_TEST
+#ifdef GPR_RG_LBFGS_ENGINE_TEST
 #include <limits>
 #endif
 
@@ -36,10 +36,10 @@ namespace gpr {
 namespace neb {
 namespace detail {
 
-#ifdef GPR_DEST_LBFGS_ENGINE_TEST
+#ifdef GPR_RG_LBFGS_ENGINE_TEST
 /// Test injects dest search_direction fail after push_pair and
-/// observes the last dest-admitted (s, y).
-struct DestLbfgsEngineTestAccess {
+/// observes the last rg-admitted (s, y).
+struct RgLbfgsEngineTestAccess {
     static void poisonNextSearchGrad()
     {
         poison() = true;
@@ -102,10 +102,10 @@ private:
 
 /// BandRelaxationEngine over dest RGMIN_LBFGS two-loop.
 /// dest search_direction produces d = -H g. Host stepPositions
-/// applies the dest-atom-clipped displacement so geodesic /
+/// applies the rg-atom-clipped displacement so geodesic /
 /// inactive-image / min-distance retraction stay on the host.
 /// The next outer pushes s = x+ - x and y = g+ - g at that
-/// host-retracted geometry; dest never records a dest-trial s
+/// host-retracted geometry; dest never records a rg-trial s
 /// against a retracted y. Production gpNEB constructs this
 /// engine when USE_RGMIN and passes GlobalLBFGSOptions so
 /// lbfgs_angle_reset and lbfgs_distance_reset clear dest
@@ -125,7 +125,7 @@ private:
 /// H0 on iteration 0 the same way InternalLbfgsEngine does.
 /// options_.auto_scale and options_.finite_difference are the
 /// same knobs InternalLbfgsEngine reads: iteration 0 without a
-/// measured H0 probes a host H0 along the force, and a dest-
+/// measured H0 probes a host H0 along the force, and a rg-
 /// admissible pair updates host H0 via
 /// barzilaiBorweinInverseScale for hostProposed and resets.
 /// options_.sketch_history / options_.sketch_seed are the same
@@ -137,26 +137,26 @@ private:
 /// step() emits the shared one-shot max_move > 0.2 A warning.
 /// Dest reject after a planted retract restores through
 /// stepPositions, not a raw setPositions of the pre-step snapshot.
-class DestLbfgsEngine final : public BandRelaxationEngine {
+class RgLbfgsEngine final : public BandRelaxationEngine {
 public:
-    explicit DestLbfgsEngine(std::size_t memory = 20)
+    explicit RgLbfgsEngine(std::size_t memory = 20)
         : memory_(memory == 0 ? 20 : memory)
     {
         options_.memory = static_cast<int>(memory_);
     }
-    explicit DestLbfgsEngine(GlobalLBFGSOptions options)
+    explicit RgLbfgsEngine(GlobalLBFGSOptions options)
         : options_(options),
           memory_(options.memory > 0 ? static_cast<std::size_t>(options.memory)
                                      : 20)
     {
     }
-    ~DestLbfgsEngine() override
+    ~RgLbfgsEngine() override
     {
         release();
     }
 
-    DestLbfgsEngine(const DestLbfgsEngine&) = delete;
-    DestLbfgsEngine& operator=(const DestLbfgsEngine&) = delete;
+    RgLbfgsEngine(const RgLbfgsEngine&) = delete;
+    RgLbfgsEngine& operator=(const RgLbfgsEngine&) = delete;
 
     void reset() override
     {
@@ -207,7 +207,7 @@ public:
                 applyCurvatureExclusion(s, y);
                 // Host Internal L-BFGS (GPNEB.cpp getStep) drops a
                 // non-positive force secant, clears history, and takes
-                // a bounded force step. dest rgmin refuses sy <= 0 and
+                // a bounded force step. rgmin refuses sy <= 0 and
                 // would otherwise two-loop on leftover dest pairs.
                 // The shared CI block policy preserves admissible reflected
                 // curvature before the full-pair check.
@@ -221,12 +221,12 @@ public:
                     // Host GlobalLBFGSOptimizer::update skips a pair
                     // when rho is undefined. dest two-loop must not
                     // ingest that pair either.
-                    if (destRhoDefined(sy)) {
+                    if (rgRhoDefined(sy)) {
                         (void)rgmin_solver_push_pair(solver_, s.data(),
                                                      y.data(), n);
                         recordHostPair(s, y);
-#ifdef GPR_DEST_LBFGS_ENGINE_TEST
-                        DestLbfgsEngineTestAccess::recordPushedPair(s, y);
+#ifdef GPR_RG_LBFGS_ENGINE_TEST
+                        RgLbfgsEngineTestAccess::recordPushedPair(s, y);
 #endif
                         pushed_pair = true;
                         if (options_.auto_scale) {
@@ -250,28 +250,28 @@ public:
                 const bool sketched = !sketch_idx.empty();
                 if (sketched) {
                     if (solver_ != nullptr) rgmin_solver_forget(solver_);
-                    loadDestPairs(sketch_idx);
+                    loadRgPairs(sketch_idx);
                 }
-#ifdef GPR_DEST_LBFGS_ENGINE_TEST
-                const double* dest_grad = grad.data();
+#ifdef GPR_RG_LBFGS_ENGINE_TEST
+                const double* rg_grad = grad.data();
                 Eigen::VectorXd poisoned_grad;
-                if (DestLbfgsEngineTestAccess::takePoisonSearchGrad()) {
+                if (RgLbfgsEngineTestAccess::takePoisonSearchGrad()) {
                     poisoned_grad = Eigen::VectorXd::Constant(
                         pos.size(), std::numeric_limits<double>::quiet_NaN());
-                    dest_grad = poisoned_grad.data();
+                    rg_grad = poisoned_grad.data();
                 }
                 const rgmin_status_t st = rgmin_solver_search_direction(
-                    solver_, dest_grad, dir.data(), n);
+                    solver_, rg_grad, dir.data(), n);
 #else
                 const rgmin_status_t st = rgmin_solver_search_direction(
                     solver_, grad.data(), dir.data(), n);
 #endif
                 if (sketched) {
                     if (solver_ != nullptr) rgmin_solver_forget(solver_);
-                    loadDestPairs({});
+                    loadRgPairs({});
                 }
                 if (st != RGMIN_SUCCESS || !dir.allFinite()) {
-                    rejectPushedDestPair(pushed_pair);
+                    rejectPushedRgPair(pushed_pair);
                     return false;
                 }
                 // dest empty-history search_direction is d = -g = force
@@ -293,20 +293,20 @@ public:
             }
         }
         if (!dir.allFinite()) {
-            rejectPushedDestPair(pushed_pair);
+            rejectPushedRgPair(pushed_pair);
             return false;
         }
 
         const Eigen::VectorXd next = objective.stepPositions(pos, dir);
         if (!next.allFinite() || next.size() != pos.size()) {
-            rejectPushedDestPair(pushed_pair);
+            rejectPushedRgPair(pushed_pair);
             return false;
         }
         objective.setPositions(next);
         if (!objective.refresh(false)) {
             restoreThroughStepPositions(objective, pos);
             (void)objective.refresh(false);
-            rejectPushedDestPair(pushed_pair);
+            rejectPushedRgPair(pushed_pair);
             return false;
         }
         // Commit the pair and the counter only after the post-step refresh:
@@ -444,7 +444,7 @@ private:
     }
 
     /// Host update skips a pair when rho = 1/(s.y) is undefined.
-    static bool destRhoDefined(double sy)
+    static bool rgRhoDefined(double sy)
     {
         return std::isfinite(sy) && std::abs(sy) >= 1e-30;
     }
@@ -461,9 +461,9 @@ private:
         const double sy = s.dot(y);
         // eOn / InternalLbfgsEngine admit every non-degenerate pair so
         // a climbing or non-conservative y can make the host two-loop
-        // ascent; dest rgmin drops sy <= 0, so the host book is what
+        // ascent; rgmin drops sy <= 0, so the host book is what
         // angle_reset inspects.
-        if (!destRhoDefined(sy)) return;
+        if (!rgRhoDefined(sy)) return;
         s_hist_.push_back(s);
         y_hist_.push_back(y);
         rho_hist_.push_back(1.0 / sy);
@@ -530,7 +530,7 @@ private:
 
     /// Empty idx reloads dest from the full host book. dest
     /// search_direction then two-loops only the sketched pairs.
-    void loadDestPairs(const std::vector<std::size_t>& idx)
+    void loadRgPairs(const std::vector<std::size_t>& idx)
     {
         if (solver_ == nullptr) return;
         const std::size_t n = dim_;
@@ -581,7 +581,7 @@ private:
         previous_g_.resize(0);
     }
 
-    /// Retract from the planted dest trial back toward origin through
+    /// Retract from the planted rgmin trial back toward origin through
     /// host stepPositions (geodesic / inactive-image / min-distance).
     /// A non-finite or size-mismatched retract leaves the last
     /// successful host plant.
@@ -603,9 +603,9 @@ private:
 
     /// dest already recorded the pair and this step will not apply
     /// (dest search_direction / clip fail, or host rejected the
-    /// apply). Drop dest L-BFGS memory so a retry cannot push the
+    /// apply). Drop rgmin L-BFGS memory so a retry cannot push the
     /// same (s, y) and cannot reuse that curvature.
-    void rejectPushedDestPair(bool pushed_pair)
+    void rejectPushedRgPair(bool pushed_pair)
     {
         if (pushed_pair) {
             if (solver_ != nullptr) rgmin_solver_forget(solver_);
@@ -670,4 +670,4 @@ private:
 }  // namespace gpr
 
 #endif /* USE_RGMIN */
-#endif /* GPR_NEB_DEST_LBFGS_ENGINE_H_ */
+#endif /* GPR_NEB_RG_LBFGS_ENGINE_H_ */

@@ -511,13 +511,13 @@ test_array = [  #
     ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
     ['test_rgmin_lbfgs', files('gpr/ml/RgminLbfgsTest.cpp')],
     ['test_rgmin_objective', files('gpr/ml/RgminObjectiveTest.cpp')],
-    ['test_dest_lbfgs_engine', files('gpr/neb/DestLbfgsEngineTest.cpp')],
-    ['test_dest_dimer_rotation', files('gpr/dimer/DestDimerRotationTest.cpp')],
+    ['test_rg_lbfgs_engine', files('gpr/neb/RgLbfgsEngineTest.cpp')],
+    ['test_rg_dimer_rotation', files('gpr/dimer/RgDimerRotationTest.cpp')],
     ['test_rgmin_step', files('gpr/optimization/RgminStepTest.cpp')],
-    ['test_dest_fire_engine', files('gpr/neb/DestFireEngineTest.cpp')],
-    ['test_dest_rgsaddle_client', files('gpr/neb/DestRgsaddleClientTest.cpp')],
+    ['test_rg_fire_engine', files('gpr/neb/RgFireEngineTest.cpp')],
+    ['test_rgsaddle_client', files('gpr/neb/RgsaddleClientTest.cpp')],
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
-    ['test_dest_eon_neb_engine', files('gpr/neb/DestEonNebEngineTest.cpp')],
+    ['test_rg_eon_neb_engine', files('gpr/neb/RgEonNebEngineTest.cpp')],
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
     [
         'test_active_gp_potential',
@@ -971,8 +971,8 @@ if linalg_backend in ['scalapack', 'slate']
 endif
 
 executable(
-    'dest_dimer_bench',
-    files('gpr/dimer/dest_dimer_bench.cpp'),
+    'rg_dimer_bench',
+    files('gpr/dimer/rg_dimer_bench.cpp'),
     dependencies: test_deps,
     include_directories: gpr_optim_incdirs,
     link_with: libgpr_optim,
@@ -1018,7 +1018,7 @@ foreach test : test_array
         runtime_dependencies += fake_engine
     elif test.get(0) == 'test_atomic_dimer'
         runtime_dependencies += escape_runtime_fixture
-    elif test.get(0) == 'test_dest_rgsaddle_client'
+    elif test.get(0) == 'test_rgsaddle_client'
         runtime_dependencies += rgsaddle_abi_fixtures
     endif
     test_executable = executable(
@@ -1694,10 +1694,10 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
-        'test_campaign_dest_rgmin',
+        'test_campaign_rgmin',
         python_for_checks,
         args: [
-            meson.project_source_root() / 'scripts' / 'test_campaign_dest_rgmin.py',
+            meson.project_source_root() / 'scripts' / 'test_campaign_rgmin.py',
         ],
         workdir: meson.project_source_root(),
     )

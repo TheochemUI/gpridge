@@ -2,19 +2,19 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#ifndef GPR_NEB_DEST_MIN_MODE_H_
-#define GPR_NEB_DEST_MIN_MODE_H_
+#ifndef GPR_NEB_RG_MIN_MODE_H_
+#define GPR_NEB_RG_MIN_MODE_H_
 
 #include <cstdint>
 
-#include "DestRgsaddleClient.h"
+#include "RgsaddleClient.h"
 
 namespace gpr {
 namespace neb {
 
-/// Dest MinMode (dimer / Lanczos) on a host surface (ActiveGP via
+/// RgMinMode (dimer / Lanczos) on a host surface (ActiveGP via
 /// activeGpRgsaddleSurface). Opt-in lowest-mode invert step.
-class DestMinMode {
+class RgMinMode {
 public:
     enum class Kind { Dimer = 0, Lanczos = 1 };
 
@@ -33,15 +33,15 @@ public:
         return Kind::Lanczos;
     }
 
-    DestMinMode() = default;
-    ~DestMinMode()
+    RgMinMode() = default;
+    ~RgMinMode()
     {
         release();
     }
-    DestMinMode(const DestMinMode&) = delete;
-    DestMinMode& operator=(const DestMinMode&) = delete;
+    RgMinMode(const RgMinMode&) = delete;
+    RgMinMode& operator=(const RgMinMode&) = delete;
 
-    bool bind(DestRgsaddleClient& client, int64_t n_atoms,
+    bool bind(RgsaddleClient& client, int64_t n_atoms,
               const double* position, const double* mode, double force_tol,
               Kind kind = Kind::Dimer, int32_t force_gate = 2,
               int32_t max_rotations = 16, double rotation_tol = 1e-3)
@@ -108,8 +108,8 @@ private:
         client_ = nullptr;
     }
 
-    DestRgsaddleClient* client_ = nullptr;
-    DestRgsaddleClient::MinMode sess_ = nullptr;
+    RgsaddleClient* client_ = nullptr;
+    RgsaddleClient::MinMode sess_ = nullptr;
     int64_t n_atoms_ = 0;
 };
 

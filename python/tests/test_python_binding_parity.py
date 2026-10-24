@@ -126,9 +126,9 @@ def _nanobind_param_names(method) -> list[str]:
 
 def test_ocineb_config_binds_dest_minmode_dimer():
     cfg = gpr_optim.OCINEBConfig()
-    assert cfg.dest_minmode_dimer is False
-    cfg.dest_minmode_dimer = True
-    assert cfg.dest_minmode_dimer is True
+    assert cfg.rg_minmode_dimer is False
+    cfg.rg_minmode_dimer = True
+    assert cfg.rg_minmode_dimer is True
 
 
 def test_gpneb_config_binds_rgsaddle_library():
@@ -138,19 +138,19 @@ def test_gpneb_config_binds_rgsaddle_library():
     assert cfg.rgsaddle_library == "librgsaddle.so"
 
 
-def test_dest_minmode_dimer_threaded_in_python_sources():
+def test_rg_minmode_dimer_threaded_in_python_sources():
     root = Path(__file__).resolve().parents[2]
     cpp = (root / "python" / "gpr_optim" / "_core.cpp").read_text()
     pyi = (root / "python" / "gpr_optim" / "_core.pyi").read_text()
     session = (root / "python" / "gpr_optim" / "session.py").read_text()
     driver = (root / "python" / "gpr_optim" / "neb" / "_driver.py").read_text()
-    assert "dest_minmode_dimer" in cpp
-    assert "&gpr::neb::OCINEBConfig::dest_minmode_dimer" in cpp
-    assert "DestMinMode::kOciBurstKind" in cpp
-    assert "dest_minmode_dimer: bool" in pyi
-    assert "dest_minmode_dimer" in session
-    assert "oci_cfg.dest_minmode_dimer" in session
-    assert "dest_minmode_dimer" in driver
+    assert "rg_minmode_dimer" in cpp
+    assert "&gpr::neb::OCINEBConfig::rg_minmode_dimer" in cpp
+    assert "RgMinMode::kOciBurstKind" in cpp
+    assert "rg_minmode_dimer: bool" in pyi
+    assert "rg_minmode_dimer" in session
+    assert "oci_cfg.rg_minmode_dimer" in session
+    assert "rg_minmode_dimer" in driver
 
 
 def test_gpneb_config_exposes_band_refinement_fields():

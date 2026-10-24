@@ -313,7 +313,7 @@ cmd = '''bash -c '
   export LD_LIBRARY_PATH="${VESIN_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
   JOBS="${SLURM_CPUS_PER_TASK:-${SLURM_CPUS_ON_NODE:-$(nproc)}}"
   # wrap-git dirs persist at their first-cloned revision; pin rgmin so
-  # the dest Solver set_box / step_hess_fg waist actually lands.
+  # the rgmin Solver set_box / step_hess_fg waist actually lands.
   if [[ -d subprojects/rgmin/.git ]]; then
     rev=$(grep -oE 'revision = [0-9a-f]{40}' subprojects/rgmin.wrap | awk '{print $3}')
     url=$(grep -oE 'url = [^ ]+' subprojects/rgmin.wrap | awk '{print $3}')

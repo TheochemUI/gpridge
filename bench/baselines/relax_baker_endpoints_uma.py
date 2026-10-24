@@ -107,8 +107,8 @@ def uma_calculator(model: str, task: str):
     return FAIRChemCalculator(predictor, task_name=task)
 
 
-def relax_dest(atoms, fmax: float, steps: int) -> tuple[int, str]:
-    """One dest L-BFGS call. gtol=fmax is sufficient for ||g||_inf <= fmax."""
+def relax_rgmin(atoms, fmax: float, steps: int) -> tuple[int, str]:
+    """One rgmin L-BFGS call. gtol=fmax is sufficient for ||g||_inf <= fmax."""
     import numpy as np
     from rgmin_lbfgs import minimize
 
@@ -134,7 +134,7 @@ def relax_one(
     spin: int,
     fmax: float,
     steps: int,
-    minimizer: str = "dest",
+    minimizer: str = "rgmin",
 ) -> dict:
     from ase.io import read, write
     from ase.optimize import LBFGS
@@ -158,8 +158,8 @@ def relax_one(
     con_out.parent.mkdir(parents=True, exist_ok=True)
     log = str(con_out.parent / (con_out.stem + "_relax.log"))
     t0 = time.time()
-    if minimizer == "dest":
-        iters, optimiser = relax_dest(atoms, fmax, steps)
+    if minimizer == "rgmin":
+        iters, optimiser = relax_rgmin(atoms, fmax, steps)
         fmax_final = float(abs(atoms.get_forces()).max())
     else:
         opt = LBFGS(atoms, logfile=log)
@@ -167,7 +167,7 @@ def relax_one(
         iters = int(opt.get_number_of_steps())
         fmax_final = float(abs(atoms.get_forces()).max())
         optimiser = "LBFGS"
-        # ASE fallback keeps the old ladder. Dest is one L-BFGS call.
+        # ASE fallback keeps the old ladder. rgmin is one L-BFGS call.
         if fmax_final > fmax:
             from ase.optimize import FIRE
 
@@ -211,9 +211,9 @@ def main(argv=None) -> int:
     ap.add_argument("--only", default=None)
     ap.add_argument(
         "--minimizer",
-        choices=("dest", "ase"),
-        default="dest",
-        help="dest: one rgmin L-BFGS call (default). ase: LBFGS then FIRE fallback only.",
+        choices=("rgmin", "ase"),
+        default="rgmin",
+        help="rgmin: one rgmin L-BFGS call (default). ase: LBFGS then FIRE fallback only.",
     )
     # Above this the relaxed endpoint is a different structure, not a
     # refinement of the pinned one, and the cell is then benchmarking a
@@ -281,7 +281,7 @@ def main(argv=None) -> int:
     manifest = {
         "derived_from": str(args.baker_dir),
         "relaxer": (
-            "rgmin.LBFGS" if args.minimizer == "dest" else "ase.optimize.LBFGS"
+            "rgmin.LBFGS" if args.minimizer == "rgmin" else "ase.optimize.LBFGS"
         ),
         "minimizer": args.minimizer,
         "criterion": "max component of the Cartesian force",
