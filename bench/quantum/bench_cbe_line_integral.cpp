@@ -545,6 +545,29 @@ int main(int argc, char** argv)
                                 {{"subdivisions_per_link", subdivisions}, {"failure", error.what()}});
                         }
                     }
+                    try {
+                        const auto ringSeed = bench::sampleBondCenteredJacobiRing(
+                            result, energy, kb, fullBeads, 32,
+                            [&](const V& q) { return oracle->energy(metric.physical(q)); });
+                        const auto ringPhysical = physicalPath(ringSeed.positions, metric);
+                        save(directory / "jacobi-ring-40.json", {
+                            {"positions_bohr", coordinatesJson(ringPhysical)},
+                            {"construction", "Euclidean-time inversion of native-energy-refined Jacobi path"},
+                            {"beads", fullBeads}, {"bead_phase", "bond-centred reflection"},
+                            {"contour_energy_Ha", energy},
+                            {"period_atomic_units", ringSeed.period},
+                            {"temperature_K", ringSeed.temperature},
+                            {"target_temperature_K", targetTemperature},
+                            {"temperature_difference_from_target_K", ringSeed.temperature - targetTemperature},
+                            {"energy_refinement_subdivisions_per_link", 32},
+                            {"additional_native_energy_only_calls", ringSeed.nativeEnergyCalls}});
+                        measured["jacobi_ring_seed"] = {
+                            {"file", "jacobi-ring-40.json"}, {"period_atomic_units", ringSeed.period},
+                            {"temperature_K", ringSeed.temperature},
+                            {"additional_native_energy_only_calls", ringSeed.nativeEnergyCalls}};
+                    } catch (const std::exception& error) {
+                        measured["jacobi_ring_seed_failure"] = error.what();
+                    }
                 } else allConverged = false;
                 saveConPath(argv[2], directory / "path", initial.prototype,
                             physicalPath(result.path, metric), masses);
