@@ -144,7 +144,6 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(const M& omega,double radius
     "Initial matching-radius restoration exceeds the native displacement bound");
   feasibleInitial.front()*=radius/initialRadius;
   auto state=measure(feasibleInitial);if(retain)retain(state);
-  const double frequency=omega.trace()/state.path.front().size();
   // The merit scales each independent boundary, transverse-force, mesh and
   // turning-energy equation by its own physical tolerance.
   for(std::size_t iteration=0;!state.converged&&iteration<options.maximumIterations;++iteration){
