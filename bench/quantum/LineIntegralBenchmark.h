@@ -240,8 +240,9 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                 return result;
             }
             if(!validation.first)path=sourcePath;
-            required=candidate;
-            model.fitArchivedBand(candidate,required,maximumFitSites);
+            candidate=path;
+            required=path;
+            model.fitArchivedBand(path,required,maximumFitSites);
             ++result.refits;
             if(retain)retain(result);
             continue;
@@ -290,8 +291,9 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                 return result;
             }
             if(validation.first)path=candidate;
-            required=candidate;
-            model.fitArchivedBand(candidate,required,maximumFitSites);
+            else candidate=path;
+            required=path;
+            model.fitArchivedBand(path,required,maximumFitSites);
             ++result.refits;
             if(retain)retain(result);
             continue;
