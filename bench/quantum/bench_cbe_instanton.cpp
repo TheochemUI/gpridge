@@ -490,6 +490,30 @@ int main(int argc,char** argv){try{
                     if(gpReference)report["gp_hessian_prefactor"]["published_reference_kappa"]=*gpReference,
                         report["gp_hessian_prefactor"]["relative_published_error"]=std::abs(gpKappa/(*gpReference)-1.);
                 }catch(const std::exception& error){report["gp_hessian_prefactor_failure"]=error.what();}
+                {
+                    const auto sensitivity=molecularLogRateHessianGradients(
+                        solution.physicalPath,masses,hessians,duration);
+                    std::size_t bead=0;Eigen::Index axis=0;double largest=0.,scale=1.;
+                    for(std::size_t j=0;j<hessians.size();++j){
+                        scale=std::max(scale,hessians[j].cwiseAbs().maxCoeff());
+                        for(Eigen::Index a=0;a<hessians[j].rows();++a)
+                            if(std::abs(sensitivity[j](a,a))>largest){
+                                largest=std::abs(sensitivity[j](a,a));bead=j;axis=a;
+                            }
+                    }
+                    const double step=1e-5*scale;
+                    auto shiftedLogKappa=[&](double displacement){
+                        auto shifted=hessians;shifted[bead](axis,axis)+=displacement;
+                        const auto ring=molecularBlockFluctuations(solution.physicalPath,masses,shifted,duration);
+                        return molecularBlockLogTunnelingFactor(ring,saddle.internalEigenvalues,
+                            molecularLogInertiaDeterminant(saddle.x,masses),solution.actionOverHbar,duration);
+                    };
+                    const double finiteDifference=(shiftedLogKappa(step)-shiftedLogKappa(-step))/(2*step);
+                    report["native_log_rate_hessian_gradient_check"]={
+                        {"bead",bead},{"cartesian_axis",axis},{"analytic",sensitivity[bead](axis,axis)},
+                        {"central_difference",finiteDifference},{"relative_error",std::abs(finiteDifference-sensitivity[bead](axis,axis))/
+                            std::max({1e-12,std::abs(finiteDifference),std::abs(sensitivity[bead](axis,axis))})}};
+                }
                 const auto residualFitStart=std::chrono::steady_clock::now();
                 const auto calibrated=bench::fitPeriodicHessianResiduals(solution.physicalPath,masses,
                     hessians,predictedHessians,std::min<std::size_t>(20,solution.physicalPath.size()));
