@@ -371,6 +371,15 @@ int main(int argc,char** argv){try{
             if(temperature==150.){if(n==40)reference=4.63e5;if(n==160)reference=9.54e4;if(n==320)reference=8.82e4;}
             if(reference){report["published_reference_kappa"]=*reference;report["relative_reference_error"]=std::abs(report["kappa"].get<double>()/(*reference)-1);}
             if(gpPrefactor){
+                if(!learned||!searchPotential.searchHessian)
+                    throw std::runtime_error("A fitted GPridge search model is required for the GP Hessian prefactor");
+                const auto fitStart=std::chrono::steady_clock::now();
+                const M finalSearchCurvature=searchPotential.searchHessian(solution.physicalPath.back());
+                if(finalSearchCurvature.rows()!=metric.dimension()||finalSearchCurvature.cols()!=metric.dimension()||
+                   !finalSearchCurvature.allFinite()||gp->fittedObservations()==0)
+                    throw std::runtime_error("GPridge did not retain a fitted model for the instanton Hessian prediction");
+                report["gp_hessian_prefactor_fit_seconds"]=
+                    std::chrono::duration<double>(std::chrono::steady_clock::now()-fitStart).count();
                 std::vector<M> predictedHessians;predictedHessians.reserve(solution.physicalPath.size());
                 for(const auto& x:solution.physicalPath){
                     auto action=gp->prepareHessian(metric.weighted(x));
