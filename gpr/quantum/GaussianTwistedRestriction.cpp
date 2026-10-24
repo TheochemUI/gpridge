@@ -68,7 +68,8 @@ TwistedRestrictedResult restrictedTraceDeterminant(
     correction = coupling.transpose()*response;
   }
   Matrix schur = endpoint-correction;
-  const double tolerance = 64 * eps * (d+k) * (magnitude(endpoint)+magnitude(correction));
+  const double reductionDimension = static_cast<double>(open.interiorDimension()+d+k);
+  const double tolerance = 64 * eps * reductionDimension * (magnitude(endpoint)+magnitude(correction));
   if (!schur.allFinite() || !std::isfinite(tolerance) ||
       magnitude(schur-schur.transpose()) > tolerance)
     throw std::runtime_error("Restricted twisted border exceeds arithmetic roundoff");
