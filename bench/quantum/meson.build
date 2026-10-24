@@ -32,3 +32,6 @@ foreach name : ['PotentialPath', 'GaussianPolynomial', 'HarmonicReference', 'Amp
     test(name, program, timeout: 120)
 endforeach
 executable('bench_quantum_paths', 'bench_quantum_paths.cpp', dependencies: [quantum_dep, mpi, threads])
+executable('bench_cbe_direct_hessian_gp', 'bench_cbe_direct_hessian_gp.cpp', dependencies: quantum_dep)
+derivative_gp_test = executable('test_DerivativeObservationKernel', '../../tests/gpr/quantum/DerivativeObservationKernelTest.cpp', dependencies: eigen, include_directories: root)
+test('DerivativeObservationKernel', derivative_gp_test, timeout: 120)
