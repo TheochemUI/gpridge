@@ -1,1 +1,0 @@
-INLA computes its length-scale domain from distinct geometries instead of repeated energy and gradient rows. Periodic extended systems retain the same distance range with less geometry work and memory.

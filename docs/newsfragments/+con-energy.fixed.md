@@ -1,1 +1,0 @@
-Con files written by `gprn --write-con` and `--trace-con` carry the frame energy again. The energy is set through the readcon builder metadata instead of the header-line argument, which the writer ignores.

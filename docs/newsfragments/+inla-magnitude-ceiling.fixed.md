@@ -1,1 +1,0 @@
-The INLA mode-finder bounds the signal variance by the same data-scaled ceiling as the MAP objective instead of a fixed variance of 2 in standardized units, so fits on targets that span more, such as a solid-state band, no longer pin the amplitude and collapse the length scales.

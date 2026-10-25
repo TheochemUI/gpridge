@@ -1,1 +1,0 @@
-Prediction arithmetic selection leaves training accumulators unchanged. Ozaki products retain cancellation residuals across slices, exponent windows, and chunks, with one final binary64 rounding. The CUDA product checks transfers and releases buffers on failure. GPU libraries must export `scheme_ii_product_launch_v2`.

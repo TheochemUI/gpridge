@@ -1,1 +1,0 @@
-`--training-product-library scheme2:int8:provider=cuda` runs the INT8 Scheme II engine on NVIDIA INT8 tensor cores (`-Dscheme2_cuda=true` builds `libgpr_scheme2_cuda.so`). Residues are formed, multiplied and reconstructed on the device with the operations of the CPU engines, so products, factors and solves keep the bits of `scheme2:fp64` at every rank and device count.

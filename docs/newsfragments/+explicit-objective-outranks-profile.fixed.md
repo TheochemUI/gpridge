@@ -1,1 +1,0 @@
-`gprn --hyperparameter-objective` named on the command line now survives `--gp-model-profile`. In 0.3.0 the classic profiles (`gprd_zbl`, `chemgp`) reset the objective to NLML, so `--gp-model-profile gprd_zbl --hyperparameter-objective loo` fitted NLML while reporting LOO. The run log states the effective objective and where it came from.

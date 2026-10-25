@@ -1,1 +1,0 @@
-The internal-coordinate retraction stops at least-squares stationarity (step, damped step, residual decrease, or `J^T r` below machine resolution) instead of iterating to an epsilon target that redundant primitives cannot meet. `retractLinearizedReport` exposes the iteration count and residual.

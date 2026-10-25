@@ -1,1 +1,0 @@
-`gprd` measures its interatomic trust against every observation rather than the seed rows alone, so the trust region grows with the dimer's own measurements. Dimer translation applies the Sella MaxInternalStep trust and a Gauss-Newton internal-coordinate retraction before a true-PES evaluation, so a GP trial cannot hand a collapsed geometry to the oracle.

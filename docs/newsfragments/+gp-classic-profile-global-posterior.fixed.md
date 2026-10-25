@@ -1,1 +1,0 @@
-`gprn --gp-model-profile chemgp` and `gprd_zbl` now turn off the per-image local-expert GP tier and its neighbourhood-refit maintenance. In 0.3.0 the local tier stayed active under these profiles, so predictions, band gradients and trust envelopes mixed local and global posteriors.

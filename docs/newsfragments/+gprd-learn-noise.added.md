@@ -1,1 +1,0 @@
-`gprd --gp-learn-noise [true|false]` learns the joint [E,F] likelihood noise with SCG under the NLML objective, as `gprn --gp-learn-noise` does. The trailing log(sigma2) entry joins the hyperparameter vector and the objective scaling treats it like the log-magnitude.

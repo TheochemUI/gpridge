@@ -1,1 +1,0 @@
-Path-union internal coordinates keep Gabriel edges from the path endpoints, the climbing image and the current band, so a forming or breaking bond stays in the internal-coordinate chart. `gprn --relative-neighborhood-graph` selects the parameter-free Toussaint relative-neighbourhood graph, a Gabriel subgraph, instead.

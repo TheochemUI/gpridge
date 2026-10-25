@@ -1,1 +1,0 @@
-In a periodic cell the band GP now cuts pair features at half the shortest lattice-row spacing when no pair cutoff is given, so a pair that crosses the minimum-image boundary no longer turns the predicted forces discontinuously.

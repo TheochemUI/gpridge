@@ -1,1 +1,0 @@
-Optional mimalloc allocation (3.5.3 or newer) and scoped heap containers are available. Containers retain heap ownership across handle destruction and allocator rebinding, and preserve element destruction and alignment. The default allocator remains the system allocator; mimalloc 3.5.3 tolerates the early `free(NULL)` calls glibc 2.44 makes during C++ locale initialization.

@@ -1,1 +1,0 @@
-The distributed TSQR thin SVD in ScaLAPACK builds composes right singular vectors from the Householder factors instead of `A^T U S^-1`. Modes eleven decades below the largest now stay orthonormal to machine precision on one and four ranks; 0.3.0 lost 4e-6 to 8e-6 of orthogonality. The geometry-based training-covariance assembly also records its distributed reduction.

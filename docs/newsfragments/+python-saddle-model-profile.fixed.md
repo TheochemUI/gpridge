@@ -1,1 +1,0 @@
-GPNEB, GPNEBSession, and GPDimer take `model_profile` and forward it onto the search. The default is `gprd_zbl`, the profile named by the Baker production board. Pass `None` to leave the library default.

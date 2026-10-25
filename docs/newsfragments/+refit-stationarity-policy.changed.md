@@ -1,1 +1,0 @@
-Classic-profile hyperparameter refits are capped at the training-revision cadence and skipped when the objective is stationary at the current theta. The stationarity test takes its curvature from a gradient probe of the current objective when no cached model exists, so the one-step refit and the skip engage instead of running the full optimizer every outer iteration.

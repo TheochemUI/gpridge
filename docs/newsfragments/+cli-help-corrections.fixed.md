@@ -1,1 +1,0 @@
-`gprn --help` and `docs/cli_reference.md` now state that `--nimages N` counts intermediate images, so `--nimages 8` builds 10 images including both endpoints. They also state that `--kappa-max 0` (or <=1) selects the principled default under `--principled-nugget`; `--principled-nugget false` turns the nugget and cap off.

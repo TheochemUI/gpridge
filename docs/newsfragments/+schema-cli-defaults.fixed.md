@@ -1,1 +1,0 @@
-Unset Cap'n Proto fields in a `--config` file load as the `gprn` command-line defaults (TPE acquisition, principled nugget on, length-scale prior on, spring constant 5.0, condition-driven MMF inner iterations). In 0.3.0 they loaded different schema defaults, for example `imspe` acquisition and principled nugget off.

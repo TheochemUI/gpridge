@@ -1,1 +1,0 @@
-`gprn --verbose` prints the oracle target planner stages (`[acq-plan]`), the inner-phase exit state (`[inner-exit]`), the support-boundary staging (`[drift]`), the fixed-point selection (`[fixed-point]`) and a withheld hand-off bypass (`[handoff]`).
