@@ -275,7 +275,7 @@ struct LineIntegralNEBResult {
 struct LineIntegralFIREState {
   std::vector<Eigen::VectorXd> velocity;
   double timeStep{}, mixing{}, spring{}, contourLeft{}, contourRight{};
-  std::size_t positiveSteps{}, steps{};
+  std::size_t positiveSteps{}, negativeSteps{}, steps{};
   bool initialized{}, constraintsInitialized{};
 };
 using LineIntegralNEBBatch=std::function<std::vector<PotentialEvaluation>(const std::vector<Eigen::VectorXd>&)>;
@@ -353,7 +353,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
   };
   std::vector<Eigen::VectorXd> velocity(initial.size(),Eigen::VectorXd::Zero(initial.front().size()));
   double dt=options.timeStep, alpha=options.initialMixing;
-  std::size_t positive=0, totalSteps=0;
+  std::size_t positive=0, negative=0, totalSteps=0;
   if(fireState&&fireState->initialized) {
     if(fireState->velocity.size()!=initial.size()||
        !(fireState->timeStep>0)||!std::isfinite(fireState->timeStep)||
@@ -368,6 +368,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     if(options.minimumTimeStep>0)dt=std::max(dt,options.minimumTimeStep);
     alpha=fireState->mixing;
     positive=fireState->positiveSteps;
+    negative=fireState->negativeSteps;
     totalSteps=fireState->steps;
     if(options.jctcCompatible&&fireState->constraintsInitialized) {
       active.spring=fireState->spring;
@@ -381,6 +382,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     fireState->timeStep=dt;
     fireState->mixing=alpha;
     fireState->positiveSteps=positive;
+    fireState->negativeSteps=negative;
     fireState->steps=totalSteps;
     fireState->spring=active.spring;
     fireState->contourLeft=active.contour;
@@ -436,20 +438,64 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
       result.state=state(result.path,result.native);
       searchForce=lineIntegralSearchForces(result.path,result.native,result.state,active);
     }
-    auto trial=result.path;
+    auto base=result.path;
+    auto trial=base;
     std::vector<Eigen::VectorXd> step(initial.size());
-    double largest=0;
-    for(std::size_t j=0;j<trial.size();++j) {
-      step[j]=dt*velocity[j]+.5*dt*dt*searchForce[j];
-      largest=std::max(largest,step[j].norm());
+    double scale=1.;
+    if(options.jctcCompatible) {
+      double power=0.,velocitySquared=0.,forceSquared=0.;
+      for(std::size_t j=0;j<trial.size();++j) {
+        power+=velocity[j].dot(searchForce[j]);
+        velocitySquared+=velocity[j].squaredNorm();
+        forceSquared+=searchForce[j].squaredNorm();
+      }
+      if(power>0.) {
+        ++positive;negative=0;
+        if(positive>5) {dt=std::min(dt*1.1,options.maximumTimeStep);alpha*=.99;}
+      } else {
+        positive=0;++negative;
+        if(negative>100) {
+          result.failure="LI-NEB FIRE exceeded the uphill-step limit";
+          saveFireState();return result;
+        }
+        dt=options.minimumTimeStep>0?std::max(dt*.5,options.minimumTimeStep):dt*.5;
+        alpha=options.initialMixing;
+        for(std::size_t j=0;j<trial.size();++j) {
+          base[j]-=.5*dt*velocity[j];
+          velocity[j].setZero();
+        }
+      }
+      for(std::size_t j=0;j<trial.size();++j)velocity[j]+=dt*searchForce[j];
+      if(power>0.&&forceSquared>0.) {
+        velocitySquared=0.;
+        for(const auto& v:velocity)velocitySquared+=v.squaredNorm();
+        const double velocityNorm=std::sqrt(velocitySquared);
+        const double forceNorm=std::sqrt(forceSquared);
+        for(std::size_t j=0;j<trial.size();++j)
+          velocity[j]=(1.-alpha)*velocity[j]+alpha*velocityNorm/forceNorm*searchForce[j];
+      }
+      double displacementSquared=0.;
+      for(std::size_t j=0;j<trial.size();++j) {
+        step[j]=dt*velocity[j];
+        displacementSquared+=step[j].squaredNorm();
+      }
+      const double displacementNorm=std::sqrt(displacementSquared);
+      if(displacementNorm>options.maximumStep)scale=options.maximumStep/displacementNorm;
+    } else {
+      double largest=0.;
+      for(std::size_t j=0;j<trial.size();++j) {
+        step[j]=dt*velocity[j]+.5*dt*dt*searchForce[j];
+        largest=std::max(largest,step[j].norm());
+      }
+      scale=largest>options.maximumStep?options.maximumStep/largest:1.;
     }
-    const double scale=largest>options.maximumStep?options.maximumStep/largest:1.;
     std::vector<PotentialEvaluation> next;
     LineIntegralNEBState nextState;
     bool accepted=false;
     double fraction=scale;
-    for(int backtrack=0;backtrack<24;++backtrack) {
-      for(std::size_t j=0;j<trial.size();++j) trial[j]=result.path[j]+fraction*step[j];
+    const int maximumBacktracks=options.jctcCompatible?1:24;
+    for(int backtrack=0;backtrack<maximumBacktracks;++backtrack) {
+      for(std::size_t j=0;j<trial.size();++j) trial[j]=base[j]+fraction*step[j];
       next=evaluate(trial);
       try {nextState=state(trial,next);accepted=true;break;}
       catch(const std::domain_error&) {fraction*=.5;}
@@ -459,22 +505,24 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
       saveFireState();return result;
     }
     auto nextSearchForce=lineIntegralSearchForces(trial,next,nextState,active);
-    double power=0, vv=0, ff=0;
-    for(std::size_t j=0;j<trial.size();++j) {
-      velocity[j]+=.5*dt*(searchForce[j]+nextSearchForce[j]);
-      power+=velocity[j].dot(nextSearchForce[j]);
-      vv+=velocity[j].squaredNorm();ff+=nextSearchForce[j].squaredNorm();
-    }
-    if(power>0 && fraction==scale) {
-      ++positive;
-      if(ff>0) for(std::size_t j=0;j<trial.size();++j)
-        velocity[j]=(1-alpha)*velocity[j]+alpha*std::sqrt(vv/ff)*nextSearchForce[j];
-      if(positive>5) {dt=std::min(dt*1.1,options.maximumTimeStep);alpha*=.99;}
-    } else {
-      positive=0;
-      dt=options.minimumTimeStep>0?std::max(options.minimumTimeStep,dt*.5):dt*.5;
-      alpha=options.initialMixing;
-      for(auto& v:velocity) v.setZero();
+    if(!options.jctcCompatible) {
+      double power=0.,vv=0.,ff=0.;
+      for(std::size_t j=0;j<trial.size();++j) {
+        velocity[j]+=.5*dt*(searchForce[j]+nextSearchForce[j]);
+        power+=velocity[j].dot(nextSearchForce[j]);
+        vv+=velocity[j].squaredNorm();ff+=nextSearchForce[j].squaredNorm();
+      }
+      if(power>0&&fraction==scale) {
+        ++positive;
+        if(ff>0)for(std::size_t j=0;j<trial.size();++j)
+          velocity[j]=(1-alpha)*velocity[j]+alpha*std::sqrt(vv/ff)*nextSearchForce[j];
+        if(positive>5){dt=std::min(dt*1.1,options.maximumTimeStep);alpha*=.99;}
+      } else {
+        positive=0;
+        dt=options.minimumTimeStep>0?std::max(options.minimumTimeStep,dt*.5):dt*.5;
+        alpha=options.initialMixing;
+        for(auto& v:velocity)v.setZero();
+      }
     }
     result.path=std::move(trial);result.native=std::move(next);result.state=std::move(nextState);
     searchForce=std::move(nextSearchForce);
