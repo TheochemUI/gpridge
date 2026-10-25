@@ -324,6 +324,96 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
           fullNegative, bathUnresolved, effectiveUnresolved, fullUnresolved};
 }
 
+// Eliminates a frozen positive bath for a cyclic Gaussian action with a
+// matrix-valued kinetic link. The full action blocks at Fourier mode k are
+// h*H_A + ell_k*L_AA, h*C + ell_k*L_AB, and h*H_B + ell_k*L_BB, where
+// ell_k=2*(1-cos(2*pi*k/N)). This preserves frequency-fitted kinetic links,
+// whose active-bath coupling cannot be represented by a scalar Matsubara
+// memory term.
+inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
+    const std::vector<Eigen::MatrixXd>& activeHessians,
+    const Eigen::MatrixXd& coupling,
+    const Eigen::MatrixXd& bathCurvature,
+    const Eigen::MatrixXd& activeKineticLink,
+    const Eigen::MatrixXd& activeBathKineticLink,
+    const Eigen::MatrixXd& bathKineticLink,
+    double step,
+    double unresolvedTolerance = 1e-12) {
+  using Matrix = Eigen::MatrixXd;
+  using Index = Eigen::Index;
+  const Index beads=static_cast<Index>(activeHessians.size());
+  const Index active=coupling.rows(),bath=coupling.cols();
+  auto symmetric=[](const Matrix& matrix) {
+    return (matrix-matrix.transpose()).norm()<=1e-12*std::max(1.,matrix.norm());
+  };
+  if(beads<3||active<=0||bath<=0||bathCurvature.rows()!=bath||bathCurvature.cols()!=bath||
+     activeKineticLink.rows()!=active||activeKineticLink.cols()!=active||
+     activeBathKineticLink.rows()!=active||activeBathKineticLink.cols()!=bath||
+     bathKineticLink.rows()!=bath||bathKineticLink.cols()!=bath||
+     !coupling.allFinite()||!bathCurvature.allFinite()||!activeKineticLink.allFinite()||
+     !activeBathKineticLink.allFinite()||!bathKineticLink.allFinite()||
+     !symmetric(bathCurvature)||!symmetric(activeKineticLink)||!symmetric(bathKineticLink)||
+     !(step>0.)||!std::isfinite(step)||!(unresolvedTolerance>=0.)||!std::isfinite(unresolvedTolerance))
+    throw std::invalid_argument("Finite periodic active, bath and kinetic blocks are required");
+  for(const auto& hessian:activeHessians)
+    if(hessian.rows()!=active||hessian.cols()!=active||!hessian.allFinite()||!symmetric(hessian))
+      throw std::invalid_argument("Matching finite symmetric active curvatures are required");
+
+  const Index dimension=beads*active;
+  Matrix effective=Matrix::Zero(dimension,dimension);
+  std::vector<Matrix> schurModes;
+  schurModes.reserve(static_cast<std::size_t>(beads));
+  double bathLogAbs=0.;
+  for(Index mode=0;mode<beads;++mode) {
+    const double angle=2.*std::acos(-1.)*mode/beads;
+    const double ell=2.*(1.-std::cos(angle));
+    const Matrix bathBlock=step*bathCurvature+ell*bathKineticLink;
+    Eigen::LLT<Matrix> factor(bathBlock);
+    if(factor.info()!=Eigen::Success)
+      throw std::domain_error("Frequency-mode Gaussian GLE bath is not positive definite");
+    const Matrix diagonal=factor.matrixL().toDenseMatrix();
+    const double scale=std::max(1.,bathBlock.cwiseAbs().maxCoeff());
+    if((diagonal.diagonal().array()<=std::sqrt(unresolvedTolerance*scale)).any())
+      throw std::domain_error("Frequency-mode Gaussian GLE bath is unresolved");
+    bathLogAbs+=2.*diagonal.diagonal().array().log().sum();
+    const Matrix cross=step*coupling+ell*activeBathKineticLink;
+    const Matrix response=factor.solve(cross.transpose());
+    if(factor.info()!=Eigen::Success||!response.allFinite())
+      throw std::runtime_error("Frequency-mode Gaussian GLE bath solve failed");
+    schurModes.push_back(cross*response);
+  }
+
+  for(Index bead=0;bead<beads;++bead) {
+    const Index next=(bead+1)%beads;
+    effective.block(bead*active,bead*active,active,active)+=
+      step*activeHessians[static_cast<std::size_t>(bead)]+2.*activeKineticLink;
+    effective.block(bead*active,next*active,active,active)-=activeKineticLink;
+    effective.block(next*active,bead*active,active,active)-=activeKineticLink.transpose();
+  }
+  for(Index i=0;i<beads;++i)for(Index j=0;j<beads;++j) {
+    const Index separation=(j-i+beads)%beads;
+    Matrix block=Matrix::Zero(active,active);
+    for(Index mode=0;mode<beads;++mode)
+      block.noalias()+=std::cos(2.*std::acos(-1.)*mode*separation/beads)*schurModes[static_cast<std::size_t>(mode)];
+    effective.block(i*active,j*active,active,active)-=block/static_cast<double>(beads);
+  }
+  const double symmetryTolerance=128.*std::numeric_limits<double>::epsilon()*std::max(1.,effective.norm());
+  if(!effective.allFinite()||(effective-effective.transpose()).norm()>symmetryTolerance)
+    throw std::runtime_error("Reduced frequency-fitted GLE precision exceeds symmetry tolerance");
+  effective=(.5*effective+.5*effective.transpose()).eval();
+  Eigen::SelfAdjointEigenSolver<Matrix> eigen(effective,Eigen::EigenvaluesOnly);
+  if(eigen.info()!=Eigen::Success||!eigen.eigenvalues().allFinite())
+    throw std::runtime_error("Reduced frequency-fitted GLE eigensolve failed");
+  const double scale=std::max(1.,eigen.eigenvalues().cwiseAbs().maxCoeff());
+  Index negative=0,unresolved=0;double effectiveLogAbs=0.;
+  for(const double value:eigen.eigenvalues()) {
+    if(std::abs(value)<=unresolvedTolerance*scale)++unresolved;
+    else {negative+=value<0.;effectiveLogAbs+=std::log(std::abs(value));}
+  }
+  return {std::move(effective),bathLogAbs,effectiveLogAbs,bathLogAbs+effectiveLogAbs,
+    0,negative,negative,0,unresolved,unresolved};
+}
+
 // Builds the active reactant trace used in a saddle-family rate ratio. The
 // eliminated-bath determinant is reported by the reduction result and cancels
 // only when the same E and C define the saddle and reactant integrations.
