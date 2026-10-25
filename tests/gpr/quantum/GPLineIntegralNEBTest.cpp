@@ -36,6 +36,11 @@ int main(int argc,char** argv){try {
   check(stringDirect.converged);
   const auto stringOrbit=lineIntegralOrbit(stringDirect,0.,64,1.,1.,path.energyTolerance);
   const auto directOrbit=lineIntegralOrbit(direct,0.,64,1.,1.,path.energyTolerance);
+  if(std::abs(stringOrbit.abbreviatedAction-directOrbit.abbreviatedAction)>=1e-5)
+    std::cerr<<"LI-String action="<<stringOrbit.abbreviatedAction
+             <<" LI-NEB action="<<directOrbit.abbreviatedAction
+             <<" LI-String force="<<stringDirect.state.maximumForce
+             <<" LI-NEB force="<<direct.state.maximumForce<<'\n';
   check(std::abs(stringOrbit.abbreviatedAction-directOrbit.abbreviatedAction)<1e-5);
   check(std::abs(stringOrbit.period-directOrbit.period)<1e-5);
   struct ExactModel {
