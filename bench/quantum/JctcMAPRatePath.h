@@ -31,6 +31,7 @@ struct JctcMAPTurningPointRefinement {
     std::vector<Eigen::VectorXd> path;
     std::size_t energyEvaluations{};
     double maximumDisplacement{};
+    double initialMaximumEnergyResidual{};
     double maximumEnergyResidual{};
 };
 
@@ -52,9 +53,11 @@ inline JctcMAPTurningPointRefinement refineJctcMAPTurningPoints(
     JctcMAPTurningPointRefinement result;result.path=cartesianPath;
     for(const auto endpoint:{std::size_t{0},result.path.size()-1}){
         V& x=result.path[endpoint];
+        const V initial=x;
         for(std::size_t iteration=0;iteration<maximumIterations;++iteration){
             const double residual=nativeEnergy(x)-contourEnergy;++result.energyEvaluations;
-            result.maximumEnergyResidual=std::max(result.maximumEnergyResidual,std::abs(residual));
+            result.initialMaximumEnergyResidual=std::max(
+                result.initialMaximumEnergyResidual,std::abs(residual));
             if(std::abs(residual)<=energyTolerance)break;
             const auto value=evaluate(x);
             if(value.gradient.size()!=x.size()||!value.gradient.allFinite())
@@ -70,7 +73,6 @@ inline JctcMAPTurningPointRefinement refineJctcMAPTurningPoints(
                 const double candidateResidual=nativeEnergy(candidate)-contourEnergy;
                 ++result.energyEvaluations;
                 if(std::abs(candidateResidual)<std::abs(residual)){
-                    result.maximumDisplacement=std::max(result.maximumDisplacement,(candidate-x).norm());
                     x=candidate;accepted=true;break;
                 }
             }
@@ -78,6 +80,7 @@ inline JctcMAPTurningPointRefinement refineJctcMAPTurningPoints(
         }
         const double residual=std::abs(nativeEnergy(x)-contourEnergy);++result.energyEvaluations;
         result.maximumEnergyResidual=std::max(result.maximumEnergyResidual,residual);
+        result.maximumDisplacement=std::max(result.maximumDisplacement,(x-initial).norm());
         if(residual>energyTolerance)
             throw std::runtime_error("JCTC turning point did not reach the common LI-NEB contour");
     }
