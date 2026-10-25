@@ -422,9 +422,11 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
   for(std::size_t iteration=0;iteration<=options.maximumIterations;++iteration) {
     result.iterations=iteration;
     if(retain) retain(result);
-    if(result.state.maximumForce<options.forceTolerance &&
-       result.state.endpointEnergyError<options.energyTolerance &&
-       (!options.jctcCompatible||result.state.transverseForceSum<options.transverseForceSumTolerance)) {
+    const bool forceCriteria=result.state.maximumForce<options.forceTolerance &&
+        (!options.jctcCompatible||result.state.transverseForceSum<options.transverseForceSumTolerance);
+    const bool contourCriteria=options.jctcCompatible||
+        result.state.endpointEnergyError<options.energyTolerance;
+    if(forceCriteria&&contourCriteria) {
       if(!result.state.turningOrientationsQualified){
         result.failure="LI-NEB turning orientation does not enter the forbidden region";
         saveFireState();return result;

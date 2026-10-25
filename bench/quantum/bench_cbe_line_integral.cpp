@@ -422,7 +422,8 @@ int main(int argc, char** argv)
             options.spring = .1 / (coefficientTimeStep * coefficientTimeStep);
             options.contour = .2 / (endpointGradient * coefficientTimeStep * coefficientTimeStep);
             options.maximumStep = std::max(1., .5 * length / (nodes - 1));
-            options.forceTolerance = std::min(1e-3, 5e-3 / double(nodes - 2));
+            options.forceTolerance = jctcCompatible?1e-3:
+                std::min(1e-3, 5e-3 / double(nodes - 2));
             options.energyTolerance = contourTolerance;
             options.maximumIterations = maximumNative;
             options.geometricPreconditioning = geometricForces;

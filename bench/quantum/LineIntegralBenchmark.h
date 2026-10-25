@@ -100,11 +100,10 @@ inline SpatialResiduals spatialResiduals(const LineIntegralNEBResult& path)
                                       path.state.force.back().norm());
     result.endpointEnergyError = path.state.endpointEnergyError;
     result.orientations = path.state.turningOrientationsQualified;
+    result.transverseSum = path.state.transverseForceSum;
     for (std::size_t j = 1; j + 1 < path.path.size(); ++j) {
-        const auto tangent = detail::lineIntegralUnitTangent(path.path, path.native, j);
         const auto& force = path.state.force[j];
         result.interiorMaximum = std::max(result.interiorMaximum, force.norm());
-        result.transverseSum += (force - force.dot(tangent) * tangent).norm();
     }
     return result;
 }
@@ -144,10 +143,12 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
     auto nativeState=[&](const std::vector<Eigen::VectorXd>& path,
                          const std::vector<PotentialEvaluation>& values) {
         return evaluateLineIntegralNEB(path,values,options.path.energy,
-            options.path.spring,options.path.contour,options.path.hbar,options.path.action);
+            options.path.spring,options.path.contour,options.path.hbar,options.path.action,
+            options.path.jctcCompatible,options.path.contourRight,options.path.actionForceCutoff);
     };
     auto correctEndpoints=[&](std::vector<Eigen::VectorXd>& path,
                               std::vector<PotentialEvaluation>& values) {
+        if(options.path.jctcCompatible)return;
         if(values.size()!=path.size())
             throw std::runtime_error("Selective endpoint values do not match the band");
         for(int correction=0;correction<12;++correction) {
@@ -190,7 +191,9 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         result.native.state=std::move(state);
         const bool qualified=result.native.state.turningOrientationsQualified&&
             result.native.state.maximumForce<options.path.forceTolerance&&
-            result.native.state.endpointEnergyError<options.path.energyTolerance;
+            (options.path.jctcCompatible?
+                result.native.state.transverseForceSum<options.path.transverseForceSumTolerance:
+                result.native.state.endpointEnergyError<options.path.energyTolerance);
         result.native.converged=qualified;
         result.native.failure.clear();
         return std::pair<bool,bool>{true,qualified};
@@ -240,7 +243,9 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             predictedPathFeasible=true;
             modelQualified=predicted.state.turningOrientationsQualified&&
                 predicted.state.maximumForce<options.path.forceTolerance&&
-                predicted.state.endpointEnergyError<options.path.energyTolerance;
+                (options.path.jctcCompatible?
+                    predicted.state.transverseForceSum<options.path.transverseForceSumTolerance:
+                    predicted.state.endpointEnergyError<options.path.energyTolerance);
         } catch(const std::domain_error&) {
             modelQualified=false;
         }
