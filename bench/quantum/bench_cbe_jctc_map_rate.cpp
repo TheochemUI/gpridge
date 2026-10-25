@@ -63,7 +63,7 @@ double publishedKappa(double temperature,std::size_t beads){
 }
 
 int main(int argc,char** argv){try{
-    require(argc>=4&&argc<=5,
+    require(argc>=5&&argc<=6,
             "Expected CBE-library jctc-map-rate-ring.json benchmark.json output.json [Hessian-step-bohr]");
     std::ifstream ringFile(argv[2]),benchmarkFile(argv[3]);
     require(static_cast<bool>(ringFile)&&static_cast<bool>(benchmarkFile),
@@ -76,7 +76,7 @@ int main(int argc,char** argv){try{
     const double kb=benchmark.at("boltzmann_Ha_per_K").get<double>();
     const double temperature=ring.at("temperature_K").get<double>();
     const double beta=1./(kb*temperature);
-    const double hessianStep=argc==5?std::stod(argv[4]):.01;
+    const double hessianStep=argc==6?std::stod(argv[5]):.01;
     require(temperature>0&&std::isfinite(temperature)&&beta>0&&
             hessianStep>0&&std::isfinite(hessianStep),
             "Positive finite JCTC temperature and Hessian step required");
