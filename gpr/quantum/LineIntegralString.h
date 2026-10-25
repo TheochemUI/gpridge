@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+#include "LineIntegralNEB.h"
+
+namespace gpr::quantum {
+
+inline std::vector<Eigen::VectorXd> reparameterizeLineIntegralString(
+    const std::vector<Eigen::VectorXd>& path)
+{
+    if (path.size() < 3 || path.front().size() < 1)
+        throw std::invalid_argument(
+            "A line-integral string requires at least three nodes");
+    std::vector<double> arc(path.size(), 0.);
+    for (std::size_t j = 0; j < path.size(); ++j) {
+        if (path[j].size() != path.front().size() || !path[j].allFinite())
+            throw std::invalid_argument(
+                "Finite matching line-integral string coordinates required");
+        if (j) {
+            const double length = (path[j] - path[j - 1]).norm();
+            if (!(length > 0.) || !std::isfinite(length))
+                throw std::invalid_argument(
+                    "Distinct adjacent line-integral string nodes required");
+            arc[j] = arc[j - 1] + length;
+        }
+    }
+    const double total = arc.back();
+    if (!(total > 0.) || !std::isfinite(total))
+        throw std::invalid_argument(
+            "A finite nonzero string length is required");
+    std::vector<Eigen::VectorXd> result(path.size());
+    result.front() = path.front();
+    result.back() = path.back();
+    std::size_t segment = 0;
+    for (std::size_t j = 1; j + 1 < path.size(); ++j) {
+        const double target = total * double(j) / double(path.size() - 1);
+        while (segment + 1 < arc.size() - 1 && arc[segment + 1] < target)
+            ++segment;
+        const double fraction =
+            (target - arc[segment]) / (arc[segment + 1] - arc[segment]);
+        result[j] =
+            path[segment] + fraction * (path[segment + 1] - path[segment]);
+    }
+    return result;
+}
+
+inline LineIntegralNEBState evaluateLineIntegralString(
+    const std::vector<Eigen::VectorXd>& q,
+    const std::vector<PotentialEvaluation>& values, double energy,
+    double spring = 1., double contour = 10., double hbar = 1.,
+    LineIntegralAction action = LineIntegralAction::MomentumTrapezoid)
+{
+    auto state = evaluateLineIntegralNEB(q, values, energy, spring, contour,
+                                         hbar, action);
+    state.maximumForce = 0.;
+    for (std::size_t j = 1; j + 1 < q.size(); ++j) {
+        const auto tangent = detail::lineIntegralUnitTangent(q, values, j);
+        state.force[j] -= state.force[j].dot(tangent) * tangent;
+    }
+    for (const std::size_t j: {std::size_t{0}, q.size() - 1}) {
+        const auto neighbour = j == 0 ? std::size_t{1} : q.size() - 2;
+        const Eigen::VectorXd pull = spring * (q[neighbour] - q[j]);
+        const Eigen::VectorXd gradient = values[j].gradient;
+        const double norm = gradient.norm();
+        if (!(norm > 0.) || !std::isfinite(norm))
+            throw std::domain_error(
+                "Line-integral string turning point requires a finite normal");
+        const Eigen::VectorXd normal = gradient / norm;
+        state.force[j] = pull - pull.dot(normal) * normal -
+                         contour * (values[j].energy - energy) * normal;
+    }
+    for (const auto& force: state.force) {
+        if (!force.allFinite())
+            throw std::runtime_error("Nonfinite line-integral string force");
+        state.maximumForce = std::max(state.maximumForce, force.norm());
+    }
+    return state;
+}
+
+inline bool lineIntegralStringNeedsReparameterization(
+    const std::vector<Eigen::VectorXd>& path)
+{
+    if (path.size() < 3)
+        throw std::invalid_argument(
+            "A line-integral string requires at least three nodes");
+    double total = 0., largestDifference = 0., previous = 0.;
+    for (std::size_t j = 1; j < path.size(); ++j) {
+        if (path[j].size() != path.front().size() || !path[j].allFinite())
+            throw std::invalid_argument(
+                "Finite matching line-integral string coordinates required");
+        const double length = (path[j] - path[j - 1]).norm();
+        if (!(length > 0.) || !std::isfinite(length))
+            throw std::invalid_argument(
+                "Distinct adjacent line-integral string nodes required");
+        total += length;
+        if (!std::isfinite(total))
+            throw std::overflow_error("Line-integral string length overflowed");
+        if (j > 1)
+            largestDifference =
+                std::max(largestDifference, std::abs(length - previous));
+        previous = length;
+    }
+    return largestDifference > total / (10. * double(path.size() - 1));
+}
+
+inline LineIntegralNEBResult optimizeLineIntegralString(
+    const std::vector<Eigen::VectorXd>& initial,
+    const LineIntegralNEBBatch& potential,
+    const LineIntegralNEBOptions& options = {},
+    const std::function<void(const LineIntegralNEBResult&)>& retain = {})
+{
+    if (!potential || initial.size() < 3 || !(options.timeStep > 0.) ||
+        !(options.maximumTimeStep >= options.timeStep) ||
+        !(options.maximumStep > 0.) || !(options.forceTolerance > 0.) ||
+        !(options.energyTolerance > 0.) ||
+        !std::isfinite(options.maximumTimeStep) ||
+        !std::isfinite(options.maximumStep) ||
+        !std::isfinite(options.forceTolerance) ||
+        !std::isfinite(options.energyTolerance))
+        throw std::invalid_argument(
+            "Finite positive LI-String search controls required");
+    LineIntegralNEBResult result;
+    result.path = initial;
+    auto evaluate = [&](const auto& path) {
+        ++result.batchEvaluations;
+        result.evaluations += path.size();
+        return potential(path);
+    };
+    auto state = [&](const auto& path, const auto& values) {
+        return evaluateLineIntegralString(path, values, options.energy,
+                                          options.spring, options.contour,
+                                          options.hbar, options.action);
+    };
+    result.native = evaluate(result.path);
+    result.state = state(result.path, result.native);
+    auto force = result.state.force;
+    std::vector<Eigen::VectorXd> velocity(
+        initial.size(), Eigen::VectorXd::Zero(initial.front().size()));
+    double dt = options.timeStep, alpha = .1;
+    std::size_t positive = 0;
+    for (std::size_t iteration = 0; iteration <= options.maximumIterations;
+         ++iteration) {
+        result.iterations = iteration;
+        if (retain) retain(result);
+        if (result.state.maximumForce < options.forceTolerance &&
+            result.state.endpointEnergyError < options.energyTolerance) {
+            if (!result.state.turningOrientationsQualified) {
+                result.failure =
+                    "LI-String turning orientation does not enter the "
+                    "forbidden region";
+                return result;
+            }
+            result.converged = true;
+            return result;
+        }
+        if (iteration == options.maximumIterations) break;
+        std::vector<Eigen::VectorXd> step(initial.size()),
+            trial(initial.size());
+        double largest = 0.;
+        for (std::size_t j = 0; j < trial.size(); ++j) {
+            step[j] = dt * velocity[j] + .5 * dt * dt * force[j];
+            largest = std::max(largest, step[j].norm());
+        }
+        const double scale =
+            largest > options.maximumStep ? options.maximumStep / largest : 1.;
+        double fraction = scale;
+        bool accepted = false, reparameterized = false;
+        std::vector<PotentialEvaluation> next;
+        LineIntegralNEBState nextState;
+        for (int backtrack = 0; backtrack < 24; ++backtrack) {
+            for (std::size_t j = 0; j < trial.size(); ++j)
+                trial[j] = result.path[j] + fraction * step[j];
+            try {
+                const bool needsReparameterization =
+                    lineIntegralStringNeedsReparameterization(trial);
+                if (needsReparameterization)
+                    trial = reparameterizeLineIntegralString(trial);
+                next = evaluate(trial);
+                nextState = state(trial, next);
+                reparameterized = needsReparameterization;
+                accepted = true;
+                break;
+            } catch (const std::domain_error&) {
+                fraction *= .5;
+            }
+        }
+        if (!accepted) {
+            result.failure =
+                "No admissible LI-String step in the forbidden region";
+            return result;
+        }
+        auto nextForce = nextState.force;
+        double power = 0., vv = 0., ff = 0.;
+        for (std::size_t j = 0; j < trial.size(); ++j) {
+            velocity[j] += .5 * dt * (force[j] + nextForce[j]);
+            power += velocity[j].dot(nextForce[j]);
+            vv += velocity[j].squaredNorm();
+            ff += nextForce[j].squaredNorm();
+        }
+        if (reparameterized) {
+            positive = 0;
+            alpha = .1;
+            for (auto& v: velocity)
+                v.setZero();
+        } else if (power > 0. && fraction == scale) {
+            ++positive;
+            if (ff > 0.)
+                for (std::size_t j = 0; j < trial.size(); ++j)
+                    velocity[j] = (1. - alpha) * velocity[j] +
+                                  alpha * std::sqrt(vv / ff) * nextForce[j];
+            if (positive > 5) {
+                dt = std::min(dt * 1.1, options.maximumTimeStep);
+                alpha *= .99;
+            }
+        } else {
+            positive = 0;
+            dt *= .5;
+            alpha = .1;
+            for (auto& v: velocity)
+                v.setZero();
+        }
+        result.path = std::move(trial);
+        result.native = std::move(next);
+        result.state = std::move(nextState);
+        force = std::move(nextForce);
+        if (!(dt > std::numeric_limits<double>::epsilon())) {
+            result.failure = "LI-String time step underflows";
+            return result;
+        }
+    }
+    result.failure = "LI-String iteration limit";
+    return result;
+}
+}  // namespace gpr::quantum

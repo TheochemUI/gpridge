@@ -204,7 +204,8 @@ int main(int argc, char** argv)
                 "[--nodes=10,20,40] [--fit-sites=64] [--maximum-outer=64] "
                 "[--time-step-scale=1] [--seed-temperature=180|150] "
                 "[--methods=native|gpridge|both] [--maximum-native-iterations=20000] "
-                "[--geometric-forces=false|true] [--acquisition=all-images|one-point] "
+                "[--geometric-forces=false|true] [--path-method=neb|string] "
+                "[--acquisition=all-images|one-point] "
                 "[--contour-energy-Ha=E]");
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
@@ -214,6 +215,7 @@ int main(int argc, char** argv)
         bool hasContourEnergyOverride = false;
         std::string seedTemperature = "180", methodSelection = "both";
         std::string acquisition = "all-images";
+        std::string pathMethod = "neb";
         bool geometricForces = false;
         for (int argument = 5; argument < argc; ++argument) {
             const std::string option = argv[argument];
@@ -231,6 +233,7 @@ int main(int argc, char** argv)
             else if (key == "--seed-temperature") seedTemperature = value;
             else if (key == "--methods") methodSelection = value;
             else if (key == "--acquisition") acquisition = value;
+            else if (key == "--path-method") pathMethod = value;
             else if (key == "--maximum-native-iterations") maximumNative = std::stoul(value);
             else if (key == "--geometric-forces") {
                 if (value != "false" && value != "true")
@@ -245,6 +248,7 @@ int main(int argc, char** argv)
         if (!(timeStepScale > 0) || !std::isfinite(timeStepScale) ||
             (hasContourEnergyOverride && !std::isfinite(contourEnergyOverride)) || !maximumNative ||
             (acquisition!="all-images"&&acquisition!="one-point") ||
+            (pathMethod!="neb"&&pathMethod!="string") ||
             (seedTemperature != "180" && seedTemperature != "150") ||
             (methodSelection != "both" && methodSelection != "native" && methodSelection != "gpridge"))
             throw std::invalid_argument("Finite declared timestep and supported spatial diagnostic modes required");
@@ -430,7 +434,9 @@ int main(int argc, char** argv)
                 Json extra = Json::object();
                 if (method == "native") {
                     Json history = Json::array();
-                    result = optimizeLineIntegralNEB(seed, native, options,
+                    const auto optimizer=pathMethod=="string"?
+                        optimizeLineIntegralString:optimizeLineIntegralNEB;
+                    result = optimizer(seed, native, options,
                         [&](const LineIntegralNEBResult& state) {
                             if (state.iterations % 100 == 0) {
                                 Json point{{"iterations", state.iterations},
@@ -453,6 +459,7 @@ int main(int argc, char** argv)
                     GPLineIntegralNEBOptions gp;
                     gp.path = options; gp.maximumOuterIterations = maximumOuter;
                     gp.innerIterations = 500; gp.nativeRecoveryIterations = 8;
+                    gp.stringMethod = pathMethod=="string";
                     gp.geometricSurrogateForces = geometricForces;
                     gp.maximumProposalDisplacement = options.maximumStep;
                     Json history = Json::array();
@@ -485,6 +492,7 @@ int main(int argc, char** argv)
                              {"GP_selective_native_queries",optimized.selectiveNativeQueries},
                              {"GP_full_band_validations",optimized.fullBandValidations},
                              {"GP_acquisition_policy",acquisition},
+                             {"path_method",pathMethod},
                              {"GP_posterior_validation_sigma",bench::spatialPosteriorValidationSigma},
                              {"GP_full_band_validation_policy",
                               "two-sigma posterior force-risk screening; convergence still requires native full-band forces and contour checks"},
