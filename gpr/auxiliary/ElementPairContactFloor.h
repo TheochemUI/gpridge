@@ -145,8 +145,7 @@ public:
         Eigen::VectorXd path_endpoint = proposed;
         const double candidate_cutoff = cutoff_ + 2.0 * maximum_atom_step;
         if (std::isfinite(candidate_cutoff) && candidate_cutoff > 0.0) {
-            const PairBox box(cell);
-            const std::array<bool, 3> periodic = box.periodicAxes();
+            const std::array<bool, 3> periodic = PairBox(cell).periodicAxes();
             double first_contact = 1.0;
             for (const auto& pair: cutoffNeighbors(
                      positions.data(), static_cast<std::size_t>(count), cell,
@@ -163,8 +162,11 @@ public:
                 const Eigen::Index second =
                     static_cast<Eigen::Index>(pair.second);
                 const Eigen::Vector3d relative =
-                    box.displacement(positions.segment<3>(3 * first),
-                                     positions.segment<3>(3 * second));
+                    positions.segment<3>(3 * second) -
+                    positions.segment<3>(3 * first) +
+                    pair.shift[0] * Eigen::Vector3d(cell[0], cell[1], cell[2]) +
+                    pair.shift[1] * Eigen::Vector3d(cell[3], cell[4], cell[5]) +
+                    pair.shift[2] * Eigen::Vector3d(cell[6], cell[7], cell[8]);
                 const double relative_distance = relative.norm();
                 const double bound =
                     std::min(pair_floor * start_ratio, relative_distance);
