@@ -53,7 +53,8 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     ctrl.gtol = 0.0;
     ctrl.istep = 1.0;
     ctrl.memory = 0;
-    ctrl.maxmove = 0.0;
+    // Hyperparameters, not atoms: no step cap of any kind.
+    ctrl.maxmove = -1.0;
 
     rgmin_scg_params_t params{};
     params.sigma0 = 1e-4;

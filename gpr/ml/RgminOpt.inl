@@ -96,7 +96,10 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     ctrl.memory = memory;
     // A log-space step of norm log(2) bounds every multiplicative change
     // in covariance amplitude and length scales between one half and two.
-    ctrl.maxmove = maxmove > 0.0 ? maxmove : (inertial ? std::log(2.0) : 0.0);
+    // A negative value asks rgmin for no step cap at all: the coordinates
+    // are hyperparameters, not atoms, so the default per-atom cap of a
+    // Cartesian session does not apply.
+    ctrl.maxmove = maxmove > 0.0 ? maxmove : (inertial ? std::log(2.0) : -1.0);
 
     const auto dim = static_cast<std::size_t>(w.size());
     // Empty and all-true masks describe the same tangent space. Solver
@@ -143,6 +146,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     }
     session = std::make_unique<rgmin::Solver>(method, ctrl.to_control(), dim);
+    // Hyperparameters are not atoms: clear the per-atom cap rgmin installs
+    // on a Cartesian session by default.
+    session->set_atom_maxmove(0.0);
     // Hager--Zhang (2005), equations (4.1)--(4.3), uses this relative
     // value window with the endpoint slope conditions near a minimum.
     // It is an acceptance policy; gradient stopping remains independent.

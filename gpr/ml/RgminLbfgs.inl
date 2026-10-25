@@ -98,7 +98,10 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
     ctrl.gtol = gtol;
     ctrl.istep = 1.0;
     ctrl.memory = memory;
-    ctrl.maxmove = maxmove;
+    // A non-positive maxmove asks rgmin for no step cap at all: the
+    // coordinates are hyperparameters, not atoms, so the default
+    // per-atom cap of a Cartesian minimizer does not apply.
+    ctrl.maxmove = maxmove > 0.0 ? maxmove : -1.0;
 
     rgmin_report_t report{};
     const rgmin_status_t st =
