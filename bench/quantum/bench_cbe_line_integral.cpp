@@ -609,11 +609,22 @@ int main(int argc, char** argv)
                 if (result.converged) {
                     if (!bench::spatialResiduals(result).satisfies())
                         throw std::runtime_error("Spatial solver success fails the explicit published force criteria");
+                    const auto cartesianPath=physicalPath(result.path,metric);
+                    const auto turningPoints=bench::refineJctcMAPTurningPoints(
+                        cartesianPath,energy,
+                        [&](const V& x){return oracle->evaluate(x);},
+                        [&](const V& x){return oracle->energy(x);});
+                    LineIntegralNEBResult turningPointPath=result;
+                    turningPointPath.path.clear();
+                    for(const auto& x:turningPoints.path)
+                        turningPointPath.path.push_back(metric.weighted(x));
+                    turningPointPath.native.front()=oracle->evaluate(turningPoints.path.front());
+                    turningPointPath.native.back()=oracle->evaluate(turningPoints.path.back());
                     measured["fixed_geometry_native_quadrature"] = Json::array();
                     for (const auto subdivisions : {1u, 2u, 4u, 8u, 16u, 32u}) {
                         try {
                             const auto quadrature = bench::refineSpatialQuadrature(
-                                result, energy, subdivisions, kb,
+                                turningPointPath, energy, subdivisions, kb,
                                 [&](const V& q) { return oracle->energy(metric.physical(q)); });
                             measured["fixed_geometry_native_quadrature"].push_back(
                                 {{"subdivisions_per_link", subdivisions},
@@ -630,13 +641,15 @@ int main(int argc, char** argv)
                     }
                     try {
                         const auto ringSeed = bench::sampleBondCenteredJacobiRing(
-                            result, energy, kb, fullBeads, 32,
+                            turningPointPath, energy, kb, rateBeads ? rateBeads : fullBeads, 32,
                             [&](const V& q) { return oracle->energy(metric.physical(q)); });
                         const auto ringPhysical = physicalPath(ringSeed.positions, metric);
-                        save(directory / "jacobi-ring-40.json", {
+                        const auto jacobiRingFile="jacobi-ring-"+
+                            std::to_string(rateBeads ? rateBeads : fullBeads)+".json";
+                        save(directory / jacobiRingFile, {
                             {"positions_bohr", coordinatesJson(ringPhysical)},
                             {"construction", "Euclidean-time inversion of native-energy-refined Jacobi path"},
-                            {"beads", fullBeads}, {"bead_phase", "bond-centred reflection"},
+                            {"beads", rateBeads ? rateBeads : fullBeads}, {"bead_phase", "bond-centred reflection"},
                             {"contour_energy_Ha", energy},
                             {"period_atomic_units", ringSeed.period},
                             {"temperature_K", ringSeed.temperature},
@@ -645,7 +658,8 @@ int main(int argc, char** argv)
                             {"energy_refinement_subdivisions_per_link", 32},
                             {"additional_native_energy_only_calls", ringSeed.nativeEnergyCalls}});
                         measured["jacobi_ring_seed"] = {
-                            {"file", "jacobi-ring-40.json"}, {"period_atomic_units", ringSeed.period},
+                            {"file", jacobiRingFile}, {"period_atomic_units", ringSeed.period},
+                            {"beads", rateBeads ? rateBeads : fullBeads},
                             {"temperature_K", ringSeed.temperature},
                             {"additional_native_energy_only_calls", ringSeed.nativeEnergyCalls}};
                     } catch (const std::exception& error) {
@@ -653,11 +667,6 @@ int main(int argc, char** argv)
                     }
                     if(rateBeads){
                         try {
-                            const auto cartesianPath=physicalPath(result.path,metric);
-                            const auto turningPoints=bench::refineJctcMAPTurningPoints(
-                                cartesianPath,energy,
-                                [&](const V& x){return oracle->evaluate(x);},
-                                [&](const V& x){return oracle->energy(x);});
                             const auto trajectory=bench::integrateJctcMAP(
                                 turningPoints.path,masses,
                                 [&](const V& x){return oracle->evaluate(x);},
