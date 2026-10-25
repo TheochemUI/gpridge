@@ -205,7 +205,7 @@ int main(int argc, char** argv)
                 "[--time-step-scale=1] [--seed-temperature=180|150] "
                 "[--methods=native|gpridge|both] [--maximum-native-iterations=20000] "
                 "[--geometric-forces=false|true] [--path-method=neb|string] "
-                "[--acquisition=all-images|one-point] "
+                "[--acquisition=all-images|one-point|uncertainty-batch] "
                 "[--contour-energy-Ha=E]");
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
@@ -247,7 +247,8 @@ int main(int argc, char** argv)
         }
         if (!(timeStepScale > 0) || !std::isfinite(timeStepScale) ||
             (hasContourEnergyOverride && !std::isfinite(contourEnergyOverride)) || !maximumNative ||
-            (acquisition!="all-images"&&acquisition!="one-point") ||
+            (acquisition!="all-images"&&acquisition!="one-point"&&
+             acquisition!="uncertainty-batch") ||
             (pathMethod!="neb"&&pathMethod!="string") ||
             (seedTemperature != "180" && seedTemperature != "150") ||
             (methodSelection != "both" && methodSelection != "native" && methodSelection != "gpridge"))
@@ -481,9 +482,10 @@ int main(int argc, char** argv)
                             history.push_back(point);
                             save(directory / "progress.json", point);
                         };
-                    const auto optimized = acquisition=="one-point"?
+                    const auto optimized = acquisition!="all-images"?
                         bench::optimizeSelectiveSpatialGP(seed,native,model,gp,
-                            std::max(2*nodes,fitSites),retainProgress):
+                            std::max(2*nodes,fitSites),retainProgress,
+                            acquisition=="uncertainty-batch"?1e-3:0.):
                         optimizeGPLineIntegralNEB(seed,native,model,gp,retainProgress);
                     result = optimized.native;
                     extra = {{"GP_outer_iterations", optimized.outerIterations},
@@ -492,6 +494,8 @@ int main(int argc, char** argv)
                              {"GP_selective_native_queries",optimized.selectiveNativeQueries},
                              {"GP_full_band_validations",optimized.fullBandValidations},
                              {"GP_acquisition_policy",acquisition},
+                             {"GP_cartesian_force_uncertainty_threshold",
+                              acquisition=="uncertainty-batch"?1e-3:0.},
                              {"path_method",pathMethod},
                              {"GP_posterior_validation_sigma",bench::spatialPosteriorValidationSigma},
                              {"GP_full_band_validation_policy",
