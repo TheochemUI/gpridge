@@ -107,17 +107,39 @@ A release build:
 
 ## Baker-24 production board
 
-### Python production board defaults
+### Python API board settings
 
 ```python
-from gpr_optim import production_baker_gpneb_config, production_baker_high_level_kwargs
-from gpr_optim.neb import GPNEB
+from ase.io import read
+from metatomic.torch.ase_calculator import MetatomicCalculator
+from gpr_optim import (
+    GaussianProcess,
+    GPNEBSession,
+    production_baker_high_level_kwargs,
+    production_baker_nimages,
+)
 
-cfg = production_baker_gpneb_config()  # GPRD_ZBL + MaxVariance + quiet
-# High-level driver (pass kwargs; driver default acquisition is historical).
-# Omitting model_profile leaves the library profile. production_baker_gpneb_config sets gprd_zbl.
-neb = GPNEB(images, oracle=petmad, gp=gp, **production_baker_high_level_kwargs())
+reactant = read("bench_data/baker/endpoints/01_hcn/reactant.con")
+product = read("bench_data/baker/endpoints/01_hcn/product.con")
+oracle = MetatomicCalculator("bench_data/petmad/pet-mad-s-v1.5.0.pt")
+gp = GaussianProcess(uncertainty="map")
+
+session = GPNEBSession.from_endpoints(
+    reactant,
+    product,
+    n_intermediate=production_baker_nimages(),
+    oracle=oracle,
+    gp=gp,
+    **production_baker_high_level_kwargs(),
+)
+converged = session.compute(fmax=0.0514221, steps=500)
+result = session.result
 ```
+
+The high-level helper sets the model profile, acquisition, climbing, MMF, IDPP, and verbosity options.
+`production_baker_gpneb_config()` returns the corresponding low-level C++ configuration.
+This Python example uses the local ASE interface; the publication runtime and its full
+settings are defined by the reproducer configuration above.
 
 The Python package version follows the C++ project version. Build wheels with
 `pixi run -e python build` (see also `build-slate` for native `gprn`).
