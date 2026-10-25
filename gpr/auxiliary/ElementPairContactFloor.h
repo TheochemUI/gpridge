@@ -89,8 +89,7 @@ public:
         const Eigen::Index count = positions.size() / 3;
         if (moving_count < 0) moving_count = count;
         const PairBox box(cell);
-        const std::array<bool, 3> periodic{box.periodic(), box.periodic(),
-                                           box.periodic()};
+        const std::array<bool, 3> periodic = box.periodicAxes();
         double minimum = 1.0;
         // Candidates come from the neighbour list's own distance; a pair
         // sitting within rounding of its floor must still be ranked by
@@ -121,16 +120,84 @@ public:
         return active() && minimumRatio(positions, cell, moving_count) < 1.0;
     }
 
-    /// Keep a proposed geometry inside the domain (limitPairDistanceStep on
-    /// the ratio metric): a seed outside the domain may open its contacts,
-    /// never close them further.
+    /// Keep the full Cartesian step inside the contact domain. Checking only
+    /// the endpoint permits a long step to pass through a contact and emerge
+    /// on the other side with a feasible pair distance.
     [[nodiscard]] Eigen::VectorXd limitStep(
         const Eigen::VectorXd& positions, const Eigen::VectorXd& proposed,
         const std::array<double, 9>& cell, Eigen::Index moving_count = -1) const
     {
         if (!active()) return proposed;
+        if (positions.size() != proposed.size() || positions.size() % 3 != 0 ||
+            !positions.allFinite() || !proposed.allFinite())
+            return positions;
+
+        const Eigen::Index count = positions.size() / 3;
+        if (moving_count < 0) moving_count = count;
+        moving_count = std::min(moving_count, count);
+        const double start_ratio = minimumRatio(positions, cell, moving_count);
+        const Eigen::VectorXd displacement = proposed - positions;
+        double maximum_atom_step = 0.0;
+        for (Eigen::Index atom = 0; atom < count; ++atom)
+            maximum_atom_step = std::max(
+                maximum_atom_step, displacement.segment<3>(3 * atom).norm());
+
+        Eigen::VectorXd path_endpoint = proposed;
+        const double candidate_cutoff = cutoff_ + 2.0 * maximum_atom_step;
+        if (std::isfinite(candidate_cutoff) && candidate_cutoff > 0.0) {
+            const PairBox box(cell);
+            const std::array<bool, 3> periodic = box.periodicAxes();
+            double first_contact = 1.0;
+            for (const auto& pair: cutoffNeighbors(
+                     positions.data(), static_cast<std::size_t>(count), cell,
+                     periodic, candidate_cutoff)) {
+                if (pair.first == pair.second ||
+                    std::min(pair.first, pair.second) >=
+                        static_cast<std::size_t>(moving_count))
+                    continue;
+                const double pair_floor = floor(pair.first, pair.second);
+                if (!(pair_floor > 0.0)) continue;
+
+                const Eigen::Index first =
+                    static_cast<Eigen::Index>(pair.first);
+                const Eigen::Index second =
+                    static_cast<Eigen::Index>(pair.second);
+                const Eigen::Vector3d relative =
+                    box.displacement(positions.segment<3>(3 * first),
+                                     positions.segment<3>(3 * second));
+                const double relative_distance = relative.norm();
+                const double bound =
+                    std::min(pair_floor * start_ratio, relative_distance);
+                if (!(bound > 0.0)) continue;
+                const Eigen::Vector3d relative_step =
+                    displacement.segment<3>(3 * second) -
+                    displacement.segment<3>(3 * first);
+                const double quadratic = relative_step.squaredNorm();
+                if (!(quadratic > 0.0) || !std::isfinite(quadratic)) continue;
+                const double linear = 2.0 * relative.dot(relative_step);
+                const double constant =
+                    std::max(0.0, relative.squaredNorm() - bound * bound);
+                const double discriminant =
+                    linear * linear - 4.0 * quadratic * constant;
+                if (!(discriminant >= 0.0) || !std::isfinite(discriminant))
+                    continue;
+                double entry = std::numeric_limits<double>::infinity();
+                if (constant == 0.0) {
+                    if (linear < 0.0) entry = 0.0;
+                } else {
+                    const double denominator =
+                        -linear + std::sqrt(discriminant);
+                    if (denominator > 0.0) entry = 2.0 * constant / denominator;
+                }
+                if (entry >= 0.0 && entry < first_contact)
+                    first_contact = std::nextafter(entry, 0.0);
+            }
+            if (first_contact < 1.0)
+                path_endpoint = positions + first_contact * displacement;
+        }
+
         return limitPairDistanceStep(
-            positions, proposed, 1.0, [&](const Eigen::VectorXd& point) {
+            positions, path_endpoint, 1.0, [&](const Eigen::VectorXd& point) {
                 return minimumRatio(point, cell, moving_count);
             });
     }
