@@ -1,10 +1,11 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# rgmin 0.5.1: Newton-CG, the geometry step, the rigid workspace, the
+# rgmin 0.5.2: Newton-CG, the geometry step, the rigid workspace, the
 # ODE12r integrator behind the rg- band engines, and the no-cap request
-# (a negative maxmove) for the hyperparameter minimizers.
-revision = v0.5.1
+# (a negative maxmove) for the hyperparameter minimizers, with SCG reducing
+# in plain order so it keeps parity with the in-tree trajectory.
+revision = v0.5.2
 
 [provide]
 dependency_names = rgmin
