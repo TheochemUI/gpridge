@@ -206,6 +206,7 @@ int main(int argc, char** argv)
                 "[--minimum-time-step-fraction=0] [--inner-iterations=500] "
                 "[--seed-temperature=180|150] "
                 "[--methods=native|gpridge|both] [--maximum-native-iterations=20000] "
+                "[--jctc-compatible=true|false] "
                 "[--geometric-forces=false|true] [--path-method=neb|string] "
                 "[--acquisition=all-images|one-point|uncertainty-batch] "
                 "[--contour-energy-Ha=E]");
@@ -220,6 +221,7 @@ int main(int argc, char** argv)
         std::string acquisition = "all-images";
         std::string pathMethod = "neb";
         bool geometricForces = false;
+        bool jctcCompatible = false;
         for (int argument = 5; argument < argc; ++argument) {
             const std::string option = argv[argument];
             const auto at = option.find('=');
@@ -238,6 +240,11 @@ int main(int argc, char** argv)
             }
             else if (key == "--seed-temperature") seedTemperature = value;
             else if (key == "--methods") methodSelection = value;
+            else if (key == "--jctc-compatible") {
+                if (value != "false" && value != "true")
+                    throw std::invalid_argument("JCTC compatibility must be true or false");
+                jctcCompatible = value == "true";
+            }
             else if (key == "--acquisition") acquisition = value;
             else if (key == "--path-method") pathMethod = value;
             else if (key == "--maximum-native-iterations") maximumNative = std::stoul(value);
@@ -419,6 +426,16 @@ int main(int argc, char** argv)
             options.energyTolerance = contourTolerance;
             options.maximumIterations = maximumNative;
             options.geometricPreconditioning = geometricForces;
+            options.jctcCompatible = jctcCompatible;
+            if (jctcCompatible) {
+                options.maximumStep = 100.;
+                options.actionForceCutoff = 1e-4;
+                options.endpointEnergyConvergeValue = 1e-3;
+                options.endpointGradientTolerance = 1e-3;
+                options.transverseForceSumTolerance = 5e-3;
+                options.springForceFloor = 5e-3;
+                options.constraintUpdateInterval = 20;
+            }
             Json comparison{{"nodes", nodes}, {"seed", "equal mass-arc interpolation of declared native half ring"},
                 {"energy_Ha", energy}, {"spring", options.spring}, {"contour_coefficient", options.contour},
                 {"contour_scaling", "0.2/(dt^2*larger initial endpoint mass-gradient norm)"},
@@ -429,6 +446,9 @@ int main(int argc, char** argv)
                 {"FIRE_alpha0", options.initialMixing},
                 {"minimum_time_step_atomic_units", options.minimumTimeStep},
                 {"maximum_step_mass_coordinates", options.maximumStep},
+                {"jctc_compatible_force_model", jctcCompatible},
+                {"jctc_action_gradient_cutoff_Ha", options.actionForceCutoff},
+                {"jctc_constraint_update_interval", options.constraintUpdateInterval},
                 {"raw_force_tolerance", options.forceTolerance},
                 {"energy_tolerance_Ha", options.energyTolerance},
                 {"action_quadrature", "paper momentum trapezoid"},
@@ -478,7 +498,7 @@ int main(int argc, char** argv)
                     gp.innerIterations = innerIterations; gp.nativeRecoveryIterations = 8;
                     gp.stringMethod = pathMethod=="string";
                     gp.geometricSurrogateForces = geometricForces;
-                    gp.maximumProposalDisplacement = options.maximumStep;
+                    gp.maximumProposalDisplacement = jctcCompatible?.1:options.maximumStep;
                     Json history = Json::array();
                     auto retainProgress=[&](const GPLineIntegralNEBResult& state) {
                             if(acquisition=="all-images") {
