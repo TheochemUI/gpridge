@@ -165,9 +165,10 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
     if(action==LineIntegralAction::LinearPotential)actionForce=-exact.gradient[j]/hbar;
     else {
       const double gap=values[j].energy-energy;
-      const Eigen::VectorXd potentialForce=jctcCompatible&&gap<actionForceCutoff?
-          Eigen::VectorXd::Zero(q.front().size()):
-          -.5*(length[j-1]+length[j])/(hbar*hbar*xi[j])*values[j].gradient;
+      Eigen::VectorXd potentialForce=Eigen::VectorXd::Zero(q.front().size());
+      if(!jctcCompatible||gap>=actionForceCutoff)
+        potentialForce=-.5*(length[j-1]+length[j])/
+            (hbar*hbar*xi[j])*values[j].gradient;
       actionForce=potentialForce-.5*(xi[j]+xi[j-1])*left+
           .5*(xi[j+1]+xi[j])*right;
     }
