@@ -312,7 +312,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     ctrl.gtol = kGradientTolerance;
     ctrl.istep = 1.0;
     ctrl.memory = 0;
-    ctrl.maxmove = 0.0;
+    // Hyperparameters, not atoms: no step cap of any kind.
+    ctrl.maxmove = -1.0;
 
     Eigen::VectorXd best_theta = theta;
     double best_phi = std::numeric_limits<double>::infinity();
