@@ -12,7 +12,8 @@ namespace gpr::quantum {
 // Coordinates, gradients and spring constants use the mass-weighted metric.
 struct LineIntegralNEBState {
   std::vector<Eigen::VectorXd> force;
-  double abbreviatedAction{}, maximumForce{}, endpointEnergyError{};
+  std::vector<Eigen::VectorXd> actionForce;
+  double abbreviatedAction{}, maximumForce{}, endpointEnergyError{}, transverseForceSum{};
   bool turningOrientationsQualified{};
 };
 namespace detail {
@@ -33,15 +34,93 @@ inline Eigen::VectorXd lineIntegralUnitTangent(const std::vector<Eigen::VectorXd
   if(!(norm>0)||!std::isfinite(norm))throw std::domain_error("A finite nonzero LI-NEB tangent is required");
   return tangent/norm;
 }
+inline std::vector<Eigen::VectorXd> lineIntegralENOTangents(
+    const std::vector<Eigen::VectorXd>& q,
+    const std::vector<PotentialEvaluation>& values,std::size_t order=3) {
+  const std::size_t n=q.size();
+  order=std::min(order,n-1);
+  if(order<1)return std::vector<Eigen::VectorXd>(n,Eigen::VectorXd::Zero(q.front().size()));
+  std::vector<double> alpha(n,0.);
+  for(std::size_t i=1;i<n;++i)alpha[i]=alpha[i-1]+(q[i]-q[i-1]).norm();
+  if(!(alpha.back()>0)||!std::isfinite(alpha.back()))
+    throw std::domain_error("ENO tangent requires a finite nonzero path length");
+  for(double& x:alpha)x/=alpha.back();
+  std::vector<std::vector<Eigen::VectorXd>> dd(order+1,
+      std::vector<Eigen::VectorXd>(n,Eigen::VectorXd::Zero(q.front().size())));
+  dd[0]=q;
+  for(std::size_t l=1;l<=order;++l)
+    for(std::size_t i=0;i+l<n;++i)
+      dd[l][i]=(dd[l-1][i+1]-dd[l-1][i])/(alpha[i+l]-alpha[i]);
+  std::vector<Eigen::VectorXd> intervalDerivative(n,Eigen::VectorXd::Zero(q.front().size()));
+  for(std::size_t i=0;i+1<n;++i) {
+    std::vector<Eigen::VectorXd> coefficient(order+1,
+        Eigen::VectorXd::Zero(q.front().size()));
+    coefficient[0]=q[i]-alpha[i]*dd[1][i];
+    coefficient[1]=dd[1][i];
+    std::size_t k=i;
+    for(std::size_t l=2;l<=order;++l) {
+      const auto a=dd[l][k];
+      Eigen::VectorXd c;
+      std::size_t next=k;
+      if(k==0) c=a;
+      else if(k+l>n-1) {c=dd[l][k-1];next=k-1;}
+      else {
+        const auto b=dd[l][k-1];
+        if(a.norm()>b.norm()) {c=b;next=k-1;} else c=a;
+      }
+      std::vector<double> product{1.};
+      for(std::size_t m=k;m<k+l;++m) {
+        std::vector<double> expanded(product.size()+1,0.);
+        for(std::size_t p=0;p<product.size();++p) {
+          expanded[p]-=alpha[m]*product[p];
+          expanded[p+1]+=product[p];
+        }
+        product=std::move(expanded);
+      }
+      for(std::size_t p=0;p<product.size();++p)coefficient[p]+=product[p]*c;
+      k=next;
+    }
+    Eigen::VectorXd derivative=Eigen::VectorXd::Zero(q.front().size());
+    double power=1.;
+    for(std::size_t p=1;p<coefficient.size();++p) {
+      derivative+=double(p)*power*coefficient[p];
+      power*=alpha[i];
+    }
+    intervalDerivative[i]=derivative;
+  }
+  intervalDerivative.back()=intervalDerivative[n-2];
+  auto tangent=intervalDerivative;
+  for(std::size_t j=1;j+1<n;++j) {
+    const auto d1=intervalDerivative[j-1],d2=intervalDerivative[j];
+    Eigen::VectorXd selected;
+    const double before=values[j-1].energy,current=values[j].energy,after=values[j+1].energy;
+    if(after<current&&current<before)selected=d1;
+    else if(before<=current&&current<=after)selected=d2;
+    else {
+      const double largest=std::max(std::abs(after-current),std::abs(before-current));
+      const double smallest=std::min(std::abs(after-current),std::abs(before-current));
+      if(largest==0)selected=d1+d2;
+      else if(after>=before)selected=d2*largest+d1*smallest;
+      else selected=d2*smallest+d1*largest;
+    }
+    const double norm=selected.norm();
+    if(!(norm>0)||!std::isfinite(norm))throw std::domain_error("ENO tangent is singular");
+    tangent[j]=selected/norm;
+  }
+  return tangent;
+}
 }
 enum class LineIntegralAction { MomentumTrapezoid, LinearPotential };
 inline LineIntegralNEBState evaluateLineIntegralNEB(
     const std::vector<Eigen::VectorXd>& q,
     const std::vector<PotentialEvaluation>& values, double energy,
     double spring=1., double contour=10., double hbar=1.,
-    LineIntegralAction action=LineIntegralAction::MomentumTrapezoid) {
+    LineIntegralAction action=LineIntegralAction::MomentumTrapezoid,
+    bool jctcCompatible=false,double contourRight=0.,double actionForceCutoff=1e-4) {
   if(action!=LineIntegralAction::MomentumTrapezoid&&action!=LineIntegralAction::LinearPotential)
     throw std::invalid_argument("Unknown LI-NEB action quadrature");
+  if(jctcCompatible&&action!=LineIntegralAction::MomentumTrapezoid)
+    throw std::invalid_argument("JCTC LI-NEB requires momentum-trapezoid action");
   const std::size_t n=q.size();
   if(n<3 || values.size()!=n || q.front().size()<1 || !std::isfinite(energy) ||
      !(spring>0) || !(contour>0) || !(hbar>0) || !std::isfinite(spring) ||
@@ -53,9 +132,9 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
        !q[j].allFinite() || !values[j].gradient.allFinite() || !std::isfinite(values[j].energy))
       throw std::invalid_argument("Finite matching mass-coordinate energies and gradients required");
     if(j && j+1<n) {
-      if(!(values[j].energy>energy))
+      if(!jctcCompatible&&!(values[j].energy>energy))
         throw std::domain_error("Interior LI-NEB image leaves the forbidden region");
-      xi[j]=std::sqrt(2*(values[j].energy-energy))/hbar;
+      xi[j]=std::sqrt(2*std::max(0.,values[j].energy-energy))/hbar;
     }
     if(j) {
       length[j-1]=(q[j]-q[j-1]).norm();
@@ -65,6 +144,7 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
   }
   LineIntegralNEBState out;out.turningOrientationsQualified=true;
   out.force.resize(n);
+  out.actionForce.assign(n,Eigen::VectorXd::Zero(q.front().size()));
   JacobiPathEvaluation exact;
   if(action==LineIntegralAction::LinearPotential){
     auto contourValues=values;
@@ -75,27 +155,65 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
     for(std::size_t j=0;j+1<n;++j)
       out.abbreviatedAction+=.5*hbar*(xi[j]+xi[j+1])*length[j];
   }
+  const auto tangents=jctcCompatible?detail::lineIntegralENOTangents(q,values):
+      std::vector<Eigen::VectorXd>{};
   for(std::size_t j=1;j+1<n;++j) {
     const Eigen::VectorXd left=(q[j]-q[j-1])/length[j-1];
     const Eigen::VectorXd right=(q[j+1]-q[j])/length[j];
-    const Eigen::VectorXd tangent=detail::lineIntegralUnitTangent(q,values,j);
-    Eigen::VectorXd gradient;
-    if(action==LineIntegralAction::LinearPotential)gradient=-exact.gradient[j]/hbar;
-    else gradient=-.5*(length[j-1]+length[j])/
-        (hbar*hbar*xi[j])*values[j].gradient
-        -.5*(xi[j]+xi[j-1])*left+.5*(xi[j+1]+xi[j])*right;
-    out.force[j]=gradient-gradient.dot(tangent)*tangent+
-        spring*(length[j]-length[j-1])*tangent;
+    const Eigen::VectorXd tangent=jctcCompatible?tangents[j]:detail::lineIntegralUnitTangent(q,values,j);
+    Eigen::VectorXd actionForce;
+    if(action==LineIntegralAction::LinearPotential)actionForce=-exact.gradient[j]/hbar;
+    else {
+      const double gap=values[j].energy-energy;
+      const Eigen::VectorXd potentialForce=jctcCompatible&&gap<actionForceCutoff?
+          Eigen::VectorXd::Zero(q.front().size()):
+          -.5*(length[j-1]+length[j])/(hbar*hbar*xi[j])*values[j].gradient;
+      actionForce=potentialForce-.5*(xi[j]+xi[j-1])*left+
+          .5*(xi[j+1]+xi[j])*right;
+    }
+    out.actionForce[j]=actionForce;
+  }
+  std::vector<Eigen::VectorXd> smoothed=out.actionForce;
+  if(jctcCompatible) {
+    std::vector<double> amplitude(n,0.);
+    for(std::size_t j=1;j+1<n;++j)amplitude[j]=out.actionForce[j].norm();
+    for(std::size_t j=1;j+1<n;++j) {
+      const std::size_t first=j>1?j-1:1,last=std::min(j+1,n-2);
+      double mean=0.;for(std::size_t k=first;k<=last;++k)mean+=amplitude[k];
+      mean/=double(last-first+1);
+      if(amplitude[j]>0)smoothed[j]*=mean/amplitude[j];
+      else smoothed[j].setZero();
+      const Eigen::VectorXd tangent=tangents[j];
+      const Eigen::VectorXd rawTransverse=out.actionForce[j]-out.actionForce[j].dot(tangent)*tangent;
+      out.transverseForceSum+=rawTransverse.norm();
+      out.force[j]=smoothed[j]-smoothed[j].dot(tangent)*tangent+
+          spring*(length[j]-length[j-1])*tangent;
+    }
+  } else {
+    for(std::size_t j=1;j+1<n;++j) {
+      const Eigen::VectorXd tangent=detail::lineIntegralUnitTangent(q,values,j);
+      const Eigen::VectorXd raw=out.actionForce[j];
+      out.force[j]=raw-raw.dot(tangent)*tangent+
+          spring*(length[j]-length[j-1])*tangent;
+      out.transverseForceSum+=(raw-raw.dot(tangent)*tangent).norm();
+    }
   }
   for(const std::size_t j : {std::size_t(0), n-1}) {
     const double norm=values[j].gradient.norm();
     if(!(norm>0)) throw std::domain_error("Turning contour requires a nonzero endpoint gradient");
     const Eigen::VectorXd normal=values[j].gradient/norm;
-    const Eigen::VectorXd pull=spring*(q[j==0?1:n-2]-q[j]);
+    Eigen::VectorXd pull;
+    if(jctcCompatible) {
+      const std::size_t adjacent=j==0?1:n-2;
+      const Eigen::VectorXd direction=(q[j==0?1:n-2]-q[j])/
+          (q[j==0?1:n-2]-q[j]).norm();
+      pull=direction*smoothed[adjacent].norm();
+    } else pull=spring*(q[j==0?1:n-2]-q[j]);
     out.turningOrientationsQualified=out.turningOrientationsQualified&&normal.dot(pull)>0;
     // Knarr's contour endpoint uses force/|force|, hence this minus sign
     // with the positive energy gradient drives V towards E on either side.
-    out.force[j]=pull-pull.dot(normal)*normal-contour*(values[j].energy-energy)*normal;
+    const double endpointContour=j==0||contourRight==0.?contour:contourRight;
+    out.force[j]=pull-pull.dot(normal)*normal-endpointContour*(values[j].energy-energy)*normal;
     out.endpointEnergyError=std::max(out.endpointEnergyError,std::abs(values[j].energy-energy));
   }
   for(const auto& f:out.force) {
@@ -106,12 +224,17 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
 }
 
 struct LineIntegralNEBOptions {
-  double energy{}, hbar{1}, spring{1}, contour{10};
+  double energy{}, hbar{1}, spring{1}, contour{10}, contourRight{};
+  double actionForceCutoff{1e-4}, endpointEnergyConvergeValue{1e-3};
+  double endpointGradientTolerance{1e-3}, transverseForceSumTolerance{5e-3};
+  double springForceFloor{5e-3};
   double forceTolerance{1e-7}, energyTolerance{1e-9};
   double timeStep{.01}, maximumTimeStep{.1}, maximumStep{.05};
   double initialMixing{.1}, minimumTimeStep{};
+  std::size_t constraintUpdateInterval{20};
   std::size_t maximumIterations{20000};
   bool geometricPreconditioning{false};
+  bool jctcCompatible{false};
   LineIntegralAction action{LineIntegralAction::MomentumTrapezoid};
 };
 // This positive normal/tangent metric changes search dynamics while preserving
@@ -150,9 +273,9 @@ struct LineIntegralNEBResult {
 };
 struct LineIntegralFIREState {
   std::vector<Eigen::VectorXd> velocity;
-  double timeStep{}, mixing{};
-  std::size_t positiveSteps{};
-  bool initialized{};
+  double timeStep{}, mixing{}, spring{}, contourLeft{}, contourRight{};
+  std::size_t positiveSteps{}, steps{};
+  bool initialized{}, constraintsInitialized{};
 };
 using LineIntegralNEBBatch=std::function<std::vector<PotentialEvaluation>(const std::vector<Eigen::VectorXd>&)>;
 struct LineIntegralFeasibilityResult {
@@ -209,20 +332,27 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
      !(options.minimumTimeStep>=0&&options.minimumTimeStep<=options.timeStep) ||
      !std::isfinite(options.initialMixing) || !std::isfinite(options.minimumTimeStep) ||
      !std::isfinite(options.maximumTimeStep) || !std::isfinite(options.maximumStep) ||
-     !std::isfinite(options.forceTolerance) || !std::isfinite(options.energyTolerance))
+     !std::isfinite(options.forceTolerance) || !std::isfinite(options.energyTolerance) ||
+     !(options.actionForceCutoff>=0)||!std::isfinite(options.actionForceCutoff)||
+     !(options.endpointEnergyConvergeValue>0)||!std::isfinite(options.endpointEnergyConvergeValue)||
+     !(options.endpointGradientTolerance>0)||!std::isfinite(options.endpointGradientTolerance)||
+     !(options.transverseForceSumTolerance>0)||!std::isfinite(options.transverseForceSumTolerance)||
+     !(options.springForceFloor>0)||!std::isfinite(options.springForceFloor)||
+     !options.constraintUpdateInterval)
     throw std::invalid_argument("Finite positive LI-NEB search controls required");
   LineIntegralNEBResult result; result.path=initial;
   auto evaluate=[&](const auto& p) {
     ++result.batchEvaluations; result.evaluations+=p.size(); return potential(p);
   };
+  LineIntegralNEBOptions active=options;
   auto state=[&](const auto& p,const auto& v) {
-    return evaluateLineIntegralNEB(p,v,options.energy,options.spring,options.contour,options.hbar,options.action);
+    return evaluateLineIntegralNEB(p,v,active.energy,active.spring,active.contour,
+        active.hbar,active.action,active.jctcCompatible,active.contourRight,
+        active.actionForceCutoff);
   };
-  result.native=evaluate(result.path); result.state=state(result.path,result.native);
-  auto searchForce=lineIntegralSearchForces(result.path,result.native,result.state,options);
   std::vector<Eigen::VectorXd> velocity(initial.size(),Eigen::VectorXd::Zero(initial.front().size()));
   double dt=options.timeStep, alpha=options.initialMixing;
-  std::size_t positive=0;
+  std::size_t positive=0, totalSteps=0;
   if(fireState&&fireState->initialized) {
     if(fireState->velocity.size()!=initial.size()||
        !(fireState->timeStep>0)||!std::isfinite(fireState->timeStep)||
@@ -237,6 +367,12 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     if(options.minimumTimeStep>0)dt=std::max(dt,options.minimumTimeStep);
     alpha=fireState->mixing;
     positive=fireState->positiveSteps;
+    totalSteps=fireState->steps;
+    if(options.jctcCompatible&&fireState->constraintsInitialized) {
+      active.spring=fireState->spring;
+      active.contour=fireState->contourLeft;
+      active.contourRight=fireState->contourRight;
+    }
   }
   auto saveFireState=[&] {
     if(!fireState)return;
@@ -244,13 +380,48 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     fireState->timeStep=dt;
     fireState->mixing=alpha;
     fireState->positiveSteps=positive;
+    fireState->steps=totalSteps;
+    fireState->spring=active.spring;
+    fireState->contourLeft=active.contour;
+    fireState->contourRight=active.contourRight;
+    fireState->constraintsInitialized=options.jctcCompatible;
     fireState->initialized=true;
   };
+  result.native=evaluate(result.path);
+  result.state=state(result.path,result.native);
+  auto adaptJctcConstraints=[&] {
+    if(!options.jctcCompatible)return;
+    double pathLength=0.;
+    for(std::size_t j=1;j<result.path.size();++j)
+      pathLength+=(result.path[j]-result.path[j-1]).norm();
+    double averageActionForce=0.;
+    for(std::size_t j=1;j+1<result.state.actionForce.size();++j)
+      averageActionForce+=result.state.actionForce[j].norm();
+    averageActionForce/=double(result.state.actionForce.size()-2);
+    averageActionForce=std::max(averageActionForce,options.springForceFloor);
+    active.spring=averageActionForce/(pathLength/(10.*double(result.path.size())));
+    auto endpointKappa=[&](std::size_t j) {
+      const double maxForce=std::max(1e-3,result.native[j].gradient.cwiseAbs().maxCoeff());
+      double kappa=.2/(maxForce*dt*dt);
+      if(std::abs(result.native[j].energy-options.energy)<options.endpointEnergyConvergeValue) {
+        const double cap=.2*options.endpointGradientTolerance/options.endpointEnergyConvergeValue;
+        kappa=std::min(kappa,cap);
+      }
+      return kappa;
+    };
+    active.contour=endpointKappa(0);
+    active.contourRight=endpointKappa(result.path.size()-1);
+  };
+  auto searchForce=lineIntegralSearchForces(result.path,result.native,result.state,active);
+  adaptJctcConstraints();
+  result.state=state(result.path,result.native);
+  searchForce=lineIntegralSearchForces(result.path,result.native,result.state,active);
   for(std::size_t iteration=0;iteration<=options.maximumIterations;++iteration) {
     result.iterations=iteration;
     if(retain) retain(result);
     if(result.state.maximumForce<options.forceTolerance &&
-       result.state.endpointEnergyError<options.energyTolerance) {
+       result.state.endpointEnergyError<options.energyTolerance &&
+       (!options.jctcCompatible||result.state.transverseForceSum<options.transverseForceSumTolerance)) {
       if(!result.state.turningOrientationsQualified){
         result.failure="LI-NEB turning orientation does not enter the forbidden region";
         saveFireState();return result;
@@ -258,6 +429,12 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
       result.converged=true;saveFireState();return result;
     }
     if(iteration==options.maximumIterations) break;
+    if(options.jctcCompatible&&iteration>0&&
+       totalSteps%options.constraintUpdateInterval==0) {
+      adaptJctcConstraints();
+      result.state=state(result.path,result.native);
+      searchForce=lineIntegralSearchForces(result.path,result.native,result.state,active);
+    }
     auto trial=result.path;
     std::vector<Eigen::VectorXd> step(initial.size());
     double largest=0;
@@ -280,7 +457,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
       result.failure="No admissible LI-NEB step in the forbidden region";
       saveFireState();return result;
     }
-    auto nextSearchForce=lineIntegralSearchForces(trial,next,nextState,options);
+    auto nextSearchForce=lineIntegralSearchForces(trial,next,nextState,active);
     double power=0, vv=0, ff=0;
     for(std::size_t j=0;j<trial.size();++j) {
       velocity[j]+=.5*dt*(searchForce[j]+nextSearchForce[j]);
@@ -300,6 +477,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     }
     result.path=std::move(trial);result.native=std::move(next);result.state=std::move(nextState);
     searchForce=std::move(nextSearchForce);
+    ++totalSteps;
     if(!(dt>std::numeric_limits<double>::epsilon())) {
       result.failure="LI-NEB time step underflows";saveFireState();return result;
     }
