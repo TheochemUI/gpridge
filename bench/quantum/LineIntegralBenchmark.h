@@ -141,10 +141,20 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         return values;
     };
     auto nativeState=[&](const std::vector<Eigen::VectorXd>& path,
-                         const std::vector<PotentialEvaluation>& values) {
+                         const std::vector<PotentialEvaluation>& values,
+                         const LineIntegralFIREState* optimizerState=nullptr) {
+        double spring=options.path.spring;
+        double contour=options.path.contour;
+        double contourRight=options.path.contourRight;
+        if(options.path.jctcCompatible&&optimizerState&&optimizerState->initialized&&
+           optimizerState->constraintsInitialized) {
+            spring=optimizerState->spring;
+            contour=optimizerState->contourLeft;
+            contourRight=optimizerState->contourRight;
+        }
         return evaluateLineIntegralNEB(path,values,options.path.energy,
-            options.path.spring,options.path.contour,options.path.hbar,options.path.action,
-            options.path.jctcCompatible,options.path.contourRight,options.path.actionForceCutoff);
+            spring,contour,options.path.hbar,options.path.action,
+            options.path.jctcCompatible,contourRight,options.path.actionForceCutoff);
     };
     auto correctEndpoints=[&](std::vector<Eigen::VectorXd>& path,
                               std::vector<PotentialEvaluation>& values) {
@@ -175,7 +185,8 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             }
         }
     };
-    auto validateBand=[&](std::vector<Eigen::VectorXd>& path) {
+    auto validateBand=[&](std::vector<Eigen::VectorXd>& path,
+                          const LineIntegralFIREState* optimizerState) {
         std::vector<PotentialEvaluation> values(path.size());
         std::vector<Eigen::VectorXd> missing;
         std::vector<std::size_t> missingIndices;
@@ -194,7 +205,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         ++result.fullBandValidations;
         result.native.converged=false;
         LineIntegralNEBState state;
-        try { state=nativeState(path,values); }
+        try { state=nativeState(path,values,optimizerState); }
         catch(const std::domain_error& error) {
             result.native.failure=error.what();
             return std::pair<bool,bool>{false,false};
@@ -252,7 +263,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         try {
             predicted.native=model.evaluate(candidate);
             result.surrogateEvaluations+=predicted.native.size();
-            predicted.state=nativeState(candidate,predicted.native);
+            predicted.state=nativeState(candidate,predicted.native,&fireState);
             predictedPathFeasible=true;
             modelQualified=predicted.state.turningOrientationsQualified&&
                 predicted.state.maximumForce<options.path.forceTolerance&&
@@ -321,7 +332,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         if(hasBatchQueries)selected=selectedBatch.front();
         if(modelQualified&&posteriorQualified&&!hasBatchQueries) {
             path=candidate;
-            const auto validation=validateBand(path);
+            const auto validation=validateBand(path,&fireState);
             if(validation.second) {
                 result.native.converged=true;
                 result.native.failure.clear();
@@ -344,7 +355,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         if(outer==options.maximumOuterIterations)break;
 
         if(selected==candidate.size()) {
-            const auto validation=validateBand(candidate);
+            const auto validation=validateBand(candidate,&fireState);
             if(validation.second) {
                 path=candidate;
                 result.native.converged=true;
@@ -391,7 +402,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
     }
 
     try {
-        const auto validation=validateBand(path);
+        const auto validation=validateBand(path,&fireState);
         if(!validation.second) {
             if(result.native.failure.empty())
                 result.native.failure="Selective GP LI-NEB did not meet native full-band force and contour criteria";
