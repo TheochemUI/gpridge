@@ -2,10 +2,15 @@
 :PROPERTIES:
 :CUSTOM_ID: sec:about
 :END:
-- A C++ library (with Python bindings) implementing Gaussian Process Regression
-  (GPR) algorithms for saddle point searches on potential energy surfaces
-- Port of the original MATLAB GPR-dimer, with pluggable linear algebra backends
-  for portable CPU and GPU execution
+- A C++ library and command-line toolkit for Gaussian-process-accelerated
+  minimum-energy paths and first-order saddle searches
+- Implements GP-NEB path search and GP-dimer refinement, building on the
+  original MATLAB GPR-dimer work
+- Keeps search strategy, GP model, and energy/gradient oracle configurable
+  as separate layers; a fitted GP can be shared across a band-to-dimer handoff
+- C++, C, Fortran, and Python interfaces, including Python integration with ASE
+- Pluggable linear algebra backends for portable CPU, GPU, and distributed MPI
+  execution
 - [[https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml][https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml/badge.svg]]
   [[https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml][https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml/badge.svg]]
 
@@ -13,12 +18,15 @@
 :PROPERTIES:
 :CUSTOM_ID: sec:features
 :END:
-- GPR-accelerated dimer method for saddle point searches
-- Standalone ~GaussianProcessRegression~ for joint energy/force prediction
+- GP-accelerated nudged-elastic-band search with all-image and
+  on-the-fly evaluation modes, plus local dimer saddle refinement
+- Standalone ~GaussianProcessRegression~ for joint energy/force prediction;
+  the high-level Python API can reuse the same GP across NEB and dimer stages
 - Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
   C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
 - Python bindings via [[https://github.com/wjakob/nanobind][nanobind]] with
   [[https://wiki.fysik.dtu.dk/ase/][ASE]] calculator integration
+- C and Fortran APIs for embedding searches in existing scientific programs
 - HDF5 output via the [[https://www.hdfgroup.org/solutions/hdf5/][HDF5]] C API (~managers/io/H5Dump~)
 - Serialization via [[https://capnproto.org/][Cap'n Proto]]
 
