@@ -253,12 +253,15 @@ double cyclicAction(const std::vector<V>& positions,
 int main(int argc, char** argv)
 {
     try {
-        require(argc >= 8 && argc <= 10,
-                "Expected CBE-library ring.json native-path.json T V/G-count H-count output.json [optimize-gp-path=true|false] [initial-path-perturbation-bohr]");
+        require(argc >= 8 && argc <= 11,
+                "Expected CBE-library ring.json native-path.json T V/G-count H-count output.json [optimize-gp-path=true|false] [initial-path-perturbation-bohr] [Hessian-step-bohr]");
         const bool optimizeRequested = argc >= 9 && std::string(argv[8]) == "true";
         require(argc < 9 || std::string(argv[8]) == "true" || std::string(argv[8]) == "false",
                 "GP path optimization must be explicitly true or false");
-        const double initialPathPerturbation = argc == 10 ? std::stod(argv[9]) : 0.0;
+        const double initialPathPerturbation = argc >= 10 ? std::stod(argv[9]) : 0.0;
+        const double hessianStep = argc >= 11 ? std::stod(argv[10]) : 1e-3;
+        require(hessianStep > 0.0 && std::isfinite(hessianStep),
+                "Native Hessian step must be finite and positive");
         require(initialPathPerturbation >= 0.0 && std::isfinite(initialPathPerturbation),
                 "Initial path perturbation must be finite and nonnegative");
         std::ifstream ringFile(argv[2]);
@@ -308,7 +311,7 @@ int main(int argc, char** argv)
         internal.reserve(n);
         for (const V& x : positions) {
             const auto value = oracle.evaluate(x);
-            const M hessian = gpr::quantum::bench::nativeForceHessian(x, potential, 1e-3);
+            const M hessian = gpr::quantum::bench::nativeForceHessian(x, potential, hessianStep);
             values.push_back(value);
             cartesianHessians.push_back(hessian);
             internal.push_back(chart.transform(x, value.energy, value.gradient, hessian));
@@ -648,6 +651,7 @@ int main(int argc, char** argv)
         Json result{{"method", "direct mixed energy-gradient-hessian squared-exponential GP in a nonredundant inverse-distance chart"},
             {"scope", "fixed native instanton ring; direct GP prediction of the Hessian prefactor"},
             {"temperature_K", temperature}, {"beads", n},
+            {"native_hessian_step_bohr", hessianStep},
             {"energy_gradient_training_sites", energyGradientSelection},
             {"hessian_training_sites", hessianSelection},
             {"direct_observation_rows", observations.size()},
