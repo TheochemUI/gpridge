@@ -854,6 +854,25 @@ TEST(GPNEBTest, ElementPairContactFloorStopsAPathThatCrossesAContact)
     EXPECT_GE(floor.minimumRatio(limited, {}), 1.0);
 }
 
+TEST(GPNEBTest, ElementPairContactFloorStopsAPathThatCrossesAPeriodicImage)
+{
+    const gpr::geometry::ElementPairContactFloor floor(0.4, {});
+    const std::array<double, 9> cell{10.0, 0.0, 0.0, 0.0, 10.0,
+                                     0.0,  0.0, 0.0, 10.0};
+    Eigen::VectorXd positions(6);
+    positions << 0, 0, 0, 4.9, 0, 0;
+    Eigen::VectorXd proposed(6);
+    proposed << 0, 0, 0, 14.9, 0, 0;
+
+    const Eigen::VectorXd limited = floor.limitStep(positions, proposed, cell);
+    const gpr::geometry::PairBox box(cell);
+    const double distance =
+        std::sqrt(box.dist2(limited.head<3>(), limited.tail<3>()));
+    EXPECT_NEAR(distance, 0.4, 1e-12);
+    EXPECT_LT(limited(3), 10.0);
+    EXPECT_GE(floor.minimumRatio(limited, cell), 1.0);
+}
+
 TEST(GPNEBTest, ElementPairContactFloorUsesPartialPeriodicAxes)
 {
     const gpr::geometry::ElementPairContactFloor floor(0.3, {});
