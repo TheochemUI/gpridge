@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "gpr/quantum/PotentialPath.h"
+#include <Eigen/Cholesky>
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace gpr::quantum::bench {
+
+struct JctcMAPSample {
+    double time{};
+    double pathCoordinate{};
+    double pathVelocity{};
+    Eigen::VectorXd position;
+    Eigen::VectorXd velocity;
+};
+
+struct JctcMAPTrajectory {
+    std::vector<JctcMAPSample> samples;
+    double halfPeriod{};
+    double period{};
+    double temperature{};
+    double maximumEnergyDrift{};
+};
+
+class JctcNaturalCubicPath {
+public:
+    using V=Eigen::VectorXd;
+private:
+    std::vector<double> knots_;
+    std::vector<V> values_;
+    std::vector<V> second_;
+public:
+    explicit JctcNaturalCubicPath(const std::vector<V>& path) : values_(path) {
+        if(path.size()<3)throw std::invalid_argument("JCTC MAP spline requires at least three path nodes");
+        knots_.resize(path.size());knots_[0]=0.;
+        for(std::size_t j=1;j<path.size();++j){
+            if(path[j].size()!=path.front().size()||!path[j].allFinite())
+                throw std::invalid_argument("Finite consistent JCTC MAP coordinates required");
+            const double length=(path[j]-path[j-1]).norm();
+            if(!(length>0)||!std::isfinite(length))
+                throw std::invalid_argument("Distinct JCTC MAP path nodes required");
+            knots_[j]=knots_[j-1]+length;
+        }
+        const double total=knots_.back();
+        if(!(total>0)||!std::isfinite(total))throw std::invalid_argument("Finite JCTC MAP path length required");
+        for(double& knot:knots_)knot/=total;
+        second_.assign(path.size(),V::Zero(path.front().size()));
+        const Eigen::Index interior=static_cast<Eigen::Index>(path.size()-2);
+        Eigen::MatrixXd matrix=Eigen::MatrixXd::Zero(interior,interior);
+        Eigen::MatrixXd rhs=Eigen::MatrixXd::Zero(interior,path.front().size());
+        for(Eigen::Index i=0;i<interior;++i){
+            const std::size_t j=static_cast<std::size_t>(i+1);
+            const double left=knots_[j]-knots_[j-1],right=knots_[j+1]-knots_[j];
+            matrix(i,i)=2*(left+right);
+            if(i)matrix(i,i-1)=left;
+            if(i+1<interior)matrix(i,i+1)=right;
+            rhs.row(i)=6*((path[j+1]-path[j])/right-(path[j]-path[j-1])/left).transpose();
+        }
+        const Eigen::MatrixXd curvature=matrix.ldlt().solve(rhs);
+        if(!curvature.allFinite())throw std::runtime_error("JCTC MAP natural spline solve failed");
+        for(Eigen::Index i=0;i<interior;++i)second_[static_cast<std::size_t>(i+1)]=curvature.row(i).transpose();
+    }
+
+    std::pair<V,V> evaluate(double r) const {
+        if(!std::isfinite(r))throw std::invalid_argument("Finite JCTC MAP path coordinate required");
+        auto upper=std::upper_bound(knots_.begin(),knots_.end(),r);
+        std::size_t i=upper==knots_.begin()?0:
+            upper==knots_.end()?knots_.size()-2:static_cast<std::size_t>(upper-knots_.begin()-1);
+        const double h=knots_[i+1]-knots_[i],z=r-knots_[i];
+        const V b=(values_[i+1]-values_[i])/h-h*(2*second_[i]+second_[i+1])/6.;
+        const V c=second_[i]/2.;
+        const V d=(second_[i+1]-second_[i])/(6*h);
+        return {values_[i]+z*(b+z*(c+z*d)),b+z*(2*c+3*z*d)};
+    }
+
+    std::pair<V,V> derivatives(double r) const {
+        if(!std::isfinite(r))throw std::invalid_argument("Finite JCTC MAP path coordinate required");
+        auto upper=std::upper_bound(knots_.begin(),knots_.end(),r);
+        std::size_t i=upper==knots_.begin()?0:
+            upper==knots_.end()?knots_.size()-2:static_cast<std::size_t>(upper-knots_.begin()-1);
+        const double h=knots_[i+1]-knots_[i],z=r-knots_[i];
+        const V b=(values_[i+1]-values_[i])/h-h*(2*second_[i]+second_[i+1])/6.;
+        const V c=second_[i]/2.;
+        const V d=(second_[i+1]-second_[i])/(6*h);
+        return {b+z*(2*c+3*z*d),2*c+6*z*d};
+    }
+};
+
+// Integrates constrained Newton motion on the natural cubic MAP spline under
+// the inverted physical potential. Coordinates and masses use atomic units.
+template<class NativeEvaluate,class NativeEnergy>
+inline JctcMAPTrajectory integrateJctcMAP(
+    const std::vector<Eigen::VectorXd>& cartesianPath,
+    const Eigen::VectorXd& masses,NativeEvaluate&& evaluate,
+    NativeEnergy&& nativeEnergy,
+    double timeStep=4.,double boltzmann=3.1668152e-6,
+    std::size_t maximumSteps=1000000,double endTolerance=1e-3)
+{
+    using V=Eigen::VectorXd;
+    if(masses.size()<9||masses.size()%3||!masses.allFinite()||!(masses.array()>0).all()||
+       !(timeStep>0)||!std::isfinite(timeStep)||!(boltzmann>0)||!std::isfinite(boltzmann)||
+       !maximumSteps||!(endTolerance>0)||!std::isfinite(endTolerance))
+        throw std::invalid_argument("Finite JCTC MAP masses and integration controls required");
+    for(const auto& x:cartesianPath)if(x.size()!=masses.size()||!x.allFinite())
+        throw std::invalid_argument("JCTC MAP path and mass dimensions differ");
+    JctcNaturalCubicPath spline(cartesianPath);
+    struct State {double r{},v{};};
+    auto rhs=[&](const State& y){
+        const auto [x,dx]=spline.evaluate(y.r);
+        const auto [unused,d2x]=spline.derivatives(y.r);(void)unused;
+        const auto value=evaluate(x);
+        if(value.gradient.size()!=masses.size()||!value.gradient.allFinite())
+            throw std::runtime_error("Native JCTC MAP gradient has the wrong shape");
+        const double metric=dx.dot(masses.cwiseProduct(dx));
+        if(!(metric>0)||!std::isfinite(metric))throw std::domain_error("JCTC MAP spline has zero mass speed");
+        const double force=dx.dot(value.gradient);
+        const double curvature=dx.dot(masses.cwiseProduct(d2x));
+        const double acceleration=(force-curvature*y.v*y.v)/metric;
+        if(!std::isfinite(acceleration))throw std::runtime_error("Nonfinite constrained JCTC MAP acceleration");
+        return State{y.v,acceleration};
+    };
+    auto add=[](const State& a,const State& b,double scale){return State{a.r+scale*b.r,a.v+scale*b.v};};
+    JctcMAPTrajectory result;State state{0.,0.};double time=0.;
+    const auto [x0,dx0]=spline.evaluate(0.);(void)dx0;
+    const double energy0=-nativeEnergy(x0);
+    result.samples.push_back({time,state.r,state.v,x0,V::Zero(masses.size())});
+    for(std::size_t step=0;step<maximumSteps&&std::abs(state.r-1.)>endTolerance;++step){
+        const State k1=rhs(state),k2=rhs(add(state,k1,.5*timeStep));
+        const State k3=rhs(add(state,k2,.5*timeStep)),k4=rhs(add(state,k3,timeStep));
+        state.r+=timeStep*(k1.r+2*k2.r+2*k3.r+k4.r)/6.;
+        state.v+=timeStep*(k1.v+2*k2.v+2*k3.v+k4.v)/6.;time+=timeStep;
+        const auto [x,dx]=spline.evaluate(state.r);
+        const double energy=nativeEnergy(x);
+        const double kinetic=.5*state.v*state.v*dx.dot(masses.cwiseProduct(dx));
+        result.maximumEnergyDrift=std::max(result.maximumEnergyDrift,std::abs(kinetic-energy-energy0));
+        result.samples.push_back({time,state.r,state.v,x,dx*state.v});
+    }
+    if(result.samples.size()>=maximumSteps&&std::abs(state.r-1.)>endTolerance)
+        throw std::runtime_error("JCTC MAP trajectory did not reach the opposite turning point");
+    result.halfPeriod=time;result.period=2*time;
+    result.temperature=1./(boltzmann*result.period);
+    if(!(result.period>0)||!std::isfinite(result.temperature))
+        throw std::runtime_error("JCTC MAP trajectory has an invalid imaginary-time period");
+    return result;
+}
+
+inline std::vector<Eigen::VectorXd> sampleJctcBondCenteredRing(
+    const JctcMAPTrajectory& trajectory,std::size_t fullBeads)
+{
+    if(fullBeads<4||fullBeads%2||trajectory.samples.size()<2||
+       !(trajectory.period>0)||!std::isfinite(trajectory.period))
+        throw std::invalid_argument("Even full ring and complete JCTC MAP trajectory required");
+    const std::size_t halfBeads=fullBeads/2;
+    std::vector<Eigen::VectorXd> half(halfBeads);
+    std::size_t segment=0;
+    for(std::size_t bead=0;bead<halfBeads;++bead){
+        const double target=trajectory.period*(double(bead)+.5)/double(fullBeads);
+        while(segment+1<trajectory.samples.size()&&target>=trajectory.samples[segment+1].time)++segment;
+        if(segment+1>=trajectory.samples.size())throw std::out_of_range("JCTC ring time lies beyond the trajectory");
+        const auto& a=trajectory.samples[segment];const auto& b=trajectory.samples[segment+1];
+        const double dt=b.time-a.time,tau=target-a.time,fraction=tau/dt;
+        half[bead]=a.position+a.velocity*tau+fraction*fraction*(b.position-a.position-a.velocity*dt);
+    }
+    std::vector<Eigen::VectorXd> ring(fullBeads);
+    for(std::size_t bead=0;bead<halfBeads;++bead){ring[bead]=half[bead];ring[fullBeads-1-bead]=half[bead];}
+    return ring;
+}
+
+} // namespace gpr::quantum::bench

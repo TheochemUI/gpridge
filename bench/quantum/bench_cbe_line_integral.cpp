@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "LineIntegralBenchmark.h"
+#include "JctcMAPRatePath.h"
 #include "MolecularStationarity.h"
 #include "ReadconMolecules.h"
 #include "gpr/auxiliary/Sha256.h"
@@ -228,10 +229,11 @@ int main(int argc, char** argv)
                 "[--jctc-compatible=true|false] "
                 "[--geometric-forces=false|true] [--path-method=neb|string] "
                 "[--acquisition=all-images|one-point|uncertainty-batch] "
-                "[--contour-energy-Ha=E]");
+                "[--contour-energy-Ha=E] [--rate-beads=0|even-full-ring-size]");
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
         std::size_t fitSites = 64, maximumOuter = 64, maximumNative = 20000;
+        std::size_t rateBeads = 0;
         double timeStepScale = 1., fireAlpha = .1, minimumTimeStepFraction = 0.;
         std::size_t innerIterations = 500;
         double contourEnergyOverride = 0.;
@@ -267,6 +269,7 @@ int main(int argc, char** argv)
             else if (key == "--acquisition") acquisition = value;
             else if (key == "--path-method") pathMethod = value;
             else if (key == "--maximum-native-iterations") maximumNative = std::stoul(value);
+            else if (key == "--rate-beads") rateBeads = std::stoul(value);
             else if (key == "--geometric-forces") {
                 if (value != "false" && value != "true")
                     throw std::invalid_argument("Geometric search forces must be true or false");
@@ -288,6 +291,8 @@ int main(int argc, char** argv)
             (seedTemperature != "180" && seedTemperature != "150") ||
             (methodSelection != "both" && methodSelection != "native" && methodSelection != "gpridge"))
             throw std::invalid_argument("Finite declared timestep and supported spatial diagnostic modes required");
+        if(rateBeads&&(rateBeads<4||rateBeads%2))
+            throw std::invalid_argument("JCTC rate ring bead count must be even and at least four");
         std::vector<std::string> methods;
         if (methodSelection == "both") methods = {"native", "gpridge"};
         else methods = {methodSelection};
@@ -645,6 +650,36 @@ int main(int argc, char** argv)
                             {"additional_native_energy_only_calls", ringSeed.nativeEnergyCalls}};
                     } catch (const std::exception& error) {
                         measured["jacobi_ring_seed_failure"] = error.what();
+                    }
+                    if(rateBeads){
+                        try {
+                            const auto cartesianPath=physicalPath(result.path,metric);
+                            const auto trajectory=bench::integrateJctcMAP(
+                                cartesianPath,masses,
+                                [&](const V& x){return oracle->evaluate(x);},
+                                [&](const V& x){return oracle->energy(x);});
+                            const auto ring=bench::sampleJctcBondCenteredRing(trajectory,rateBeads);
+                            save(directory/"jctc-map-rate-ring.json",{
+                                {"positions_bohr",coordinatesJson(ring)},
+                                {"construction","natural-cubic MAP spline; constrained inverted-potential RK4; bond-centred time samples"},
+                                {"full_beads",rateBeads},{"half_period_atomic_units",trajectory.halfPeriod},
+                                {"period_atomic_units",trajectory.period},
+                                {"temperature_K",trajectory.temperature},
+                                {"integration_time_step_atomic_units",4.},
+                                {"trajectory_steps",trajectory.samples.size()-1},
+                                {"maximum_energy_drift_Ha",trajectory.maximumEnergyDrift},
+                                {"cartesian_path_nodes",cartesianPath.size()},
+                                {"source_contour_energy_Ha",energy}});
+                            measured["jctc_map_rate_path"]={
+                                {"file","jctc-map-rate-ring.json"},{"full_beads",rateBeads},
+                                {"period_atomic_units",trajectory.period},
+                                {"temperature_K",trajectory.temperature},
+                                {"temperature_difference_from_reference_K",trajectory.temperature-targetTemperature},
+                                {"trajectory_steps",trajectory.samples.size()-1},
+                                {"maximum_energy_drift_Ha",trajectory.maximumEnergyDrift}};
+                        } catch(const std::exception& error) {
+                            measured["jctc_map_rate_path_failure"]=error.what();
+                        }
                     }
                 } else allConverged = false;
                 saveConPath(argv[2], directory / "path", initial.prototype,
