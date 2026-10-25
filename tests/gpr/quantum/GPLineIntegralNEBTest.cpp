@@ -38,6 +38,33 @@ int main(int argc,char** argv){try {
   const auto directOrbit=lineIntegralOrbit(direct,0.,64,1.,1.,path.energyTolerance);
   check(std::abs(stringOrbit.abbreviatedAction-directOrbit.abbreviatedAction)<1e-5);
   check(std::abs(stringOrbit.period-directOrbit.period)<1e-5);
+  struct ExactModel {
+    decltype(potential)& oracle;
+    void refit(const std::vector<V>&,const std::vector<PotentialEvaluation>&){}
+    std::vector<PotentialEvaluation> evaluate(const std::vector<V>& q){return oracle(q);}
+  } exactModel{potential};
+  GPLineIntegralNEBOptions jctcOptions;
+  jctcOptions.path=path;jctcOptions.path.jctcCompatible=true;
+  jctcOptions.path.forceTolerance=1e3;
+  jctcOptions.path.energyTolerance=1.;
+  jctcOptions.path.transverseForceSumTolerance=1e-12;
+  jctcOptions.maximumOuterIterations=0;
+  const auto jctcInitial=potential(seed);
+  const auto jctcReference=evaluateLineIntegralNEB(seed,jctcInitial,0.,
+      jctcOptions.path.spring,jctcOptions.path.contour,jctcOptions.path.hbar,
+      jctcOptions.path.action,true,jctcOptions.path.contourRight,
+      jctcOptions.path.actionForceCutoff);
+  check(jctcReference.endpointEnergyError<jctcOptions.path.energyTolerance);
+  check(jctcReference.transverseForceSum>jctcOptions.path.transverseForceSumTolerance);
+  const auto jctcResult=optimizeGPLineIntegralNEB(seed,potential,exactModel,jctcOptions);
+  check(!jctcResult.native.converged);
+  check(jctcResult.native.state.transverseForceSum>
+        jctcOptions.path.transverseForceSumTolerance);
+  jctcOptions.stringMethod=true;
+  bool refused=false;
+  try {optimizeGPLineIntegralNEB(seed,potential,exactModel,jctcOptions);}
+  catch(const std::invalid_argument&){refused=true;}
+  check(refused);
   gpr::AtomsConfiguration configuration;
   configuration.atoms_mov.type.resize(1,1);configuration.atoms_mov.type.setZero();
   configuration.atoms_froz_active.positions.resize(1,6);

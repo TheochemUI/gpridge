@@ -76,6 +76,13 @@ step. The result retains native energy/gradient values, counts native calls
 separately from GP predictions, and refuses orbit reconstruction for a
 nonconverged band.
 
+With =LineIntegralNEBOptions::jctcCompatible= enabled, the GP LI-NEB path
+uses the JCTC transverse-force stopping rule and turning-contour checks for
+both native validation and surrogate relaxation. Its scheduled spring and
+endpoint-contour updates continue across GP refits. The LI-String optimizer
+does not implement those constraints, so the GP driver rejects that option
+combination.
+
 * Pair-local GP curvature
 
 The molecular path adapter enables
