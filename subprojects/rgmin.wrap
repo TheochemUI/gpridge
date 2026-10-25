@@ -1,8 +1,9 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# Keep reconstructed optimizer trials inside their coordinate bounds.
-revision = d76539dbe40695c0032e0d96a56e7932f2cc49ab
+# rgmin 0.5.0: Newton-CG, the geometry step, the rigid workspace and the
+# ODE12r integrator behind the rg- band engines.
+revision = v0.5.0
 
 [provide]
 dependency_names = rgmin
