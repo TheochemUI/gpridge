@@ -15,7 +15,9 @@ namespace gpr::quantum {
 // inverse-distance descriptor and periodic cell belong to AtomsConfiguration.
 class LineIntegralGPModel {
 public:
-  struct PointVariance { double energy{}, massGradientTrace{}; };
+  struct PointVariance {
+    double energy{}, massGradientTrace{}, cartesianGradientTrace{};
+  };
   LineIntegralGPModel(const InputParameters& parameters,
       AtomsConfiguration configuration, MassMetric metric,
       bool pairLocalDirectional=true)
@@ -259,14 +261,16 @@ public:
          !storage[j].E.allFinite()||
          !storage[j].G.allFinite())
         throw std::runtime_error("GP gradient-variance shape or values are invalid");
-      double trace=0.;
+      double massTrace=0.,cartesianTrace=0.;
       for(Eigen::Index k=0;k<metric_.dimension();++k){
         const double variance=storage[j].G(0,k);
         if(variance < -1e-12*std::max(1.,std::abs(variance)))
           throw std::runtime_error("GP reports a negative marginal gradient variance");
-        trace+=std::max(0.,variance)/(metric_.roots()[k]*metric_.roots()[k]);
+        const double nonnegative=std::max(0.,variance);
+        cartesianTrace+=nonnegative;
+        massTrace+=nonnegative/(metric_.roots()[k]*metric_.roots()[k]);
       }
-      result[j]={std::max(0.,storage[j].E(0,0)),trace};
+      result[j]={std::max(0.,storage[j].E(0,0)),massTrace,cartesianTrace};
     }
     return result;
   }
