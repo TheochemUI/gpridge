@@ -298,9 +298,9 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                 selectedBatch.push_back(node);
             if(score>largestScore){largestScore=score;selected=node;}
         }
-        if(uncertaintyBatch)
-            selected=selectedBatch.empty()?candidate.size():selectedBatch.front();
-        if(modelQualified&&posteriorQualified&&(!uncertaintyBatch||selectedBatch.empty())) {
+        const bool hasBatchQueries=uncertaintyBatch&&!selectedBatch.empty();
+        if(hasBatchQueries)selected=selectedBatch.front();
+        if(modelQualified&&posteriorQualified&&!hasBatchQueries) {
             path=candidate;
             const auto validation=validateBand(path);
             if(validation.second) {
@@ -349,18 +349,18 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             continue;
         }
         std::vector<Eigen::VectorXd> query;
-        if(uncertaintyBatch) {
+        if(hasBatchQueries) {
             query.reserve(selectedBatch.size());
             for(const auto node:selectedBatch)query.push_back(candidate[node]);
         } else query.push_back(candidate[selected]);
         const auto queried=evaluateNative(query);
         required=nativeAnchors;
-        for(const auto node:uncertaintyBatch?selectedBatch:std::vector<std::size_t>{selected})
+        for(const auto node:hasBatchQueries?selectedBatch:std::vector<std::size_t>{selected})
             required.push_back(candidate[node]);
         ++result.selectiveNativeQueries;
         bool queriedImageFeasible=true;
         for(std::size_t k=0;k<query.size();++k) {
-            const auto node=uncertaintyBatch?selectedBatch[k]:selected;
+            const auto node=hasBatchQueries?selectedBatch[k]:selected;
             queriedImageFeasible=queriedImageFeasible&&
                 (node==0||node+1==candidate.size()||queried[k].energy>options.path.energy);
         }
