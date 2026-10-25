@@ -49,6 +49,20 @@ int main() {try {
   bool refused=false;try{evaluateLineIntegralNEB(q,invalid,0.);}catch(const std::domain_error&){refused=true;}check(refused);
   auto duplicate=q;duplicate[2]=duplicate[1];refused=false;
   try{evaluateLineIntegralNEB(duplicate,potential(duplicate),0.);}catch(const std::domain_error&){refused=true;}check(refused);
+  std::vector<V> resumedPath(3,V(1));resumedPath[0]<<0.;resumedPath[1]<<1.;resumedPath[2]<<3.;
+  auto resumedPotential=[](const std::vector<V>& points){std::vector<PotentialEvaluation> values;
+    for(std::size_t j=0;j<points.size();++j){V gradient(1);gradient[0]=j==0?1.:(j+1==points.size()?-1.:0.);
+      values.push_back({j==1?1.:0.,gradient});}return values;};
+  LineIntegralNEBOptions resumedOptions;resumedOptions.jctcCompatible=true;
+  resumedOptions.forceTolerance=1.;resumedOptions.transverseForceSumTolerance=1.;
+  resumedOptions.maximumIterations=0;resumedOptions.constraintUpdateInterval=20;
+  LineIntegralFIREState resumedState;resumedState.initialized=true;
+  resumedState.constraintsInitialized=true;resumedState.velocity.assign(3,V::Zero(1));
+  resumedState.timeStep=resumedOptions.timeStep;resumedState.mixing=resumedOptions.initialMixing;
+  resumedState.spring=.3;resumedState.contourLeft=2.;resumedState.contourRight=3.;resumedState.steps=1;
+  const auto resumed=optimizeLineIntegralNEB(resumedPath,resumedPotential,resumedOptions,{},&resumedState);
+  check(resumed.converged);check(resumedState.spring==.3);
+  check(resumedState.contourLeft==2.&&resumedState.contourRight==3.);
   std::cout<<checks<<" LI-NEB rotation, native convergence, forbidden-region and orbit checks pass\n";
   return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
