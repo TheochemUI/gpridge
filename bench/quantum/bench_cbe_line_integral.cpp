@@ -654,20 +654,27 @@ int main(int argc, char** argv)
                     if(rateBeads){
                         try {
                             const auto cartesianPath=physicalPath(result.path,metric);
+                            const auto turningPoints=bench::refineJctcMAPTurningPoints(
+                                cartesianPath,energy,
+                                [&](const V& x){return oracle->evaluate(x);},
+                                [&](const V& x){return oracle->energy(x);});
                             const auto trajectory=bench::integrateJctcMAP(
-                                cartesianPath,masses,
+                                turningPoints.path,masses,
                                 [&](const V& x){return oracle->evaluate(x);},
                                 [&](const V& x){return oracle->energy(x);});
                             const auto ring=bench::sampleJctcBondCenteredRing(trajectory,rateBeads);
                             save(directory/"jctc-map-rate-ring.json",{
                                 {"positions_bohr",coordinatesJson(ring)},
-                                {"construction","natural-cubic MAP spline; constrained inverted-potential RK4; bond-centred time samples"},
+                                {"construction","common-contour endpoint projection; natural-cubic MAP spline; constrained inverted-potential RK4; bond-centred time samples"},
                                 {"full_beads",rateBeads},{"half_period_atomic_units",trajectory.halfPeriod},
                                 {"period_atomic_units",trajectory.period},
                                 {"temperature_K",trajectory.temperature},
                                 {"integration_time_step_atomic_units",4.},
                                 {"trajectory_steps",trajectory.samples.size()-1},
                                 {"maximum_energy_drift_Ha",trajectory.maximumEnergyDrift},
+                                {"turning_point_energy_evaluations",turningPoints.energyEvaluations},
+                                {"turning_point_maximum_displacement_bohr",turningPoints.maximumDisplacement},
+                                {"turning_point_maximum_energy_residual_Ha",turningPoints.maximumEnergyResidual},
                                 {"cartesian_path_nodes",cartesianPath.size()},
                                 {"source_contour_energy_Ha",energy}});
                             measured["jctc_map_rate_path"]={
@@ -676,7 +683,10 @@ int main(int argc, char** argv)
                                 {"temperature_K",trajectory.temperature},
                                 {"temperature_difference_from_reference_K",trajectory.temperature-targetTemperature},
                                 {"trajectory_steps",trajectory.samples.size()-1},
-                                {"maximum_energy_drift_Ha",trajectory.maximumEnergyDrift}};
+                                {"maximum_energy_drift_Ha",trajectory.maximumEnergyDrift},
+                                {"turning_point_energy_evaluations",turningPoints.energyEvaluations},
+                                {"turning_point_maximum_displacement_bohr",turningPoints.maximumDisplacement},
+                                {"turning_point_maximum_energy_residual_Ha",turningPoints.maximumEnergyResidual}};
                         } catch(const std::exception& error) {
                             measured["jctc_map_rate_path_failure"]=error.what();
                         }

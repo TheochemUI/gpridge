@@ -27,6 +27,63 @@ struct JctcMAPTrajectory {
     double maximumEnergyDrift{};
 };
 
+struct JctcMAPTurningPointRefinement {
+    std::vector<Eigen::VectorXd> path;
+    std::size_t energyEvaluations{};
+    double maximumDisplacement{};
+    double maximumEnergyResidual{};
+};
+
+// Project both path ends onto the common LI-NEB contour before constructing
+// the periodic orbit. The instanton energy integral requires equal turning
+// energies at the two ends.
+template<class NativeEvaluate,class NativeEnergy>
+inline JctcMAPTurningPointRefinement refineJctcMAPTurningPoints(
+    const std::vector<Eigen::VectorXd>& cartesianPath,double contourEnergy,
+    NativeEvaluate&& evaluate,NativeEnergy&& nativeEnergy,
+    std::size_t maximumIterations=32,double maximumStepBohr=.1,
+    double energyTolerance=1e-12)
+{
+    using V=Eigen::VectorXd;
+    if(cartesianPath.size()<3||!std::isfinite(contourEnergy)||!maximumIterations||
+       !(maximumStepBohr>0)||!std::isfinite(maximumStepBohr)||
+       !(energyTolerance>0)||!std::isfinite(energyTolerance))
+        throw std::invalid_argument("Finite JCTC contour and turning-point controls required");
+    JctcMAPTurningPointRefinement result;result.path=cartesianPath;
+    for(const auto endpoint:{std::size_t{0},result.path.size()-1}){
+        V& x=result.path[endpoint];
+        for(std::size_t iteration=0;iteration<maximumIterations;++iteration){
+            const double residual=nativeEnergy(x)-contourEnergy;++result.energyEvaluations;
+            result.maximumEnergyResidual=std::max(result.maximumEnergyResidual,std::abs(residual));
+            if(std::abs(residual)<=energyTolerance)break;
+            const auto value=evaluate(x);
+            if(value.gradient.size()!=x.size()||!value.gradient.allFinite())
+                throw std::runtime_error("Native JCTC turning-point gradient has the wrong shape");
+            const double norm2=value.gradient.squaredNorm();
+            if(!(norm2>0)||!std::isfinite(norm2))
+                throw std::domain_error("JCTC turning contour has no finite normal");
+            V step=(-residual/norm2)*value.gradient;
+            if(step.norm()>maximumStepBohr)step*=maximumStepBohr/step.norm();
+            bool accepted=false;
+            for(double scale=1.;scale>=1./256.;scale*=.5){
+                const V candidate=x+scale*step;
+                const double candidateResidual=nativeEnergy(candidate)-contourEnergy;
+                ++result.energyEvaluations;
+                if(std::abs(candidateResidual)<std::abs(residual)){
+                    result.maximumDisplacement=std::max(result.maximumDisplacement,(candidate-x).norm());
+                    x=candidate;accepted=true;break;
+                }
+            }
+            if(!accepted)throw std::runtime_error("JCTC turning-point contour projection stalled");
+        }
+        const double residual=std::abs(nativeEnergy(x)-contourEnergy);++result.energyEvaluations;
+        result.maximumEnergyResidual=std::max(result.maximumEnergyResidual,residual);
+        if(residual>energyTolerance)
+            throw std::runtime_error("JCTC turning point did not reach the common LI-NEB contour");
+    }
+    return result;
+}
+
 class JctcNaturalCubicPath {
 public:
     using V=Eigen::VectorXd;
