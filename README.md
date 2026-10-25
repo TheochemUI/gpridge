@@ -119,7 +119,7 @@ cfg = production_baker_gpneb_config()  # GPRD_ZBL + MaxVariance + quiet
 neb = GPNEB(images, oracle=petmad, gp=gp, **production_baker_high_level_kwargs())
 ```
 
-Package version tracks the C++ project (`0.3.0`). Build wheels with
+The Python package version follows the C++ project version. Build wheels with
 `pixi run -e python build` (see also `build-slate` for native `gprn`).
 
 
