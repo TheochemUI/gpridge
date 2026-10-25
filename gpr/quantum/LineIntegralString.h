@@ -62,20 +62,29 @@ inline LineIntegralNEBState evaluateLineIntegralString(
     auto state = evaluateLineIntegralNEB(q, values, energy, spring, contour,
                                          hbar, action);
     state.maximumForce = 0.;
+    double endpointScale = 0.;
     for (std::size_t j = 1; j + 1 < q.size(); ++j) {
         const auto tangent = detail::lineIntegralUnitTangent(q, values, j);
         state.force[j] -= state.force[j].dot(tangent) * tangent;
+        endpointScale += state.force[j].norm();
     }
+    endpointScale /= double(q.size() - 2);
     for (const std::size_t j: {std::size_t{0}, q.size() - 1}) {
         const auto neighbour = j == 0 ? std::size_t{1} : q.size() - 2;
-        const Eigen::VectorXd pull = spring * (q[neighbour] - q[j]);
         const Eigen::VectorXd gradient = values[j].gradient;
         const double norm = gradient.norm();
         if (!(norm > 0.) || !std::isfinite(norm))
             throw std::domain_error(
                 "Line-integral string turning point requires a finite normal");
         const Eigen::VectorXd normal = gradient / norm;
-        state.force[j] = pull - pull.dot(normal) * normal -
+        Eigen::VectorXd tangent = q[neighbour] - q[j];
+        const double tangentNorm = tangent.norm();
+        if (!(tangentNorm > 0.) || !std::isfinite(tangentNorm))
+            throw std::domain_error(
+                "Line-integral string endpoint requires a finite tangent");
+        tangent /= tangentNorm;
+        const Eigen::VectorXd auxiliary = endpointScale * tangent;
+        state.force[j] = auxiliary - auxiliary.dot(normal) * normal -
                          contour * (values[j].energy - energy) * normal;
     }
     for (const auto& force: state.force) {
