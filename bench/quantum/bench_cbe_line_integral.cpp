@@ -463,7 +463,7 @@ int main(int argc, char** argv)
                                 history.push_back(point);
                                 save(directory / "progress.json", point);
                             }
-                        });
+                        }, nullptr);
                     extra["native_progress"] = history;
                 } else {
                     gpr::InputParameters parameters;
