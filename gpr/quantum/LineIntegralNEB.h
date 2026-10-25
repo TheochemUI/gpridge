@@ -148,6 +148,12 @@ struct LineIntegralNEBResult {
   bool converged{};
   std::string failure;
 };
+struct LineIntegralFIREState {
+  std::vector<Eigen::VectorXd> velocity;
+  double timeStep{}, mixing{};
+  std::size_t positiveSteps{};
+  bool initialized{};
+};
 using LineIntegralNEBBatch=std::function<std::vector<PotentialEvaluation>(const std::vector<Eigen::VectorXd>&)>;
 struct LineIntegralFeasibilityResult {
   std::size_t batchEvaluations{},pointEvaluations{};
@@ -194,7 +200,8 @@ inline LineIntegralFeasibilityResult restoreLineIntegralInterior(
 inline LineIntegralNEBResult optimizeLineIntegralNEB(
     const std::vector<Eigen::VectorXd>& initial, const LineIntegralNEBBatch& potential,
     const LineIntegralNEBOptions& options={},
-    const std::function<void(const LineIntegralNEBResult&)>& retain={}) {
+    const std::function<void(const LineIntegralNEBResult&)>& retain={},
+    LineIntegralFIREState* fireState=nullptr) {
   if(!potential || initial.size()<3 || !(options.timeStep>0) ||
      !(options.maximumTimeStep>=options.timeStep) || !(options.maximumStep>0) ||
      !(options.forceTolerance>0) || !(options.energyTolerance>0) ||
@@ -216,15 +223,39 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
   std::vector<Eigen::VectorXd> velocity(initial.size(),Eigen::VectorXd::Zero(initial.front().size()));
   double dt=options.timeStep, alpha=options.initialMixing;
   std::size_t positive=0;
+  if(fireState&&fireState->initialized) {
+    if(fireState->velocity.size()!=initial.size()||
+       !(fireState->timeStep>0)||!std::isfinite(fireState->timeStep)||
+       !(fireState->mixing>=0&&fireState->mixing<=1)||!std::isfinite(fireState->mixing))
+      throw std::invalid_argument("Finite matching LI-NEB FIRE state required");
+    for(std::size_t j=0;j<initial.size();++j)
+      if(fireState->velocity[j].size()!=initial.front().size()||
+         !fireState->velocity[j].allFinite())
+        throw std::invalid_argument("Matching finite LI-NEB FIRE velocities required");
+    velocity=fireState->velocity;
+    dt=std::min(fireState->timeStep,options.maximumTimeStep);
+    if(options.minimumTimeStep>0)dt=std::max(dt,options.minimumTimeStep);
+    alpha=fireState->mixing;
+    positive=fireState->positiveSteps;
+  }
+  auto saveFireState=[&] {
+    if(!fireState)return;
+    fireState->velocity=velocity;
+    fireState->timeStep=dt;
+    fireState->mixing=alpha;
+    fireState->positiveSteps=positive;
+    fireState->initialized=true;
+  };
   for(std::size_t iteration=0;iteration<=options.maximumIterations;++iteration) {
     result.iterations=iteration;
     if(retain) retain(result);
     if(result.state.maximumForce<options.forceTolerance &&
        result.state.endpointEnergyError<options.energyTolerance) {
       if(!result.state.turningOrientationsQualified){
-        result.failure="LI-NEB turning orientation does not enter the forbidden region";return result;
+        result.failure="LI-NEB turning orientation does not enter the forbidden region";
+        saveFireState();return result;
       }
-      result.converged=true;return result;
+      result.converged=true;saveFireState();return result;
     }
     if(iteration==options.maximumIterations) break;
     auto trial=result.path;
@@ -245,7 +276,10 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
       try {nextState=state(trial,next);accepted=true;break;}
       catch(const std::domain_error&) {fraction*=.5;}
     }
-    if(!accepted) {result.failure="No admissible LI-NEB step in the forbidden region";return result;}
+    if(!accepted) {
+      result.failure="No admissible LI-NEB step in the forbidden region";
+      saveFireState();return result;
+    }
     auto nextSearchForce=lineIntegralSearchForces(trial,next,nextState,options);
     double power=0, vv=0, ff=0;
     for(std::size_t j=0;j<trial.size();++j) {
@@ -267,10 +301,10 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     result.path=std::move(trial);result.native=std::move(next);result.state=std::move(nextState);
     searchForce=std::move(nextSearchForce);
     if(!(dt>std::numeric_limits<double>::epsilon())) {
-      result.failure="LI-NEB time step underflows";return result;
+      result.failure="LI-NEB time step underflows";saveFireState();return result;
     }
   }
-  result.failure="LI-NEB iteration limit";return result;
+  result.failure="LI-NEB iteration limit";saveFireState();return result;
 }
 
 struct LineIntegralOrbit {

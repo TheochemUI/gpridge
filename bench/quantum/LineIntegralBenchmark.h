@@ -205,6 +205,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
     std::vector<Eigen::VectorXd> lastNativeFeasiblePath=path;
     std::vector<Eigen::VectorXd> nativeAnchors{path.front(),path.back()};
     std::vector<Eigen::VectorXd> required=nativeAnchors;
+    LineIntegralFIREState fireState;
     model.fitArchivedBand(path,required,maximumFitSites);
     ++result.refits;
 
@@ -222,8 +223,8 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         LineIntegralNEBResult predicted;
         try {
             predicted=options.stringMethod?
-                optimizeLineIntegralString(sourcePath,surrogate,inner):
-                optimizeLineIntegralNEB(sourcePath,surrogate,inner);
+                optimizeLineIntegralString(sourcePath,surrogate,inner,{},&fireState):
+                optimizeLineIntegralNEB(sourcePath,surrogate,inner,{},&fireState);
             candidate=predicted.path;
         } catch(const std::domain_error&) {
             predicted.path=sourcePath;
