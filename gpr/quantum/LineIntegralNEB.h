@@ -416,7 +416,9 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     active.contourRight=endpointKappa(result.path.size()-1);
   };
   auto searchForce=lineIntegralSearchForces(result.path,result.native,result.state,active);
-  adaptJctcConstraints();
+  const bool storedConstraints=fireState&&fireState->initialized&&
+      fireState->constraintsInitialized&&options.jctcCompatible;
+  if(!storedConstraints)adaptJctcConstraints();
   result.state=state(result.path,result.native);
   searchForce=lineIntegralSearchForces(result.path,result.native,result.state,active);
   for(std::size_t iteration=0;iteration<=options.maximumIterations;++iteration) {
@@ -434,7 +436,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
       result.converged=true;saveFireState();return result;
     }
     if(iteration==options.maximumIterations) break;
-    if(options.jctcCompatible&&iteration>0&&
+    if(options.jctcCompatible&&totalSteps>0&&
        totalSteps%options.constraintUpdateInterval==0) {
       adaptJctcConstraints();
       result.state=state(result.path,result.native);
