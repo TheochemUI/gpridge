@@ -63,6 +63,22 @@ int main() {try {
   const auto resumed=optimizeLineIntegralNEB(resumedPath,resumedPotential,resumedOptions,{},&resumedState);
   check(resumed.converged);check(resumedState.spring==.3);
   check(resumedState.contourLeft==2.&&resumedState.contourRight==3.);
+  auto scheduledOptions=resumedOptions;
+  scheduledOptions.forceTolerance=1e-12;
+  scheduledOptions.transverseForceSumTolerance=1e-12;
+  scheduledOptions.maximumIterations=0;
+  LineIntegralFIREState scheduledState;scheduledState.initialized=true;
+  scheduledState.constraintsInitialized=true;scheduledState.velocity.assign(3,V::Zero(1));
+  scheduledState.timeStep=scheduledOptions.timeStep;scheduledState.mixing=scheduledOptions.initialMixing;
+  scheduledState.spring=.3;scheduledState.contourLeft=2.;scheduledState.contourRight=3.;
+  scheduledState.steps=19;
+  optimizeLineIntegralNEB(resumedPath,resumedPotential,scheduledOptions,{},&scheduledState);
+  check(scheduledState.steps==19);
+  check(scheduledState.spring==.3&&scheduledState.contourLeft==2.&&scheduledState.contourRight==3.);
+  scheduledOptions.maximumIterations=1;scheduledState.steps=20;
+  optimizeLineIntegralNEB(resumedPath,resumedPotential,scheduledOptions,{},&scheduledState);
+  check(scheduledState.steps==21);
+  check(scheduledState.spring!=.3&&scheduledState.contourLeft!=2.&&scheduledState.contourRight!=3.);
   std::cout<<checks<<" LI-NEB rotation, native convergence, forbidden-region and orbit checks pass\n";
   return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
