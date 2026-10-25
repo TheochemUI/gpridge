@@ -839,6 +839,33 @@ TEST(GPNEBTest, ElementPairContactFloorRatioAndCutoff)
     EXPECT_FALSE(gpr::geometry::ElementPairContactFloor().active());
 }
 
+TEST(GPNEBTest, ElementPairContactFloorStopsAPathThatCrossesAContact)
+{
+    const gpr::geometry::ElementPairContactFloor floor(0.4, {});
+    Eigen::VectorXd positions(6);
+    positions << -0.25, 0, 0, 0.25, 0, 0;
+    Eigen::VectorXd proposed(6);
+    proposed << 0.25, 0, 0, -0.25, 0, 0;
+
+    const Eigen::VectorXd limited = floor.limitStep(positions, proposed, {});
+    const double distance = (limited.tail<3>() - limited.head<3>()).norm();
+    EXPECT_NEAR(distance, 0.4, 1e-12);
+    EXPECT_GT(limited(3), limited(0));
+    EXPECT_GE(floor.minimumRatio(limited, {}), 1.0);
+}
+
+TEST(GPNEBTest, ElementPairContactFloorUsesPartialPeriodicAxes)
+{
+    const gpr::geometry::ElementPairContactFloor floor(0.3, {});
+    const std::array<double, 9> cell{10.0, 0.0, 0.0, 0.0, 0.0,
+                                     0.0,  0.0, 0.0, 0.0};
+    Eigen::VectorXd positions(6);
+    positions << 0.1, 0, 0, 9.9, 0, 0;
+
+    EXPECT_NEAR(floor.minimumRatio(positions, cell), 2.0 / 3.0, 1e-12);
+    EXPECT_TRUE(floor.violated(positions, cell));
+}
+
 TEST(GPNEBTest, ContactCutoffExcludesFrozenPairsAndIncludesMovingFrozenPairs)
 {
     Eigen::VectorXd positions(9);
