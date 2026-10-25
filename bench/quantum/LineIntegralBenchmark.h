@@ -224,10 +224,12 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         }
 
         bool modelQualified=false;
+        bool predictedPathFeasible=false;
         try {
             predicted.native=model.evaluate(candidate);
             result.surrogateEvaluations+=predicted.native.size();
             predicted.state=nativeState(candidate,predicted.native);
+            predictedPathFeasible=true;
             modelQualified=predicted.state.turningOrientationsQualified&&
                 predicted.state.maximumForce<options.path.forceTolerance&&
                 predicted.state.endpointEnergyError<options.path.energyTolerance;
@@ -324,11 +326,13 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             continue;
         }
         const std::vector<Eigen::VectorXd> query{candidate[selected]};
-        evaluateNative(query);
+        const auto queried=evaluateNative(query);
         required=nativeAnchors;
         required.push_back(candidate[selected]);
         ++result.selectiveNativeQueries;
-        path=candidate;
+        const bool queriedImageFeasible=selected==0||selected+1==candidate.size()||
+            queried.front().energy>options.path.energy;
+        if(predictedPathFeasible&&queriedImageFeasible)path=candidate;
         model.fitArchivedBand(candidate,required,maximumFitSites);
         ++result.refits;
         result.native.converged=false;
