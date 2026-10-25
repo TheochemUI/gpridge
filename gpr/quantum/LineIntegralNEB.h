@@ -203,14 +203,13 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
     const double norm=values[j].gradient.norm();
     if(!(norm>0)) throw std::domain_error("Turning contour requires a nonzero endpoint gradient");
     const Eigen::VectorXd normal=values[j].gradient/norm;
+    const std::size_t adjacent=j==0?1:n-2;
+    const Eigen::VectorXd direction=(q[adjacent]-q[j])/(q[adjacent]-q[j]).norm();
     Eigen::VectorXd pull;
     if(jctcCompatible) {
-      const std::size_t adjacent=j==0?1:n-2;
-      const Eigen::VectorXd direction=(q[j==0?1:n-2]-q[j])/
-          (q[j==0?1:n-2]-q[j]).norm();
       pull=direction*smoothed[adjacent].norm();
     } else pull=spring*(q[j==0?1:n-2]-q[j]);
-    out.turningOrientationsQualified=out.turningOrientationsQualified&&normal.dot(pull)>0;
+    out.turningOrientationsQualified=out.turningOrientationsQualified&&normal.dot(direction)>0;
     // Knarr's contour endpoint uses force/|force|, hence this minus sign
     // with the positive energy gradient drives V towards E on either side.
     const double endpointContour=j==0||contourRight==0.?contour:contourRight;
