@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "LineIntegralNEB.h"
+#include "LineIntegralString.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/auxiliary/MinImage.h"
@@ -395,6 +396,7 @@ struct GPLineIntegralNEBOptions {
   LineIntegralProposalAcceptance proposalAcceptance{LineIntegralProposalAcceptance::ForceDescent};
   std::size_t nativeInteriorCorrections{4};
   bool geometricSurrogateForces{false};
+  bool stringMethod{false};
 };
 struct GPLineIntegralNEBResult {
   LineIntegralNEBResult native;
@@ -471,7 +473,9 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     inner.geometricPreconditioning=options.geometricSurrogateForces;
     auto surrogate=[&](const auto& q){result.surrogateEvaluations+=q.size();return model.evaluate(q);};
     auto propose=[&](){auto path=current.path;
-      try {path=optimizeLineIntegralNEB(current.path,surrogate,inner).path;}
+      try {path=(options.stringMethod?
+          optimizeLineIntegralString(current.path,surrogate,inner):
+          optimizeLineIntegralNEB(current.path,surrogate,inner)).path;}
       catch(const std::domain_error&) {}
       return path;};
     auto proposal=propose();

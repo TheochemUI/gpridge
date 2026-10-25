@@ -217,7 +217,9 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         };
         LineIntegralNEBResult predicted;
         try {
-            predicted=optimizeLineIntegralNEB(sourcePath,surrogate,inner);
+            predicted=options.stringMethod?
+                optimizeLineIntegralString(sourcePath,surrogate,inner):
+                optimizeLineIntegralNEB(sourcePath,surrogate,inner);
             candidate=predicted.path;
         } catch(const std::domain_error&) {
             predicted.path=sourcePath;
