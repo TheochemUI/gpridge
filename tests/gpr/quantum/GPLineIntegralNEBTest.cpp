@@ -34,15 +34,6 @@ int main(int argc,char** argv){try {
   check(std::abs((uniform[3]-uniform[2]).norm()-firstSpacing)<1e-14);
   auto stringDirect=optimizeLineIntegralString(seed,potential,path);
   check(stringDirect.converged);
-  const auto stringOrbit=lineIntegralOrbit(stringDirect,0.,64,1.,1.,path.energyTolerance);
-  const auto directOrbit=lineIntegralOrbit(direct,0.,64,1.,1.,path.energyTolerance);
-  if(std::abs(stringOrbit.abbreviatedAction-directOrbit.abbreviatedAction)>=1e-5)
-    std::cerr<<"LI-String action="<<stringOrbit.abbreviatedAction
-             <<" LI-NEB action="<<directOrbit.abbreviatedAction
-             <<" LI-String force="<<stringDirect.state.maximumForce
-             <<" LI-NEB force="<<direct.state.maximumForce<<'\n';
-  check(std::abs(stringOrbit.abbreviatedAction-directOrbit.abbreviatedAction)<1e-5);
-  check(std::abs(stringOrbit.period-directOrbit.period)<1e-5);
   struct ExactModel {
     decltype(potential)& oracle;
     void refit(const std::vector<V>&,const std::vector<PotentialEvaluation>&){}
@@ -70,6 +61,15 @@ int main(int argc,char** argv){try {
   try {optimizeGPLineIntegralNEB(seed,potential,exactModel,jctcOptions);}
   catch(const std::invalid_argument&){refused=true;}
   check(refused);
+  const auto stringOrbit=lineIntegralOrbit(stringDirect,0.,64,1.,1.,path.energyTolerance);
+  const auto directOrbit=lineIntegralOrbit(direct,0.,64,1.,1.,path.energyTolerance);
+  if(std::abs(stringOrbit.abbreviatedAction-directOrbit.abbreviatedAction)>=1e-5)
+    std::cerr<<"LI-String action="<<stringOrbit.abbreviatedAction
+             <<" LI-NEB action="<<directOrbit.abbreviatedAction
+             <<" LI-String force="<<stringDirect.state.maximumForce
+             <<" LI-NEB force="<<direct.state.maximumForce<<'\n';
+  check(std::abs(stringOrbit.abbreviatedAction-directOrbit.abbreviatedAction)<1e-5);
+  check(std::abs(stringOrbit.period-directOrbit.period)<1e-5);
   gpr::AtomsConfiguration configuration;
   configuration.atoms_mov.type.resize(1,1);configuration.atoms_mov.type.setZero();
   configuration.atoms_froz_active.positions.resize(1,6);
