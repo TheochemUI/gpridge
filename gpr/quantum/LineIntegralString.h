@@ -153,6 +153,25 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
         if (retain) retain(result);
         if (result.state.maximumForce < options.forceTolerance &&
             result.state.endpointEnergyError < options.energyTolerance) {
+            auto equalArc = reparameterizeLineIntegralString(result.path);
+            double redistribution = 0.;
+            double pathScale = 1.;
+            for (std::size_t j = 0; j < equalArc.size(); ++j) {
+                redistribution = std::max(
+                    redistribution, (equalArc[j] - result.path[j]).norm());
+                pathScale = std::max(pathScale, result.path[j].norm());
+            }
+            if (redistribution >
+                64. * std::numeric_limits<double>::epsilon() * pathScale) {
+                result.path = std::move(equalArc);
+                result.native = evaluate(result.path);
+                result.state = state(result.path, result.native);
+                force = result.state.force;
+                positive = 0;
+                for (auto& v: velocity)
+                    v.setZero();
+                continue;
+            }
             if (!result.state.turningOrientationsQualified) {
                 result.failure =
                     "LI-String turning orientation does not enter the "
