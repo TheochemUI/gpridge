@@ -644,6 +644,10 @@ private:
         ctrl.maxmove = 0.0;
         ::gpr::rgmin_abi::requireCompatibleLibrary();
         solver_ = rgmin_solver_create(RGMIN_LBFGS, &ctrl, dim);
+        // The band engine applies its own per-atom cap from its options;
+        // clear the one rgmin installs on a Cartesian session by default
+        // so the stepper keeps its two-loop path and the host cap governs.
+        rgmin_solver_set_atom_maxmove(solver_, 0.0);
         dim_ = dim;
     }
 
