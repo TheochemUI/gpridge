@@ -1,1 +1,0 @@
-`gprd` prints the final midpoint energy, force norm, curvature and coordinates in a parseable block at the end of a single-ended run. A second identical nonterminal convergence witness is treated as a fixed point of the outer loop, and the run stops with a stated reason instead of repeating up to the outer cap.

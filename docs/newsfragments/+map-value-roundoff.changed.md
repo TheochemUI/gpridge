@@ -1,1 +1,0 @@
-GP hyperparameter fits accept a step by approximate Wolfe conditions (Hager and Zhang 2005, equations 4.1 to 4.3) when objective rounding hides a decrease near stationarity, with a relative value window of `1e-6`. The additional path requires both slope conditions; gradient stopping keeps the configured criterion.

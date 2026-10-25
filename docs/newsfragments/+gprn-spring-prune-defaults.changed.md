@@ -1,1 +1,0 @@
-`gprn --spring-constant` defaults to 5.0 (0.1 in 0.3.0) and `--gp-adaptive-prune` defaults to true (false in 0.3.0); `--help` and `docs/cli_reference.md` list these values. Pass `--spring-constant 0.1` or `--gp-adaptive-prune false` to restore the 0.3.0 behaviour.

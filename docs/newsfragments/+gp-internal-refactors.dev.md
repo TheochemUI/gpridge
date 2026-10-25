@@ -1,1 +1,0 @@
-Prediction, chart fitting and conditioning internals changed without interface changes: the Cholesky backend predicts through inverse-distance descriptors, environment residuals contract in feature space, chart fits stream geometry rows, and conditioned searches reuse regularized factors when pruning.

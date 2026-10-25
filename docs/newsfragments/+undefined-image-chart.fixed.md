@@ -1,1 +1,0 @@
-A per-image internal-coordinate chart that becomes undefined at a training row or probe, such as a dihedral over three collinear atoms in a crystal, is dropped for that image instead of stopping the band.

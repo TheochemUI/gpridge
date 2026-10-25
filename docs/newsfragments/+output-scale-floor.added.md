@@ -1,1 +1,0 @@
-`GaussianProcessRegression::setOutputScaleFloor` floors the output standardization scale at sqrt(jitter) * rms(|G|) * rms(|R - mean R|), so a near-flat energy target no longer amplifies the standardized gradient targets without bound. A wide energy range is unchanged. Off by default.

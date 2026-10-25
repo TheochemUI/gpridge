@@ -1,1 +1,0 @@
-The Meson `gpr_optim_dep` dependency exports the library compile arguments and header dependencies, so Meson consumers build with the same numerical configuration, SIMD baseline and Eigen ownership as the library.

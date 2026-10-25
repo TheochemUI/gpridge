@@ -1,1 +1,0 @@
-`gprd --gp-seed-archive DIR` seeds the dimer training set from the rows of a readcon-db observation archive (raw energies, as `gprn` writes them), so a dimer started from a band-placed guess begins with the observations the band already paid for.

@@ -1,1 +1,0 @@
-The reported posterior variance now carries the leave-one-out calibration factor on every backend. In 0.3.0 only the HS-SVD path applied it, so the dense Cholesky backend reported variances differing by that factor. `gpr::looVarianceCalibrationFactor` computes it for both, and the dense backend also reports it on the single-rank ScaLAPACK path.

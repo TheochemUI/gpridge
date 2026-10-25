@@ -1,1 +1,0 @@
-`gprn --metatomic-lebedev N` averages the oracle over a Lebedev-Laikov SO(3) node set (N = 6, 14 or 26; default 0, off), and `--oracle-ira-align` (default false) aligns the structure with rigid IRA immediately before each oracle energy evaluation. Both stay off by default, leaving the `--metatomic-rotations` path unchanged.
