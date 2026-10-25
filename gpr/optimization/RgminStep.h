@@ -129,9 +129,8 @@ private:
         ctrl.memory = memory_;
         ::gpr::rgmin_abi::requireCompatibleLibrary();
         solver_ = rgmin_solver_create(RGMIN_LBFGS, &ctrl, n);
-        // The coordinates are log-hyperparameters, not atoms: clear the
-        // per-atom displacement cap that rgmin installs on a Cartesian
-        // session by default (a non-positive value clears it).
+        // The caller bounds the Cartesian step by max_move, so clear the
+        // per-atom cap that rgmin installs on a Cartesian session by default.
         rgmin_solver_set_atom_maxmove(solver_, 0.0);
         n_ = n;
     }
