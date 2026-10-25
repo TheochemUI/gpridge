@@ -1,6 +1,5 @@
-The hyperparameter minimizers (RgminLbfgs, RgminScg, the RgminOpt session and
-the INLA refinement) ask rgmin 0.5.1 for no step cap at all through a negative
-control maxmove, and the RgminOpt session and the L-BFGS band engine also clear
-the per-atom displacement cap of 0.2 that rgmin installs on every Cartesian
-session. Hyperparameters are not atoms, and the band engine applies its own cap
-from its options, so both keep their earlier steps.
+RgminLbfgs, RgminScg, INLA and non-inertial RgminOpt sessions request no global
+step cap by default through negative `maxmove` in the pinned rgmin 0.5.2.
+Inertial RgminOpt sessions keep their $\log(2)$ cap. RgminOpt, the dimer
+stepper and the L-BFGS band engine clear rgmin's default per-atom displacement
+cap; each retains its own optimizer-specific bound.
