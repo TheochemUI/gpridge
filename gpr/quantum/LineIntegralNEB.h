@@ -131,11 +131,11 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
     if(q[j].size()!=q.front().size() || values[j].gradient.size()!=q.front().size() ||
        !q[j].allFinite() || !values[j].gradient.allFinite() || !std::isfinite(values[j].energy))
       throw std::invalid_argument("Finite matching mass-coordinate energies and gradients required");
-    if(j && j+1<n) {
-      if(!jctcCompatible&&!(values[j].energy>energy))
+    if(j && j+1<n && !jctcCompatible) {
+      if(!(values[j].energy>energy))
         throw std::domain_error("Interior LI-NEB image leaves the forbidden region");
-      xi[j]=std::sqrt(2*std::max(0.,values[j].energy-energy))/hbar;
     }
+    xi[j]=std::sqrt(2*std::max(0.,values[j].energy-energy))/hbar;
     if(j) {
       length[j-1]=(q[j]-q[j-1]).norm();
       if(!(length[j-1]>0) || !std::isfinite(length[j-1]))
