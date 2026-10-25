@@ -230,12 +230,14 @@ int main(int argc, char** argv)
                 "[--geometric-forces=false|true] [--path-method=neb|string] "
                 "[--acquisition=all-images|one-point|uncertainty-batch] "
                 "[--contour-energy-Ha=E] [--jacobi-beads=0|even-full-ring-size] "
-                "[--rate-beads=0|even-full-ring-size]");
+                "[--rate-beads=0|even-full-ring-size] "
+                "[--map-time-step-atomic-units=4] [--map-end-tolerance=1e-3]");
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
         std::size_t fitSites = 64, maximumOuter = 64, maximumNative = 20000;
         std::size_t jacobiBeads = 0, rateBeads = 0;
         double timeStepScale = 1., fireAlpha = .1, minimumTimeStepFraction = 0.;
+        double mapTimeStep=4.,mapEndTolerance=1e-3;
         std::size_t innerIterations = 500;
         double contourEnergyOverride = 0.;
         bool hasContourEnergyOverride = false;
@@ -272,6 +274,8 @@ int main(int argc, char** argv)
             else if (key == "--maximum-native-iterations") maximumNative = std::stoul(value);
             else if (key == "--jacobi-beads") jacobiBeads = std::stoul(value);
             else if (key == "--rate-beads") rateBeads = std::stoul(value);
+            else if (key == "--map-time-step-atomic-units") mapTimeStep=std::stod(value);
+            else if (key == "--map-end-tolerance") mapEndTolerance=std::stod(value);
             else if (key == "--geometric-forces") {
                 if (value != "false" && value != "true")
                     throw std::invalid_argument("Geometric search forces must be true or false");
@@ -286,6 +290,8 @@ int main(int argc, char** argv)
             !(fireAlpha >= 0 && fireAlpha <= 1) || !std::isfinite(fireAlpha) ||
             !(minimumTimeStepFraction >= 0 && minimumTimeStepFraction <= 1) ||
             !std::isfinite(minimumTimeStepFraction) || !innerIterations ||
+            !(mapTimeStep>0.)||!std::isfinite(mapTimeStep)||
+            !(mapEndTolerance>0.)||!std::isfinite(mapEndTolerance)||
             (hasContourEnergyOverride && !std::isfinite(contourEnergyOverride)) || !maximumNative ||
             (acquisition!="all-images"&&acquisition!="one-point"&&
              acquisition!="uncertainty-batch") ||
@@ -673,7 +679,8 @@ int main(int argc, char** argv)
                             const auto trajectory=bench::integrateJctcMAP(
                                 turningPoints.path,masses,
                                 [&](const V& x){return oracle->evaluate(x);},
-                                [&](const V& x){return oracle->energy(x);});
+                                [&](const V& x){return oracle->energy(x);},
+                                mapTimeStep,3.1668152e-6,1000000,mapEndTolerance);
                             const auto ring=bench::sampleJctcBondCenteredRing(trajectory,rateBeads);
                             save(directory/"jctc-map-rate-ring.json",{
                                 {"positions_bohr",coordinatesJson(ring)},
@@ -681,7 +688,8 @@ int main(int argc, char** argv)
                                 {"full_beads",rateBeads},{"half_period_atomic_units",trajectory.halfPeriod},
                                 {"period_atomic_units",trajectory.period},
                                 {"temperature_K",trajectory.temperature},
-                                {"integration_time_step_atomic_units",4.},
+                                {"integration_time_step_atomic_units",mapTimeStep},
+                                {"endpoint_tolerance_path_fraction",mapEndTolerance},
                                 {"trajectory_steps",trajectory.samples.size()-1},
                                 {"maximum_energy_drift_Ha",trajectory.maximumEnergyDrift},
                                 {"turning_point_energy_evaluations",turningPoints.energyEvaluations},
@@ -697,6 +705,8 @@ int main(int argc, char** argv)
                                 {"temperature_K",trajectory.temperature},
                                 {"temperature_difference_from_reference_K",trajectory.temperature-targetTemperature},
                                 {"trajectory_steps",trajectory.samples.size()-1},
+                                {"integration_time_step_atomic_units",mapTimeStep},
+                                {"endpoint_tolerance_path_fraction",mapEndTolerance},
                                 {"maximum_energy_drift_Ha",trajectory.maximumEnergyDrift},
                                 {"turning_point_energy_evaluations",turningPoints.energyEvaluations},
                                 {"turning_point_initial_maximum_energy_residual_Ha",
