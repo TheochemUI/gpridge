@@ -118,6 +118,76 @@ int main() {
       }
       return std::pair<double, Eigen::Index>{logabs, negative};
     };
+
+    M linkFactor(4,4);
+    linkFactor << 1.4,.12,-.08,.03,
+                  .0,1.1,.16,-.05,
+                  .0,.0,1.3,.09,
+                  .0,.0,.0,1.2;
+    const M kineticLink=linkFactor.transpose()*linkFactor;
+    const M activeLink=kineticLink.topLeftCorner(active,active);
+    const M activeBathLink=kineticLink.topRightCorner(active,bath);
+    const M bathLink=kineticLink.bottomRightCorner(bath,bath);
+    const auto matrixLinked=reducePeriodicGaussianGLE(
+        a,c,e,activeLink,activeBathLink,bathLink,step);
+    const Eigen::Index matrixFullDimension=beads*(active+bath);
+    const Eigen::Index matrixActiveDimension=beads*active;
+    const Eigen::Index matrixBathDimension=beads*bath;
+    M matrixFull=M::Zero(matrixFullDimension,matrixFullDimension);
+    for(Eigen::Index j=0;j<beads;++j) {
+      const Eigen::Index x=j*(active+bath),y=x+active;
+      matrixFull.block(x,x,active,active)+=step*a[j];
+      matrixFull.block(x,y,active,bath)+=step*c;
+      matrixFull.block(y,x,bath,active)+=step*c.transpose();
+      matrixFull.block(y,y,bath,bath)+=step*e;
+      matrixFull.block(x,x,active+bath,active+bath)+=2.*kineticLink;
+      const Eigen::Index next=((j+1)%beads)*(active+bath);
+      matrixFull.block(x,next,active+bath,active+bath)-=kineticLink;
+      matrixFull.block(next,x,active+bath,active+bath)-=kineticLink.transpose();
+    }
+    M matrixPxx=M::Zero(matrixActiveDimension,matrixActiveDimension);
+    M matrixPxy=M::Zero(matrixActiveDimension,matrixBathDimension);
+    M matrixPyy=M::Zero(matrixBathDimension,matrixBathDimension);
+    for(Eigen::Index j=0;j<beads;++j) {
+      const Eigen::Index next=(j+1)%beads;
+      const Eigen::Index x=j*(active+bath),y=x+active;
+      const Eigen::Index xn=next*(active+bath),yn=xn+active;
+      matrixPxx.block(j*active,j*active,active,active)=
+          matrixFull.block(x,x,active,active);
+      matrixPxy.block(j*active,j*bath,active,bath)=
+          matrixFull.block(x,y,active,bath);
+      matrixPyy.block(j*bath,j*bath,bath,bath)=
+          matrixFull.block(y,y,bath,bath);
+      matrixPxx.block(j*active,next*active,active,active)=
+          matrixFull.block(x,xn,active,active);
+      matrixPxx.block(next*active,j*active,active,active)=
+          matrixFull.block(xn,x,active,active);
+      matrixPxy.block(j*active,next*bath,active,bath)+=
+          matrixFull.block(x,yn,active,bath);
+      matrixPxy.block(next*active,j*bath,active,bath)+=
+          matrixFull.block(xn,y,active,bath);
+      matrixPyy.block(j*bath,next*bath,bath,bath)=
+          matrixFull.block(y,yn,bath,bath);
+      matrixPyy.block(next*bath,j*bath,bath,bath)=
+          matrixFull.block(yn,y,bath,bath);
+    }
+    const M matrixSchur=matrixPxx-matrixPxy*matrixPyy.ldlt().solve(matrixPxy.transpose());
+    check((matrixSchur-matrixLinked.effectiveHessian).norm()<2e-11,
+          "Matrix kinetic links reproduce the explicit full-coordinate Schur complement");
+    check(std::abs(spectrum(matrixFull).first-matrixLinked.fullLogAbsDeterminant)<2e-10,
+          "Matrix kinetic link bath and active determinants recover the full determinant");
+    const M primitiveActiveLink=M::Identity(active,active)/step;
+    const M primitiveBathLink=M::Identity(bath,bath)/step;
+    const M primitiveCrossLink=M::Zero(active,bath);
+    std::vector<M> staticallyRelaxed=a;
+    for(auto& hessian:staticallyRelaxed)
+      hessian-=c*e.ldlt().solve(c.transpose());
+    const auto primitiveMatrix=reducePeriodicGaussianGLE(
+        a,c,e,primitiveActiveLink,primitiveCrossLink,primitiveBathLink,step);
+    const auto primitiveScalar=reducePeriodicGaussianGLE(staticallyRelaxed,c,e,step);
+    check((primitiveMatrix.effectiveHessian-primitiveScalar.effectiveHessian).norm()<2e-11,
+          "Matrix kinetic reduction recovers the primitive-link GLE formula");
+
     const auto direct = spectrum(full);
     const auto bathOnly = spectrum(pyy);
     const auto activeOnly = spectrum(directSchur);
