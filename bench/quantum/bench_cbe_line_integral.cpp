@@ -175,6 +175,8 @@ struct LocalSpatialModel {
     bool ownsNativeObservation(const V& point) const
     { return model.ownsNativeObservation(point); }
     auto evaluate(const std::vector<V>& q) { return model.evaluate(q); }
+    bool nativeObservation(const V& point, PotentialEvaluation& value) const
+    { return model.nativeObservation(point,value); }
 };
 
 Json residualJson(const LineIntegralNEBResult& result)
