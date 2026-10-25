@@ -314,6 +314,15 @@ public:
   bool ownsNativeObservation(const Eigen::VectorXd& q) const {
     return hasObservation(q);
   }
+  bool nativeObservation(const Eigen::VectorXd& q, PotentialEvaluation& value) const {
+    if(q.size()!=metric_.dimension()||!q.allFinite())
+      throw std::invalid_argument("Finite mass-coordinate native observation required");
+    const auto row=findPhysicalObservation(metric_.physical(q));
+    if(row<0)return false;
+    value.energy=archive_.E(row,0);
+    value.gradient=(archive_.G.row(row).transpose().array()/metric_.roots().array()).matrix();
+    return true;
+  }
 private:
   bool hasPhysicalObservation(const Eigen::VectorXd& x) const {
     return findPhysicalObservation(x)>=0;

@@ -176,7 +176,20 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         }
     };
     auto validateBand=[&](std::vector<Eigen::VectorXd>& path) {
-        auto values=evaluateNative(path);
+        std::vector<PotentialEvaluation> values(path.size());
+        std::vector<Eigen::VectorXd> missing;
+        std::vector<std::size_t> missingIndices;
+        for(std::size_t node=0;node<path.size();++node) {
+            if(!model.nativeObservation(path[node],values[node])) {
+                missing.push_back(path[node]);
+                missingIndices.push_back(node);
+            }
+        }
+        if(!missing.empty()) {
+            const auto returned=evaluateNative(missing);
+            for(std::size_t index=0;index<missingIndices.size();++index)
+                values[missingIndices[index]]=returned[index];
+        }
         correctEndpoints(path,values);
         ++result.fullBandValidations;
         result.native.converged=false;
