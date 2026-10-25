@@ -429,6 +429,8 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
   if(!(options.maximumProposalDisplacement>0) ||
      !std::isfinite(options.maximumProposalDisplacement) || !potential)
     throw std::invalid_argument("Positive finite GP proposal radius and native calculator required");
+  if(options.path.jctcCompatible&&options.stringMethod)
+    throw std::invalid_argument("JCTC-compatible constraints require the LI-NEB path method");
   GPLineIntegralNEBResult result;
   std::vector<Eigen::VectorXd> measuredPoints;
   std::vector<PotentialEvaluation> measuredValues;
@@ -439,8 +441,28 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     return values;};
   auto native=[&](const auto& q){++result.native.batchEvaluations;
     result.native.evaluations+=q.size();return observe(q);};
+  LineIntegralFIREState fireState;
   auto measured=[&](const auto& q,const auto& v){const auto& o=options.path;
-    return evaluateLineIntegralNEB(q,v,o.energy,o.spring,o.contour,o.hbar,o.action);};
+    double spring=o.spring,contour=o.contour,contourRight=o.contourRight;
+    if(o.jctcCompatible&&fireState.initialized&&fireState.constraintsInitialized) {
+      spring=fireState.spring;
+      contour=fireState.contourLeft;
+      contourRight=fireState.contourRight;
+    }
+    return evaluateLineIntegralNEB(q,v,o.energy,spring,contour,o.hbar,o.action,
+        o.jctcCompatible,contourRight,o.actionForceCutoff);};
+  auto forceCriteria=[&](const LineIntegralNEBState& state) {
+    return state.maximumForce<options.path.forceTolerance&&
+        (!options.path.jctcCompatible||
+         state.transverseForceSum<options.path.transverseForceSumTolerance);
+  };
+  auto contourCriteria=[&](const LineIntegralNEBState& state) {
+    return options.path.jctcCompatible||
+        state.endpointEnergyError<options.path.energyTolerance;
+  };
+  auto nativeCriteria=[&](const LineIntegralNEBState& state) {
+    return forceCriteria(state)&&contourCriteria(state)&&state.turningOrientationsQualified;
+  };
   result.native.path=initial;result.native.native=native(initial);
   result.native.state=measured(initial,result.native.native);
   for(std::size_t outer=0;outer<=options.maximumOuterIterations;++outer) {
@@ -472,11 +494,10 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
       }
     }
     current.state=measured(current.path,current.native);
-    current.converged=current.state.maximumForce<options.path.forceTolerance &&
-        current.state.endpointEnergyError<options.path.energyTolerance&&current.state.turningOrientationsQualified;
+    current.converged=nativeCriteria(current.state);
     if(retain) retain(result);
-    if(!current.state.turningOrientationsQualified&&current.state.maximumForce<options.path.forceTolerance&&
-       current.state.endpointEnergyError<options.path.energyTolerance){
+    if(!current.state.turningOrientationsQualified&&forceCriteria(current.state)&&
+       contourCriteria(current.state)){
       current.failure="LI-NEB turning orientation does not enter the forbidden region";return result;
     }
     if(current.converged) {current.failure.clear();return result;}
@@ -488,7 +509,8 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     auto propose=[&](){auto path=current.path;
       try {path=(options.stringMethod?
           optimizeLineIntegralString(current.path,surrogate,inner):
-          optimizeLineIntegralNEB(current.path,surrogate,inner)).path;}
+          optimizeLineIntegralNEB(current.path,surrogate,inner,{},
+              options.path.jctcCompatible?&fireState:nullptr)).path;}
       catch(const std::domain_error&) {}
       return path;};
     auto proposal=propose();
@@ -528,7 +550,8 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
     if(!accepted) {
       auto recovery=options.path;recovery.maximumIterations=options.nativeRecoveryIterations;
       const auto savedCalls=current.evaluations,savedBatches=current.batchEvaluations;
-      auto recovered=optimizeLineIntegralNEB(current.path,observe,recovery);
+      auto recovered=optimizeLineIntegralNEB(current.path,observe,recovery,{},
+          options.path.jctcCompatible?&fireState:nullptr);
       recovered.evaluations+=savedCalls;recovered.batchEvaluations+=savedBatches;
       current=std::move(recovered);
     }
