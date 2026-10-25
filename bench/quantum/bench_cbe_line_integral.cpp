@@ -174,7 +174,24 @@ struct LocalSpatialModel {
     { return model.posteriorPointVariance(points); }
     bool ownsNativeObservation(const V& point) const
     { return model.ownsNativeObservation(point); }
-    auto evaluate(const std::vector<V>& q) { return model.evaluate(q); }
+    std::vector<PotentialEvaluation> evaluate(const std::vector<V>& q)
+    {
+        std::vector<PotentialEvaluation> values(q.size());
+        std::vector<V> unowned;
+        std::vector<std::size_t> unownedIndices;
+        for(std::size_t index=0;index<q.size();++index) {
+            if(!model.nativeObservation(q[index],values[index])) {
+                unowned.push_back(q[index]);
+                unownedIndices.push_back(index);
+            }
+        }
+        if(!unowned.empty()) {
+            const auto predicted=model.evaluate(unowned);
+            for(std::size_t index=0;index<unownedIndices.size();++index)
+                values[unownedIndices[index]]=predicted[index];
+        }
+        return values;
+    }
     bool nativeObservation(const V& point, PotentialEvaluation& value) const
     { return model.nativeObservation(point,value); }
 };
