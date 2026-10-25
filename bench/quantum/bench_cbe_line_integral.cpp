@@ -512,6 +512,13 @@ int main(int argc, char** argv)
                                        {"selective_native_queries",state.selectiveNativeQueries},
                                        {"full_band_validations",state.fullBandValidations},
                                        {"current_band_native_qualified",state.native.converged}};
+                            if(state.native.state.force.size()==nodes) {
+                                point["maximum_force"]=state.native.state.maximumForce;
+                                point["maximum_endpoint_energy_error_Ha"]=
+                                    state.native.state.endpointEnergyError;
+                                point["sum_interior_transverse_force_norms"]=
+                                    state.native.state.transverseForceSum;
+                            }
                             if(state.native.converged) {
                                 point["maximum_force"]=state.native.state.maximumForce;
                                 point["endpoint_energy_error_Ha"]=state.native.state.endpointEnergyError;
