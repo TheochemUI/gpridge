@@ -1,1 +1,0 @@
-The C API adds `gpr_potential_from_force_with_uncertainty`, so C callers can wrap a force-with-uncertainty function as a potential. Python adds `PotentialWrapper.from_rgpot` and `gpr_optim.from_rgpot`, which accept either a real `rgpot::PotentialBase` object or a plain callable.

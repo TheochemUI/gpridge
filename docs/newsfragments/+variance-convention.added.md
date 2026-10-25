@@ -1,1 +1,0 @@
-`--gp-variance-convention latent|predictive` selects the posterior variance every backend reports. `latent` (the driver default) removes the likelihood nugget from the prior so the Cholesky and stable-basis backends agree; `predictive` is the classic `get_variance.m` definition.

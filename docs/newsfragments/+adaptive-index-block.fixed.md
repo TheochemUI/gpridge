@@ -1,1 +1,0 @@
-The terminal saddle check reduces its finite-difference step when uncertainty in the measured weak subspace prevents an index decision. It includes uncertainty in cross terms and reuses stored gradients. The search and independent validator use the same rule and retain the full physical space.

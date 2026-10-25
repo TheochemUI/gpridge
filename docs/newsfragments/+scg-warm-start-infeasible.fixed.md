@@ -1,1 +1,0 @@
-An SCG warm start whose amplitude lies above the MAP log-amplitude barrier is now reported (`GaussianProcessRegression::lastWarmStartInfeasible`) instead of stalling the fit. In 0.3.0 every trial step crossed the barrier and the fit never moved. The dimer re-seeds an attached model's hyperparameters from its own rows when its warm refit reports this.

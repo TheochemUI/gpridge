@@ -1,1 +1,0 @@
-`gprn --gp-ls-seed-chemical-floor` (default off) floors each pair type's length-scale seed, and the MAP prior's per-pair anchor, at the covalent descriptor scale 1/r_bond. This keeps a spectator pair that barely moves along the path from seeding a collapsed length scale.

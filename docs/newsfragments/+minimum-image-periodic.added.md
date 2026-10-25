@@ -1,1 +1,0 @@
-Sexpat pair vectors, `InternalCoordinateSet` bonds and the cutoff-free Gabriel and relative-neighbourhood bond graphs fold displacements through the minimum image whenever the 3x3 cell is nonzero, so periodic systems bond across the boundary instead of through the box. A zero cell keeps the Cartesian isolated-molecule path. `gprn` forwards its declared lattice into the topology.

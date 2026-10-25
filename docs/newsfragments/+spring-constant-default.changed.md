@@ -1,1 +1,0 @@
-The NEB spring constant ceiling defaults to 5.0 eV/A^2 (the eOn value) in `gprn --spring-constant`, `GPNEBConfig`, the C API `gpr_neb_config_defaults` and the Python `GPNEB` / `GPNEBSession` constructors, up from 0.1. At 0.1 a steep exothermic band tears within one relaxation and hides the barrier inside one segment, so the climbing image never activates.

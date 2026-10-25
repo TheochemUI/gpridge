@@ -1,1 +1,0 @@
-While any image is above the force tolerance, a fully measured band takes one step along its oracle force and then waits to be measured again. One accurate probe does not reopen a long surrogate walk.

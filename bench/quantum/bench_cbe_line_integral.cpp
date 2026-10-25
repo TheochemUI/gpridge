@@ -229,11 +229,12 @@ int main(int argc, char** argv)
                 "[--jctc-compatible=true|false] "
                 "[--geometric-forces=false|true] [--path-method=neb|string] "
                 "[--acquisition=all-images|one-point|uncertainty-batch] "
-                "[--contour-energy-Ha=E] [--rate-beads=0|even-full-ring-size]");
+                "[--contour-energy-Ha=E] [--jacobi-beads=0|even-full-ring-size] "
+                "[--rate-beads=0|even-full-ring-size]");
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
         std::size_t fitSites = 64, maximumOuter = 64, maximumNative = 20000;
-        std::size_t rateBeads = 0;
+        std::size_t jacobiBeads = 0, rateBeads = 0;
         double timeStepScale = 1., fireAlpha = .1, minimumTimeStepFraction = 0.;
         std::size_t innerIterations = 500;
         double contourEnergyOverride = 0.;
@@ -269,6 +270,7 @@ int main(int argc, char** argv)
             else if (key == "--acquisition") acquisition = value;
             else if (key == "--path-method") pathMethod = value;
             else if (key == "--maximum-native-iterations") maximumNative = std::stoul(value);
+            else if (key == "--jacobi-beads") jacobiBeads = std::stoul(value);
             else if (key == "--rate-beads") rateBeads = std::stoul(value);
             else if (key == "--geometric-forces") {
                 if (value != "false" && value != "true")
@@ -291,8 +293,9 @@ int main(int argc, char** argv)
             (seedTemperature != "180" && seedTemperature != "150") ||
             (methodSelection != "both" && methodSelection != "native" && methodSelection != "gpridge"))
             throw std::invalid_argument("Finite declared timestep and supported spatial diagnostic modes required");
-        if(rateBeads&&(rateBeads<4||rateBeads%2))
-            throw std::invalid_argument("JCTC rate ring bead count must be even and at least four");
+        if((jacobiBeads&&(jacobiBeads<4||jacobiBeads%2))||
+           (rateBeads&&(rateBeads<4||rateBeads%2)))
+            throw std::invalid_argument("JCTC ring bead counts must be even and at least four");
         std::vector<std::string> methods;
         if (methodSelection == "both") methods = {"native", "gpridge"};
         else methods = {methodSelection};
@@ -641,15 +644,15 @@ int main(int argc, char** argv)
                     }
                     try {
                         const auto ringSeed = bench::sampleBondCenteredJacobiRing(
-                            turningPointPath, energy, kb, rateBeads ? rateBeads : fullBeads, 32,
+                            turningPointPath, energy, kb, jacobiBeads ? jacobiBeads : fullBeads, 32,
                             [&](const V& q) { return oracle->energy(metric.physical(q)); });
                         const auto ringPhysical = physicalPath(ringSeed.positions, metric);
                         const auto jacobiRingFile="jacobi-ring-"+
-                            std::to_string(rateBeads ? rateBeads : fullBeads)+".json";
+                            std::to_string(jacobiBeads ? jacobiBeads : fullBeads)+".json";
                         save(directory / jacobiRingFile, {
                             {"positions_bohr", coordinatesJson(ringPhysical)},
                             {"construction", "Euclidean-time inversion of native-energy-refined Jacobi path"},
-                            {"beads", rateBeads ? rateBeads : fullBeads}, {"bead_phase", "bond-centred reflection"},
+                            {"beads", jacobiBeads ? jacobiBeads : fullBeads}, {"bead_phase", "bond-centred reflection"},
                             {"contour_energy_Ha", energy},
                             {"period_atomic_units", ringSeed.period},
                             {"temperature_K", ringSeed.temperature},
@@ -659,7 +662,7 @@ int main(int argc, char** argv)
                             {"additional_native_energy_only_calls", ringSeed.nativeEnergyCalls}});
                         measured["jacobi_ring_seed"] = {
                             {"file", jacobiRingFile}, {"period_atomic_units", ringSeed.period},
-                            {"beads", rateBeads ? rateBeads : fullBeads},
+                            {"beads", jacobiBeads ? jacobiBeads : fullBeads},
                             {"temperature_K", ringSeed.temperature},
                             {"additional_native_energy_only_calls", ringSeed.nativeEnergyCalls}};
                     } catch (const std::exception& error) {

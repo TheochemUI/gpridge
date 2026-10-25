@@ -1,1 +1,0 @@
-`gprd --gp-dimer-trace off|auto|<dir>` writes the dimer loop trace to a readcon-db Corpus (one trajectory per phase, energy and frame_index in CON metadata). The training ObservationArchive is unchanged. HDF5 remains a fallback when no corpus is attached.

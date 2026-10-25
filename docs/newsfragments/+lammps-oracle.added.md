@@ -1,1 +1,0 @@
-`gprn` and `gprd` accept `--potential lammps` with `--lammps-params`. The oracle is `liblammps_engine.so`, which dlopens `liblammpc.so`. A parameters file names the pair style, the coefficients and the atomic-number map.
