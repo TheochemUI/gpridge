@@ -2,8 +2,10 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "LineIntegralNEB.h"
 
@@ -26,6 +28,9 @@ inline std::vector<Eigen::VectorXd> reparameterizeLineIntegralString(
                 throw std::invalid_argument(
                     "Distinct adjacent line-integral string nodes required");
             arc[j] = arc[j - 1] + length;
+            if (!std::isfinite(arc[j]))
+                throw std::overflow_error(
+                    "Line-integral string length overflowed");
         }
     }
     const double total = arc.back();
