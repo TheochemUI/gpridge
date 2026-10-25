@@ -121,12 +121,16 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
     const std::vector<Eigen::VectorXd>& initial,
     const LineIntegralNEBBatch& native, Model& model,
     const GPLineIntegralNEBOptions& options, std::size_t maximumFitSites,
-    const std::function<void(const GPLineIntegralNEBResult&)>& retain={})
+    const std::function<void(const GPLineIntegralNEBResult&)>& retain={},
+    double cartesianForceUncertaintyThreshold=0.)
 {
     if(initial.size()<3||!native||maximumFitSites<initial.size()||
        !(options.maximumProposalDisplacement>0)||
-       !options.maximumOuterIterations||!options.innerIterations)
+       !options.maximumOuterIterations||!options.innerIterations||
+       cartesianForceUncertaintyThreshold<0.||
+       !std::isfinite(cartesianForceUncertaintyThreshold))
         throw std::invalid_argument("Selective GP LI-NEB requires a feasible band and a history-sized model");
+    const bool uncertaintyBatch=cartesianForceUncertaintyThreshold>0.;
     GPLineIntegralNEBResult result;
     auto evaluateNative=[&](const std::vector<Eigen::VectorXd>& points) {
         auto values=native(points);
@@ -250,6 +254,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             throw std::runtime_error("Selective GP uncertainty does not match the proposed band");
         bool posteriorQualified=modelQualified;
         std::size_t selected=candidate.size();
+        std::vector<std::size_t> selectedBatch;
         double largestScore=-1.;
         for(std::size_t node=0;node<candidate.size();++node) {
             const double gradientSigma=std::sqrt(std::max(0.,variance[node].massGradientTrace));
@@ -267,8 +272,9 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                     score=sensitivity*(gradientSigma+
                         predicted.native[node].gradient.norm()*energySigma/(2*excess));
                 }
-                posteriorQualified=posteriorQualified&&
-                    predicted.state.force[node].norm()+spatialPosteriorValidationSigma*score<options.path.forceTolerance;
+                if(!uncertaintyBatch)
+                    posteriorQualified=posteriorQualified&&
+                        predicted.state.force[node].norm()+spatialPosteriorValidationSigma*score<options.path.forceTolerance;
             } else {
                 const std::size_t neighbour=node==0?1:node-1;
                 const Eigen::VectorXd pull=options.path.spring*(candidate[neighbour]-candidate[node]);
@@ -280,14 +286,21 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                     score=(2*pull.norm()+options.path.contour*std::abs(gap))*normalChange+
                         options.path.contour*energySigma;
                 }
-                posteriorQualified=posteriorQualified&&
-                    predicted.state.force[node].norm()+spatialPosteriorValidationSigma*score<options.path.forceTolerance&&
-                    std::abs(gap)+spatialPosteriorValidationSigma*energySigma<options.path.energyTolerance;
+                if(!uncertaintyBatch)
+                    posteriorQualified=posteriorQualified&&
+                        predicted.state.force[node].norm()+spatialPosteriorValidationSigma*score<options.path.forceTolerance&&
+                        std::abs(gap)+spatialPosteriorValidationSigma*energySigma<options.path.energyTolerance;
             }
             if(model.ownsNativeObservation(candidate[node]))continue;
+            if(uncertaintyBatch&&
+               std::sqrt(std::max(0.,variance[node].cartesianGradientTrace))>
+                   cartesianForceUncertaintyThreshold)
+                selectedBatch.push_back(node);
             if(score>largestScore){largestScore=score;selected=node;}
         }
-        if(modelQualified&&posteriorQualified) {
+        if(uncertaintyBatch)
+            selected=selectedBatch.empty()?candidate.size():selectedBatch.front();
+        if(modelQualified&&posteriorQualified&&(!uncertaintyBatch||selectedBatch.empty())) {
             path=candidate;
             const auto validation=validateBand(path);
             if(validation.second) {
@@ -335,13 +348,22 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             if(retain)retain(result);
             continue;
         }
-        const std::vector<Eigen::VectorXd> query{candidate[selected]};
+        std::vector<Eigen::VectorXd> query;
+        if(uncertaintyBatch) {
+            query.reserve(selectedBatch.size());
+            for(const auto node:selectedBatch)query.push_back(candidate[node]);
+        } else query.push_back(candidate[selected]);
         const auto queried=evaluateNative(query);
         required=nativeAnchors;
-        required.push_back(candidate[selected]);
+        for(const auto node:uncertaintyBatch?selectedBatch:std::vector<std::size_t>{selected})
+            required.push_back(candidate[node]);
         ++result.selectiveNativeQueries;
-        const bool queriedImageFeasible=selected==0||selected+1==candidate.size()||
-            queried.front().energy>options.path.energy;
+        bool queriedImageFeasible=true;
+        for(std::size_t k=0;k<query.size();++k) {
+            const auto node=uncertaintyBatch?selectedBatch[k]:selected;
+            queriedImageFeasible=queriedImageFeasible&&
+                (node==0||node+1==candidate.size()||queried[k].energy>options.path.energy);
+        }
         if(predictedPathFeasible&&queriedImageFeasible)path=candidate;
         model.fitArchivedBand(candidate,required,maximumFitSites);
         ++result.refits;
