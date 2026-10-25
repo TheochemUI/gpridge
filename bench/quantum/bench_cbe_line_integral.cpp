@@ -682,6 +682,8 @@ int main(int argc, char** argv)
                                 {"trajectory_steps",trajectory.samples.size()-1},
                                 {"maximum_energy_drift_Ha",trajectory.maximumEnergyDrift},
                                 {"turning_point_energy_evaluations",turningPoints.energyEvaluations},
+                                {"turning_point_initial_maximum_energy_residual_Ha",
+                                 turningPoints.initialMaximumEnergyResidual},
                                 {"turning_point_maximum_displacement_bohr",turningPoints.maximumDisplacement},
                                 {"turning_point_maximum_energy_residual_Ha",turningPoints.maximumEnergyResidual},
                                 {"cartesian_path_nodes",cartesianPath.size()},
@@ -694,6 +696,8 @@ int main(int argc, char** argv)
                                 {"trajectory_steps",trajectory.samples.size()-1},
                                 {"maximum_energy_drift_Ha",trajectory.maximumEnergyDrift},
                                 {"turning_point_energy_evaluations",turningPoints.energyEvaluations},
+                                {"turning_point_initial_maximum_energy_residual_Ha",
+                                 turningPoints.initialMaximumEnergyResidual},
                                 {"turning_point_maximum_displacement_bohr",turningPoints.maximumDisplacement},
                                 {"turning_point_maximum_energy_residual_Ha",turningPoints.maximumEnergyResidual}};
                         } catch(const std::exception& error) {
