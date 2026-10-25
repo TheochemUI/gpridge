@@ -323,6 +323,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         evaluateNative(query);
         required={path.front(),path.back(),candidate[selected]};
         ++result.selectiveNativeQueries;
+        path=candidate;
         model.fitArchivedBand(candidate,required,maximumFitSites);
         ++result.refits;
         result.native.converged=false;
