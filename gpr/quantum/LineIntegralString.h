@@ -177,6 +177,11 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
         !(options.maximumTimeStep >= options.timeStep) ||
         !(options.maximumStep > 0.) || !(options.forceTolerance > 0.) ||
         !(options.energyTolerance > 0.) ||
+        !(options.initialMixing >= 0. && options.initialMixing <= 1.) ||
+        !(options.minimumTimeStep >= 0. &&
+          options.minimumTimeStep <= options.timeStep) ||
+        !std::isfinite(options.initialMixing) ||
+        !std::isfinite(options.minimumTimeStep) ||
         !std::isfinite(options.maximumTimeStep) ||
         !std::isfinite(options.maximumStep) ||
         !std::isfinite(options.forceTolerance) ||
@@ -200,7 +205,7 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
     auto force = result.state.force;
     std::vector<Eigen::VectorXd> velocity(
         initial.size(), Eigen::VectorXd::Zero(initial.front().size()));
-    double dt = options.timeStep, alpha = .1;
+    double dt = options.timeStep, alpha = options.initialMixing;
     std::size_t positive = 0;
     for (std::size_t iteration = 0; iteration <= options.maximumIterations;
          ++iteration) {
@@ -297,8 +302,10 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
             }
         } else {
             positive = 0;
-            dt *= .5;
-            alpha = .1;
+            dt = options.minimumTimeStep > 0.
+                     ? std::max(options.minimumTimeStep, dt * .5)
+                     : dt * .5;
+            alpha = options.initialMixing;
             for (auto& v: velocity)
                 v.setZero();
         }

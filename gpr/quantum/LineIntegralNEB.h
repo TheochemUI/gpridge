@@ -109,6 +109,7 @@ struct LineIntegralNEBOptions {
   double energy{}, hbar{1}, spring{1}, contour{10};
   double forceTolerance{1e-7}, energyTolerance{1e-9};
   double timeStep{.01}, maximumTimeStep{.1}, maximumStep{.05};
+  double initialMixing{.1}, minimumTimeStep{};
   std::size_t maximumIterations{20000};
   bool geometricPreconditioning{false};
   LineIntegralAction action{LineIntegralAction::MomentumTrapezoid};
@@ -197,6 +198,9 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
   if(!potential || initial.size()<3 || !(options.timeStep>0) ||
      !(options.maximumTimeStep>=options.timeStep) || !(options.maximumStep>0) ||
      !(options.forceTolerance>0) || !(options.energyTolerance>0) ||
+     !(options.initialMixing>=0&&options.initialMixing<=1) ||
+     !(options.minimumTimeStep>=0&&options.minimumTimeStep<=options.timeStep) ||
+     !std::isfinite(options.initialMixing) || !std::isfinite(options.minimumTimeStep) ||
      !std::isfinite(options.maximumTimeStep) || !std::isfinite(options.maximumStep) ||
      !std::isfinite(options.forceTolerance) || !std::isfinite(options.energyTolerance))
     throw std::invalid_argument("Finite positive LI-NEB search controls required");
@@ -210,7 +214,7 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
   result.native=evaluate(result.path); result.state=state(result.path,result.native);
   auto searchForce=lineIntegralSearchForces(result.path,result.native,result.state,options);
   std::vector<Eigen::VectorXd> velocity(initial.size(),Eigen::VectorXd::Zero(initial.front().size()));
-  double dt=options.timeStep, alpha=.1;
+  double dt=options.timeStep, alpha=options.initialMixing;
   std::size_t positive=0;
   for(std::size_t iteration=0;iteration<=options.maximumIterations;++iteration) {
     result.iterations=iteration;
@@ -255,7 +259,9 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
         velocity[j]=(1-alpha)*velocity[j]+alpha*std::sqrt(vv/ff)*nextSearchForce[j];
       if(positive>5) {dt=std::min(dt*1.1,options.maximumTimeStep);alpha*=.99;}
     } else {
-      positive=0;dt*=.5;alpha=.1;
+      positive=0;
+      dt=options.minimumTimeStep>0?std::max(options.minimumTimeStep,dt*.5):dt*.5;
+      alpha=options.initialMixing;
       for(auto& v:velocity) v.setZero();
     }
     result.path=std::move(trial);result.native=std::move(next);result.state=std::move(nextState);

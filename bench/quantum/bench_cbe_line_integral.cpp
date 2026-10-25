@@ -202,7 +202,9 @@ int main(int argc, char** argv)
                 "Expected CBE-library readcon-library initial-180K-fullring.con "
                 "new-output-directory [--target-ring=150K-fullring.con] "
                 "[--nodes=10,20,40] [--fit-sites=64] [--maximum-outer=64] "
-                "[--time-step-scale=1] [--seed-temperature=180|150] "
+                "[--time-step-scale=1] [--fire-alpha=0.1] "
+                "[--minimum-time-step-fraction=0] [--inner-iterations=500] "
+                "[--seed-temperature=180|150] "
                 "[--methods=native|gpridge|both] [--maximum-native-iterations=20000] "
                 "[--geometric-forces=false|true] [--path-method=neb|string] "
                 "[--acquisition=all-images|one-point|uncertainty-batch] "
@@ -210,7 +212,8 @@ int main(int argc, char** argv)
         Path targetFile;
         std::vector<std::size_t> spatialCounts{10, 20, 40};
         std::size_t fitSites = 64, maximumOuter = 64, maximumNative = 20000;
-        double timeStepScale = 1.;
+        double timeStepScale = 1., fireAlpha = .1, minimumTimeStepFraction = 0.;
+        std::size_t innerIterations = 500;
         double contourEnergyOverride = 0.;
         bool hasContourEnergyOverride = false;
         std::string seedTemperature = "180", methodSelection = "both";
@@ -226,6 +229,9 @@ int main(int argc, char** argv)
             else if (key == "--fit-sites") fitSites = std::stoul(value);
             else if (key == "--maximum-outer") maximumOuter = std::stoul(value);
             else if (key == "--time-step-scale") timeStepScale = std::stod(value);
+            else if (key == "--fire-alpha") fireAlpha = std::stod(value);
+            else if (key == "--minimum-time-step-fraction") minimumTimeStepFraction = std::stod(value);
+            else if (key == "--inner-iterations") innerIterations = std::stoul(value);
             else if (key == "--contour-energy-Ha") {
                 contourEnergyOverride = std::stod(value);
                 hasContourEnergyOverride = true;
@@ -246,6 +252,9 @@ int main(int argc, char** argv)
             } else throw std::invalid_argument("Unknown spatial benchmark option: " + key);
         }
         if (!(timeStepScale > 0) || !std::isfinite(timeStepScale) ||
+            !(fireAlpha >= 0 && fireAlpha <= 1) || !std::isfinite(fireAlpha) ||
+            !(minimumTimeStepFraction >= 0 && minimumTimeStepFraction <= 1) ||
+            !std::isfinite(minimumTimeStepFraction) || !innerIterations ||
             (hasContourEnergyOverride && !std::isfinite(contourEnergyOverride)) || !maximumNative ||
             (acquisition!="all-images"&&acquisition!="one-point"&&
              acquisition!="uncertainty-batch") ||
@@ -278,7 +287,10 @@ int main(int argc, char** argv)
             {"initial_temperature_K", startTemperature}, {"reference_temperature_K", targetTemperature},
             {"full_conventional_beads", fullBeads}, {"independent_conventional_beads", independentBeads},
             {"spatial_node_counts", spatialCounts}, {"mass_convention", "author-2025"},
-            {"time_step_scale", timeStepScale}, {"seed_temperature_K", std::stod(seedTemperature)},
+            {"time_step_scale", timeStepScale}, {"FIRE_alpha0", fireAlpha},
+            {"minimum_time_step_fraction", minimumTimeStepFraction},
+            {"inner_iterations", innerIterations},
+            {"seed_temperature_K", std::stod(seedTemperature)},
             {"spatial_methods", methods}, {"geometric_search_forces", geometricForces},
             {"maximum_native_iterations", maximumNative},
             {"matched_180_to_150_seed", seedTemperature == "180"},
@@ -398,6 +410,8 @@ int main(int argc, char** argv)
             const double coefficientTimeStep = .05 / atomicTimeFs;
             options.energy = energy; options.timeStep = timeStepScale * coefficientTimeStep;
             options.maximumTimeStep = 3 * options.timeStep;
+            options.initialMixing = fireAlpha;
+            options.minimumTimeStep = minimumTimeStepFraction * options.timeStep;
             options.spring = .1 / (coefficientTimeStep * coefficientTimeStep);
             options.contour = .2 / (endpointGradient * coefficientTimeStep * coefficientTimeStep);
             options.maximumStep = std::max(1., .5 * length / (nodes - 1));
@@ -412,6 +426,8 @@ int main(int argc, char** argv)
                 {"coefficient_time_step_atomic_units", coefficientTimeStep},
                 {"time_step_atomic_units", options.timeStep},
                 {"maximum_time_step_atomic_units", options.maximumTimeStep},
+                {"FIRE_alpha0", options.initialMixing},
+                {"minimum_time_step_atomic_units", options.minimumTimeStep},
                 {"maximum_step_mass_coordinates", options.maximumStep},
                 {"raw_force_tolerance", options.forceTolerance},
                 {"energy_tolerance_Ha", options.energyTolerance},
@@ -459,7 +475,7 @@ int main(int argc, char** argv)
                     LocalSpatialModel model(parameters, metric, std::max(2 * nodes, fitSites));
                     GPLineIntegralNEBOptions gp;
                     gp.path = options; gp.maximumOuterIterations = maximumOuter;
-                    gp.innerIterations = 500; gp.nativeRecoveryIterations = 8;
+                    gp.innerIterations = innerIterations; gp.nativeRecoveryIterations = 8;
                     gp.stringMethod = pathMethod=="string";
                     gp.geometricSurrogateForces = geometricForces;
                     gp.maximumProposalDisplacement = options.maximumStep;
