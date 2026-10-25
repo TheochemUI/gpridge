@@ -10,7 +10,7 @@ agree to abide by the [code of conduct].
 ```bash
 # Clone and set up
 git clone https://github.com/TheochemUI/gpridge.git
-cd gpr_optim
+cd gpridge
 pixi shell
 
 # Build and test
