@@ -171,7 +171,8 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
     const std::vector<Eigen::VectorXd>& initial,
     const LineIntegralNEBBatch& potential,
     const LineIntegralNEBOptions& options = {},
-    const std::function<void(const LineIntegralNEBResult&)>& retain = {})
+    const std::function<void(const LineIntegralNEBResult&)>& retain = {},
+    LineIntegralFIREState* fireState = nullptr)
 {
     if (!potential || initial.size() < 3 || !(options.timeStep > 0.) ||
         !(options.maximumTimeStep >= options.timeStep) ||
@@ -207,6 +208,32 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
         initial.size(), Eigen::VectorXd::Zero(initial.front().size()));
     double dt = options.timeStep, alpha = options.initialMixing;
     std::size_t positive = 0;
+    if (fireState && fireState->initialized) {
+        if (fireState->velocity.size() != initial.size() ||
+            !(fireState->timeStep > 0.) || !std::isfinite(fireState->timeStep) ||
+            !(fireState->mixing >= 0. && fireState->mixing <= 1.) ||
+            !std::isfinite(fireState->mixing))
+            throw std::invalid_argument("Finite matching LI-String FIRE state required");
+        for (std::size_t j = 0; j < initial.size(); ++j)
+            if (fireState->velocity[j].size() != initial.front().size() ||
+                !fireState->velocity[j].allFinite())
+                throw std::invalid_argument("Matching finite LI-String FIRE velocities required");
+        velocity = fireState->velocity;
+        dt = std::min(fireState->timeStep, options.maximumTimeStep);
+        if (options.minimumTimeStep > 0.)
+            dt = std::max(dt, options.minimumTimeStep);
+        alpha = fireState->mixing;
+        positive = fireState->positiveSteps;
+    }
+    auto saveFireState = [&] {
+        if (!fireState)
+            return;
+        fireState->velocity = velocity;
+        fireState->timeStep = dt;
+        fireState->mixing = alpha;
+        fireState->positiveSteps = positive;
+        fireState->initialized = true;
+    };
     for (std::size_t iteration = 0; iteration <= options.maximumIterations;
          ++iteration) {
         result.iterations = iteration;
@@ -236,9 +263,11 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
                 result.failure =
                     "LI-String turning orientation does not enter the "
                     "forbidden region";
+                saveFireState();
                 return result;
             }
             result.converged = true;
+            saveFireState();
             return result;
         }
         if (iteration == options.maximumIterations) break;
@@ -275,6 +304,7 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
         if (!accepted) {
             result.failure =
                 "No admissible LI-String step in the forbidden region";
+            saveFireState();
             return result;
         }
         auto nextForce = nextState.force;
@@ -315,10 +345,12 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
         force = std::move(nextForce);
         if (!(dt > std::numeric_limits<double>::epsilon())) {
             result.failure = "LI-String time step underflows";
+            saveFireState();
             return result;
         }
     }
     result.failure = "LI-String iteration limit";
+    saveFireState();
     return result;
 }
 }  // namespace gpr::quantum
