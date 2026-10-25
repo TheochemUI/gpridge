@@ -53,6 +53,40 @@ inline std::vector<Eigen::VectorXd> reparameterizeLineIntegralString(
     return result;
 }
 
+inline std::vector<Eigen::VectorXd> lineIntegralStringActionForces(
+    const std::vector<Eigen::VectorXd>& q,
+    const std::vector<PotentialEvaluation>& values, double energy,
+    double hbar, LineIntegralAction action)
+{
+    const std::size_t n = q.size();
+    std::vector<Eigen::VectorXd> force(
+        n, Eigen::VectorXd::Zero(q.front().size()));
+    if (action == LineIntegralAction::LinearPotential) {
+        auto contourValues = values;
+        contourValues.front().energy = energy;
+        contourValues.back().energy = energy;
+        const auto exact = evaluateJacobiPath(q, contourValues, energy);
+        for (std::size_t j = 1; j + 1 < n; ++j)
+            force[j] = -exact.gradient[j] / hbar;
+        return force;
+    }
+
+    std::vector<double> xi(n, 0.), length(n - 1);
+    for (std::size_t j = 1; j + 1 < n; ++j)
+        xi[j] = std::sqrt(2. * (values[j].energy - energy)) / hbar;
+    for (std::size_t j = 1; j < n; ++j)
+        length[j - 1] = (q[j] - q[j - 1]).norm();
+    for (std::size_t j = 1; j + 1 < n; ++j) {
+        const Eigen::VectorXd left = (q[j] - q[j - 1]) / length[j - 1];
+        const Eigen::VectorXd right = (q[j + 1] - q[j]) / length[j];
+        force[j] = -.5 * (length[j - 1] + length[j]) /
+                       (hbar * hbar * xi[j]) * values[j].gradient -
+                   .5 * (xi[j] + xi[j - 1]) * left +
+                   .5 * (xi[j + 1] + xi[j]) * right;
+    }
+    return force;
+}
+
 inline LineIntegralNEBState evaluateLineIntegralString(
     const std::vector<Eigen::VectorXd>& q,
     const std::vector<PotentialEvaluation>& values, double energy,
@@ -61,11 +95,23 @@ inline LineIntegralNEBState evaluateLineIntegralString(
 {
     auto state = evaluateLineIntegralNEB(q, values, energy, spring, contour,
                                          hbar, action);
+    const auto actionForce =
+        lineIntegralStringActionForces(q, values, energy, hbar, action);
     state.maximumForce = 0.;
     double endpointScale = 0.;
     for (std::size_t j = 1; j + 1 < q.size(); ++j) {
-        const auto tangent = detail::lineIntegralUnitTangent(q, values, j);
-        state.force[j] -= state.force[j].dot(tangent) * tangent;
+        const Eigen::VectorXd left =
+            (q[j] - q[j - 1]).normalized();
+        const Eigen::VectorXd right =
+            (q[j + 1] - q[j]).normalized();
+        Eigen::VectorXd tangent = left + right;
+        const double tangentNorm = tangent.norm();
+        if (!(tangentNorm > 1e-12) || !std::isfinite(tangentNorm))
+            throw std::domain_error(
+                "Line-integral string requires a resolved geometric tangent");
+        tangent /= tangentNorm;
+        state.force[j] = actionForce[j] -
+                         actionForce[j].dot(tangent) * tangent;
         endpointScale += state.force[j].norm();
     }
     endpointScale /= double(q.size() - 2);
