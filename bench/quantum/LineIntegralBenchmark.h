@@ -114,6 +114,8 @@ struct FixedSpatialQuadrature {
     std::size_t nativeEnergyCalls{};
 };
 
+inline constexpr double spatialPosteriorValidationSigma=2.;
+
 template<class Model>
 GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
     const std::vector<Eigen::VectorXd>& initial,
@@ -231,7 +233,55 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         } catch(const std::domain_error&) {
             modelQualified=false;
         }
-        if(modelQualified) {
+        // Posterior risk directs native queries; every converged path still
+        // requires exact native values at the complete band.
+        if(predicted.native.size()!=candidate.size()) {
+            predicted.native=model.evaluate(candidate);
+            result.surrogateEvaluations+=predicted.native.size();
+        }
+        const auto variance=model.posteriorPointVariance(candidate);
+        if(variance.size()!=candidate.size())
+            throw std::runtime_error("Selective GP uncertainty does not match the proposed band");
+        bool posteriorQualified=modelQualified;
+        std::size_t selected=candidate.size();
+        double largestScore=-1.;
+        for(std::size_t node=0;node<candidate.size();++node) {
+            const double gradientSigma=std::sqrt(std::max(0.,variance[node].massGradientTrace));
+            const double energySigma=std::sqrt(std::max(0.,variance[node].energy));
+            double score=gradientSigma;
+            if(node>0&&node+1<candidate.size()) {
+                const double excess=predicted.native[node].energy-options.path.energy;
+                if(!(excess>0))score=std::numeric_limits<double>::infinity();
+                else {
+                    const double left=(candidate[node]-candidate[node-1]).norm();
+                    const double right=(candidate[node+1]-candidate[node]).norm();
+                    const double xi=std::sqrt(2*excess)/options.path.hbar;
+                    const double sensitivity=.5*(left+right)/
+                        (options.path.hbar*options.path.hbar*xi);
+                    score=sensitivity*(gradientSigma+
+                        predicted.native[node].gradient.norm()*energySigma/(2*excess));
+                }
+                posteriorQualified=posteriorQualified&&
+                    predicted.state.force[node].norm()+spatialPosteriorValidationSigma*score<options.path.forceTolerance;
+            } else {
+                const std::size_t neighbour=node==0?1:node-1;
+                const Eigen::VectorXd pull=options.path.spring*(candidate[neighbour]-candidate[node]);
+                const double gradientNorm=predicted.native[node].gradient.norm();
+                const double gap=predicted.native[node].energy-options.path.energy;
+                if(!(gradientNorm>gradientSigma))score=std::numeric_limits<double>::infinity();
+                else {
+                    const double normalChange=2*gradientSigma/(gradientNorm-gradientSigma);
+                    score=(2*pull.norm()+options.path.contour*std::abs(gap))*normalChange+
+                        options.path.contour*energySigma;
+                }
+                posteriorQualified=posteriorQualified&&
+                    predicted.state.force[node].norm()+spatialPosteriorValidationSigma*score<options.path.forceTolerance&&
+                    std::abs(gap)+spatialPosteriorValidationSigma*energySigma<options.path.energyTolerance;
+            }
+            if(model.ownsNativeObservation(candidate[node]))continue;
+            if(score>largestScore){largestScore=score;selected=node;}
+        }
+        if(modelQualified&&posteriorQualified) {
             path=candidate;
             const auto validation=validateBand(path);
             if(validation.second) {
@@ -251,37 +301,6 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
         }
         if(outer==options.maximumOuterIterations)break;
 
-        if(predicted.native.size()!=candidate.size()) {
-            predicted.native=model.evaluate(candidate);
-            result.surrogateEvaluations+=predicted.native.size();
-        }
-        const auto variance=model.posteriorPointVariance(candidate);
-        if(variance.size()!=candidate.size())
-            throw std::runtime_error("Selective GP uncertainty does not match the proposed band");
-        std::size_t selected=candidate.size();
-        double largestScore=-1.;
-        for(std::size_t node=0;node<candidate.size();++node) {
-            if(model.ownsNativeObservation(candidate[node]))continue;
-            const double gradientSigma=std::sqrt(std::max(0.,variance[node].massGradientTrace));
-            double score=gradientSigma;
-            if(node>0&&node+1<candidate.size()) {
-                const double excess=predicted.native[node].energy-options.path.energy;
-                if(!(excess>0))score=std::numeric_limits<double>::infinity();
-                else {
-                    const double left=(candidate[node]-candidate[node-1]).norm();
-                    const double right=(candidate[node+1]-candidate[node]).norm();
-                    const double xi=std::sqrt(2*excess)/options.path.hbar;
-                    const double sensitivity=.5*(left+right)/
-                        (options.path.hbar*options.path.hbar*xi);
-                    const double energySigma=std::sqrt(std::max(0.,variance[node].energy));
-                    score=sensitivity*(gradientSigma+
-                        predicted.native[node].gradient.norm()*energySigma/(2*excess));
-                }
-            } else {
-                score+=std::sqrt(std::max(0.,variance[node].energy));
-            }
-            if(score>largestScore){largestScore=score;selected=node;}
-        }
         if(selected==candidate.size()) {
             const auto validation=validateBand(candidate);
             if(validation.second) {
