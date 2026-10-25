@@ -198,6 +198,7 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
     result.native.path=path;
     result.native.native=values;
     result.native.state=nativeState(path,values);
+    std::vector<Eigen::VectorXd> lastNativeFeasiblePath=path;
     std::vector<Eigen::VectorXd> nativeAnchors{path.front(),path.back()};
     std::vector<Eigen::VectorXd> required=nativeAnchors;
     model.fitArchivedBand(path,required,maximumFitSites);
@@ -294,8 +295,11 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
                 if(retain)retain(result);
                 return result;
             }
-            if(!validation.first)path=sourcePath;
-            else nativeAnchors={path.front(),path.back()};
+            if(!validation.first)path=lastNativeFeasiblePath;
+            else {
+                nativeAnchors={path.front(),path.back()};
+                lastNativeFeasiblePath=path;
+            }
             candidate=path;
             required=path;
             model.fitArchivedBand(path,required,maximumFitSites);
@@ -318,7 +322,11 @@ GPLineIntegralNEBResult optimizeSelectiveSpatialGP(
             if(validation.first) {
                 path=candidate;
                 nativeAnchors={path.front(),path.back()};
-            } else candidate=path;
+                lastNativeFeasiblePath=path;
+            } else {
+                path=lastNativeFeasiblePath;
+                candidate=path;
+            }
             required=path;
             model.fitArchivedBand(path,required,maximumFitSites);
             ++result.refits;
