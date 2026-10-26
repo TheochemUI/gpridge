@@ -6,8 +6,8 @@
   (GPR) algorithms for saddle point searches on potential energy surfaces
 - Port of the original MATLAB GPR-dimer, with pluggable linear algebra backends
   for portable CPU and GPU execution
-- [[https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml][https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml/badge.svg]]
-  [[https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml][https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml/badge.svg]]
+- [[https://github.com/TheochemUI/gpr_optim/actions/workflows/c-cpp.yml][https://github.com/TheochemUI/gpr_optim/actions/workflows/c-cpp.yml/badge.svg]]
+  [[https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml][https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml/badge.svg]]
 
 ** Features
 :PROPERTIES:
