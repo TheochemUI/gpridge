@@ -49,7 +49,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--potential` | `NAME` | string | Select an rgpot backend; `--list-potentials` lists the names, aliases and build requirements. |
 | `--list-potentials` | none | flag | Print backend availability without loading a model or reading a geometry. |
 | `--potential-config` | `FILE` | path | Unpacked Cap'n Proto `PotentialConfig` from the canonical rgpot schema; its arm must match the selected backend. See the [shared configuration example](cli_reference.md#shared-oracle-configuration). |
-| `--oracle-path` | `PATH` | path | engine\|direct: reach the potential through its rgpot engine plugin or the compiled-in backend (default direct) |
+| `--oracle-path` | `engine\|direct` | choice | Select the rgpot engine plugin or the compiled-in backend. When omitted, the available route is selected; UMA and OMol use the engine plugin when it is available. |
 | `--potential-library` | `PATH` | path | engine library to load instead of the name's default (--oracle-path engine) |
 | `--engine-dir` | `DIR` | path | directory holding the engine libraries (--oracle-path engine; else $RGPOT_ENGINE_PATH) |
 | `--device` | `DEV` | string | metatomic/uma device: cpu\|cuda |
@@ -103,7 +103,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--dimer-rgmin-translation` | `BOOL` | bool | take the dimer translation step from a bounded rgmin session (default true when rgmin is linked) |
 | `--dimer-hssvd-analytic-curvature` | `[BOOL]` | bool | dimer-hssvd-analytic-curvature [true\|false] (bare=1) |
 | `--eval-image1-each-phase` | `BOOL` | bool | eval-image1-each-phase {true\|false} |
-| `--convergence-force-norm` | `NORM` | float | convergence-force-norm l2\|linf\|max_force_on_atom |
+| `--convergence-force-norm` | `NORM` | string | `l2`, `linf`, or `max_force_on_atom` selects the force norm used for convergence checks. |
 | `--gp-hssvd` | `[BOOL]` | bool | gp-hssvd (stable-basis GP solver); bare or [true\|false] |
 | `--principled-nugget` | `[BOOL]` | bool | scale-aware kernel diagonal regularization; [true\|false] (default=true) |
 | `--gp-subset-failure-escalation` | `[BOOL]` | bool | refit on every retained row after a hyperparameter fit on the farthest-point subset fails to converge; false keeps the subset estimator and escalates only when its objective is not evaluable [true\|false] (default=true) |
