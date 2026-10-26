@@ -98,7 +98,6 @@ inline LineIntegralNEBState evaluateLineIntegralString(
     const auto actionForce =
         lineIntegralStringActionForces(q, values, energy, hbar, action);
     state.maximumForce = 0.;
-    double endpointScale = 0.;
     for (std::size_t j = 1; j + 1 < q.size(); ++j) {
         const Eigen::VectorXd left = (q[j] - q[j - 1]).normalized();
         const Eigen::VectorXd right = (q[j + 1] - q[j]).normalized();
@@ -109,9 +108,7 @@ inline LineIntegralNEBState evaluateLineIntegralString(
                 "Line-integral string requires a resolved geometric tangent");
         tangent /= tangentNorm;
         state.force[j] = actionForce[j] - actionForce[j].dot(tangent) * tangent;
-        endpointScale += state.force[j].norm();
     }
-    endpointScale /= double(q.size() - 2);
     for (const std::size_t j: {std::size_t{0}, q.size() - 1}) {
         const auto neighbour = j == 0 ? std::size_t{1} : q.size() - 2;
         const Eigen::VectorXd gradient = values[j].gradient;
@@ -125,9 +122,12 @@ inline LineIntegralNEBState evaluateLineIntegralString(
         if (!(tangentNorm > 0.) || !std::isfinite(tangentNorm))
             throw std::domain_error(
                 "Line-integral string endpoint requires a finite tangent");
-        tangent /= tangentNorm;
-        const Eigen::VectorXd auxiliary = endpointScale * tangent;
-        state.force[j] = auxiliary - auxiliary.dot(normal) * normal -
+        // A turning point meets the contour along its normal. The spring pull
+        // towards the neighbour, projected onto the contour, vanishes only
+        // there and keeps its size while the interior converges, so the
+        // stopping test sees a misaligned endpoint.
+        const Eigen::VectorXd pull = spring * (q[neighbour] - q[j]);
+        state.force[j] = pull - pull.dot(normal) * normal -
                          contour * (values[j].energy - energy) * normal;
     }
     for (const auto& force: state.force) {
