@@ -68,7 +68,7 @@ The table lists every option the executable accepts, in the order `--help` print
 | `--oracle-batch-chunk` | `K` | int | oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K (default 0) |
 | `--kernel-threads` | `N` | int | independent kernel-block threads per MPI rank (default 1) |
 | `--environment-gpu-library` | `PATH` | path | stdpar GPU library for environment GP fitting and prediction |
-| `--training-product-library` | `PATH` | path | Scheme II GPU library for training matrix products, see {doc}`training products <training_products>` |
+| `--training-product-library` | `PATH\|scheme2:ENGINE` | string | Scheme II product for training matrices: a GPU library path or `scheme2:fp64` / `scheme2:int8` for the CPU engines, with optional `:moduli=`, `:bits=`, `:provider=`, and `:library=` settings. See {doc}`training products <training_products>`. |
 | `--nwchem-basis` | `NAME` | string | NWChem Gaussian basis (default sto-3g) |
 | `--nwchem-theory` | `NAME` | string | NWChem theory: scf\|dft\|b3lyp\|blyp\|... (default scf) |
 | `--nwchem-scf-type` | `NAME` | string | HF: rhf\|uhf\|rohf; DFT: XC name e.g. b3lyp (not uhf). Default rhf |
