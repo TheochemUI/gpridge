@@ -44,7 +44,7 @@ Requires:
 ** With pixi (recommended)
 #+begin_src bash
 git clone https://github.com/TheochemUI/gpridge.git
-cd gpr_optim
+cd gpridge
 
 # Build and test C++
 pixi shell
