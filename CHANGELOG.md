@@ -256,6 +256,11 @@ changelog management.
 
 ### Fixed
 
+- RgminLbfgs, RgminScg, INLA and non-inertial RgminOpt sessions request no global
+  step cap by default through negative `maxmove` in the pinned rgmin 0.5.2.
+  Inertial RgminOpt sessions keep their $\log(2)$ cap. RgminOpt, the dimer
+  stepper and the L-BFGS band engine clear rgmin's default per-atom displacement
+  cap; each retains its own optimizer-specific bound.
 - The restore-or-continue policy learns from measured climbing-image forces.
   Surrogate forces and the band relaxation phase do not update its reward or
   its reference force. A pending decision waits for its measured outcome before
