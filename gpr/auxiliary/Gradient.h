@@ -133,7 +133,7 @@ private:
      * \f[
      *      res = -4 / l^2 val1 val2
      * \f]
-     * where \f l \f is the length-scale.
+     * where $l$ is the length-scale.
      *
      * @param lengtScale2_rec Value of the reciprocal squared length-scale
      * @param val1 First value

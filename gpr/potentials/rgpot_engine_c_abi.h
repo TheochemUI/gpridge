@@ -1,5 +1,5 @@
 /**
- * @file engine_c_abi.h
+ * @file rgpot_engine_c_abi.h
  * @brief Generic C ABI for rgpot engine plugins.
  *
  * One symbol set for every heavy backend: an engine shared library
