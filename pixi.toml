@@ -1,7 +1,7 @@
 [workspace]
 name = "gpr_optim"
 version = "0.5.0"
-description = "Library for working with an atomic GP Dimer"
+description = "Gaussian-process reaction-path and first-order saddle search library"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
 channels = ["conda-forge"]
 platforms = ["linux-64"]
