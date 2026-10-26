@@ -3,13 +3,13 @@
 We love pull requests from everyone. By participating in this project, you
 agree to abide by the [code of conduct].
 
-[code of conduct]: https://github.com/TheochemUI/gpridge/blob/main/CODE_OF_CONDUCT.md
+[code of conduct]: https://github.com/TheochemUI/gpr_optim/blob/main/CODE_OF_CONDUCT.md
 
 ## Getting Started
 
 ```bash
 # Clone and set up
-git clone https://github.com/TheochemUI/gpridge.git
+git clone https://github.com/TheochemUI/gpr_optim.git
 cd gpr_optim
 pixi shell
 
@@ -42,7 +42,7 @@ uvx prek install
 
 Push to your fork and [submit a pull request][pr].
 
-[pr]: https://github.com/TheochemUI/gpridge/compare
+[pr]: https://github.com/TheochemUI/gpr_optim/compare
 
 At this point you're waiting on us. We like to at least comment on pull requests
 within four business days (and, typically, three business days). We may suggest
