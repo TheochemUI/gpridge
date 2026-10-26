@@ -230,6 +230,8 @@ public:
      * n_pt)
      * @param dist         matrix including the distances between
      * configurations C and C' (n1 x n2)
+     * @param take_sqrt    Return distances when true and squared distances
+     * otherwise
      *
      * @note x2-dependent inverse distances are pre-computed before the x1
      *       loop to avoid redundant coordinate extractions.  Frozen atom

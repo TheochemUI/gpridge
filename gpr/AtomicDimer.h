@@ -843,7 +843,7 @@ public:
      *
      * @param cell_dimensions Dimensions of the cell in EON 9 element format
      * @param mid_point The point on which to obtain the potential
-     * @param T The potential object pointer
+     * @param potential The potential wrapper used for the evaluation
      */
     void callGeneralPotentialFromEON(
         const gpr::vector3_reg (&cell_dimensions)[3],
@@ -867,8 +867,8 @@ public:
     /**
      * @brief Rotational convergence test
      *
-     * @param orient The orientation coordinates
-     * @param stop_criteria The final convergence threshold
+     * @param orient Current dimer orientation
+     * @param middle_point Current midpoint observation, including its gradient
      * @returns \e true if rotational convergence is reached
      */
     bool isRotationalConvergenceReached(const gpr::Coord& orient,
@@ -987,6 +987,8 @@ private:
     /**
      * @brief Evaluate accurate energy and force at image 1 of the dimer.
      *
+     * @param obs Image-1 observation to evaluate and possibly append.
+     * @param general_potential Physical potential used for the evaluation.
      * @param apply_emd_dedup When true (the default, used for the
      * per-phase midpoint oracle), the freshly oracled row is appended
      * to ~all_obs~ only if it is EMD-distinct from every existing
