@@ -16,7 +16,8 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-IGNORED = {".gitignore", "README.md", "template.md"}
+# towncrier also skips placeholder files such as .gitkeep.
+IGNORED = {".gitignore", ".gitkeep", ".keep", "README.md", "template.md"}
 
 
 def tracked_files() -> list[str]:
