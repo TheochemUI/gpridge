@@ -139,12 +139,17 @@ int main()
                     tangent = low * plus + high * minus;
             }
             tangent.normalize();
-            const double hbar = .7, xi = std::sqrt(2 * energies[1]) / hbar,
-                         spring = 2.;
+            // Momenta at every image, the endpoints included: the trapezoid
+            // action sum_j hbar (xi_j + xi_{j+1}) L_j / 2 differentiates to
+            // averaged momenta on each chord.
+            const double hbar = .7, spring = 2.;
+            const double xiLeft = std::sqrt(2 * energies[0]) / hbar,
+                         xi = std::sqrt(2 * energies[1]) / hbar,
+                         xiRight = std::sqrt(2 * energies[2]) / hbar;
             const V descent = -.5 * (minus.norm() + plus.norm()) /
                                   (hbar * hbar * xi) * gradient -
-                              .5 * xi * minus.normalized() +
-                              .5 * xi * plus.normalized();
+                              .5 * (xi + xiLeft) * minus.normalized() +
+                              .5 * (xiRight + xi) * plus.normalized();
             const V expected = descent - descent.dot(tangent) * tangent +
                                spring * (plus.norm() - minus.norm()) * tangent;
             const auto evaluated =
