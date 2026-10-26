@@ -190,6 +190,8 @@ struct ExactSelectiveModel {
     using Variance = LineIntegralGPModel::PointVariance;
     std::vector<V> owned;
     std::vector<PotentialEvaluation> nativeValues;
+    // False models a surrogate that keeps no reusable native rows.
+    bool reusesNative = true;
     static PotentialEvaluation value(const V& q)
     {
         V gradient = V::Zero(q.size());
@@ -227,6 +229,7 @@ struct ExactSelectiveModel {
     }
     bool nativeObservation(const V& point, PotentialEvaluation& value) const
     {
+        if (!reusesNative) return false;
         for (std::size_t index = 0; index < owned.size(); ++index) {
             if ((owned[index] - point).norm() < 1e-12) {
                 value = nativeValues[index];
@@ -236,10 +239,11 @@ struct ExactSelectiveModel {
         return false;
     }
 };
-void selectiveEndpointProjection()
+void selectiveEndpointProjection(bool reusesNative)
 {
     std::vector<V> initial{point(-.8), point(0), point(.8)};
     ExactSelectiveModel model;
+    model.reusesNative = reusesNative;
     std::size_t nativeGradientCalls = 0;
     LineIntegralNEBOptions path;
     path.energy = 0.;
@@ -272,9 +276,17 @@ void selectiveEndpointProjection()
               std::abs(result.native.path.back()[0] - 1) < 1e-10,
           "Native endpoint gradients project both trial endpoints to the "
           "turning surface");
-    check(
-        nativeGradientCalls == 10 && result.fullBandValidations == 1,
-        "Two capped endpoint updates precede one full-band native acceptance");
+    // Three initial calls, then two capped updates of each endpoint. The
+    // accepted band sits on those measured points, so a model that archives
+    // them validates without new calls; one that does not re-measures all
+    // three.
+    check(result.fullBandValidations == 1 &&
+              result.native.evaluations == nativeGradientCalls,
+          "One full-band native acceptance, every native call counted");
+    check(nativeGradientCalls == (reusesNative ? 7u : 10u),
+          reusesNative
+              ? "Full-band acceptance reuses archived native observations"
+              : "Full-band acceptance measures points with no archived row");
 }
 }  // namespace
 
@@ -285,7 +297,8 @@ int main()
         ringResidual();
         quadrature();
         stopping();
-        selectiveEndpointProjection();
+        selectiveEndpointProjection(true);
+        selectiveEndpointProjection(false);
         std::cout << checks << " spatial benchmark diagnostics checks\n";
         return 0;
     } catch (const std::exception& error) {
