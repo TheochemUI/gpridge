@@ -24,27 +24,31 @@
 namespace dimer {
 
 /**
- * @brief Projects rigid-body translations and rotations out of a Cartesian
- * step vector using classical Gram-Schmidt.
+ * @brief Build an orthonormal basis for rigid-body translations and rotations.
  *
  * This function constructs a basis for the 3 translational and 3 rotational
  * degrees of freedom. It then orthonormalizes that basis with classical
  * Gram-Schmidt, dropping any vector whose residual norm is at most 1e-9
- * (linear molecules lose one rotation). Finally, it subtracts the
- * component of the step vector that lies within this subspace.
+ * (linear molecules lose one rotation). Periodic systems use translations
+ * only.
  *
  * @param R The current atomic coordinates, used to define the rotational
  * basis.
- * @param step The 3N-dimensional optimization step vector to be modified
- * in-place.
- * @return The L2 norm of the rotational/translational component that was
- * removed.
+ * @param rotations Include rotational directions for non-periodic systems.
+ * @return Orthonormal rigid-motion directions as columns.
  */
 /// Orthonormal Cartesian symmetry directions as contiguous columns.
 /// Periodic systems request translations only; linear molecules lose one
 /// rotation.
 Eigen::MatrixXd rigid_motion_basis(const gpr::Coord& R, bool rotations = true);
 
+/**
+ * @brief Project rigid-body motion out of a Cartesian optimization step.
+ *
+ * @param R Current atomic coordinates defining the rigid-motion basis.
+ * @param step The 3N-dimensional optimization step, modified in place.
+ * @return L2 norm of the rigid-motion component removed from the step.
+ */
 double project_out_rot_trans_with_feedback(const gpr::Coord& R,
                                            Eigen::VectorXd& step);
 
@@ -393,7 +397,8 @@ public:
      *
      * @param potential Potential type.
      * @param gpr_model Pointer to the GPR model (or nullptr).
-     * @param dtheta_obs Observed energy and gradients.
+     * @param image1 Observation to populate with the selected potential's
+     *               energy and gradient.
      */
     void calculatePotential(const uint8_t potential,
                             gpr::GaussianProcessRegression* gpr_model,
@@ -408,11 +413,13 @@ public:
     /**
      * @brief Calculate optimal Rotation angle.
      *
-     * @param F_rot Rotational force acting on image 1 of the dimer.
-     * @param orient_rot Orientation of the rotation on image 1 of the dimer.
+     * @param F_rot_omega_est Rotational force measured at the estimated angle.
+     * @param orient_rot_omega_est Dimer direction at the estimated angle.
      * @param F_rot_oriented Oriented rotational force acting on image 1 of the
      * dimer.
      * @param omega_est Estimated optimal Rotation angle.
+     * @param a1 Output coefficient of the fitted angle equation.
+     * @param b1 Output coefficient of the fitted angle equation.
      * @return Optimal Rotation angle.
      */
     double calculateRotationAngle(const gpr::Coord& F_rot_omega_est,
@@ -439,7 +446,7 @@ public:
      * @param orient Old orientation vector.
      * @param orient_rot Old rotation direction.
      * @param omega Rotation angle.
-     * @param orient_new New rotation direction.
+     * @param orient_rot_new New rotation direction.
      */
     void calculateRotationDirection(const gpr::Coord& orient,
                                     const gpr::Coord orient_rot,
