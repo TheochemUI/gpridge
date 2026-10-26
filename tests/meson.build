@@ -140,11 +140,25 @@ quantum_standalone = [
     ['twisted_constraints', 'TwistedConstraintNewtonTest.cpp'],
     ['midpoint_action', 'MidpointTaylorActionTest.cpp'],
 ]
+nlohmann_json_dep = dependency(
+    'nlohmann_json',
+    method: 'cmake',
+    modules: ['nlohmann_json::nlohmann_json'],
+    required: true,
+)
 foreach quantum_case : quantum_standalone
+    quantum_case_deps = [gpr_optim_dep]
+    if quantum_case[0] in [
+        'nwchem_native_cache',
+        'reference_force_gradient',
+        'reference_force_gradient_gle',
+    ]
+        quantum_case_deps += [nlohmann_json_dep]
+    endif
     quantum_executable = executable(
         'test_quantum_' + quantum_case[0],
         'gpr/quantum/' + quantum_case[1],
-        dependencies: gpr_optim_dep,
+        dependencies: quantum_case_deps,
         include_directories: gpr_optim_incdirs,
         cpp_args: test_args,
     )
