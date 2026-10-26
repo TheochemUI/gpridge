@@ -78,7 +78,9 @@ gpr::InputParameters makeTwoAtomGPParams()
     params.prior_nu.value = 20;
     params.prior_s2.value = 1;
     params.optimization_alg.value = "SCG_opt";
-    params.max_iter.value = 1;
+    // The hyperparameter fit honours this limit; the goldens record fits run
+    // to convergence, as the production 400 allows.
+    params.max_iter.value = 400;
     params.tolerance_func.value = 1e-3;
     params.tolerance_sol.value = 1e-3;
     params.lambda_limit.value = 1e16;
