@@ -271,6 +271,42 @@ TEST(GPNEBTest, FrozenEnvironmentUsesEveryImageAndInvalidatesLocalFactors)
     EXPECT_EQ(session.training_obs.G, retained.G);
 }
 
+TEST(GPNEBTest, FrozenEnvironmentPersistsInactiveCloneCleanupWithoutRefit)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](auto& params, auto& atoms) {
+        params = makeTwoAtomGPParams();
+        params.actdist_fro.value = 2;
+        params.nn_frozen.value = 1;
+        params.nn_auto.value = 0;
+        atoms.positions.resize(1, 9);
+        atoms.positions << 0, 0, 0, 1, 0, 0, 10, 0, 0;
+        atoms.is_frozen.resize(1, 3);
+        atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+        atoms.type.resize(1, 3);
+        atoms.type.setZero();
+        gpr::io::initializeAtomsConfiguration(atoms.positions, params,
+                                              {{"Pt", 0}}, atoms);
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        ASSERT_EQ(atoms.atoms_froz_inactive.type.size(), 1);
+        gpr::coord::set(atoms.atoms_froz_inactive.positions, 0, 0,
+                        {0.0, 0.0, 0.0});
+    };
+    session.initialise();
+    ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+    ASSERT_EQ(session.atoms_config.atoms_froz_inactive.type.size(), 1);
+    const auto revision = session.globalModelSurrogateRevision();
+
+    gpr::Coord band(1, 3);
+    band << 0, 0, 0;
+    EXPECT_FALSE(session.updateFrozenEnvironment(band));
+
+    EXPECT_EQ(session.atoms_config.atoms_froz_inactive.type.size(), 0);
+    EXPECT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
+    EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0), 1);
+    EXPECT_EQ(session.globalModelSurrogateRevision(), revision);
+}
+
 TEST(GPNEBTest, FrozenEnvironmentRefreshRetainsExplicitOpenAxes)
 {
     gpr::neb::ActiveLearningSession session;
