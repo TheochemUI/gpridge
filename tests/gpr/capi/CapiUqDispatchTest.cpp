@@ -77,8 +77,8 @@ TEST(CapiUqDispatch, VersionMatchesMesonProjectVersion)
     if (expected.empty()) GTEST_SKIP() << "meson.build not at source root";
     int major = -1, minor = -1, patch = -1;
     gpr_version_components(&major, &minor, &patch);
-    EXPECT_EQ(std::to_string(major) + "." + std::to_string(minor) + "."
-                  + std::to_string(patch),
+    EXPECT_EQ(std::to_string(major) + "." + std::to_string(minor) + "." +
+                  std::to_string(patch),
               expected);
     EXPECT_STREQ(gpr_version(), expected.c_str());
     // GPR_UQ_LAPLACE_SLICE and use_delta_method arrived in 0.3.0;
@@ -267,8 +267,10 @@ TEST(CapiUqDispatch, CMakeListsMatchesMesonLibraryVersionAndSources)
     if (src.empty()) GTEST_SKIP() << "CMakeLists.txt not at source root";
     const std::string version = mesonProjectVersion();
     ASSERT_FALSE(version.empty()) << "meson.build not at source root";
-    EXPECT_NE(src.find("project(gpr_optim VERSION " + version + " "), std::string::npos)
-        << "CMakeLists.txt project() version differs from meson.build " << version;
+    EXPECT_NE(src.find("project(gpr_optim VERSION " + version + " "),
+              std::string::npos)
+        << "CMakeLists.txt project() version differs from meson.build "
+        << version;
     EXPECT_NE(src.find("gpr/ml/gp/Predict.cpp"), std::string::npos);
     EXPECT_NE(src.find("gpr/neb/OCINEBController.cpp"), std::string::npos);
     EXPECT_NE(src.find("gpr/neb/oie/AcquisitionPolicy.cpp"), std::string::npos);
