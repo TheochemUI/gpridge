@@ -35,6 +35,8 @@ namespace neb {
  *
  * @param x Flat positions [x1,y1,z1,x2,y2,z2,...], size 3*n_atoms
  * @param n_atoms Number of atoms
+ * @param cell Optional periodic cell in row-major order; nullptr uses
+ *             non-periodic distances
  * @return n_atoms x n_atoms symmetric distance matrix
  */
 Eigen::MatrixXd pairwiseDistances(const Eigen::VectorXd& x, int n_atoms,
@@ -48,6 +50,8 @@ Eigen::MatrixXd pairwiseDistances(const Eigen::VectorXd& x, int n_atoms,
  * @param x Flat positions
  * @param d_target Target distance matrix
  * @param n_atoms Number of atoms
+ * @param cell Optional periodic cell in row-major order; nullptr uses
+ *             non-periodic distances
  * @return IDPP energy
  */
 double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
@@ -59,6 +63,9 @@ double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
  * @param x Flat positions
  * @param d_target Target distance matrix
  * @param n_atoms Number of atoms
+ * @param weighted Whether to apply the inverse-fourth-power distance weight
+ * @param cell Optional periodic cell in row-major order; nullptr uses
+ *             non-periodic distances
  * @return IDPP gradient, same size as x
  */
 Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
