@@ -151,10 +151,10 @@ struct ExactSelectiveModel {
     void addNativeObservations(const std::vector<V>& points,
                                const std::vector<PotentialEvaluation>& values)
     {
-        if(points.size()!=values.size())
+        if (points.size() != values.size())
             throw std::invalid_argument("Native point and value counts differ");
-        owned.insert(owned.end(),points.begin(),points.end());
-        nativeValues.insert(nativeValues.end(),values.begin(),values.end());
+        owned.insert(owned.end(), points.begin(), points.end());
+        nativeValues.insert(nativeValues.end(), values.begin(), values.end());
     }
     void fitArchivedBand(const std::vector<V>&,const std::vector<V>&,std::size_t) {}
     std::vector<PotentialEvaluation> evaluate(const std::vector<V>& points)
@@ -169,11 +169,11 @@ struct ExactSelectiveModel {
     {
         return std::any_of(owned.begin(),owned.end(),[&](const V& q){return (q-point).norm()<1e-12;});
     }
-    bool nativeObservation(const V& point,PotentialEvaluation& value) const
+    bool nativeObservation(const V& point, PotentialEvaluation& value) const
     {
-        for(std::size_t index=0;index<owned.size();++index) {
-            if((owned[index]-point).norm()<1e-12) {
-                value=nativeValues[index];
+        for (std::size_t index = 0; index < owned.size(); ++index) {
+            if ((owned[index] - point).norm() < 1e-12) {
+                value = nativeValues[index];
                 return true;
             }
         }
