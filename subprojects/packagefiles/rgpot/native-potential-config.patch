@@ -12,7 +12,7 @@ index 021d2c0c..0596b455 100644
  
    [[nodiscard]] const UmaConfig &config() const noexcept { return m_config; }
 diff --git a/CppCore/rgpot/rpc/Potentials.capnp b/CppCore/rgpot/rpc/Potentials.capnp
-index cc629498..169ab044 100644
+index cc629498..a8a53842 100644
 --- a/CppCore/rgpot/rpc/Potentials.capnp
 +++ b/CppCore/rgpot/rpc/Potentials.capnp
 @@ -1974,6 +1974,13 @@ struct MetatomicParams {
@@ -37,21 +37,15 @@ index cc629498..169ab044 100644
  }
  
  # @struct GprParams
-@@ -2534,17 +2542,74 @@ struct PotSpec {
+@@ -2499,38 +2507,90 @@ struct NWChemCdftSpec {
    }
  }
  
--# @struct PotentialConfig
--# @brief **rgpot user parameters (extensible, in/out via Cap'n Proto only).**
+-# @struct ExprTerm
+-# @brief One named child in an ExprParams composition tree.
 -#
--# This is the single user-facing options carrier for rgpot: pass in to configure
--# a live Potential (RPC `configure` or in-process apply), and/or round-trip out
--# when a backend supports get. One schema for wire + embed - no parallel
--# TOML/JSON/YAML option files for backends.
--#
--# Tagged union: exactly one backend's options (or none). Add new arms as new
--# potentials gain runtime knobs (e.g. metatomic @2 :MetatomicParams).
--# `calculate` geometry stays on ForceInput; this struct is method/backend setup only.
+-# `name` is the Lepton identifier used in ExprParams.expression.
+-# `pot` is a PotSpec so a child may itself be an expression.
 +# Native constructor settings use the same defaults as rgpot's C++ configs.
 +# Geometry, species and units remain on ForceInput.
 +struct LennardJonesParams {
@@ -120,10 +114,40 @@ index cc629498..169ab044 100644
 +  nwchemRoot @5 :Text;
 +}
 +
- struct PotentialConfig {
++# A named term may contain another expression or a configured leaf.
+ struct ExprTerm {
+   name @0 :Text;
+   pot @1 :PotSpec;
+ }
+ 
+-# @struct ExprParams
+-# @brief Recursive PES algebra for RPC/config. Not a PotentialConfig arm.
+-#
+-# The C++ ExprPot constructor (expression string plus named
+-# unique_ptr<PotentialBase> children) is the first-slice API.
+-# This tree names the same composition on the wire (e.g. "0.5*lj + d3")
+-# without a flat scale list. Leaf PotSpec arms land when those pots
+-# grow config structs; do not invent dummy leaves.
+ struct ExprParams {
+   expression @0 :Text;
+   terms @1 :List(ExprTerm);
+ }
+ 
+-# @struct PotSpec
+-# @brief Recursive potential tree used only for composition.
+-#
+-# Not a PotentialConfig arm. PotentialConfig stays a single-backend
+-# configure union (none / nwchem / cpmd / metatomic).
+ struct PotSpec {
    union {
-     none      @0 :Void;         # No backend-specific options (or no-op configure).
-@@ -2552,8 +2617,17 @@ struct PotentialConfig {
+     expr @0 :ExprParams;
+-    none @1 :Void; # Empty node. Leaf arms land when those pots grow config structs.
++    none @1 :Void;
++    potential @2 :PotentialSpec;
+   }
+ }
+ 
+@@ -2552,8 +2612,17 @@ struct PotentialConfig {
      cpmd      @2 :CPMDParams;   # CPMDPot / potserv ... OpenCPMD
      metatomic @4 :MetatomicParams; # MetatomicPot (torch ML models)
      lammps    @5 :LammpsParams;    # lammpc dynlib shim (LAMMPS library API)
@@ -144,7 +168,7 @@ index cc629498..169ab044 100644
    # Normalized overlay applied BEFORE the native arm; native settings win.
    common @3 :CommonMethodSpec;
 diff --git a/rgpot-core/schema/Potentials.capnp b/rgpot-core/schema/Potentials.capnp
-index cc629498..169ab044 100644
+index cc629498..a8a53842 100644
 --- a/rgpot-core/schema/Potentials.capnp
 +++ b/rgpot-core/schema/Potentials.capnp
 @@ -1974,6 +1974,13 @@ struct MetatomicParams {
@@ -169,21 +193,15 @@ index cc629498..169ab044 100644
  }
  
  # @struct GprParams
-@@ -2534,17 +2542,74 @@ struct PotSpec {
+@@ -2499,38 +2507,90 @@ struct NWChemCdftSpec {
    }
  }
  
--# @struct PotentialConfig
--# @brief **rgpot user parameters (extensible, in/out via Cap'n Proto only).**
+-# @struct ExprTerm
+-# @brief One named child in an ExprParams composition tree.
 -#
--# This is the single user-facing options carrier for rgpot: pass in to configure
--# a live Potential (RPC `configure` or in-process apply), and/or round-trip out
--# when a backend supports get. One schema for wire + embed - no parallel
--# TOML/JSON/YAML option files for backends.
--#
--# Tagged union: exactly one backend's options (or none). Add new arms as new
--# potentials gain runtime knobs (e.g. metatomic @2 :MetatomicParams).
--# `calculate` geometry stays on ForceInput; this struct is method/backend setup only.
+-# `name` is the Lepton identifier used in ExprParams.expression.
+-# `pot` is a PotSpec so a child may itself be an expression.
 +# Native constructor settings use the same defaults as rgpot's C++ configs.
 +# Geometry, species and units remain on ForceInput.
 +struct LennardJonesParams {
@@ -252,10 +270,40 @@ index cc629498..169ab044 100644
 +  nwchemRoot @5 :Text;
 +}
 +
- struct PotentialConfig {
++# A named term may contain another expression or a configured leaf.
+ struct ExprTerm {
+   name @0 :Text;
+   pot @1 :PotSpec;
+ }
+ 
+-# @struct ExprParams
+-# @brief Recursive PES algebra for RPC/config. Not a PotentialConfig arm.
+-#
+-# The C++ ExprPot constructor (expression string plus named
+-# unique_ptr<PotentialBase> children) is the first-slice API.
+-# This tree names the same composition on the wire (e.g. "0.5*lj + d3")
+-# without a flat scale list. Leaf PotSpec arms land when those pots
+-# grow config structs; do not invent dummy leaves.
+ struct ExprParams {
+   expression @0 :Text;
+   terms @1 :List(ExprTerm);
+ }
+ 
+-# @struct PotSpec
+-# @brief Recursive potential tree used only for composition.
+-#
+-# Not a PotentialConfig arm. PotentialConfig stays a single-backend
+-# configure union (none / nwchem / cpmd / metatomic).
+ struct PotSpec {
    union {
-     none      @0 :Void;         # No backend-specific options (or no-op configure).
-@@ -2552,8 +2617,17 @@ struct PotentialConfig {
+     expr @0 :ExprParams;
+-    none @1 :Void; # Empty node. Leaf arms land when those pots grow config structs.
++    none @1 :Void;
++    potential @2 :PotentialSpec;
+   }
+ }
+ 
+@@ -2552,8 +2612,17 @@ struct PotentialConfig {
      cpmd      @2 :CPMDParams;   # CPMDPot / potserv ... OpenCPMD
      metatomic @4 :MetatomicParams; # MetatomicPot (torch ML models)
      lammps    @5 :LammpsParams;    # lammpc dynlib shim (LAMMPS library API)
