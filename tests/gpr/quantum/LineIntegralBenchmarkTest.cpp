@@ -174,8 +174,12 @@ void stopping()
     path.state = evaluateLineIntegralNEB(path.path, path.native, 0.);
     path.state.force.front().setZero();
     path.state.force.back().setZero();
-    for (std::size_t j = 1; j + 1 < path.path.size(); ++j)
+    // Purely transverse forces: the state's transverse sum is theirs.
+    path.state.transverseForceSum = 0.;
+    for (std::size_t j = 1; j + 1 < path.path.size(); ++j) {
         path.state.force[j] = point(0, .0007);
+        path.state.transverseForceSum += path.state.force[j].norm();
+    }
     const auto residual = bench::spatialResiduals(path);
     check(residual.interiorMaximum < 1e-3 && residual.endpointMaximum == 0 &&
               residual.transverseSum > 5e-3 && !residual.satisfies(),
