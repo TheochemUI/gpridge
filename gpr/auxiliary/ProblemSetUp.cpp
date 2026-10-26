@@ -116,8 +116,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
     std::vector<int> activated_atoms(inactive_atoms->positions.cols() / 3,
                                      EMPTY);
     std::vector<gpr::Index_t> activated_atomtypes;  // auxiliary vector
-    bool new_active_atoms =
-        false;  // Indicator of occurrence of new active frozen atoms
+    bool active_set_changed = false;
 
     //!> We let it go on if all atoms are moving. If frozen atoms exist, some
     //! of them must be either active or inactive: all of them already active
@@ -134,7 +133,10 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
     // frozen atoms. If such a clone exists - remove it from the set of inactive
     // frozen atoms. We are checking atoms by calculating the distance between
     // them.
+    const gpr::Index_t n_active_before_cleanup =
+        static_cast<gpr::Index_t>(active_atoms->type.size());
     removeDuplicatedAtoms(*moving_atoms, *active_atoms, *inactive_atoms);
+    active_set_changed = active_atoms->type.size() != n_active_before_cleanup;
 
     // Keep a fixed number of frozen atoms nearest to any moving atom in R.
     // Membership changes require re-featuring the stored observations, even
@@ -146,7 +148,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
         const gpr::Index_t n_inact = static_cast<gpr::Index_t>(
             gpr::coord::numPoints(inactive_atoms->positions));
         const gpr::Index_t pool = n_act_old + n_inact;
-        if (pool == 0) return false;
+        if (pool == 0) return active_set_changed;
 
         // Snapshot the pooled frozen atoms (active first, then inactive)
         // before any resize zeroes the buffers.
@@ -184,7 +186,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
         // The active set is unchanged iff exactly the previously-active atoms
         // (pool indices [0, n_act_old)) are reselected; any chosen index >=
         // n_act_old means a previously-inactive atom entered.
-        bool changed = (n_new_act != n_act_old);
+        bool changed = active_set_changed || (n_new_act != n_act_old);
         for (gpr::Index_t r = 0; r < n_new_act && !changed; ++r)
             if (order[r] >= n_act_old) changed = true;
 
@@ -315,17 +317,17 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
                     }
                 }
 
-                new_active_atoms = true;
+                active_set_changed = true;
             }
         } else {
             // Activate all inactive frozen atoms
-            new_active_atoms = true;
+            active_set_changed = true;
             atoms_config.atoms_froz_active = atoms_config.atoms_froz_inactive;
             inactive_atoms->clear();
         }
 
         // Activate new pairtypes if necessary
-        if (new_active_atoms) {
+        if (active_set_changed) {
             // Get unique indices from `atoms_config.atomtype_mov`.
             std::set<gpr::Index_t> unique_atomtype_mov(
                 moving_atoms->type.data(),
@@ -426,10 +428,10 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
             }
             std::cout << "\n Evicted " << evict.size() << " frozen atoms; "
                       << keep.size() << " remain active\n";
-            new_active_atoms = true;  // active set changed -> refresh the GP
+            active_set_changed = true;
         }
     }
-    return new_active_atoms;
+    return active_set_changed;
 }
 
 void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,
