@@ -53,8 +53,8 @@
     evaluation modes, plus local dimer saddle refinement
 -   Standalone `GaussianProcessRegression` for joint energy/force prediction;
     the high-level Python API can reuse the same GP across NEB and dimer stages
--   Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
-    C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
+-   Pluggable linear algebra backends (Eigen, CHOLMOD, OpenBLAS, KokkosKernels,
+    cuSOLVER, C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
 -   Python bindings via [nanobind](https://github.com/wjakob/nanobind) with
     [ASE](https://wiki.fysik.dtu.dk/ase/) calculator integration
 -   C and Fortran APIs for embedding searches in existing scientific programs
@@ -305,12 +305,15 @@ trainable GP and an ASE calculator:
 
 ## Linear Algebra Backends
 
-The 7 hot-path linear algebra operations (Cholesky, triangular solves, inverse,
-trace-product, log-determinant) are abstracted behind `gpr::linalg` free
-functions so that different backends can be compared without modifying the GPR
-core.  Select one at configure time:
+The nine dense linear-algebra functions used by the GPR core are abstracted
+behind `gpr::linalg`: Cholesky factorization; forward and backward vector and
+matrix solves; a forward matrix solve that returns columnwise squared norms;
+the Cholesky inverse; trace product; and half log-determinant. This lets
+backends be compared without modifying the GPR core. Select one at configure
+time:
 
     meson setup builddir -Dlinalg_backend=eigen      # default -- Eigen (+ OpenBLAS via -Duse_openblas=true; UMA/metatomic static-includes libopenblas.a, hides cblas_*, and drops libira DT_NEEDED libopenblas so torch AOTI keeps cblas_sgemm_batch)
+    meson setup builddir -Dlinalg_backend=cholmod    # CHOLMOD + Eigen
     meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
     meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels -- portable CPU/GPU
     meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS -- NVIDIA GPU
@@ -339,6 +342,12 @@ core.  Select one at configure time:
 <td class="org-left"><code>eigen</code></td>
 <td class="org-left"><code>EigenBackend.h</code></td>
 <td class="org-left">Eigen (optionally OpenBLAS)</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>cholmod</code></td>
+<td class="org-left"><code>CholmodBackend.h</code></td>
+<td class="org-left">CHOLMOD + Eigen</td>
 </tr>
 
 <tr>
@@ -373,10 +382,13 @@ core.  Select one at configure time:
 </tbody>
 </table>
 
-All backends operate on the existing `EigenMatrix` (ColMajor) data type.  GPU
-backends copy data to device, compute, and copy back.  The distributed backends
-(`scalapack`, `slate`) activate MPI automatically (`-Duse_mpi=true`) and each
-rank sets BLAS to one thread by default.
+All backends operate on the existing `EigenMatrix` (ColMajor) data type.
+Data movement depends on the backend and operation. Kokkos GPU paths deep-copy
+Eigen buffers to device memory and back. cuSOLVER reuses device-buffer capacity,
+but its dense factor and solve functions upload the supplied Eigen operands;
+the GPR matrices are not resident on the GPU across those calls. The
+distributed backends (`scalapack`, `slate`) activate MPI automatically
+(`-Duse_mpi=true`) and each rank sets BLAS to one thread by default.
 
 
 <a id="sec:docs"></a>

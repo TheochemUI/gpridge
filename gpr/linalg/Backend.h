@@ -24,7 +24,10 @@
  *
  * All backends operate on @c EigenMatrix (ColMajor) and
  * @c Eigen::VectorXd — the data type used throughout the GPR core.
- * GPU backends copy data to device, compute, and copy back.
+ * Data movement depends on the backend and operation. Kokkos GPU paths copy
+ * Eigen buffers to device memory and back. cuSOLVER reuses device-buffer
+ * capacity, but its dense factor and solve functions upload the supplied Eigen
+ * operands for each call.
  *
  * @see EigenBackend.h, StdParBackend.h, KokkosBackend.h, CusolverBackend.h
  */
