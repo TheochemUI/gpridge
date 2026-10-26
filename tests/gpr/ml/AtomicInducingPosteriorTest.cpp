@@ -6,12 +6,12 @@
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <future>
-#include <cstdlib>
-#include <string>
 #include <limits>
 #include <numbers>
+#include <string>
 
 #include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/ml/AtomicInducingPosterior.h"
@@ -256,8 +256,8 @@ TEST(AtomicInducingPosteriorTest, EnergyMarginalUsesOnlyValuesAndKeepsAllRows)
     model.calculateVariance(joint);
     expectNear(energy, joint.E, 1e-11);
     const auto dense = denseReference(data, theta, positions, 1e-5);
-    const Matrix expected = dense.covariance.diagonal()
-                                .head(positions.rows()).transpose();
+    const Matrix expected =
+        dense.covariance.diagonal().head(positions.rows()).transpose();
     expectNear(energy, expected);
 
     // Preparing without a values descriptor clears the optional query route.
@@ -322,7 +322,8 @@ TEST(AtomicInducingPosteriorTest, EnergyMarginalRejectsInvalidValuesAndState)
         return result;
     };
     AtomicInducingPosterior model;
-    model.prepare(observations(), descriptor, basis(), 0.0, std::nullopt, values);
+    model.prepare(observations(), descriptor, basis(), 0.0, std::nullopt,
+                  values);
     Vector theta = parameters(model);
     ASSERT_TRUE(model.fit(theta));
     Eigen::RowVectorXd energy;
@@ -542,7 +543,8 @@ TEST(AtomicInducingPosteriorTest, PendingEvaluationCannotSurviveStateChanges)
     EXPECT_TRUE(cached.fit(theta));
 }
 
-TEST(AtomicInducingPosteriorTest, ConcurrentLocalEvaluationsKeepIndependentResults)
+TEST(AtomicInducingPosteriorTest,
+     ConcurrentLocalEvaluationsKeepIndependentResults)
 {
     AtomicInducingPosterior model;
     model.prepare(observations(), descriptor, basis());
@@ -551,12 +553,10 @@ TEST(AtomicInducingPosteriorTest, ConcurrentLocalEvaluationsKeepIndependentResul
     other(1) += 0.2;
     const auto expected = model.evaluate(theta);
     const auto expected_other = model.evaluate(other);
-    auto first = std::async(std::launch::async, [&model, theta] {
-        return model.evaluate(theta);
-    });
-    auto second = std::async(std::launch::async, [&model, other] {
-        return model.evaluate(other);
-    });
+    auto first = std::async(std::launch::async,
+                            [&model, theta] { return model.evaluate(theta); });
+    auto second = std::async(std::launch::async,
+                             [&model, other] { return model.evaluate(other); });
     const auto actual = first.get(), actual_other = second.get();
     EXPECT_NEAR(actual.value, expected.value, 1e-12);
     EXPECT_NEAR(actual_other.value, expected_other.value, 1e-12);
@@ -843,10 +843,11 @@ TEST(AtomicInducingPosteriorTest, LatentEnergyCentersDoNotEraseUnresolvedForces)
     }
 }
 
-TEST(AtomicInducingPosteriorTest, CancelingEnvironmentJacobiansRetainZeroVariance)
+TEST(AtomicInducingPosteriorTest,
+     CancelingEnvironmentJacobiansRetainZeroVariance)
 {
-    const std::vector<std::vector<double>> cases{
-        {1.0, 2.0, -3.0}, {1.0, 2.0, -1.0, -2.0}};
+    const std::vector<std::vector<double>> cases{{1.0, 2.0, -3.0},
+                                                 {1.0, 2.0, -1.0, -2.0}};
     for (const auto& coefficients: cases)
         for (const double requested_length: {0.003, 0.001}) {
             const auto linear = [coefficients](const Vector& x) {
@@ -881,8 +882,7 @@ TEST(AtomicInducingPosteriorTest, CancelingEnvironmentJacobiansRetainZeroVarianc
             EXPECT_NEAR(covariance(1, 1), 0.0, 1e-14);
             Vector weights(2);
             weights << 0.0, 1.0;
-            EXPECT_NEAR(model.functionalVariance(query.R, weights), 0.0,
-                        1e-14);
+            EXPECT_NEAR(model.functionalVariance(query.R, weights), 0.0, 1e-14);
 
             // Distinct neighboring environments also use the same contraction;
             // the scalar analytic kernel supplies an independent posterior.
@@ -894,7 +894,7 @@ TEST(AtomicInducingPosteriorTest, CancelingEnvironmentJacobiansRetainZeroVarianc
             for (const long double a: coefficients) {
                 const long double feature = a * x;
                 cross -= inverse * feature * a *
-                    std::exp(-0.5L * inverse * feature * feature);
+                         std::exp(-0.5L * inverse * feature * feature);
                 for (const long double b: coefficients) {
                     const long double delta = (a - b) * x;
                     const long double distance = inverse * delta * delta;
@@ -905,8 +905,8 @@ TEST(AtomicInducingPosteriorTest, CancelingEnvironmentJacobiansRetainZeroVarianc
             const long double atoms = coefficients.size();
             const long double system =
                 1.0L + atoms * atoms / std::exp(theta(2));
-            const double expected =
-                static_cast<double>(prior + cross * cross * (1.0L / system - 1.0L));
+            const double expected = static_cast<double>(
+                prior + cross * cross * (1.0L / system - 1.0L));
             ASSERT_GT(expected, 0.0);
             model.calculateVariance(query);
             const double tolerance = 2e-10 * std::max(1.0, expected);
@@ -1009,8 +1009,10 @@ TEST(AtomicInducingPosteriorTest, PredictionArithmeticMatchesDenseConditioning)
         }
         ~RestoreMode()
         {
-            if (original) setenv("GPR_PREDICT_SUM", original->c_str(), 1);
-            else unsetenv("GPR_PREDICT_SUM");
+            if (original)
+                setenv("GPR_PREDICT_SUM", original->c_str(), 1);
+            else
+                unsetenv("GPR_PREDICT_SUM");
         }
     } restore;
     AtomicInducingPosterior model;
@@ -1039,14 +1041,17 @@ TEST(AtomicInducingPosteriorTest, CartesianStencilScaleUsesFittedAtomicLengths)
     const auto environment = descriptor(position);
     double expected = 0.0;
     for (std::size_t atom = 0; atom < environment.jacobians.size(); ++atom) {
-        const double length = environment.atomic_numbers[atom] == 29 ? 0.75 : 1.1;
-        expected = std::max(expected, environment.jacobians[atom].norm() / length);
+        const double length =
+            environment.atomic_numbers[atom] == 29 ? 0.75 : 1.1;
+        expected =
+            std::max(expected, environment.jacobians[atom].norm() / length);
     }
     EXPECT_GT(expected, 0.0);
     EXPECT_NEAR(model.inverseCartesianLengthScale(position), expected, 1e-13);
     theta.segment(1, 2).array() += std::log(3.0);
     ASSERT_TRUE(model.fit(theta));
-    EXPECT_NEAR(model.inverseCartesianLengthScale(position), expected / 3.0, 1e-13);
+    EXPECT_NEAR(model.inverseCartesianLengthScale(position), expected / 3.0,
+                1e-13);
     model.invalidate();
     EXPECT_THROW(model.inverseCartesianLengthScale(position), std::logic_error);
 }
@@ -1142,7 +1147,8 @@ TEST(AtomicInducingPosteriorTest,
               static_cast<std::size_t>(dimensions * 4));
     EXPECT_LT(model.cachedJacobianElements(),
               static_cast<std::size_t>(atoms * dimensions * 4));
-    const Vector theta = model.initialParameters(1.0, {{78, 1.0}}, noise, noise);
+    const Vector theta =
+        model.initialParameters(1.0, {{78, 1.0}}, noise, noise);
     const auto objective = model.evaluate(theta);
     ASSERT_TRUE(std::isfinite(objective.value));
     EXPECT_TRUE(objective.gradient.allFinite());
@@ -1158,32 +1164,33 @@ TEST(AtomicInducingPosteriorTest,
     const double residual_energy = prior_energy * jitter / (2.0 + jitter);
     const double trace_penalty = 0.5 * (dimensions + residual_energy) / noise;
     const double expected_objective =
-        0.5 * (std::log(projected_energy + noise) + dimensions * std::log(noise) +
-               (dimensions + 1) * std::log(2.0 * std::numbers::pi)) +
+        0.5 *
+            (std::log(projected_energy + noise) + dimensions * std::log(noise) +
+             (dimensions + 1) * std::log(2.0 * std::numbers::pi)) +
         trace_penalty;
     EXPECT_NEAR(objective.value, expected_objective, 1e-5);
     EXPECT_NEAR(objective.trace_penalty, trace_penalty, 1e-5);
-    EXPECT_NEAR(objective.gradient(0),
-                trace_penalty +
-                    0.5 * projected_energy / (projected_energy + noise),
-                1e-5);
+    EXPECT_NEAR(
+        objective.gradient(0),
+        trace_penalty + 0.5 * projected_energy / (projected_energy + noise),
+        1e-5);
     EXPECT_NEAR(objective.gradient(1), -dimensions / noise, 1e-5);
-    EXPECT_NEAR(objective.gradient(2),
-                0.5 * (noise / (projected_energy + noise) -
-                       residual_energy / noise),
+    EXPECT_NEAR(
+        objective.gradient(2),
+        0.5 * (noise / (projected_energy + noise) - residual_energy / noise),
+        1e-5);
+    EXPECT_NEAR(objective.gradient(3), 0.5 * dimensions * (1.0 - 1.0 / noise),
                 1e-5);
-    EXPECT_NEAR(objective.gradient(3),
-                0.5 * dimensions * (1.0 - 1.0 / noise), 1e-5);
     Observation query;
     query.R = data.R;
     model.calculatePotential(query);
     EXPECT_DOUBLE_EQ(query.E(0, 0), data.E(0, 0));
     EXPECT_EQ(query.G.norm(), 0.0);
     model.calculateVariance(query);
-    EXPECT_NEAR(query.E(0, 0),
-                residual_energy + noise * projected_energy /
-                                      (projected_energy + noise),
-                2e-8);
+    EXPECT_NEAR(
+        query.E(0, 0),
+        residual_energy + noise * projected_energy / (projected_energy + noise),
+        2e-8);
     ASSERT_EQ(query.G.cols(), dimensions);
     for (Eigen::Index coordinate = 0; coordinate < dimensions; ++coordinate)
         EXPECT_NEAR(query.G(0, coordinate), 1.0, 1e-12);
@@ -1348,10 +1355,10 @@ TEST(AtomicInducingPosteriorTest,
         for (Eigen::Index atom = 0; atom < atoms; ++atom) {
             result.values(atom, 0) = 0.1 * atom;
             if (atom < moving) {
-                result.values(atom, 0) += x(3 * atom) +
-                    0.7 * x(3 * atom + 1) - 0.2 * x(3 * atom + 2);
-                result.jacobians[atom].block<3, 1>(3 * atom, 0) <<
-                    1.0, 0.7, -0.2;
+                result.values(atom, 0) +=
+                    x(3 * atom) + 0.7 * x(3 * atom + 1) - 0.2 * x(3 * atom + 2);
+                result.jacobians[atom].block<3, 1>(3 * atom, 0) << 1.0, 0.7,
+                    -0.2;
             }
         }
         return result;
@@ -1362,7 +1369,8 @@ TEST(AtomicInducingPosteriorTest,
     data.G.resize(configurations, dimensions);
     for (Eigen::Index row = 0; row < configurations; ++row) {
         data.E(0, row) = 0.2 * std::cos(0.7 * row);
-        for (Eigen::Index coordinate = 0; coordinate < dimensions; ++coordinate) {
+        for (Eigen::Index coordinate = 0; coordinate < dimensions;
+             ++coordinate) {
             data.R(row, coordinate) =
                 0.02 * std::sin(0.13 * coordinate + 0.3 * row);
             data.G(row, coordinate) =
@@ -1397,9 +1405,11 @@ TEST(AtomicInducingPosteriorTest,
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #endif
         const auto actual = distributed.evaluate(theta);
-        EXPECT_EQ(std::memcmp(&expected.value, &actual.value, sizeof(double)), 0);
+        EXPECT_EQ(std::memcmp(&expected.value, &actual.value, sizeof(double)),
+                  0);
         EXPECT_EQ(std::memcmp(&expected.trace_penalty, &actual.trace_penalty,
-                              sizeof(double)), 0);
+                              sizeof(double)),
+                  0);
         expectIdentical(actual.gradient, expected.gradient);
         ASSERT_TRUE(distributed.fit(theta));
         distributed.calculatePotential(received);
@@ -1433,9 +1443,11 @@ TEST(AtomicInducingPosteriorTest, SingleParticipantFailureInvalidatesEveryFit)
     EXPECT_FALSE(model.built());
     EXPECT_EQ(model.observationCount(), 0);
     const double reference = world->view().rank == 0
-        ? std::numeric_limits<double>::quiet_NaN() : 0.0;
-    EXPECT_THROW(model.prepare(observations(), descriptor, basis(), 0.0,
-                               reference), std::exception);
+                                 ? std::numeric_limits<double>::quiet_NaN()
+                                 : 0.0;
+    EXPECT_THROW(
+        model.prepare(observations(), descriptor, basis(), 0.0, reference),
+        std::exception);
     EXPECT_FALSE(model.built());
     EXPECT_EQ(model.observationCount(), 0);
 }

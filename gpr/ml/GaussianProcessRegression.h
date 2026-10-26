@@ -3336,7 +3336,7 @@ private:
     void calculateAtomicEnvironmentPotential(Observation& image);
     void calculateAtomicEnvironmentVariance(Observation& image);
     void calculateAtomicEnvironmentCovariance(const EigenMatrix& positions,
-                                               EigenMatrix& covariance);
+                                              EigenMatrix& covariance);
     [[nodiscard]] double calculateAtomicEnvironmentFunctionalVariance(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
 

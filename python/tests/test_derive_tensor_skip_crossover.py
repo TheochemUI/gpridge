@@ -58,9 +58,7 @@ def test_two_component_count_line_is_not_an_atom(tmp_path):
     )
     path = tmp_path / "two_component.con"
     readcon.write_con(str(path), [frame])
-    assert any(
-        line.split() == ["216", "2"] for line in path.read_text().splitlines()
-    )
+    assert any(line.split() == ["216", "2"] for line in path.read_text().splitlines())
 
     pos = load_module().read_con_positions(path)
     assert pos.shape[0] == len(frame)

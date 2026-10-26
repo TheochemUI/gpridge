@@ -2688,7 +2688,8 @@ struct ActiveLearningSession {
         const gpr::Observation& acquired, ConvergenceNormType force_norm,
         Eigen::Index max_rows = 0,
         double force_tolerance = std::numeric_limits<double>::infinity(),
-        gpr::GaussianProcessRegression::RefitTrustReport* trust_report = nullptr)
+        gpr::GaussianProcessRegression::RefitTrustReport* trust_report =
+            nullptr)
     {
         if (trust_report) *trust_report = {};
         if (!initialised || !gp_model_ready_ || kernel_requires_refit_ ||
@@ -2696,9 +2697,9 @@ struct ActiveLearningSession {
             !gp.hasBeenOptimized() || !(force_tolerance > 0.0))
             return false;
         double force_error = 0.0, force_sd = 0.0, evidence = 0.0;
-        if (gp.measuredRowsAgreeWithPosterior(
-                acquired, force_norm, &force_error, &force_sd, &evidence,
-                1.0, trust_report) !=
+        if (gp.measuredRowsAgreeWithPosterior(acquired, force_norm,
+                                              &force_error, &force_sd,
+                                              &evidence, 1.0, trust_report) !=
             gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent)
             return false;
         if (evidence_refit_trigger_) {

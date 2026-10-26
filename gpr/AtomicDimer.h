@@ -38,9 +38,9 @@
 #include "ml/GaussianProcessRegression.h"
 #include "ml/ScaleFreeTrustRegion.h"
 #include "ml/TrustRadius.h"
-#include "neb/RgsaddleClient.h"
-#include "neb/RgSellaSaddle.h"
 #include "neb/ObservationArchive.h"
+#include "neb/RgSellaSaddle.h"
+#include "neb/RgsaddleClient.h"
 #include "optimization/CoordinateResolution.h"
 #ifdef USE_RGMIN
 #include "optimization/RgminStep.h"

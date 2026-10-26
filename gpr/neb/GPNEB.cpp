@@ -1339,7 +1339,8 @@ std::vector<ObservationVariance> evaluateOieGlobalVariances(
                              std::vector<ObservationVariance>&)>& evaluate)
 {
     if (prediction_required.size() != force_certification_required.size())
-        throw std::invalid_argument("global variance query masks differ in size");
+        throw std::invalid_argument(
+            "global variance query masks differ in size");
     std::vector<char> required = prediction_required;
     for (std::size_t i = 0; i < required.size(); ++i)
         required[i] = required[i] || force_certification_required[i];
@@ -9573,8 +9574,7 @@ GPNEBResult runGpOieNeb(
     RgsaddleClient rgsaddle_client;
     detail::RgsaddleBandEngine rgsaddle_engine;
     GprRgsaddleUser rgsaddle_user;
-    const bool use_rgsaddle =
-        GPNEBConfig::isRgsaddleEngine(config.band_engine);
+    const bool use_rgsaddle = GPNEBConfig::isRgsaddleEngine(config.band_engine);
     if (use_rgsaddle) {
         if (config.rgsaddle_library.empty() ||
             !rgsaddle_client.load(config.rgsaddle_library)) {
@@ -9602,25 +9602,25 @@ GPNEBResult runGpOieNeb(
         detail::RgsaddleBandEngine::Method rg_method =
             detail::RgsaddleBandEngine::Method::Fire;
         switch (config.band_engine) {
-        case GPNEBConfig::BandEngineKind::RgsaddleRtr:
-            rg_method = detail::RgsaddleBandEngine::Method::Rtr;
-            break;
-        case GPNEBConfig::BandEngineKind::RgsaddleOde12r:
-            rg_method = detail::RgsaddleBandEngine::Method::Ode12r;
-            break;
-        case GPNEBConfig::BandEngineKind::RgsaddleOde12rExp:
-            rg_method = detail::RgsaddleBandEngine::Method::Ode12rExp;
-            break;
-        default: break;
+            case GPNEBConfig::BandEngineKind::RgsaddleRtr:
+                rg_method = detail::RgsaddleBandEngine::Method::Rtr;
+                break;
+            case GPNEBConfig::BandEngineKind::RgsaddleOde12r:
+                rg_method = detail::RgsaddleBandEngine::Method::Ode12r;
+                break;
+            case GPNEBConfig::BandEngineKind::RgsaddleOde12rExp:
+                rg_method = detail::RgsaddleBandEngine::Method::Ode12rExp;
+                break;
+            default:
+                break;
         }
-        if (!rgsaddle_engine.bind(rgsaddle_client, n_im, dof / 3,
-                                       packed.data(), rg_method)) {
+        if (!rgsaddle_engine.bind(rgsaddle_client, n_im, dof / 3, packed.data(),
+                                  rg_method)) {
             neb_log() << "rg-saddle bind refused\n";
             return std::move(result);
         }
         rgsaddle_user.gp = &gp;
-        rgsaddle_engine.setSurface(&gprRgsaddleSurface,
-                                        &rgsaddle_user);
+        rgsaddle_engine.setSurface(&gprRgsaddleSurface, &rgsaddle_user);
     }
 #ifdef USE_RGMIN
     detail::RgFireEngine rg_fire_engine;
@@ -17212,7 +17212,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     std::vector<char> local_atoms(static_cast<std::size_t>(n_atoms), 0);
     auto split_dofs = [&]() {
         std::fill(is_local.begin(), is_local.end(), 0);
-        for (const auto k: local_dofs) is_local[static_cast<std::size_t>(k)] = 1;
+        for (const auto k: local_dofs)
+            is_local[static_cast<std::size_t>(k)] = 1;
         far_dofs.clear();
         for (Eigen::Index k = 0; k < band_dof; ++k)
             if (!is_local[static_cast<std::size_t>(k)]) far_dofs.push_back(k);
@@ -17253,7 +17254,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         }
         outside_dofs.clear();
         for (Eigen::Index k = 0; k < band_dof; ++k)
-            if (!is_phase[static_cast<std::size_t>(k)]) outside_dofs.push_back(k);
+            if (!is_phase[static_cast<std::size_t>(k)])
+                outside_dofs.push_back(k);
         shell_atoms.clear();
         for (Eigen::Index atom = 0; atom < n_atoms; ++atom)
             if (phase_atoms[static_cast<std::size_t>(atom)] &&
@@ -17330,9 +17332,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     std::vector<char> own_far_factor(static_cast<std::size_t>(n_images), 0);
     std::vector<Eigen::LLT<Eigen::MatrixXf>> image_far_llt(
         static_cast<std::size_t>(n_images));
-    std::vector<Eigen::VectorXd> image_far_at(static_cast<std::size_t>(n_images));
+    std::vector<Eigen::VectorXd> image_far_at(
+        static_cast<std::size_t>(n_images));
     std::vector<char> image_far_ok(static_cast<std::size_t>(n_images), 0);
-    auto shifted_llt = [&](Eigen::MatrixXd H, Eigen::LLT<Eigen::MatrixXf>& llt) {
+    auto shifted_llt = [&](Eigen::MatrixXd H,
+                           Eigen::LLT<Eigen::MatrixXf>& llt) {
         double shift = 0.0;
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (shift > 0.0) H.diagonal().array() += shift;
@@ -17351,7 +17355,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         if (!stale) {
             double moved = 0.0;
             for (Eigen::Index g = 0; g + per <= x.size(); g += per)
-                moved = std::max(moved, (x.segment(g, per) - at.segment(g, per)).norm());
+                moved = std::max(
+                    moved, (x.segment(g, per) - at.segment(g, per)).norm());
             stale = moved > config.gp_local_far_refresh;
         }
         if (stale) {
@@ -17377,8 +17382,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             const Eigen::Matrix3d block = H.block<3, 3>(p, p);
             Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es(block);
             Eigen::Vector3d inv = es.eigenvalues();
-            const double floor = std::max(1e-2 * inv.cwiseAbs().maxCoeff(), 1e-3);
-            for (int c = 0; c < 3; ++c) inv(c) = 1.0 / std::max(inv(c), floor);
+            const double floor =
+                std::max(1e-2 * inv.cwiseAbs().maxCoeff(), 1e-3);
+            for (int c = 0; c < 3; ++c)
+                inv(c) = 1.0 / std::max(inv(c), floor);
             shell_block_inv[static_cast<std::size_t>(atom)] =
                 es.eigenvectors() * inv.asDiagonal() *
                 es.eigenvectors().transpose();
@@ -17597,10 +17604,13 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // atom are summed; the far gradient keeps the value of the full
     // evaluation the phase started from.
     bool local_phase = false;
-    std::vector<Eigen::VectorXd> phase_gradient(static_cast<std::size_t>(n_images));
+    std::vector<Eigen::VectorXd> phase_gradient(
+        static_cast<std::size_t>(n_images));
     std::vector<double> phase_energy(static_cast<std::size_t>(n_images), 0.0);
-    std::vector<Eigen::VectorXd> pair_cache_x(static_cast<std::size_t>(n_images));
-    std::vector<Eigen::VectorXd> pair_cache_g(static_cast<std::size_t>(n_images));
+    std::vector<Eigen::VectorXd> pair_cache_x(
+        static_cast<std::size_t>(n_images));
+    std::vector<Eigen::VectorXd> pair_cache_g(
+        static_cast<std::size_t>(n_images));
     std::vector<double> pair_cache_e(static_cast<std::size_t>(n_images), 0.0);
     // Surrogate energy and gradient of an image: baseline plus residual.
     auto surrogate = [&](const Eigen::VectorXd& x, Eigen::VectorXd& gradient,
@@ -17614,7 +17624,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 Eigen::VectorXd g_part;
                 const double e_part =
                     pair->maskedEnergy(x, phase_atoms, &g_part, slot);
-                for (const auto k: phase_dofs) gradient(k) = g_part(k);
+                for (const auto k: phase_dofs)
+                    gradient(k) = g_part(k);
                 energy = phase_energy[static_cast<std::size_t>(slot)] + e_part;
             } else {
                 energy = pair->energy(x, &gradient, slot);
@@ -17804,7 +17815,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             // Per-coordinate scale of the local block from the diagonal of
             // the baseline Hessian at each active image: a positive metric
             // that cannot mix the climbing direction into the step.
-            std::vector<Eigen::VectorXd> local_scale(static_cast<std::size_t>(n_active));
+            std::vector<Eigen::VectorXd> local_scale(
+                static_cast<std::size_t>(n_active));
             if (config.gp_local_jacobi && pair && pair->ready() && d > 0) {
                 for (Eigen::Index a = 0; a < n_active; ++a) {
                     const int i = active[static_cast<std::size_t>(a)];
@@ -17822,7 +17834,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             std::vector<char> own(static_cast<std::size_t>(n_active), 0);
             for (Eigen::Index a = 0; a < n_active; ++a) {
                 const int i = active[static_cast<std::size_t>(a)];
-                if (own_far_factor[static_cast<std::size_t>(i)] && image_far_ready(i))
+                if (own_far_factor[static_cast<std::size_t>(i)] &&
+                    image_far_ready(i))
                     own[static_cast<std::size_t>(a)] = 1;
             }
             auto apply_h0 = [&](const Eigen::VectorXd& q) {
@@ -17843,7 +17856,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         for (Eigen::Index a = 0; a < n_active; ++a)
                             for (const auto atom: shell_atoms)
                                 out.segment<3>(a * band_dof + 3 * atom) =
-                                    shell_block_inv[static_cast<std::size_t>(atom)] *
+                                    shell_block_inv[static_cast<std::size_t>(
+                                        atom)] *
                                     q.segment<3>(a * band_dof + 3 * atom);
                     return out;
                 }
@@ -17859,8 +17873,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 for (Eigen::Index a = 0; a < n_active; ++a) {
                     if (own[static_cast<std::size_t>(a)]) {
                         const int i = active[static_cast<std::size_t>(a)];
-                        sol.col(a) = image_far_llt[static_cast<std::size_t>(i)].solve(
-                            q_far.col(a));
+                        sol.col(a) =
+                            image_far_llt[static_cast<std::size_t>(i)].solve(
+                                q_far.col(a));
                     }
                     for (std::size_t k = 0; k < far_dofs.size(); ++k)
                         out(a * band_dof + far_dofs[k]) =
@@ -17888,7 +17903,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             // The baseline tail is summed afresh for every image at the
             // start of the round and held fixed through its band steps.
             if (pair && pair->ready()) {
-                for (int i = 0; i < n_images; ++i) pair->staleTail(i);
+                for (int i = 0; i < n_images; ++i)
+                    pair->staleTail(i);
                 ++model_epoch;
             }
             // Once the substrate force is under the round tolerance the far
@@ -17901,15 +17917,16 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                                        df > 0 && d > 0 && pair && pair->ready();
             auto zero_far = [&](Eigen::VectorXd& v) {
                 for (Eigen::Index a = 0; a < n_active; ++a)
-                    for (const auto k: outside_dofs) v(a * band_dof + k) = 0.0;
+                    for (const auto k: outside_dofs)
+                        v(a * band_dof + k) = 0.0;
             };
             auto far_worst_of = [&](const Eigen::VectorXd& v) {
                 double worst = 0.0;
                 for (Eigen::Index a = 0; a < n_active; ++a)
-                    worst = std::max(worst,
-                                     gather(v.segment(a * band_dof, band_dof),
-                                            outside_dofs)
-                                         .norm());
+                    worst = std::max(
+                        worst,
+                        gather(v.segment(a * band_dof, band_dof), outside_dofs)
+                            .norm());
                 return worst;
             };
             auto worst_of = [&](const Eigen::VectorXd& v) {
@@ -17932,7 +17949,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     const auto s = static_cast<std::size_t>(i);
                     const Eigen::VectorXd& x = path.image(i).positions;
                     if (pair_cache_x[s].size() != band_dof ||
-                        (pair_cache_x[s] - x).lpNorm<Eigen::Infinity>() != 0.0) {
+                        (pair_cache_x[s] - x).lpNorm<Eigen::Infinity>() !=
+                            0.0) {
                         pair_cache_e[s] = pair->energy(x, &pair_cache_g[s], i);
                         pair_cache_x[s] = x;
                     }
@@ -17975,10 +17993,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 Eigen::VectorXd f = band_force();
                 if (local_phase) zero_far(f);
                 double worst = worst_of(f);
-                if (local_phase) ++local_steps;
-                else ++full_steps_since_leave;
-                const bool local_stalled =
-                    local_phase && worst_prev > 0.0 && worst > 0.97 * worst_prev;
+                if (local_phase)
+                    ++local_steps;
+                else
+                    ++full_steps_since_leave;
+                const bool local_stalled = local_phase && worst_prev > 0.0 &&
+                                           worst > 0.97 * worst_prev;
                 if (local_phase &&
                     (!(worst > inner_tol) || !f.allFinite() || local_stalled)) {
                     leave_local_phase();
@@ -17986,9 +18006,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     f = band_force();
                     worst = worst_of(f);
                 } else if (!local_phase && phase_allowed && phase_entries < 5 &&
-                           (phase_entries == 0 || full_steps_since_leave >= 2) &&
+                           (phase_entries == 0 ||
+                            full_steps_since_leave >= 2) &&
                            worst > inner_tol && f.allFinite() &&
-                           far_worst_of(f) <= std::max(inner_tol, 0.5 * worst)) {
+                           far_worst_of(f) <=
+                               std::max(inner_tol, 0.5 * worst)) {
                     enter_local_phase();
                     zero_far(f);
                     worst = worst_of(f);
@@ -18066,10 +18088,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                                 gather(target, far_dofs) - far_anchor;
                             const double fn = far_disp.norm();
                             if (fn > config.gp_local_far_trust)
-                                scatter(far_anchor +
-                                            far_disp *
-                                                (config.gp_local_far_trust / fn),
-                                        far_dofs, target);
+                                scatter(
+                                    far_anchor +
+                                        far_disp *
+                                            (config.gp_local_far_trust / fn),
+                                    far_dofs, target);
                         }
                         image.positions = target;
                         path.pinFixedAtoms(image.positions);
@@ -18125,7 +18148,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             // round in a row grows the local set by the neighbours of the
             // atoms it holds, so atoms that respond anharmonically leave the
             // quadratic substrate model.
-            const bool stalled = round_worst_image > 0 && round_first_worst > 0.0 &&
+            const bool stalled = round_worst_image > 0 &&
+                                 round_first_worst > 0.0 &&
                                  round_last_worst > 0.9 * round_first_worst &&
                                  round_last_worst > 10.0 * config.conv_tol;
             if (stalled && df > 0)
@@ -18155,11 +18179,13 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     worst_local = gather(fw, local_dofs).norm();
                     worst_far = df > 0 ? gather(fw, far_dofs).norm() : 0.0;
                 }
-                neb_log() << "[gp_local] round outer=" << outer << " steps=" << inner
+                neb_log() << "[gp_local] round outer=" << outer
+                          << " steps=" << inner
                           << " worst_image=" << round_worst_image
                           << " F_first=" << round_first_worst
                           << " F_last=" << round_last_worst
-                          << " F_local=" << worst_local << " F_far=" << worst_far
+                          << " F_local=" << worst_local
+                          << " F_far=" << worst_far
                           << " ci_start=" << ci_at_round_start
                           << " ci_end=" << path.highestEnergyImageIndex()
                           << " active=" << n_active
@@ -18217,19 +18243,22 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             if (pending_relaxation && steps > 0) continue;
             break;
         }
-        std::sort(candidates.begin(), candidates.end(),
-                  [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::sort(
+            candidates.begin(), candidates.end(),
+            [](const auto& a, const auto& b) { return a.first > b.first; });
         // Early rounds measure one image; a band that keeps needing rounds
         // measures more per round, up to gp_local_batch_max.
         int batch = std::max(1, config.gp_local_batch);
         // A short band measures every interior image each round: its
         // relaxation costs as much as a long band's and a sweep halves the
         // rounds for a few extra calls.
-        if (n_int <= config.gp_local_sweep_images) batch = std::max(batch, n_int);
+        if (n_int <= config.gp_local_sweep_images)
+            batch = std::max(batch, n_int);
         if (config.gp_local_batch_growth > 0)
             batch = std::max(batch, 1 + outer / config.gp_local_batch_growth);
         batch = std::min(batch, std::max(1, config.gp_local_batch_max));
-        if (static_cast<int>(candidates.size()) > batch) candidates.resize(static_cast<std::size_t>(batch));
+        if (static_cast<int>(candidates.size()) > batch)
+            candidates.resize(static_cast<std::size_t>(batch));
         const int target = candidates.front().second;
         const double worst = candidates.front().first;
         std::vector<Eigen::VectorXd> points;
@@ -18242,8 +18271,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         std::vector<char> measured;
         std::string failure;
         auto res = evaluateTrialPoints(
-            points, oracle, nullptr, {}, config.oracle_session_restart_requested,
-            &config.batch_oracle, config.oracle_batch_chunk, measured, failure);
+            points, oracle, nullptr, {},
+            config.oracle_session_restart_requested, &config.batch_oracle,
+            config.oracle_batch_chunk, measured, failure);
         result.oracle_calls += static_cast<int>(points.size());
         result.oracle_calls_outer += static_cast<int>(points.size());
         measure_seconds += std::chrono::duration<double>(
@@ -18269,9 +18299,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             surprise = std::max(surprise, s_k);
             // An energy surprise of a hundred force tolerances over an Angstrom
             // halves the trust sphere; ten widen it.
-            if (s_k > 100.0 * config.conv_tol) mk.trust = std::max(0.5 * mk.trust, 0.02);
+            if (s_k > 100.0 * config.conv_tol)
+                mk.trust = std::max(0.5 * mk.trust, 0.02);
             else if (s_k < 10.0 * config.conv_tol)
-                mk.trust = std::min(1.5 * mk.trust, std::max(1.0, config.gp_local_trust));
+                mk.trust = std::min(1.5 * mk.trust,
+                                    std::max(1.0, config.gp_local_trust));
             mk.have = true;
             mk.positions = img.positions;
             mk.energy = res[k].energy;
@@ -18284,7 +18316,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         }
         auto& m = meas[static_cast<std::size_t>(target)];
         Image& image = path.image(target);
-        if (!m.have || (image.positions - m.positions).lpNorm<Eigen::Infinity>() > 0.0) {
+        if (!m.have ||
+            (image.positions - m.positions).lpNorm<Eigen::Infinity>() > 0.0) {
             continue;
         }
         const double far_moved_last = 0.0;

@@ -5,6 +5,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+
 #include "GaussianSegments.h"
 
 namespace gpr::quantum {
@@ -24,7 +25,8 @@ struct PathPotential {
     // Ordered physical-coordinate points, including the actual affine
     // endpoint. A calculator may distribute this batch across MPI groups.
     std::function<std::vector<PotentialEvaluation>(
-        const std::vector<Eigen::VectorXd>&)> evaluateBatch;
+        const std::vector<Eigen::VectorXd>&)>
+        evaluateBatch;
 };
 
 /** q = sqrt(mass) * (x-origin), with one positive mass per degree of freedom.
@@ -67,7 +69,10 @@ struct PathConstraints {
     Eigen::VectorXd target;
 };
 
-enum class ReferenceDiscretization { SymmetricResidual, FrequencyFittedKinetic };
+enum class ReferenceDiscretization {
+    SymmetricResidual,
+    FrequencyFittedKinetic
+};
 
 struct PotentialPathOptions {
     double duration{1};
@@ -84,7 +89,8 @@ struct PotentialPathOptions {
     // Empty selects the primitive action. SymmetricResidual uses a PSD bath;
     // FrequencyFittedKinetic accepts resolved negative reference directions.
     Eigen::MatrixXd harmonicReferenceHessian;
-    ReferenceDiscretization referenceDiscretization{ReferenceDiscretization::SymmetricResidual};
+    ReferenceDiscretization referenceDiscretization{
+        ReferenceDiscretization::SymmetricResidual};
     bool retainQuadratic{false};
     bool nativeJacobianRefinement{false};
     // Zero disables the native trial probe. A value in (0,1) accepts a

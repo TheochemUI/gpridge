@@ -615,10 +615,10 @@ void NEBPath::initializeSIDPP(int n_atoms,
     // distorted initial path that drops the band into a higher-saddle basin.
     // Use the standard unit IDPP spring, decoupled from the NEB spring.
     constexpr double kIdppSpring = 1.0;
-    auto new_positions = sidppInterpolation(
-        images_[0].positions, images_.back().positions, n_int, n_atoms,
-        moving_atoms, kIdppSpring, alpha, 100, 500, 0.01, 0.05,
-        periodic_ ? &cell_ : nullptr);
+    auto new_positions =
+        sidppInterpolation(images_[0].positions, images_.back().positions,
+                           n_int, n_atoms, moving_atoms, kIdppSpring, alpha,
+                           100, 500, 0.01, 0.05, periodic_ ? &cell_ : nullptr);
     for (int i = 0; i < n_int; ++i) {
         images_[i + 1].positions = new_positions[i];
     }
@@ -656,8 +656,8 @@ Eigen::VectorXd NEBPath::tangent(int i) const
         return Eigen::VectorXd::Zero(images_[0].positions.size());
     }
 
-    Eigen::VectorXd tau_plus = segmentDisplacement(images_[i].positions,
-                                                  images_[i + 1].positions);
+    Eigen::VectorXd tau_plus =
+        segmentDisplacement(images_[i].positions, images_[i + 1].positions);
     Eigen::VectorXd tau_minus;
     if (molecularRigidMotion()) {
         tau_minus = -segmentDisplacement(images_[i].positions,
@@ -1087,9 +1087,9 @@ double NEBPath::maxSpacingDeviation() const
     double total = 0.0;
     std::vector<double> seg(N - 1, 0.0);
     for (int i = 0; i < N - 1; ++i) {
-        seg[i] = segmentDisplacement(images_[i].positions,
-                                    images_[i + 1].positions)
-                     .norm();
+        seg[i] =
+            segmentDisplacement(images_[i].positions, images_[i + 1].positions)
+                .norm();
         total += seg[i];
     }
     if (total < 1e-30) return 0.0;
@@ -1122,8 +1122,8 @@ double NEBPath::maxMetricSpacingDeviation(
                 "NEBPath metric factor has incompatible shape or non-finite "
                 "entries");
         }
-        const Eigen::VectorXd delta = segmentDisplacement(
-            images_[i].positions, images_[i + 1].positions);
+        const Eigen::VectorXd delta =
+            segmentDisplacement(images_[i].positions, images_[i + 1].positions);
         seg[static_cast<std::size_t>(i)] = (B * delta).norm();
         total += seg[static_cast<std::size_t>(i)];
     }
@@ -1144,9 +1144,9 @@ double NEBPath::reparametrizeByArcLength()
     // Cumulative arc length along the current chain.
     std::vector<double> s(N, 0.0);
     for (int i = 1; i < N; ++i) {
-        s[i] = s[i - 1] +
-               segmentDisplacement(images_[i - 1].positions, images_[i].positions)
-                   .norm();
+        s[i] = s[i - 1] + segmentDisplacement(images_[i - 1].positions,
+                                              images_[i].positions)
+                              .norm();
     }
     return reparametrizeFromCumulativeArc(s);
 }
@@ -1158,9 +1158,9 @@ double NEBPath::reparametrizeByArcLengthKeepingImage(int anchor_index)
 
     std::vector<double> s(N, 0.0);
     for (int i = 1; i < N; ++i) {
-        s[i] = s[i - 1] +
-               segmentDisplacement(images_[i - 1].positions, images_[i].positions)
-                   .norm();
+        s[i] = s[i - 1] + segmentDisplacement(images_[i - 1].positions,
+                                              images_[i].positions)
+                              .norm();
     }
     return reparametrizeFromCumulativeArc(s, anchor_index);
 }
@@ -1186,8 +1186,8 @@ double NEBPath::reparametrizeByMetricArcLength(
                 "NEBPath metric factor has incompatible shape or non-finite "
                 "entries");
         }
-        const Eigen::VectorXd delta = segmentDisplacement(
-            images_[i - 1].positions, images_[i].positions);
+        const Eigen::VectorXd delta =
+            segmentDisplacement(images_[i - 1].positions, images_[i].positions);
         s[i] = s[i - 1] + (B * delta).norm();
     }
     return reparametrizeFromCumulativeArc(s);
@@ -1215,8 +1215,8 @@ double NEBPath::reparametrizeByMetricArcLengthKeepingImage(
                 "NEBPath metric factor has incompatible shape or non-finite "
                 "entries");
         }
-        const Eigen::VectorXd delta = segmentDisplacement(
-            images_[i - 1].positions, images_[i].positions);
+        const Eigen::VectorXd delta =
+            segmentDisplacement(images_[i - 1].positions, images_[i].positions);
         s[i] = s[i - 1] + (B * delta).norm();
     }
     return reparametrizeFromCumulativeArc(s, anchor_index);
@@ -1435,9 +1435,9 @@ Eigen::VectorXd NEBPath::inverseDistanceGeodesicStep(
     const bool periodic =
         cell != nullptr && gpr::geometry::cellIsMicLattice(cell->data());
     if (periodic) periodic_box.reset(cell->data());
-    const auto system = makeInverseDistanceSystem(
-        n_atoms, positions.size(), moving_atoms,
-        periodic ? &periodic_box : nullptr);
+    const auto system =
+        makeInverseDistanceSystem(n_atoms, positions.size(), moving_atoms,
+                                  periodic ? &periodic_box : nullptr);
     Eigen::VectorXd active_step(
         static_cast<Eigen::Index>(system.active_columns.size()));
     Eigen::VectorXd start = positions;

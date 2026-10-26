@@ -41,10 +41,10 @@ public:
     RgMinMode(const RgMinMode&) = delete;
     RgMinMode& operator=(const RgMinMode&) = delete;
 
-    bool bind(RgsaddleClient& client, int64_t n_atoms,
-              const double* position, const double* mode, double force_tol,
-              Kind kind = Kind::Dimer, int32_t force_gate = 2,
-              int32_t max_rotations = 16, double rotation_tol = 1e-3)
+    bool bind(RgsaddleClient& client, int64_t n_atoms, const double* position,
+              const double* mode, double force_tol, Kind kind = Kind::Dimer,
+              int32_t force_gate = 2, int32_t max_rotations = 16,
+              double rotation_tol = 1e-3)
     {
         if (!client.hasMinMode() || n_atoms < 1 || position == nullptr ||
             mode == nullptr) {

@@ -5,11 +5,11 @@
 
 namespace gpr::quantum {
 struct TwistedConstraintStep {
-  std::vector<Eigen::VectorXd> displacement;
-  Eigen::VectorXd multipliers;
-  double relativeResidual{};
-  double constraintResidual{};
-  bool invertible{};
+    std::vector<Eigen::VectorXd> displacement;
+    Eigen::VectorXd multipliers;
+    double relativeResidual{};
+    double constraintResidual{};
+    bool invertible{};
 };
 
 // Solve J dq + Q lambda = -g, sum(Q_j^T dq_j) = correction.
@@ -29,4 +29,4 @@ TwistedConstraintStep solveTwistedConstraints(
     const std::vector<Eigen::MatrixXd> &normals,
     const Eigen::MatrixXd &coupling, const Eigen::MatrixXd &twist,
     const Eigen::VectorXd &correction);
-}
+}  // namespace gpr::quantum

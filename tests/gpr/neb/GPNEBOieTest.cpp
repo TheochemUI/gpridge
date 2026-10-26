@@ -3015,7 +3015,8 @@ TEST(GPNEBTest, GlobalVarianceBatchSharesPredictionAndForceCertificateQueries)
             std::vector<int> selected;
             for (std::size_t image = 0; image < required.size(); ++image) {
                 result[image].gradient = Eigen::VectorXd::Zero(6);
-                if (required[image]) selected.push_back(static_cast<int>(image));
+                if (required[image])
+                    selected.push_back(static_cast<int>(image));
             }
             gpr::Observation query;
             query.R.resize(static_cast<Eigen::Index>(selected.size()), 6);
@@ -3024,8 +3025,9 @@ TEST(GPNEBTest, GlobalVarianceBatchSharesPredictionAndForceCertificateQueries)
                     positions.row(selected[row]);
             gp.calculateVarianceDispatched(query);
             for (std::size_t row = 0; row < selected.size(); ++row)
-                result[selected[row]] = gpr::neb::detail::jointObservationVariance(
-                    query, static_cast<Eigen::Index>(row));
+                result[selected[row]] =
+                    gpr::neb::detail::jointObservationVariance(
+                        query, static_cast<Eigen::Index>(row));
         });
 
     EXPECT_EQ(calls, 1);
@@ -3033,8 +3035,8 @@ TEST(GPNEBTest, GlobalVarianceBatchSharesPredictionAndForceCertificateQueries)
     for (const int image: {1, 2}) {
         EXPECT_NEAR(actual[image].energy, expected[image].energy, 1e-11);
         ASSERT_EQ(actual[image].gradient.size(), 6);
-        EXPECT_TRUE(actual[image].gradient.isApprox(expected[image].gradient,
-                                                   1e-11));
+        EXPECT_TRUE(
+            actual[image].gradient.isApprox(expected[image].gradient, 1e-11));
     }
     EXPECT_DOUBLE_EQ(actual[3].energy, 0.0);
     EXPECT_TRUE(actual[3].gradient.isZero());

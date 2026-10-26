@@ -51,7 +51,7 @@ void addScaledProduct(PriorSum& total, double scale, const PriorSum& left,
 
 template <class Left, class Right>
 PriorSum compensatedDot(const Eigen::MatrixBase<Left>& left,
-                   const Eigen::MatrixBase<Right>& right)
+                        const Eigen::MatrixBase<Right>& right)
 {
     PriorSum result;
     for (Eigen::Index feature = 0; feature < left.size(); ++feature)
@@ -60,7 +60,8 @@ PriorSum compensatedDot(const Eigen::MatrixBase<Left>& left,
     return result;
 }
 
-PriorSum compensatedProjection(const std::vector<PriorSum>& values, const Vector& delta)
+PriorSum compensatedProjection(const std::vector<PriorSum>& values,
+                               const Vector& delta)
 {
     PriorSum result;
     for (Eigen::Index feature = 0; feature < delta.size(); ++feature)
@@ -203,9 +204,8 @@ struct AtomicInducingPosterior::Impl {
             const std::lock_guard lock(pending_mutex);
             pending.swap(pending_evaluation);
         }
-        if (pending &&
-            (pending->theta.size() != theta.size() ||
-             !(pending->theta.array() == theta.array()).all()))
+        if (pending && (pending->theta.size() != theta.size() ||
+                        !(pending->theta.array() == theta.array()).all()))
             pending.reset();
         return pending;
     }
@@ -240,11 +240,13 @@ struct AtomicInducingPosterior::Impl {
         const Eigen::Index atoms = environment.values.rows();
         if (atoms <= 0 || environment.values.cols() != basis.values.cols() ||
             !environment.values.allFinite() ||
-            environment.atomic_numbers.size() != static_cast<std::size_t>(atoms))
+            environment.atomic_numbers.size() !=
+                static_cast<std::size_t>(atoms))
             throw std::invalid_argument("invalid atomic descriptor layout");
         for (const int element: environment.atomic_numbers)
             if (!std::binary_search(species.begin(), species.end(), element))
-                throw std::invalid_argument("invalid atomic descriptor species");
+                throw std::invalid_argument(
+                    "invalid atomic descriptor species");
     }
     void validateEnvironment(const AtomicEnvironments& environment) const
     {
@@ -264,10 +266,13 @@ struct AtomicInducingPosterior::Impl {
     {
         validateEnvironment(environment);
         Environment result{std::move(environment.atomic_numbers),
-                           std::move(environment.values), {}, {}};
+                           std::move(environment.values),
+                           {},
+                           {}};
         result.support.resize(environment.jacobians.size());
         result.jacobians.reserve(environment.jacobians.size());
-        for (std::size_t atom = 0; atom < environment.jacobians.size(); ++atom) {
+        for (std::size_t atom = 0; atom < environment.jacobians.size();
+             ++atom) {
             const auto& jacobian = environment.jacobians[atom];
             auto& support = result.support[atom];
             for (Eigen::Index row = 0; row < jacobian.rows(); ++row)
@@ -490,15 +495,16 @@ struct AtomicInducingPosterior::Impl {
                 "atomic inducing covariance is not positive definite");
         Whitening result;
         result.lower = factor.matrixL();
-        result.derivative.assign(1 + species.size(),
-                                 Matrix::Zero(basis.values.rows(),
-                                              basis.values.rows()));
+        result.derivative.assign(
+            1 + species.size(),
+            Matrix::Zero(basis.values.rows(), basis.values.rows()));
         // A scales with magnitude, including its relative regularization.
         result.derivative[0].diagonal().setConstant(0.5);
-        for (std::size_t parameter = 1;
-             parameter < result.derivative.size(); ++parameter) {
-            const Matrix left = result.lower.triangularView<Eigen::Lower>()
-                                    .solve(kernel[parameter + 1]);
+        for (std::size_t parameter = 1; parameter < result.derivative.size();
+             ++parameter) {
+            const Matrix left =
+                result.lower.triangularView<Eigen::Lower>().solve(
+                    kernel[parameter + 1]);
             const Matrix normalized = whitenRows(left, result.lower);
             result.derivative[parameter] =
                 normalized.triangularView<Eigen::Lower>();
@@ -508,8 +514,7 @@ struct AtomicInducingPosterior::Impl {
     }
 
     std::vector<Matrix> crossRows(const Environment& cached,
-                                  const Parameters& params,
-                                  bool derivatives,
+                                  const Parameters& params, bool derivatives,
                                   bool energy_only = false) const
     {
         const auto& environment = cached;
@@ -534,8 +539,8 @@ struct AtomicInducingPosterior::Impl {
                 if (derivatives)
                     rows[derivative](0, center) += value * distance;
                 if (energy_only) continue;
-                for (std::size_t index = 0;
-                     index < cached.support[atom].size(); ++index) {
+                for (std::size_t index = 0; index < cached.support[atom].size();
+                     ++index) {
                     const Eigen::Index row = cached.support[atom][index];
                     const double gradient =
                         -value * inverse *
@@ -604,8 +609,8 @@ struct AtomicInducingPosterior::Impl {
                         addScaled(sums[derivative][row + 1],
                                   direct_weight * (distance - 2.0), direct);
                         addScaledProduct(sums[derivative][row + 1],
-                                         product_weight * (distance - 4.0),
-                                         dl, dr);
+                                         product_weight * (distance - 4.0), dl,
+                                         dr);
                     }
                     ++ia;
                     ++ib;
@@ -624,7 +629,8 @@ struct AtomicInducingPosterior::Impl {
     {
         const Eigen::Index channels = dimensions() + 1;
         std::vector<PriorSum> sums(channels * channels);
-        const auto entry = [&](Eigen::Index row, Eigen::Index column) -> PriorSum& {
+        const auto entry = [&](Eigen::Index row,
+                               Eigen::Index column) -> PriorSum& {
             return sums[column * channels + row];
         };
         for (Eigen::Index a = 0; a < left.values.rows(); ++a)
@@ -635,7 +641,8 @@ struct AtomicInducingPosterior::Impl {
                 const double inverse = 1.0 / (length * length);
                 const Vector delta =
                     (left.values.row(a) - right.values.row(b)).transpose();
-                const double value = params.magnitude *
+                const double value =
+                    params.magnitude *
                     std::exp(-0.5 * inverse * delta.squaredNorm());
                 const double direct_weight = value * inverse;
                 const double product_weight = -direct_weight * inverse;
@@ -654,12 +661,13 @@ struct AtomicInducingPosterior::Impl {
                         auto& gradient = entry(row, 1 + right.support[b][j]);
                         addScaled(gradient, direct_weight,
                                   compensatedDot(ja.row(i), jb.row(j)));
-                        addScaledProduct(gradient, product_weight, dl[i], dr[j]);
+                        addScaledProduct(gradient, product_weight, dl[i],
+                                         dr[j]);
                     }
                 }
                 for (std::size_t j = 0; j < right.support[b].size(); ++j)
-                    addScaled(entry(0, 1 + right.support[b][j]),
-                              direct_weight, dr[j]);
+                    addScaled(entry(0, 1 + right.support[b][j]), direct_weight,
+                              dr[j]);
             }
         Matrix block(channels, channels);
         for (Eigen::Index column = 0; column < channels; ++column)
@@ -843,7 +851,9 @@ struct AtomicInducingPosterior::Impl {
         else
             validateEnvironment(environment);
         return {std::move(environment.atomic_numbers),
-                std::move(environment.values), {}, {}};
+                std::move(environment.values),
+                {},
+                {}};
     }
     void validateQueries(const EigenMatrix& positions) const
     {
@@ -973,8 +983,8 @@ bool AtomicInducingPosterior::fit(const Vector& theta)
         // Every rank follows the same collective sequence even when only some
         // ranks retain an evaluation at the requested parameters.
         if (!reuse) pending.reset();
-        auto evaluation = reuse ? std::move(pending->evaluation)
-                                : impl_->evaluate(theta);
+        auto evaluation =
+            reuse ? std::move(pending->evaluation) : impl_->evaluate(theta);
         impl_->fitted_parameters = std::move(evaluation.parameters);
         impl_->inducing_lower = std::move(evaluation.inducing_lower);
         impl_->posterior_factor = std::move(evaluation.posterior);
@@ -1030,8 +1040,9 @@ double AtomicInducingPosterior::inverseCartesianLengthScale(
         const auto& jacobian = environment.jacobians[atom];
         for (Eigen::Index row = 0; row < jacobian.rows(); ++row)
             norm = std::hypot(norm, jacobian.row(row).norm());
-        inverse_length = std::max(inverse_length, norm /
-            impl_->fitted_parameters.lengths.at(environment.atomic_numbers[atom]));
+        inverse_length = std::max(inverse_length,
+                                  norm / impl_->fitted_parameters.lengths.at(
+                                             environment.atomic_numbers[atom]));
     }
     if (!std::isfinite(inverse_length))
         throw std::runtime_error("atomic Cartesian length scale is not finite");
@@ -1059,8 +1070,8 @@ void AtomicInducingPosterior::calculatePotential(Observation& image) const
                                  static_cast<int>(cross.cols())};
         Vector mean(cross.rows());
         linalg::evaluateStoredProducts(products.data(),
-                                      static_cast<int>(products.size()),
-                                      linalg::productMode(), mean.data());
+                                       static_cast<int>(products.size()),
+                                       linalg::productMode(), mean.data());
         image.E(0, row) = impl_->energy_reference + mean(0);
         image.G.row(row) = mean.tail(impl_->dimensions()).transpose();
     }
@@ -1095,7 +1106,8 @@ void AtomicInducingPosterior::calculateEnergyVariance(
     impl_->validateQueries(positions);
     variance.resize(positions.rows());
     for (Eigen::Index row = 0; row < positions.rows(); ++row) {
-        const auto environment = impl_->queryValues(positions.row(row).transpose());
+        const auto environment =
+            impl_->queryValues(positions.row(row).transpose());
         const Matrix cross = Impl::whitenRows(
             impl_->crossRows(environment, impl_->fitted_parameters, false,
                              true)[0],
@@ -1121,7 +1133,7 @@ void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
         environments.push_back(impl_->query(positions.row(row).transpose()));
         const Matrix block = Impl::whitenRows(
             impl_->crossRows(environments.back(), impl_->fitted_parameters,
-                            false)[0],
+                             false)[0],
             impl_->inducing_lower);
         for (Eigen::Index channel = 0; channel <= d; ++channel)
             cross.row(channel * n + row) = block.row(channel);
@@ -1163,33 +1175,32 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
             local(channel) = weights(channel * n + row);
         const Matrix cross = Impl::whitenRows(
             impl_->crossRows(environments.back(), impl_->fitted_parameters,
-                            false)[0],
+                             false)[0],
             impl_->inducing_lower);
         inducing.noalias() += cross.transpose() * local;
         projected.emplace_back();
         const auto& environment = environments.back();
-        for (std::size_t atom = 0; atom < environment.jacobians.size(); ++atom) {
+        for (std::size_t atom = 0; atom < environment.jacobians.size();
+             ++atom) {
             const auto& support = environment.support[atom];
             const auto& jacobian = environment.jacobians[atom];
             std::vector<PriorSum> features(jacobian.cols());
             for (std::size_t index = 0; index < support.size(); ++index)
                 for (Eigen::Index feature = 0; feature < jacobian.cols();
                      ++feature)
-                    features[feature].addProduct(
-                        jacobian(index, feature), local(1 + support[index]));
+                    features[feature].addProduct(jacobian(index, feature),
+                                                 local(1 + support[index]));
             projected.back().push_back(std::move(features));
         }
     }
     PriorSum prior;
     for (Eigen::Index i = 0; i < n; ++i)
         for (Eigen::Index j = 0; j < n; ++j)
-            for (Eigen::Index a = 0; a < environments[i].values.rows();
-                 ++a)
-                for (Eigen::Index b = 0;
-                     b < environments[j].values.rows(); ++b) {
+            for (Eigen::Index a = 0; a < environments[i].values.rows(); ++a)
+                for (Eigen::Index b = 0; b < environments[j].values.rows();
+                     ++b) {
                     const int element = environments[i].atomic_numbers[a];
-                    if (element != environments[j].atomic_numbers[b])
-                        continue;
+                    if (element != environments[j].atomic_numbers[b]) continue;
                     const double length =
                         impl_->fitted_parameters.lengths.at(element);
                     const double inverse = 1.0 / (length * length);
@@ -1209,16 +1220,17 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
                                      PriorSum{weights(i), 0.0}, right);
                     addScaledProduct(prior, -direct_weight,
                                      PriorSum{weights(j), 0.0}, left);
-                    for (std::size_t feature = 0; feature < pi.size(); ++feature)
+                    for (std::size_t feature = 0; feature < pi.size();
+                         ++feature)
                         addScaledProduct(prior, direct_weight, pi[feature],
                                          pj[feature]);
                     addScaledProduct(prior, -direct_weight * inverse, left,
                                      right);
                 }
     const double prior_value = prior.value();
-    const double value = prior_value +
-                         inducing.dot(impl_->posterior_factor->solve(inducing) -
-                                      inducing);
+    const double value =
+        prior_value +
+        inducing.dot(impl_->posterior_factor->solve(inducing) - inducing);
     return nonnegativeVariance(value, prior_value);
 }
 }  // namespace gpr

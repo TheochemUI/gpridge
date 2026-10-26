@@ -3111,7 +3111,7 @@ TEST_F(SCGTest, inlaRgRfoUsesFiniteUnsquashedLogBox)
     Eigen::VectorXd lower;
     Eigen::VectorXd upper;
     data.model.calculateInlaModeLogBoundsForTesting(seed, 1.0e-6, data.x,
-                                                   data.y, lower, upper);
+                                                    data.y, lower, upper);
     ASSERT_EQ(lower.size(), seed.size());
     ASSERT_EQ(upper.size(), seed.size());
     for (Eigen::Index i = 0; i < lower.size(); ++i) {

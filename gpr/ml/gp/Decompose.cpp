@@ -244,7 +244,8 @@ void GaussianProcessRegression::ensurePosteriorFactorForPrediction()
 {
     if (atomic_environment_model_) {
         if (!atomicEnvironmentPosteriorBuilt())
-            throw std::runtime_error("atomic environment posterior is not fitted");
+            throw std::runtime_error(
+                "atomic environment posterior is not fitted");
         return;
     }
     if (!is_decomposed_succesfully || canUseHssvdVariance() ||

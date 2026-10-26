@@ -30,5 +30,5 @@ double logConstraintFamilyJacobian(
 double logImFConstrainedFamilyRate(
     double referenceAction, const gaussian::TwistedTraceResult& reference,
     const std::vector<ConstrainedFamilyPoint>& family,
-    Eigen::Index retainedCoordinates, double hbar, double symmetryFactor=1);
-}
+    Eigen::Index retainedCoordinates, double hbar, double symmetryFactor = 1);
+}  // namespace gpr::quantum

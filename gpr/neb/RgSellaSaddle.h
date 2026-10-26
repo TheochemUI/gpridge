@@ -25,9 +25,9 @@ public:
     RgSellaSaddle(const RgSellaSaddle&) = delete;
     RgSellaSaddle& operator=(const RgSellaSaddle&) = delete;
 
-    bool bind(RgsaddleClient& client, int64_t n_atoms,
-              const double* position, const double* masses, double force_tol,
-              int32_t force_gate = 2, int64_t order = 1)
+    bool bind(RgsaddleClient& client, int64_t n_atoms, const double* position,
+              const double* masses, double force_tol, int32_t force_gate = 2,
+              int64_t order = 1)
     {
         if (!client.hasSellaSaddle() || n_atoms < 1 || position == nullptr ||
             masses == nullptr) {

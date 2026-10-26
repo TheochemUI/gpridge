@@ -571,8 +571,8 @@ TEST(RgFireEngineTest, ParseBandEngineKind)
     EXPECT_TRUE(
         gpr::neb::GPNEBConfig::parseBandEngineKind("rg-saddle-rtr", kind));
     EXPECT_EQ(kind, gpr::neb::GPNEBConfig::BandEngineKind::RgsaddleRtr);
-    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind(
-        "rg-saddle-ode12r", kind));
+    EXPECT_TRUE(
+        gpr::neb::GPNEBConfig::parseBandEngineKind("rg-saddle-ode12r", kind));
     EXPECT_EQ(kind, Kind::RgsaddleOde12r);
     EXPECT_TRUE(gpr::neb::GPNEBConfig::isRgsaddleEngine(kind));
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind(
@@ -584,8 +584,7 @@ TEST(RgFireEngineTest, ParseBandEngineKind)
     EXPECT_EQ(kind, Kind::RgLbfgs);
     EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("rg-fire", kind));
     EXPECT_EQ(kind, Kind::RgFire);
-    EXPECT_TRUE(
-        gpr::neb::GPNEBConfig::parseBandEngineKind("rg-saddle", kind));
+    EXPECT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("rg-saddle", kind));
     EXPECT_EQ(kind, Kind::Rgsaddle);
     // An unknown name is rejected and leaves the output untouched.
     EXPECT_FALSE(gpr::neb::GPNEBConfig::parseBandEngineKind("petsc", kind));
@@ -596,8 +595,7 @@ TEST(RgFireEngineTest, DefaultConfigIsProductionRgWhenRgmin)
 {
     const gpr::neb::GPNEBConfig cfg;
 #ifdef USE_RGMIN
-    EXPECT_EQ(cfg.band_engine,
-              gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
+    EXPECT_EQ(cfg.band_engine, gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
 #else
     EXPECT_EQ(cfg.band_engine,
               gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs);

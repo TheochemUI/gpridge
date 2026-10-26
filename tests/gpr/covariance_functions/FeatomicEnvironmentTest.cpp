@@ -345,15 +345,16 @@ TEST(FeatomicEnvironmentTest, ValuesOnlyPreservesFrozenPeriodicEnvironments)
 {
     gpr::AtomsConfiguration configuration;
     configuration.positions.resize(1, 12);
-    configuration.positions << 0.2, 0.2, 0.0, 4.6, 0.1, 0.2, 0.5, 0.8, 1.0,
-        2.1, 0.5, 1.1;
+    configuration.positions << 0.2, 0.2, 0.0, 4.6, 0.1, 0.2, 0.5, 0.8, 1.0, 2.1,
+        0.5, 1.1;
     configuration.atomicNrs.resize(1, 4);
     configuration.atomicNrs << 78, 78, 1, 1;
     configuration.is_frozen.resize(1, 4);
     configuration.is_frozen << FROZEN_ATOM, FROZEN_ATOM, MOVING_ATOM,
         MOVING_ATOM;
     configuration.atoms_mov.resize(2);
-    std::fill(std::begin(configuration.cell), std::end(configuration.cell), 0.0);
+    std::fill(std::begin(configuration.cell), std::end(configuration.cell),
+              0.0);
     configuration.cell[0] = 5.0;
     configuration.cell[3] = 1.2;
     configuration.cell[4] = 4.0;
@@ -361,8 +362,9 @@ TEST(FeatomicEnvironmentTest, ValuesOnlyPreservesFrozenPeriodicEnvironments)
         configuration, 3.0);
     const auto values_only =
         gpr::FeatomicEnvironmentDescriptor::forConfiguration(configuration, 3.0,
-                                                              false);
-    Eigen::VectorXd positions = configuration.positions.rightCols(6).transpose();
+                                                             false);
+    Eigen::VectorXd positions =
+        configuration.positions.rightCols(6).transpose();
     for (double wrap: {0.0, -5.0}) {
         positions(0) = configuration.positions(0, 6) + wrap;
         const auto expected = full(positions);

@@ -15,7 +15,7 @@
 15/16 gpridge-quantum-measurements:CentralHessianColumns      OK               0.00s
 16/16 gpridge-quantum-measurements:FrequencyFittedKinetic     OK               0.00s
 
-Ok:                16  
-Fail:              0   
+Ok:                16
+Fail:              0
 
 Full log written to BUILD_STAGE/build/meson-logs/testlog.txt
