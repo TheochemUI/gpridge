@@ -637,11 +637,12 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
 /**
  * Train the model on observations.
  *
+ * @param model    Initialized model handle
  * @param R       Positions, row-major (n_obs x n_coords)
  * @param E       Energies (n_obs)
  * @param G       Gradients, row-major (n_obs x n_coords)
  * @param n_obs   Number of observations
- * @param n_coords Coordinate dimension (3 * n_moving_atoms)
+ * @param n_coords Coordinate dimension (3 times the number of moving atoms)
  */
 int gpr_model_train(gpr_model_t model, const double* R, const double* E,
                     const double* G, int n_obs, int n_coords);
@@ -656,9 +657,11 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
 /**
  * Predict energy and gradient at a query point.
  *
+ * @param model    Trained model handle
  * @param R_query  Positions (n_coords)
  * @param E_out    Predicted energy (scalar)
  * @param G_out    Predicted gradient (n_coords, caller-allocated)
+ * @param n_coords Coordinate dimension used for training
  */
 int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
                       double* G_out, int n_coords);
@@ -983,6 +986,10 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
  * Lennard-Jones energy and gradient.
  * @param x      Positions (3*n_atoms)
  * @param n_atoms Number of atoms
+ * @param epsilon LJ well depth
+ * @param sigma LJ zero-crossing distance
+ * @param E_out Output energy (scalar)
+ * @param G_out Output gradient (3*n_atoms, caller-allocated)
  */
 int gpr_potential_lj(const double* x, int n_atoms, double epsilon, double sigma,
                      double* E_out, double* G_out);
