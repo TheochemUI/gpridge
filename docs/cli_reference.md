@@ -214,6 +214,9 @@ trust metric, and training-chain seeding.
 | `--gp-pair-cutoff <angstrom>` | float | 0 | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances for a molecule and, in a periodic cell, cuts at half the shortest lattice-row spacing, past which the minimum image changes. Default 0. |
 | `--gp-pair-cutoff-width <angstrom>` | float | 0 | C2 switching-shell width. Zero selects min(1 A, cutoff / 5). Default 0. |
 | `--gp-frozen-activation-distance <angstrom>` | float | 0 | Radius around the moving atoms within which frozen atoms enter the kernel. Zero keeps the loader default of 5 A. Default 0. |
+| `--nn-frozen <N>` | int | 0 | Keep `N` frozen atoms nearest to any moving atom in the band. Zero seeds the count from the initial activation radius. |
+| `--radius-only` | flag | off | Use monotonic radius activation instead of a radius-seeded nearest-neighbour count. |
+| `--evict-frozen` | flag | off | Return frozen atoms outside the activation radius to the inactive set. An explicit positive `--nn-frozen` takes precedence. |
 | `--gp-local-fraction <f>` | float | 0.1 | `gp_local`: atoms whose endpoint displacement reaches `f` times the largest endpoint displacement carry the GP residual's gradient rows. |
 | `--gp-local-radius <angstrom>` | float | 0 | `gp_local`: moving atoms within this distance of a selected atom join that set. |
 | `--gp-local-window <N>` | int | 16 | `gp_local`: retained observations in the residual model. |
@@ -238,6 +241,8 @@ trust metric, and training-chain seeding.
 | `--gp-local-safeguard <bool>` | bool | true | `gp_local`: halve a band step that raises the largest surrogate force by more than half. |
 | `--gp-local-keep-memory <bool>` | bool | true | `gp_local`: keep the band quasi-Newton memory across outer iterations until the models are refitted. |
 | `--gp-local-phase <bool>` | bool | true | `gp_local`: once the substrate force of a round is under the round tolerance, hold the far atoms still and finish the local atoms on the pairs that touch them alone. |
+| `--gp-local-cycles <N>` | int | 2 | `gp_local`: substrate-step and local-polish cycles per outer iteration. |
+| `--gp-local-far-refresh <angstrom>` | float | 0.05 | `gp_local`: image displacement that refreshes its substrate Hessian. |
 | `--gp-local-residual <bool>` | bool | true | `gp_local`: add the local GP residual on top of the baseline. |
 | `--gp-local-sweep <bool>` | bool | false | `gp_local`: measure every image after each relaxation instead of the worst image only. |
 | `--gp-map-warm-start <bool>` | bool | false | Transplant the previous MAP fit's curvature record (its accepted steps as pairs) into the next fit, taken when the move it proposes for the new gradient stays within `--gp-initial-log-move` and the decrease it claims stays within one nat per parameter, and dropped when measured rows contradict the posterior (one nat of evidence). `false`, the default, opens each fit afresh at the previous optimum with the cold opening step. |
