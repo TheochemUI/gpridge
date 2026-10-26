@@ -172,8 +172,7 @@ only one neighbour or combining unit chords. They cover asymmetric maxima,
 an asymmetric minimum, equal-energy neighbours, both monotonic orientations,
 unequal chord lengths and hbar=0.7. A separate build with the unchanged
 tangent rejects the first added force check. Its nonzero exit is the expected
-negative-control result. The full affected quantum suite retains a failure
-in =ArcTailOptimizerTest=; these measurements do not assert suite acceptance.
+negative-control result.
 
 The independent two-dimensional checks cover rotation, action and period
 against a parabolic barrier, and convergence with 9, 17 and 33 spatial images.
@@ -233,7 +232,8 @@ linearity and symmetry, and translate one atom by a cell lattice vector.
 Terra validation 27190 measures maximum derivative errors 2.36371e-7
 and 2.36053e-7 for the isolated and periodic cases. The three existing
 GP path programs retain their six, twelve and twenty-four successes.
-The full quantum suite retains the =ArcTailOptimizerTest= failure.
+The full quantum suite, =ArcTailOptimizerTest= included, passes 73 of 73
+tests at 644ec4b3c.
 
 * Turning direction and independent orbit qualification
 
