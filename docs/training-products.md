@@ -1,7 +1,9 @@
 # Scheme II training products
 
-`gprn` and `gprd` accept `--training-product-library PATH` to select GPU matrix
-products during covariance and HS-SVD training. The library implements Ozaki Scheme II through
+`gprn` and `gprd` accept `--training-product-library PATH` to select a GPU
+matrix-product library, or `--training-product-library scheme2:ENGINE` to select
+an in-process CPU engine, during covariance and HS-SVD training. The GPU library
+implements Ozaki Scheme II through
 [GEMMul8](https://github.com/RIKEN-RCCS/GEMMul8).
 The same option selects the CPU engines described under
 [CPU engines](#cpu-engines) with `scheme2:fp64` or `scheme2:int8`.

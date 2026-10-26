@@ -398,7 +398,7 @@ shifted cutoff convention. Benchmark inputs must use the same convention.
 | --- | --- | --- | --- |
 | `--kernel-threads <N>` | int | 1 | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. Default 1. |
 | `--environment-gpu-library <PATH>` | path | see description | stdpar GPU library for environment GP fitting and prediction. |
-| `--training-product-library <PATH>` | path | native products | {doc}`Scheme II matrix products <training_products>` for Cholesky and HS-SVD training. |
+| `--training-product-library <PATH\|scheme2:ENGINE>` | string | native products | {doc}`Scheme II matrix products <training_products>` for Cholesky and HS-SVD training: a GPU library path or `scheme2:fp64` / `scheme2:int8` for the CPU engines, with optional engine settings. |
 
 ## Output / report
 
