@@ -286,10 +286,10 @@ private:
     ConstrainedChartCovariance constrained_;
 };
 
-/// Kronecker: K = k \otimes M for a fixed Gram M.
+/// Kronecker: $K = k \otimes M$ for a fixed Gram $M$.
 ///
-/// M may be any finite square Gram, including the chart projector N N^T.
-/// The identity Gram M = I yields K = k \otimes I.
+/// $M$ may be any finite square Gram, including the chart projector $N N^T$.
+/// The identity Gram $M = I$ yields $K = k \otimes I$.
 class Kronecker {
 public:
     explicit Kronecker(Eigen::MatrixXd gram);
@@ -299,7 +299,7 @@ public:
         return gram_;
     }
 
-    /// K = scalar_kernel \otimes M. scalar_kernel is n x n.
+    /// $K = k \otimes M$, where $k$ is an $n \times n$ scalar kernel.
     [[nodiscard]] Eigen::MatrixXd apply(
         const Eigen::MatrixXd& scalar_kernel) const;
 

@@ -15,7 +15,7 @@
  *
  * Math validated symbolically in
  * python/tests/test_sympy_laplace.py::test_bernoulli_probit_laplace_marginal_2pt
- * (opt-in via @pytest.mark.laplace_inner).
+ * (opt-in via @c pytest.mark.laplace_inner).
  */
 
 #ifndef GPR_ML_OBSERVATIONLIKELIHOOD_H_
