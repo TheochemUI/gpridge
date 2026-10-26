@@ -141,6 +141,7 @@ void stopping()
 struct ExactSelectiveModel {
     using Variance = LineIntegralGPModel::PointVariance;
     std::vector<V> owned;
+    std::vector<PotentialEvaluation> nativeValues;
     static PotentialEvaluation value(const V& q)
     {
         V gradient=V::Zero(q.size());
@@ -148,8 +149,13 @@ struct ExactSelectiveModel {
         return {1-q[0]*q[0],gradient};
     }
     void addNativeObservations(const std::vector<V>& points,
-                               const std::vector<PotentialEvaluation>&)
-    { owned.insert(owned.end(),points.begin(),points.end()); }
+                               const std::vector<PotentialEvaluation>& values)
+    {
+        if(points.size()!=values.size())
+            throw std::invalid_argument("Native point and value counts differ");
+        owned.insert(owned.end(),points.begin(),points.end());
+        nativeValues.insert(nativeValues.end(),values.begin(),values.end());
+    }
     void fitArchivedBand(const std::vector<V>&,const std::vector<V>&,std::size_t) {}
     std::vector<PotentialEvaluation> evaluate(const std::vector<V>& points)
     {
@@ -162,6 +168,16 @@ struct ExactSelectiveModel {
     bool ownsNativeObservation(const V& point) const
     {
         return std::any_of(owned.begin(),owned.end(),[&](const V& q){return (q-point).norm()<1e-12;});
+    }
+    bool nativeObservation(const V& point,PotentialEvaluation& value) const
+    {
+        for(std::size_t index=0;index<owned.size();++index) {
+            if((owned[index]-point).norm()<1e-12) {
+                value=nativeValues[index];
+                return true;
+            }
+        }
+        return false;
     }
 };
 void selectiveEndpointProjection()
