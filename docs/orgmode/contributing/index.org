@@ -13,7 +13,7 @@ before participating.
 
 #+begin_src bash
 git clone https://github.com/TheochemUI/gpridge.git
-cd gpr_optim
+cd gpridge
 
 # C++ development
 pixi shell
