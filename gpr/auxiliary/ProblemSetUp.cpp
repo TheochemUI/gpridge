@@ -188,6 +188,11 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
         for (gpr::Index_t r = 0; r < n_new_act && !changed; ++r)
             if (order[r] >= n_act_old) changed = true;
 
+        // Preserve the active feature ordering when membership is unchanged.
+        // Descriptor rows use frozen-atom order, so reordering without a model
+        // refresh would make cached observations inconsistent with predictions.
+        if (!changed) return false;
+
         active_atoms->resize(n_new_act);
         inactive_atoms->resize(pool - n_new_act);
         for (gpr::Index_t r = 0; r < pool; ++r) {
