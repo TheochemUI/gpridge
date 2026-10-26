@@ -57,7 +57,7 @@ public:
         const Eigen::MatrixXd& K_q, Eigen::Index n_points) const;
 
     /// Scalar latent kernel k (n x n) shared by every tangent component:
-    /// K = k \otimes (N N^T).
+    /// $K = k \otimes (N N^T)$.
     [[nodiscard]] Eigen::MatrixXd kroneckerAmbient(
         const Eigen::MatrixXd& scalar_kernel) const;
 
