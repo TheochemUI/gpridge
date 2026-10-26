@@ -176,7 +176,6 @@ NebLbfgs.sketchHistory @7 Int32
 NebLbfgs.sketchSeed @8 UInt64
 NebMmf.angleTol @5 Float64
 NebMmf.ciStabilityCount @4 Int64
-NebMmf.rgMinmodeDimer @13 Bool
 NebMmf.evalImage1 @9 Bool
 NebMmf.imspeSoftThreshold @12 Float64
 NebMmf.keepImproving @11 Bool
@@ -185,6 +184,7 @@ NebMmf.maxPhases @6 Int32
 NebMmf.maxRotIter @8 Int32
 NebMmf.maxSteps @3 Int64
 NebMmf.perturb @10 Float64
+NebMmf.rgMinmodeDimer @13 Bool
 NebMmf.triggerFactor @2 Float64
 NebMmf.triggerForce @1 Float64
 NebMmf.useMmf @0 Bool
@@ -202,6 +202,8 @@ NebParams.convergedForce @3 Float64
 NebParams.endpointAssign @17 Bool
 NebParams.endpointAssignKmax @18 Float64
 NebParams.eonInnerMode @22 Bool
+NebParams.forceNorm.automatic @38 Void
+NebParams.forceNorm.selected @39 ConvergenceForceNorm
 NebParams.geodesicImagePrior @37 Bool
 NebParams.geometricSpring @8 Bool
 NebParams.gpWarmStartMaxIter @31 Int32
