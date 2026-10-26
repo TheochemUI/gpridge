@@ -120,7 +120,7 @@ private:
 // dest empty search_direction is d = -g = force. dest with the host
 // pair from x0 -> x1 uses the same two-loop PairLives checks.
 Eigen::VectorXd rgKeptPairDir(const Eigen::VectorXd& x0,
-                                const Eigen::VectorXd& x1)
+                              const Eigen::VectorXd& x1)
 {
     const Eigen::VectorXd s = x1 - x0;
     const Eigen::VectorXd y = anisoForce(x0) - anisoForce(x1);
@@ -307,10 +307,8 @@ TEST(RgLbfgsEngineTest, FirstStepUsesHostMeasuredInverseCurvature)
     const Eigen::VectorXd expect = x - z;
     EXPECT_TRUE(rg_band.positions().isApprox(expect, 1e-12))
         << "dest first step must apply host measured H0; dest "
-        << rg_band.positions().transpose() << " expect "
-        << expect.transpose();
-    EXPECT_TRUE(
-        rg_band.positions().isApprox(internal_band.positions(), 1e-12))
+        << rg_band.positions().transpose() << " expect " << expect.transpose();
+    EXPECT_TRUE(rg_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest first step must match InternalLbfgsEngine measured H0; dest "
         << rg_band.positions().transpose() << " internal "
         << internal_band.positions().transpose();
@@ -338,9 +336,9 @@ TEST(RgLbfgsEngineTest, FirstStepIgnoresNonPositiveMeasuredInverseCurvature)
     ASSERT_TRUE(rg_zero.step(zero, kUnclippedMove, 0.0));
     ASSERT_TRUE(rg_neg.step(neg, kUnclippedMove, -0.25));
     ASSERT_TRUE(rg_nan.step(nan_h0, kUnclippedMove,
-                              std::numeric_limits<double>::quiet_NaN()));
+                            std::numeric_limits<double>::quiet_NaN()));
     ASSERT_TRUE(rg_inf.step(inf_h0, kUnclippedMove,
-                              std::numeric_limits<double>::infinity()));
+                            std::numeric_limits<double>::infinity()));
     EXPECT_TRUE(none.positions().isApprox(rg_first, 1e-12));
     EXPECT_TRUE(zero.positions().isApprox(rg_first, 1e-12))
         << "non-positive measured H0 must keep dest istep=1.0";
@@ -365,8 +363,7 @@ TEST(RgLbfgsEngineTest, FirstStepAutoScaleUsesFiniteDifferenceCurvature)
     ASSERT_TRUE(internal.step(internal_band, 10.0));
     EXPECT_NEAR(rg_band.positions()(0), 0.0, 1e-9)
         << "dest auto-scale FD first step must use 1/C H0";
-    EXPECT_TRUE(
-        rg_band.positions().isApprox(internal_band.positions(), 1e-12))
+    EXPECT_TRUE(rg_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest FD first step must match InternalLbfgsEngine; dest "
         << rg_band.positions().transpose() << " internal "
         << internal_band.positions().transpose();
@@ -387,8 +384,7 @@ TEST(RgLbfgsEngineTest, FirstStepMeasuredSeedReplacesFiniteDifferenceScale)
     ASSERT_TRUE(
         internal.step(internal_band, 10.0, /*initial_inverse_curvature=*/0.25));
     EXPECT_NEAR(rg_band.positions()(0), 0.5, 1e-12);
-    EXPECT_TRUE(
-        rg_band.positions().isApprox(internal_band.positions(), 1e-12));
+    EXPECT_TRUE(rg_band.positions().isApprox(internal_band.positions(), 1e-12));
     EXPECT_EQ(rg_band.fd_refresh_count, 0)
         << "measured H0 must skip dest FD probe";
     EXPECT_EQ(internal_band.fd_refresh_count, 0);
@@ -406,8 +402,7 @@ TEST(RgLbfgsEngineTest, FirstStepAutoScaleNegativeCurvatureTakesForceStep)
     ASSERT_TRUE(dest.step(rg_band, 0.2));
     ASSERT_TRUE(internal.step(internal_band, 0.2));
     EXPECT_NEAR((rg_band.positions() - r).norm(), 0.2, 1e-12);
-    EXPECT_TRUE(
-        rg_band.positions().isApprox(internal_band.positions(), 1e-12))
+    EXPECT_TRUE(rg_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest FD non-positive C must take host 1000*force";
     EXPECT_EQ(rg_band.fd_refresh_count, 1);
 }
@@ -446,13 +441,11 @@ TEST(RgLbfgsEngineTest, DistanceResetUsesHostMeasuredInverseCurvature)
     ASSERT_TRUE(internal.step(internal_band, kMove, kH0));
     const Eigen::VectorXd force = -2.0 * x;
     ASSERT_GE((kH0 * force).norm(), kMove);
-    const Eigen::VectorXd reset_step =
-        rg_band.limitMotion(kH0 * force, kMove);
+    const Eigen::VectorXd reset_step = rg_band.limitMotion(kH0 * force, kMove);
     EXPECT_TRUE(rg_band.positions().isApprox(x + reset_step, 1e-12))
         << "distance reset must take measured H0 * force; dest "
         << rg_band.positions().transpose();
-    EXPECT_TRUE(
-        rg_band.positions().isApprox(internal_band.positions(), 1e-12))
+    EXPECT_TRUE(rg_band.positions().isApprox(internal_band.positions(), 1e-12))
         << "dest distance-reset first step must match InternalLbfgsEngine";
     const Eigen::VectorXd options_step = 0.01 * force;
     EXPECT_GT((rg_band.positions() - (x + options_step)).norm(), 1e-6)
@@ -811,8 +804,7 @@ TEST(RgLbfgsEngineTest, AtomMaxmoveClipsPerAtom)
 TEST(RgLbfgsEngineTest, ProductionDefaultIsRgLbfgs)
 {
     const gpr::neb::GPNEBConfig cfg;
-    EXPECT_EQ(cfg.band_engine,
-              gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
+    EXPECT_EQ(cfg.band_engine, gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs);
     gpr::neb::GPNEBConfig::BandEngineKind kind =
         gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs;
     ASSERT_TRUE(gpr::neb::GPNEBConfig::parseBandEngineKind("", kind));
@@ -828,7 +820,7 @@ TEST(RgLbfgsEngineTest, ProductionDefaultIsRgLbfgs)
     std::ifstream rg_in("gpr/neb/RgLbfgsEngine.h");
     ASSERT_TRUE(rg_in.good()) << "cannot read gpr/neb/RgLbfgsEngine.h";
     const std::string rg_src((std::istreambuf_iterator<char>(rg_in)),
-                               std::istreambuf_iterator<char>());
+                             std::istreambuf_iterator<char>());
     EXPECT_NE(rg_src.find("options_.auto_scale"), std::string::npos)
         << "dest must apply GlobalLBFGSOptions::auto_scale";
     EXPECT_NE(rg_src.find("options_.finite_difference"), std::string::npos)
@@ -845,7 +837,7 @@ TEST(RgLbfgsEngineTest, ProductionDefaultIsRgLbfgs)
         << "dest setCurvatureExclusion must drop CI dof from dest (s, y)";
     EXPECT_EQ(
         rg_src.find("void setCurvatureExclusion(Eigen::Index, Eigen::Index) "
-                      "noexcept override {}"),
+                    "noexcept override {}"),
         std::string::npos)
         << "dest setCurvatureExclusion must not stay an empty override";
     EXPECT_NE(rg_src.find("options_.sketch_history"), std::string::npos)
@@ -1545,8 +1537,8 @@ TEST(RgLbfgsEngineTest, NonPositiveSyTakesHostForceStepAndForgetsDest)
     };
 
     auto rgDir = [](const std::deque<Eigen::VectorXd>& s_hist,
-                      const std::deque<Eigen::VectorXd>& y_hist,
-                      const Eigen::VectorXd& force) -> Eigen::VectorXd {
+                    const std::deque<Eigen::VectorXd>& y_hist,
+                    const Eigen::VectorXd& force) -> Eigen::VectorXd {
         std::deque<double> rho;
         for (std::size_t i = 0; i < s_hist.size(); ++i) {
             rho.push_back(1.0 / s_hist[i].dot(y_hist[i]));
@@ -1670,8 +1662,8 @@ TEST(RgLbfgsEngineTest, DegenerateSySkipsRgPushPair)
     };
 
     auto rgDir = [](const std::deque<Eigen::VectorXd>& s_hist,
-                      const std::deque<Eigen::VectorXd>& y_hist,
-                      const Eigen::VectorXd& force) -> Eigen::VectorXd {
+                    const std::deque<Eigen::VectorXd>& y_hist,
+                    const Eigen::VectorXd& force) -> Eigen::VectorXd {
         std::deque<double> rho;
         for (std::size_t i = 0; i < s_hist.size(); ++i) {
             rho.push_back(1.0 / s_hist[i].dot(y_hist[i]));
@@ -1786,7 +1778,7 @@ TEST(RgLbfgsEngineTest, SetCurvatureExclusionDropsCiDofFromRgPair)
     };
 
     auto rgDir = [](const Eigen::VectorXd& s, const Eigen::VectorXd& y,
-                      const Eigen::VectorXd& force) -> Eigen::VectorXd {
+                    const Eigen::VectorXd& force) -> Eigen::VectorXd {
         const double sy = s.dot(y);
         const double yy = y.squaredNorm();
         return -gpr::optim::twoLoopRecursion(
@@ -1889,8 +1881,7 @@ TEST(RgLbfgsEngineTest, ClimbingImageRetainsPositiveReflectedSecant)
         auto options = twoLoopOnlyOptions();
         options.inverse_curvature = 1.0;
         if (use_dest)
-            engine =
-                std::make_unique<gpr::neb::detail::RgLbfgsEngine>(options);
+            engine = std::make_unique<gpr::neb::detail::RgLbfgsEngine>(options);
         else
             engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(
                 options);
@@ -1941,8 +1932,7 @@ TEST(RgLbfgsEngineTest, BothEnginesUseTheAdmittedCurvatureForStepScaling)
         options.auto_scale = true;
         std::unique_ptr<gpr::neb::detail::BandRelaxationEngine> engine;
         if (use_dest)
-            engine =
-                std::make_unique<gpr::neb::detail::RgLbfgsEngine>(options);
+            engine = std::make_unique<gpr::neb::detail::RgLbfgsEngine>(options);
         else
             engine = std::make_unique<gpr::neb::detail::InternalLbfgsEngine>(
                 options);

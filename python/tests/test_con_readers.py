@@ -22,7 +22,9 @@ def _two_component(path: Path) -> None:
     atoms = [readcon.Atom("Cu", 1.5, 0.25, 0.5, atom_id=i) for i in range(3)]
     atoms.append(readcon.Atom("H", 4.0, 0.0, 0.0, atom_id=3))
     atoms.append(readcon.Atom("H", 5.0, 0.0, 0.0, atom_id=4))
-    frame = readcon.ConFrame(cell=[20.0, 21.0, 22.0], angles=[90.0, 90.0, 90.0], atoms=atoms)
+    frame = readcon.ConFrame(
+        cell=[20.0, 21.0, 22.0], angles=[90.0, 90.0, 90.0], atoms=atoms
+    )
     readcon.write_con(str(path), [frame])
 
 
@@ -36,7 +38,9 @@ def test_read_con_positions_ignores_the_count_header(tmp_path):
     positions = module.read_con_positions(path)
     assert positions.shape == (5, 3)
     assert positions[0, 0] == pytest.approx(1.5)
-    assert not (positions[0, 0] == pytest.approx(3) and positions[0, 1] == pytest.approx(2))
+    assert not (
+        positions[0, 0] == pytest.approx(3) and positions[0, 1] == pytest.approx(2)
+    )
 
 
 def test_parse_con_ignores_the_count_header(tmp_path):
@@ -60,7 +64,11 @@ def test_engine_parity_read_con_keeps_symbols(tmp_path):
     ]
     readcon.write_con(
         str(path),
-        [readcon.ConFrame(cell=[25.0, 25.0, 25.0], angles=[90.0, 90.0, 90.0], atoms=atoms)],
+        [
+            readcon.ConFrame(
+                cell=[25.0, 25.0, 25.0], angles=[90.0, 90.0, 90.0], atoms=atoms
+            )
+        ],
     )
     module = _load(
         "engine_parity_skeleton",

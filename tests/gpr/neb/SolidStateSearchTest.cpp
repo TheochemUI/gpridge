@@ -34,7 +34,8 @@ WireEval evaluateWire(const double* positions, int n_atoms)
     for (int i = 0; i < n_atoms; ++i) {
         for (int j = i + 1; j < n_atoms; ++j) {
             for (int image = -2; image <= 2; ++image) {
-                const double dx = positions[3 * j] + image * kCell - positions[3 * i];
+                const double dx =
+                    positions[3 * j] + image * kCell - positions[3 * i];
                 const double dy = positions[3 * j + 1] - positions[3 * i + 1];
                 const double dz = positions[3 * j + 2] - positions[3 * i + 2];
                 const double r2 = dx * dx + dy * dy + dz * dz;
@@ -54,11 +55,15 @@ WireEval evaluateWire(const double* positions, int n_atoms)
                 const double f_over_r2 =
                     (24.0 * kEpsilon / r2) * (2.0 * sr12 - sr6);
                 out.gradient[static_cast<std::size_t>(3 * i)] += f_over_r2 * dx;
-                out.gradient[static_cast<std::size_t>(3 * i + 1)] += f_over_r2 * dy;
-                out.gradient[static_cast<std::size_t>(3 * i + 2)] += f_over_r2 * dz;
+                out.gradient[static_cast<std::size_t>(3 * i + 1)] +=
+                    f_over_r2 * dy;
+                out.gradient[static_cast<std::size_t>(3 * i + 2)] +=
+                    f_over_r2 * dz;
                 out.gradient[static_cast<std::size_t>(3 * j)] -= f_over_r2 * dx;
-                out.gradient[static_cast<std::size_t>(3 * j + 1)] -= f_over_r2 * dy;
-                out.gradient[static_cast<std::size_t>(3 * j + 2)] -= f_over_r2 * dz;
+                out.gradient[static_cast<std::size_t>(3 * j + 1)] -=
+                    f_over_r2 * dy;
+                out.gradient[static_cast<std::size_t>(3 * j + 2)] -=
+                    f_over_r2 * dz;
             }
         }
     }
@@ -100,7 +105,8 @@ std::pair<double, Eigen::VectorXd> nebOracle(const Eigen::VectorXd& positions)
 {
     const WireEval eval = evaluateWire(positions.data(), 2);
     Eigen::VectorXd gradient(6);
-    for (int i = 0; i < 6; ++i) gradient(i) = eval.gradient[static_cast<std::size_t>(i)];
+    for (int i = 0; i < 6; ++i)
+        gradient(i) = eval.gradient[static_cast<std::size_t>(i)];
     return {eval.energy, gradient};
 }
 
@@ -133,10 +139,10 @@ TEST(SolidStateSearchTest, GpNebBeatsPlainNebOnThePeriodicWire)
     reactant << 0.0, 0.0, 0.0, reference.separation, 0.0, 0.0;
     product << 0.0, 0.0, 0.0, -reference.separation, 0.0, 0.0;
 
-    const auto plain =
-        gpr::neb::gpNEB(nebOracle, reactant, product, 5, bandConfig(gpr::neb::NEBMode::Standard));
-    const auto accelerated =
-        gpr::neb::gpNEB(nebOracle, reactant, product, 5, bandConfig(gpr::neb::NEBMode::OIE));
+    const auto plain = gpr::neb::gpNEB(nebOracle, reactant, product, 5,
+                                       bandConfig(gpr::neb::NEBMode::Standard));
+    const auto accelerated = gpr::neb::gpNEB(
+        nebOracle, reactant, product, 5, bandConfig(gpr::neb::NEBMode::OIE));
 
     EXPECT_TRUE(plain.converged);
     EXPECT_TRUE(accelerated.converged);
@@ -160,16 +166,16 @@ int plainDimerCalls(const ReferenceBarrier&)
         ++calls;
         const double force = here.gradient[3];
         if (std::abs(force) < 0.05) return calls;
-        const double plus_pos[6] = {0.0, 0.0, 0.0, separation + 1.0e-3, 0.0,
-                                    0.0};
-        const double minus_pos[6] = {0.0, 0.0, 0.0, separation - 1.0e-3, 0.0,
-                                     0.0};
-        const double curvature =
-            (evaluateWire(plus_pos, 2).gradient[3] -
-             evaluateWire(minus_pos, 2).gradient[3]) /
-            2.0e-3;
+        const double plus_pos[6] = {0.0, 0.0, 0.0, separation + 1.0e-3,
+                                    0.0, 0.0};
+        const double minus_pos[6] = {0.0, 0.0, 0.0, separation - 1.0e-3,
+                                     0.0, 0.0};
+        const double curvature = (evaluateWire(plus_pos, 2).gradient[3] -
+                                  evaluateWire(minus_pos, 2).gradient[3]) /
+                                 2.0e-3;
         calls += 2;
-        const double direction = std::copysign(1.0, curvature < 0.0 ? force : -force);
+        const double direction =
+            std::copysign(1.0, curvature < 0.0 ? force : -force);
         const double trial = separation + step * direction;
         const double trial_pos[6] = {0.0, 0.0, 0.0, trial, 0.0, 0.0};
         const double trial_force = evaluateWire(trial_pos, 2).gradient[3];
@@ -180,7 +186,8 @@ int plainDimerCalls(const ReferenceBarrier&)
         }
         separation = trial;
         if (std::abs(trial_force) < 0.2 && std::abs(curvature) > 1.0e-3)
-            step = std::min(step, 0.5 * std::abs(trial_force) / std::abs(curvature));
+            step = std::min(step,
+                            0.5 * std::abs(trial_force) / std::abs(curvature));
     }
     return calls;
 }
@@ -272,7 +279,8 @@ gpr::AtomsConfiguration wireConfiguration()
     cfg.type.setZero();
     cfg.atoms_mov.resize(n_atoms);
     for (gpr::Index_t i = 0; i < n_atoms; ++i)
-        gpr::coord::set(cfg.atoms_mov.positions, 0, i, gpr::coord::at(cfg.positions, i));
+        gpr::coord::set(cfg.atoms_mov.positions, 0, i,
+                        gpr::coord::at(cfg.positions, i));
     cfg.pairtype.resize(1, 1);
     cfg.pairtype.setZero();
     cfg.n_pt = 1;
@@ -286,14 +294,14 @@ TEST(SolidStateSearchTest, GpDimerConvergesOnThePeriodicWireSaddle)
     ASSERT_GT(plain_calls, 2);
     ASSERT_LT(plain_calls, 80) << "plain dimer did not reach the saddle";
 
-    pot::PotentialWrapper potential(
-        [](long N, const double* R, const int*, double* F, double* U, double*,
-           const double*) {
-            const WireEval eval = evaluateWire(R, static_cast<int>(N));
-            if (U) *U = eval.energy;
-            for (long i = 0; i < 3 * N; ++i)
-                F[i] = -eval.gradient[static_cast<std::size_t>(i)];
-        });
+    pot::PotentialWrapper potential([](long N, const double* R, const int*,
+                                       double* F, double* U, double*,
+                                       const double*) {
+        const WireEval eval = evaluateWire(R, static_cast<int>(N));
+        if (U) *U = eval.energy;
+        for (long i = 0; i < 3 * N; ++i)
+            F[i] = -eval.gradient[static_cast<std::size_t>(i)];
+    });
 
     gpr::Observation midpoint;
     midpoint.R.resize(1, 6);

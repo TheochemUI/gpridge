@@ -483,8 +483,8 @@ TEST(IRAAlignTest, PeriodicEndpointsUnwrapWithoutARotation)
     cell[4] = 4.0;
     cell[8] = 4.0;
 
-    const auto aligned =
-        aux::alignProductPeriodicMinImage(reactant, product, types, types, cell);
+    const auto aligned = aux::alignProductPeriodicMinImage(reactant, product,
+                                                           types, types, cell);
     ASSERT_TRUE(aligned.applied);
     EXPECT_FALSE(aligned.identity);
     ASSERT_EQ(aligned.aligned.size(), 6);

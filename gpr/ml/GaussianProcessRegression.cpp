@@ -764,11 +764,10 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
     if (atomic_environment_model_) invalidateLikelihoodNoiseDependentState();
-    atomic_environment_cutoff_ =
-        std::isfinite(parameters.actdist_fro.value) &&
-                parameters.actdist_fro.value > 0.0
-            ? parameters.actdist_fro.value
-            : 4.0;
+    atomic_environment_cutoff_ = std::isfinite(parameters.actdist_fro.value) &&
+                                         parameters.actdist_fro.value > 0.0
+                                     ? parameters.actdist_fro.value
+                                     : 4.0;
     this->atoms_config = conf_info;
     configureLengthScaleTies(conf_info);
     if (parameters.gp_nonperiodic.value) {

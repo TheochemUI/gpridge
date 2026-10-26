@@ -88,8 +88,8 @@ TEST(GradientExactnessTest, MovingPairtypeDerivativeMatchesScalarFormula)
     gpr::FieldMatrixd length_scale(1, 1);
     length_scale(0, 0) = 0.83;
 
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives;
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives_pt;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives_pt;
     const uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
         OptionsForGradCalculation::D12 | OptionsForGradCalculation::D1_pt |
@@ -148,10 +148,10 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
 {
     gpr::Coord x1, x2;
     gpr::FieldMatrixIdx dims1, dims2;
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives;
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives_pt;
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives_ref;
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives_pt_ref;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives_pt;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives_ref;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives_pt_ref;
     gpr::FieldMatrixd lengthScale;
     uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
@@ -339,11 +339,11 @@ TEST_F(GradientTest, MovingAtomGradientRejectsAnIndexPastTheMovingSet)
     length_scale.setOnes();
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives;
     gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives_pt;
-    EXPECT_THROW(gradient.calculateDerivativesSameDim(
-                     x, x, conf_info, length_scale, dims,
-                     OptionsForGradCalculation::D1, derivatives,
-                     derivatives_pt),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        gradient.calculateDerivativesSameDim(
+            x, x, conf_info, length_scale, dims, OptionsForGradCalculation::D1,
+            derivatives, derivatives_pt),
+        std::invalid_argument);
 }
 
 } /* namespace tests */

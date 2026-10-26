@@ -457,12 +457,11 @@ EndpointAlignResult alignProductPeriodicMinImage(
             flat.data(), 3, nat);
         for (int i = 0; i < nat; ++i) {
             for (int j = i + 1; j < nat; ++j) {
-                const double cutoff =
-                    kCovalentBondTolerance *
-                    (gpr::priors::cordero_radius_angstrom(
-                         types[static_cast<std::size_t>(i)]) +
-                     gpr::priors::cordero_radius_angstrom(
-                         types[static_cast<std::size_t>(j)]));
+                const double cutoff = kCovalentBondTolerance *
+                                      (gpr::priors::cordero_radius_angstrom(
+                                           types[static_cast<std::size_t>(i)]) +
+                                       gpr::priors::cordero_radius_angstrom(
+                                           types[static_cast<std::size_t>(j)]));
                 if (box.displacement(P.col(i), P.col(j)).norm() < cutoff)
                     bonds.emplace(i, j);
             }
@@ -473,13 +472,17 @@ EndpointAlignResult alignProductPeriodicMinImage(
     if (!perm_identity) {
         Eigen::VectorXd prod_swapped(n);
         for (int i = 0; i < nat; ++i)
-            prod_swapped.segment<3>(3 * i) =
-                product_positions.segment<3>(3 * perm[static_cast<std::size_t>(i)]);
-        const BondSet react_bonds = bonds_of(reactant_positions, reactant_types);
-        const BondSet identity_bonds = bonds_of(product_positions, product_types);
+            prod_swapped.segment<3>(3 * i) = product_positions.segment<3>(
+                3 * perm[static_cast<std::size_t>(i)]);
+        const BondSet react_bonds =
+            bonds_of(reactant_positions, reactant_types);
+        const BondSet identity_bonds =
+            bonds_of(product_positions, product_types);
         const BondSet assigned_bonds = bonds_of(prod_swapped, reactant_types);
-        res.bond_changes_identity = bondChangeCount(react_bonds, identity_bonds);
-        res.bond_changes_assigned = bondChangeCount(react_bonds, assigned_bonds);
+        res.bond_changes_identity =
+            bondChangeCount(react_bonds, identity_bonds);
+        res.bond_changes_assigned =
+            bondChangeCount(react_bonds, assigned_bonds);
         BondSet permuted_react_bonds;
         for (const auto& bond: react_bonds) {
             const int a = perm[static_cast<std::size_t>(bond.first)];

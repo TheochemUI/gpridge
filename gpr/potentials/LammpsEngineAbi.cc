@@ -234,8 +234,8 @@ int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
         }
         // PotentialResult is a capnp flat array: the buffer has to be
         // aligned to a word, which unsigned char storage is not.
-        std::vector<capnp::word> out(
-            (need + sizeof(capnp::word) - 1) / sizeof(capnp::word));
+        std::vector<capnp::word> out((need + sizeof(capnp::word) - 1) /
+                                     sizeof(capnp::word));
         size_t wrote = 0;
         const LammpcResult result = pot->api.calculate(
             pot->session, bytes.begin(), bytes.size(), out.data(),

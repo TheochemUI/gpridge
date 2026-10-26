@@ -83,9 +83,12 @@ __attribute__((target("avx512f,fma"))) inline void subtractFullTileWide(
     double* out, std::ptrdiff_t out_stride, const double* left,
     const double* right)
 {
-    subtractFullTileRowsWide<TransposeRight, 3>(out, out_stride, left, right, 0);
-    subtractFullTileRowsWide<TransposeRight, 3>(out, out_stride, left, right, 24);
-    subtractFullTileRowsWide<TransposeRight, 2>(out, out_stride, left, right, 48);
+    subtractFullTileRowsWide<TransposeRight, 3>(out, out_stride, left, right,
+                                                0);
+    subtractFullTileRowsWide<TransposeRight, 3>(out, out_stride, left, right,
+                                                24);
+    subtractFullTileRowsWide<TransposeRight, 2>(out, out_stride, left, right,
+                                                48);
     for (int j = 0; j < 64; j += 4) {
         __m256d even[4], odd[4];
         for (int q = 0; q < 4; ++q)
@@ -129,8 +132,8 @@ inline void subtractTileProduct(Target&& out, const Left& left,
             left.innerStride() == 1 && left.outerStride() == 64 &&
             right.innerStride() == 1 && right.outerStride() == 64 &&
             wideTileProductAvailable()) {
-            subtractFullTileWide<TransposeRight>(
-                out.data(), out.outerStride(), left.data(), right.data());
+            subtractFullTileWide<TransposeRight>(out.data(), out.outerStride(),
+                                                 left.data(), right.data());
             return;
         }
     }

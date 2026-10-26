@@ -2547,7 +2547,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         return true;
     hessian_vector.resize(0);
     if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
-        !direction.allFinite() || (!atomic_environment_model_ && !sexpat_cov_func))
+        !direction.allFinite() ||
+        (!atomic_environment_model_ && !sexpat_cov_func))
         return false;
     if (atomic_environment_model_ && !atomicEnvironmentPosteriorBuilt())
         return false;
@@ -2617,22 +2618,24 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         InverseDistanceDescriptor::computeDirectionalFeatures(
             R, atoms_config, unit, features, rate, types, &gradient_norms);
         const auto& lengths = sexpat_cov_func->getLengthScaleRef();
-        // A tangent direction can have zero descriptor rate and finite curvature.
-        // Full Cartesian gradient norms keep its stencil on the molecular scale.
+        // A tangent direction can have zero descriptor rate and finite
+        // curvature. Full Cartesian gradient norms keep its stencil on the
+        // molecular scale.
         for (Eigen::Index i = 0; i < rate.size(); ++i) {
             const Eigen::Index type = lengths.size() == 1 ? 0 : types[i];
             if (type >= lengths.size() || !(lengths.data()[type] > 0.0))
                 return false;
-            inverse_step_scale = std::max(inverse_step_scale,
-                                          gradient_norms(i) / lengths.data()[type]);
+            inverse_step_scale = std::max(
+                inverse_step_scale, gradient_norms(i) / lengths.data()[type]);
             if (features(i) > 0.0)
-                inverse_step_scale =
-                    std::max(inverse_step_scale, gradient_norms(i) / features(i));
+                inverse_step_scale = std::max(inverse_step_scale,
+                                              gradient_norms(i) / features(i));
             if (active_posterior_ &&
                 type < active_posterior_->fitted_lengths.size())
-                inverse_step_scale = std::max(
-                    inverse_step_scale,
-                    gradient_norms(i) / active_posterior_->fitted_lengths(type));
+                inverse_step_scale =
+                    std::max(inverse_step_scale,
+                             gradient_norms(i) /
+                                 active_posterior_->fitted_lengths(type));
         }
         if (active_posterior_ && active_posterior_->environment_kernel)
             inverse_step_scale = std::max(

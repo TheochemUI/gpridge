@@ -4,10 +4,11 @@
 #include "PotentialPath.h"
 
 namespace gpr::quantum {
-/** Complete a saddle curvature into a stable bath that annihilates reactionDirections.
- * Columns use mass coordinates and must span a negative-definite restriction.
- * The complementary Schur curvature must be positive semidefinite. Neither a
- * fitted physical bath nor a stationary-point index is inferred from this reference.
+/** Complete a saddle curvature into a stable bath that annihilates
+ * reactionDirections. Columns use mass coordinates and must span a
+ * negative-definite restriction. The complementary Schur curvature must be
+ * positive semidefinite. Neither a fitted physical bath nor a stationary-point
+ * index is inferred from this reference.
  */
 Eigen::MatrixXd stationaryBathReference(
     const Eigen::MatrixXd& saddleCurvature,
@@ -35,17 +36,23 @@ struct HarmonicLinkEvaluation {
 class HarmonicReference {
 public:
     HarmonicReference(Eigen::MatrixXd curvature, double duration);
-    HarmonicReference(Eigen::MatrixXd curvature, double duration,ReferenceDiscretization discretization);
-    HarmonicLinkEvaluation evaluate(
-        const Eigen::VectorXd& left, const Eigen::VectorXd& right,
-        const PotentialEvaluation& leftPotential,
-        const PotentialEvaluation& rightPotential, double energyShift = 0) const;
+    HarmonicReference(Eigen::MatrixXd curvature, double duration,
+                      ReferenceDiscretization discretization);
+    HarmonicLinkEvaluation evaluate(const Eigen::VectorXd& left,
+                                    const Eigen::VectorXd& right,
+                                    const PotentialEvaluation& leftPotential,
+                                    const PotentialEvaluation& rightPotential,
+                                    double energyShift = 0) const;
     gaussian::Segment quadratic(const Eigen::MatrixXd& leftHessian,
                                 const Eigen::MatrixXd& rightHessian) const;
-    const gaussian::Segment& kernel() const { return kernel_; }
+    const gaussian::Segment& kernel() const
+    {
+        return kernel_;
+    }
+
 private:
     Eigen::MatrixXd curvature_;
     gaussian::Segment kernel_;
     bool fitted_{};
 };
-}
+}  // namespace gpr::quantum

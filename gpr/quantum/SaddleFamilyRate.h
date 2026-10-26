@@ -15,7 +15,8 @@ struct SaddleFamilyPoint {
  */
 double phasePlaneJacobian(const Eigen::VectorXd& unitNormal,
                           const Eigen::VectorXd& normalDerivative,
-                          double targetDerivative, const Eigen::VectorXd& point);
+                          double targetDerivative,
+                          const Eigen::VectorXd& point);
 
 /** Logarithmic ImF rate of a supplied closed-path saddle family.
  * Weights integrate the caller's phase coordinate over its explicitly covered
@@ -28,8 +29,8 @@ double phasePlaneJacobian(const Eigen::VectorXd& unitNormal,
  * caller-supplied evidence. Stationarity, phase volume and degeneracies are
  * not inferred. The result uses inverse units of the supplied duration.
  */
-double logImFSaddleFamilyRate(
-    double referenceAction, const gaussian::TwistedTraceResult& reference,
-    const std::vector<SaddleFamilyPoint>& family, double hbar,
-    double symmetryFactor=1);
-}
+double logImFSaddleFamilyRate(double referenceAction,
+                              const gaussian::TwistedTraceResult& reference,
+                              const std::vector<SaddleFamilyPoint>& family,
+                              double hbar, double symmetryFactor = 1);
+}  // namespace gpr::quantum

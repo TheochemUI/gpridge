@@ -22,8 +22,8 @@
 #include <utility>
 #include <vector>
 
-#include "ReadconMolecules.h"
 #include "NwchemNativeStore.h"
+#include "ReadconMolecules.h"
 #include "gpr/quantum/GPLineIntegralNEB.h"
 #include "gpr/quantum/MolecularBlockRate.h"
 #include "gpr/quantum/NativeGPPath.h"
@@ -131,7 +131,8 @@ Reference loadReference(const char* readcon, const Path& directory,
             "Retained molecular atom order differs from CON");
     const V positions = vectorFromJson(record.at("positions_bohr"), d);
     result.masses = vectorFromJson(record.at("masses_electron"), d);
-    if ((positions - result.molecule.positions).norm() > coordinateMatchTolerance ||
+    if ((positions - result.molecule.positions).norm() >
+            coordinateMatchTolerance ||
         (result.masses - electronMassesPerAmu * result.molecule.masses).norm() >
             massMatchTolerance)
         throw std::invalid_argument(
@@ -216,13 +217,12 @@ WarmStartGeometry validateWarmStartFrames(
                 "the coordinate tolerance");
         const V folded = left + .5 * (right - left);
         result.maximumFoldDisplacement =
-            std::max({result.maximumFoldDisplacement,
-                      (folded - left).norm(), (folded - right).norm()});
+            std::max({result.maximumFoldDisplacement, (folded - left).norm(),
+                      (folded - right).norm()});
         result.halfPhysical.push_back(folded);
     }
     return result;
 }
-
 
 using NativeValue = bench::NativeValue;
 using NativeStore = bench::NwchemNativeStore;
@@ -306,33 +306,41 @@ int main(int argc, char** argv)
         while (argc > 1 && std::string(argv[argc - 1]).rfind("--", 0) == 0) {
             const std::string option = argv[--argc];
             const auto separator = option.find('=');
-            if (separator == std::string::npos || separator + 1 == option.size())
-                throw std::invalid_argument("Trailing options require --name=value");
+            if (separator == std::string::npos ||
+                separator + 1 == option.size())
+                throw std::invalid_argument(
+                    "Trailing options require --name=value");
             const auto name = option.substr(0, separator),
                        value = option.substr(separator + 1);
             if (name == "--native-probe-contraction") {
                 if (probeSpecified)
-                    throw std::invalid_argument("Supply the native probe contraction only once");
+                    throw std::invalid_argument(
+                        "Supply the native probe contraction only once");
                 std::size_t consumed = 0;
                 probeContraction = std::stod(value, &consumed);
                 if (consumed != value.size())
-                    throw std::invalid_argument("Native probe contraction must be one numeric value");
+                    throw std::invalid_argument(
+                        "Native probe contraction must be one numeric value");
                 probeSpecified = true;
             } else if (name == "--native-cache") {
                 if (!cacheSource.empty())
-                    throw std::invalid_argument("Supply one native cache directory");
+                    throw std::invalid_argument(
+                        "Supply one native cache directory");
                 cacheSource = value;
             } else if (name == "--native-cache-runtime") {
                 if (!cacheRuntime.empty())
-                    throw std::invalid_argument("Supply one native cache runtime manifest");
+                    throw std::invalid_argument(
+                        "Supply one native cache runtime manifest");
                 cacheRuntime = value;
             } else {
-                throw std::invalid_argument("Unknown molecular benchmark option: " + name);
+                throw std::invalid_argument(
+                    "Unknown molecular benchmark option: " + name);
             }
         }
         if (cacheSource.empty() != cacheRuntime.empty())
             throw std::invalid_argument(
-                "Native cache import requires both --native-cache and --native-cache-runtime");
+                "Native cache import requires both --native-cache and "
+                "--native-cache-runtime");
         if (argc < 10 || argc > 17)
             throw std::invalid_argument(
                 "Expected NWChem readcon minimum-reference-directory "
@@ -359,7 +367,8 @@ int main(int argc, char** argv)
             !std::isfinite(probeContraction) ||
             (method == "native" && probeContraction > 0))
             throw std::invalid_argument(
-                "A finite probe contraction in [0,1) requires GP search refinement");
+                "A finite probe contraction in [0,1) requires GP search "
+                "refinement");
         if ((dispersion != "none" && dispersion != "d3") ||
             (method != "native" && method != "gpridge") || !(temperature > 0) ||
             !std::isfinite(temperature) || nodes < 8 || nodes % 2 || !workers ||
@@ -431,9 +440,9 @@ int main(int argc, char** argv)
         WarmStartGeometry warmGeometry;
         if (warmStartRequested) {
             const Path source = std::filesystem::absolute(argv[16]);
-            report["warm_start"] = {
-                {"source", source.string()}, {"geometry_validated", false},
-                {"native_values_imported", false}};
+            report["warm_start"] = {{"source", source.string()},
+                                    {"geometry_validated", false},
+                                    {"native_values_imported", false}};
             if (source.extension() != ".con")
                 throw std::invalid_argument(
                     "A warm-start geometry must be a native full-ring CON");
@@ -441,8 +450,8 @@ int main(int argc, char** argv)
             std::filesystem::copy_file(source, frozen);
             const auto warmFrames = bench::readMolecules(
                 argv[2], frozen.c_str(), 1 / angstromPerBohr);
-            warmGeometry = validateWarmStartFrames(
-                warmFrames, minimum, saddle, nodes);
+            warmGeometry =
+                validateWarmStartFrames(warmFrames, minimum, saddle, nodes);
             report["warm_start"].update(
                 {{"retained_con", frozen.filename().string()},
                  {"geometry_validated", true},
@@ -494,11 +503,13 @@ int main(int argc, char** argv)
             report["native_cache"] = {
                 {"source", std::filesystem::canonical(cacheSource).string()},
                 {"retained_manifest", "native-import/manifest.json"},
-                {"reference_and_final_validation_exclude_imported_entries", true}};
+                {"reference_and_final_validation_exclude_imported_entries",
+                 true}};
             report.update(store->accounting());
         }
         const auto verified = store->batch(
-            {minimum.molecule.positions, saddle.molecule.positions}, false, false);
+            {minimum.molecule.positions, saddle.molecule.positions}, false,
+            false);
         for (std::size_t j = 0; j < verified.size(); ++j) {
             const auto& reference = j == 0 ? minimum : saddle;
             report[j == 0 ? "minimum_native_verification"
@@ -551,7 +562,9 @@ int main(int argc, char** argv)
             learned = std::make_unique<NativeGPPath<LineIntegralGPModel>>(
                 *model, metric, native, fitSites, historySites);
             learned->calibrateSearchCurvature(saddle.molecule.positions,
-                metric.roots().asDiagonal() * saddle.massHessian * metric.roots().asDiagonal());
+                                              metric.roots().asDiagonal() *
+                                                  saddle.massHessian *
+                                                  metric.roots().asDiagonal());
             search = learned->potential();
         }
         const auto referenceCalls = store->calls(),
@@ -572,8 +585,8 @@ int main(int argc, char** argv)
                     direction);
         }
         std::vector<double> temperatures{
-            warmStartRequested ? temperature :
-                                 std::max(temperature, .95 * crossover)};
+            warmStartRequested ? temperature
+                               : std::max(temperature, .95 * crossover)};
         while (temperatures.back() > temperature)
             temperatures.push_back(
                 std::max(temperature, temperatures.back() - 25.));
@@ -597,30 +610,40 @@ int main(int argc, char** argv)
                  "matrix assembly includes GP fits and curvature; preparation "
                  "and application are components of GP curvature"}};
             if (method == "gpridge") {
-                profile.update({
-                    {"search_factorizations", searchCache.factorizations()},
-                    {"search_matrix_reuses", searchCache.reuses()},
-                    {"search_kkt_solves", searchCache.solves()},
-                    {"search_merit_solves", searchCache.meritSolves()},
-                    {"search_matrix_assembly_seconds", searchCache.assemblySeconds()},
-                    {"search_factorization_seconds", searchCache.factorizationSeconds()},
-                    {"search_solve_seconds", searchCache.solveSeconds()},
-                    {"search_merit_algebra_seconds", searchCache.meritAlgebraSeconds()}});
+                profile.update(
+                    {{"search_factorizations", searchCache.factorizations()},
+                     {"search_matrix_reuses", searchCache.reuses()},
+                     {"search_kkt_solves", searchCache.solves()},
+                     {"search_merit_solves", searchCache.meritSolves()},
+                     {"search_matrix_assembly_seconds",
+                      searchCache.assemblySeconds()},
+                     {"search_factorization_seconds",
+                      searchCache.factorizationSeconds()},
+                     {"search_solve_seconds", searchCache.solveSeconds()},
+                     {"search_merit_algebra_seconds",
+                      searchCache.meritAlgebraSeconds()}});
             }
             if (learned) {
-                profile.update({
-                    {"gp_fits", learned->fits()},
-                    {"gp_fit_seconds", learned->fitSeconds()},
-                    {"gp_native_callback_seconds", learned->nativeCallbackSeconds()},
-                    {"gp_observation_seconds", learned->observationSeconds()},
-                    {"gp_observation_identity_comparisons", model->observationIdentityComparisons()},
-                    {"gp_search_hessians", learned->searchHessians()},
-                    {"gp_reference_search_hessians", learned->referenceSearchHessians()},
-                    {"gp_native_curvature_reference", learned->hasSearchCurvatureReference()},
-                    {"gp_owned_observations", model->observations()},
-                    {"gp_search_curvature_seconds", learned->searchCurvatureSeconds()},
-                    {"gp_curvature_preparation_seconds", learned->curvaturePreparationSeconds()},
-                    {"gp_curvature_application_seconds", learned->curvatureApplicationSeconds()}});
+                profile.update(
+                    {{"gp_fits", learned->fits()},
+                     {"gp_fit_seconds", learned->fitSeconds()},
+                     {"gp_native_callback_seconds",
+                      learned->nativeCallbackSeconds()},
+                     {"gp_observation_seconds", learned->observationSeconds()},
+                     {"gp_observation_identity_comparisons",
+                      model->observationIdentityComparisons()},
+                     {"gp_search_hessians", learned->searchHessians()},
+                     {"gp_reference_search_hessians",
+                      learned->referenceSearchHessians()},
+                     {"gp_native_curvature_reference",
+                      learned->hasSearchCurvatureReference()},
+                     {"gp_owned_observations", model->observations()},
+                     {"gp_search_curvature_seconds",
+                      learned->searchCurvatureSeconds()},
+                     {"gp_curvature_preparation_seconds",
+                      learned->curvaturePreparationSeconds()},
+                     {"gp_curvature_application_seconds",
+                      learned->curvatureApplicationSeconds()}});
             }
             profile.update(store->accounting());
             return profile;
@@ -680,7 +703,8 @@ int main(int argc, char** argv)
                 report["actual_temperature_K"] = current;
                 report["full_force"] = solution.fullForce;
                 report["accepted_steps"] = acceptedTotal;
-                report["gp_search_factorizations"] = searchCache.factorizations();
+                report["gp_search_factorizations"] =
+                    searchCache.factorizations();
                 report["gp_search_factor_reuses"] = searchCache.reuses();
                 report["attempted_steps"] = attemptedTotal;
                 report["native_path_calls"] = store->calls() - referenceCalls;
@@ -720,8 +744,10 @@ int main(int argc, char** argv)
             report["gp_fits"] = learned->fits();
             report["gp_fit_seconds"] = learned->fitSeconds();
             report["gp_search_hessians"] = learned->searchHessians();
-            report["gp_reference_search_hessians"] = learned->referenceSearchHessians();
-            report["gp_native_curvature_reference"] = learned->hasSearchCurvatureReference();
+            report["gp_reference_search_hessians"] =
+                learned->referenceSearchHessians();
+            report["gp_native_curvature_reference"] =
+                learned->hasSearchCurvatureReference();
             report["gp_owned_observations"] = model->observations();
         }
         writeJson(output / "native-path.json", report);

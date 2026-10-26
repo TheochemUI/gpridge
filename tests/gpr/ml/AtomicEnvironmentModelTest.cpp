@@ -196,9 +196,9 @@ TEST(AtomicEnvironmentModelTest, EnergyGateMatchesJointMarginalAndNoise)
     query.R = data.R;
     query.R(1, 3) += 0.025;
     Eigen::RowVectorXd latent;
-    for (const auto convention: {
-             GaussianProcessRegression::VarianceConvention::Latent,
-             GaussianProcessRegression::VarianceConvention::Predictive}) {
+    for (const auto convention:
+         {GaussianProcessRegression::VarianceConvention::Latent,
+          GaussianProcessRegression::VarianceConvention::Predictive}) {
         gp->setVarianceConvention(convention);
         Eigen::RowVectorXd energy;
         ASSERT_TRUE(gp->tryGateEnergyVariance(query, energy));
@@ -212,10 +212,10 @@ TEST(AtomicEnvironmentModelTest, EnergyGateMatchesJointMarginalAndNoise)
             latent = energy;
         else
             for (Eigen::Index row = 0; row < energy.size(); ++row)
-                EXPECT_NEAR(energy(row) - latent(row),
-                            gp->getSigma2() *
-                                gp->reportedVarianceCalibrationFactor(),
-                            1e-10);
+                EXPECT_NEAR(
+                    energy(row) - latent(row),
+                    gp->getSigma2() * gp->reportedVarianceCalibrationFactor(),
+                    1e-10);
     }
 }
 
@@ -229,8 +229,9 @@ TEST(AtomicEnvironmentModelTest, EnergyGateRejectsStalePosterior)
     EXPECT_THROW(gp->tryGateEnergyVariance(query, energy), std::logic_error);
     gp->updateModelWithFullData(data);
     ASSERT_TRUE(gp->tryGateEnergyVariance(query, energy));
-    ASSERT_EQ(gp->setLikelihoodNoiseVariance(0.02),
-              GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    ASSERT_EQ(
+        gp->setLikelihoodNoiseVariance(0.02),
+        GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
     EXPECT_THROW(gp->tryGateEnergyVariance(query, energy), std::logic_error);
     gp->updateModelWithFullData(data);
     ASSERT_TRUE(gp->tryGateEnergyVariance(query, energy));
@@ -267,8 +268,8 @@ TEST(AtomicEnvironmentModelTest, HessianUsesTheFittedAtomicMetric)
     const Coord position = 0.5 * (data.R.row(0) + data.R.row(1));
     const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.7);
     Eigen::VectorXd action;
-    ASSERT_TRUE(gp->calculateMeanHessianVectorDispatched(position, direction,
-                                                        action));
+    ASSERT_TRUE(
+        gp->calculateMeanHessianVectorDispatched(position, direction, action));
     constexpr double step = 1e-6;
     Observation plus, minus;
     plus.R = position + step * direction.transpose();
@@ -282,12 +283,12 @@ TEST(AtomicEnvironmentModelTest, HessianUsesTheFittedAtomicMetric)
 
     gp->getSexpAtCovarianceFunction().setLengthScale(1e-12);
     Eigen::VectorXd changed_pair_metric;
-    ASSERT_TRUE(gp->calculateMeanHessianVectorDispatched(
-        position, direction, changed_pair_metric));
+    ASSERT_TRUE(gp->calculateMeanHessianVectorDispatched(position, direction,
+                                                         changed_pair_metric));
     EXPECT_TRUE(changed_pair_metric.isApprox(action, 1e-12));
     gp->setRobustNu(4.0);
-    EXPECT_FALSE(gp->calculateMeanHessianVectorDispatched(position, direction,
-                                                         action));
+    EXPECT_FALSE(
+        gp->calculateMeanHessianVectorDispatched(position, direction, action));
 }
 
 TEST(AtomicEnvironmentModelTest, RobustNoiseCannotReuseTheGaussianPosterior)

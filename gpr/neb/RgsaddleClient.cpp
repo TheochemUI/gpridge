@@ -152,12 +152,12 @@ bool RgsaddleClient::load(const std::string& path)
 }
 
 int RgsaddleClient::kappaDimerForce(const rgsaddle_kappa_config_t* config,
-                                        int64_t dof, const double* gradient,
-                                        const double* mode, int64_t n_excluded,
-                                        const double* excluded,
-                                        rgsaddle_hessian_fn hessian, void* user,
-                                        double* force,
-                                        rgsaddle_kappa_report_t* report)
+                                    int64_t dof, const double* gradient,
+                                    const double* mode, int64_t n_excluded,
+                                    const double* excluded,
+                                    rgsaddle_hessian_fn hessian, void* user,
+                                    double* force,
+                                    rgsaddle_kappa_report_t* report)
 {
     if (!loaded() || !hasKappaDimer()) return -1;
     return kappa_force_(config, dof, gradient, mode, n_excluded, excluded,
@@ -172,8 +172,8 @@ RgsaddleClient::Band RgsaddleClient::bandCreate(
     return band_create_(cfg, n_images, n_atoms, positions);
 }
 
-int RgsaddleClient::bandStep(Band band, rgsaddle_surface_fn surface,
-                                 void* user, rgsaddle_report_t* out)
+int RgsaddleClient::bandStep(Band band, rgsaddle_surface_fn surface, void* user,
+                             rgsaddle_report_t* out)
 {
     if (!loaded() || band == nullptr) return -1;
     return band_step_(band, surface, user, out);
@@ -209,7 +209,7 @@ bool RgsaddleClient::hasBandExpPrecon() const noexcept
 }
 
 int RgsaddleClient::bandSetExpPrecon(Band band, double a, double c_stab,
-                                         double mu, double r_cut_factor)
+                                     double mu, double r_cut_factor)
 {
     if (!loaded() || band == nullptr) return RGSADDLE_NULL_BAND;
     if (band_exp_precon_ == nullptr) return RGSADDLE_INVALID_PARAMETER;
@@ -230,7 +230,7 @@ RgsaddleClient::SellaMin RgsaddleClient::sellaMinCreate(
 }
 
 int RgsaddleClient::sellaMinStep(SellaMin sess, rgsaddle_surface_fn surface,
-                                     void* user, rgsaddle_report_t* out)
+                                 void* user, rgsaddle_report_t* out)
 {
     if (!loaded() || sess == nullptr) return -1;
     return smin_step_(sess, surface, user, out);
@@ -256,8 +256,8 @@ RgsaddleClient::SellaSaddle RgsaddleClient::sellaSaddleCreate(
 }
 
 int RgsaddleClient::sellaSaddleStep(SellaSaddle sess,
-                                        rgsaddle_surface_fn surface, void* user,
-                                        rgsaddle_report_t* out)
+                                    rgsaddle_surface_fn surface, void* user,
+                                    rgsaddle_report_t* out)
 {
     if (!hasSellaSaddle() || sess == nullptr) return -1;
     return ssad_step_(sess, surface, user, out);
@@ -278,7 +278,7 @@ RgsaddleClient::Index1 RgsaddleClient::index1Create(
 }
 
 int RgsaddleClient::index1Step(Index1 sess, rgsaddle_surface_fn surface,
-                                   void* user, rgsaddle_report_t* out)
+                               void* user, rgsaddle_report_t* out)
 {
     if (!hasIndex1() || sess == nullptr) return -1;
     return idx1_step_(sess, surface, user, out);
@@ -309,7 +309,7 @@ RgsaddleClient::MinMode RgsaddleClient::minModeCreate(
 }
 
 int RgsaddleClient::minModeStep(MinMode sess, rgsaddle_surface_fn surface,
-                                    void* user, rgsaddle_report_t* out)
+                                void* user, rgsaddle_report_t* out)
 {
     if (!hasMinMode() || sess == nullptr) return -1;
     return mmode_step_(sess, surface, user, out);
@@ -322,7 +322,7 @@ int RgsaddleClient::minModePosition(MinMode sess, double* out)
 }
 
 int RgsaddleClient::minModeSetForceGate(MinMode sess,
-                                            rgsaddle_force_gate_t gate)
+                                        rgsaddle_force_gate_t gate)
 {
     if (!hasMinMode() || sess == nullptr) return RGSADDLE_NULL_SESSION;
     return mmode_force_gate_(sess, gate);

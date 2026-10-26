@@ -9,7 +9,7 @@
  9/10 gpridge-quantum-measurements:HarmonicReference          OK               0.00s
 10/10 gpridge-quantum-measurements:AmplitudeContinuation      OK               0.00s
 
-Ok:                10  
-Fail:              0   
+Ok:                10
+Fail:              0
 
 Full log written to ./build/meson-logs/testlog.txt

@@ -7601,8 +7601,7 @@ void AtomicDimerTest::verifyPreliminaryIndexProbeTracksCoupledMode()
     dimer.setUseHssvdAnalyticCurvature(true);
     dimer.setRejectHigherIndexSurrogateConvergence(true);
     dimer.transition_param.max_step_length = 0.01;
-    dimer.kappa_dimer_client_ =
-        std::make_unique<gpr::neb::RgsaddleClient>();
+    dimer.kappa_dimer_client_ = std::make_unique<gpr::neb::RgsaddleClient>();
     gpr::Coord seed = gpr::Coord::Zero(1, 9);
     seed(0, 3) = 1.0;
     seed(0, 6) = -1.0;
@@ -8191,8 +8190,7 @@ void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
     gpr::Observation midpoint;
     midpoint.R = reference + 0.02 * orientation;
     dimer.kappa_dimer_beta_ = 5.0;
-    dimer.kappa_dimer_client_ =
-        std::make_unique<gpr::neb::RgsaddleClient>();
+    dimer.kappa_dimer_client_ = std::make_unique<gpr::neb::RgsaddleClient>();
     atmd::DimerSurrogateActionCertificate preview;
     ASSERT_NO_THROW(
         preview = dimer.previewFirstSurrogateAction(midpoint, orientation));
@@ -9754,8 +9752,7 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
     gpr::Index_t outside = 0;
     ASSERT_FALSE(
         dimer.isInterAtomicDistanceTooBig(expected, training.R, outside));
-    dimer.kappa_dimer_client_ =
-        std::make_unique<gpr::neb::RgsaddleClient>();
+    dimer.kappa_dimer_client_ = std::make_unique<gpr::neb::RgsaddleClient>();
     ASSERT_TRUE(dimer.kappa_dimer_client_->load(runtime_path))
         << dimer.kappa_dimer_client_->lastMessage();
     ASSERT_TRUE(dimer.kappa_dimer_client_->hasSellaSaddle());
@@ -9888,8 +9885,7 @@ void AtomicDimerTest::verifyMeasuredFallbackConsumesFittedCurvature(
     dimer.setRejectHigherIndexSurrogateConvergence(true);
     dimer.setExternalTerminalCertificate(external);
     ASSERT_EQ(dimer.measuredIndexRecoveryEnabled(), !external);
-    dimer.kappa_dimer_client_ =
-        std::make_unique<gpr::neb::RgsaddleClient>();
+    dimer.kappa_dimer_client_ = std::make_unique<gpr::neb::RgsaddleClient>();
     if (runtime_available) {
         ASSERT_TRUE(dimer.kappa_dimer_client_->load(runtime_path))
             << dimer.kappa_dimer_client_->lastMessage();
@@ -10041,8 +10037,8 @@ TEST_F(AtomicDimerTest, HigherOrderRestartUsesThePhysicalMassMetric)
 }
 
 void AtomicDimerTest::verifySoftSecondModeRefinement(bool missing_measurement,
-                                                    double max_step,
-                                                    double quartic)
+                                                     double max_step,
+                                                     double quartic)
 {
     // A saddle ridge with a flat second negative mode. Along the unit
     // directions v and w of the vibrational space the energy is

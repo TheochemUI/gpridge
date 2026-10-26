@@ -384,8 +384,8 @@ TEST(GPNEBTest, FrozenEnvironmentGlobalLeaseRebuildsTheFittedPosterior)
         band << 0, 0, 0, 3.8, 0, 0;
         ASSERT_TRUE(session.updateFrozenEnvironment(band));
         ASSERT_EQ(session.atoms_config.atoms_froz_active.type.size(), 1);
-        EXPECT_DOUBLE_EQ(
-            session.atoms_config.atoms_froz_active.positions(0, 0), 4.0);
+        EXPECT_DOUBLE_EQ(session.atoms_config.atoms_froz_active.positions(0, 0),
+                         4.0);
         EXPECT_FALSE(session.gp.activateMaterializedPosterior());
         EXPECT_FALSE(session.gp.hasTrainingCholeskyFactor(16));
         EXPECT_FALSE(session.gp.hasReusableHssvdPosterior());
@@ -419,8 +419,8 @@ TEST(GPNEBTest, FrozenEnvironmentGlobalLeaseRebuildsTheFittedPosterior)
         reference.initialize(session.input_parameters, session.atoms_config);
         reference.setHssvdBackend(hssvd);
         reference.setDisableOutputNormalization(true);
-        reference.setHyperparameters(retained, session.atoms_config, true,
-                                     true, true);
+        reference.setHyperparameters(retained, session.atoms_config, true, true,
+                                     true);
         reference.restoreLengthScaleFitState(session.gp.lengthScaleFitState());
         reference.synchronizeOutputTransformFrom(session.gp);
         reference.setParameters(theta);

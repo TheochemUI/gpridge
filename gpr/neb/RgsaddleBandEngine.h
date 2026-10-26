@@ -10,8 +10,8 @@
 #include <optional>
 #include <vector>
 
-#include "RgsaddleClient.h"
 #include "GPNEB.h"
+#include "RgsaddleClient.h"
 
 namespace gpr {
 namespace neb {
@@ -32,7 +32,13 @@ public:
     /// band evaluation per trial; Ode12rExp adds the per-image
     /// exponential metric of Packwood et al. (2016) through
     /// rgsaddle_band_set_exp_precon (ABI minor 22).
-    enum class Method { Fire = 0, Lbfgs = 1, Rtr = 2, Ode12r = 4, Ode12rExp = 5 };
+    enum class Method {
+        Fire = 0,
+        Lbfgs = 1,
+        Rtr = 2,
+        Ode12r = 4,
+        Ode12rExp = 5
+    };
 
     RgsaddleBandEngine() = default;
     ~RgsaddleBandEngine() override
@@ -61,11 +67,19 @@ public:
         cfg.spring = 0;
         cfg.projection = 1;
         switch (method) {
-        case Method::Lbfgs: cfg.method = 1; break;
-        case Method::Rtr: cfg.method = 2; break;
-        case Method::Ode12r:
-        case Method::Ode12rExp: cfg.method = 4; break;
-        case Method::Fire: cfg.method = 0; break;
+            case Method::Lbfgs:
+                cfg.method = 1;
+                break;
+            case Method::Rtr:
+                cfg.method = 2;
+                break;
+            case Method::Ode12r:
+            case Method::Ode12rExp:
+                cfg.method = 4;
+                break;
+            case Method::Fire:
+                cfg.method = 0;
+                break;
         }
         cfg.spring_k = 0.1;
         cfg.ci_trigger_factor = 0.0;

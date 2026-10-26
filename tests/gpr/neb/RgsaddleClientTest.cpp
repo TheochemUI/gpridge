@@ -14,10 +14,10 @@
 #include <vector>
 
 #include "../../../gpr/neb/RgMinMode.h"
-#include "../../../gpr/neb/RgsaddleBandEngine.h"
-#include "../../../gpr/neb/RgsaddleClient.h"
 #include "../../../gpr/neb/RgSellaMin.h"
 #include "../../../gpr/neb/RgSellaSaddle.h"
+#include "../../../gpr/neb/RgsaddleBandEngine.h"
+#include "../../../gpr/neb/RgsaddleClient.h"
 #include "../../../gpr/neb/Session.h"
 #include "../../../gpr/potentials/ActiveGP.h"
 
@@ -44,8 +44,7 @@ static_assert(
     std::is_same_v<gpr_rgsaddle_kappa_report_t, rgsaddle_kappa_report_t>);
 static_assert(std::is_same_v<gpr_rgsaddle_hessian_fn, rgsaddle_hessian_fn>);
 static_assert(sizeof(rgsaddle_force_gate_t) == sizeof(int32_t));
-static_assert(
-    std::is_same_v<gpr::neb::RgsaddleClient::Band, RgsaddleBand*>);
+static_assert(std::is_same_v<gpr::neb::RgsaddleClient::Band, RgsaddleBand*>);
 static_assert(
     std::is_same_v<gpr::neb::RgsaddleClient::SellaMin, RgsaddleSellaMin*>);
 static_assert(std::is_same_v<gpr::neb::RgsaddleClient::SellaSaddle,
@@ -306,8 +305,7 @@ TEST(RgsaddleClientTest, LoadsWhenLibrarySet)
     ASSERT_TRUE(client.load(dest)) << client.lastMessage();
     EXPECT_TRUE(client.loaded());
     EXPECT_EQ(client.abiMajor(), RGSADDLE_ABI_MAJOR);
-    EXPECT_GE(client.abiMinor(),
-              gpr::neb::RgsaddleClient::kMinimumAbiMinor);
+    EXPECT_GE(client.abiMinor(), gpr::neb::RgsaddleClient::kMinimumAbiMinor);
     ASSERT_TRUE(client.hasKappaDimer());
     const double gradient[3] = {3.0, 0.0, 0.0};
     const double mode[3] = {1.0, 0.0, 0.0};
@@ -399,8 +397,7 @@ TEST(RgsaddleClientTest, RgsaddleConstructsWithoutUseRgmin)
     if (!in.good()) GTEST_SKIP() << "GPNEB.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
-    const auto rg_rgs =
-        src.find("RgsaddleBandEngine rgsaddle_engine");
+    const auto rg_rgs = src.find("RgsaddleBandEngine rgsaddle_engine");
     const auto rg_fire = src.find("RgFireEngine rg_fire_engine");
     ASSERT_NE(rg_rgs, std::string::npos);
     ASSERT_NE(rg_fire, std::string::npos);

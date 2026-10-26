@@ -13,9 +13,9 @@
 #include <string>
 #include <vector>
 
-#include "../../../gpr/neb/RgEonNebEngine.h"
 #include "../../../gpr/neb/EonRelaxClient.h"
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/RgEonNebEngine.h"
 
 namespace {
 
@@ -438,8 +438,7 @@ TEST(RgEonNebEngineTest, AcquireSequenceMatchesInternalLbfgs)
                            << " surface_calls=" << ctx.calls;
     ASSERT_EQ(host_seq.size(), rg_seq.size());
     for (std::size_t i = 0; i < host_seq.size(); ++i) {
-        EXPECT_EQ(host_seq[i].arm, rg_seq[i].arm)
-            << "step " << i << band_e[i];
+        EXPECT_EQ(host_seq[i].arm, rg_seq[i].arm) << "step " << i << band_e[i];
         EXPECT_EQ(host_seq[i].image, rg_seq[i].image)
             << "step " << i << band_e[i];
     }

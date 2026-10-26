@@ -173,7 +173,8 @@ private:
             result.dimensions = 3 * derivative_atoms.size();
             result.support.resize(n_atoms);
             std::vector<Eigen::Index> derivative_index(n_atoms, -1);
-            for (std::size_t index = 0; index < derivative_atoms.size(); ++index)
+            for (std::size_t index = 0; index < derivative_atoms.size();
+                 ++index)
                 derivative_index[derivative_atoms[index]] =
                     static_cast<Eigen::Index>(index);
             auto gradient = block.gradient("positions");
@@ -212,7 +213,8 @@ private:
                     std::lower_bound(support.begin(), support.end(), 3 * atom);
                 const Eigen::Index offset = first - support.begin();
                 for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
-                    for (Eigen::Index feature = 0; feature < n_features; ++feature)
+                    for (Eigen::Index feature = 0; feature < n_features;
+                         ++feature)
                         result.jacobians[center](offset + xyz, feature) +=
                             gradient_values(row, xyz, feature);
             }

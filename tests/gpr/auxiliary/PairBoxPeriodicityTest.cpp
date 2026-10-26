@@ -108,11 +108,11 @@ TEST(PairBoxPeriodicity, DependentPeriodicRowsAreRefused)
 // hexagonal cell, the in-plane spacing for a slab, zero off the MIC path.
 TEST(PairBoxPeriodicity, UniqueImageRadiusIsHalfTheRowSpacing)
 {
-    const double cube[9] = {10.862, 0.0, 0.0, 0.0, 10.862,
+    const double cube[9] = {10.862, 0.0, 0.0, 0.0,   10.862,
                             0.0,    0.0, 0.0, 10.862};
     EXPECT_NEAR(gpr::geometry::uniqueImageRadius(cube), 5.431, 1e-12);
-    const double hexagonal[9] = {
-        4.0, 0.0, 0.0, -2.0, 2.0 * std::sqrt(3.0), 0.0, 0.0, 0.0, 10.0};
+    const double hexagonal[9] = {4.0, 0.0, 0.0, -2.0, 2.0 * std::sqrt(3.0),
+                                 0.0, 0.0, 0.0, 10.0};
     EXPECT_NEAR(gpr::geometry::uniqueImageRadius(hexagonal), std::sqrt(3.0),
                 1e-12);
     const double slab[9] = {4.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0};
@@ -127,7 +127,7 @@ TEST(PairBoxPeriodicity, UniqueImageRadiusIsHalfTheRowSpacing)
 // two atoms a hair either side of L / 2 apart along x see opposite x.
 TEST(PairBoxPeriodicity, DisplacementTurnsAtTheUniqueImageRadius)
 {
-    const double cube[9] = {10.862, 0.0, 0.0, 0.0, 10.862,
+    const double cube[9] = {10.862, 0.0, 0.0, 0.0,   10.862,
                             0.0,    0.0, 0.0, 10.862};
     const PairBox box(cube);
     const double r = gpr::geometry::uniqueImageRadius(cube);
