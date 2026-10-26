@@ -67,6 +67,41 @@ TEST_F(ProblemSetUpTest, ActivationWithEveryFrozenAtomAlreadyActive)
     EXPECT_EQ(atoms_conf.atoms_froz_active.positions(0, 0), 3.0);
 }
 
+TEST_F(ProblemSetUpTest,
+       NearestFrozenSelectionPreservesOrderWithoutMembershipChange)
+{
+    gpr::AtomsConfiguration atoms_conf;
+    atoms_conf.positions.resize(1, 12);
+    atoms_conf.positions.setZero();
+    atoms_conf.atoms_mov.resize(1);
+    atoms_conf.atoms_mov.type.setZero();
+    gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    atoms_conf.atoms_froz_active.resize(2);
+    atoms_conf.atoms_froz_active.type.setZero();
+    gpr::coord::set(atoms_conf.atoms_froz_active.positions, 0, 0,
+                    {1.0, 0.0, 0.0});
+    gpr::coord::set(atoms_conf.atoms_froz_active.positions, 0, 1,
+                    {2.0, 0.0, 0.0});
+    atoms_conf.atoms_froz_inactive.resize(1);
+    atoms_conf.atoms_froz_inactive.type.setZero();
+    gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 0,
+                    {10.0, 0.0, 0.0});
+    atoms_conf.pairtype.resize(1, 1);
+    atoms_conf.pairtype(0, 0) = 0;
+    atoms_conf.n_pt = 1;
+    atoms_conf.nn_frozen = 2;
+    atoms_conf.nn_auto = false;
+
+    gpr::Coord R(1, 3);
+    R << 0.0, 0.0, 0.0;
+    EXPECT_FALSE(setup.activateFrozenAtoms(R, 3.0, atoms_conf));
+    const auto selected_positions = atoms_conf.atoms_froz_active.positions;
+
+    R << 1.8, 0.0, 0.0;
+    EXPECT_FALSE(setup.activateFrozenAtoms(R, 3.0, atoms_conf));
+    EXPECT_EQ(atoms_conf.atoms_froz_active.positions, selected_positions);
+}
+
 // One moving atom at x = 1 and two frozen atoms at x = 0 and x = 10, with an
 // activation radius of 3. Only the frozen atom at x = 0 is near a moving
 // atom. A row of the full frame also lists both frozen atoms; they must not
