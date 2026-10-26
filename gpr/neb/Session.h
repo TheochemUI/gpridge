@@ -982,11 +982,14 @@ struct ActiveLearningSession {
             return false;
         auto selected = atoms_config;
         aux::ProblemSetUp setup;
-        if (!setup.activateFrozenAtoms(band, input_parameters.actdist_fro.value,
-                                       selected))
-            return false;
-        parkActiveModelBeforeSwitch(-1);
+        const bool active_set_changed = setup.activateFrozenAtoms(
+            band, input_parameters.actdist_fro.value, selected);
+        // Selection also removes inactive clones of moving atoms. That
+        // bookkeeping change does not alter GP features, but it must persist
+        // so the clone cannot re-enter a later nearest-neighbour selection.
         atoms_config = std::move(selected);
+        if (!active_set_changed) return false;
+        parkActiveModelBeforeSwitch(-1);
         gp.updateConfiguration(atoms_config);
         for (auto& model: image_models)
             model.updateConfiguration(atoms_config);
