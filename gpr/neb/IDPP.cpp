@@ -21,8 +21,7 @@ struct OwnedPairBox {
 
     explicit OwnedPairBox(const std::array<double, 9>* cell)
     {
-        if (cell != nullptr &&
-            gpr::geometry::cellIsMicLattice(cell->data())) {
+        if (cell != nullptr && gpr::geometry::cellIsMicLattice(cell->data())) {
             box.reset(cell->data());
             ptr = &box;
         }
@@ -51,10 +50,9 @@ Eigen::VectorXd chordBlend(const Eigen::VectorXd& left,
                            const Eigen::VectorXd& right, double t,
                            const gpr::geometry::PairBox* box)
 {
-    if (box == nullptr || !box->periodic())
-        return (1.0 - t) * left + t * right;
-    return left + t * gpr::geometry::flatMinimumImageDisplacement(box, left,
-                                                                  right);
+    if (box == nullptr || !box->periodic()) return (1.0 - t) * left + t * right;
+    return left +
+           t * gpr::geometry::flatMinimumImageDisplacement(box, left, right);
 }
 
 void validateMovingAtoms(const int n_atoms,
@@ -66,17 +64,19 @@ void validateMovingAtoms(const int n_atoms,
     }
 }
 
-void validateFixedEndpointCoordinates(
-    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
-    const int n_atoms, const std::vector<char>& moving_atoms,
-    const gpr::geometry::PairBox* box)
+void validateFixedEndpointCoordinates(const Eigen::VectorXd& initial,
+                                      const Eigen::VectorXd& final_state,
+                                      const int n_atoms,
+                                      const std::vector<char>& moving_atoms,
+                                      const gpr::geometry::PairBox* box)
 {
     validateMovingAtoms(n_atoms, moving_atoms);
     if (moving_atoms.empty()) return;
     for (int atom = 0; atom < n_atoms; ++atom) {
         if (moving_atoms[static_cast<std::size_t>(atom)]) continue;
         if (box == nullptr || !box->periodic()) {
-            if ((initial.segment<3>(3 * atom) - final_state.segment<3>(3 * atom))
+            if ((initial.segment<3>(3 * atom) -
+                 final_state.segment<3>(3 * atom))
                     .squaredNorm() != 0.0) {
                 throw std::invalid_argument(
                     "IDPP fixed atom has different endpoint coordinates");
@@ -190,9 +190,9 @@ Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
             // Gradient (positive): atom i gets +dEdr*(x_i-x_j)/r
             const double mic[3] = {dx, dy, dz};
             for (int d = 0; d < 3; ++d) {
-                const double dr_d =
-                    owned.ptr == nullptr ? x(3 * i + d) - x(3 * j + d)
-                                         : -mic[d];
+                const double dr_d = owned.ptr == nullptr
+                                        ? x(3 * i + d) - x(3 * j + d)
+                                        : -mic[d];
                 double g_contribution = dEdr * dr_d / r;
                 grad(3 * i + d) += g_contribution;
                 grad(3 * j + d) -= g_contribution;
@@ -302,11 +302,10 @@ std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
 
             // Tangent (simple: next - prev, normalized). Each leg takes its
             // own minimum image, which is next - prev when the cell is open.
-            Eigen::VectorXd tau =
-                gpr::geometry::flatMinimumImageDisplacement(
-                    owned.ptr, path[img], path[img + 1]) +
-                gpr::geometry::flatMinimumImageDisplacement(
-                    owned.ptr, path[img - 1], path[img]);
+            Eigen::VectorXd tau = gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img], path[img + 1]) +
+                                  gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img - 1], path[img]);
             double tau_norm = tau.norm();
             if (tau_norm > 1e-10) tau /= tau_norm;
 
@@ -383,15 +382,12 @@ Eigen::MatrixXd buildDTargetForFraction(const Eigen::MatrixXd& d_init,
 // against either linearly-interpolated or inverse-distance-interpolated
 // target distance matrices. The endpoints are FIXED and supply the
 // d_init / d_final distances. Returns the max NEB force encountered.
-double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
-                           const Eigen::MatrixXd& d_init,
-                           const Eigen::MatrixXd& d_final,
-                           double spring_constant, int steps, double step_size,
-                           bool inverse_distance,
-                           const std::vector<char>& moving_atoms,
-                           bool full_target_match = false,
-                           double force_tol = 0.0,
-                           const std::array<double, 9>* cell = nullptr)
+double relaxCollectiveOnce(
+    std::vector<Eigen::VectorXd>& path, int n_atoms,
+    const Eigen::MatrixXd& d_init, const Eigen::MatrixXd& d_final,
+    double spring_constant, int steps, double step_size, bool inverse_distance,
+    const std::vector<char>& moving_atoms, bool full_target_match = false,
+    double force_tol = 0.0, const std::array<double, 9>* cell = nullptr)
 {
     const int N = static_cast<int>(path.size());
     if (N < 3) return 0.0;
@@ -409,16 +405,15 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
         for (int img = 1; img < N - 1; ++img) {
             const Eigen::MatrixXd& d_target =
                 d_targets[static_cast<std::size_t>(img)];
-            Eigen::VectorXd idpp_force = -idppGradient(
-                path[img], d_target, n_atoms, /*weighted=*/!full_target_match,
-                cell);
+            Eigen::VectorXd idpp_force =
+                -idppGradient(path[img], d_target, n_atoms,
+                              /*weighted=*/!full_target_match, cell);
             zeroFixedAtomComponents(idpp_force, n_atoms, moving_atoms);
 
-            Eigen::VectorXd tau =
-                gpr::geometry::flatMinimumImageDisplacement(
-                    owned.ptr, path[img], path[img + 1]) +
-                gpr::geometry::flatMinimumImageDisplacement(
-                    owned.ptr, path[img - 1], path[img]);
+            Eigen::VectorXd tau = gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img], path[img + 1]) +
+                                  gpr::geometry::flatMinimumImageDisplacement(
+                                      owned.ptr, path[img - 1], path[img]);
             const double tau_norm = tau.norm();
             if (tau_norm > 1e-10) tau /= tau_norm;
 
@@ -478,10 +473,9 @@ std::vector<Eigen::VectorXd> reparamArcLength(
     if (N < 3 || target_intermediate < 1) return dense;
     std::vector<double> arc(N, 0.0);
     for (int i = 1; i < N; ++i) {
-        arc[i] = arc[i - 1] +
-                 gpr::geometry::flatMinimumImageDisplacement(box, dense[i - 1],
-                                                             dense[i])
-                     .norm();
+        arc[i] = arc[i - 1] + gpr::geometry::flatMinimumImageDisplacement(
+                                  box, dense[i - 1], dense[i])
+                                  .norm();
     }
     const double total = arc.back();
     if (!(total > 0.0)) return dense;

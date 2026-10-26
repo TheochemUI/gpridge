@@ -1159,7 +1159,8 @@ TEST(GprdCliTest, CompleteStencilOwnsTerminalIndexRecovery)
 TEST(GprdCliTest, ExplicitlyDisablesOptionalIndexMeasurements)
 {
     std::array<char*, 5> argv = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"),
         const_cast<char*>("--dimer-index-recovery"),
         const_cast<char*>("false"),

@@ -288,7 +288,8 @@ bool sameAtomicEnvironmentGeometry(const AtomsConfiguration& left,
 {
     const auto equal = [](const auto& a, const auto& b) {
         return a.rows() == b.rows() && a.cols() == b.cols() &&
-               (a.size() == 0 || std::equal(a.data(), a.data() + a.size(), b.data()));
+               (a.size() == 0 ||
+                std::equal(a.data(), a.data() + a.size(), b.data()));
     };
     if (!equal(left.atomicNrs, right.atomicNrs) ||
         !equal(left.is_frozen, right.is_frozen))
@@ -1057,36 +1058,44 @@ struct GaussianProcessRegression::RefitTrustReport::State {
 
     State(const GaussianProcessRegression& model, const Observation& acquired,
           ConvergenceNormType norm, std::vector<Row> values)
-        : owner(&model), likelihood(model.lik_gaussian.get()),
+        : owner(&model),
+          likelihood(model.lik_gaussian.get()),
           posterior(model.currentLaplacePosteriorStamp()),
           factor_epoch(model.factor_epoch_),
-          geometry_noise_revision(model.lik_gaussian
-                                      ? model.lik_gaussian->geometryNoiseRevision()
-                                      : 0),
+          geometry_noise_revision(
+              model.lik_gaussian ? model.lik_gaussian->geometryNoiseRevision()
+                                 : 0),
           active_posterior(model.active_posterior_),
           uncertainty_mode(model.uncertainty_mode_),
           optimization_mode(model.hyperparameter_optimization_mode_),
           active_refits(model.active_posterior_refits_),
-          hssvd(model.use_hssvd_backend_), rff(model.rff_replaces_exact_),
+          hssvd(model.use_hssvd_backend_),
+          rff(model.rff_replaces_exact_),
           precision(model.use_precision_),
           fitted(model.has_been_optimized_),
           decomposed(model.is_decomposed_succesfully),
-          factor_available(model.hasTrainingCholeskyFactor(model.R_matrix.rows())),
-          output_mean(model.y_mean_), output_scale(model.y_scale_),
+          factor_available(
+              model.hasTrainingCholeskyFactor(model.R_matrix.rows())),
+          output_mean(model.y_mean_),
+          output_scale(model.y_scale_),
           variance_calibration(model.reportedVarianceCalibrationFactor()),
           variance_convention(model.variance_convention_),
           variance_subset_configurations(model.variance_subset_configurations_),
           variance_subset_forced_ids(model.variance_subset_forced_ids_),
-          observations(acquired), force_norm(norm), rows(std::move(values))
-    {}
+          observations(acquired),
+          force_norm(norm),
+          rows(std::move(values))
+    {
+    }
 
     bool matches(const GaussianProcessRegression& model,
                  const Observation& acquired, ConvergenceNormType norm) const
     {
         // Integrated uncertainty can update its quadrature during prediction.
-        // Reuse is confined to the fixed MAP posterior represented by this stamp.
-        return uncertainty_mode == UncertaintyMode::MAP &&
-               owner == &model && likelihood == model.lik_gaussian.get() &&
+        // Reuse is confined to the fixed MAP posterior represented by this
+        // stamp.
+        return uncertainty_mode == UncertaintyMode::MAP && owner == &model &&
+               likelihood == model.lik_gaussian.get() &&
                factor_epoch == model.factor_epoch_ &&
                geometry_noise_revision ==
                    (model.lik_gaussian
@@ -1101,15 +1110,16 @@ struct GaussianProcessRegression::RefitTrustReport::State {
                precision == model.use_precision_ &&
                fitted == model.has_been_optimized_ &&
                decomposed == model.is_decomposed_succesfully &&
-               factor_available == model.hasTrainingCholeskyFactor(
-                                       model.R_matrix.rows()) &&
+               factor_available ==
+                   model.hasTrainingCholeskyFactor(model.R_matrix.rows()) &&
                output_mean == model.y_mean_ && output_scale == model.y_scale_ &&
                variance_calibration ==
                    model.reportedVarianceCalibrationFactor() &&
                variance_convention == model.variance_convention_ &&
                variance_subset_configurations ==
                    model.variance_subset_configurations_ &&
-               variance_subset_forced_ids == model.variance_subset_forced_ids_ &&
+               variance_subset_forced_ids ==
+                   model.variance_subset_forced_ids_ &&
                force_norm == norm &&
                rows.size() == static_cast<std::size_t>(acquired.R.rows()) &&
                detail::matrixExactlyEqual(observations.R, acquired.R) &&

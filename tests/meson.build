@@ -30,8 +30,13 @@ pair_directional_test = executable(
     include_directories: gpr_optim_incdirs,
     cpp_args: test_args,
 )
-test('test_pair_local_directional', pair_directional_test,
-    suite: 'gp', env: test_env, timeout: 120)
+test(
+    'test_pair_local_directional',
+    pair_directional_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 120,
+)
 pair_directional_assembly_test = executable(
     'test_pair_local_directional_assembly',
     'gpr/covariance_functions/PairLocalDirectionalAssemblyTest.cpp',
@@ -39,8 +44,13 @@ pair_directional_assembly_test = executable(
     include_directories: gpr_optim_incdirs,
     cpp_args: test_args,
 )
-test('test_pair_local_directional_assembly', pair_directional_assembly_test,
-    suite: 'gp', env: test_env, timeout: 120)
+test(
+    'test_pair_local_directional_assembly',
+    pair_directional_assembly_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 120,
+)
 
 hyperparameter_iteration_limit_test = executable(
     'test_hyperparameter_iteration_limit',
@@ -49,8 +59,13 @@ hyperparameter_iteration_limit_test = executable(
     include_directories: gpr_optim_incdirs,
     cpp_args: test_args,
 )
-test('test_hyperparameter_iteration_limit', hyperparameter_iteration_limit_test,
-    suite: 'gp', env: test_env, timeout: 120)
+test(
+    'test_hyperparameter_iteration_limit',
+    hyperparameter_iteration_limit_test,
+    suite: 'gp',
+    env: test_env,
+    timeout: 120,
+)
 
 if get_option('use_readcon') and host_machine.system() == 'linux'
     readcon_native = readcon_proj.get_variable('readcon_cargo')
@@ -98,11 +113,17 @@ quantum_standalone = [
     ['line_integral_feasibility', 'LineIntegralFeasibilityTest.cpp'],
     ['line_integral_metric', 'LineIntegralMetricTest.cpp'],
     ['line_integral_action', 'LineIntegralActionTest.cpp'],
-    ['line_integral_turning_orientation', 'LineIntegralTurningOrientationTest.cpp'],
+    [
+        'line_integral_turning_orientation',
+        'LineIntegralTurningOrientationTest.cpp',
+    ],
     ['gp_line_integral_neb', 'GPLineIntegralNEBTest.cpp'],
     ['gp_line_integral_learning', 'GPLineIntegralLearningTest.cpp'],
     ['gp_line_integral_acceptance', 'GPLineIntegralAcceptanceTest.cpp'],
-    ['gp_line_integral_turning_acceptance', 'GPLineIntegralTurningAcceptanceTest.cpp'],
+    [
+        'gp_line_integral_turning_acceptance',
+        'GPLineIntegralTurningAcceptanceTest.cpp',
+    ],
     ['gp_line_integral_periodicity', 'GPLineIntegralPeriodicityTest.cpp'],
     ['gp_observation_index', 'GPObservationIndexTest.cpp'],
     ['gp_observation_membership', 'GPObservationMembershipTest.cpp'],
@@ -129,14 +150,20 @@ quantum_standalone = [
     ['thermal_jacobi_period', 'ThermalJacobiPeriodTest.cpp'],
     ['geodesic_cut_retraction', 'GeodesicCutRetractionTest.cpp'],
     ['geodesic_cut_restoration', 'GeodesicCutRestorationTest.cpp'],
-    ['geodesic_cut_initial_feasibility', 'GeodesicCutInitialFeasibilityTest.cpp'],
+    [
+        'geodesic_cut_initial_feasibility',
+        'GeodesicCutInitialFeasibilityTest.cpp',
+    ],
     ['geodesic_proposal_trust', 'GeodesicProposalTrustTest.cpp'],
     ['geodesic_proposal_learning', 'GeodesicProposalLearningTest.cpp'],
     ['twisted_trace', 'GaussianTwistedTraceTest.cpp'],
     ['twisted_restriction', 'GaussianTwistedRestrictionTest.cpp'],
     ['twisted_covariance', 'GaussianTwistedMultiTest.cpp'],
     ['curvature_rate_influence', 'CurvatureRateInfluenceTest.cpp'],
-    ['restricted_inverse_diagonal_blocks', 'RestrictedInverseDiagonalBlocksTest.cpp'],
+    [
+        'restricted_inverse_diagonal_blocks',
+        'RestrictedInverseDiagonalBlocksTest.cpp',
+    ],
     ['twisted_constraints', 'TwistedConstraintNewtonTest.cpp'],
     ['midpoint_action', 'MidpointTaylorActionTest.cpp'],
 ]
@@ -162,8 +189,13 @@ foreach quantum_case : quantum_standalone
         include_directories: gpr_optim_incdirs,
         cpp_args: test_args,
     )
-    test('test_quantum_' + quantum_case[0], quantum_executable,
-        suite: 'quantum', env: test_env, timeout: 120)
+    test(
+        'test_quantum_' + quantum_case[0],
+        quantum_executable,
+        suite: 'quantum',
+        env: test_env,
+        timeout: 120,
+    )
 endforeach
 
 public_dependency_consumer = executable(
@@ -318,8 +350,13 @@ foreach quantum_case : [
         link_with: libgpr_optim,
         cpp_args: test_args,
     )
-    test('test_quantum_' + quantum_case[0], quantum_executable,
-        suite: 'quantum', env: test_env, timeout: 120)
+    test(
+        'test_quantum_' + quantum_case[0],
+        quantum_executable,
+        suite: 'quantum',
+        env: test_env,
+        timeout: 120,
+    )
 endforeach
 tile_gtest = gtest
 if not tile_gtest.found()
@@ -424,7 +461,10 @@ test_array = [  #
     ],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
     ['test_atomic_inducing', files('gpr/ml/AtomicInducingPosteriorTest.cpp')],
-    ['test_atomic_environment_model', files('gpr/ml/AtomicEnvironmentModelTest.cpp')],
+    [
+        'test_atomic_environment_model',
+        files('gpr/ml/AtomicEnvironmentModelTest.cpp'),
+    ],
     [
         'test_constrained_chart_covariance',
         files('gpr/covariance_functions/ConstrainedChartCovarianceTest.cpp'),
@@ -1104,7 +1144,10 @@ foreach test : test_array
         depends: runtime_dependencies,
         timeout: test.get(0) in ['test_gpneb', 'test_atomic_dimer'] ? 300 : 30,
     )
-    if test.get(0) == 'test_atomic_inducing' and linalg_backend in ['scalapack', 'slate']
+    if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
+        'scalapack',
+        'slate',
+    ]
         foreach ranks : ['2', '4']
             test(
                 'test_atomic_inducing_np' + ranks,

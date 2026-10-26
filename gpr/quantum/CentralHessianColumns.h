@@ -6,8 +6,8 @@ namespace gpr::quantum {
 struct CentralHessianColumnBatch {
     Eigen::Index column{};
     std::vector<double> separations;
-    std::vector<Eigen::VectorXd> positivePositions,negativePositions,columns;
-    std::vector<PotentialEvaluation> positive,negative;
+    std::vector<Eigen::VectorXd> positivePositions, negativePositions, columns;
+    std::vector<PotentialEvaluation> positive, negative;
 };
 
 /** Ordered physical-coordinate Hessian columns at several geometries.
@@ -20,7 +20,7 @@ struct CentralHessianColumnBatch {
  */
 void evaluateCentralHessianColumns(
     const std::vector<Eigen::VectorXd>& centers,
-    const std::vector<Eigen::Index>& columns,double step,
+    const std::vector<Eigen::Index>& columns, double step,
     const PathPotential& potential,
     const std::function<void(const CentralHessianColumnBatch&)>& retain);
-}
+}  // namespace gpr::quantum

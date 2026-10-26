@@ -9,5 +9,6 @@ namespace gpr::quantum {
  * curvature. Negative modes require h*sqrt(-lambda)<pi. Anharmonic paths
  * and reference ratios still require discretization comparisons.
  */
-gaussian::Segment frequencyFittedKinetic(const Eigen::MatrixXd& curvature,double duration);
-}
+gaussian::Segment frequencyFittedKinetic(const Eigen::MatrixXd& curvature,
+                                         double duration);
+}  // namespace gpr::quantum

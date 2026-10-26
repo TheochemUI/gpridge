@@ -55,12 +55,12 @@ inline std::vector<Eigen::VectorXd> reparameterizeLineIntegralString(
 
 inline std::vector<Eigen::VectorXd> lineIntegralStringActionForces(
     const std::vector<Eigen::VectorXd>& q,
-    const std::vector<PotentialEvaluation>& values, double energy,
-    double hbar, LineIntegralAction action)
+    const std::vector<PotentialEvaluation>& values, double energy, double hbar,
+    LineIntegralAction action)
 {
     const std::size_t n = q.size();
-    std::vector<Eigen::VectorXd> force(
-        n, Eigen::VectorXd::Zero(q.front().size()));
+    std::vector<Eigen::VectorXd> force(n,
+                                       Eigen::VectorXd::Zero(q.front().size()));
     if (action == LineIntegralAction::LinearPotential) {
         auto contourValues = values;
         contourValues.front().energy = energy;
@@ -79,8 +79,8 @@ inline std::vector<Eigen::VectorXd> lineIntegralStringActionForces(
     for (std::size_t j = 1; j + 1 < n; ++j) {
         const Eigen::VectorXd left = (q[j] - q[j - 1]) / length[j - 1];
         const Eigen::VectorXd right = (q[j + 1] - q[j]) / length[j];
-        force[j] = -.5 * (length[j - 1] + length[j]) /
-                       (hbar * hbar * xi[j]) * values[j].gradient -
+        force[j] = -.5 * (length[j - 1] + length[j]) / (hbar * hbar * xi[j]) *
+                       values[j].gradient -
                    .5 * (xi[j] + xi[j - 1]) * left +
                    .5 * (xi[j + 1] + xi[j]) * right;
     }
@@ -100,18 +100,15 @@ inline LineIntegralNEBState evaluateLineIntegralString(
     state.maximumForce = 0.;
     double endpointScale = 0.;
     for (std::size_t j = 1; j + 1 < q.size(); ++j) {
-        const Eigen::VectorXd left =
-            (q[j] - q[j - 1]).normalized();
-        const Eigen::VectorXd right =
-            (q[j + 1] - q[j]).normalized();
+        const Eigen::VectorXd left = (q[j] - q[j - 1]).normalized();
+        const Eigen::VectorXd right = (q[j + 1] - q[j]).normalized();
         Eigen::VectorXd tangent = left + right;
         const double tangentNorm = tangent.norm();
         if (!(tangentNorm > 1e-12) || !std::isfinite(tangentNorm))
             throw std::domain_error(
                 "Line-integral string requires a resolved geometric tangent");
         tangent /= tangentNorm;
-        state.force[j] = actionForce[j] -
-                         actionForce[j].dot(tangent) * tangent;
+        state.force[j] = actionForce[j] - actionForce[j].dot(tangent) * tangent;
         endpointScale += state.force[j].norm();
     }
     endpointScale /= double(q.size() - 2);
@@ -210,14 +207,17 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
     std::size_t positive = 0;
     if (fireState && fireState->initialized) {
         if (fireState->velocity.size() != initial.size() ||
-            !(fireState->timeStep > 0.) || !std::isfinite(fireState->timeStep) ||
+            !(fireState->timeStep > 0.) ||
+            !std::isfinite(fireState->timeStep) ||
             !(fireState->mixing >= 0. && fireState->mixing <= 1.) ||
             !std::isfinite(fireState->mixing))
-            throw std::invalid_argument("Finite matching LI-String FIRE state required");
+            throw std::invalid_argument(
+                "Finite matching LI-String FIRE state required");
         for (std::size_t j = 0; j < initial.size(); ++j)
             if (fireState->velocity[j].size() != initial.front().size() ||
                 !fireState->velocity[j].allFinite())
-                throw std::invalid_argument("Matching finite LI-String FIRE velocities required");
+                throw std::invalid_argument(
+                    "Matching finite LI-String FIRE velocities required");
         velocity = fireState->velocity;
         dt = std::min(fireState->timeStep, options.maximumTimeStep);
         if (options.minimumTimeStep > 0.)
@@ -226,8 +226,7 @@ inline LineIntegralNEBResult optimizeLineIntegralString(
         positive = fireState->positiveSteps;
     }
     auto saveFireState = [&] {
-        if (!fireState)
-            return;
+        if (!fireState) return;
         fireState->velocity = velocity;
         fireState->timeStep = dt;
         fireState->mixing = alpha;

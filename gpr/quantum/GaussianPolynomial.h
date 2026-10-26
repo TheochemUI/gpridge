@@ -41,8 +41,9 @@ GaussianPolynomialMoments evaluateGaussianPolynomial(
     std::optional<long double> eventProbabilityBound = std::nullopt);
 
 // For an event with probability at most p, this bounds E[|polynomial| 1_event]
-// by sqrt(E[polynomial^2] p), including the second moment's arithmetic allowance.
-// The event certificate and the Gaussian-model assumptions belong to the caller.
+// by sqrt(E[polynomial^2] p), including the second moment's arithmetic
+// allowance. The event certificate and the Gaussian-model assumptions belong to
+// the caller.
 long double weightedEventBound(const GaussianPolynomialMoments& moments,
                                long double probabilityBound);
 

@@ -10,7 +10,9 @@ SCRIPT = ROOT / "scripts" / "route2_directional_rank_gate.py"
 
 
 def load_module():
-    spec = importlib.util.spec_from_file_location("route2_directional_rank_gate", SCRIPT)
+    spec = importlib.util.spec_from_file_location(
+        "route2_directional_rank_gate", SCRIPT
+    )
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     sys.modules[spec.name] = module
@@ -37,14 +39,10 @@ def test_parse_con_count_line_is_atom_counts_not_a_coordinate(tmp_path):
         "Coordinates of Component 1",
         "0.250000 1.500000 2.500000 0 0",
     ]
-    lines.extend(
-        f"{i:.6f} 0.000000 0.000000 0 {i}" for i in range(1, n_first)
-    )
+    lines.extend(f"{i:.6f} 0.000000 0.000000 0 {i}" for i in range(1, n_first))
     lines.append("H")
     lines.append("Coordinates of Component 2")
-    lines.extend(
-        f"3.000000 4.000000 {j:.6f} 0 {n_first + j}" for j in range(n_second)
-    )
+    lines.extend(f"3.000000 4.000000 {j:.6f} 0 {n_first + j}" for j in range(n_second))
     path = tmp_path / "two_component.con"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

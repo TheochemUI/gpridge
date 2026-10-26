@@ -4,12 +4,12 @@
 
 namespace gpr::quantum {
 struct ArcTailNewtonStep {
-  std::vector<Eigen::VectorXd> displacement;
-  Eigen::VectorXd multipliers;
-  double durationDisplacement{};
-  double durationSchurComplement{};
-  double relativeEquationResidual{};
-  double constraintResidual{};
+    std::vector<Eigen::VectorXd> displacement;
+    Eigen::VectorXd multipliers;
+    double durationDisplacement{};
+    double durationSchurComplement{};
+    double relativeEquationResidual{};
+    double constraintResidual{};
 };
 
 // Joint Newton step for arc coordinates and duration at fixed total period.
@@ -19,4 +19,4 @@ ArcTailNewtonStep solveArcTailNewton(
     const ArcTailEvaluation& evaluation,
     const std::vector<Eigen::MatrixXd>& orthonormalNormals,
     const Eigen::VectorXd& constraintCorrection);
-}
+}  // namespace gpr::quantum

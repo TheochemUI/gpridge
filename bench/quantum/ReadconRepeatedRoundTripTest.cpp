@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: MIT
-#include "ReadconMolecules.h"
-
 #include <exception>
 #include <fstream>
 #include <iostream>
 #include <thread>
 
+#include "ReadconMolecules.h"
+
 namespace {
 using gpr::quantum::bench::Molecule;
 constexpr double bohrToAngstrom = 0.529177210903;
 
-void require(bool condition, const char* message) {
+void require(bool condition, const char* message)
+{
     if (!condition) throw std::runtime_error(message);
 }
 
-Molecule expectedGeometry(std::size_t index) {
+Molecule expectedGeometry(std::size_t index)
+{
     Molecule molecule;
     molecule.numbers = {8, 1, 6, 7};
     molecule.ids = {0, 1, 2, 3};
@@ -35,7 +37,8 @@ Molecule expectedGeometry(std::size_t index) {
     return molecule;
 }
 
-void checkGeometry(const Molecule& actual, std::size_t index) {
+void checkGeometry(const Molecule& actual, std::size_t index)
+{
     const auto expected = expectedGeometry(index);
     require(actual.numbers == expected.numbers, "Atomic order changed");
     require(actual.ids == expected.ids, "Atomic identifiers changed");
@@ -51,11 +54,12 @@ void checkGeometry(const Molecule& actual, std::size_t index) {
 }
 
 void roundTrip(const std::string& library, const std::filesystem::path& output,
-               std::size_t index) {
+               std::size_t index)
+{
     auto geometry = expectedGeometry(index);
     const auto path = output / ("frame-" + std::to_string(index) + ".con");
-    gpr::quantum::bench::writeIsolatedMoleculeCon(
-        library.c_str(), path, geometry, bohrToAngstrom);
+    gpr::quantum::bench::writeIsolatedMoleculeCon(library.c_str(), path,
+                                                  geometry, bohrToAngstrom);
     // Mutate the caller's object to distinguish an owned reread from an alias.
     geometry.positions.setConstant(-999.0);
     geometry.masses.setConstant(999.0);
@@ -64,15 +68,18 @@ void roundTrip(const std::string& library, const std::filesystem::path& output,
     require(frames.size() == 1, "CON frame count changed");
     checkGeometry(frames.front(), index);
 }
-}
+}  // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv)
+{
     try {
         if (argc != 3)
-            throw std::invalid_argument("Expected READCON NEW_OUTPUT_DIRECTORY");
+            throw std::invalid_argument(
+                "Expected READCON NEW_OUTPUT_DIRECTORY");
         const auto library = std::filesystem::canonical(argv[1]);
         const auto output = std::filesystem::absolute(argv[2]);
-        require(std::filesystem::create_directory(output), "Output must be new");
+        require(std::filesystem::create_directory(output),
+                "Output must be new");
         const auto alias = output / "readcon-alias.so";
         std::filesystem::create_symlink(library, alias);
         std::array<std::thread, 8> workers;
@@ -81,43 +88,54 @@ int main(int argc, char** argv) {
         for (std::size_t worker = 0; worker < workers.size(); ++worker) {
             workers[worker] = std::thread([&, worker] {
                 try {
-                    const auto source = worker % 2 ? alias.string() : library.string();
+                    const auto source =
+                        worker % 2 ? alias.string() : library.string();
                     handles[worker] =
-                        gpr::quantum::bench::detail::readconLibrary(source.c_str());
+                        gpr::quantum::bench::detail::readconLibrary(
+                            source.c_str());
                     for (std::size_t step = 0; step < 8; ++step)
                         roundTrip(source, output, worker * 8 + step);
-                } catch (...) { failures[worker] = std::current_exception(); }
+                } catch (...) {
+                    failures[worker] = std::current_exception();
+                }
             });
         }
-        for (auto& worker : workers) worker.join();
-        for (const auto& failure : failures)
+        for (auto& worker: workers)
+            worker.join();
+        for (const auto& failure: failures)
             if (failure) std::rethrow_exception(failure);
-        for (const auto& handle : handles)
+        for (const auto& handle: handles)
             require(handle.get() == handles.front().get(),
                     "Canonical aliases acquired distinct library handles");
         for (std::size_t index = 64; index < 128; ++index)
             roundTrip(library.string(), output, index);
         // Retain and reread the first frame after all other independent frames.
         const auto first = gpr::quantum::bench::readMolecules(
-            alias.c_str(), (output / "frame-0.con").c_str(), 1.0 / bohrToAngstrom);
+            alias.c_str(), (output / "frame-0.con").c_str(),
+            1.0 / bohrToAngstrom);
         require(first.size() == 1, "Retained first frame count changed");
         checkGeometry(first.front(), 0);
         const auto invalid = output / "invalid-library.so";
-        { std::ofstream file(invalid); file << "Invalid native library\n"; }
+        {
+            std::ofstream file(invalid);
+            file << "Invalid native library\n";
+        }
         bool diagnosed = false;
         try {
             gpr::quantum::bench::detail::readconLibrary(invalid.c_str());
         } catch (const std::runtime_error& error) {
             const std::string diagnostic = error.what();
-            diagnosed = diagnostic.find("Cannot load readcon geometry library '") !=
-                            std::string::npos &&
-                        diagnostic.find(invalid.string() + "': ") !=
-                            std::string::npos;
+            diagnosed =
+                diagnostic.find("Cannot load readcon geometry library '") !=
+                    std::string::npos &&
+                diagnostic.find(invalid.string() + "': ") != std::string::npos;
         }
-        require(diagnosed, "Library load failure omitted its path or diagnostic");
+        require(diagnosed,
+                "Library load failure omitted its path or diagnostic");
         std::cout << "128 independent CON round trips passed: 64 concurrent, "
                      "64 serial; canonical aliases share one native handle; "
-                     "coordinates, masses, identities, cells and loader diagnostics checked.\n";
+                     "coordinates, masses, identities, cells and loader "
+                     "diagnostics checked.\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

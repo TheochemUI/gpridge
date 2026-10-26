@@ -116,7 +116,8 @@ void PairSplineModel::setTailSplit(double split, double refresh)
 {
     split_ = (split > r_min_ && split + skin_ < r_cut_) ? split : 0.0;
     tail_refresh_ = std::max(refresh, 0.0);
-    for (auto& list: lists_) list.positions.resize(0);
+    for (auto& list: lists_)
+        list.positions.resize(0);
 }
 
 void PairSplineModel::staleTail(int slot)
@@ -440,8 +441,9 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
     e += esum;
 }
 
-void PairSplineModel::sumIndexed(const List& list, const std::vector<int>& index,
-                                 double& e, double* gp) const
+void PairSplineModel::sumIndexed(const List& list,
+                                 const std::vector<int>& index, double& e,
+                                 double* gp) const
 {
     if (index.empty() || table_.empty()) return;
     const double* X = xall_.data();
@@ -537,8 +539,9 @@ double PairSplineModel::energy(const Eigen::VectorXd& x,
                  list.tail_gradient.size() != x.size();
     if (!stale && tail_refresh_ > 0.0) {
         for (Eigen::Index i = 0; i < n_moving_ && !stale; ++i)
-            stale = (x.segment<3>(3 * i) - list.tail_positions.segment<3>(3 * i))
-                        .squaredNorm() > tail_refresh_ * tail_refresh_;
+            stale =
+                (x.segment<3>(3 * i) - list.tail_positions.segment<3>(3 * i))
+                    .squaredNorm() > tail_refresh_ * tail_refresh_;
     }
     if (stale) {
         list.tail_energy = 0.0;

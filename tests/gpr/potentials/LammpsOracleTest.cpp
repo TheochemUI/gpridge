@@ -336,8 +336,7 @@ TEST(LammpsOracle, SingleComponentPathKeepsFrozenAtomsAndEnergy)
 {
     const std::string gprn = requireEnv("GPRN_BIN");
     if (gprn.empty()) return;
-    const auto dir =
-        std::filesystem::temp_directory_path() / "gpr-path-frozen";
+    const auto dir = std::filesystem::temp_directory_path() / "gpr-path-frozen";
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
     const auto frame = [](double free_x) {
@@ -364,32 +363,31 @@ TEST(LammpsOracle, SingleComponentPathKeepsFrozenAtomsAndEnergy)
         std::ofstream product(dir / "product.con");
         product << frame(9.0);
     }
-    const Proc proc =
-        run(dir, {gprn,
-                  "--reactant",
-                  (dir / "reactant.con").string(),
-                  "--product",
-                  (dir / "product.con").string(),
-                  "--potential",
-                  "lj",
-                  "--nebmode",
-                  "standard",
-                  "--nimages",
-                  "3",
-                  "--max-iterations",
-                  "1",
-                  "--converged-force",
-                  "1",
-                  "--idpp",
-                  "false",
-                  "--climbing-image",
-                  "false",
-                  "--gp-observation-archive",
-                  "off",
-                  "--output",
-                  (dir / "path.h5").string(),
-                  "--con-output",
-                  (dir / "path.con").string()});
+    const Proc proc = run(dir, {gprn,
+                                "--reactant",
+                                (dir / "reactant.con").string(),
+                                "--product",
+                                (dir / "product.con").string(),
+                                "--potential",
+                                "lj",
+                                "--nebmode",
+                                "standard",
+                                "--nimages",
+                                "3",
+                                "--max-iterations",
+                                "1",
+                                "--converged-force",
+                                "1",
+                                "--idpp",
+                                "false",
+                                "--climbing-image",
+                                "false",
+                                "--gp-observation-archive",
+                                "off",
+                                "--output",
+                                (dir / "path.h5").string(),
+                                "--con-output",
+                                (dir / "path.con").string()});
     ASSERT_TRUE(proc.code == 0 || proc.code == 2) << proc.out << proc.err;
 
     uintptr_t n_frames = 0;

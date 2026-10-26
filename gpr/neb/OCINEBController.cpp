@@ -24,9 +24,9 @@
 #endif
 
 #include "../ml/PhaseTimers.h"
+#include "NEBOraclePotential.h"
 #include "RgMinMode.h"
 #include "RgsaddleClient.h"
-#include "NEBOraclePotential.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/Distance.h"
@@ -3172,8 +3172,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     result.final_mode_curvature = rg_report.curvature;
                     result.alignment = std::abs(initialMode.dot(
                         path.tangentAt(ci_image_idx).normalized()));
-                    result.oracle_calls =
-                        static_cast<int>(rg_report.rotations);
+                    result.oracle_calls = static_cast<int>(rg_report.rotations);
                     result.shouldResetOptimizer = true;
                     return result;
                 }

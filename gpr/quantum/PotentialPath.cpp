@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <utility>
 
-#include "TwistedConstraintNewton.h"
 #include "HarmonicReference.h"
+#include "TwistedConstraintNewton.h"
 
 namespace gpr::quantum {
 namespace {
@@ -86,9 +86,10 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
 {
     const auto n = initial.size();
     const Eigen::Index d = metric.dimension(), k = constraints.target.size();
-    if (!n || (!potential.evaluate && !potential.evaluateBatch) || !(options.duration > 0) ||
-        !std::isfinite(options.duration) || !(options.hbar > 0) ||
-        !std::isfinite(options.hbar) || !(options.forceTolerance > 0) ||
+    if (!n || (!potential.evaluate && !potential.evaluateBatch) ||
+        !(options.duration > 0) || !std::isfinite(options.duration) ||
+        !(options.hbar > 0) || !std::isfinite(options.hbar) ||
+        !(options.forceTolerance > 0) ||
         !std::isfinite(options.forceTolerance) ||
         !(options.constraintTolerance > 0) ||
         !std::isfinite(options.constraintTolerance) ||
@@ -126,10 +127,13 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
     if (!(h > 0) || !std::isfinite(h))
         throw std::invalid_argument("Finite positive time step required");
     const bool split = options.harmonicReferenceHessian.size() != 0;
-    const Matrix referenceHessian = split ? options.harmonicReferenceHessian : Matrix::Zero(d,d);
-    if (referenceHessian.rows()!=d || referenceHessian.cols()!=d)
-        throw std::invalid_argument("Harmonic reference must match the mass dimension");
-    const HarmonicReference reference(referenceHessian,h,options.referenceDiscretization);
+    const Matrix referenceHessian =
+        split ? options.harmonicReferenceHessian : Matrix::Zero(d, d);
+    if (referenceHessian.rows() != d || referenceHessian.cols() != d)
+        throw std::invalid_argument(
+            "Harmonic reference must match the mass dimension");
+    const HarmonicReference reference(referenceHessian, h,
+                                      options.referenceDiscretization);
     PotentialPathResult result;
     result.path = initial;
     auto coordinate = [&](const Nodes& p) {
@@ -156,8 +160,9 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
             return checkedPoint(potential.evaluate(metric.physical(q)));
         ++result.batchEvaluations;
         const auto values = potential.evaluateBatch({metric.physical(q)});
-        if (values.size()!=1)
-            throw std::runtime_error("Potential batch returned the wrong number of points");
+        if (values.size() != 1)
+            throw std::runtime_error(
+                "Potential batch returned the wrong number of points");
         return checkedPoint(values.front());
     };
     struct State {
@@ -171,22 +176,27 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         State state;
         state.normal = Vector::Zero(k);
         std::vector<PotentialEvaluation> values;
-        const Vector endpointCoordinate = boundary.twist * p.front() + boundary.offset;
+        const Vector endpointCoordinate =
+            boundary.twist * p.front() + boundary.offset;
         if (potential.evaluateBatch) {
             Nodes physical;
-            for (const auto& q:p) physical.push_back(metric.physical(q));
+            for (const auto& q: p)
+                physical.push_back(metric.physical(q));
             physical.push_back(metric.physical(endpointCoordinate));
-            result.evaluations+=physical.size();
+            result.evaluations += physical.size();
             ++result.batchEvaluations;
-            values=potential.evaluateBatch(physical);
-            if (values.size()!=physical.size())
-                throw std::runtime_error("Potential batch returned the wrong number of points");
-            for (auto& value:values) value=checkedPoint(std::move(value));
+            values = potential.evaluateBatch(physical);
+            if (values.size() != physical.size())
+                throw std::runtime_error(
+                    "Potential batch returned the wrong number of points");
+            for (auto& value: values)
+                value = checkedPoint(std::move(value));
         } else {
-            for (const auto& q:p) values.push_back(point(q));
+            for (const auto& q: p)
+                values.push_back(point(q));
             values.push_back(point(endpointCoordinate));
         }
-        for (std::size_t j=0;j<n;++j) {
+        for (std::size_t j = 0; j < n; ++j) {
             const auto& value = values[j];
             state.energies.push_back(value.energy);
             state.full.push_back(value.gradient);
@@ -195,43 +205,56 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         state.endpointEnergy = endpoint.energy;
         state.endpointGradient = endpoint.gradient;
         if (split) {
-            const Nodes gradients=state.full;
-            state.full.assign(n,Vector::Zero(d));
-            for (std::size_t j=0;j<n;++j) {
-                const bool closing=j+1==n;
-                const Vector next=closing ? Vector(boundary.twist*p.front()+boundary.offset) : p[j+1];
-                const PotentialEvaluation left{state.energies[j],gradients[j]};
-                const PotentialEvaluation right=closing ? endpoint : PotentialEvaluation{state.energies[j+1],gradients[j+1]};
-                const auto link=reference.evaluate(p[j],next,left,right,options.energyShift);
-                state.action+=link.action;
-                state.full[j]+=link.leftGradient/h;
-                if (closing) state.full[0]+=boundary.twist.transpose()*link.rightGradient/h;
-                else state.full[j+1]+=link.rightGradient/h;
+            const Nodes gradients = state.full;
+            state.full.assign(n, Vector::Zero(d));
+            for (std::size_t j = 0; j < n; ++j) {
+                const bool closing = j + 1 == n;
+                const Vector next =
+                    closing
+                        ? Vector(boundary.twist * p.front() + boundary.offset)
+                        : p[j + 1];
+                const PotentialEvaluation left{state.energies[j], gradients[j]};
+                const PotentialEvaluation right =
+                    closing ? endpoint
+                            : PotentialEvaluation{state.energies[j + 1],
+                                                  gradients[j + 1]};
+                const auto link = reference.evaluate(p[j], next, left, right,
+                                                     options.energyShift);
+                state.action += link.action;
+                state.full[j] += link.leftGradient / h;
+                if (closing)
+                    state.full[0] +=
+                        boundary.twist.transpose() * link.rightGradient / h;
+                else
+                    state.full[j + 1] += link.rightGradient / h;
             }
-            for (std::size_t j=0;j<n;++j) {
-                state.gradient.push_back(h*state.full[j]);
-                state.normal+=normals[j].transpose()*state.full[j];
-                state.fullForce=std::max(state.fullForce,state.full[j].norm());
+            for (std::size_t j = 0; j < n; ++j) {
+                state.gradient.push_back(h * state.full[j]);
+                state.normal += normals[j].transpose() * state.full[j];
+                state.fullForce =
+                    std::max(state.fullForce, state.full[j].norm());
             }
         } else {
-        state.full[0] = .5 * (state.full[0] +
-                              boundary.twist.transpose() * endpoint.gradient);
-        for (std::size_t j = 0; j < n; ++j) {
-            const Vector previous = j ? p[j - 1]
-                                      : Vector(boundary.twist.transpose() *
-                                               (p.back() - boundary.offset));
-            const Vector next =
-                j + 1 < n
-                    ? p[j + 1]
-                    : Vector(boundary.twist * p.front() + boundary.offset);
-            state.full[j] += (2 * p[j] - previous - next) / (h * h);
-            state.gradient.push_back(h * state.full[j]);
-            state.normal += normals[j].transpose() * state.full[j];
-            state.fullForce = std::max(state.fullForce, state.full[j].norm());
-            state.action += h * (state.energies[j] - options.energyShift) +
-                            (next - p[j]).squaredNorm() / (2 * h);
-        }
-        state.action += .5 * h * (endpoint.energy - state.energies[0]);
+            state.full[0] = .5 * (state.full[0] + boundary.twist.transpose() *
+                                                      endpoint.gradient);
+            for (std::size_t j = 0; j < n; ++j) {
+                const Vector previous =
+                    j ? p[j - 1]
+                      : Vector(boundary.twist.transpose() *
+                               (p.back() - boundary.offset));
+                const Vector next =
+                    j + 1 < n
+                        ? p[j + 1]
+                        : Vector(boundary.twist * p.front() + boundary.offset);
+                state.full[j] += (2 * p[j] - previous - next) / (h * h);
+                state.gradient.push_back(h * state.full[j]);
+                state.normal += normals[j].transpose() * state.full[j];
+                state.fullForce =
+                    std::max(state.fullForce, state.full[j].norm());
+                state.action += h * (state.energies[j] - options.energyShift) +
+                                (next - p[j]).squaredNorm() / (2 * h);
+            }
+            state.action += .5 * h * (endpoint.energy - state.energies[0]);
         }
         for (std::size_t j = 0; j < n; ++j) {
             state.conditional.push_back(state.full[j] -
@@ -248,9 +271,12 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
     auto pointHessian = [&](const Vector& q, bool search) {
         Matrix physical(d, d);
         const bool approximate = search && bool(potential.searchHessian);
-        if (approximate) ++result.searchHessianEvaluations;
-        else ++result.hessianEvaluations;
-        const auto& callback = approximate ? potential.searchHessian : potential.hessian;
+        if (approximate)
+            ++result.searchHessianEvaluations;
+        else
+            ++result.hessianEvaluations;
+        const auto& callback =
+            approximate ? potential.searchHessian : potential.hessian;
         if (callback) {
             physical = metric.hessian(callback(metric.physical(q)));
             const double defect = (physical - physical.transpose()).norm();
@@ -273,27 +299,31 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
     };
     auto segments = [&](const Nodes& p, bool search) {
         std::vector<Matrix> hessians;
-        for (const auto& q:p) hessians.push_back(pointHessian(q,search));
-        hessians.push_back(pointHessian(boundary.twist*p.front()+boundary.offset,search));
+        for (const auto& q: p)
+            hessians.push_back(pointHessian(q, search));
+        hessians.push_back(
+            pointHessian(boundary.twist * p.front() + boundary.offset, search));
         std::vector<gaussian::Segment> out;
-        for (std::size_t j=0;j<n;++j)
-            out.push_back(reference.quadratic(hessians[j],hessians[j+1]));
+        for (std::size_t j = 0; j < n; ++j)
+            out.push_back(reference.quadratic(hessians[j], hessians[j + 1]));
         return out;
     };
     auto blocks = [&](const Nodes& p) {
         if (split) {
-            const auto links=segments(p,true);
+            const auto links = segments(p, true);
             std::vector<Matrix> out;
-            out.push_back(links.front().A+boundary.twist.transpose()*links.back().rightEndpoint()*boundary.twist);
-            for (std::size_t j=1;j<n;++j)
-                out.push_back(links[j-1].rightEndpoint()+links[j].A);
+            out.push_back(links.front().A + boundary.twist.transpose() *
+                                                links.back().rightEndpoint() *
+                                                boundary.twist);
+            for (std::size_t j = 1; j < n; ++j)
+                out.push_back(links[j - 1].rightEndpoint() + links[j].A);
             return out;
         }
         std::vector<Matrix> out;
         for (const auto& q: p)
-            out.push_back(pointHessian(q,true));
+            out.push_back(pointHessian(q, true));
         const Matrix endpoint =
-            pointHessian(boundary.twist * p.front() + boundary.offset,true);
+            pointHessian(boundary.twist * p.front() + boundary.offset, true);
         out[0] = .5 * (out[0] +
                        boundary.twist.transpose() * endpoint * boundary.twist);
         for (auto& block: out)
@@ -333,8 +363,8 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
                result.iterations < options.maximumIterations) {
             ++result.iterations;
             const auto solved = solveTwistedConstraints(
-                blocks(result.path), state.gradient, normals, reference.kernel().L,
-                boundary.twist, -coordinate(result.path));
+                blocks(result.path), state.gradient, normals,
+                reference.kernel().L, boundary.twist, -coordinate(result.path));
             if (!solved.invertible ||
                 solved.relativeResidual > options.linearTolerance ||
                 solved.constraintResidual > options.constraintTolerance) {
@@ -404,10 +434,11 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         if (!result.converged && result.failure.empty())
             result.failure = "Maximum path iterations reached";
         if (options.retainQuadratic) {
-            try { result.fluctuationSegments=segments(result.path,false); }
-            catch (const std::exception& error) {
-                result.failure=error.what();
-                result.converged=false;
+            try {
+                result.fluctuationSegments = segments(result.path, false);
+            } catch (const std::exception& error) {
+                result.failure = error.what();
+                result.converged = false;
             }
         }
     }

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#include "gpr/quantum/GPLineIntegralNEB.h"
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -7,6 +6,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "gpr/quantum/GPLineIntegralNEB.h"
 
 namespace {
 using V = Eigen::VectorXd;
@@ -34,7 +35,8 @@ gpr::AtomsConfiguration configuration(int boundary, int atoms = 2)
     result.pairtype.resize(2, 2);
     result.pairtype << -1, 0, 0, -1;
     result.n_pt = 1;
-    for (double& entry : result.cell) entry = 0.;
+    for (double& entry: result.cell)
+        entry = 0.;
     if (boundary == 1) {
         result.cell[0] = result.cell[4] = result.cell[8] = 100.;
     } else if (boundary == 2 || boundary == 3) {
@@ -77,17 +79,16 @@ struct ExhaustiveArchive {
     {
         const V delta =
             gpr::geometry::flatMinimumImageDisplacement(&box, previous, x);
-        const double scale =
-            std::max({1., previous.cwiseAbs().maxCoeff(),
-                      x.cwiseAbs().maxCoeff()});
-        const double tolerance =
-            std::max(1e-12, 128 * std::numeric_limits<double>::epsilon() * scale);
+        const double scale = std::max(
+            {1., previous.cwiseAbs().maxCoeff(), x.cwiseAbs().maxCoeff()});
+        const double tolerance = std::max(
+            1e-12, 128 * std::numeric_limits<double>::epsilon() * scale);
         return delta.cwiseAbs().maxCoeff() <= tolerance;
     }
 
     bool contains(const V& x) const
     {
-        for (const auto& previous : retained)
+        for (const auto& previous: retained)
             if (same(previous, x)) return true;
         return false;
     }
@@ -131,7 +132,7 @@ void compareBatch(LineIntegralGPModel& model, ExhaustiveArchive& oracle,
           label + ": inserted count differs from exhaustive ownership");
     check(model.observations() == Eigen::Index(oracle.retained.size()),
           label + ": archive size differs from exhaustive ownership");
-    for (const auto& point : points) {
+    for (const auto& point: points) {
         const V q = metric.weighted(point);
         check(model.hasObservation(q) == oracle.contains(metric.physical(q)),
               label + ": queried membership differs");
@@ -141,7 +142,7 @@ void compareBatch(LineIntegralGPModel& model, ExhaustiveArchive& oracle,
         check(model.hasObservation(qa) == oracle.contains(metric.physical(qa)),
               label + ": perturbed membership differs");
     }
-    for (const auto& point : oracle.retained) {
+    for (const auto& point: oracle.retained) {
         const V q = metric.weighted(point);
         check(model.hasObservation(q) == oracle.contains(metric.physical(q)),
               label + ": retained membership differs");
@@ -163,13 +164,13 @@ void compareBoundarySequences()
         for (int j = 0; j < 16; ++j) {
             V point(6);
             point << .125 + .017 * j, .25 + .013 * (j % 5),
-                .375 - .011 * (j % 7), 1.125 - .019 * j,
-                -.5 + .023 * (j % 3), .75 + .007 * j;
+                .375 - .011 * (j % 7), 1.125 - .019 * j, -.5 + .023 * (j % 3),
+                .75 + .007 * j;
             V rounded = point;
             rounded[j % 6] += 5e-13;
             V distinct = point;
             distinct[j % 6] += 4e-12;
-            for (const V& candidate :
+            for (const V& candidate:
                  std::vector<V>{point, rounded, distinct, V(point + shift)}) {
                 compareBatch(model, oracle, metric, {candidate},
                              "boundary " + std::to_string(boundary) +
@@ -179,13 +180,15 @@ void compareBoundarySequences()
         V edge(6);
         edge << 5., 1.5, 4.5, -5., -1.5, -4.5;
         V below = edge, above = edge;
-        below[0] = std::nextafter(edge[0], -std::numeric_limits<double>::infinity());
-        above[0] = std::nextafter(edge[0], std::numeric_limits<double>::infinity());
+        below[0] =
+            std::nextafter(edge[0], -std::numeric_limits<double>::infinity());
+        above[0] =
+            std::nextafter(edge[0], std::numeric_limits<double>::infinity());
         compareBatch(model, oracle, metric,
                      {edge, below, above, V(edge + shift), edge},
                      "image-boundary same-batch duplicates");
 
-        for (int exponent : {20, 36, 44}) {
+        for (int exponent: {20, 36, 44}) {
             V large = edge;
             large[0] += std::ldexp(1., exponent);
             large[5] -= std::ldexp(1., exponent);
@@ -194,26 +197,26 @@ void compareBoundarySequences()
             resolvedChange[0] += std::ldexp(1., exponent - 41);
             const V translated =
                 large + latticeShift(config, 2, std::ldexp(1., 15));
-            compareBatch(model, oracle, metric,
-                         {large, smallChange, resolvedChange, translated, large},
-                         "large-offset batch " + std::to_string(exponent));
+            compareBatch(
+                model, oracle, metric,
+                {large, smallChange, resolvedChange, translated, large},
+                "large-offset batch " + std::to_string(exponent));
         }
     }
 }
 
 void compareNontransitiveOwnership()
 {
-    for (int boundary : {0, 2, 3}) {
+    for (int boundary: {0, 2, 3}) {
         const auto config = configuration(boundary, 1);
         const MassMetric metric(V::Ones(3), V::Zero(3));
         V a = V::Zero(3), b = a, c = a;
         b[0] = .75e-12;
         c[0] = 1.5e-12;
         ExhaustiveArchive premise(config);
-        check(premise.same(a, b) && premise.same(b, c) &&
-                  !premise.same(a, c),
+        check(premise.same(a, b) && premise.same(b, c) && !premise.same(a, c),
               "nontransitive duplicate premise");
-        for (const auto& order :
+        for (const auto& order:
              std::vector<std::vector<V>>{{a, b, c}, {b, a, c}, {c, b, a}}) {
             LineIntegralGPModel batch(parameters(), config, metric);
             ExhaustiveArchive batchOracle(config);
@@ -221,7 +224,7 @@ void compareNontransitiveOwnership()
                          "nontransitive batch ownership");
             LineIntegralGPModel sequential(parameters(), config, metric);
             ExhaustiveArchive sequentialOracle(config);
-            for (const auto& point : order)
+            for (const auto& point: order)
                 compareBatch(sequential, sequentialOracle, metric, {point},
                              "nontransitive sequential ownership");
             check(batch.observations() == sequential.observations(),
@@ -232,15 +235,19 @@ void compareNontransitiveOwnership()
 
 void compareRadiusCollisions()
 {
-    for (int boundary : {0, 1}) {
+    for (int boundary: {0, 1}) {
         const auto config = configuration(boundary, 1);
         const MassMetric metric(V::Ones(3), V::Zero(3));
         LineIntegralGPModel model(parameters(), config, metric);
         ExhaustiveArchive oracle(config);
         std::vector<V> points{V::Zero(3)};
-        for (const std::array<double, 3>& xyz :
-             std::vector<std::array<double, 3>>{{3., 4., 0.}, {4., 3., 0.},
-                 {-3., 4., 0.}, {3., -4., 0.}, {3., 0., 4.}, {0., 3., 4.}}) {
+        for (const std::array<double, 3>& xyz:
+             std::vector<std::array<double, 3>>{{3., 4., 0.},
+                                                {4., 3., 0.},
+                                                {-3., 4., 0.},
+                                                {3., -4., 0.},
+                                                {3., 0., 4.},
+                                                {0., 3., 4.}}) {
             V point(3);
             point << xyz[0], xyz[1], xyz[2];
             points.push_back(point);
@@ -249,7 +256,8 @@ void compareRadiusCollisions()
         check(model.observations() == Eigen::Index(points.size()),
               "equal-radius distinct geometries were merged");
         std::reverse(points.begin(), points.end());
-        compareBatch(model, oracle, metric, points, "equal-radius duplicate batch");
+        compareBatch(model, oracle, metric, points,
+                     "equal-radius duplicate batch");
     }
 }
 
@@ -272,7 +280,7 @@ void verifyEarliestValues()
     auto value = [](const V& x) {
         double energy = 0.;
         V gradient = V::Zero(3);
-        for (double position : {-3., 3.}) {
+        for (double position: {-3., 3.}) {
             V delta = x;
             delta[0] -= position;
             const double r = delta.norm();
@@ -283,8 +291,9 @@ void verifyEarliestValues()
     };
     const auto owned = value(first);
     const PotentialEvaluation replacement{100., V::Constant(3, 7.)};
-    check(model.addObservations({anchor, first, second, query},
-                                {value(anchor), owned, replacement, replacement}) == 3,
+    check(model.addObservations(
+              {anchor, first, second, query},
+              {value(anchor), owned, replacement, replacement}) == 3,
           "same-batch first-owner count");
     model.refitLocal({query}, {replacement}, 1);
     reference.refit({first}, {owned});
@@ -312,7 +321,7 @@ void verifyEarliestValues()
 
 void verifySeparatedGeometryCost()
 {
-    for (int boundary : {0, 1}) {
+    for (int boundary: {0, 1}) {
         const auto config = configuration(boundary);
         const MassMetric metric(V::Ones(6), V::Zero(6));
         LineIntegralGPModel model(parameters(), config, metric);
@@ -331,11 +340,12 @@ void verifySeparatedGeometryCost()
                   "separated geometry batch lost observations");
             check(model.observations() == Eigen::Index(batch + batchSize),
                   "separated archive size");
-            for (const auto& point : points)
+            for (const auto& point: points)
                 check(model.hasObservation(point),
                       "separated geometry membership");
         }
-        const auto comparisons = model.observationIdentityComparisons() - before;
+        const auto comparisons =
+            model.observationIdentityComparisons() - before;
         check(comparisons < 100000,
               "separated archive performs excessive identity comparisons: " +
                   std::to_string(comparisons));
@@ -344,7 +354,7 @@ void verifySeparatedGeometryCost()
                   << " identity comparisons\n";
     }
 }
-} // namespace
+}  // namespace
 
 int main()
 {

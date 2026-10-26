@@ -2618,7 +2618,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             cartesian_change, cartesian_prediction);
         if (displacement.norm() >= 0.9 * radius &&
             agreement > trust_config.rho_grow && radius < maximum_radius) {
-            radius = std::min(maximum_radius, trust_config.grow_factor * radius);
+            radius =
+                std::min(maximum_radius, trust_config.grow_factor * radius);
             ++expansions;
         }
         const double rs = residual.dot(weighted);

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "PotentialPath.h"
 #include <optional>
+
+#include "PotentialPath.h"
 
 namespace gpr::quantum {
 struct AmplitudeContinuationOptions {
@@ -25,7 +26,10 @@ struct AmplitudeContinuationResult {
     bool bracketed{}, converged{};
     bool phasePlaneStationarityQualified{};
     std::string failure;
-    const PotentialPathResult& solution() const { return samples.at(selected).path; }
+    const PotentialPathResult& solution() const
+    {
+        return samples.at(selected).path;
+    }
 };
 
 /** Follow conditional stationary paths on positive amplitude planes.
@@ -57,4 +61,4 @@ AmplitudeContinuationResult continuePotentialPathAmplitudeInPhasePlane(
     const PathPotential& potential, const AffinePathBoundary& boundary,
     const PathConstraints& constraints, Eigen::Index phaseColumn,
     const AmplitudeContinuationOptions& options = {});
-} // namespace gpr::quantum
+}  // namespace gpr::quantum

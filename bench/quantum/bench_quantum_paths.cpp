@@ -95,10 +95,11 @@ Result computeCase(const Case& input)
     options.forceTolerance = 1e-8;
     options.maximumStep = .3;
     options.maximumIterations = 64;
-    options.harmonicReferenceHessian=DenseMatrix::Zero(dimension,dimension);
-    for(int i=1;i<dimension;++i)
-        options.harmonicReferenceHessian(i,i)=std::pow(1+.1*i,2)/masses[i];
-    options.retainQuadratic=true;
+    options.harmonicReferenceHessian = DenseMatrix::Zero(dimension, dimension);
+    for (int i = 1; i < dimension; ++i)
+        options.harmonicReferenceHessian(i, i) =
+            std::pow(1 + .1 * i, 2) / masses[i];
+    options.retainQuadratic = true;
     std::vector<DenseVector> initial;
     PathConstraints constraints;
     double norm = 0;
@@ -136,7 +137,7 @@ Result computeCase(const Case& input)
     const auto result = optimizePotentialPath(initial, metric, potential,
                                               boundary, constraints, options);
     if (!result.converged) throw std::runtime_error(result.failure);
-    const auto& segments=result.fluctuationSegments;
+    const auto& segments = result.fluctuationSegments;
     const auto transverse =
         gaussian::restrictedTraceDeterminant(segments, boundary.twist, normal);
     transverse.logPositiveDensity(options.hbar);

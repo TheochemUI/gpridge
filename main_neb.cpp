@@ -61,10 +61,6 @@
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/PhaseTimers.h"
-#include "gpr/neb/RgMinMode.h"
-#include "gpr/neb/RgsaddleClient.h"
-#include "gpr/neb/RgSellaMin.h"
-#include "gpr/neb/RgSellaSaddle.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/MetatomicSO3Policy.h"
@@ -72,6 +68,10 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OieOracleConsensus.h"
 #include "gpr/neb/OracleStencil.h"
+#include "gpr/neb/RgMinMode.h"
+#include "gpr/neb/RgSellaMin.h"
+#include "gpr/neb/RgSellaSaddle.h"
+#include "gpr/neb/RgsaddleClient.h"
 #include "gpr/neb/SaddlePolish.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/AotiPackageIsa.h"
@@ -222,8 +222,8 @@ struct CliArgs {
     std::string potential = "lj";      // --potential
     const char* model_path = nullptr;  // --model
     std::string nebmode =
-        "gp_oie";  // --nebmode standard|aie|oie|gp_oie|gp_local
-    bool climbing_image = true;        // --climbing-image
+        "gp_oie";                // --nebmode standard|aie|oie|gp_oie|gp_local
+    bool climbing_image = true;  // --climbing-image
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
     // --kernel-support-freezes-band
@@ -258,13 +258,13 @@ struct CliArgs {
     bool oie_fixed_point_measured_step =
         true;  // --oie-fixed-point-measured-step true|false
     bool oie_fixed_point_reparam =
-        true;                      // --oie-fixed-point-reparam true|false
-    bool oie_hook_reparam = true;  // --oie-hook-reparam true|false
-    double lbfgs_max_move = 0.1;   // --neb-lbfgs-max-move: unweighted
-                                   // per-atom Cartesian cap (Angstrom),
-                                   // not an eOn mass-weighted Matter
-                                   // displacement. Numeric default 0.1.
-    int lbfgs_memory = 20;         // --neb-lbfgs-memory
+        true;                            // --oie-fixed-point-reparam true|false
+    bool oie_hook_reparam = true;        // --oie-hook-reparam true|false
+    double lbfgs_max_move = 0.1;         // --neb-lbfgs-max-move: unweighted
+                                         // per-atom Cartesian cap (Angstrom),
+                                         // not an eOn mass-weighted Matter
+                                         // displacement. Numeric default 0.1.
+    int lbfgs_memory = 20;               // --neb-lbfgs-memory
     double gp_local_fraction = 0.1;      // --gp-local-fraction
     double gp_local_radius = 0.0;        // --gp-local-radius
     int gp_local_window = 16;            // --gp-local-window
@@ -277,22 +277,22 @@ struct CliArgs {
     double gp_local_pair_cutoff = 9.5;   // --gp-local-pair-cutoff
     double gp_local_pair_spacing = 0.0;  // --gp-local-pair-spacing
     int gp_local_cycles = 2;             // --gp-local-cycles
-    double gp_local_pair_split = 7.0;   // --gp-local-pair-split
+    double gp_local_pair_split = 7.0;    // --gp-local-pair-split
     double gp_local_pair_tail_refresh = 0.0;  // --gp-local-pair-tail-refresh
-    double gp_local_far_trust = 0.5;     // --gp-local-far-trust
-    bool gp_local_residual = true;       // --gp-local-residual
-    bool gp_local_keep_memory = true;   // --gp-local-keep-memory
-    bool gp_local_phase = true;         // --gp-local-phase
-    bool gp_local_safeguard = true;     // --gp-local-safeguard
-    double gp_local_grow_radius = 3.0;  // --gp-local-grow-radius
-    bool gp_local_jacobi = false;       // --gp-local-jacobi
-    int gp_local_batch = 1;             // --gp-local-batch
-    int gp_local_batch_growth = 8;      // --gp-local-batch-growth
-    int gp_local_batch_max = 3;         // --gp-local-batch-max
-    int gp_local_sweep_images = 0;      // --gp-local-sweep-images
-    bool gp_local_initial_sweep = true;  // --gp-local-initial-sweep
-    double gp_local_inner_tol = 0.5;     // --gp-local-inner-tol
-    double gp_local_far_refresh = 0.05;  // --gp-local-far-refresh
+    double gp_local_far_trust = 0.5;          // --gp-local-far-trust
+    bool gp_local_residual = true;            // --gp-local-residual
+    bool gp_local_keep_memory = true;         // --gp-local-keep-memory
+    bool gp_local_phase = true;               // --gp-local-phase
+    bool gp_local_safeguard = true;           // --gp-local-safeguard
+    double gp_local_grow_radius = 3.0;        // --gp-local-grow-radius
+    bool gp_local_jacobi = false;             // --gp-local-jacobi
+    int gp_local_batch = 1;                   // --gp-local-batch
+    int gp_local_batch_growth = 8;            // --gp-local-batch-growth
+    int gp_local_batch_max = 3;               // --gp-local-batch-max
+    int gp_local_sweep_images = 0;            // --gp-local-sweep-images
+    bool gp_local_initial_sweep = true;       // --gp-local-initial-sweep
+    double gp_local_inner_tol = 0.5;          // --gp-local-inner-tol
+    double gp_local_far_refresh = 0.05;       // --gp-local-far-refresh
 #ifdef USE_RGMIN
     std::string band_engine = "rg-lbfgs";  // --neb-band-engine
 #else
@@ -317,7 +317,7 @@ struct CliArgs {
     bool use_mmf = false;  // --use-mmf
     gpr::neb::MmfHandoffPolicy mmf_handoff_policy =
         gpr::neb::MmfHandoffPolicy::Auto;
-    bool rg_minmode_dimer = false;   // --rg-minmode-dimer
+    bool rg_minmode_dimer = false;     // --rg-minmode-dimer
     double mmf_trigger_force = 0.0;    // --mmf-trigger-force (0 = off)
     double mmf_trigger_factor = 0.31;  // --mmf-trigger-factor (lambda_rel)
     long mmf_max_steps = 0;            // --mmf-max-steps (0 = condition)
@@ -5089,12 +5089,11 @@ static int runGprn(int argc, char** argv)
                     // at the current geometry and then translates, so a
                     // second step reports the curvature of a different
                     // point rather than a better estimate of this one.
-                    std::cout
-                        << "Index test kind: "
-                        << (index_kind == gpr::neb::RgMinMode::Kind::Dimer
-                                ? "dimer"
-                                : "lanczos")
-                        << "\n";
+                    std::cout << "Index test kind: "
+                              << (index_kind == gpr::neb::RgMinMode::Kind::Dimer
+                                      ? "dimer"
+                                      : "lanczos")
+                              << "\n";
                     std::cout
                         << "Saddle curvature (eV/AA^2): " << report.curvature
                         << "  (rotations " << report.rotations << " of "

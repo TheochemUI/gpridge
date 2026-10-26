@@ -41,11 +41,14 @@ inline double squaredExponentialDerivativeCovariance(
         !left.point.allFinite() || !right.point.allFinite() ||
         !lengthScales.allFinite() || (lengthScales.array() <= 0.0).any() ||
         !(signalVariance > 0.0) || !std::isfinite(signalVariance)) {
-        throw std::invalid_argument("Finite derivative observations and positive SE parameters required");
+        throw std::invalid_argument(
+            "Finite derivative observations and positive SE parameters "
+            "required");
     }
     for (Eigen::Index dimension = 0; dimension < dimensions; ++dimension) {
         if (left.orders[dimension] > 2 || right.orders[dimension] > 2) {
-            throw std::invalid_argument("Energy, gradient and Hessian observations are supported");
+            throw std::invalid_argument(
+                "Energy, gradient and Hessian observations are supported");
         }
     }
 
@@ -70,8 +73,9 @@ inline double squaredExponentialDerivativeCovariance(
             derivative *= current;
         } else if (totalOrder > 1) {
             for (unsigned int order = 1; order < totalOrder; ++order) {
-                const double next = first * current -
-                    static_cast<double>(order) * inverseLengthSquared * previous;
+                const double next =
+                    first * current - static_cast<double>(order) *
+                                          inverseLengthSquared * previous;
                 previous = current;
                 current = next;
             }
@@ -90,9 +94,10 @@ public:
           signalVariance_(signalVariance)
     {
         if (lengthScales_.size() == 0 || !lengthScales_.allFinite() ||
-            (lengthScales_.array() <= 0.0).any() ||
-            !(signalVariance_ > 0.0) || !std::isfinite(signalVariance_)) {
-            throw std::invalid_argument("Finite positive kernel parameters required");
+            (lengthScales_.array() <= 0.0).any() || !(signalVariance_ > 0.0) ||
+            !std::isfinite(signalVariance_)) {
+            throw std::invalid_argument(
+                "Finite positive kernel parameters required");
         }
     }
 
@@ -100,10 +105,14 @@ public:
              const Eigen::VectorXd& values,
              const Eigen::VectorXd& noiseVariances)
     {
-        if (observations.empty() || values.size() != static_cast<Eigen::Index>(observations.size()) ||
+        if (observations.empty() ||
+            values.size() != static_cast<Eigen::Index>(observations.size()) ||
             noiseVariances.size() != values.size() || !values.allFinite() ||
-            !noiseVariances.allFinite() || (noiseVariances.array() < 0.0).any()) {
-            throw std::invalid_argument("Matching finite observations and nonnegative noise variances required");
+            !noiseVariances.allFinite() ||
+            (noiseVariances.array() < 0.0).any()) {
+            throw std::invalid_argument(
+                "Matching finite observations and nonnegative noise variances "
+                "required");
         }
         Eigen::MatrixXd covariance(values.size(), values.size());
         for (Eigen::Index row = 0; row < values.size(); ++row) {
@@ -119,7 +128,8 @@ public:
         covariance.diagonal() += noiseVariances;
         Eigen::LLT<Eigen::MatrixXd> factor(covariance);
         if (factor.info() != Eigen::Success) {
-            throw std::runtime_error("Derivative GP covariance factorization failed");
+            throw std::runtime_error(
+                "Derivative GP covariance factorization failed");
         }
         observations_ = observations;
         factor_ = std::move(factor);
@@ -129,24 +139,28 @@ public:
             alpha_.resize(0);
             throw std::runtime_error("Derivative GP covariance solve failed");
         }
-        const double logDeterminant = 2.0 *
+        const double logDeterminant =
+            2.0 *
             factor_.matrixL().toDenseMatrix().diagonal().array().log().sum();
         logMarginalLikelihood_ = -0.5 * values.dot(alpha_) -
-            0.5 * logDeterminant -
-            0.5 * static_cast<double>(values.size()) *
-                std::log(2.0 * std::acos(-1.0));
+                                 0.5 * logDeterminant -
+                                 0.5 * static_cast<double>(values.size()) *
+                                     std::log(2.0 * std::acos(-1.0));
         if (!std::isfinite(logMarginalLikelihood_)) {
             observations_.clear();
             alpha_.resize(0);
-            throw std::runtime_error("Derivative GP marginal likelihood is nonfinite");
+            throw std::runtime_error(
+                "Derivative GP marginal likelihood is nonfinite");
         }
     }
 
     [[nodiscard]] DerivativePrediction predict(
         const DerivativeObservation& query) const
     {
-        if (observations_.empty() || alpha_.size() != static_cast<Eigen::Index>(observations_.size())) {
-            throw std::logic_error("Derivative GP must be fitted before prediction");
+        if (observations_.empty() ||
+            alpha_.size() != static_cast<Eigen::Index>(observations_.size())) {
+            throw std::logic_error(
+                "Derivative GP must be fitted before prediction");
         }
         Eigen::VectorXd cross(alpha_.size());
         for (Eigen::Index row = 0; row < alpha_.size(); ++row) {
@@ -161,10 +175,13 @@ public:
         const double prior = squaredExponentialDerivativeCovariance(
             query, query, lengthScales_, signalVariance_);
         const double posteriorVariance = prior - cross.dot(solved);
-        const double tolerance = 256.0 * std::numeric_limits<double>::epsilon() *
-            std::max(1.0, std::abs(prior));
-        if (!std::isfinite(posteriorVariance) || posteriorVariance < -tolerance) {
-            throw std::runtime_error("Derivative GP posterior variance is negative");
+        const double tolerance = 256.0 *
+                                 std::numeric_limits<double>::epsilon() *
+                                 std::max(1.0, std::abs(prior));
+        if (!std::isfinite(posteriorVariance) ||
+            posteriorVariance < -tolerance) {
+            throw std::runtime_error(
+                "Derivative GP posterior variance is negative");
         }
         return {cross.dot(alpha_), std::max(0.0, posteriorVariance)};
     }
@@ -174,12 +191,13 @@ public:
     {
         if (observations_.empty() || point.size() != lengthScales_.size() ||
             !point.allFinite()) {
-            throw std::invalid_argument("Fitted derivative GP and finite compatible query required");
+            throw std::invalid_argument(
+                "Fitted derivative GP and finite compatible query required");
         }
         const Eigen::Index dimensions = point.size();
         std::vector<DerivativeObservation> queries;
-        queries.reserve(static_cast<std::size_t>(1 + dimensions +
-            dimensions * (dimensions + 1) / 2));
+        queries.reserve(static_cast<std::size_t>(
+            1 + dimensions + dimensions * (dimensions + 1) / 2));
         const std::vector<unsigned char> energyOrders(
             static_cast<std::size_t>(dimensions), 0);
         queries.push_back({point, energyOrders});
@@ -189,7 +207,8 @@ public:
             queries.push_back({point, std::move(orders)});
         }
         std::vector<std::pair<Eigen::Index, Eigen::Index>> hessianAxes;
-        hessianAxes.reserve(static_cast<std::size_t>(dimensions * (dimensions + 1) / 2));
+        hessianAxes.reserve(
+            static_cast<std::size_t>(dimensions * (dimensions + 1) / 2));
         for (Eigen::Index row = 0; row < dimensions; ++row) {
             for (Eigen::Index column = row; column < dimensions; ++column) {
                 auto orders = energyOrders;
@@ -206,13 +225,14 @@ public:
             for (Eigen::Index column = 0; column < cross.cols(); ++column) {
                 cross(row, column) = squaredExponentialDerivativeCovariance(
                     queries[static_cast<std::size_t>(column)],
-                    observations_[static_cast<std::size_t>(row)],
-                    lengthScales_, signalVariance_);
+                    observations_[static_cast<std::size_t>(row)], lengthScales_,
+                    signalVariance_);
             }
         }
         const Eigen::VectorXd means = cross.transpose() * alpha_;
         if (!means.allFinite()) {
-            throw std::runtime_error("Derivative GP jet posterior is nonfinite");
+            throw std::runtime_error(
+                "Derivative GP jet posterior is nonfinite");
         }
         DerivativeJetPrediction result;
         result.energy = means[0];
@@ -221,7 +241,8 @@ public:
         const Eigen::Index hessianStart = 1 + dimensions;
         for (std::size_t index = 0; index < hessianAxes.size(); ++index) {
             const auto [row, column] = hessianAxes[index];
-            const double value = means[hessianStart + static_cast<Eigen::Index>(index)];
+            const double value =
+                means[hessianStart + static_cast<Eigen::Index>(index)];
             result.hessian(row, column) = value;
             result.hessian(column, row) = value;
         }

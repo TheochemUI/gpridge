@@ -8,7 +8,7 @@
 8/9 gpridge-quantum-measurements:GaussianPolynomial         OK               0.00s
 9/9 gpridge-quantum-measurements:HarmonicReference          OK               0.00s
 
-Ok:                9   
-Fail:              0   
+Ok:                9
+Fail:              0
 
 Full log written to build/meson-logs/testlog.txt

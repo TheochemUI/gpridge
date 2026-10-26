@@ -8,4 +8,4 @@ namespace gpr::quantum::gaussian {
 double midpointTaylorAction(const Matrix &hessian, const Vector &gradient,
                             const Vector &displacement, double potential,
                             double duration);
-}
+}  // namespace gpr::quantum::gaussian
