@@ -3456,6 +3456,8 @@ struct GPNEBResult {
  * @param final_state Final state positions (flat)
  * @param n_images Number of intermediate images
  * @param config NEB configuration
+ * @param session Optional active-learning session used to share observations
+ *                and restore session state
  * @return GPNEBResult
  */
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
