@@ -160,7 +160,7 @@ Performance-relevant options live in =meson_options.txt= and are set with
 | Option                       | Default | Effect                                                          |
 |------------------------------+---------+-----------------------------------------------------------------|
 | =linalg_backend=             | eigen   | =eigen= / =scalapack= / =slate= / =cusolver= / =kokkos= / =stdpar=. Distributed runs need =scalapack= or =slate=. |
-| =deterministic_reductions=   | true    | =true= forces Gather + long-double + Bcast for every cross-rank sum (bit-identical at any rank count). =false= falls back to =MPI_Allreduce=, faster but lets reduction-order drift produce the super-linear convergence reported in the paper. |
+| =deterministic_reductions=   | true    | =true= combines rank-local partial sums in rank order. Their rounded values can change with rank partition or thread scheduling, so this does not ensure rank-count-invariant results. =false= uses =MPI_Allreduce= and leaves the reduction tree to MPI. |
 | =use_openmp=                 | false   | Thread-level parallelism in distance and covariance loops.       |
 | =use_openmp_local_oracle=    | false   | Carve-out: OpenMP only inside per-rank local-oracle gradient regions; safe with the distributed MPI backends. |
 | =use_openblas= / =use_mkl=   | false   | Link Eigen against OpenBLAS or MKL for dense LA acceleration. With =use_rgpot_uma= or =use_rgpot_metatomic=, =use_openblas=true= static-includes =libopenblas.a= and hides =cblas_*= so torch AOTI keeps =cblas_sgemm_batch=. Campaign =libira.so= =DT_NEED=s =libopenblas.so.0=; configure copies it into the build dir and drops that NEEDED. Shared =libopenblas= SIGSEGVs at 0x160 in =inner_small_matrix_thread= on the first UmaPot force. Missing =libopenblas.a=, or an IRA copy that still =DT_NEED=s it, is a configure error. |
@@ -257,9 +257,11 @@ A typical PET-MAD d016 MAP run with default settings, =np=8=, on the in-tree
 reference host:
 
 - mpiP top-line: MPI ~47% of wall (=Bcast= and =Recv= dominate; the =Bcast=
-  weight is the =ordered_sum_bcast= deterministic reduction tree; toggling
-  =deterministic_reductions=false= drops ~3 seconds and recovers the
-  super-linear convergence path).
+  weight is the =ordered_sum_bcast= reduction tree. Setting
+  =deterministic_reductions=false= lowered wall by ~3 seconds in this run,
+  while the changed reduction order also changed the optimizer trajectory:
+  the np=4 run took 13 outer iterations, versus 17 at np=1. This comparison
+  changes search work and does not measure fixed-work strong scaling).
 - Alpha-K predict-mean: =[predict-profile]= cuts =sexpat= from
   ~15 s to ~0.06 s per saddle search at =np=1= (98% reduction in
   predict-mean CPU; ~25% wall reduction because PET-MAD potential
