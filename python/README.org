@@ -4,8 +4,9 @@
 
 * Overview
 
-Python interface for the =gprdimer= C++ library, providing Gaussian
-Process Regression (GPR) based atomic dimer saddle point searches.
+Python interfaces for GPRidge's Gaussian-process reaction-path (GP-NEB)
+and first-order saddle (GP-dimer) searches. The package provides ASE-facing
+drivers and sessions alongside the lower-level nanobind interface.
 
 ** Module structure
 
