@@ -144,8 +144,9 @@ inline double refinedIndexOnePositiveLowerBound(
     if (comparison_lower > 0.0) return comparison_lower;
 
     // Sign cycles can make the magnitude comparison indefinite even when
-    // the measured restriction is positive. For |D| <= envelope, Frobenius
-    // Cauchy-Schwarz gives |v^T D v| <= ||envelope||_F ||v||^2. The untouched
+    // the measured restriction is positive. When each entry of D is bounded
+    // by the corresponding envelope entry, Frobenius Cauchy-Schwarz gives
+    // abs(v^T D v) <= ||envelope||_F ||v||^2. The untouched
     // tail adds a positive-semidefinite remainder to nominal, so Weyl's
     // bound retains the measured signs without weakening the error bounds.
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> signed_spectrum(

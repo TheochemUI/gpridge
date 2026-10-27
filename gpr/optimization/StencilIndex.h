@@ -225,8 +225,8 @@ struct StencilIndexCertificate {
 };
 
 /// A second comparison bound in the eigenbasis of the weak block. For
-/// |D| <= E, |U^T D U| <= |U|^T E |U|; the complete tail coupling is
-/// bounded by C |U|. The Gram defect accounts for a computed rotation
+/// abs(D) <= E, and abs(U^T D U) <= abs(U)^T E abs(U); the complete tail
+/// coupling is bounded by C abs(U). The Gram defect accounts for a computed rotation
 /// that is not exactly orthogonal. All bounds remain conditional on E.
 inline double rotatedPositiveRestrictionLowerBound(
     const Eigen::MatrixXd& block, const Eigen::MatrixXd& errors,
@@ -549,8 +549,8 @@ NegativePairRejection rejectMeasuredNegativePair(
     majorant.diagonal() = symmetric.diagonal() + error.diagonal();
     const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> spectrum(majorant);
     if (spectrum.info() != Eigen::Success) return out;
-    // For |D| <= error, z^T (block + D) z is bounded by the
-    // majorant at |z|. A negative upper bound gives two negative modes
+    // For abs(D) <= error, z^T (block + D) z is bounded by the
+    // majorant evaluated at abs(z). A negative upper bound gives two negative modes
     // by restriction, conditional on the measured truncation envelope.
     out.upper = spectrum.eigenvalues()(1) + allowance;
     out.higher_order = out.upper < 0.0;

@@ -86,8 +86,8 @@ enum class BondGraphKind {
     const std::vector<char>& moving_atoms = {},
     const std::array<double, 9>& cell = {});
 /// Relative neighborhood graph (Toussaint 1980). Strict Gabriel
-/// subgraph: edge (a,b) exists iff no k satisfies
-/// max(|a-k|, |b-k|) < |a-b|. Same moving-atom rule, no cutoff.
+/// subgraph: edge (a,b) exists iff no k has both distances to a and b
+/// smaller than the distance between a and b. Same moving-atom rule, no cutoff.
 [[nodiscard]] std::vector<std::pair<int, int>> relativeNeighborhoodBondGraph(
     int n_atoms, const Eigen::VectorXd& positions,
     const std::vector<char>& moving_atoms = {},

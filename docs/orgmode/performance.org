@@ -168,7 +168,7 @@ Performance-relevant options live in =meson_options.txt= and are set with
 | =gp_predict_via_pcg=         | false   | Replace =cholesky + forward_solve + back_solve= in predict-mean with the Wenger 2022 preconditioned CG. See the in-source dossier in =gpr/ml/gp/Predict.cpp= for the four preconditioner variants that were tried. |
 | =use_cutlass=                | false   | CUDA/CUTLASS GEMM kernels for rank-local dense products.         |
 | =use_rgpot_metatomic=        | false   | Link the metatomic / PET-MAD potential.                          |
-| =use_rgpot_uma=              | false   | Link rgpot UmaPot for --potential uma|omol (implies metatomic).  |
+| =use_rgpot_uma=              | false   | Link rgpot UmaPot for the =uma= and =omol= potential names (implies metatomic). |
 | =use_rgpot_nwchem=           | false   | Enable rgpot NWChemPot (turns on rgpot =with_rpc=). Runtime needs =NWCHEMC_LIBRARY= or =RGPOT_NWCHEMC_ENGINE= pointing at =libnwchemc.so=; Cap'n Proto (=use_capnp=) is required for =--potential nwchem=. |
 
 ** Runtime controls

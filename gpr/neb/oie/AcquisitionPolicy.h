@@ -112,8 +112,8 @@ Eigen::VectorXd drawPosteriorObservationSample(
 /**
  * @brief GP-UCB exploration schedule sqrt(beta_t), Srinivas et al. 2010.
  *
- * beta_t = 2 log(|D| t^2 pi^2 / (6 delta)), delta = 1/t, for a finite decision
- * set of size |D| at outer iteration t. Returns sqrt(beta_t). Self-scaling:
+ * beta_t = 2 log(cardinality(D) t^2 pi^2 / (6 delta)), delta = 1/t, for a
+ * finite decision set D at outer iteration t. Returns sqrt(beta_t). Self-scaling:
  * grows with iteration and band size, no hand-set kappa.
  */
 double ucbBeta(int outer_iter, int n_candidates);
@@ -158,9 +158,9 @@ bool confidenceMet(const std::vector<double>& energies,
 /**
  * @brief Per-interior-image standardized OIE utility (the TPE objective).
  *
- * Standardizes each channel (energy, |F|, VarE, VarF) across the interior
+ * Standardizes each channel (energy, force magnitude, VarE, VarF) across the interior
  * images, then combines exploit (energy toward the saddle + residual NEB
- * force accuracy via force posterior variance — not mean |F|) and explore
+ * force accuracy via force posterior variance — not mean force magnitude) and explore
  * (energy variance as PE coupling) weighted by the
  * GP-UCB beta_t schedule. When the band is not yet globally confident the
  * energy-exploit term is dropped so variance reduction dominates

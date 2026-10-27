@@ -276,7 +276,7 @@ policy. Final force and contour tolerances are unchanged.
 
 =GPLineIntegralTurningAcceptanceTest= uses the conservative native potential
 V(x,y)=1-x^2/2+50x^2 y^2+2y^2. A biased surrogate proposes a band whose
-endpoint x-gradient reverses for |y|>0.1 although its sampled interior
+endpoint x-gradient reverses for abs(y)>0.1 although its sampled interior
 energies remain positive. The corrected search retains those measurements
 and converges after two fits; the uncorrected search accepts the reversed
 band without refitting and fails the same behavioral test.

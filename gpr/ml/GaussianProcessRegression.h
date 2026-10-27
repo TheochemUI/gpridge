@@ -102,7 +102,8 @@ class SteinVariational;  // fwd
 ///   d12 = -2 J_n[:,F] J_m[:,F]^T,
 ///   d1  =  2 c_n 1^T - 2 J_n[:,F] Q[:,F]^T,   c_n(i) = sum_f J_n(i,f) Q(i,f),
 ///   d2  =  2 1 c_m^T - 2 Q[:,F] J_m[:,F]^T,
-/// so a block is three small matrix products of rank <= |F| + 1 instead of a
+/// so a block is three small matrix products of rank at most the number of
+/// force rows plus one instead of a
 /// walk over atom pairs, and the factors are O(n_conf d_feat D) in memory.
 struct FactoredTrainingGeometry {
     EigenMatrix Q;               ///< n_conf x d_feat
@@ -1402,7 +1403,7 @@ public:
     // Disable output target standardization (y_scale_=1, y_mean_=0): the GP
     // trains on raw E/G targets. For the HS-SVD path, whose stable basis solves
     // at cond=1 regardless of target scale, normalization is unnecessary; this
-    // exposes whether the prediction cancellation (max|alpha|) actually harms
+    // exposes whether prediction cancellation (maximum absolute alpha) harms
     // the forces. Config-routed, not an envvar.
     void setDisableOutputNormalization(bool d) noexcept
     {
@@ -1432,7 +1433,7 @@ public:
     /// deviation, and dividing the Cartesian gradient by it amplifies the
     /// standardized gradient targets without bound; the fixed standardized
     /// noise then stops regularizing them. The floor is
-    /// sqrt(jitter) * rms(|G_row|) * rms(|R_row - mean R|), an energy built
+    /// sqrt(jitter) * rms(abs(G_row)) * rms(abs(R_row - mean R)), an energy built
     /// from the gradient scale (eV/A), the spread of the sampled geometries
     /// (A) and the model's own relative noise. It raises a collapsing scale
     /// only. Default off.

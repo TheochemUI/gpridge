@@ -103,8 +103,9 @@ inline bool copyMicLattice(double dest[9], const double src[9]) noexcept
 /// Radius inside which every pair displacement has one nearest image.
 ///
 /// h_i is the length of lattice row i orthogonal to the span of the other
-/// periodic rows: V / |b x c| for a bulk cell, the in-plane row spacing for
-/// a slab, |a| for a wire. A sphere of radius min_i h_i / 2 fits inside the
+/// periodic rows: the cell volume divided by the area of the other two rows
+/// for a bulk cell, the in-plane row spacing for a slab, or the row length
+/// for a wire. A sphere of radius min_i h_i / 2 fits inside the
 /// cell parallelepiped and so inside the Wigner-Seitz cell, whose boundary
 /// is where the nearest image changes and a pair displacement turns
 /// discontinuously. Zero for a cell that is not a MIC lattice.

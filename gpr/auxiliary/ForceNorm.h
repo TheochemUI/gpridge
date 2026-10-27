@@ -65,7 +65,8 @@ double forceNorm(const Eigen::MatrixBase<Derived>& force,
     }
 }
 
-/** Dual norm bounding |direction dot force| by ||direction||_* ||force||. */
+/** Dual norm bounding the magnitude of direction dot force by
+ * ||direction||_* ||force||. */
 template <class Derived>
 double forceDualNorm(const Eigen::MatrixBase<Derived>& direction,
                      ConvergenceNormType norm)

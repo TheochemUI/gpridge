@@ -65,7 +65,7 @@ public:
  * @param y    Observations.
  * @param ol   Observation-likelihood contract (log-concave).
  * @param max_iter Max Newton steps; throws if exceeded without
- *                 |Delta f| < tol * max(1, |f|).
+ *                 abs(Delta f) < tol * max(1, abs(f)).
  * @param tol  Relative convergence tolerance.
  * @returns    Converged f_mode, same size as y.
  */
